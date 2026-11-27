@@ -20,26 +20,19 @@ def testSlotSettings(
     link: TaskKey[?],
     frameworks: Def.Initialize[Task[Map[TestFramework, Framework]]]
 ) = Seq(
-  Test / loadedTestFrameworks :=
-    frameworks
-      .dependsOn(Def.uncached(Def.task {
-        link.value
-        TestSlots.acquire(thisProject.value.id, slots)
-      }.tag(wait)))
-      .value
-) ++ Seq(Test / testResultLogger, Test / testFull / testResultLogger).map { logger =>
-  // testFull reports through its own logger rather than delegating to Test / testResultLogger
-  logger := {
-    val owner    = thisProject.value.id
-    val delegate = logger.value
-    new TestResultLogger {
-      // a failing suite makes the delegate throw, and the slot must go back all the same
-      def run(log: Logger, results: Tests.Output, taskName: String): Unit =
-        try delegate.run(log, results, taskName)
-        finally TestSlots.release(owner)
-    }
-  }
-}
+  Test / loadedTestFrameworks := frameworks.dependsOn(Def.uncached(Def.task(link.value).tag(wait))).value,
+  Test / testFull             := Def.uncached(Def.taskDyn {
+    val owner = thisProject.value.id
+    TestSlots.acquire(owner, slots)
+    Def.task {
+      val logger   = (Test / testFull / testResultLogger).value
+      val taskName = Project.showContextKey(state.value).show(resolvedScoped.value)
+      val output   = (Test / executeTests).value
+      logger.run(streams.value.log, output, taskName)
+      output.overall
+    }.andFinally(TestSlots.release(owner))
+  }).value
+)
 
 def nativeTestFrameworks = Def.uncached(Def.task {
   val owner      = thisProject.value.id
