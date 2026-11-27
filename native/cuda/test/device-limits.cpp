@@ -8,6 +8,7 @@
 #include <utility>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 
@@ -554,7 +555,7 @@ TEST_CASE("CUDA tools device info reports the silicon identity of the target", "
 }
 
 TEST_CASE("CUDA tools device info refuses a target without a chip identity", "[cuda][limits]") {
-  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_75");
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_88");
   createContext();
   const auto *const interface = toolsDeviceInterface();
   REQUIRE(interface != nullptr);
@@ -696,8 +697,35 @@ TEST_CASE("CUDA tools attribute table reports device attributes and the silicon 
   CHECK(query(0, 0x10, 0, nullptr) == CUDA_ERROR_INVALID_VALUE);
 }
 
+TEST_CASE("CUDA tools device info reports a chip for every target CUDA 13 compiles PTX for", "[cuda][limits]") {
+  const auto [name, architecture, implementation] = GENERATE(table<const char *, uint32_t, uint32_t>({{"sm_75", 0x160, 0x4},
+                                                                                                      {"sm_80", 0x170, 0x0},
+                                                                                                      {"sm_86", 0x170, 0x2},
+                                                                                                      {"sm_87", 0x170, 0xb},
+                                                                                                      {"sm_89", 0x190, 0x6},
+                                                                                                      {"sm_90", 0x180, 0x0},
+                                                                                                      {"sm_100", 0x1a0, 0x0},
+                                                                                                      {"sm_103", 0x1a0, 0x3},
+                                                                                                      {"sm_120", 0x1b0, 0x3}}));
+  CAPTURE(name);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, name);
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  ToolsDeviceInfo info{.size = 0x20};
+  ToolsDeviceInfoRequest request{.size = 0x20, .token = 0x100, .info = &info};
+  CHECK(toolsCall(interface, 9, request) == CUDA_SUCCESS);
+  CHECK(info.architecture == architecture);
+  CHECK(info.implementation == implementation);
+  CHECK(info.revision == 0xa1);
+  const auto query = toolsSlot<ToolsAttributeQuery>(toolsTable(ToolsAttributeId), 5);
+  ToolsAttribute chip{};
+  CHECK(query(0, 0x20000002, 0, &chip) == CUDA_SUCCESS);
+  CHECK(chip.value == (architecture | implementation));
+}
+
 TEST_CASE("CUDA tools attribute table refuses the chip identity of a target without one", "[cuda][limits]") {
-  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_75");
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_88");
   createContext();
   const auto query = toolsSlot<ToolsAttributeQuery>(toolsTable(ToolsAttributeId), 5);
   ToolsAttribute out{};

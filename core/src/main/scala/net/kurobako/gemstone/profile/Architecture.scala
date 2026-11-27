@@ -197,6 +197,14 @@ object Architecture {
     "CUDA C++ Programming Guide 13, thread block clusters: compute capability 9.0 and higher"
   )
 
+  private def chip(die: String, architectureId: Int, implementation: Int) = {
+    val ids = Source.Documented(
+      s"NVIDIA open-gpu-kernel-modules a4b95f6a, ctrl2080mc.h: architecture and implementation ids of $die"
+    )
+    val stepping = Source.Estimate("the A1 stepping the probed AD106 reports; no cited revision for this chip")
+    Identity(Sourced(architectureId, ids), Sourced(implementation, ids), Sourced(0xa1, stepping))
+  }
+
   private def limits(
       cc: String,
       warps: Int,
@@ -537,6 +545,7 @@ object Architecture {
       published(s"$jiaTuring, Figure 3.5 (L2 miss, TLB hit)", "Tesla T4, TU104")(296)
     )
   ).on(Card("GeForce RTX 2080", 256, 4096L, Some(448.0), Some(46), Some(1710)))
+    .copy(identity = Some(chip("TU104", 0x160, 0x4)))
 
   val sm80: Architecture = Architecture(
     "sm_80",
@@ -563,7 +572,7 @@ object Architecture {
       tensor = Sourced(1024.0, a100Tensor)
     ),
     luoLatency("A100 PCIe", 29.0, 37.9, 261.5, 466.3)
-  )
+  ).copy(identity = Some(chip("GA100", 0x170, 0x0)))
 
   private val adaPeak = Source.Probed(
     "ncu peak_sustained of lsu data-stage wavefronts (4 sectors each, global and shared) and of sm instructions " +
@@ -716,7 +725,10 @@ object Architecture {
       "sm_86",
       "GA10x and AD10x share the 128 KiB L1 and shared memory, 128 FP32 lanes per SM and GDDR memory system"
     )
-    .copy(limits = limits("8.6", 48, 16, 65536, 65536, 4, 102400, 101376, 1024, 128))
+    .copy(
+      limits = limits("8.6", 48, 16, 65536, 65536, 4, 102400, 101376, 1024, 128),
+      identity = Some(chip("GA102", 0x170, 0x2))
+    )
 
   val sm87: Architecture = sm86
     .derived("sm_87", "Orin's GA10B is a GA10x SM")
@@ -728,7 +740,8 @@ object Architecture {
         37.9,
         261.5,
         466.3
-      )
+      ),
+      identity = Some(chip("GA10B", 0x170, 0xb))
     )
 
   val sm88: Architecture = sm87
@@ -761,7 +774,7 @@ object Architecture {
     ),
     hopperRates,
     luoLatency("H800 PCIe", 29.0, 40.7, 263.0, 478.8)
-  )
+  ).copy(identity = Some(chip("GH100", 0x180, 0x0)))
 
   private val blackwellTensor = Source.Estimate(
     "dense FP16 tensor peak of the B200 (2250 TFLOPS, recalled and not checked) over 148 SMs at about 1.85 GHz, " +
@@ -789,7 +802,7 @@ object Architecture {
         478.8
       )
     )
-  }.on(Card("B200", 8192, 61440L))
+  }.on(Card("B200", 8192, 61440L)).copy(identity = Some(chip("GB100", 0x1a0, 0x0)))
 
   val sm101: Architecture = sm100
     .derived("sm_101", "same Blackwell SM; the resident block limit differs per cuda_occupancy.h")
@@ -801,7 +814,8 @@ object Architecture {
       limits = limits("10.3", 64, 32, 65536, 65536, 4, kib(228), kib(227), 1024, 128),
       throughput = base.throughput.copy(
         fp64 = Sourced(2.0, bestPracticesTable5("10.3"))
-      )
+      ),
+      identity = Some(chip("GB110", 0x1a0, 0x3))
     )
   }
 
@@ -852,6 +866,7 @@ object Architecture {
     ),
     consumerBlackwellLatency
   ).on(Card("GeForce RTX 5080", 256, 65536L, Some(960.0), Some(84), Some(2617)))
+    .copy(identity = Some(chip("GB203", 0x1b0, 0x3)))
 
   val sm121: Architecture = sm120
     .derived("sm_121", "sm_121 is the same SM as sm_120 in a different package")

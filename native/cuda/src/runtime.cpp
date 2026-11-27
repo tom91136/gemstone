@@ -325,11 +325,14 @@ std::optional<int> configuredPtxVersion() {
   return target ? gemstone::device_identity::targetVersion(*target) : std::nullopt;
 }
 
-std::optional<gemstone::TargetMemory> describedTargetMemory() {
-  if (const auto device = gemstone::environment::selectedDevicePreset()) return gemstone::targetMemory(device->target);
-  const auto target = configuredPtxVersion();
-  return target ? gemstone::targetMemory("sm_" + std::to_string(*target)) : std::nullopt;
+std::optional<std::string> describedTarget() {
+  if (const auto device = gemstone::environment::selectedDevicePreset()) return std::string(device->target);
+  return configuredPtxVersion() ^ map([](int version) { return "sm_" + std::to_string(version); });
 }
+
+std::optional<gemstone::TargetMemory> describedTargetMemory() { return describedTarget() ^ flat_map(gemstone::targetMemory); }
+
+std::optional<gemstone::ChipIdentity> describedChipIdentity() { return describedTarget() ^ flat_map(gemstone::chipIdentity); }
 
 gemstone::TargetMemory targetMemory() {
   auto memory = describedTargetMemory().value_or(
@@ -3107,14 +3110,13 @@ CUresult toolsDeviceInfo(ToolsDeviceInfoRequest *request) {
   auto *const info = request->info;
   if (!info) return CUDA_SUCCESS;
   if (info->size < sizeof(ToolsDeviceInfo)) return ToolsStatusBadSize;
-  const auto memory = describedTargetMemory();
+  const auto identity = describedChipIdentity();
   const auto capability = computeCapability();
-  if (!memory || !memory->architectureId || !memory->chipImplementation || !memory->chipRevision || !capability)
-    return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools device info of a target without a chip identity");
+  if (!identity || !capability) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools device info of a target without a chip identity");
   *info = {.size = info->size,
-           .architecture = static_cast<uint32_t>(*memory->architectureId),
-           .implementation = static_cast<uint32_t>(*memory->chipImplementation),
-           .revision = static_cast<uint32_t>(*memory->chipRevision),
+           .architecture = static_cast<uint32_t>(identity->architectureId),
+           .implementation = static_cast<uint32_t>(identity->implementation),
+           .revision = static_cast<uint32_t>(identity->revision),
            .major = static_cast<uint32_t>(capability->first),
            .minor = static_cast<uint32_t>(capability->second),
            .reserved = 0,
@@ -3193,7 +3195,7 @@ CUresult toolsDeviceAttribute(int device, uint32_t key, int, ToolsAttribute *out
     *out = {.type = ToolsAttributeType::Word, .reserved = 0, .value = value};
     return CUDA_SUCCESS;
   };
-  const auto identity = describedTargetMemory();
+  const auto identity = describedChipIdentity();
   const auto unavailable = [] { return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools attribute of a target without a chip identity"); };
   switch (key) {
     case 0x10000001:
@@ -3203,11 +3205,8 @@ CUresult toolsDeviceAttribute(int device, uint32_t key, int, ToolsAttribute *out
       return word(key == 0x10000001 ? capability->first : capability->second);
     }
     case 0x10000003: return word(deviceSpec().totalGlobalMemoryBytes);
-    case 0x20000001: return identity && identity->architectureId ? word(*identity->architectureId) : unavailable();
-    case 0x20000002:
-      return identity && identity->architectureId && identity->chipImplementation
-                 ? word(*identity->architectureId | *identity->chipImplementation)
-                 : unavailable();
+    case 0x20000001: return identity ? word(identity->architectureId) : unavailable();
+    case 0x20000002: return identity ? word(identity->architectureId | identity->implementation) : unavailable();
     case 0x2000000c: *out = {.type = ToolsAttributeType::Double, .reserved = 0, .value = 0}; return CUDA_SUCCESS;
     case 0x2000000d:
     case 0x2000000e: return word(0);

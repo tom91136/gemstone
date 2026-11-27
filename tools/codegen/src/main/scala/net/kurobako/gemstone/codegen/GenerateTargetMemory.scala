@@ -4,18 +4,14 @@ import java.nio.file.Path
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.profile.Architecture
 
-/** Renders the device memory values of [[Architecture]] for the native runtimes to report. */
+/** Renders the device memory and silicon identity of [[Architecture]] for the native runtimes to report. */
 object GenerateTargetMemory {
 
   def render(architectures: Vec[Architecture]): String = {
-    val rows = architectures.flatMap(architecture => architecture.memory.map(memory => (architecture, memory)))
-      .sortBy(_._1.name)
-      .map((architecture, memory) =>
-        s"""  if (target == "${architecture.name}") return TargetMemory{${initializers(
-            memory,
-            architecture.identity
-          )}};"""
-      )
+    val sorted     = architectures.sortBy(_.name)
+    val memories   = sorted.flatMap(a => a.memory.map(memory => row(a.name, "TargetMemory", initializers(memory))))
+    val identities =
+      sorted.flatMap(a => a.identity.map(identity => row(a.name, "ChipIdentity", initializers(identity))))
     GeneratedHeader.cpp("from the Architecture table") +
       s"""#pragma once
          |#include <cstdint>
@@ -29,20 +25,31 @@ object GenerateTargetMemory {
          |  std::optional<int32_t> persistingL2Bytes = std::nullopt;
          |  std::optional<int32_t> persistingL2DefaultBytes = std::nullopt;
          |  std::optional<int32_t> l2FetchBytes = std::nullopt;
-         |  std::optional<int32_t> architectureId = std::nullopt;
-         |  std::optional<int32_t> chipImplementation = std::nullopt;
-         |  std::optional<int32_t> chipRevision = std::nullopt;
+         |};
+         |
+         |struct ChipIdentity {
+         |  int32_t architectureId;
+         |  int32_t implementation;
+         |  int32_t revision;
          |};
          |
          |inline std::optional<TargetMemory> targetMemory(std::string_view target) noexcept {
-         |${rows.mkString("\n")}
+         |${memories.mkString("\n")}
+         |  return std::nullopt;
+         |}
+         |
+         |inline std::optional<ChipIdentity> chipIdentity(std::string_view target) noexcept {
+         |${identities.mkString("\n")}
          |  return std::nullopt;
          |}
          |} // namespace gemstone
          |""".stripMargin
   }
 
-  private def initializers(memory: Architecture.Memory, identity: Option[Architecture.Identity]): String = {
+  private def row(target: String, struct: String, initializers: Vec[String]): String =
+    s"""  if (target == "$target") return $struct{${initializers.mkString(", ")}};"""
+
+  private def initializers(memory: Architecture.Memory): Vec[String] = {
     val base    = Vec(s".busWidthBits = ${memory.busWidthBits.value}", s".l2Bytes = ${memory.l2Bytes.value}")
     val control = memory.l2Control.fold(Vec.empty[String]) { control =>
       Vec(
@@ -51,14 +58,14 @@ object GenerateTargetMemory {
         s".l2FetchBytes = ${control.fetchBytes.value}"
       )
     }
-    val ids = identity.fold(Vec.empty[String])(id =>
-      Vec(
-        s".architectureId = ${id.architectureId.value}",
-        s".chipImplementation = ${id.implementation.value}, .chipRevision = ${id.revision.value}"
-      )
-    )
-    (base ++ control ++ ids).mkString(", ")
+    base ++ control
   }
+
+  private def initializers(identity: Architecture.Identity): Vec[String] = Vec(
+    s".architectureId = ${identity.architectureId.value}",
+    s".implementation = ${identity.implementation.value}",
+    s".revision = ${identity.revision.value}"
+  )
 
   def main(arguments: Array[String]): Unit =
     GeneratedFiles.write(Path.of(arguments(0)).resolve("gemstone_target_memory.hpp"), render(Architecture.all))

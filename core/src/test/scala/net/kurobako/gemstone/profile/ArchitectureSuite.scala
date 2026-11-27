@@ -23,7 +23,24 @@ class ArchitectureSuite extends Suite {
     )
     assertEquals(identity.chipId, 0x196)
     assertEquals(identity.implementation.source.kind, Source.Probed("", "", "", "").kind)
-    assertEquals(Architecture.sm86.identity, None)
+  }
+
+  test("every target CUDA 13 compiles PTX for reports the chip of its reference silicon") {
+    val chips = Architecture.all.flatMap(architecture => architecture.identity.map(architecture.name -> _.chipId))
+    assertEquals(
+      chips.sortBy(_._2),
+      Vec(
+        "sm_75"  -> 0x164,
+        "sm_80"  -> 0x170,
+        "sm_86"  -> 0x172,
+        "sm_87"  -> 0x17b,
+        "sm_90"  -> 0x180,
+        "sm_89"  -> 0x196,
+        "sm_100" -> 0x1a0,
+        "sm_103" -> 0x1a3,
+        "sm_120" -> 0x1b3
+      )
+    )
   }
 
   test("a target with a card of its own silicon reports its memory and DRAM rate per multiprocessor clock") {

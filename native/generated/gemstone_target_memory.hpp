@@ -11,9 +11,12 @@ struct TargetMemory {
   std::optional<int32_t> persistingL2Bytes = std::nullopt;
   std::optional<int32_t> persistingL2DefaultBytes = std::nullopt;
   std::optional<int32_t> l2FetchBytes = std::nullopt;
-  std::optional<int32_t> architectureId = std::nullopt;
-  std::optional<int32_t> chipImplementation = std::nullopt;
-  std::optional<int32_t> chipRevision = std::nullopt;
+};
+
+struct ChipIdentity {
+  int32_t architectureId;
+  int32_t implementation;
+  int32_t revision;
 };
 
 inline std::optional<TargetMemory> targetMemory(std::string_view target) noexcept {
@@ -33,7 +36,20 @@ inline std::optional<TargetMemory> targetMemory(std::string_view target) noexcep
   if (target == "sm_61") return TargetMemory{.busWidthBits = 256, .l2Bytes = 2097152};
   if (target == "sm_70") return TargetMemory{.busWidthBits = 4096, .l2Bytes = 6291456};
   if (target == "sm_75") return TargetMemory{.busWidthBits = 256, .l2Bytes = 4194304};
-  if (target == "sm_89") return TargetMemory{.busWidthBits = 128, .l2Bytes = 33554432, .persistingL2Bytes = 23068672, .persistingL2DefaultBytes = 6291456, .l2FetchBytes = 64, .architectureId = 400, .chipImplementation = 6, .chipRevision = 161};
+  if (target == "sm_89") return TargetMemory{.busWidthBits = 128, .l2Bytes = 33554432, .persistingL2Bytes = 23068672, .persistingL2DefaultBytes = 6291456, .l2FetchBytes = 64};
+  return std::nullopt;
+}
+
+inline std::optional<ChipIdentity> chipIdentity(std::string_view target) noexcept {
+  if (target == "sm_100") return ChipIdentity{.architectureId = 416, .implementation = 0, .revision = 161};
+  if (target == "sm_103") return ChipIdentity{.architectureId = 416, .implementation = 3, .revision = 161};
+  if (target == "sm_120") return ChipIdentity{.architectureId = 432, .implementation = 3, .revision = 161};
+  if (target == "sm_75") return ChipIdentity{.architectureId = 352, .implementation = 4, .revision = 161};
+  if (target == "sm_80") return ChipIdentity{.architectureId = 368, .implementation = 0, .revision = 161};
+  if (target == "sm_86") return ChipIdentity{.architectureId = 368, .implementation = 2, .revision = 161};
+  if (target == "sm_87") return ChipIdentity{.architectureId = 368, .implementation = 11, .revision = 161};
+  if (target == "sm_89") return ChipIdentity{.architectureId = 400, .implementation = 6, .revision = 161};
+  if (target == "sm_90") return ChipIdentity{.architectureId = 384, .implementation = 0, .revision = 161};
   return std::nullopt;
 }
 } // namespace gemstone
