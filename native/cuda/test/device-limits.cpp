@@ -2,6 +2,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <iterator>
 #include <limits>
 #include <string>
@@ -499,6 +500,26 @@ struct ToolsClockRequest {
   uint64_t handle = 0;
 };
 
+struct ToolsDeviceListRequest {
+  uint32_t size = 0;
+  uint32_t kind = 0;
+  uint32_t capacity = 0;
+  uint32_t count = 0;
+  uint32_t *tokens = nullptr;
+};
+
+struct ToolsDeviceNameRequest {
+  uint32_t token = 0;
+  uint32_t capacity = 0;
+  std::array<char, 128> name{};
+};
+
+struct ToolsDeviceUuidRequest {
+  uint32_t size = 0;
+  uint32_t token = 0;
+  std::array<unsigned char, 16> uuid{};
+};
+
 const void *const *toolsDeviceInterface() {
   const void *table = nullptr;
   REQUIRE(cuGetExportTable(&table, reinterpret_cast<const CUuuid *>(ToolsInterfaceId.data())) == CUDA_SUCCESS);
@@ -563,6 +584,100 @@ TEST_CASE("CUDA tools device info refuses a target without a chip identity", "[c
   ToolsDeviceInfoRequest request{.size = 0x20, .token = 0x100, .info = &info};
   CHECK(toolsCall(interface, 9, request) == CUDA_ERROR_NOT_SUPPORTED);
   CHECK(info.architecture == 0);
+}
+
+TEST_CASE("CUDA tools device list counts the devices and fills as many tokens as fit", "[cuda][limits]") {
+  const gemstone_test::Environment devices(gemstone::environment::DeviceCount, "2");
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  const auto *const interface = toolsDeviceInterface();
+  ToolsDeviceListRequest query{.size = 0x18, .kind = 1};
+  CHECK(toolsCall(interface, 8, query) == CUDA_SUCCESS);
+  CHECK(query.count == 2);
+
+  std::array<uint32_t, 3> tokens{};
+  ToolsDeviceListRequest all{.kind = 1, .capacity = 3, .tokens = tokens.data()};
+  CHECK(toolsCall(interface, 8, all) == CUDA_SUCCESS);
+  CHECK(all.count == 2);
+  CHECK(tokens == std::array<uint32_t, 3>{0x100, 0x101, 0});
+
+  for (const uint32_t capacity : {0U, 1U}) {
+    tokens = {};
+    ToolsDeviceListRequest some{.size = 0x18, .kind = 1, .capacity = capacity, .tokens = tokens.data()};
+    CHECK(toolsCall(interface, 8, some) == CUDA_SUCCESS);
+    CHECK(some.count == 2);
+    CHECK(tokens == std::array<uint32_t, 3>{capacity == 0 ? 0U : 0x100U, 0, 0});
+  }
+
+  tokens = {};
+  ToolsDeviceListRequest otherKind{.size = 0x18, .kind = 2, .capacity = 3, .tokens = tokens.data()};
+  CHECK(toolsCall(interface, 8, otherKind) == static_cast<CUresult>(5));
+  CHECK(tokens == std::array<uint32_t, 3>{});
+}
+
+TEST_CASE("CUDA tools device name copies as much of the device name as fits", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  const auto *const interface = toolsDeviceInterface();
+  const auto request = [](uint32_t token, uint32_t capacity) {
+    ToolsDeviceNameRequest result{.token = token, .capacity = capacity};
+    result.name.fill('x');
+    return result;
+  };
+  const auto text = [](const ToolsDeviceNameRequest &r) { return std::string(r.name.begin(), r.name.end()); };
+  const std::string name = "GeForce RTX 4060 Ti";
+
+  auto whole = request(0x100, 128);
+  CHECK(toolsCall(interface, 10, whole) == CUDA_SUCCESS);
+  CHECK(text(whole) == name + std::string(128 - name.size(), '\0'));
+
+  auto cut = request(0x100, 8);
+  CHECK(toolsCall(interface, 10, cut) == CUDA_SUCCESS);
+  CHECK(text(cut) == name.substr(0, 7) + std::string(1, '\0') + std::string(120, 'x'));
+
+  auto empty = request(0x100, 0);
+  CHECK(toolsCall(interface, 10, empty) == static_cast<CUresult>(5));
+  CHECK(text(empty) == std::string(128, 'x'));
+
+  auto unknown = request(0x101, 128);
+  CHECK(toolsCall(interface, 10, unknown) == static_cast<CUresult>(2));
+  CHECK(text(unknown) == std::string(128, 'x'));
+}
+
+TEST_CASE("CUDA tools device UUID matches the one the driver reports for each device", "[cuda][limits]") {
+  const gemstone_test::Environment devices(gemstone::environment::DeviceCount, "2");
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  const auto *const interface = toolsDeviceInterface();
+  for (const int device : {0, 1}) {
+    CUuuid expected{};
+    REQUIRE(cuDeviceGetUuid_v2(&expected, device) == CUDA_SUCCESS);
+    ToolsDeviceUuidRequest request{.token = 0x100U + static_cast<uint32_t>(device)};
+    CHECK(toolsCall(interface, 33, request) == CUDA_SUCCESS);
+    CHECK(std::memcmp(request.uuid.data(), expected.bytes, sizeof(expected.bytes)) == 0);
+  }
+  ToolsDeviceUuidRequest unknown{.size = 0x18, .token = 0x102};
+  CHECK(toolsCall(interface, 33, unknown) == static_cast<CUresult>(7));
+  CHECK(unknown.uuid == std::array<unsigned char, 16>{});
+}
+
+TEST_CASE("CUDA tools device info needs sizes that reach the info pointer and the token", "[cuda][limits]") {
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  for (const uint32_t size : {0x11U, 0x18U}) {
+    ToolsDeviceInfo info{.size = 0x1d};
+    ToolsDeviceInfoRequest request{.size = size, .token = 0x100, .info = &info};
+    CHECK(toolsCall(interface, 9, request) == CUDA_SUCCESS);
+    CHECK(info.architecture == 0x190);
+    CHECK(info.token == 0x100);
+  }
+
+  ToolsDeviceInfo untouched{.size = 0x20};
+  ToolsDeviceInfoRequest shortRequest{.size = 0x10, .token = 0x100, .info = &untouched};
+  CHECK(toolsCall(interface, 9, shortRequest) == static_cast<CUresult>(5));
+  ToolsDeviceInfo shortInfo{.size = 0x1c};
+  ToolsDeviceInfoRequest shortOutput{.size = 0x18, .token = 0x100, .info = &shortInfo};
+  CHECK(toolsCall(interface, 9, shortOutput) == static_cast<CUresult>(5));
+  CHECK(untouched.architecture + shortInfo.architecture == 0);
 }
 
 TEST_CASE("CUDA tools device handles are distinct per request and reject unknown devices", "[cuda][limits]") {

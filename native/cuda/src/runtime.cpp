@@ -3066,13 +3066,13 @@ std::array<unsigned char, 16> exportTableId(std::string_view hex) {
 
 const void *toolsInterfaceOfKind(int kind);
 
-constexpr uint32_t ToolsRequestSize = 0x20;
 constexpr uint32_t ToolsDeviceToken = 0x100;
 constexpr CUresult ToolsStatusBadToken = static_cast<CUresult>(2);
-constexpr CUresult ToolsStatusBadSize = static_cast<CUresult>(5);
+constexpr CUresult ToolsStatusBadParameter = static_cast<CUresult>(5);
 constexpr CUresult ToolsStatusBadDevice = static_cast<CUresult>(7);
 constexpr CUresult ToolsStatusUnsupported = static_cast<CUresult>(12);
 constexpr uint32_t ToolsClockKind = 2;
+constexpr uint32_t ToolsDeviceListKind = 1;
 
 struct ToolsDeviceInfo {
   uint32_t size;
@@ -3107,13 +3107,66 @@ struct ToolsClockRequest {
   uint64_t handle;
 };
 
+struct ToolsDeviceListRequest {
+  uint32_t size;
+  uint32_t kind;
+  uint32_t capacity;
+  uint32_t count;
+  uint32_t *tokens;
+};
+
+struct ToolsDeviceNameRequest {
+  uint32_t token;
+  uint32_t capacity;
+};
+
+struct ToolsDeviceUuidRequest {
+  uint32_t size;
+  uint32_t token;
+  CUuuid uuid;
+};
+
+std::optional<int> toolsTokenDevice(uint32_t token) {
+  const int device = static_cast<int>(token - ToolsDeviceToken);
+  if (token < ToolsDeviceToken || !validDevice(device)) return std::nullopt;
+  return device;
+}
+
+CUresult toolsDeviceList(ToolsDeviceListRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (request->kind != ToolsDeviceListKind) return ToolsStatusBadParameter;
+  request->count = static_cast<uint32_t>(deviceCountValue());
+  if (request->tokens)
+    for (uint32_t device = 0; device < std::min(request->capacity, request->count); ++device)
+      request->tokens[device] = ToolsDeviceToken + device;
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsDeviceName(ToolsDeviceNameRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (!toolsTokenDevice(request->token)) return ToolsStatusBadToken;
+  if (request->capacity == 0) return ToolsStatusBadParameter;
+  const auto name = deviceName();
+  const size_t copied = std::min<size_t>(name.size(), request->capacity - 1);
+  auto *const out = reinterpret_cast<char *>(request + 1);
+  std::memcpy(out, name.data(), copied);
+  std::memset(out + copied, 0, request->capacity - copied);
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsDeviceUuid(ToolsDeviceUuidRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  const auto device = toolsTokenDevice(request->token);
+  return device ? cuDeviceGetUuid_v2(&request->uuid, *device) : ToolsStatusBadDevice;
+}
+
 CUresult toolsDeviceInfo(ToolsDeviceInfoRequest *request) {
   if (!request) return CUDA_ERROR_INVALID_VALUE;
-  if (request->size < ToolsRequestSize) return ToolsStatusBadSize;
-  if (request->token < ToolsDeviceToken || !validDevice(static_cast<int>(request->token - ToolsDeviceToken))) return ToolsStatusBadToken;
+  if (request->size <= offsetof(ToolsDeviceInfoRequest, info)) return ToolsStatusBadParameter;
+  if (!toolsTokenDevice(request->token)) return ToolsStatusBadToken;
   auto *const info = request->info;
   if (!info) return CUDA_SUCCESS;
-  if (info->size < sizeof(ToolsDeviceInfo)) return ToolsStatusBadSize;
+  if (info->size <= offsetof(ToolsDeviceInfo, token)) return ToolsStatusBadParameter;
   const auto identity = describedChipIdentity();
   const auto capability = computeCapability();
   if (!identity || !capability) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools device info of a target without a chip identity");
@@ -3318,9 +3371,12 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
     {"f6d3f4d92de380409f0c058cf1b2906b", {{2, slotFunction(toolsDeviceModes)}}},
     {"41ae717d kind 4",
      {{4, slotFunction(toolsDeviceHandle)},
+      {8, slotFunction(toolsDeviceList)},
       {9, slotFunction(toolsDeviceInfo)},
+      {10, slotFunction(toolsDeviceName)},
       {12, slotFunction(toolsRequestUnsupported)},
       {29, slotFunction(toolsClock)},
+      {33, slotFunction(toolsDeviceUuid)},
       {62, slotFunction(toolsRequestAccepted)},
       {65, slotFunction(toolsRequestAccepted)},
       {72, slotFunction(toolsRequestAccepted)}}},
