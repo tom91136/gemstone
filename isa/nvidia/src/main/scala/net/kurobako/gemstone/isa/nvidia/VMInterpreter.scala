@@ -1402,15 +1402,25 @@ private[isa] object VMInterpreter {
     }
 
     private def clusterBarrier(cohort: Cohort, active: VMLaneMask, arrival: Boolean)(using Run): Unit = {
-      val phases  = clusterPhases
-      var invalid = false
+      val phases           = clusterPhases
+      var invalid          = false
+      val implicitArrivals = VMLaneMask.Builder()
       active.foreachLane { lane =>
+        val previous = phases.lanePhase(lane.raw)
         if (arrival) {
-          if (phases.lanePhase(lane.raw) > phases.waitedPhase(lane.raw)) invalid = true
+          if (previous > phases.waitedPhase(lane.raw)) invalid = true
           phases.lanePhase(lane.raw) = phases.sync.phase
-        } else if (phases.lanePhase(lane.raw) < 0) invalid = true
+        } else if (previous <= phases.waitedPhase(lane.raw)) {
+          phases.lanePhase(lane.raw) = phases.sync.phase
+          implicitArrivals.add(lane)
+        }
       }
       if (invalid) fail(Fault.Backend("cluster barrier requires one arrival before each wait"))
+      val implicitMask = implicitArrivals.result()
+      if (implicitMask.nonEmpty) {
+        phases.sync.arrived = true
+        phases.arrived = phases.arrived.union(implicitMask)
+      }
       if (arrival) {
         phases.sync.arrived = true
         phases.arrived = phases.arrived.union(active)

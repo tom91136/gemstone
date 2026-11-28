@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.ptx
 
 import execution.*
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.isa.nvidia.fixtures.*
@@ -93,6 +94,45 @@ class ClusterExecutionSuite extends Suite {
     )
     for (lane <- 0 until 64)
       assertEquals(memory.readInt32(memory.start.offset(lane.toLong * 4)), Right(42))
+  }
+
+  test("cluster wait without a separate arrival lets both CTAs exchange shared words") {
+    val kernel = compileKernel(""".version 8.6
+      |.target sm_100
+      |.address_size 64
+      |.visible .entry main(.param .u64 out)
+      |.reqnctapercluster 2, 1, 1
+      |{
+      | .shared .align 4 .u32 signal;
+      | .reg .u32 %rank, %peer, %value, %got;
+      | .reg .u64 %base, %offset;
+      | ld.param.u64 %base, [out];
+      | mov.u32 %rank, %cluster_ctarank;
+      | st.shared.u32 [signal], 0;
+      | barrier.cluster.wait;
+      | xor.b32 %peer, %rank, 1;
+      | mov.u32 %value, %rank;
+      | add.u32 %value, %value, 1;
+      | mapa.shared::cluster.u32 %remote, signal, %peer;
+      | st.shared::cluster.u32 [%remote], %value;
+      | barrier.cluster.wait;
+      | ld.shared.u32 %got, [signal];
+      | mul.wide.u32 %offset, %rank, 4;
+      | add.u64 %base, %base, %offset;
+      | st.global.u32 [%base], %got;
+      | ret;
+      |}""".stripMargin)
+    val memory = DeviceMemory(8)
+    assertSucceeded(
+      execute(
+        kernel,
+        2,
+        1,
+        Map(("out": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
+        memory
+      )
+    )
+    assertEquals(memory.ints(0, 2), Vec(2, 1))
   }
 
   test("failed cluster cancellation writes its response and completes the expected transaction") {
