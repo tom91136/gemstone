@@ -150,10 +150,14 @@ elseif(CONFORMANCE_BACKEND STREQUAL "hip")
   target_compile_definitions(unified PRIVATE UNIFIED_API_HIP=1)
   set(_unified_rocm_hints "${CMAKE_HIP_COMPILER_ROCM_ROOT}" "$ENV{ROCM_PATH}" /opt/rocm)
   if(CONFORMANCE_HIP_ENABLE_ROCBLAS)
+    set(_unified_rocblas_hints ${_unified_rocm_hints})
+    if(CONFORMANCE_ROCBLAS_REBUILT)
+      list(PREPEND _unified_rocblas_hints /opt/rocblas-rebuilt)
+    endif()
     find_path(ROCBLAS_INCLUDE_DIR rocblas/rocblas.h
-      HINTS ${_unified_rocm_hints} PATH_SUFFIXES include NO_DEFAULT_PATH REQUIRED)
+      HINTS ${_unified_rocblas_hints} PATH_SUFFIXES include NO_DEFAULT_PATH REQUIRED)
     find_library(ROCBLAS_LIBRARY rocblas
-      HINTS ${_unified_rocm_hints} PATH_SUFFIXES lib lib64 NO_DEFAULT_PATH REQUIRED)
+      HINTS ${_unified_rocblas_hints} PATH_SUFFIXES lib lib64 NO_DEFAULT_PATH REQUIRED)
     get_filename_component(ROCBLAS_LIBRARY_DIR "${ROCBLAS_LIBRARY}" DIRECTORY)
     conformance_runtime_plugins("${ROCBLAS_LIBRARY}")
     set(ROCBLAS_TENSILE_LIBRARY_DIR "${ROCBLAS_LIBRARY_DIR}/rocblas/library")
@@ -224,7 +228,7 @@ elseif(CONFORMANCE_BACKEND STREQUAL "hip")
     target_link_libraries(unified PRIVATE "${ROCBLAS_LIBRARY}")
   endif()
   if(CONFORMANCE_HIP_ENABLE_ROCBLAS)
-    install(DIRECTORY /opt/rocm/lib/rocblas/library DESTINATION lib/rocblas
+    install(DIRECTORY "${ROCBLAS_TENSILE_LIBRARY_DIR}" DESTINATION lib/rocblas
       COMPONENT support OPTIONAL PATTERN "TensileManifest.txt" EXCLUDE)
   endif()
 

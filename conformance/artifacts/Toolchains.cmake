@@ -1,6 +1,17 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/ContainerBuild.cmake")
 
+# rocm-7.1.1 rocBLAS ships no code objects for these; Tensile at that tag does not support gfx1033 or gfx1036
+set(gemstone_hip_rocblas_rebuilt_architectures gfx1011 gfx1031)
+
+set(conformance_rocblas_source_sha256 29d43270ccf5d4818d261993f964d4fce4bd0a55c2b6dde60d1529b6c227a873)
+set(conformance_tensile_source_sha256 12e3b538efe2069ecd77dfd0bc9309d6f067eab002f153ddbf8b20896ee46ec3)
+string(REPLACE ";" "," conformance_rocblas_rebuilt_architectures "${gemstone_hip_rocblas_rebuilt_architectures}")
+set(conformance_rocblas_rebuilt_build_arguments
+  --build-arg "ROCBLAS_SOURCE_SHA256=${conformance_rocblas_source_sha256}"
+  --build-arg "TENSILE_SOURCE_SHA256=${conformance_tensile_source_sha256}"
+  --build-arg "ROCBLAS_ARCHITECTURES=${conformance_rocblas_rebuilt_architectures}")
+
 # Every file .dockerignore lets into the build context can reach an image, so each one keys every image tag.
 function(conformance_context_inputs output)
   get_filename_component(context "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/.." ABSOLUTE)
@@ -111,6 +122,8 @@ function(conformance_support_key backend architecture compiler output)
   set(support "support")
   if(compiler STREQUAL "gcc")
     set(support "support-gcc")
+  elseif(backend STREQUAL "hip" AND architecture IN_LIST gemstone_hip_rocblas_rebuilt_architectures)
+    set(support "support-rocblas")
   elseif(backend STREQUAL "cuda")
     conformance_cuda_toolchain("${architecture}" unused_image unused_package support)
   elseif(backend STREQUAL "openacc")
@@ -189,6 +202,13 @@ function(conformance_toolchain backend architecture image_output dependency_outp
       list(APPEND build_arguments ${conformance_clang_build_arguments})
     endif()
   endif()
+  set(rocblas_rebuilt FALSE)
+  if(backend STREQUAL "hip" AND compiler STREQUAL "vendor" AND NOT lint
+      AND architecture IN_LIST gemstone_hip_rocblas_rebuilt_architectures)
+    set(rocblas_rebuilt TRUE)
+    set(stage "rocblas-rebuilt")
+    list(APPEND build_arguments ${conformance_rocblas_rebuilt_build_arguments})
+  endif()
   conformance_support_key("${backend}" "${architecture}" "${compiler}" support)
   if(backend STREQUAL "cuda")
     if(compiler STREQUAL "gcc")
@@ -207,6 +227,9 @@ function(conformance_toolchain backend architecture image_output dependency_outp
     list(APPEND build_arguments --build-arg "NVHPC_IMAGE=${nvhpc_image}" --build-arg "NVHPC_VERSION=${nvhpc_version}")
   else()
     set(key "${backend}")
+    if(rocblas_rebuilt)
+      string(APPEND key "-rocblas")
+    endif()
     if(backend STREQUAL "hip" OR backend STREQUAL "hsa")
       list(APPEND build_arguments --build-arg "ROCM_VERSION=${ROCM_VERSION}")
     endif()

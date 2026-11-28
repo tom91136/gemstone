@@ -370,6 +370,38 @@ ENV PATH="/opt/rocm/bin:/opt/rocm/llvm/bin:${PATH}" \
 RUN printf '%s\n' /opt/rocm/lib /opt/rocm/llvm/lib \
     > /etc/ld.so.conf.d/conformance.conf && ldconfig
 
+FROM toolchain-hip AS rocblas-rebuilt
+ARG ROCM_VERSION
+ARG ROCBLAS_SOURCE_SHA256
+ARG TENSILE_SOURCE_SHA256
+ARG ROCBLAS_ARCHITECTURES
+RUN apt-install git libmsgpack-cxx-dev python3-venv python3-pip
+RUN curl -fsSL "https://codeload.github.com/ROCm/rocBLAS/tar.gz/refs/tags/rocm-${ROCM_VERSION}" -o /tmp/rocblas.tar.gz \
+    && echo "${ROCBLAS_SOURCE_SHA256}  /tmp/rocblas.tar.gz" | sha256sum --check --strict \
+    && mkdir /opt/rocblas-src \
+    && tar -xzf /tmp/rocblas.tar.gz --strip-components=1 -C /opt/rocblas-src \
+    && rm /tmp/rocblas.tar.gz
+RUN curl -fsSL "https://codeload.github.com/ROCm/Tensile/tar.gz/refs/tags/rocm-${ROCM_VERSION}" -o /tmp/tensile.tar.gz \
+    && echo "${TENSILE_SOURCE_SHA256}  /tmp/tensile.tar.gz" | sha256sum --check --strict \
+    && mkdir /opt/tensile-src \
+    && tar -xzf /tmp/tensile.tar.gz --strip-components=1 -C /opt/tensile-src \
+    && rm /tmp/tensile.tar.gz
+RUN architectures=$(printf '%s' "${ROCBLAS_ARCHITECTURES}" | tr ',' ';') \
+    && cmake -S /opt/rocblas-src -B /opt/rocblas-build -G Ninja \
+       -DCMAKE_TOOLCHAIN_FILE=/opt/rocblas-src/toolchain-linux.cmake \
+       -DCMAKE_BUILD_TYPE=Release \
+       -DROCM_PATH=/opt/rocm -DROCM_DIR=/opt/rocm -DCMAKE_PREFIX_PATH=/opt/rocm \
+       -DCPACK_PACKAGING_INSTALL_PREFIX=/opt/rocblas-rebuilt \
+       -DCMAKE_INSTALL_PREFIX=/opt/rocblas-rebuilt \
+       -DGPU_TARGETS="${architectures}" -DTensile_ARCHITECTURE="${architectures}" \
+       -DTensile_TEST_LOCAL_PATH=/opt/tensile-src \
+       -DTensile_CODE_OBJECT_VERSION=default -DTensile_LOGIC=asm_full \
+       -DTensile_LIBRARY_FORMAT=msgpack -DTensile_SEPARATE_ARCHITECTURES=ON \
+       -DTensile_LAZY_LIBRARY_LOADING=ON -DBUILD_WITH_HIPBLASLT=OFF \
+       -DROCM_DISABLE_LDCONFIG=ON \
+    && ninja -C /opt/rocblas-build -j 8 install \
+    && rm -rf /opt/rocblas-src /opt/rocblas-build /opt/tensile-src
+
 FROM hsa-base AS toolchain-hsa
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
