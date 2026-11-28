@@ -453,6 +453,20 @@ class HalfSuite extends Suite {
     assertEquals(multiplyF32(aliased, inputs).map(_.head), inputs.map(products(_, _).head))
   }
 
+  // ptxas 13.3 for sm_75 encodes a repeated half immediate as a pair of operands on HMUL2.F32.
+  test("sm_75 HMUL2.F32 accepts a packed half immediate pair") {
+    val immediatePair = hmul2F32.map { instruction =>
+      if (instruction.mnemonic.raw == "HMUL2" && instruction.operands.head == operands("R13").head)
+        instruction.rewrite(operands = operands("R13, R2.H0_H0, 0.5, 0.5"))
+      else instruction
+    }
+    val cases = Vec(0x3c004000 -> 0x44004200, 0x80000000 -> 0xbc003c00)
+    assertEquals(
+      multiplyF32(immediatePair, cases).map(_.head),
+      cases.map((a, _) => java.lang.Float.floatToRawIntBits(binary16(a & 0xffff).toFloat * 0.5f))
+    )
+  }
+
   test("HMUL2.F32 lowers on other architectures and rejects mixed selector forms") {
     assert(hmul2F32.copy(sm = 89).lower(8, 8, 8).isRight)
     val mixed = hmul2F32.map { i =>

@@ -234,7 +234,12 @@ private object VMHalfCompiler {
     if (modifiers.contains(Modifier.F32)) {
       if (modifiers.exists(PartialFunction.cond(_) { case Modifier.MRG_H0 | Modifier.MRG_H1 => true }))
         unsupported("a binary32 result cannot merge")
-      requireOperands(3, s"${operation.mnemonic.raw}.F32 requires a destination and two sources")
+      // ptxas passes a packed immediate source as its two halves, high then low.
+      val packedImmediate = operands.size == 4 && immediate(operands(2)) && immediate(operands(3))
+      requireOperands(
+        if (packedImmediate) 4 else 3,
+        s"${operation.mnemonic.raw}.F32 requires a destination and two sources"
+      )
       scalar(kind, control, narrow)
     } else {
       val (values, next) = sources(1, 2, narrow, operands)
@@ -287,7 +292,7 @@ private object VMHalfCompiler {
       flipped(if (absolute) masked(selected, 0x7fffL) else selected, if (negative) 0x8000L else 0L)
     }
     val left  = half(operands(1))
-    val right = half(operands(2))
+    val right = half(operands(operands.size - 1))
     if (sm >= 75) {
       // the binary32 units compute the operation of the widened halves
       val result = temp()
