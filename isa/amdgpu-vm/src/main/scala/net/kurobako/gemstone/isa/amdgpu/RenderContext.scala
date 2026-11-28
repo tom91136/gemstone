@@ -141,12 +141,6 @@ private object RenderContext {
         value => Term.Step(target, value)
     }
 
-    /** A write of a dword to the SGPR `index` that never reaches the lane masks VCC and EXEC. */
-    def slotWrite(index: ScalarRegisterIndex): Term => Term.Step = index.raw match {
-      case Fixed.VccLo | Fixed.VccHi | Fixed.ExecLo | Fixed.ExecHi => value => Term.Step("_", value)
-      case _                                                       => scalarWrite(index)
-    }
-
     def scalarPair(index: ScalarRegisterIndex): Term = index.raw match {
       case Fixed.VccLo  => vcc
       case Fixed.ExecLo => exec

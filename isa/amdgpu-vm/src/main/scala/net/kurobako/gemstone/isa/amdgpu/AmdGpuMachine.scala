@@ -87,9 +87,6 @@ private trait AmdGpuMachine[V, L, D, F[_]]
   /** `value` written to the scalar register `target`, then `next`. */
   inline def writeWord(target: ScalarRegisterIndex, value: V)(inline next: => F[Int]): F[Int]
 
-  /** `value` stored in the scalar slot `target` without reaching the lane masks, then `next`. */
-  inline def writeSlot(target: ScalarRegisterIndex, value: V)(inline next: => F[Int]): F[Int]
-
   /** The low dword of M0, which relative moves offset their SGPRs by. */
   inline def relativeOffset: V
 

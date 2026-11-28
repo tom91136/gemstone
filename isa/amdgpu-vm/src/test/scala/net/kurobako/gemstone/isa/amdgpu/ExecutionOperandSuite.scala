@@ -805,6 +805,66 @@ class ExecutionOperandSuite extends Suite {
     }
   }
 
+  test("scalar loads into VCC and EXEC reach the lane masks") {
+    import InstructionSource.{Constant, Scalar, VectorRegister}
+    val pointer = Vec(
+      Instruction.VReadLane(4, VectorRegister(0), Constant(0)),
+      Instruction.VReadLane(5, VectorRegister(1), Constant(0))
+    )
+    val descriptor = Vec(Instruction.SMove(6, Constant(16)), Instruction.SMove(7, Constant(0)))
+    for {
+      dest <- Vec[Int in 0 ~ 127](106, 107, 126)
+      load <- Vec(
+        Instruction.SLoad(dest, 1, 4, 8L, None),
+        Instruction.SBufferLoad(dest, 1, 4, 8L, None, 4, signed = false)
+      )
+    } {
+      val operations = (pointer ++ descriptor) ++ Vec(
+        load,
+        Instruction.SBinary(ScalarBinaryOperation.AddU32, 8, Scalar(dest), Constant(1)),
+        Instruction.SMove(126, Constant(0xffffffffL)),
+        Instruction.VMove(2, Scalar(8))
+      )
+      assertEquals(runSequence(Target("gfx1200"), operations), 0x89ab8081, s"$load")
+    }
+  }
+
+  test("scalar addresses and offsets read VCC") {
+    import InstructionSource.{Constant, Scalar, VectorRegister}
+    val pointer = Vec(
+      Instruction.VReadLane(4, VectorRegister(0), Constant(0)),
+      Instruction.VReadLane(5, VectorRegister(1), Constant(0))
+    )
+    val cases = Vec(
+      Vec(Instruction.SMove64(106, Scalar(4)), Instruction.SLoad(8, 1, 106, 8L, None)),
+      Vec(Instruction.SMove(106, Constant(8)), Instruction.SLoad(8, 1, 4, 0L, Some(106))),
+      Vec(Instruction.SMove(107, Constant(8)), Instruction.SLoad(8, 1, 4, 0L, Some(107)))
+    )
+    for (load <- cases) {
+      val operations = (pointer ++ load) :+ Instruction.VMove(2, Scalar(8))
+      assertEquals(runSequence(Target("gfx1200"), operations), 0x89ab8080, s"$load")
+    }
+    val global = Vec(
+      Instruction.SMove64(106, Scalar(4)),
+      Instruction.VMove(3, Constant(0)),
+      Instruction.Load(2, MemoryAddress.Global(3, Some(106), 8), 4, false, LoadPlacement.Full)
+    )
+    assertEquals(runSequence(Target("gfx1200"), pointer ++ global), 0x89ab8080)
+  }
+
+  test("scalar operations that keep their destination read VCC") {
+    import InstructionSource.{Constant, Scalar}
+    for (dest <- Vec[Int in 0 ~ 127](106, 107)) {
+      val operations = Vec(
+        Instruction.SMove(dest, Constant(0x100)),
+        Instruction.SAddImmediate(dest, 1),
+        Instruction.SUnary(ScalarUnaryOperation.SetBit32, dest, Constant(4)),
+        Instruction.VMove(2, Scalar(dest))
+      )
+      assertEquals(runSequence(Target("gfx1200"), operations), 0x111, s"s$dest")
+    }
+  }
+
   test("condition sources read current SCC, VCCZ and EXECZ state") {
     val target = Target("gfx1036")
     // LLVM gfx1036 encodings of s_mov_b32 s22, src_scc/src_vccz/src_execz.

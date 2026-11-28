@@ -662,7 +662,6 @@ private object VMInterpreter {
     private val reads = AddressSpace.ReadRangeBuffer(waveSize.widen[Int > 0])
     // the wave's ordinal within its workgroup, which the timeline names the unit by
     private val waveIndex: Int >= 0 = (localStart / waveSize).unsafe[Int >= 0]
-    private val scalar              = Array.ofDim[Long](128)
     private val vector              = VectorRegisters(waveSize)
     private val accumulator         = VectorRegisters(waveSize)
     private val routed              = Array.ofDim[Long](lanes)
@@ -672,6 +671,7 @@ private object VMInterpreter {
     // in vcc_hi (s107), so the upper half survives a comparison while s106/s107 still round-trip through the register.
     private val carry        = LaneBits(lanes, 0L)
     private val active       = LaneBits(lanes, geometry.liveLanes(group, localStart.unsafe[Int >= 0], lanes))
+    private val scalar       = ScalarRegisters(carry, active)
     private var scalarCarry  = false
     private var mode         = kernel.initialMode
     private val modeWritable = ModeRegister.writable(program.isa)
@@ -768,14 +768,10 @@ private object VMInterpreter {
     }
 
     def source(value: InstructionSource, lane: Int >= 0): Long = value match {
-      case InstructionSource.Scalar(register) if register.raw == Fixed.VccLo  => Bits.low32(carry.register).toLong
-      case InstructionSource.Scalar(register) if register.raw == Fixed.VccHi  => Bits.high32(carry.register).toLong
-      case InstructionSource.Scalar(register) if register.raw == Fixed.ExecLo => Bits.low32(active.register).toLong
-      case InstructionSource.Scalar(register) if register.raw == Fixed.ExecHi => Bits.high32(active.register).toLong
-      case InstructionSource.Scalar(index)                                    => scalar(index)
-      case InstructionSource.VectorRegister(index)                            => vector(index)(lane)
-      case InstructionSource.DPP                                              => routed(lane)
-      case InstructionSource.Condition(condition)                             => if (holds(condition)) 1L else 0L
+      case InstructionSource.Scalar(index)                         => scalar(index)
+      case InstructionSource.VectorRegister(index)                 => vector(index)(lane)
+      case InstructionSource.DPP                                   => routed(lane)
+      case InstructionSource.Condition(condition)                  => if (holds(condition)) 1L else 0L
       case InstructionSource.HighHalf(half)                        => Bits.low16(source(half, lane) >>> 16).toLong
       case InstructionSource.Selected(part, selection, signExtend) =>
         Bits.low32(Execute.selectedPart(source(part, lane), selection, signExtend)).toLong
@@ -785,12 +781,9 @@ private object VMInterpreter {
     }
 
     def sourceScalar64(value: InstructionSource): Long = value match {
-      case InstructionSource.Scalar(register) if register.raw == Fixed.VccLo  => carry.register
-      case InstructionSource.Scalar(register) if register.raw == Fixed.VccHi  => Bits.high32(carry.register).toLong
-      case InstructionSource.Scalar(register) if register.raw == Fixed.ExecLo => active.register
-      case InstructionSource.Scalar(register) if register.raw == Fixed.ExecHi => Bits.high32(active.register).toLong
-      case InstructionSource.Scalar(index)                                    => pair(scalar, index)
-      case InstructionSource.Condition(condition)                             => if (holds(condition)) 1L else 0L
+      case InstructionSource.Scalar(index) if index.raw == Fixed.VccHi || index.raw == Fixed.ExecHi => scalar(index)
+      case InstructionSource.Scalar(index)                         => pair(scalar, index)
+      case InstructionSource.Condition(condition)                  => if (holds(condition)) 1L else 0L
       case InstructionSource.HighHalf(half)                        => Bits.low16(sourceScalar64(half) >>> 16).toLong
       case InstructionSource.Selected(part, selection, signExtend) =>
         Bits.low32(Execute.selectedPart(sourceScalar64(part), selection, signExtend)).toLong
@@ -816,20 +809,11 @@ private object VMInterpreter {
       case _                              => source64(value, lane)
     }
 
-    def writeScalar64(dest: ScalarRegisterIndex, value: Long): Unit = dest.raw match {
-      case Fixed.VccLo  => carry.register = value
-      case Fixed.ExecLo => active.register = value
-      case index        => if (index != discarded) setPair(scalar, dest, value)
-    }
+    def writeScalar64(dest: ScalarRegisterIndex, value: Long): Unit =
+      if (dest.raw != discarded) setPair(scalar, dest, value)
 
-    def writeScalar32(dest: ScalarRegisterIndex, value: Long): Unit = dest.raw match {
-      case Fixed.VccLo => carry.register = (carry.register & 0xffffffff00000000L) | Bits.low32(value).toLong
-      case Fixed.VccHi =>
-        carry.register = (carry.register & 0xffffffffL) | (Bits.low32(value).toLong << 32)
-      case Fixed.ExecLo => active.register = (active.register & 0xffffffff00000000L) | Bits.low32(value).toLong
-      case Fixed.ExecHi => active.register = (active.register & 0xffffffffL) | (Bits.low32(value).toLong << 32)
-      case index        => if (index != discarded) scalar(index) = Bits.low32(value).toLong
-    }
+    def writeScalar32(dest: ScalarRegisterIndex, value: Long): Unit =
+      if (dest.raw != discarded) scalar(dest) = Bits.low32(value).toLong
 
     /** A source resolved once per instruction: a register array read by lane, a uniform value, or a source that still
       * depends on the lane. Bound as a register pair, it reads the register and its successor, and `read` says how any
@@ -2132,11 +2116,6 @@ private object VMInterpreter {
 
     inline def writeWord(target: ScalarRegisterIndex, value: Long)(inline next: => Flow[Int]): Flow[Int] = {
       writeScalar32(target, value)
-      next
-    }
-
-    inline def writeSlot(target: ScalarRegisterIndex, value: Long)(inline next: => Flow[Int]): Flow[Int] = {
-      if (target.raw != discarded) scalar(target) = value
       next
     }
 
@@ -4852,13 +4831,13 @@ private object VMInterpreter {
   def dppLaneEnabled(lane: Lane, rowMask: Int, bankMask: Int): Boolean =
     (rowMask & (1 << (lane / 16))) != 0 && (bankMask & (1 << ((lane >>> 2) & 3))) != 0
 
-  private def pair(registers: Array[Long], first: ScalarRegisterIndex): Long =
+  private def pair(registers: ScalarRegisters, first: ScalarRegisterIndex): Long =
     Bits.join32(registers(first), registers(first.offsetBy(1)))
 
   private def pair(registers: VectorRegisters, first: VectorRegisterIndex, lane: Int >= 0): Long =
     Bits.join32(registers(first)(lane), registers(first.offsetBy(1))(lane))
 
-  private def setPair(registers: Array[Long], first: ScalarRegisterIndex, value: Long): Unit = {
+  private def setPair(registers: ScalarRegisters, first: ScalarRegisterIndex, value: Long): Unit = {
     val high = first.offsetBy(1)
     registers(first) = Bits.low32(value).toLong
     registers(high) = Bits.high32(value).toLong

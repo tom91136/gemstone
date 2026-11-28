@@ -107,9 +107,6 @@ private class AmdGpuMachineRender(naming: RenderContext.Names, immediate: => Ter
   inline def writeWord(target: ScalarRegisterIndex, value: Term)(inline next: => Term.Steps): Term.Steps =
     Term.Steps(naming.scalarWrite(target)(value)) ++ next
 
-  inline def writeSlot(target: ScalarRegisterIndex, value: Term)(inline next: => Term.Steps): Term.Steps =
-    Term.Steps(naming.slotWrite(target)(value)) ++ next
-
   inline def relativeOffset: Term = naming.m0
 
   inline def scalarAt(index: Term): Term =

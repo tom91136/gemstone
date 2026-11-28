@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import EncodingConstants.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.vm.*
@@ -153,6 +154,35 @@ private object VMState {
     def nonEmpty: Boolean            = bitCount != 0
     def first: Option[Int in 0 ~ 63] =
       Option.when(value != 0L)(java.lang.Long.numberOfTrailingZeros(value).unsafe[Int in 0 ~ 63])
+  }
+
+  class ScalarRegisters(vcc: LaneBits, exec: LaneBits) {
+    private val registers = Array.ofDim[Long](128)
+
+    def apply(index: Int): Long = index match {
+      case Fixed.VccLo  => low(vcc)
+      case Fixed.VccHi  => high(vcc)
+      case Fixed.ExecLo => low(exec)
+      case Fixed.ExecHi => high(exec)
+      case _            => registers(index)
+    }
+
+    def update(index: Int, value: Long): Unit = index match {
+      case Fixed.VccLo  => setLow(vcc, value)
+      case Fixed.VccHi  => setHigh(vcc, value)
+      case Fixed.ExecLo => setLow(exec, value)
+      case Fixed.ExecHi => setHigh(exec, value)
+      case _            => registers(index) = value
+    }
+
+    private def low(mask: LaneBits): Long  = Bits.low32(mask.register).toLong
+    private def high(mask: LaneBits): Long = Bits.high32(mask.register).toLong
+
+    private def setLow(mask: LaneBits, value: Long): Unit =
+      mask.register = (mask.register & 0xffffffff00000000L) | Bits.low32(value).toLong
+
+    private def setHigh(mask: LaneBits, value: Long): Unit =
+      mask.register = (mask.register & 0xffffffffL) | (Bits.low32(value).toLong << 32)
   }
 
   /** Dense interpreter register banks are allocated on first access; null is the allocation-free hot-path sentinel. */

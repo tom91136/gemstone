@@ -78,7 +78,7 @@ private object ScalarControl {
       dest: ScalarRegisterIndex,
       offset: Int in 0 ~ 31,
       size: Int in 1 ~ 32
-  ): F[Int] = machine.writeSlot(
+  ): F[Int] = machine.writeWord(
     dest,
     algebra.and(
       algebra.shiftRightLogical(machine.modeRegister, algebra.literal(offset.toLong)),
@@ -122,14 +122,14 @@ private object ScalarControl {
       clock: Clock
   ): F[Int] = clock match {
     case Clock.ShaderCycles =>
-      machine.writeSlot(dest, algebra.and(machine.clock(clock), algebra.literal(0xfffffL)))(machine.advance)
+      machine.writeWord(dest, algebra.and(machine.clock(clock), algebra.literal(0xfffffL)))(machine.advance)
     case Clock.ShaderCyclesHigh =>
-      machine.writeSlot(
+      machine.writeWord(
         dest,
         algebra.and(algebra.shiftRightLogical(machine.clock(clock), algebra.literal(32L)), algebra.literal(0x0fffffffL))
       )(machine.advance)
     case Clock.ShaderCyclesLow =>
-      machine.writeSlot(dest, algebra.and(machine.clock(clock), algebra.literal(0xffffffffL)))(machine.advance)
+      machine.writeWord(dest, algebra.and(machine.clock(clock), algebra.literal(0xffffffffL)))(machine.advance)
     case _ => machine.writePair(dest, machine.clock(clock))(machine.advance)
   }
 

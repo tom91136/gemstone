@@ -61,13 +61,13 @@ class ScalarControlSuite extends Suite {
     assertEquals(run(Instruction.Trap(7)), Left("AMDGPU s_trap 7 at pc 0x0"))
   }
 
-  test("a MODE read into VCC stores the slot and leaves the lane mask as it was") {
+  test("a MODE read into VCC reaches the lane mask") {
     assertEquals(
       run(
         Instruction.SSetMode(0, 4, constant(0xf)),
         Instruction.SMove(EncodingConstants.Fixed.VccLo, constant(0)),
         Instruction.SGetMode(EncodingConstants.Fixed.VccLo, 0, 4),
-        Instruction.Branch(ScalarBranchCondition.VccZero, 5),
+        Instruction.Branch(ScalarBranchCondition.VccNonZero, 5),
         Instruction.Trap(1),
         Instruction.End
       ),
