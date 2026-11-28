@@ -306,16 +306,20 @@ std::optional<std::string> ptxTargetError(std::string_view ptx) {
          + "'\nptxas fatal   : Ptx assembly aborted due to errors\n";
 }
 
+void writeErrorLog(char *buffer, size_t capacity, const std::string &message) {
+  if (!buffer || capacity == 0) return;
+  const size_t bytes = std::min(capacity - 1, message.size());
+  std::memcpy(buffer, message.data(), bytes);
+  buffer[bytes] = '\0';
+}
+
 void writeJitErrorLog(CUjit_option *options, void **values, unsigned count, const std::string &message) {
   for (unsigned index = 0; index < count; ++index) {
     if (options[index] != CU_JIT_ERROR_LOG_BUFFER || !values[index]) continue;
     size_t capacity = 0;
     for (unsigned other = 0; other < count; ++other)
       if (options[other] == CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES) capacity = reinterpret_cast<size_t>(values[other]);
-    if (capacity == 0) return;
-    const size_t bytes = std::min(capacity - 1, message.size());
-    std::memcpy(values[index], message.data(), bytes);
-    static_cast<char *>(values[index])[bytes] = '\0';
+    writeErrorLog(static_cast<char *>(values[index]), capacity, message);
     return;
   }
 }
@@ -5749,15 +5753,9 @@ CUresult cuLinkAddData_v2(CUlinkState state, CUjitInputType type, void *data, si
     const auto *end = static_cast<const char *>(std::memchr(source, '\0', size));
     const size_t sourceSize = end ? static_cast<size_t>(end - source) : size;
     if (sourceSize == 0) return CUDA_ERROR_INVALID_VALUE;
-    if (!sassCodeRequired()) {
-      if (const auto error = ptxTargetError({source, sourceSize})) {
-        if (link->errorLog && link->errorLogCapacity != 0) {
-          const size_t bytes = std::min(link->errorLogCapacity - 1, error->size());
-          std::memcpy(link->errorLog, error->data(), bytes);
-          link->errorLog[bytes] = '\0';
-        }
-        return CUDA_ERROR_INVALID_PTX;
-      }
+    if (const auto error = ptxTargetError({source, sourceSize})) {
+      writeErrorLog(link->errorLog, link->errorLogCapacity, *error);
+      return CUDA_ERROR_INVALID_PTX;
     }
     if (!linkAppend(link, source, sourceSize)) return CUDA_ERROR_UNKNOWN;
     if (sassCodeRequired()) link->modules.emplace_back(source, sourceSize);

@@ -265,22 +265,44 @@ TEST_CASE("CUDA SASS routes link several PTX inputs into a cubin", "[cuda][code-
   CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
 }
 
-TEST_CASE("CUDA SASS routes report PTX that nvJitLink cannot compile for the device architecture", "[cuda][code-mode]") {
+TEST_CASE("CUDA SASS routes reject a PTX target above the device when adding link data", "[cuda][code-mode]") {
   const FakeNvJitLink jit("1");
   const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "sass");
   FailureSession session;
   const gemstone_test::Environment unsupported(gemstone::environment::TargetArch, "sm_70");
   const auto loads = session.fixture.programLoads.load();
   CHECK(session.load(Ptx) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  std::vector<char> log(4096);
+  log[0] = 0;
+  CUjit_option options[] = {CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES};
+  void *values[] = {log.data(), reinterpret_cast<void *>(log.size())};
   CUlinkState state = nullptr;
-  REQUIRE(cuLinkCreate(0, nullptr, nullptr, &state) == CUDA_SUCCESS);
+  REQUIRE(cuLinkCreate_v2(2, options, values, &state) == CUDA_SUCCESS);
   std::string ptx(Ptx);
-  REQUIRE(cuLinkAddData(state, CU_JIT_INPUT_PTX, ptx.data(), ptx.size() + 1, nullptr, 0, nullptr, nullptr) == CUDA_SUCCESS);
-  void *image = nullptr;
-  size_t size = 0;
-  CHECK(cuLinkComplete(state, &image, &size) == CUDA_ERROR_NO_BINARY_FOR_GPU);
+  CHECK(cuLinkAddData(state, CU_JIT_INPUT_PTX, ptx.data(), ptx.size() + 1, nullptr, 0, nullptr, nullptr) == CUDA_ERROR_INVALID_PTX);
+  CHECK(std::string(log.data()) == "ptxas fatal   : SM version specified by .target is higher than default SM version assumed\n");
   CHECK(session.fixture.programLoads.load() == loads);
   CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA SASS routes reject an invalid PTX target when adding link data", "[cuda][code-mode]") {
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "sass");
+  const FailureSession session;
+  const auto add = [&](const char *target, const char *expected) {
+    std::vector<char> log(4096);
+    log[0] = 0;
+    CUjit_option options[] = {CU_JIT_ERROR_LOG_BUFFER, CU_JIT_ERROR_LOG_BUFFER_SIZE_BYTES};
+    void *values[] = {log.data(), reinterpret_cast<void *>(log.size())};
+    std::string ptx = std::string(".version 3.1\n.target ") + target + "\n.address_size 64";
+    CUlinkState state = nullptr;
+    REQUIRE(cuLinkCreate_v2(2, options, values, &state) == CUDA_SUCCESS);
+    CHECK(cuLinkAddData_v2(state, CU_JIT_INPUT_PTX, ptx.data(), ptx.size(), "dummy", 0, nullptr, nullptr) == CUDA_ERROR_INVALID_PTX);
+    CHECK(std::string(log.data()) == expected);
+    CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
+  };
+  add("sm_999",
+      "ptxas application ptx input, line 2; fatal   : Unsupported .target 'sm_999'\nptxas fatal   : Ptx assembly aborted due to errors\n");
+  add("sm_90", "ptxas fatal   : SM version specified by .target is higher than default SM version assumed\n");
 }
 
 TEST_CASE("CUDA SASS routes map nvJitLink compile failures to driver errors", "[cuda][code-mode]") {
