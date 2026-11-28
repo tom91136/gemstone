@@ -6,6 +6,7 @@ import net.kurobako.gemstone.binary.Widths.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.*
+import net.kurobako.gemstone.isa.catalogue.FloatEncoding
 import net.kurobako.gemstone.isa.nvidia.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.Instruction.*
@@ -407,8 +408,9 @@ private object VMFloatingCompiler {
     }
   }
 
-  /** ptxas prints binary16 and bfloat16 immediate sources as decimal literals, which decode to `Operand.Floating`.
-    * Those operands carry their value, not the half-width bits the conversion expects.
+  /** ptxas prints binary16 and bfloat16 immediate sources as decimal literals, which decode to `Operand.Floating`, or
+    * encodes them as a half-width payload inside a wider field. Both carry the value, not the half-width bits the
+    * conversion expects in the low half of a register.
     */
   private def halfSource(operand: Operand, bfloat16: Boolean)(using context: VMCompilationContext): Value = {
     import context.*
@@ -418,6 +420,9 @@ private object VMFloatingCompiler {
           if (bfloat16) IEEE754.doubleToBfloat16(if (negativeZero) -0.0 else value.toDouble).toLong
           else IEEE754.floatToBinary16(if (negativeZero) -0.0f else value.toFloat).toLong
         Value.Immediate(bits & 0xffffL)
+      case Operand.FloatingBits(FloatEncoding.E8M7Imm, _, encoded) => Value.Immediate((encoded.toLong >>> 16) & 0xffffL)
+      case Operand.FloatingBits(FloatEncoding.BF16Imm | FloatEncoding.F16Imm, _, encoded) =>
+        Value.Immediate(encoded.toLong & 0xffffL)
       case other => source(other)
     }
   }
