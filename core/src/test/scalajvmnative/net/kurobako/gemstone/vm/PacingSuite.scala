@@ -27,6 +27,12 @@ class PacingSuite extends Suite {
 
   private def finished(thread: Thread): Boolean = { thread.join(10000L); !thread.isAlive }
 
+  private def until(condition: => Boolean): Boolean = {
+    val deadline = 10.seconds.fromNow
+    while (!condition && deadline.hasTimeLeft()) Thread.sleep(1L)
+    condition
+  }
+
   test("an unengaged launch lets a group run any distance ahead of an idle one") {
     val pacing          = Pacing(2)
     val idle            = pacing.join()
@@ -149,9 +155,9 @@ class PacingSuite extends Suite {
     pacing.engage()
     val slowest         = pacing.join()
     val (leader, steps) = stepping(pacing.join(), 5000)
-    Thread.sleep(Settle)
-    val ahead = steps.get()
-    assert(ahead <= Pacing.Skew + 1, ahead)
+    assert(until(steps.get() >= Pacing.Skew))
+    val held = steps.get()
+    assert(held <= Pacing.Skew + 1, held)
     (0 until 5000).foreach(_ => slowest.step())
     assert(finished(leader))
     assertEquals(steps.get(), 5000)
