@@ -105,6 +105,37 @@ CUgraphNodeType nodeType(CUgraphNode node) {
   return type;
 }
 
+struct CaptureProbeRow {
+  int status{};
+  int nodeType{};
+  size_t bytesize{};
+};
+
+CaptureProbeRow captureProbeRow(const char *call, const char *stream) {
+  std::ifstream input(GRAPH_CAPTURE_GOLDEN);
+  REQUIRE(input.good());
+  std::string line;
+  while (std::getline(input, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::vector<std::string> fields;
+    size_t begin = 0;
+    for (size_t at = 0; at <= line.size(); ++at) {
+      if (at == line.size() || line[at] == '\t') {
+        fields.push_back(line.substr(begin, at - begin));
+        begin = at + 1;
+      }
+    }
+    if (fields.size() < 3 || fields[0] != call || fields[1] != stream) continue;
+    CaptureProbeRow row;
+    row.status = std::stoi(fields[2]);
+    if (fields.size() > 3 && !fields[3].empty()) row.nodeType = std::stoi(fields[3]);
+    if (fields.size() > 4 && !fields[4].empty()) row.bytesize = static_cast<size_t>(std::stoull(fields[4]));
+    return row;
+  }
+  FAIL("no recorded probe row for " << call << " on " << stream);
+  return {};
+}
+
 } // namespace
 
 TEST_CASE("stream capture records async memset and copy without running them", "[cuda][graph][capture]") {
@@ -401,6 +432,36 @@ TEST_CASE("captured nodes keep their memset and memcpy kinds", "[cuda][graph][ca
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuMemFree_v2(source) == CUDA_SUCCESS);
   REQUIRE(cuMemFree_v2(target) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("captured async allocation is a memory allocation node", "[cuda][graph][capture][memory]") {
+  const auto recorded = captureProbeRow("cuMemAllocAsync", "capture");
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUdeviceptr ptr = 0;
+
+  REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  CHECK(cuMemAllocAsync(&ptr, recorded.bytesize, stream) == static_cast<CUresult>(recorded.status));
+  CUgraph graph = nullptr;
+  REQUIRE(cuStreamEndCapture(stream, &graph) == CUDA_SUCCESS);
+
+  size_t count = 0;
+  REQUIRE(cuGraphGetNodes(graph, nullptr, &count) == CUDA_SUCCESS);
+  REQUIRE(count == 1);
+  CUgraphNode node = nullptr;
+  REQUIRE(cuGraphGetNodes(graph, &node, &count) == CUDA_SUCCESS);
+  CHECK(static_cast<int>(nodeType(node)) == recorded.nodeType);
+  CUDA_MEM_ALLOC_NODE_PARAMS params{};
+  REQUIRE(cuGraphMemAllocNodeGetParams(node, &params) == CUDA_SUCCESS);
+  CHECK(params.dptr == ptr);
+  CHECK(params.bytesize == recorded.bytesize);
+
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(ptr, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 

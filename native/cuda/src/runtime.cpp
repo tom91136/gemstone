@@ -4559,7 +4559,21 @@ CUresult cuMemAllocPitch_v2(CUdeviceptr *pointer, size_t *pitch, size_t width, s
   return CUDA_SUCCESS;
 }
 
-CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream) { return allocateFromPool(pointer, size, DefaultMemoryPool); }
+struct MemAllocNodeParameters {
+  CUdeviceptr pointer{};
+  size_t bytesize{};
+};
+
+CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream stream) {
+  const auto status = allocateFromPool(pointer, size, DefaultMemoryPool);
+  if (status != CUDA_SUCCESS) return status;
+  if (captures.capturing(stream)) {
+    gemstone::graph::Work work = [] { return static_cast<int32_t>(CUDA_SUCCESS); };
+    auto parameters = std::make_shared<MemAllocNodeParameters>(MemAllocNodeParameters{.pointer = *pointer, .bytesize = size});
+    captures.record(stream, Kind::MemAlloc, work, std::move(parameters));
+  }
+  return CUDA_SUCCESS;
+}
 
 CUresult cuMemAllocFromPoolAsync(CUdeviceptr *pointer, size_t size, CUmemoryPool pool, CUstream) {
   return allocateFromPool(pointer, size, reinterpret_cast<uintptr_t>(pool));
@@ -6492,6 +6506,7 @@ const char *graphNodeKind(Kind kind) {
     case Kind::Host: return "host";
     case Kind::Empty: return "empty";
     case Kind::Work: return "work";
+    case Kind::MemAlloc: return "memalloc";
   }
   return "empty";
 }
@@ -6657,7 +6672,20 @@ CUresult cuGraphNodeGetType(CUgraphNode node, CUgraphNodeType *type) {
     case Kind::Host: *type = CU_GRAPH_NODE_TYPE_HOST; break;
     case Kind::Empty: *type = CU_GRAPH_NODE_TYPE_EMPTY; break;
     case Kind::Work: return CUDA_ERROR_NOT_SUPPORTED;
+    case Kind::MemAlloc: *type = CU_GRAPH_NODE_TYPE_MEM_ALLOC; break;
   }
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphMemAllocNodeGetParams(CUgraphNode node, CUDA_MEM_ALLOC_NODE_PARAMS *params) {
+  if (!node || !params) return CUDA_ERROR_INVALID_VALUE;
+  const auto *target = reinterpret_cast<gemstone::graph::Node *>(node);
+  if (target->kind != Kind::MemAlloc) return CUDA_ERROR_INVALID_HANDLE;
+  const auto *kept = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&target->parameters);
+  if (!kept || !*kept) return CUDA_ERROR_INVALID_HANDLE;
+  *params = {};
+  params->bytesize = (*kept)->bytesize;
+  params->dptr = (*kept)->pointer;
   return CUDA_SUCCESS;
 }
 

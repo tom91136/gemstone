@@ -1,0 +1,7 @@
+# RTX 4060 Ti sm_89, driver 620.70.06, CUDA 13.3 headers
+# Calls made while a stream capture is active; values recorded from the real driver.
+# status is the CUresult; node_type is the CUgraphNodeType produced by the call.
+call	stream	status	node_type	bytesize
+cuMemAllocAsync	capture	0	10	4096
+cuStreamAddCallback	capture	900		
+cuStreamAddCallback	foreign	0		

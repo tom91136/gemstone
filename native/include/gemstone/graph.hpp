@@ -14,7 +14,7 @@
 
 namespace gemstone::graph {
 
-enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work };
+enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc };
 
 enum class Outcome { Ok, InvalidValue, InvalidHandle, Unsupported, Isolation, Unmatched, TopologyChanged, Invalidated };
 
