@@ -25,6 +25,15 @@ class EmittedInstructionSuite extends Suite {
   private def same(sm: Int, body: String, expected: Long)(using munit.Location): Unit =
     lanes(sm, body, Vec.fill(32)(expected.toInt))
 
+  // ptxas 13.3 lowers numba's nv_bfloat16 -> int16 cast on sm_90 to this decimal immediate-source form.
+  test("sm_90 F2I.S16.BF16.TRUNC.NTZ writes the rounded short through a U16 store") {
+    check(
+      90,
+      "LDC.64 R2, c[0x0][0x160]\nF2I.S16.BF16.TRUNC.NTZ R19, 3.140625\nSTG.E.U16 [R2.64], R19\nEXIT",
+      Vec(3)
+    )
+  }
+
   // __floats2half2_rn and __floats2bfloat162_rn: cvt.rn.f16x2.f32 and cvt.rn.bf16x2.f32 put their first source in the
   // upper half.
   for (

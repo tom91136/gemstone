@@ -407,6 +407,21 @@ private object VMFloatingCompiler {
     }
   }
 
+  /** ptxas prints binary16 and bfloat16 immediate sources as decimal literals, which decode to `Operand.Floating`.
+    * Those operands carry their value, not the half-width bits the conversion expects.
+    */
+  private def halfSource(operand: Operand, bfloat16: Boolean)(using context: VMCompilationContext): Value = {
+    import context.*
+    operand match {
+      case Operand.Floating(value, _, negativeZero) =>
+        val bits =
+          if (bfloat16) IEEE754.doubleToBfloat16(if (negativeZero) -0.0 else value.toDouble).toLong
+          else IEEE754.floatToBinary16(if (negativeZero) -0.0f else value.toFloat).toLong
+        Value.Immediate(bits & 0xffffL)
+      case other => source(other)
+    }
+  }
+
   private def floatToInteger()(using context: VMCompilationContext): Unit = {
     import context.*
     requireModifiers(floatToIntegerModifiers)
@@ -421,8 +436,8 @@ private object VMFloatingCompiler {
     if ((double || half) && modifiers.contains(Modifier.FTZ)) unsupported(s"F2I.${modifiers.mkString(".")}")
     val (input, format) =
       if (double) (doubleSource(operands(1)), NumericFormat.IEEE(64))
-      else if (modifiers.contains(Modifier.F16)) (source(operands(1)), NumericFormat.IEEE(16))
-      else if (modifiers.contains(Modifier.BF16)) (source(operands(1)), NumericFormat.BF16)
+      else if (modifiers.contains(Modifier.F16)) (halfSource(operands(1), false), NumericFormat.IEEE(16))
+      else if (modifiers.contains(Modifier.BF16)) (halfSource(operands(1), true), NumericFormat.BF16)
       else if (modifiers.contains(Modifier.FTZ)) (flushFloat(floatSource(operands(1))), NumericFormat.IEEE(32))
       else (floatSource(operands(1)), NumericFormat.IEEE(32))
     store(

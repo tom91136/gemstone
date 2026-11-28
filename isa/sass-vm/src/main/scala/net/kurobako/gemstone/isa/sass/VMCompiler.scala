@@ -502,8 +502,9 @@ private object VMCompiler {
           else emit(Move(result.slot, value, bits))
           if (negative) emit(IntegerUnary(IntegerUnaryOperation.Negate, result.slot, result, bits))
           result
-        case value @ (Operand.Integer(_) | Operand.Bits(_, _))                      => literal(value)
-        case Operand.FloatingBits(_, encodedWidth, encoded) if encodedWidth == bits =>
+        case value @ (Operand.Integer(_) | Operand.Bits(_, _)) => literal(value)
+        case Operand.FloatingBits(_, encodedWidth, encoded)
+            if encodedWidth == bits || (bits == 32 && encodedWidth == 16) =>
           Value.Immediate(encoded.toLong)
         case other => unsupported(s"unsupported source $other")
       }
