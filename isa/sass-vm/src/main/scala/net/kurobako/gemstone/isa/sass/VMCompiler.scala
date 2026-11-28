@@ -572,9 +572,10 @@ private object VMCompiler {
         def add(offset: Value): Unit = emit(IntegerBinary(IntegerOperation.Add, result.slot, result, offset, 64))
         if (mode.contains(AddressMode.U32) && uniformBase.nonEmpty) {
           val base = uniformBase.get
-          if (!global || sm < 75 || base.index >= 255 || operand.displacement != 0 || operand.scale != 1)
+          if (!global || sm < 75 || base.index >= 255 || operand.scale != 1)
             unsupported("unsupported uniform-only .U32 global address")
           emit(MoveCombine(result.slot, Vec(register(base), register(base, 1)), 32))
+          if (operand.displacement != 0) add(literal(Operand.Integer(operand.displacement)))
         } else {
           // Global and generic addresses are 64-bit under .E or a .64 base, else 32-bit; uniform-only bases are pairs.
           val wide = global &&

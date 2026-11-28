@@ -76,6 +76,15 @@ class MemoryFormSuite extends Suite {
     assertEquals(output, Vec.tabulate(256)(i => written.getOrElse(i, 0.toByte)))
   }
 
+  test("sm_100 uniform-only .U32 global addresses apply their displacement") {
+    val text = "MOV R6, 0x11223344; LDC.64 UR4, c[0x0][0x160]; STG.E.64 [UR4.64+0x8], R6; " +
+      "LDG.E.64 R2, [UR4.U32+0x8]; STG.E [UR4.64], R2; EXIT"
+    assert(program(100, text).function.instructions.exists(i =>
+      i.operands.exists(o => OperandPrinter.print(o).toOption.exists(_.contains("UR4.U32+0x8")))
+    ))
+    check(100, text, Vec(0x11223344, 0, 0x11223344, 0))
+  }
+
   test("sm_120 local accesses add the uniform frame base to the lane's register") {
     val kernel = load(120, Fixture.listing("localOffsetsSm120"), "local_offsets")
     assert(kernel.function.instructions.exists(i =>
