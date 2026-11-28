@@ -147,7 +147,8 @@ object RegisterUses {
             Instruction.PredicateCompare | Instruction.PredicateUnary | Instruction.PredicateBinary |
             Instruction.Branch | Instruction.BranchTable | Instruction.BarrierSync | Instruction.BarrierArrive |
             Instruction.BarrierReduce | Instruction.Atomic | Instruction.AtomicCompareExchange |
-            Instruction.WarpReduce | Instruction.Convergence | Instruction.ReturnStackPush |
+            Instruction.AtomicCompareExchangeWide | Instruction.WarpReduce | Instruction.Convergence |
+            Instruction.ReturnStackPush |
             Instruction.ReturnStackPop | Instruction.ReturnStackSave | Instruction.WarpBarrier | Instruction.Call |
             Instruction.CallBuiltin) | Instruction.NoOp | Instruction.Yield | Instruction.Spin | Instruction.Fence |
           Instruction.Trap | Instruction.Return | Instruction.Exit => controlOps(instruction)
@@ -471,6 +472,8 @@ object RegisterUses {
         writeOptional(destination); readValues(Vec(address, source))
       case Instruction.AtomicCompareExchange(destination, address, comparator, source, _, _) =>
         writeRegister(destination); readValues(Vec(address, comparator, source))
+      case Instruction.AtomicCompareExchangeWide(destinations, address, comparators, sources, _) =>
+        destinations.foreach(writeRegister); readValues((address +: comparators) ++ sources)
       case Instruction.WarpReduce(destination, source, memberMask, _, _) =>
         writeRegister(destination); readValues(Vec(source, memberMask))
       case Instruction.Fence =>

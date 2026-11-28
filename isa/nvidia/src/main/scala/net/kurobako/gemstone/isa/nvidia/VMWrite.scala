@@ -21,4 +21,12 @@ private enum VMWrite {
       target: AtomicTarget,
       update: AtomicUpdate
   )
+  case AtomicWide(
+      lane: WorkgroupLane,
+      destinations: Vec[VMIR.Register],
+      address: Long,
+      comparators: Vec[Long],
+      sources: Vec[Long],
+      target: AtomicTarget
+  )
 }

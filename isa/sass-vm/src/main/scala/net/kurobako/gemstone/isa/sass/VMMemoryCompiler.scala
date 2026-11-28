@@ -145,7 +145,8 @@ private object VMMemoryCompiler {
     Modifier.SYS,
     Modifier.CTA,
     Modifier.SM,
-    Modifier.VC
+    Modifier.VC,
+    Modifier.`128`
   )
   private val textureLoadModifiers = Set(Modifier.LZ, Modifier.P, Modifier.T, Modifier.NODEP)
   private val ignoredTextureFields = Vec("TOFF1", "NDV", "DC")
@@ -522,6 +523,8 @@ private object VMMemoryCompiler {
     if (floating && selected != Modifier.ADD) unsupported("floating atomics other than ADD are not implemented")
     // CAST stores and reports as CAST.SPIN does on an RTX 4060 Ti; SPIN only hints at contention
     if (modifiers.contains(Modifier.SPIN) && selected != Modifier.CAST) unsupported("SPIN requires CAST")
+    val wide = modifiers.contains(Modifier.`128`)
+    if (wide && selected != Modifier.CAS) unsupported("128-bit atomics other than CAS are not implemented")
     val bits: ScalarBitWidth =
       if (
         modifiers.exists(PartialFunction.cond(_) { case Modifier.`64` | Modifier.U64 | Modifier.S64 | Modifier.F64 =>
@@ -549,36 +552,49 @@ private object VMMemoryCompiler {
       case _                            => false
     }
     val pointer = address(values(first), !shared, sharedAccess = shared)
-    val value   = source(values(first + 1), bits)
-    val result  = temp()
     // ATOM and RED take generic addresses, which may name shared memory of this or another cluster CTA.
     val space = operation.form match {
       case _: Form.Atoms | _: Form.Reds => MemorySpace.Shared
       case _: Form.Atom | _: Form.Red   => MemorySpace.Generic
       case _                            => MemorySpace.Global
     }
-    emit(
-      if (selected == Modifier.CAS || spin)
-        AtomicCompareExchange(result.slot, pointer, value, source(values(first + 2), bits), bits, space)
-      else
-        Atomic(
-          Some(result.slot),
+    if (wide) {
+      emit(
+        AtomicCompareExchangeWide(
+          Vec.tabulate(4)(index => destination(values.head, index).slot),
           pointer,
-          value,
-          bits,
-          space,
-          packed match {
-            case Some(Modifier.F16x2) => AtomicOperation.PackedHalfAdd
-            case Some(_)              => AtomicOperation.PackedBFloat16Add
-            case None if floating     => AtomicOperation.FloatAdd
-            case None                 => selected.atomicOperation(signed)
-          }
+          Vec.tabulate(4)(index => register(values(first + 1), index)),
+          Vec.tabulate(4)(index => register(values(first + 2), index)),
+          space
         )
-    )
-    if (spin) {
-      val stored = compare(Comparison.Equal, NumericFormat.Bits(if (bits == 64) 64 else 32), result, value)
-      if (!performed && predicated) writePredicate(values.head, stored) else store(values.head, bit(stored, bits), bits)
-    } else if (!reduction) store(values.head, result, bits)
+      )
+    } else {
+      val value  = source(values(first + 1), bits)
+      val result = temp()
+      emit(
+        if (selected == Modifier.CAS || spin)
+          AtomicCompareExchange(result.slot, pointer, value, source(values(first + 2), bits), bits, space)
+        else
+          Atomic(
+            Some(result.slot),
+            pointer,
+            value,
+            bits,
+            space,
+            packed match {
+              case Some(Modifier.F16x2) => AtomicOperation.PackedHalfAdd
+              case Some(_)              => AtomicOperation.PackedBFloat16Add
+              case None if floating     => AtomicOperation.FloatAdd
+              case None                 => selected.atomicOperation(signed)
+            }
+          )
+      )
+      if (spin) {
+        val stored = compare(Comparison.Equal, NumericFormat.Bits(if (bits == 64) 64 else 32), result, value)
+        if (!performed && predicated) writePredicate(values.head, stored)
+        else store(values.head, bit(stored, bits), bits)
+      } else if (!reduction) store(values.head, result, bits)
+    }
   }
 
   private def keplerReadOnlyLoad()(using context: VMCompilationContext): Unit = {

@@ -17,10 +17,12 @@ private object VMSemantics {
   def stage(instruction: Instruction, sinks: LaneLoop): Either[Fault, Unit] =
     NvidiaStaged.staged(Execute, instruction)(sinks)(Unstaged)
 
-  def execute(instruction: Instruction, sinks: LaneLoop): Either[Fault, Step] = {
-    val staged = stage(instruction, sinks)
-    if (staged eq Unstaged) executeStaged(instruction, sinks.context)
-    else advance(staged)
+  def execute(instruction: Instruction, sinks: LaneLoop): Either[Fault, Step] = instruction match {
+    case wide: Instruction.AtomicCompareExchangeWide =>
+      advance(sinks.compareExchangeWide(wide.destinations, wide.address, wide.comparators, wide.sources, wide.space))
+    case _ =>
+      val staged = stage(instruction, sinks)
+      if (staged eq Unstaged) executeStaged(instruction, sinks.context) else advance(staged)
   }
 
   private inline def advance(result: Either[Fault, Unit]): Either[Fault, Step] = result match {

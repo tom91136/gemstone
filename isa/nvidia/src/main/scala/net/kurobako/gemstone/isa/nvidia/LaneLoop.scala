@@ -893,4 +893,32 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
       space = space
     )
   }
+
+  def compareExchangeWide(
+      destinations: Vec[Register],
+      address: Value,
+      comparators: Vec[Value],
+      sources: Vec[Value],
+      space: MemorySpace
+  ): Either[Fault, Unit] = {
+    def lanes(context: VMContext, effects: VMWriteBuffer): Either[Fault, Unit] = everyLane(context) { lane =>
+      val raw = context.read(lane, address)
+      VMMemoryAccess.misaligned(context, MemoryAccess.Global(false), lane, raw, 16) match {
+        case fault: Fault => Left(fault)
+        case null         =>
+          val target = VMMemoryAccess.atomicTarget(context, space, raw, 64)
+          VMObservation.atomic(context, lane, raw, 16L, target == AtomicTarget.Shared)
+          effects.stage(VMWrite.AtomicWide(
+            lane,
+            destinations,
+            raw,
+            comparators.map(context.read(lane, _)),
+            sources.map(context.read(lane, _)),
+            target
+          ))
+          Completed
+      }
+    }
+    lanes(context, effects)
+  }
 }

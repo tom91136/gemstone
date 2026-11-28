@@ -13,7 +13,8 @@ object Pipes {
     case Instruction.LoadVector(_, _, _, _, access) => access != MemoryAccess.Parameter
     case Instruction.Store(_, _, _, access)         => access != MemoryAccess.Parameter
     case Instruction.StoreVector(_, _, _, access)   => access != MemoryAccess.Parameter
-    case _: (Instruction.Atomic | Instruction.AtomicCompareExchange | Instruction.AsyncCopy |
+    case _: (Instruction.Atomic | Instruction.AtomicCompareExchange | Instruction.AtomicCompareExchangeWide |
+          Instruction.AsyncCopy |
           Instruction.AsyncBulkStore | Instruction.AsyncBulkCopy | Instruction.AsyncBulkReduce |
           Instruction.AsyncSharedStore | Instruction.Texture | Instruction.TensorMapCopy |
           Instruction.SharedLockLoad | Instruction.SharedStoreUnlock | Instruction.TensorMemoryLoad |
@@ -88,7 +89,8 @@ object Pipes {
           Instruction.SharedLockLoad | Instruction.SharedStoreUnlock | Instruction.PredicateCompare |
           Instruction.PredicateUnary | Instruction.PredicateBinary | Instruction.Branch | Instruction.BranchTable |
           Instruction.BarrierSync | Instruction.BarrierArrive | Instruction.BarrierReduce | Instruction.Atomic |
-          Instruction.AtomicCompareExchange | Instruction.WarpReduce | Instruction.Convergence |
+          Instruction.AtomicCompareExchange | Instruction.AtomicCompareExchangeWide | Instruction.WarpReduce |
+          Instruction.Convergence |
           Instruction.ReturnStackPush | Instruction.ReturnStackPop | Instruction.ReturnStackSave |
           Instruction.WarpBarrier | Instruction.Call | Instruction.CallBuiltin) => None
   }

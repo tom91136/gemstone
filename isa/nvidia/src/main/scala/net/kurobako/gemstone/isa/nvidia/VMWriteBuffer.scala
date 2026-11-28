@@ -145,6 +145,8 @@ private class VMWriteBuffer(capacity: Int > 0 = 64) {
       validate(memory, address.raw, bytes.nonNegativeSize).left.map(located(_, pc, lane))
     case VMWrite.Atomic(lane, _, address, width, AtomicTarget.Device, _) =>
       validate(memory, address, width.toScalarByteWidth).left.map(located(_, pc, lane))
+    case VMWrite.AtomicWide(lane = lane, address = address, target = AtomicTarget.Device) =>
+      validate(memory, address, 16).left.map(located(_, pc, lane))
     case _ => Completed
   }
 
@@ -160,6 +162,18 @@ private class VMWriteBuffer(capacity: Int > 0 = 64) {
           case Right(previous) =>
             destination.foreach(frame(lane).setRegister(_, Bits.truncate(previous, width)))
             Completed
+        }
+      case VMWrite.AtomicWide(lane, destinations, address, comparators, sources, AtomicTarget.Device) =>
+        memory.read(GuestAddress(address), 16) match {
+          case Left(fault) => Left(fault)
+          case Right(old)  =>
+            val previous = Vec.tabulate(4)(index => LittleEndian.decode(old, index * 4, 4))
+            val matches  = previous == comparators.map(_ & 0xffffffffL)
+            destinations.zip(previous).foreach((register, word) => frame(lane).setRegister(register, word))
+            if (matches) {
+              val bytes = Vec.from(sources.flatMap(word => LittleEndian.toVec(word & 0xffffffffL, 4)))
+              memory.write(GuestAddress(address), bytes)
+            } else Completed
         }
       case _ =>
         applyOnChip(frame, workgroup, write)
@@ -182,8 +196,28 @@ private class VMWriteBuffer(capacity: Int > 0 = 64) {
       val previous = Bits.truncate(workgroup.readLocal(lane, address, width), width)
       workgroup.writeLocal(lane, address, width, change(previous))
       destination.foreach(frame(lane).setRegister(_, previous))
+    case VMWrite.AtomicWide(lane, destinations, address, comparators, sources, AtomicTarget.Shared) =>
+      val bytes = Array.ofDim[Byte](16)
+      workgroup.readSharedBytes(address, bytes, from = 0, count = 16)
+      val previous = Vec.tabulate(4)(index => LittleEndian.decode(bytes, index * 4, 4))
+      val matches  = previous == comparators.map(_ & 0xffffffffL)
+      if (matches) {
+        val updated = Array.ofDim[Byte](16)
+        Vec.indices(4).foreach(index => LittleEndian.write(sources(index) & 0xffffffffL, updated, index * 4, 4))
+        workgroup.writeSharedBytes(address, updated, from = 0, count = 16)
+      }
+      destinations.zip(previous).foreach((register, word) => frame(lane).setRegister(register, word))
+    case VMWrite.AtomicWide(lane, destinations, address, comparators, sources, AtomicTarget.Local) =>
+      val previous = Vec.tabulate(4)(index => workgroup.readLocal(lane, address + index * 4L, 32))
+      val matches  = previous == comparators.map(_ & 0xffffffffL)
+      if (matches)
+        Vec.indices(4).foreach { index =>
+          val offset = address + index.toLong * 4L
+          workgroup.writeLocal(lane, offset, 32, sources(index) & 0xffffffffL)
+        }
+      destinations.zip(previous).foreach((register, word) => frame(lane).setRegister(register, word))
     case VMWrite.Memory(_, _, _, _, _) | VMWrite.MemoryBytes(_, _, _) |
-        VMWrite.Atomic(target = AtomicTarget.Device) => ()
+        VMWrite.Atomic(target = AtomicTarget.Device) | VMWrite.AtomicWide(target = AtomicTarget.Device) => ()
   }
 
   /** Validates every memory destination before applying anything, so a faulting instruction has no effect. */

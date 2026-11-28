@@ -1740,6 +1740,13 @@ private[isa] object VMIR {
         width: ScalarBitWidth,
         space: MemorySpace
     )
+    case AtomicCompareExchangeWide(
+        destinations: Vec[Register],
+        address: Value,
+        comparators: Vec[Value],
+        sources: Vec[Value],
+        space: MemorySpace
+    )
     case WarpReduce(
         destination: Register,
         source: Value,

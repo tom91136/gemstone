@@ -85,6 +85,17 @@ class AtomicSuite extends Suite {
     )
   }
 
+  test("sm_90 ATOMG.E.CAS.128 exchanges four words") {
+    check(
+      90,
+      "MOV R4, c[0x0][0x160]; MOV R5, c[0x0][0x164]; " +
+        "MOV R8, RZ; MOV R9, RZ; MOV R10, RZ; MOV R11, RZ; " +
+        "MOV R12, 0x1; MOV R13, RZ; MOV R14, 0x2; MOV R15, RZ; " +
+        "ATOMG.E.CAS.128.STRONG.GPU PT, R16, [R4.64], R8, R12; EXIT",
+      Vec(1, 0, 2, 0)
+    )
+  }
+
   test("sm_80 generic ATOM.E.ARRIVE.64 arrives on a shared mbarrier as ATOMS.ARRIVE.64 does") {
     check(
       80,
