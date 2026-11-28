@@ -1055,12 +1055,16 @@ private object VMCompiler {
       high: Boolean,
       target: Target
   ): Instruction =
-    if (
-      halfResultDefined(opcode, target) && !writesSource(encoding) &&
-      (encodingHalves(encoding) & 8) != 0 && (high || preservesHighHalf(target))
-    )
-      Instruction.VHalfResult(operation, destination, high)
-    else operation
+    operation match {
+      case _: Instruction.VConvertNarrow => operation
+      case _                             =>
+        if (
+          halfResultDefined(opcode, target) && !writesSource(encoding) &&
+          (encodingHalves(encoding) & 8) != 0 && (high || preservesHighHalf(target))
+        )
+          Instruction.VHalfResult(operation, destination, high)
+        else operation
+    }
 
   // Opcodes whose IR applies the VOP3 clamp bit itself.
   private lazy val ClampingVOP3Opcodes: Set[Opcode] = Set(
@@ -2032,6 +2036,12 @@ private object VMCompiler {
   private def shaderCycles(encoded: Long, target: Target): Boolean =
     selects(encoded, target, "HW_REG_SHADER_CYCLES", 0L, 20L)
 
+  private def shaderCyclesHigh(encoded: Long, target: Target): Boolean =
+    selects(encoded, target, "HW_REG_SHADER_CYCLES_HI", 0L, 32L)
+
+  private def shaderCyclesLow(encoded: Long, target: Target): Boolean =
+    selects(encoded, target, "HW_REG_SHADER_CYCLES_LO", 0L, 32L)
+
   /** Whether a HWREG selector reads TRAPSTS.MEM_VIOL alone, the flag LLVM tests to retry a GWS operation the hardware
     * declined before GFX10.
     */
@@ -2097,6 +2107,10 @@ private object VMCompiler {
             machine.scalarOperand(EncodingField.SDST).map(Instruction.SGetMode(_, offset, size))
           case None if shaderCycles(encoded, target) =>
             machine.scalarOperand(EncodingField.SDST).map(Instruction.SReadClock(_, Clock.ShaderCycles))
+          case None if shaderCyclesHigh(encoded, target) =>
+            machine.scalarOperand(EncodingField.SDST).map(Instruction.SReadClock(_, Clock.ShaderCyclesHigh))
+          case None if shaderCyclesLow(encoded, target) =>
+            machine.scalarOperand(EncodingField.SDST).map(Instruction.SReadClock(_, Clock.ShaderCyclesLow))
           // a memory violation faults the launch and GWS operations always complete, so the flag stays clear
           case None if memoryViolation(encoded, target) =>
             machine.scalarOperand(EncodingField.SDST).map(Instruction.SMove(_, InstructionSource.Constant(0)))

@@ -178,11 +178,13 @@ object InstructionSemantics {
     case Instruction.GlobalWaveSync(name = _) =>
       "a GWS semaphore operation, which only a cooperative dispatch has the resources for"
     case Instruction.Sleep => "a sleep, during which the other workgroups of a cooperative dispatch run"
-    case Instruction.SReadClock(clock = Clock.Shader)       => "a read of the shader clock"
-    case Instruction.SReadClock(clock = Clock.ShaderCycles) => "a read of the shader cycle counter"
-    case Instruction.SReadClock(clock = Clock.RealTime)     => "a read of the real-time clock"
-    case Instruction.SGetPc(dest = _)                       => "a read of the program counter"
-    case Instruction.SReadWaveId(dest = _)                  => "a read of the wave's index among its workgroup's waves"
+    case Instruction.SReadClock(clock = Clock.Shader)           => "a read of the shader clock"
+    case Instruction.SReadClock(clock = Clock.ShaderCycles)     => "a read of the shader cycle counter"
+    case Instruction.SReadClock(clock = Clock.ShaderCyclesHigh) => "a read of the shader cycle counter's high word"
+    case Instruction.SReadClock(clock = Clock.ShaderCyclesLow)  => "a read of the shader cycle counter's low word"
+    case Instruction.SReadClock(clock = Clock.RealTime)         => "a read of the real-time clock"
+    case Instruction.SGetPc(dest = _)                           => "a read of the program counter"
+    case Instruction.SReadWaveId(dest = _) => "a read of the wave's index among its workgroup's waves"
     case _: (Instruction.SubvectorLoopRelative | Instruction.SubvectorLoop) =>
       "a loop over the halves of a wave64's lanes, which runs its body once for each half that has active lanes"
     case Instruction.Load(address = MemoryAddress.Buffer(resource = _)) =>

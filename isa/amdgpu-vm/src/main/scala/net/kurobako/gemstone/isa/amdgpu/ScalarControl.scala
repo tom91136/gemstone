@@ -123,6 +123,13 @@ private object ScalarControl {
   ): F[Int] = clock match {
     case Clock.ShaderCycles =>
       machine.writeSlot(dest, algebra.and(machine.clock(clock), algebra.literal(0xfffffL)))(machine.advance)
+    case Clock.ShaderCyclesHigh =>
+      machine.writeSlot(
+        dest,
+        algebra.and(algebra.shiftRightLogical(machine.clock(clock), algebra.literal(32L)), algebra.literal(0x0fffffffL))
+      )(machine.advance)
+    case Clock.ShaderCyclesLow =>
+      machine.writeSlot(dest, algebra.and(machine.clock(clock), algebra.literal(0xffffffffL)))(machine.advance)
     case _ => machine.writePair(dest, machine.clock(clock))(machine.advance)
   }
 

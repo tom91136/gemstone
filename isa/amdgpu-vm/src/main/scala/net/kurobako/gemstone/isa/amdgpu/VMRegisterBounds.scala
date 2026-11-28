@@ -40,7 +40,7 @@ private object VMRegisterBounds {
       case i: Instruction.SMove64    => scalarSpan(i.dest, 2) && source(i.src)
       case i: Instruction.SGetPc     => scalarSpan(i.dest, 2)
       case i: Instruction.SReadClock =>
-        scalarSpan(i.dest, if (i.clock == Clock.ShaderCycles) 1 else 2)
+        scalarSpan(i.dest, if (i.clock.writesPair) 2 else 1)
       case i: Instruction.SSetPc     => source(i.src)
       case i: Instruction.SSwapPc    => scalarSpan(i.dest, 2) && source(i.src)
       case i: Instruction.SSaveExec  => scalarSpan(i.dest, i.width / 32) && source(i.src)

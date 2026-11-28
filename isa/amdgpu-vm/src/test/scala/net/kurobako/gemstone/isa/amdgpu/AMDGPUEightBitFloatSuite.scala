@@ -15,6 +15,7 @@ import net.kurobako.gemstone.testing.*
 class AMDGPUEightBitFloatSuite extends Suite {
   private val gfx942  = Target("gfx942")
   private val gfx950  = Target("gfx950")
+  private val gfx1200 = Target("gfx1200")
   private val gfx1201 = Target("gfx1201")
 
   /** `result` after `code` with v2 to v5 holding `inputs`, MODE.FP16_OVFL set when `saturating`. */
@@ -73,5 +74,12 @@ class AMDGPUEightBitFloatSuite extends Suite {
     assertEquals(Vec(4, 5).map(run(gfx1201, pair, Vec(0x3c380000L), _)), Vec(0x3f000000L, one))
     val stochastic = Vec(0x05, 0x40, 0x6b, 0xd7, 0x02, 0x07, 0x02, 0x00)
     assertEquals(run(gfx1201, stochastic, Vec(0x3f880000L, 0xffffffffL, 0L, 0x12345678L)), 0x12395678L)
+  }
+
+  test("GFX12 packs BF8 bytes into the whole word OP_SEL names") {
+    val packHigh = Vec(0x04, 0x40, 0x6a, 0xd7, 0x02, 0x07, 0x02, 0x02)
+    val inputs   = Vec(one, 0xc0000000L, 0x12345678L, 0L)
+    assertEquals(run(gfx1200, packHigh, inputs, 4), 0xc03c5678L)
+    assertEquals(run(gfx1201, packHigh, inputs, 4), 0xc03c5678L)
   }
 }

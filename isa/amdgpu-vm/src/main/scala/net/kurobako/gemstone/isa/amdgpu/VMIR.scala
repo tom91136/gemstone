@@ -264,9 +264,11 @@ private object VMIR {
     case And, AndNot, Or, Xor, OrNot, Nand, Nor, Xnor, NotAnd, NotOr
   }
 
-  /** The clocks a wave reads: the shader clock, its low 20 bits, and the 100 MHz real-time clock. */
+  /** The clocks a wave reads: the shader clock, its cycle counter and split halves, and the 100 MHz real-time clock. */
   enum Clock derives CanEqual {
-    case Shader, ShaderCycles, RealTime
+    case Shader, ShaderCycles, ShaderCyclesHigh, ShaderCyclesLow, RealTime
+
+    def writesPair: Boolean = this == Shader || this == RealTime
   }
 
   /** The counters a wait names. The declaration order is the observer's target numbering. */

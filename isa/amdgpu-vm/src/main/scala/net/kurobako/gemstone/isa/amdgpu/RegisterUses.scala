@@ -249,7 +249,7 @@ private object RegisterUses {
       case i: Instruction.SSetMode           => use(source(i.src), Unused)
       case i: Instruction.SGetMode           => use(Unused, scalar(i.dest))
       case i: Instruction.SGetPc             => use(Unused, scalar(i.dest, 2))
-      case i: Instruction.SReadClock         => use(Unused, scalar(i.dest, if (i.clock == Clock.ShaderCycles) 1 else 2))
+      case i: Instruction.SReadClock         => use(Unused, scalar(i.dest, if (i.clock.writesPair) 2 else 1))
       case i: Instruction.SReadWaveId        => use(Unused, scalar(i.dest))
       case i: Instruction.SSetPc             => use(source(i.src, 2), Unused)
       case i: Instruction.SSwapPc            => use(source(i.src, 2), scalar(i.dest, 2))

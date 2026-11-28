@@ -3081,6 +3081,18 @@ class ExecutionOperandSuite extends Suite {
     ) < (1 << 20))
   }
 
+  test("GFX12 reads the split shader cycle counter through S_GETREG_B32") {
+    val gfx1200 = Target("gfx1200")
+    assertEquals(decoded(gfx1200, 0x1e, 0xf8, 0x80, 0xb8), Instruction.SReadClock(0, Clock.ShaderCyclesHigh))
+    assertEquals(decoded(gfx1200, 0x1d, 0xf8, 0x80, 0xb8), Instruction.SReadClock(0, Clock.ShaderCyclesLow))
+    def read(clock: Clock): Int = runSequence(
+      gfx1200,
+      Vec(Instruction.SReadClock(0, clock), Instruction.VMove(2, InstructionSource.Scalar(0)))
+    )
+    assert(read(Clock.ShaderCyclesHigh) < (1 << 28))
+    assert(read(Clock.ShaderCyclesLow) >= 0)
+  }
+
   test("scalar bit scans, masks, counts and complements set SCC as CDNA3 ISA 12.1, 12.3 and 12.4 define") {
     val target = Target("gfx900")
     // s1, s[2:3] and s[4:5] hold the operands, SCC starts clear unless `carry`; v2 reads `read` afterwards, and SCC
