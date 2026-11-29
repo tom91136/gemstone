@@ -1,5 +1,7 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import CodeKernels.*
+import EncodingConstants.*
 import IntegerSemantics.*
 import VMIR.*
 import fixtures.*
@@ -7,8 +9,10 @@ import laneRuns.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
+import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
 
 class AMDGPUMemorySuite extends Suite {
@@ -538,6 +542,23 @@ class AMDGPUMemorySuite extends Suite {
       VMCompiler.decodeInstruction(indexed, Target("gfx1100")),
       Right(Instruction.Load(7, MemoryAddress.Buffer(None, 20, Some(3), 0, Some(1)), 4, false, LoadPlacement.Full))
     )
+  }
+
+  test("global store resolves a vcc scalar base through the carried register pair") {
+    import InstructionSource.*
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 64)
+    val address    = memory.address(allocation, 0L).value.raw
+    val operations = Vec(
+      Instruction.SMove64(Fixed.VccLo, Constant(address)),
+      Instruction.VMove(0, Constant(0L)),
+      Instruction.VMove(1, Constant(0x12345678L)),
+      Instruction.Store(1, MemoryAddress.Global(0, Some(Fixed.VccLo), 8), 4, false),
+      Instruction.End
+    )
+    assertEquals(runIR(operations, memory, codeKernel(target = Target("gfx1151"))), Right(()))
+    assertEquals(memory.getInt(allocation, 8), 0x12345678)
   }
 
 }
