@@ -1,16 +1,41 @@
 include_guard(GLOBAL)
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/ContainerBuild.cmake")
 
-# rocm-7.1.1 rocBLAS ships no code objects for these; Tensile at that tag does not support gfx1033 or gfx1036
-set(gemstone_hip_rocblas_rebuilt_architectures gfx1011 gfx1031)
+# rocm-7.1.1 rocBLAS ships no code objects for these routes; Tensile at that tag lacks the dev architectures
+set(conformance_rocblas_release 7.1.1)
+set(conformance_rocblas_tensile_tag_architectures gfx1011 gfx1031)
+set(conformance_rocblas_tensile_dev_architectures gfx1033 gfx1036)
+set(gemstone_hip_rocblas_rebuilt_architectures
+  ${conformance_rocblas_tensile_tag_architectures} ${conformance_rocblas_tensile_dev_architectures})
 
 set(conformance_rocblas_source_sha256 29d43270ccf5d4818d261993f964d4fce4bd0a55c2b6dde60d1529b6c227a873)
 set(conformance_tensile_source_sha256 12e3b538efe2069ecd77dfd0bc9309d6f067eab002f153ddbf8b20896ee46ec3)
-string(REPLACE ";" "," conformance_rocblas_rebuilt_architectures "${gemstone_hip_rocblas_rebuilt_architectures}")
-set(conformance_rocblas_rebuilt_build_arguments
-  --build-arg "ROCBLAS_SOURCE_SHA256=${conformance_rocblas_source_sha256}"
-  --build-arg "TENSILE_SOURCE_SHA256=${conformance_tensile_source_sha256}"
-  --build-arg "ROCBLAS_ARCHITECTURES=${conformance_rocblas_rebuilt_architectures}")
+set(conformance_tensile_dev_commit 678c33745fd8dbcadbd22f95595317ee70b41c53)
+set(conformance_tensile_dev_sha256 a97b4b60fdbc7ef253b30159dbf9478a83754ff94729a68b477f9886de6152e4)
+
+function(conformance_rocblas_rebuilt_source architecture architectures ref sha256 version stage support)
+  if(architecture IN_LIST conformance_rocblas_tensile_dev_architectures)
+    set(architectures ${conformance_rocblas_tensile_dev_architectures})
+    set(ref "${conformance_tensile_dev_commit}")
+    set(sha256 "${conformance_tensile_dev_sha256}")
+    set(version 4.45.0)
+    set(stage rocblas-rebuilt-dev)
+    set(support support-rocblas-dev)
+  else()
+    set(architectures ${conformance_rocblas_tensile_tag_architectures})
+    set(ref "refs/tags/rocm-${conformance_rocblas_release}")
+    set(sha256 "${conformance_tensile_source_sha256}")
+    set(version 4.44.0)
+    set(stage rocblas-rebuilt)
+    set(support support-rocblas)
+  endif()
+  set(architectures ${architectures} PARENT_SCOPE)
+  set(ref "${ref}" PARENT_SCOPE)
+  set(sha256 "${sha256}" PARENT_SCOPE)
+  set(version "${version}" PARENT_SCOPE)
+  set(stage "${stage}" PARENT_SCOPE)
+  set(support "${support}" PARENT_SCOPE)
+endfunction()
 
 # Every file .dockerignore lets into the build context can reach an image, so each one keys every image tag.
 function(conformance_context_inputs output)
@@ -123,7 +148,8 @@ function(conformance_support_key backend architecture compiler output)
   if(compiler STREQUAL "gcc")
     set(support "support-gcc")
   elseif(backend STREQUAL "hip" AND architecture IN_LIST gemstone_hip_rocblas_rebuilt_architectures)
-    set(support "support-rocblas")
+    conformance_rocblas_rebuilt_source("${architecture}" unused_architectures unused_ref unused_sha256
+      unused_version unused_stage support)
   elseif(backend STREQUAL "cuda")
     conformance_cuda_toolchain("${architecture}" unused_image unused_package support)
   elseif(backend STREQUAL "openacc")
@@ -206,8 +232,14 @@ function(conformance_toolchain backend architecture image_output dependency_outp
   if(backend STREQUAL "hip" AND compiler STREQUAL "vendor" AND NOT lint
       AND architecture IN_LIST gemstone_hip_rocblas_rebuilt_architectures)
     set(rocblas_rebuilt TRUE)
-    set(stage "rocblas-rebuilt")
-    list(APPEND build_arguments ${conformance_rocblas_rebuilt_build_arguments})
+    conformance_rocblas_rebuilt_source("${architecture}" architectures ref sha256 version stage support)
+    string(REPLACE ";" "," architecture_csv "${architectures}")
+    list(APPEND build_arguments
+      --build-arg "ROCBLAS_SOURCE_SHA256=${conformance_rocblas_source_sha256}"
+      --build-arg "TENSILE_REF=${ref}"
+      --build-arg "TENSILE_SOURCE_SHA256=${sha256}"
+      --build-arg "TENSILE_VERSION=${version}"
+      --build-arg "ROCBLAS_ARCHITECTURES=${architecture_csv}")
   endif()
   conformance_support_key("${backend}" "${architecture}" "${compiler}" support)
   if(backend STREQUAL "cuda")
@@ -228,7 +260,8 @@ function(conformance_toolchain backend architecture image_output dependency_outp
   else()
     set(key "${backend}")
     if(rocblas_rebuilt)
-      string(APPEND key "-rocblas")
+      string(REGEX REPLACE "^support-" "" suffix "${support}")
+      string(APPEND key "-${suffix}")
     endif()
     if(backend STREQUAL "hip" OR backend STREQUAL "hsa")
       list(APPEND build_arguments --build-arg "ROCM_VERSION=${ROCM_VERSION}")
