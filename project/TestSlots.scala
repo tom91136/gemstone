@@ -1,8 +1,10 @@
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Semaphore
 
-// A test task owns its slot and its adapter together: the permit is taken before the project links and loads its
-// frameworks, and returned only after the task, so one project's process cannot overlap another's.
+// A Scala.js or Scala Native test project keeps a node or binary process alive from loading its frameworks until the
+// adapter that owns it closes, which the plugins do only when a whole evaluation completes. Loading every project at
+// once holds one process per project, so a project takes a slot when it loads, owns its adapter, and gives the slot
+// back after closing it.
 object TestSlots {
 
   val native = new Semaphore(1)
@@ -22,7 +24,8 @@ object TestSlots {
     try Option(adapters.remove(owner)).foreach(_())
     finally Option(held.remove(owner)).foreach(_.release())
 
-  def releaseAll(): Unit =
-    try adapters.keySet.forEach(owner => Option(adapters.remove(owner)).foreach(_()))
-    finally held.keySet.forEach(owner => Option(held.remove(owner)).foreach(_.release()))
+  def releaseAll(): Unit = {
+    adapters.keySet.forEach(release(_))
+    held.keySet.forEach(release(_))
+  }
 }
