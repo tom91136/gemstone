@@ -22,4 +22,13 @@ class DevicePresetSuite extends Suite {
       )
     }
   }
+
+  test("probed clusters hold exactly the preset's multiprocessors") {
+    DevicePreset.all.foreach { preset =>
+      preset.clusters.foreach { sourced =>
+        val textureClusters = sourced.value.map(cluster => Integer.bitCount(cluster.textureClusters)).sum
+        assertEquals(textureClusters * 2, preset.multiprocessors, preset.name)
+      }
+    }
+  }
 }

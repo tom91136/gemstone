@@ -29,11 +29,37 @@ class GenerateDevicePresetsSuite extends Suite {
     )
   }
 
-  test("the RTX 4060 Ti preset renders the card's multiprocessors, memory and L2") {
+  test("the RTX 4060 Ti preset renders the card's multiprocessors, memory, L2 and probed clusters") {
     val rendered = GenerateDevicePresets.render(DevicePreset.all)
     assert(
-      rendered.contains(""""GeForce RTX 4060 Ti", "sm_89", 34, 2535, 17179869184, 18000, 128, 33554432},""")
+      rendered.contains(
+        """"GeForce RTX 4060 Ti", "sm_89", 34, 2535, 17179869184, 18000, 128, 33554432, GraphicsClusters3},"""
+      )
     )
+    assert(
+      rendered.contains(
+        "std::array<GraphicsCluster, 3> GraphicsClusters3{{{0, 62, 7, 3}, {1, 63, 7, 3}, {2, 63, 7, 3}}};"
+      )
+    )
+  }
+
+  test("the shape of derived clusters renders from the preset data") {
+    val rendered = GenerateDevicePresets.render(DevicePreset.all)
+    assert(rendered.contains("inline constexpr int PairedMultiprocessorsFrom = 70;"))
+    assert(rendered.contains("inline constexpr uint32_t DerivedTextureClusters = 6;"))
+    assert(rendered.contains("inline constexpr uint32_t DerivedClusterMask4 = 7;"))
+    assert(rendered.contains("inline constexpr uint32_t DerivedClusterMask8 = 3;"))
+  }
+
+  test("the shape of memory partitions renders from the preset data") {
+    val rendered = GenerateDevicePresets.render(DevicePreset.all)
+    assert(rendered.contains("inline constexpr int PartitionBusBits = 64;"))
+    assert(rendered.contains("inline constexpr int StackedPartitionBusBits = 512;"))
+    assert(rendered.contains("inline constexpr int StackedBusBitsFrom = 1024;"))
+    assert(rendered.contains("inline constexpr uint32_t PartitionMask2 = 3;"))
+    assert(rendered.contains("inline constexpr uint32_t PartitionMask3 = 255;"))
+    assert(rendered.contains("inline constexpr uint32_t PartitionMask4 = 1;"))
+    assert(rendered.contains("inline constexpr uint32_t PartitionMask6 = 3;"))
   }
 
   test("every preset is rendered exactly once") {

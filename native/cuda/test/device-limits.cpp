@@ -1,12 +1,15 @@
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -520,6 +523,37 @@ struct ToolsDeviceUuidRequest {
   std::array<unsigned char, 16> uuid{};
 };
 
+struct ToolsTopologyEntry {
+  uint32_t query = 0;
+  uint32_t status = 1;
+  uint32_t unit = 0;
+  uint32_t value = 0;
+  std::array<uint32_t, 4> reserved{};
+};
+
+struct ToolsTopologyRequest {
+  uint32_t size = 0x20;
+  uint32_t reserved = 0;
+  uint64_t handle = 0;
+  uint64_t count = 0;
+  ToolsTopologyEntry *entries = nullptr;
+};
+
+struct ToolsPlacement {
+  uint32_t cluster = 0;
+  uint32_t textureCluster = 0;
+  bool operator==(const ToolsPlacement &) const = default;
+};
+
+struct ToolsPlacementRequest {
+  uint32_t size = 0x20;
+  uint32_t reserved = 0;
+  uint64_t handle = 0;
+  uint32_t count = 0;
+  uint32_t stride = 0;
+  void *entries = nullptr;
+};
+
 const void *const *toolsDeviceInterface() {
   const void *table = nullptr;
   REQUIRE(cuGetExportTable(&table, reinterpret_cast<const CUuuid *>(ToolsInterfaceId.data())) == CUDA_SUCCESS);
@@ -533,6 +567,36 @@ const void *const *toolsDeviceInterface() {
 
 template <class Request> CUresult toolsCall(const void *const *interface, size_t slot, Request &request) {
   return reinterpret_cast<ToolsRequest>(reinterpret_cast<uintptr_t>(interface[slot]))(&request);
+}
+
+uint64_t toolsHandle(const void *const *interface, uint32_t device = 0) {
+  ToolsHandleRequest request{.size = 0x20, .device = device};
+  REQUIRE(toolsCall(interface, 4, request) == CUDA_SUCCESS);
+  return request.handle;
+}
+
+ToolsTopologyEntry toolsTopology(const void *const *interface, uint32_t query, uint32_t unit = 0, size_t slot = 46) {
+  ToolsTopologyEntry entry{.query = query, .unit = unit};
+  ToolsTopologyRequest request{.handle = toolsHandle(interface), .count = 1, .entries = &entry};
+  REQUIRE(toolsCall(interface, slot, request) == CUDA_SUCCESS);
+  return entry;
+}
+
+std::vector<ToolsPlacement> toolsPlacements(const void *const *interface, uint32_t device = 0) {
+  ToolsPlacementRequest request{.handle = toolsHandle(interface, device)};
+  REQUIRE(toolsCall(interface, 55, request) == CUDA_SUCCESS);
+  std::vector<ToolsPlacement> placements(request.count);
+  request.stride = sizeof(ToolsPlacement);
+  request.entries = placements.data();
+  REQUIRE(toolsCall(interface, 55, request) == CUDA_SUCCESS);
+  return placements;
+}
+
+std::vector<ToolsPlacement> pairedPlacements(std::initializer_list<ToolsPlacement> textureClusters) {
+  std::vector<ToolsPlacement> placements;
+  for (const auto &placement : textureClusters)
+    placements.insert(placements.end(), 2, placement);
+  return placements;
 }
 
 } // namespace
@@ -921,4 +985,242 @@ TEST_CASE("CUDA tools device modes report none on the emulated device", "[cuda][
   CHECK(query(1, &first, &second) == CUDA_ERROR_INVALID_DEVICE);
   CHECK(query(0, nullptr, &second) == CUDA_ERROR_INVALID_VALUE);
   CHECK(query(0, &first, nullptr) == CUDA_ERROR_INVALID_VALUE);
+}
+
+TEST_CASE("CUDA tools topology replays the cluster queries of the probed RTX 4060 Ti", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  std::vector<ToolsTopologyEntry> entries{{.query = 1, .value = 0x55}};
+  for (uint32_t cluster = 0; cluster < 3; ++cluster)
+    for (const uint32_t query : {2U, 3U, 4U, 8U})
+      entries.push_back({.query = query, .unit = cluster});
+  ToolsTopologyRequest request{.handle = toolsHandle(interface), .count = entries.size(), .entries = entries.data()};
+  REQUIRE(toolsCall(interface, 46, request) == CUDA_SUCCESS);
+  CHECK(entries[0].status == 0);
+  CHECK(entries[0].unit == 3);
+  CHECK(entries[0].value == 0x55);
+  constexpr std::array<uint32_t, 12> values{0, 0x3e, 7, 3, 1, 0x3f, 7, 3, 2, 0x3f, 7, 3};
+  for (size_t i = 0; i < values.size(); ++i) {
+    CHECK(entries[i + 1].status == 0);
+    CHECK(entries[i + 1].value == values[i]);
+  }
+}
+
+TEST_CASE("CUDA tools topology marks absent clusters and unknown queries per entry", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  std::array<ToolsTopologyEntry, 5> entries{
+      {{.query = 2, .unit = 3, .value = 0x55}, {.query = 8, .unit = 0x40}, {.query = 0}, {.query = 9, .unit = 1}, {.query = 3}}};
+  ToolsTopologyRequest request{.handle = toolsHandle(interface), .count = entries.size(), .entries = entries.data()};
+  REQUIRE(toolsCall(interface, 46, request) == CUDA_SUCCESS);
+  for (size_t i = 0; i < 4; ++i)
+    CHECK(entries[i].status == 7);
+  CHECK(entries[0].unit == 3);
+  CHECK(entries[0].value == 0x55);
+  CHECK(entries[4].status == 0);
+  CHECK(entries[4].value == 0x3e);
+
+  ToolsTopologyRequest empty{.handle = request.handle};
+  CHECK(toolsCall(interface, 46, empty) == CUDA_SUCCESS);
+  ToolsTopologyRequest missing{.handle = request.handle, .count = 1};
+  CHECK(toolsCall(interface, 46, missing) == CUDA_ERROR_INVALID_VALUE);
+  for (const uint32_t query : {5U, 6U, 7U}) {
+    ToolsTopologyEntry entry{.query = query};
+    ToolsTopologyRequest unserved{.handle = request.handle, .count = 1, .entries = &entry};
+    CHECK(toolsCall(interface, 46, unserved) == CUDA_ERROR_NOT_SUPPORTED);
+  }
+}
+
+TEST_CASE("CUDA tools topology requests need a handle from the device interface", "[cuda][limits]") {
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  uint64_t forged = 0;
+  ToolsTopologyEntry entry{.query = 1};
+  for (const size_t slot : {size_t{46}, size_t{55}, size_t{58}}) {
+    const auto call = reinterpret_cast<ToolsRequest>(reinterpret_cast<uintptr_t>(interface[slot]));
+    CHECK(call(nullptr) == CUDA_ERROR_INVALID_VALUE);
+    ToolsTopologyRequest null{.count = 1, .entries = &entry};
+    CHECK(toolsCall(interface, slot, null) == 5);
+    ToolsTopologyRequest unknown{.handle = reinterpret_cast<uintptr_t>(&forged), .count = 1, .entries = &entry};
+    CHECK(toolsCall(interface, slot, unknown) == 7);
+  }
+  CHECK(entry.status == 1);
+}
+
+TEST_CASE("CUDA tools placement lists the probed multiprocessor order of the RTX 4060 Ti", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  const auto expected = pairedPlacements({{.cluster = 1, .textureCluster = 0},
+                                          {.cluster = 2, .textureCluster = 0},
+                                          {.cluster = 0, .textureCluster = 1},
+                                          {.cluster = 1, .textureCluster = 2},
+                                          {.cluster = 2, .textureCluster = 2},
+                                          {.cluster = 0, .textureCluster = 3},
+                                          {.cluster = 1, .textureCluster = 4},
+                                          {.cluster = 2, .textureCluster = 4},
+                                          {.cluster = 0, .textureCluster = 0},
+                                          {.cluster = 1, .textureCluster = 1},
+                                          {.cluster = 2, .textureCluster = 1},
+                                          {.cluster = 0, .textureCluster = 2},
+                                          {.cluster = 1, .textureCluster = 3},
+                                          {.cluster = 2, .textureCluster = 3},
+                                          {.cluster = 0, .textureCluster = 4},
+                                          {.cluster = 1, .textureCluster = 5},
+                                          {.cluster = 2, .textureCluster = 5}});
+  CHECK(toolsPlacements(interface) == expected);
+
+  std::vector<std::array<uint32_t, 4>> spaced(expected.size(), {0x55, 0x55, 0x55, 0x55});
+  ToolsPlacementRequest request{.handle = toolsHandle(interface), .count = 3, .stride = 16, .entries = spaced.data()};
+  REQUIRE(toolsCall(interface, 55, request) == CUDA_SUCCESS);
+  CHECK(request.count == expected.size());
+  CHECK(request.stride == 16);
+  for (size_t i = 0; i < expected.size(); ++i)
+    CHECK(spaced[i] == std::array<uint32_t, 4>{expected[i].cluster, expected[i].textureCluster, 0x55, 0x55});
+}
+
+TEST_CASE("CUDA tools topology derives the clusters of an unprobed card from its multiprocessor count", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "Quadro GV100");
+  const gemstone_test::Environment devices(gemstone::environment::DeviceCount, "2");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  CHECK(toolsTopology(interface, 1).unit == 7);
+  std::array<uint32_t, 7> multiprocessors{};
+  const auto placements = toolsPlacements(interface);
+  REQUIRE(placements.size() == 80);
+  for (const auto &placement : placements) {
+    REQUIRE(placement.cluster < multiprocessors.size());
+    ++multiprocessors[placement.cluster];
+  }
+  CHECK(multiprocessors == std::array<uint32_t, 7>{12, 12, 12, 12, 12, 10, 10});
+  CHECK(std::vector<ToolsPlacement>(placements.begin(), placements.begin() + 4) == pairedPlacements({{0, 0}, {1, 0}}));
+  CHECK(std::vector<ToolsPlacement>(placements.begin() + 14, placements.begin() + 18) == pairedPlacements({{0, 2}, {1, 2}}));
+  CHECK(placements.back() == ToolsPlacement{4, 5});
+  for (uint32_t cluster = 0; cluster < multiprocessors.size(); ++cluster) {
+    CHECK(toolsTopology(interface, 2, cluster).value == cluster);
+    CHECK(toolsTopology(interface, 3, cluster).value == (cluster < 5 ? 0x3fU : 0x1fU));
+    CHECK(toolsTopology(interface, 4, cluster).value == 7);
+    CHECK(toolsTopology(interface, 8, cluster).value == 3);
+  }
+  CHECK(toolsPlacements(interface, 1) == placements);
+}
+
+TEST_CASE("CUDA tools topology groups multiprocessors by the target's compute capability", "[cuda][limits]") {
+  const auto paired = GENERATE(false, true);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, paired ? "sm_89" : "sm_61");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  CHECK(toolsTopology(interface, 1).unit == 1);
+  CHECK(toolsTopology(interface, 3).value == (paired ? 0x3U : 0xfU));
+  CHECK(toolsPlacements(interface)
+        == (paired ? pairedPlacements({{0, 0}, {0, 1}}) : std::vector<ToolsPlacement>{{0, 0}, {0, 2}, {0, 1}, {0, 3}}));
+}
+
+TEST_CASE("CUDA tools memory partitions replay the queries of the probed RTX 4060 Ti", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  std::vector<ToolsTopologyEntry> entries{{.query = 1, .value = 0x55}};
+  for (uint32_t partition = 0; partition < 3; ++partition)
+    for (const uint32_t query : {2U, 3U, 4U, 6U, 13U})
+      entries.push_back({.query = query, .unit = partition, .value = 0x55});
+  ToolsTopologyRequest request{.handle = toolsHandle(interface), .count = entries.size(), .entries = entries.data()};
+  REQUIRE(toolsCall(interface, 58, request) == CUDA_SUCCESS);
+  CHECK(entries[0].status == 0);
+  CHECK(entries[0].unit == 3);
+  CHECK(entries[0].value == 0);
+  constexpr std::array<uint32_t, 15> values{3, 0xff, 1, 3, 0, 3, 0xff, 1, 3, 1, 0, 0, 0, 0, 0};
+  for (size_t i = 0; i < values.size(); ++i) {
+    CAPTURE(i);
+    CHECK(entries[i + 1].status == 0);
+    CHECK(entries[i + 1].value == values[i]);
+  }
+}
+
+TEST_CASE("CUDA tools memory partitions follow the bus width of the device", "[cuda][limits]") {
+  const auto [preset, partitions] =
+      GENERATE(std::pair{"GeForce RTX 5080", 4U}, std::pair{"GeForce RTX 2080", 4U}, std::pair{"Quadro GV100", 8U});
+  const gemstone_test::Environment device(gemstone::environment::Device, preset);
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  CHECK(toolsTopology(interface, 1, 0, 58).unit == (1U << partitions) - 1);
+  CHECK(toolsTopology(interface, 13, partitions - 1, 58).value == partitions - 1);
+  CHECK(toolsTopology(interface, 3, partitions - 1, 58).value == 0xff);
+  CHECK(toolsTopology(interface, 3, partitions, 58).value == 0);
+}
+
+TEST_CASE("CUDA tools memory partitions mark unsupported queries per entry", "[cuda][limits]") {
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  for (const uint32_t query : {0U, 5U, 7U, 11U, 16U, 0x30U}) {
+    CAPTURE(query);
+    CHECK(toolsTopology(interface, query, 0, 58).status == 6);
+  }
+  for (const uint32_t query : {12U, 14U, 15U}) {
+    ToolsTopologyEntry entry{.query = query};
+    ToolsTopologyRequest unserved{.handle = toolsHandle(interface), .count = 1, .entries = &entry};
+    CHECK(toolsCall(interface, 58, unserved) == CUDA_ERROR_NOT_SUPPORTED);
+  }
+  ToolsTopologyRequest missing{.handle = toolsHandle(interface), .count = 1};
+  CHECK(toolsCall(interface, 58, missing) == CUDA_ERROR_INVALID_VALUE);
+}
+
+TEST_CASE("CUDA tools attribute table fills the versioned device record up to the requested size", "[cuda][limits]") {
+  createContext();
+  const auto *const table = toolsTable(ToolsAttributeId);
+  const auto describe = toolsSlot<CUresult (*)(void *, int)>(table, 16);
+  const auto filled = [] {
+    std::array<unsigned char, 48> bytes{};
+    bytes.fill(0x55);
+    return bytes;
+  };
+  std::array<unsigned char, 40> record{};
+  record[0] = 40;
+  std::fill_n(record.begin() + 8, 8, 0xff);
+  for (const uint32_t requested : {1U, 7U, 12U, 39U, 40U, 41U, 0xffffffffU}) {
+    CAPTURE(requested);
+    auto out = filled();
+    std::memcpy(out.data(), &requested, sizeof(requested));
+    auto expected = out;
+    const uint32_t written = std::min<uint32_t>(requested, record.size());
+    auto reply = record;
+    reply[0] = static_cast<unsigned char>(written);
+    std::copy_n(reply.begin(), written, expected.begin());
+    CHECK(describe(out.data(), 0) == CUDA_SUCCESS);
+    CHECK(out == expected);
+  }
+  auto untouched = filled();
+  CHECK(describe(untouched.data(), 1) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(describe(untouched.data(), -1) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(untouched == filled());
+  uint32_t empty = 0;
+  CHECK(describe(&empty, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(describe(&empty, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(describe(nullptr, 0) == CUDA_ERROR_INVALID_VALUE);
+}
+
+TEST_CASE("CUDA tools architecture query flags the architectures the probed driver flags", "[cuda][limits]") {
+  constexpr std::array<unsigned char, 16> id{0xd7, 0xbd, 0x8a, 0xf8, 0xe7, 0xac, 0xca, 0x4a,
+                                             0xbd, 0xbc, 0xfb, 0x1f, 0x1b, 0x3f, 0xcf, 0x33};
+  createContext();
+  const auto query = toolsSlot<CUresult (*)(uint32_t, uint32_t, uint32_t *)>(toolsTable(id), 7);
+  for (const uint32_t architecture : {0x160U, 0x170U, 0x180U, 0x110U, 0x140U, 0x190U, 0x1a0U, 0x1b0U, 0x19U, 0x1900U, 0U})
+    for (const uint32_t implementation : {0U, 6U, 0x100U}) {
+      CAPTURE(architecture, implementation);
+      uint32_t flag = 0x55;
+      CHECK(query(architecture, implementation, &flag) == CUDA_SUCCESS);
+      CHECK(flag == (architecture == 0x160 || architecture == 0x170 || architecture == 0x180 ? 1U : 0U));
+    }
+  CHECK(query(0x190, 6, nullptr) == CUDA_ERROR_INVALID_VALUE);
 }

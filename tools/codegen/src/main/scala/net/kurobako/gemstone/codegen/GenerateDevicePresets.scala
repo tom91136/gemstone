@@ -8,19 +8,50 @@ import net.kurobako.gemstone.profile.DevicePreset
 object GenerateDevicePresets {
 
   def render(presets: Vec[DevicePreset]): String = {
-    val rows = presets.sortBy(_.name).map { preset =>
-      s"""    {"${preset.name}", "${preset.target}", ${preset.multiprocessors}, ${preset.boostMhz}, ${preset.memoryBytes}, ${preset.memoryMTps}, ${preset.busWidthBits}, ${preset.l2Bytes}},"""
+    val sorted = presets.sortBy(_.name)
+    val rows   = sorted.zipWithIndex.map { (preset, index) =>
+      val clusters = preset.clusters.fold("")(_ => s", GraphicsClusters$index")
+      s"""    {"${preset.name}", "${preset.target}", ${preset.multiprocessors}, ${preset.boostMhz}, ${preset.memoryBytes}, ${preset.memoryMTps}, ${preset.busWidthBits}, ${preset.l2Bytes}$clusters},"""
     }
+    val clusters = sorted.zipWithIndex.flatMap { (preset, index) =>
+      preset.clusters.toList.map { sourced =>
+        val rows = sourced.value.map(c => s"{${c.physical}, ${c.textureClusters}, ${c.mask4}, ${c.mask8}}")
+        s"inline constexpr std::array<GraphicsCluster, ${rows.size}> GraphicsClusters$index{{${rows.mkString(", ")}}};"
+      }
+    }
+    val derived    = DevicePreset.derivedClusters.value
+    val partitions = DevicePreset.memoryPartitions.value
     GeneratedHeader.cpp("from the device presets") +
       s"""#pragma once
          |#include <array>
          |#include <cstdint>
          |#include <cstdio>
          |#include <optional>
+         |#include <span>
          |#include <string>
          |#include <string_view>
          |
          |namespace gemstone {
+         |struct GraphicsCluster {
+         |  uint32_t physical;
+         |  uint32_t textureClusters;
+         |  uint32_t mask4;
+         |  uint32_t mask8;
+         |};
+         |
+         |inline constexpr int PairedMultiprocessorsFrom = ${DevicePreset.pairedMultiprocessorsFrom.value};
+         |inline constexpr uint32_t DerivedTextureClusters = ${derived.textureClusters};
+         |inline constexpr uint32_t DerivedClusterMask4 = ${derived.mask4};
+         |inline constexpr uint32_t DerivedClusterMask8 = ${derived.mask8};
+         |
+         |inline constexpr int PartitionBusBits = ${partitions.busBits};
+         |inline constexpr int StackedPartitionBusBits = ${partitions.stackedBusBits};
+         |inline constexpr int StackedBusBitsFrom = ${partitions.stackedFrom};
+         |inline constexpr uint32_t PartitionMask2 = ${partitions.mask2};
+         |inline constexpr uint32_t PartitionMask3 = ${partitions.mask3};
+         |inline constexpr uint32_t PartitionMask4 = ${partitions.mask4};
+         |inline constexpr uint32_t PartitionMask6 = ${partitions.mask6};
+         |
          |struct DevicePreset {
          |  std::string_view name;
          |  std::string_view target;
@@ -30,6 +61,7 @@ object GenerateDevicePresets {
          |  int32_t memoryMTps;
          |  int32_t busWidthBits;
          |  int32_t l2Bytes;
+         |  std::span<const GraphicsCluster> graphicsClusters{};
          |};
          |
          |struct PciAddress {
@@ -85,6 +117,8 @@ object GenerateDevicePresets {
          |  }
          |  return version;
          |}
+         |
+         |${clusters.mkString("\n")}
          |
          |inline constexpr DevicePreset devicePresets[] = {
          |${rows.mkString("\n")}

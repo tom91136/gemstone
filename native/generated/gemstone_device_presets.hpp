@@ -4,10 +4,31 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
 namespace gemstone {
+struct GraphicsCluster {
+  uint32_t physical;
+  uint32_t textureClusters;
+  uint32_t mask4;
+  uint32_t mask8;
+};
+
+inline constexpr int PairedMultiprocessorsFrom = 70;
+inline constexpr uint32_t DerivedTextureClusters = 6;
+inline constexpr uint32_t DerivedClusterMask4 = 7;
+inline constexpr uint32_t DerivedClusterMask8 = 3;
+
+inline constexpr int PartitionBusBits = 64;
+inline constexpr int StackedPartitionBusBits = 512;
+inline constexpr int StackedBusBitsFrom = 1024;
+inline constexpr uint32_t PartitionMask2 = 3;
+inline constexpr uint32_t PartitionMask3 = 255;
+inline constexpr uint32_t PartitionMask4 = 1;
+inline constexpr uint32_t PartitionMask6 = 3;
+
 struct DevicePreset {
   std::string_view name;
   std::string_view target;
@@ -17,6 +38,7 @@ struct DevicePreset {
   int32_t memoryMTps;
   int32_t busWidthBits;
   int32_t l2Bytes;
+  std::span<const GraphicsCluster> graphicsClusters{};
 };
 
 struct PciAddress {
@@ -73,11 +95,13 @@ constexpr uint32_t graphicsVersion(std::string_view target) noexcept {
   return version;
 }
 
+inline constexpr std::array<GraphicsCluster, 3> GraphicsClusters3{{{0, 62, 7, 3}, {1, 63, 7, 3}, {2, 63, 7, 3}}};
+
 inline constexpr DevicePreset devicePresets[] = {
     {"GeForce GTX 1080", "sm_61", 20, 1733, 8589934592, 10000, 256, 2097152},
     {"GeForce GTX 980", "sm_52", 16, 1216, 4294967296, 7000, 256, 2097152},
     {"GeForce RTX 2080", "sm_75", 46, 1710, 8589934592, 14000, 256, 4194304},
-    {"GeForce RTX 4060 Ti", "sm_89", 34, 2535, 17179869184, 18000, 128, 33554432},
+    {"GeForce RTX 4060 Ti", "sm_89", 34, 2535, 17179869184, 18000, 128, 33554432, GraphicsClusters3},
     {"GeForce RTX 5080", "sm_120", 84, 2617, 17179869184, 30000, 256, 67108864},
     {"Quadro GV100", "sm_70", 80, 1627, 34359738368, 1696, 4096, 6291456},
     {"Radeon RX 9070 XT", "gfx1201", 64, 2970, 17179869184, 20100, 256, 8388608},

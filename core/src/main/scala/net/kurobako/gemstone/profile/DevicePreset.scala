@@ -1,8 +1,31 @@
 package net.kurobako.gemstone.profile
 
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.profile.Architecture.Source
+import net.kurobako.gemstone.profile.Architecture.Sourced
 
-/** A card a run can report as. */
+/** A graphics processing cluster: its hardware id, the mask of its enabled texture clusters by hardware position, and
+  * the masks the CUDA driver answers under topology queries 4 and 8, whose units are not identified.
+  */
+case class GraphicsCluster(physical: Int, textureClusters: Int, mask4: Int, mask8: Int)
+
+/** The shape of every cluster of a card without probed clusters. */
+case class DerivedClusters(textureClusters: Int, mask4: Int, mask8: Int)
+
+/** The framebuffer partitions of a card: the bus bits each serves, below `stackedFrom` bus bits and from there on, and
+  * the masks the CUDA driver answers for each under partition queries 2, 3, 4 and 6, whose units are not identified.
+  */
+case class MemoryPartitions(
+    busBits: Int,
+    stackedBusBits: Int,
+    stackedFrom: Int,
+    mask2: Int,
+    mask3: Int,
+    mask4: Int,
+    mask6: Int
+)
+
+/** A card a run can report as. A card without `clusters` derives them from its multiprocessors. */
 case class DevicePreset(
     name: String,
     target: String,
@@ -11,10 +34,55 @@ case class DevicePreset(
     memoryBytes: Long,
     memoryMTps: Int,
     busWidthBits: Int,
-    l2Bytes: Int
+    l2Bytes: Int,
+    clusters: Option[Sourced[Vec[GraphicsCluster]]] = None
 )
 
 object DevicePreset {
+
+  /** The first compute capability, times ten, whose texture clusters hold two multiprocessors instead of one. */
+  val pairedMultiprocessorsFrom: Sourced[Int] = Sourced(
+    70,
+    Source.Estimate("assumed from Volta on, as the probed sm_89 card reports; no other capability is probed")
+  )
+
+  val derivedClusters: Sourced[DerivedClusters] = Sourced(
+    DerivedClusters(textureClusters = 6, mask4 = 0x7, mask8 = 0x3),
+    Source.Estimate(
+      "the widest cluster of the probed RTX 4060 Ti and its masks, which a probed RTX 3060 Laptop GPU also reports"
+    )
+  )
+
+  val memoryPartitions: Sourced[MemoryPartitions] = Sourced(
+    MemoryPartitions(
+      busBits = 64,
+      stackedBusBits = 512,
+      stackedFrom = 1024,
+      mask2 = 0x3,
+      mask3 = 0xff,
+      mask4 = 0x1,
+      mask6 = 0x3
+    ),
+    Source.Estimate(
+      "64 bus bits a partition and its masks as the probed RTX 4060 Ti and RTX 3060 Laptop GPUs report; " +
+        "512 bits assumed for stacked memory, which no probed card has"
+    )
+  )
+
+  private val ad106Clusters = Sourced(
+    Vec(
+      GraphicsCluster(0, 0x3e, 0x7, 0x3),
+      GraphicsCluster(1, 0x3f, 0x7, 0x3),
+      GraphicsCluster(2, 0x3f, 0x7, 0x3)
+    ),
+    Source.Probed(
+      "driver topology requests (table 41ae717d kind 4, slot 46)",
+      "RTX 4060 Ti, sm_89, 34 SMs",
+      "NVIDIA 620.70.06",
+      "CUDA 13.3"
+    )
+  )
+
   val all: Vec[DevicePreset] = Vec(
     DevicePreset(
       "GeForce GTX 980",
@@ -64,7 +132,8 @@ object DevicePreset {
       memoryBytes = 16L << 30,
       memoryMTps = 18000,
       busWidthBits = 128,
-      l2Bytes = 32 << 20
+      l2Bytes = 32 << 20,
+      clusters = Some(ad106Clusters)
     ),
     DevicePreset(
       "GeForce RTX 5080",

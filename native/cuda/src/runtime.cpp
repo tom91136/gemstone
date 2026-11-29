@@ -13,6 +13,7 @@
 #include <any>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <cctype>
 #include <charconv>
 #include <chrono>
@@ -3126,6 +3127,35 @@ struct ToolsDeviceUuidRequest {
   CUuuid uuid;
 };
 
+constexpr uint32_t ToolsEntryAnswered = 0;
+constexpr uint32_t ToolsEntryUnsupported = 6;
+constexpr uint32_t ToolsEntryAbsent = 7;
+
+struct ToolsTopologyEntry {
+  uint32_t query;
+  uint32_t status;
+  uint32_t unit;
+  uint32_t value;
+  uint32_t reserved[4];
+};
+
+struct ToolsTopologyRequest {
+  uint32_t size;
+  uint32_t reserved;
+  uint64_t handle;
+  uint64_t count;
+  ToolsTopologyEntry *entries;
+};
+
+struct ToolsPlacementRequest {
+  uint32_t size;
+  uint32_t reserved;
+  uint64_t handle;
+  uint32_t count;
+  uint32_t stride;
+  std::byte *entries;
+};
+
 std::optional<int> toolsTokenDevice(uint32_t token) {
   const int device = static_cast<int>(token - ToolsDeviceToken);
   if (token < ToolsDeviceToken || !validDevice(device)) return std::nullopt;
@@ -3189,6 +3219,136 @@ CUresult toolsDeviceHandle(ToolsHandleRequest *request) {
   if (!validDevice(static_cast<int>(request->device))) return ToolsStatusBadDevice;
   std::scoped_lock const lock{toolsHandleMutex};
   request->handle = reinterpret_cast<uintptr_t>(&toolsHandles.emplace_back(toolsHandles.size()));
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsHandleStatus(uint64_t handle) {
+  if (!handle) return ToolsStatusBadParameter;
+  std::scoped_lock const lock{toolsHandleMutex};
+  for (const auto &known : toolsHandles)
+    if (reinterpret_cast<uintptr_t>(&known) == handle) return CUDA_SUCCESS;
+  return ToolsStatusBadDevice;
+}
+
+struct TextureCluster {
+  uint32_t cluster;
+  uint32_t index;
+};
+
+std::vector<gemstone::GraphicsCluster> derivedGraphicsClusters(uint32_t textureClusters) {
+  const uint32_t count = (textureClusters + gemstone::DerivedTextureClusters - 1) / gemstone::DerivedTextureClusters;
+  std::vector<gemstone::GraphicsCluster> clusters;
+  for (uint32_t cluster = 0; cluster < count; ++cluster) {
+    const uint32_t size = (textureClusters / count) + (cluster < textureClusters % count ? 1 : 0);
+    clusters.push_back({.physical = cluster,
+                        .textureClusters = (1U << size) - 1,
+                        .mask4 = gemstone::DerivedClusterMask4,
+                        .mask8 = gemstone::DerivedClusterMask8});
+  }
+  return clusters;
+}
+
+uint32_t textureClusterMultiprocessors(const std::pair<int, int> &capability) {
+  return (capability.first * 10) + capability.second >= gemstone::PairedMultiprocessorsFrom ? 2 : 1;
+}
+
+std::optional<std::vector<gemstone::GraphicsCluster>> deviceGraphicsClusters() {
+  if (const auto preset = gemstone::environment::selectedDevicePreset(); preset && !preset->graphicsClusters.empty())
+    return std::vector<gemstone::GraphicsCluster>{preset->graphicsClusters.begin(), preset->graphicsClusters.end()};
+  const auto capability = computeCapability();
+  if (!capability) return std::nullopt;
+  const auto each = textureClusterMultiprocessors(*capability);
+  return derivedGraphicsClusters((static_cast<uint32_t>(activeMultiprocessorCount()) + each - 1) / each);
+}
+
+std::vector<TextureCluster> numberedTextureClusters(const std::vector<gemstone::GraphicsCluster> &clusters) {
+  std::vector<TextureCluster> numbered;
+  for (const uint32_t parity : {0U, 1U})
+    for (uint32_t position = parity; position < 32; position += 2)
+      for (uint32_t cluster = 0; cluster < clusters.size(); ++cluster) {
+        const uint32_t mask = clusters[cluster].textureClusters;
+        if (mask & (1U << position))
+          numbered.push_back({.cluster = cluster, .index = static_cast<uint32_t>(std::popcount(mask & ((1U << position) - 1)))});
+      }
+  return numbered;
+}
+
+template <class Answer> CUresult toolsEntries(ToolsTopologyRequest *request, const Answer &answer) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = toolsHandleStatus(request->handle); status != CUDA_SUCCESS) return status;
+  if (request->count && !request->entries) return CUDA_ERROR_INVALID_VALUE;
+  for (uint64_t i = 0; i < request->count; ++i)
+    if (const CUresult status = answer(request->entries[i]); status != CUDA_SUCCESS) return status;
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsTopology(ToolsTopologyRequest *request) {
+  return toolsEntries(request, [clusters = deviceGraphicsClusters()](ToolsTopologyEntry &entry) {
+    if (!clusters) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools topology of a target without a compute capability");
+    const auto answer = [&](uint32_t gemstone::GraphicsCluster::*field) {
+      const bool present = entry.unit < clusters->size();
+      if (present) entry.value = (*clusters)[entry.unit].*field;
+      entry.status = present ? ToolsEntryAnswered : ToolsEntryAbsent;
+    };
+    switch (entry.query) {
+      case 1:
+        entry.unit = static_cast<uint32_t>(clusters->size());
+        entry.status = ToolsEntryAnswered;
+        break;
+      case 2: answer(&gemstone::GraphicsCluster::physical); break;
+      case 3: answer(&gemstone::GraphicsCluster::textureClusters); break;
+      case 4: answer(&gemstone::GraphicsCluster::mask4); break;
+      case 8: answer(&gemstone::GraphicsCluster::mask8); break;
+      case 5:
+      case 6:
+      case 7: return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools topology query of an unobserved meaning");
+      default: entry.status = ToolsEntryAbsent; break;
+    }
+    return CUDA_SUCCESS;
+  });
+}
+
+CUresult toolsMemoryPartitions(ToolsTopologyRequest *request) {
+  const int bus = targetMemory().busWidthBits;
+  const int each = bus >= gemstone::StackedBusBitsFrom ? gemstone::StackedPartitionBusBits : gemstone::PartitionBusBits;
+  const auto partitions = static_cast<uint32_t>(std::max(1, bus / each));
+  return toolsEntries(request, [&](ToolsTopologyEntry &entry) {
+    const auto answer = [&](uint32_t value) {
+      entry.value = entry.unit < partitions ? value : 0;
+      entry.status = ToolsEntryAnswered;
+    };
+    switch (entry.query) {
+      case 1:
+        entry.unit = (1U << partitions) - 1;
+        entry.value = 0;
+        entry.status = ToolsEntryAnswered;
+        break;
+      case 2: answer(gemstone::PartitionMask2); break;
+      case 3: answer(gemstone::PartitionMask3); break;
+      case 4: answer(gemstone::PartitionMask4); break;
+      case 6: answer(gemstone::PartitionMask6); break;
+      case 13: answer(entry.unit); break;
+      case 12:
+      case 14:
+      case 15: return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools memory partition query of an unobserved meaning");
+      default: entry.status = ToolsEntryUnsupported; break;
+    }
+    return CUDA_SUCCESS;
+  });
+}
+
+CUresult toolsMultiprocessorPlacement(ToolsPlacementRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = toolsHandleStatus(request->handle); status != CUDA_SUCCESS) return status;
+  const auto clusters = deviceGraphicsClusters();
+  const auto capability = computeCapability();
+  if (!clusters || !capability) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools topology of a target without a compute capability");
+  request->count = static_cast<uint32_t>(activeMultiprocessorCount());
+  if (!request->entries) return CUDA_SUCCESS;
+  const auto numbered = numberedTextureClusters(*clusters);
+  const auto each = textureClusterMultiprocessors(*capability);
+  for (uint32_t i = 0; i < request->count; ++i)
+    std::memcpy(request->entries + (size_t{i} * request->stride), &numbered[i / each], sizeof(TextureCluster));
   return CUDA_SUCCESS;
 }
 
@@ -3276,7 +3436,37 @@ CUresult toolsDeviceAttribute(int device, uint32_t key, int, ToolsAttribute *out
   return CUDA_SUCCESS;
 }
 
+struct ToolsDeviceRecord {
+  uint32_t size;
+  uint8_t flag4;
+  uint8_t reserved5[3];
+  uint64_t identifier;
+  uint8_t flag16;
+  uint8_t reserved17[7];
+  CUuuid uuid;
+};
+static_assert(sizeof(ToolsDeviceRecord) == 40);
+
+CUresult toolsDeviceRecord(void *out, int device) {
+  if (!out) return CUDA_ERROR_INVALID_VALUE;
+  uint32_t requested = 0;
+  std::memcpy(&requested, out, sizeof(requested));
+  if (!requested) return CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(device)) return ToolsInvalidDevice;
+  ToolsDeviceRecord record{};
+  record.size = std::min<uint32_t>(requested, sizeof(record));
+  record.identifier = std::numeric_limits<uint64_t>::max();
+  std::memcpy(out, &record, record.size);
+  return CUDA_SUCCESS;
+}
+
 CUresult toolsFeatureEnable(int) { return CUDA_SUCCESS; }
+
+CUresult toolsArchitectureFlag(uint32_t architecture, uint32_t, uint32_t *flag) {
+  if (!flag) return CUDA_ERROR_INVALID_VALUE;
+  *flag = architecture == 0x160 || architecture == 0x170 || architecture == 0x180 ? 1 : 0;
+  return CUDA_SUCCESS;
+}
 
 CUresult toolsDeviceModes(int device, uint32_t *first, uint32_t *second) {
   if (!first || !second) return CUDA_ERROR_INVALID_VALUE;
@@ -3333,7 +3523,10 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {10, slotFunction(toolsSubscriberFeatureLimit)},
       {11, slotFunction(toolsSubscriberRegister)}}},
     {"d7bd8af8e7acca4abdbcfb1f1b3fcf33",
-     {{2, slotFunction(toolsDriverVersion)}, {3, slotFunction(toolsDriverState)}, {4, slotFunction(toolsDriverRun)}}},
+     {{2, slotFunction(toolsDriverVersion)},
+      {3, slotFunction(toolsDriverState)},
+      {4, slotFunction(toolsDriverRun)},
+      {7, slotFunction(toolsArchitectureFlag)}}},
     {"7cb63f9b9ca48e42a484beb66e6aed7f", {{67, slotFunction(toolsCallbackSlot)}}},
     {"6e163fbeb958444d835ce182aff1991e",
      {{5, slotFunction(toolsFunctionName)},
@@ -3366,6 +3559,7 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {5, slotFunction(toolsDeviceAttribute)},
       {7, slotFunction(toolsDeviceToken)},
       {8, slotFunction(toolsDevicePresent)},
+      {16, slotFunction(toolsDeviceRecord)},
       {21, slotFunction(toolsClearFlag)}}},
     {"35770f1b092e0348a48e056fc423968d", {{1, slotFunction(toolsCopyIn)}, {9, slotFunction(toolsFeatureEnable)}}},
     {"f6d3f4d92de380409f0c058cf1b2906b", {{2, slotFunction(toolsDeviceModes)}}},
@@ -3377,6 +3571,9 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {12, slotFunction(toolsRequestUnsupported)},
       {29, slotFunction(toolsClock)},
       {33, slotFunction(toolsDeviceUuid)},
+      {46, slotFunction(toolsTopology)},
+      {55, slotFunction(toolsMultiprocessorPlacement)},
+      {58, slotFunction(toolsMemoryPartitions)},
       {62, slotFunction(toolsRequestAccepted)},
       {65, slotFunction(toolsRequestAccepted)},
       {72, slotFunction(toolsRequestAccepted)}}},
