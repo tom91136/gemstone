@@ -1,4 +1,4 @@
-# act (artefact steps are skipped, nektos/act#6022; target/ci stands in for them): `mkdir -p .cache target/{ci,native,conformance}`,
+# act (artefact steps are skipped, nektos/act#6022; .cache and target/ci stand in for them): `mkdir -p .cache target/{ci,native,conformance}`,
 # a="-P ubuntu-24.04=catthehacker/ubuntu:act-24.04 --pull=false --rm", v="--security-opt label=disable -v $PWD/target/ci:$PWD/target/ci".
 # Podman rejects act's copies through the image's absolute /var/run symlink; there, use an image built with
 # `printf 'FROM catthehacker/ubuntu:act-24.04\nRUN rm /var/run && ln -s ../run /var/run\n' | podman build -t act-24.04-podman -`.
@@ -61,12 +61,12 @@ jobs:
       - &sbt
         uses: sbt/setup-sbt@v1
       - &coursier
-        name: Restore coursier cache
-        uses: actions/cache/restore@v6
+        name: Download coursier cache
+        if: ${{ !env.ACT }}
+        uses: actions/download-artifact@v8
         with:
+          name: coursier-cache
           path: .cache/coursier
-          key: ${{ needs.resolve.outputs.coursier-key }}
-          fail-on-cache-miss: true
       - &tools-cache
         uses: actions/cache@v6
         with:
@@ -197,8 +197,6 @@ jobs:
 
   resolve:
     runs-on: ubuntu-24.04
-    outputs:
-      coursier-key: ${{ steps.coursier.outputs.cache-primary-key }}
     steps:
       - *checkout
       - *java
@@ -218,6 +216,16 @@ jobs:
         with:
           path: .cache/coursier
           key: ${{ steps.coursier.outputs.cache-primary-key }}
+      - name: Upload coursier cache
+        if: ${{ !env.ACT }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: coursier-cache
+          path: .cache/coursier
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
 
   # the build and run shards come from one policy in Shards.cmake
   shards:
