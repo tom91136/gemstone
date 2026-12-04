@@ -1804,6 +1804,11 @@ private[isa] object VMIR {
       case Instruction.UniformMove(_, _) => true; case _ => false
     })
 
+    private lazy val uniformLive: Array[Boolean] = UniformLiveness.of(instructions)
+
+    /** Whether a uniform register holding a lane-dependent value is still to be read from `pc`. */
+    def uniformLiveAt(pc: Pc): Boolean = pc.toInt < uniformLive.length && uniformLive(pc.toInt)
+
     def source(pc: Pc): Option[Long >= 0] = sources.lift(pc.toInt).flatMap(_.refine[Long >= 0].toOption)
 
     def sourceText(pc: Pc): Option[String] = sources.lift(pc.toInt).flatMap(sourceTexts.get)

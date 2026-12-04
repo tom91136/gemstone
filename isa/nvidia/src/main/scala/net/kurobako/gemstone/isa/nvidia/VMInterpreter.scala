@@ -96,6 +96,7 @@ private[isa] object VMInterpreter {
     private class Slot {
       var cohort: Cohort | Null = null
       var indexed               = true
+      var pinned                = false
     }
 
     private val order  = mutable.ArrayDeque.empty[Slot]
@@ -176,10 +177,11 @@ private[isa] object VMInterpreter {
       slots(hole) = null
     }
 
-    private def fresh(cohort: Cohort, indexed: Boolean): Slot = {
+    private def fresh(cohort: Cohort, indexed: Boolean, pinned: Boolean): Slot = {
       val slot = if (spare.isEmpty) Slot() else spare.remove(spare.length - 1)
       slot.cohort = cohort
       slot.indexed = indexed
+      slot.pinned = pinned
       slot
     }
 
@@ -193,24 +195,25 @@ private[isa] object VMInterpreter {
     }
 
     /** Queues the cohort, at the head when `first`, or adds its lanes to the cohort already queued at its pc in its
-      * frame. A cohort that is `apart` does not join one already queued: that one issues first and this one follows.
+      * frame. A cohort that is `apart` does not join one already queued: that one issues first and this one follows. A
+      * `pinned` cohort at the head issues next whatever the schedule would pick.
       */
-    def add(cohort: Cohort, first: Boolean = false, apart: Boolean = false): Unit = {
+    def add(cohort: Cohort, first: Boolean = false, apart: Boolean = false, pinned: Boolean = false): Unit = {
       val at        = key(cohort.pc, cohort.frame)
       val partition = tag(cohort.partition)
       val position  = find(at, partition)
       if (position < 0) {
-        val queued = fresh(cohort, indexed = true)
+        val queued = fresh(cohort, indexed = true, pinned)
         if (first) order.prepend(queued) else order += queued
         put(at, partition, queued)
         count += 1
       } else if (apart) {
         val queued = slots(position).nn
-        val head   = fresh(queued.cohort.nn, indexed = true)
+        val head   = fresh(queued.cohort.nn, indexed = true, pinned = true)
         queued.cohort = null
         slots(position) = head
         order.prepend(head)
-        order.insert(1, fresh(cohort, indexed = false))
+        order.insert(1, fresh(cohort, indexed = false, pinned = true))
         count += 1
       } else {
         val queued   = slots(position).nn
@@ -222,11 +225,12 @@ private[isa] object VMInterpreter {
     private var ids    = Array.ofDim[Int](16)
     private var places = Array.ofDim[Int](16)
 
-    /** Removes the cohort with unit `following` when it is queued, and otherwise the one the schedule picks. Without
-      * `independent` threads a warp stays in lockstep, so only the first queued cohort of each warp can be chosen.
+    /** Removes the pinned head when there is one, else the cohort with unit `following` when it is queued, and
+      * otherwise the one the schedule picks. Without `independent` threads a warp stays in lockstep, so only the first
+      * queued cohort of each warp can be chosen.
       */
     def choose(schedule: ConcurrencySchedule, following: Int, independent: Boolean): Cohort =
-      if (count <= 1) removeHead()
+      if (count <= 1 || pinnedHead()) removeHead()
       else {
         if (ids.length < count) { ids = Array.ofDim[Int](count * 2); places = Array.ofDim[Int](count * 2) }
         var seen  = 0
@@ -259,6 +263,11 @@ private[isa] object VMInterpreter {
       while (order.nonEmpty && (order.head.cohort eq null))
         spare += order.removeHead()
       cohort
+    }
+
+    private def pinnedHead(): Boolean = {
+      while (order.nonEmpty && (order.head.cohort eq null)) spare += order.removeHead()
+      order.nonEmpty && order.head.pinned
     }
 
     def removeHead(): Cohort = {
@@ -1040,7 +1049,13 @@ private[isa] object VMInterpreter {
       val lanes = cohort.lanes.intersect(live)
       if (lanes.nonEmpty) {
         val queued = if (lanes eq cohort.lanes) cohort else cohort.copy(lanes = lanes)
-        if (sleeping) asleep += queued else ready.add(queued, runningAhead, runningAhead && joins(cohort))
+        if (sleeping) asleep += queued
+        else ready.add(
+          queued,
+          runningAhead,
+          runningAhead && joins(cohort),
+          runningAhead && seeded && cohort.frame.routine.program.uniformLiveAt(cohort.pc)
+        )
       }
     }
 
