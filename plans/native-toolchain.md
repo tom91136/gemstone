@@ -82,7 +82,9 @@ The compiler version does not set the glibc floor. The sysroot does. The C++ run
 ### 6. Conformance package
 
 - `cuda/sm_89/clang` uses the sysroot. The `llvm-offload` stage builds `libomp` and the offload runtime against it, and the Clang CUDA toolchain and lint stages set `CONFORMANCE_SYSROOT`. The route records `glibc = "2.27"` and `glibcxx = "3.4.22"` in `artifact.toml`; every object the suite compiles stays within the sysroot.
-- Move one compiler family at a time after plain Clang: `icpx` and `hipcc`, then `nvcc`.
+- The `sycl` route uses the sysroot. The SYCL toolchain and lint stages copy `/opt/sysroot` and set `CONFORMANCE_SYSROOT`, so `icpx` compiles the suite's objects with `--sysroot` and `--gcc-toolchain` on the sysroot's `gcc-toolset-15`. CTS shard 0 records `glibc = "2.17"` and `glibcxx = "3.4.22"` in `artifact.toml`, down from `2.38` and `3.4.32`, and `emulate --prebuilt --workload xlong` passes 607 of 625 cases before and after. The vendor runtimes the artifact bundles are not part of the floor.
+- The work-directory signature includes the sysroot flags, so a cached build configured without the sysroot is discarded.
+- Move one compiler family at a time after plain Clang: `hipcc`, then `nvcc`.
 - Each route records its floor in `artifact.toml`, and `Verify.cmake`'s relocation test stays.
 - A route that cannot use the sysroot stays as it is, and the record shows its floor.
 

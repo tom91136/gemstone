@@ -583,6 +583,7 @@ ENV CURL_HOME=/root
 RUN apt-install \
        binutils build-essential ca-certificates ccache cmake ninja-build patchelf \
        libdrm2 libhwloc15 libnuma1 libze1 python3
+COPY --from=sysroot /opt/sysroot /opt/sysroot
 ENV PATH="/opt/intel/oneapi/compiler/latest/bin:${PATH}" \
     CC=icx \
     CXX=icpx \
@@ -592,7 +593,8 @@ ENV PATH="/opt/intel/oneapi/compiler/latest/bin:${PATH}" \
     CPATH=/opt/intel/oneapi/dpl/latest/include:/opt/intel/oneapi/mkl/latest/include \
     LIBRARY_PATH=/opt/intel/oneapi/compiler/latest/lib:/opt/intel/oneapi/mkl/latest/lib:/opt/intel/oneapi/tbb/latest/lib:/opt/intel/oneapi/umf/latest/lib \
     LD_LIBRARY_PATH=/opt/intel/oneapi/compiler/latest/lib:/opt/intel/oneapi/mkl/latest/lib:/opt/intel/oneapi/tbb/latest/lib:/opt/intel/oneapi/umf/latest/lib \
-    CMAKE_PREFIX_PATH=/opt/intel/oneapi/compiler/latest:/opt/intel/oneapi/dpl/latest:/opt/intel/oneapi/mkl/latest:/opt/intel/oneapi/tbb/latest:/opt/intel/oneapi/umf/latest
+    CMAKE_PREFIX_PATH=/opt/intel/oneapi/compiler/latest:/opt/intel/oneapi/dpl/latest:/opt/intel/oneapi/mkl/latest:/opt/intel/oneapi/tbb/latest:/opt/intel/oneapi/umf/latest \
+    CONFORMANCE_SYSROOT=/opt/sysroot
 
 # Make vendor runtimes discoverable by both the loader and CMake dependency scanning.
 RUN printf '%s\n' /opt/intel/oneapi/compiler/latest/lib /opt/intel/oneapi/mkl/latest/lib /opt/intel/oneapi/tbb/latest/lib /opt/intel/oneapi/umf/latest/lib \
@@ -620,6 +622,7 @@ RUN apt-install curl gpg \
        intel-oneapi-mkl-devel-${ONEAPI_VERSION}=${ONEAPI_MKL_PACKAGE} \
        intel-oneapi-libdpstd-devel-${ONEDPL_VERSION}=${ONEDPL_PACKAGE} \
        libdrm2 libhwloc15 libnuma1 libze1
+COPY --from=sysroot /opt/sysroot /opt/sysroot
 ENV PATH="/opt/intel/oneapi/compiler/latest/bin:${PATH}" \
     CC=icx \
     CXX=icpx \
@@ -629,7 +632,8 @@ ENV PATH="/opt/intel/oneapi/compiler/latest/bin:${PATH}" \
     CPATH=/opt/intel/oneapi/dpl/latest/include:/opt/intel/oneapi/mkl/latest/include \
     LIBRARY_PATH=/opt/intel/oneapi/compiler/latest/lib:/opt/intel/oneapi/mkl/latest/lib:/opt/intel/oneapi/tbb/latest/lib:/opt/intel/oneapi/umf/latest/lib \
     LD_LIBRARY_PATH=/opt/intel/oneapi/compiler/latest/lib:/opt/intel/oneapi/mkl/latest/lib:/opt/intel/oneapi/tbb/latest/lib:/opt/intel/oneapi/umf/latest/lib \
-    CMAKE_PREFIX_PATH=/opt/intel/oneapi/compiler/latest:/opt/intel/oneapi/dpl/latest:/opt/intel/oneapi/mkl/latest:/opt/intel/oneapi/tbb/latest:/opt/intel/oneapi/umf/latest
+    CMAKE_PREFIX_PATH=/opt/intel/oneapi/compiler/latest:/opt/intel/oneapi/dpl/latest:/opt/intel/oneapi/mkl/latest:/opt/intel/oneapi/tbb/latest:/opt/intel/oneapi/umf/latest \
+    CONFORMANCE_SYSROOT=/opt/sysroot
 
 # Make vendor runtimes discoverable by both the loader and CMake dependency scanning.
 RUN printf '%s\n' /opt/intel/oneapi/compiler/latest/lib /opt/intel/oneapi/mkl/latest/lib /opt/intel/oneapi/tbb/latest/lib /opt/intel/oneapi/umf/latest/lib \

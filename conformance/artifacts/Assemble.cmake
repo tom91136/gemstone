@@ -160,7 +160,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/Floor.cmake")
 set(work "${CONFORMANCE_WORK_DIRECTORY}")
 file(SHA256 "${CMAKE_CURRENT_LIST_DIR}/../dependencies.cmake" dependencies_digest)
 set(configuration_signature
-  "${dependencies_digest}|${BACKEND}|${CONFORMANCE_COMPILER}|${architecture}|${BUILD_UNIFIED}|${BUILD_CTS}|${BUILD_MINIAPPS}|${BUILD_HECBENCH}|${HIP_ENABLE_ROCBLAS}|${CONFORMANCE_ROCBLAS_REBUILT}|${MINIAPP_MODELS}|${cuda_architecture}|${amd_architecture}|${ROCM_VERSION}|${CONFORMANCE_SUPPORT_KEY}|${CONFORMANCE_HIP_BUNDLE_FAMILIES}|${CONFORMANCE_INTERPRETER_PACKAGES}|${backend_cmake_arguments}")
+  "${dependencies_digest}|${BACKEND}|${CONFORMANCE_COMPILER}|${architecture}|${BUILD_UNIFIED}|${BUILD_CTS}|${BUILD_MINIAPPS}|${BUILD_HECBENCH}|${HIP_ENABLE_ROCBLAS}|${CONFORMANCE_ROCBLAS_REBUILT}|${MINIAPP_MODELS}|${cuda_architecture}|${amd_architecture}|${ROCM_VERSION}|${CONFORMANCE_SUPPORT_KEY}|${CONFORMANCE_HIP_BUNDLE_FAMILIES}|${CONFORMANCE_INTERPRETER_PACKAGES}|${sysroot_flags}|${backend_cmake_arguments}")
 prepare_work_directory("${work}" "${configuration_signature}")
 set(build "${work}/build")
 set(ENV{HOME} "${work}/home")
