@@ -515,11 +515,22 @@ function(hecbench_invocation_data source benchmark directory tree output_paths o
 endfunction()
 
 function(hecbench_nested_configure_arguments source build cuda_arch cxxopts fmt output)
+  set(c_flags "-O3")
+  set(cxx_flags "-O3")
+  set(cuda_flags "-Wno-deprecated-gpu-targets -O3")
+  if(NOT "$ENV{CONFORMANCE_SYSROOT}" STREQUAL "")
+    include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Sysroot.cmake")
+    conformance_sysroot_flags(host_flags "$ENV{CONFORMANCE_SYSROOT}" GCC)
+    conformance_sysroot_nvcc_flags(nvcc_flags "$ENV{CONFORMANCE_SYSROOT}")
+    string(APPEND c_flags " ${host_flags}")
+    string(APPEND cxx_flags " ${host_flags}")
+    string(APPEND cuda_flags " ${nvcc_flags}")
+  endif()
   set(arguments
     -S "${source}" -B "${build}" -G Ninja
     -DCMAKE_BUILD_TYPE=
-    -DCMAKE_C_FLAGS=-O3
-    -DCMAKE_CXX_FLAGS=-O3
+    "-DCMAKE_C_FLAGS=${c_flags}"
+    "-DCMAKE_CXX_FLAGS=${cxx_flags}"
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
     -DHECBENCH_ENABLE_CUDA=ON
     -DHECBENCH_ENABLE_HIP=OFF
@@ -529,7 +540,7 @@ function(hecbench_nested_configure_arguments source build cuda_arch cxxopts fmt 
     "-DHECBENCH_CUDA_ARCH=${cuda_arch}"
     "-DFETCHCONTENT_SOURCE_DIR_CXXOPTS=${cxxopts}"
     "-DFETCHCONTENT_SOURCE_DIR_FMT=${fmt}"
-    "-DCMAKE_CUDA_FLAGS=-Wno-deprecated-gpu-targets -O3")
+    "-DCMAKE_CUDA_FLAGS=${cuda_flags}")
   set(${output} "${arguments}" PARENT_SCOPE)
 endfunction()
 

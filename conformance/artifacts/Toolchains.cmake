@@ -220,6 +220,9 @@ function(conformance_toolchain backend architecture image_output dependency_outp
   set(stage "toolchain-${backend}")
   if(NOT compiler STREQUAL "vendor")
     set(stage "toolchain-${compiler}-${backend}")
+  elseif(backend STREQUAL "cuda" AND NOT architecture IN_LIST conformance_cuda_11_8_architectures)
+    # CUDA 11.8's nvcc rejects GCC later than 11 and the sysroot's GCC 8.5 is too old for the suite's dependencies.
+    set(stage "toolchain-cuda-sysroot")
   endif()
   set(build_arguments)
   if(lint)

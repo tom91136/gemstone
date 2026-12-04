@@ -1,6 +1,6 @@
 # Native toolchain
 
-Status: in progress. Steps 1 to 5 are done, and step 6 has moved the Clang CUDA routes onto the sysroot. Step 7 has moved `conformance_clang_release` to 23.1.5; the CUDA emulator now provides `cuMemGetAllocationGranularity`, so the OpenMP miniapps pass, and conformance lint accepts the deliberate inline assembly. Native `lint` is clean with clang-tidy 23.1.5. Host and container OpenCL tests run the toolchain image's pinned compiler.
+Status: in progress. Steps 1 to 5 are done, and step 6 has moved the Clang CUDA, SYCL, and nvcc routes onto the sysroot; the CUDA 11.8 routes stay off it. Step 7 has moved `conformance_clang_release` to 23.1.5; the CUDA emulator now provides `cuMemGetAllocationGranularity`, so the OpenMP miniapps pass, and conformance lint accepts the deliberate inline assembly. Native `lint` is clean with clang-tidy 23.1.5. Host and container OpenCL tests run the toolchain image's pinned compiler.
 
 ## Goal
 
@@ -83,8 +83,9 @@ The compiler version does not set the glibc floor. The sysroot does. The C++ run
 
 - `cuda/sm_89/clang` uses the sysroot. The `llvm-offload` stage builds `libomp` and the offload runtime against it, and the Clang CUDA toolchain and lint stages set `CONFORMANCE_SYSROOT`. The route records `glibc = "2.27"` and `glibcxx = "3.4.22"` in `artifact.toml`; every object the suite compiles stays within the sysroot.
 - The `sycl` route uses the sysroot. The SYCL toolchain and lint stages copy `/opt/sysroot` and set `CONFORMANCE_SYSROOT`, so `icpx` compiles the suite's objects with `--sysroot` and `--gcc-toolchain` on the sysroot's `gcc-toolset-15`. CTS shard 0 records `glibc = "2.17"` and `glibcxx = "3.4.22"` in `artifact.toml`, down from `2.38` and `3.4.32`, and `emulate --prebuilt --workload xlong` passes 607 of 625 cases before and after. The vendor runtimes the artifact bundles are not part of the floor.
+- The nvcc routes use the sysroot for CUDA 13.3 (`sm_75` and later). `toolchain-cuda-sysroot` gives nvcc the sysroot's `gcc-toolset-15` as host compiler through `CUDAHOSTCXX`; `cuda/sm_89` records `glibc = "2.27"` and `glibcxx = "3.4.22"` in `artifact.toml`, down from `2.38` and `3.4.32`, and `cuda/sm_75` records the same. The CUDA 11.8 routes (`sm_35`, `sm_50`, `sm_60`, `sm_70`) keep the image's GCC 11 as nvcc's host compiler and keep `cuda/sm_70`'s `glibc = "2.38"` and `glibcxx = "3.4.32"`: nvcc 11.8 supports host GCC only to 11. Forcing gcc-toolset-15 with `-allow-unsupported-compiler` fails in `c++config.h` with `error: user-defined literal operator not found`, while the sysroot's GCC 8.5 stops at `version: No such file or directory` and then magic_enum's `static assertion failed with "magic_enum unsupported compiler"`. On `cuda-sass/sm_89`, `emulate --prebuilt --workload xlong` passes 2563 of 2657 cases after the move, against 2559 before; the extra failures before were three timeouts under a loaded node and one numba IPC case that passed on rerun, and the two remaining Julia failures are the same before and after.
 - The work-directory signature includes the sysroot flags, so a cached build configured without the sysroot is discarded.
-- Move one compiler family at a time after plain Clang: `hipcc`, then `nvcc`.
+- Move one compiler family at a time after plain Clang; `nvcc` uses the sysroot, and `hipcc` is the remaining family.
 - Each route records its floor in `artifact.toml`, and `Verify.cmake`'s relocation test stays.
 - A route that cannot use the sysroot stays as it is, and the record shows its floor.
 
@@ -106,7 +107,6 @@ The compiler version does not set the glibc floor. The sysroot does. The C++ run
 
 - Whether C++ objects or exceptions cross between DSOs. `DT_NEEDED` shows no links between them, but a `dlopen` path has not been checked. A shared object would need one runtime, or the boundary changed.
 - Whether the sources rely on libstdc++-specific behaviour. They target GCC 13 and Clang 19 or newer today, so glaze and the C++23 uses need a libc++ build to confirm.
-- Whether `nvcc` works against the sysroot. It drives a host GCC through `-ccbin`.
 - The cost of building natively in the image, including rootless podman, which has failed to write `/output` with CI's Docker settings.
 - Whether ASan works with the hermetic static libc++. An uninstrumented libc++ can give false container-overflow reports, so the sanitiser job may need its own instrumented libc++, or the system's dynamic C++ runtime.
 
@@ -125,3 +125,4 @@ The compiler version does not set the glibc floor. The sysroot does. The C++ run
 - `portability-no-assembler` is disabled for the conformance unified sources only, because their inline PTX and SASS are the behaviour under test; the native drivers keep the check.
 - Native lint was rerun with the toolchain image's clang-tidy 23.1.5 over 96 translation units and reported no findings. No check or `NOLINT` suppression changed.
 - The OpenCL compiler is extracted from the toolchain image into `target/native/opencl-toolchain`. CMake's test environment and the server test environment both point at it, so `ctest` and the server suites run one DPC++ release rather than host clang with the host's newer `llvm-spirv`.
+- Vendor CUDA on the sysroot sets `CMAKE_SYSROOT` and points `CUDAToolkit_rt_LIBRARY` at the sysroot's `librt`, because `FindCUDAToolkit` otherwise looks for its static runtime dependency on the host. The install's runtime dependency scan uses the container's `objdump`, because the compiler's toolset objdump cannot run there and the scan only reads ELF headers.

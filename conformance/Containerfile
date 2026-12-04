@@ -459,6 +459,25 @@ RUN printf '%s\n' /usr/local/cuda/targets/x86_64-linux/lib \
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
 
+# nvcc drives a host GCC through -ccbin. CUDA 13.3 takes the sysroot's gcc-toolset-15 for its host compiler and its
+# C++23 host sources. CUDA 11.8 keeps the unsysrooted toolchain: nvcc 11.8 rejects GCC later than 11, and the sysroot's
+# GCC 8.5 lacks <version> and is too old for magic_enum. The toolset's cc1plus and as load the sysroot's base libraries,
+# which are not on a Ubuntu loader path.
+FROM toolchain-cuda AS toolchain-cuda-sysroot
+COPY --from=sysroot /opt/sysroot /opt/sysroot
+RUN mkdir -p /opt/gcc-toolset-runtime/lib \
+    && ln -s /opt/sysroot/usr/lib64/libmpfr.so.4 /opt/gcc-toolset-runtime/lib/libmpfr.so.4 \
+    && ln -s /opt/sysroot/usr/lib64/libgmp.so.10 /opt/gcc-toolset-runtime/lib/libgmp.so.10 \
+    && ln -s /opt/sysroot/usr/lib64/libmpc.so.3 /opt/gcc-toolset-runtime/lib/libmpc.so.3 \
+    && printf '#!/bin/sh\nexec /opt/sysroot/opt/rh/gcc-toolset-15/root/usr/bin/g++ --sysroot=/opt/sysroot "$@"\n' \
+       > /opt/gcc-toolset-runtime/cuda-host-g++ \
+    && chmod +x /opt/gcc-toolset-runtime/cuda-host-g++
+ENV CC=/opt/sysroot/opt/rh/gcc-toolset-15/root/usr/bin/gcc \
+    CXX=/opt/sysroot/opt/rh/gcc-toolset-15/root/usr/bin/g++ \
+    CUDAHOSTCXX=/opt/gcc-toolset-runtime/cuda-host-g++ \
+    CONFORMANCE_SYSROOT=/opt/sysroot \
+    LD_LIBRARY_PATH="${LD_LIBRARY_PATH}:/opt/gcc-toolset-runtime/lib:/opt/sysroot/opt/rh/gcc-toolset-15/root/usr/lib64"
+
 # CUDA's frontend and device assembler are separate choices. Each Clang image
 # carries a matching CCCL release instead of relying on the SDK's bundled headers.
 FROM cuda-sdk AS clang-cuda-headers

@@ -146,6 +146,22 @@ if(configure_text MATCHES "NDEBUG|CMAKE_BUILD_TYPE=(Release|RelWithDebInfo|MinSi
   message(FATAL_ERROR "nested HeCBench configure defines NDEBUG: ${configure_text}")
 endif()
 
+file(MAKE_DIRECTORY "${directory}/sysroot/opt/rh/gcc-toolset-15/root/usr")
+set(ENV{CONFORMANCE_SYSROOT} "${directory}/sysroot")
+hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" 89
+  "${directory}/cxxopts" "${directory}/fmt" configure_arguments)
+string(JOIN " " configure_text ${configure_arguments})
+if(NOT configure_text MATCHES "-DCMAKE_C_FLAGS=-O3 --sysroot=${directory}/sysroot")
+  message(FATAL_ERROR "nested HeCBench C flags lost the sysroot: ${configure_text}")
+endif()
+if(NOT configure_text MATCHES "-DCMAKE_CXX_FLAGS=-O3 --sysroot=${directory}/sysroot")
+  message(FATAL_ERROR "nested HeCBench C++ flags lost the sysroot: ${configure_text}")
+endif()
+if(NOT configure_text MATCHES "-DCMAKE_CUDA_FLAGS=-Wno-deprecated-gpu-targets -O3 -Xcompiler=--sysroot=${directory}/sysroot")
+  message(FATAL_ERROR "nested HeCBench CUDA flags lost the sysroot: ${configure_text}")
+endif()
+unset(ENV{CONFORMANCE_SYSROOT})
+
 write("${directory}/benchmarks.yaml" [=[
 accuracy:
   categories: [algorithms]

@@ -81,11 +81,20 @@ if(artifact_ccache AND NOT "$ENV{CCACHE_DIR}" STREQUAL "")
   endforeach()
 endif()
 set(sysroot_flags "")
+set(sysroot_host_flags "")
+set(nvcc_sysroot_flags "")
 if(NOT "$ENV{CONFORMANCE_SYSROOT}" STREQUAL "")
-  file(GLOB sysroot_gcc_toolchain LIST_DIRECTORIES true "$ENV{CONFORMANCE_SYSROOT}/opt/rh/gcc-toolset-*/root/usr")
-  set(sysroot_flags "--sysroot=$ENV{CONFORMANCE_SYSROOT} --gcc-toolchain=${sysroot_gcc_toolchain}")
-  set(ENV{CFLAGS} "$ENV{CFLAGS} ${sysroot_flags}")
-  set(ENV{CXXFLAGS} "$ENV{CXXFLAGS} ${sysroot_flags}")
+  include("${CMAKE_CURRENT_LIST_DIR}/../cmake/Sysroot.cmake")
+  conformance_sysroot_flags(sysroot_flags "$ENV{CONFORMANCE_SYSROOT}")
+  conformance_sysroot_flags(sysroot_host_flags "$ENV{CONFORMANCE_SYSROOT}" GCC)
+  conformance_sysroot_nvcc_flags(nvcc_sysroot_flags "$ENV{CONFORMANCE_SYSROOT}")
+  if(BACKEND STREQUAL "cuda" AND CONFORMANCE_COMPILER STREQUAL "vendor")
+    set(ENV{CFLAGS} "$ENV{CFLAGS} ${sysroot_host_flags}")
+    set(ENV{CXXFLAGS} "$ENV{CXXFLAGS} ${sysroot_host_flags}")
+  else()
+    set(ENV{CFLAGS} "$ENV{CFLAGS} ${sysroot_flags}")
+    set(ENV{CXXFLAGS} "$ENV{CXXFLAGS} ${sysroot_flags}")
+  endif()
 endif()
 if(BACKEND STREQUAL "hip")
   list(APPEND backend_cmake_arguments -DCMAKE_HIP_PLATFORM=amd)
@@ -99,9 +108,18 @@ elseif(BACKEND STREQUAL "cuda")
     list(APPEND backend_cmake_arguments "-DCMAKE_CUDA_COMPILER=$ENV{CUDACXX}"
       "-DCMAKE_CUDA_FLAGS=${sysroot_flags} --cuda-path=$ENV{CUDAToolkit_ROOT} --cuda-gpu-arch=${CUDA_ARCHITECTURES} -Wno-unknown-cuda-version")
   elseif(CONFORMANCE_COMPILER STREQUAL "vendor")
-    # The matrix deliberately keeps architectures nvcc deprecates.
+    # The matrix deliberately keeps architectures nvcc deprecates. GCC 15's free-nonheap-object warns falsely on
+    # aspartame's vector inlining in the CUDA host sources.
     list(APPEND backend_cmake_arguments "-DCMAKE_CUDA_HOST_COMPILER=$ENV{CUDAHOSTCXX}"
-      "-DCMAKE_CUDA_FLAGS=-Wno-deprecated-gpu-targets")
+      "-DCMAKE_CUDA_FLAGS=-Wno-deprecated-gpu-targets -Xcompiler=-Wno-free-nonheap-object ${nvcc_sysroot_flags}"
+      -DCMAKE_CUDA_STANDARD=17)
+    # CMake's CUDA package search looks for cudart_static's librt on the host unless it knows the sysroot. The install's
+    # runtime dependency scan cannot run the compiler's objdump and only reads ELF headers, so use the container's own.
+    if(NOT "$ENV{CONFORMANCE_SYSROOT}" STREQUAL "")
+      list(APPEND backend_cmake_arguments "-DCMAKE_SYSROOT=$ENV{CONFORMANCE_SYSROOT}"
+        "-DCUDAToolkit_rt_LIBRARY=$ENV{CONFORMANCE_SYSROOT}/lib64/librt.so"
+        "-DCMAKE_OBJDUMP=/usr/bin/objdump")
+    endif()
   endif()
 elseif(BACKEND STREQUAL "sycl")
   if(NOT SYCL_CTS_SHARD STREQUAL "")
