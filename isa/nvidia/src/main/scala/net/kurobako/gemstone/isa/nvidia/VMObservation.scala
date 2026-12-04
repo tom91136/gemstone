@@ -45,6 +45,58 @@ private object VMObservation {
         }
     }
 
+  def waited(context: VMContext, lane: WorkgroupLane, address: Long): Unit =
+    context.races match {
+      case null                     => ()
+      case shadow: SharedRaceShadow =>
+        VMAsync.mbarrier(context, address).foreach(found =>
+          if (found.races eq shadow) shadow.waited(lane.toInt, found.completion)
+        )
+    }
+
+  private def globalRaced(
+      context: VMContext,
+      lane: WorkgroupLane,
+      kind: AccessKind,
+      address: Long,
+      bytes: Long
+  ): Unit = context.groupRace match {
+    case null                              => ()
+    case group: GlobalRaceShadow.GroupRace =>
+      val program = context.frame.routine.program
+      val order   = program.order(context.pc)
+      val atomic  = kind == AccessKind.Atomic
+      val at      = program.source(context.pc).fold(context.pc.toInt.toLong)(_.raw)
+      val site    =
+        if (context.frame.routine eq context.kernel.entry.routine) at
+        else group.function(context.frame.routine.name.raw) | at
+      group.access(
+        lane.toInt,
+        site,
+        address,
+        count(bytes).raw,
+        write = kind != AccessKind.Read,
+        strong = atomic || (order & MemoryOrder.Strong) != 0,
+        scope = if (order == 0) GlobalRaceShadow.Device else MemoryOrder.scope(order),
+        acquire = (order & MemoryOrder.Acquire) != 0,
+        release = (order & MemoryOrder.Release) != 0
+      )
+  }
+
+  /** A fence instruction: the order its qualifiers name, for the global memory this workgroup shares with the rest. */
+  def fence(context: VMContext): Unit = context.groupRace match {
+    case null                              => ()
+    case group: GlobalRaceShadow.GroupRace =>
+      val order = context.frame.routine.program.order(context.pc)
+      if ((order & MemoryOrder.Fence) != 0)
+        group.fence(
+          acquire = (order & MemoryOrder.Acquire) != 0,
+          release = (order & MemoryOrder.Release) != 0,
+          sequential = (order & MemoryOrder.Sequential) != 0,
+          MemoryOrder.scope(order)
+        )
+  }
+
   private def racedResolved(
       context: VMContext,
       lane: WorkgroupLane,
@@ -56,7 +108,7 @@ private object VMObservation {
     (_, _) => (),
     raced(context, lane, kind, address, bytes),
     _ => (),
-    ()
+    globalRaced(context, lane, kind, address, bytes)
   )
 
   /** An access to the space `access` resolves `address` to. */
@@ -106,7 +158,9 @@ private object VMObservation {
       if (shared) in(observer, lane, Space.Shared, AccessKind.Atomic, sharedOffset(address), bytes)
       else in(observer, lane, Space.Global, AccessKind.Atomic, address, bytes)
     }
-    if (shared && context.races != null) raced(context, lane, AccessKind.Atomic, address, bytes)
+    if (context.races != null)
+      if (shared) raced(context, lane, AccessKind.Atomic, address, bytes)
+      else globalRaced(context, lane, AccessKind.Atomic, address, bytes)
   }
 
   /** An access to device memory. */
@@ -116,8 +170,10 @@ private object VMObservation {
       inline kind: AccessKind,
       inline address: Long,
       inline bytes: Long
-  ): Unit =
+  ): Unit = {
     context.observer.observed(observer => in(observer, lane, Space.Global, kind, address, bytes))
+    if (context.races != null) globalRaced(context, lane, kind, address, bytes)
+  }
 
   /** An asynchronous transfer that names no barrier. */
   inline def asynchronous(context: VMContext, inline lane: WorkgroupLane, inline bytes: Long): Unit =
@@ -156,7 +212,7 @@ private object VMObservation {
       inline kind: AccessKind,
       inline transfer: Array[Byte],
       inline run: Long
-  ): Unit =
+  ): Unit = {
     context.observer.observed { observer =>
       if (TensorLayout.runInside(transfer, run.toInt))
         in(
@@ -168,6 +224,15 @@ private object VMObservation {
           TensorLayout.runBytes(transfer, run.toInt)
         )
     }
+    if (context.races != null && TensorLayout.runInside(transfer, run.toInt))
+      globalRaced(
+        context,
+        lane,
+        kind,
+        TensorLayout.runAddress(transfer, run.toInt),
+        TensorLayout.runBytes(transfer, run.toInt)
+      )
+  }
 
   /** The shared chunks of a tensor transfer's box in the CTA `cta`, placed from the shared address `start`. */
   inline def box(

@@ -34,7 +34,8 @@ private class VMContext(
     val launch: VMContext.Launch,
     val clusterShape: Dimensions = Dimensions.One,
     val explicitCluster: Boolean = false,
-    val races: SharedRaceShadow | Null = null
+    val races: SharedRaceShadow | Null = null,
+    val groupRace: GlobalRaceShadow.GroupRace | Null = null
 ) {
   var spin: SpinWatch    = SpinWatch.Off
   var pc: Pc             = Pc.Entry

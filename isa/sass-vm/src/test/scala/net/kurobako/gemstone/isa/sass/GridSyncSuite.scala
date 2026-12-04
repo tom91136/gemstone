@@ -73,7 +73,8 @@ class GridSyncSuite extends Suite {
       cooperative: Boolean,
       memory: Memory,
       outputs: Vec[AllocationId],
-      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+      control: TaskControl = TaskControl()
   ): Either[Fault, Unit] = {
     val task = KernelTask.validated(
       "grid",
@@ -84,7 +85,7 @@ class GridSyncSuite extends Suite {
     ).value
     VMKernelLaunch.execute(
       kernel,
-      KernelLaunch(task, TaskContext(memory, TaskControl(), _ => Right(()), schedule = schedule), Workgroups.Sequential)
+      KernelLaunch(task, TaskContext(memory, control, _ => Right(()), schedule = schedule), Workgroups.Sequential)
     )
   }
 
@@ -131,19 +132,28 @@ class GridSyncSuite extends Suite {
       "LDC.64 R16, c[0x0][0x168]; IMAD.WIDE.U32 R16, R0, 0x4, R16; STG.E [R16.64], R14; " +
       "LDC.64 R20, c[0x0][0x170]; IMAD.WIDE.U32 R20, R0, 0x4, R20; STG.E [R20.64], R18; EXIT"
 
+  private val unsyncedText = syncText.replace(
+    "MOV R4, 0x1; CALL.ABS.NOINC 0x0; MOV R6, RZ; CALL.ABS.NOINC 0x0; MOV R18, R4;",
+    "MOV R18, RZ;"
+  )
+
   private def synced(
       blocks: Int,
       schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
       sm: Int = 80,
-      kind: Long = 0x3aL
+      kind: Long = 0x3aL,
+      control: TaskControl = TaskControl(),
+      sync: Boolean = true
   ): (Either[Fault, Unit], Vec[Long], Vec[Long]) = {
-    val kernel = compile(syncText, Vec(8 -> Handle, 10 -> Sync), sm, kind)
+    val kernel =
+      if (sync) compile(syncText, Vec(8 -> Handle, 10 -> Sync), sm, kind)
+      else compile(unsyncedText, Vec.empty, sm, kind)
     val memory = Memory()
     val count  = blocks * Block
     val data   = memory.allocate(Vec.fill(count * 4)(0.toByte))
     val read   = memory.allocate(Vec.fill(count * 4)(0.toByte))
     val status = memory.allocate(Vec.fill(count * 4)(0x7f.toByte))
-    val result = launch(kernel, blocks, cooperative = true, memory, Vec(data, read, status), schedule)
+    val result = launch(kernel, blocks, cooperative = true, memory, Vec(data, read, status), schedule, control)
     (result, memory.readWords(read, count.unsafe[Int >= 0]), memory.readWords(status, count.unsafe[Int >= 0]))
   }
 
@@ -154,6 +164,19 @@ class GridSyncSuite extends Suite {
       assertEquals(read, Vec.tabulate(blocks * Block)(gid => ((gid ^ Block) + 1).toLong))
       assertEquals(status, Vec.fill(blocks * Block)(0L))
     }
+
+  test("a grid sync orders one workgroup's stores before another's loads for the race check") {
+    val checked = RaceMonitor(_ => Right(()))
+    assertEquals(synced(4, control = TaskControl(races = Some(checked)))._1, Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("the same exchange with no grid sync reports a global race") {
+    val checked = RaceMonitor(_ => Right(()))
+    assertEquals(synced(4, control = TaskControl(races = Some(checked)), sync = false)._1, Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+    assert(checked.reports.head.describe.contains("global memory"), checked.reports.head.describe)
+  }
 
   test("a grid sync completes under several schedule seeds") {
     Vec(1L, 2L, 3L, 7L).foreach { seed =>

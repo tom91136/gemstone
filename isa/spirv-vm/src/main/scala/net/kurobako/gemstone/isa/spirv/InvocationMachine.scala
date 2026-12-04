@@ -1943,6 +1943,13 @@ private object InvocationMachine {
       }
   }
 
+  private def noteOrder(execution: InvocationState, scope: Int, semantics: Int): Unit =
+    if (execution.memory.tracking)
+      (scalar(execution.values, scope), scalar(execution.values, semantics)) match {
+        case (Right(memoryScope), Right(memorySemantics)) => execution.memory.ordered(memoryScope, memorySemantics)
+        case _                                            => ()
+      }
+
   inline def atomicLoad(
       execution: InvocationState,
       pointer: Int,
@@ -1957,7 +1964,9 @@ private object InvocationMachine {
       case Left(error)     => Left(error)
       case Right(location) => memoryControls(values, scope, semantics, "OpAtomicLoad") match {
           case Left(error) => Left(error)
-          case Right(_)    => execution.memory.atomicReadScalar(location, size) match {
+          case Right(_)    =>
+            noteOrder(execution, scope, semantics)
+            execution.memory.atomicReadScalar(location, size) match {
               case Left(error)   => Left(error)
               case Right(result) =>
                 values.updateScalar(target, typeId, result & mask((size.raw * 8).unsafe[Int in 1 ~ 64]))
@@ -1982,6 +1991,7 @@ private object InvocationMachine {
           case Left(error) => Left(error)
           case Right(_)    =>
             val value = values.scalars(source) & mask((size.raw * 8).unsafe[Int in 1 ~ 64])
+            noteOrder(execution, scope, semantics)
             execution.memory.atomicWriteScalar(location, value, size) match {
               case Left(error) => Left(error)
               case Right(())   => next
@@ -2001,7 +2011,9 @@ private object InvocationMachine {
     val values = execution.values
     flagTarget(values, pointer, scope, semantics, "OpAtomicFlagTestAndSet") match {
       case Left(error)     => Left(error)
-      case Right(location) => execution.memory.atomicModifyScalar(location, 4)(_ => 1L) match {
+      case Right(location) =>
+        noteOrder(execution, scope, semantics)
+        execution.memory.atomicModifyScalar(location, 4)(_ => 1L) match {
           case Left(error)     => Left(error)
           case Right(previous) =>
             values.updateScalar(target, typeId, if (previous == 0L) 0L else 1L)
@@ -2087,7 +2099,13 @@ private object InvocationMachine {
   inline def fence(execution: InvocationState, scope: Int, semantics: Int)(inline next: => Flow[Unit]): Flow[Unit] =
     memoryControls(execution.values, scope, semantics, "OpMemoryBarrier") match {
       case Left(error) => Left(error)
-      case Right(_)    => execution.memory.fence() match {
+      case Right(_)    =>
+        if (execution.memory.tracking)
+          (scalar(execution.values, scope), scalar(execution.values, semantics)) match {
+            case (Right(memoryScope), Right(memorySemantics)) => execution.memory.fenced(memoryScope, memorySemantics)
+            case _                                            => ()
+          }
+        execution.memory.fence() match {
           case Left(error) => Left(error)
           case Right(())   => next
         }

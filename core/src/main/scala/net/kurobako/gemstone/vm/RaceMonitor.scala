@@ -9,17 +9,39 @@ object RaceMonitor {
   /** One side of a race. `instruction` is the ISA's own instruction address within `function`, or within the kernel
     * when no function is named, as [[Fault.Location]] defines it.
     */
-  case class Access(thread: Int, function: Option[String], instruction: Long, write: Boolean, atomic: Boolean) {
+  case class Access(
+      thread: Int,
+      function: Option[String],
+      instruction: Long,
+      write: Boolean,
+      atomic: Boolean,
+      group: Option[Coordinates] = None
+  ) {
     def describe: String =
-      s"thread $thread ${if (atomic) "atomically " else ""}${if (write) "wrote" else "read"} at " +
+      group.fold("")(at => s"workgroup (${at.x}, ${at.y}, ${at.z}) ") +
+        s"thread $thread ${if (atomic) "atomically " else ""}${if (write) "wrote" else "read"} at " +
         function.fold("")(name => s"function '$name' ") + s"instruction 0x${instruction.toHexString}"
   }
 
-  /** Two accesses to the shared byte `offset` of `group` with no workgroup barrier between them; `first` came first. */
-  case class Race(kernel: String, group: Coordinates, offset: Long, first: Access, second: Access) {
-    def describe: String =
+  /** Two accesses to the shared byte `offset` of `group` with no workgroup barrier between them, or to the byte
+    * `offset` of global `allocation` from different workgroups with no release and acquire edge between them; `first`
+    * came first.
+    */
+  case class Race(
+      kernel: String,
+      group: Coordinates,
+      offset: Long,
+      first: Access,
+      second: Access,
+      allocation: Option[Long] = None
+  ) {
+    def describe: String = allocation.fold(
       s"data race on shared memory offset 0x${offset.toHexString} in kernel '$kernel', workgroup " +
         s"(${group.x}, ${group.y}, ${group.z}): ${first.describe} and ${second.describe} with no barrier between them"
+    )(id =>
+      s"data race on global memory allocation $id offset 0x${offset.toHexString} in kernel '$kernel': " +
+        s"${first.describe} and ${second.describe} with no ordering between them"
+    )
   }
 
   private val ReportLimit = 64
@@ -31,13 +53,30 @@ class RaceMonitor(handler: Event => Either[Fault, Unit]) {
   import RaceMonitor.*
 
   private val seen       = mutable.HashSet.empty[(String, Option[String], Long, Option[String], Long)]
+  private val notices    = mutable.HashSet.empty[String]
+  private val shadows    = mutable.ArrayBuffer.empty[GlobalRaceShadow]
   private val kept       = mutable.ArrayBuffer.empty[Race]
   private var total      = 0L
   private var suppressed = false
 
   def detected: Long = synchronized(total)
 
+  private[vm] def register(shadow: GlobalRaceShadow): Unit = synchronized { val _ = shadows += shadow }
+
+  /** The pages and bytes the global shadows of this task hold, which stay zero while no launch touches global memory.
+    */
+  def globalPages: Long = synchronized(shadows.map(_.pages).sum)
+
+  def globalBytes: Long = synchronized(shadows.map(_.bytes).sum)
+
   def reports: Vector[Race] = synchronized(kept.toVector)
+
+  /** Prints `text` to stderr once, however often it is raised. */
+  def notice(text: String): Unit = synchronized {
+    if (notices.add(text)) {
+      val _ = handler(Event.Print("%s\n", Vec(Event.PrintArgument.Text(text)), Event.PrintStream.Stderr))
+    }
+  }
 
   /** Counts `race` and prints it to stderr unless this pair of instructions has been printed already. */
   def report(race: Race): Unit = synchronized {
@@ -61,7 +100,7 @@ class RaceMonitor(handler: Event => Either[Fault, Unit]) {
   def verdict(failOnRace: Boolean): Either[Fault, Unit] = synchronized {
     if (failOnRace && total > 0L)
       Left(Fault.Assertion(
-        s"$total shared-memory data race${if (total == 1L) "" else "s"} detected; the first: ${kept.headOption.fold("")(_.describe)}"
+        s"$total data race${if (total == 1L) "" else "s"} detected; the first: ${kept.headOption.fold("")(_.describe)}"
       ))
     else Right(())
   }

@@ -49,8 +49,13 @@ private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
   // Once every participant has dropped out, no later phase can complete.
   private var exhausted = false
 
-  /** The race shadow of the CTA that holds this barrier, which a completed phase orders every earlier access before. */
+  /** The race shadow of the CTA that holds this barrier, which a completed phase orders earlier accesses before for the
+    * threads that wait on it.
+    */
   var races: SharedRaceShadow | Null = null
+
+  /** The number the race shadow gave the last completed phase. */
+  var completion = 0
 
   def state: Long =
     (((MaximumCount + 1L - expected) & MaximumCount) << 1) |
@@ -104,7 +109,7 @@ private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
   private def completePhase(): Unit =
     if (pendingArrivals == 0 && pendingBytes == 0 && !exhausted) {
       phase += 1L
-      if (races != null) races.nn.barrier()
+      if (races != null) completion = races.nn.completed()
       pendingArrivals = expected
       exhausted = expected == 0
     }

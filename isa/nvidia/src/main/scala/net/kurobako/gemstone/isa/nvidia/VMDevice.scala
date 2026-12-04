@@ -7,6 +7,7 @@ import net.kurobako.gemstone.vm.*
   * Device-side `malloc` draws on the context's heap region when the launch names one. Printed events reach `handler` in
   * workgroup order once the grid that printed them completes.
   */
+@SuppressWarnings(Array("scalafix:DisableSyntax.null"))
 private case class VMDevice(
     memory: DeviceHeap,
     control: TaskControl,
@@ -14,7 +15,8 @@ private case class VMDevice(
     gridWorkspace: Long = 0L,
     handler: Event => Either[Fault, Unit],
     heap: Option[HeapRegion] = None,
-    schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+    schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+    globalRaces: GlobalRaceShadow | Null = null
 ) {
   val observer: LaunchObserver | Null = control.observer.orNull
 }

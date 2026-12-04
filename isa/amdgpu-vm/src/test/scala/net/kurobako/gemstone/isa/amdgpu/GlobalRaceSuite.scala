@@ -1,0 +1,160 @@
+package net.kurobako.gemstone.isa.amdgpu
+
+import CodeKernels.*
+import VMIR.*
+import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
+import net.kurobako.gemstone.testing.*
+import net.kurobako.gemstone.testing.either.*
+import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchGeometry.*
+
+class GlobalRaceSuite extends Suite {
+
+  private val data = 0x8000L
+  private val flag = 0x8100L
+
+  private def waitStores: Vec[Instruction] = Vec(Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Vm, 0, None))))
+
+  private def waitLds: Vec[Instruction] = Vec(Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Lgkm, 0, None))))
+
+  private val invalidate: Vec[Instruction] = Vec(Instruction.CacheInvalidate)
+
+  private def global(register: VectorRegisterIndex, offset: Int = 0) = MemoryAddress.Global(register, None, offset)
+
+  private val lastBlockStore = Instruction.Store(7, global(0), 4, false)
+
+  private val lastBlockLoad = Instruction.Load(12, global(10), 4, false, LoadPlacement.Full)
+
+  private def lastBlock(release: Vec[Instruction], acquire: Vec[Instruction]): Vec[Instruction] =
+    Vec[Instruction](
+      Instruction.VMove64(0, InstructionSource.Constant(data)),
+      Instruction.VMove64(2, InstructionSource.Constant(flag)),
+      Instruction.VMove(4, InstructionSource.Constant(1L)),
+      Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+      Instruction.VBinary(
+        VectorBinaryOperation.MultiplyLowU32,
+        6,
+        InstructionSource.VectorRegister(5),
+        InstructionSource.Constant(4L),
+        false
+      ),
+      Instruction.VBinary(
+        VectorBinaryOperation.AddU32,
+        0,
+        InstructionSource.VectorRegister(0),
+        InstructionSource.VectorRegister(6),
+        false
+      ),
+      Instruction.VMove(7, InstructionSource.Constant(7L)),
+      lastBlockStore
+    ) ++ release ++ Vec[Instruction](Instruction.Atomic(AtomicOperation.Add, 9, global(2, 4), 4, 4, true)) ++
+      acquire ++ Vec[Instruction](
+        Instruction.VMove64(10, InstructionSource.Constant(data)),
+        lastBlockLoad,
+        Instruction.End
+      )
+
+  private val dataStore = Instruction.Store(4, global(0), 4, false)
+
+  private val dataLoad = Instruction.Load(6, global(0), 4, false, LoadPlacement.Full)
+
+  private def published(release: Vec[Instruction], acquire: Vec[Instruction]): Vec[Instruction] =
+    Vec[Instruction](
+      Instruction.VMove64(0, InstructionSource.Constant(data)),
+      Instruction.VMove64(2, InstructionSource.Constant(flag)),
+      Instruction.VMove(4, InstructionSource.Constant(42L)),
+      Instruction.Load(5, global(2), 4, false, LoadPlacement.Full, coherent = true)
+    ) ++ acquire ++ Vec[Instruction](dataLoad, dataStore) ++ release ++ Vec[Instruction](
+      Instruction.Store(4, global(2), 4, false),
+      Instruction.End
+    )
+
+  private val counters: Vec[Instruction] = Vec(
+    Instruction.VMove64(2, InstructionSource.Constant(flag)),
+    Instruction.VMove(4, InstructionSource.Constant(1L)),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, false),
+    Instruction.End
+  )
+
+  private def wild(address: Long): Vec[Instruction] = Vec(
+    Instruction.VMove64(0, InstructionSource.Constant(address)),
+    Instruction.VMove(4, InstructionSource.Constant(1L)),
+    Instruction.Store(4, global(0), 4, false),
+    Instruction.End
+  )
+
+  private def run(operations: Vec[Instruction], groups: Int, races: Option[RaceMonitor]): Either[Fault, Unit] = {
+    val memory = RegionMemory()
+    memory.allocate(AllocationId(1), 512, GuestAddress(data))
+    val kernel = irKernel(operations, codeKernel(groupSegmentSize = 64))
+    val task   = KernelTask.validated(
+      "race_kernel",
+      Dimensions(1, 1, 1),
+      Dimensions(groups.unsafe[Int > 0], 1, 1),
+      Vec.empty
+    ).value
+    val context = TaskContext(memory, TaskControl(races = races), _ => Right(()))
+    VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty)
+  }
+
+  private def monitor() = RaceMonitor(_ => Right(()))
+
+  private def names(checked: RaceMonitor, first: Long, second: Long): Boolean =
+    checked.reports.exists(race => race.first.instruction == first && race.second.instruction == second)
+
+  test("a last-block reduction without a fence reports a race naming the store and the load") {
+    val operations = lastBlock(Vec.empty, Vec.empty)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(lastBlockStore) * 4L
+    val load  = operations.indexOf(lastBlockLoad) * 4L
+    assert(checked.detected > 0L, "no race was reported")
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
+  test("a last-block reduction with a store wait before the counter and an invalidate after reports nothing") {
+    val checked = monitor()
+    assertEquals(run(lastBlock(waitStores, invalidate), 2, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a flag released with no wait on stores and read from another workgroup reports a race on the data") {
+    val operations = published(waitLds, Vec.empty)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(dataStore) * 4L
+    val load  = operations.indexOf(dataLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
+  test("a flag released after a store wait and acquired through an invalidate orders the data") {
+    val checked = monitor()
+    assertEquals(run(published(waitStores, invalidate), 2, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("atomics on global memory report nothing") {
+    val checked = monitor()
+    assertEquals(run(counters, 4, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("with checks off the racy kernel runs and no global shadow is built") {
+    val before = GlobalRaceShadow.created
+    assertEquals(run(lastBlock(Vec.empty, Vec.empty), 2, None), Right(()))
+    assertEquals(GlobalRaceShadow.created, before)
+  }
+
+  test("an address outside every allocation builds no shadow and an access inside builds a page") {
+    val checked = monitor()
+    run(wild(0x7ff00000L), 1, Some(checked)): Unit
+    run(wild(data + 510L), 1, Some(checked)): Unit
+    assertEquals(checked.globalPages, 0L)
+    val inside = monitor()
+    assertEquals(run(wild(data + 508L), 1, Some(inside)), Right(()))
+    assertEquals(inside.globalPages, 1L)
+  }
+}

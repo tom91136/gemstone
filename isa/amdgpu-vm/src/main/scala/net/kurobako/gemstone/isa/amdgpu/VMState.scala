@@ -19,6 +19,9 @@ private object VMState {
     /** The race state of the workgroup's LDS, which a completed barrier orders every earlier access before. */
     var races: SharedRaceShadow | Null = null
 
+    /** This workgroup's view of the dispatch's global memory race state. */
+    var global: GlobalRaceShadow.GroupRace | Null = null
+
     private def ordered(): Unit = if (races != null) races.nn.barrier()
 
     private def orderedNamed(barrier: Int): Unit =

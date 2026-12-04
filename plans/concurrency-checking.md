@@ -1,6 +1,6 @@
 # Concurrency checking
 
-Status: in progress; steps 1 to 4 are done. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
+Status: in progress; steps 1 to 5 are done. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
 
 ## Goal
 
@@ -75,8 +75,16 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
 
 ### 5. Global-memory races
 
-- Vector clocks with atomics, fences, and scopes, per ISA.
-- Tests: a last-block reduction without a fence, a flag published at workgroup scope and read from another workgroup, and correct versions of both.
+- Done: `GEMSTONE_CHECKS=races` also turns on global detection on NVIDIA (SASS and PTX), AMDGPU, and SPIR-V. With the key unset no global shadow is built, and an access costs one null test.
+- One `GlobalRaceShadow` per launch keeps a vector clock per workgroup, as in FastTrack, and a `GroupRace` handle per workgroup. The workgroup is the unit of order, so two threads of one workgroup never race here, and intra-workgroup global races stay undetected. A report names the kernel, allocation, offset, both workgroups and threads, and both instruction offsets.
+- The shadow covers only allocations that a launch touches. A page holds 4096 guest bytes in 8-byte granules with four access records each, and is built lazily up to the highest granule touched. The address is located in its allocation first, so an address outside every allocation builds nothing. All pages together hold at most 1 GiB (about 12 bytes of shadow for each tracked byte); the first access past it is reported once and not tracked. A page locks itself, so pool threads and a seeded single-thread run use the same code.
+- A release publishes the group's clock at an address and ticks, and an acquire at that address joins it. Release and acquire fences snapshot and join the clock around strong accesses, and sequential fences order by the real-time order they ran in. A strong access (atomic, or a load or store the ISA orders) races with another only when the scope of one excludes the other workgroup; a plain access races with any unordered access. Scopes are workgroup, cluster, and device, and system collapses to device.
+- A cooperative grid barrier advances an epoch that orders every earlier access, a cluster barrier joins the clocks of the cluster's workgroups, and a completed mbarrier phase orders earlier shared accesses only for the threads that waited on it.
+- PTX reads ordering from `.relaxed`, `.acquire`, `.release`, `.acq_rel`, `.sc`, `.volatile`, and scope qualifiers on `ld`, `st`, `atom`, `red`, and `fence`; `membar` is a sequential fence. SASS reads `STRONG` with `CTA`, `SM`, `GPU`, `VC`, or `SYS`, and `MEMBAR` and `CCTL.IVALL`; an acquire or release access is a strong access plus a fence. Both carry the code in a side table keyed by source address, like the schedule markers. Asynchronous bulk stores count as plain writes.
+- AMDGPU has no scope bits on global accesses, so the mapping follows the idioms. A coherent load and an atomic are strong at device scope, a cache invalidate is an acquire fence, a writeback invalidate is both, and a `vmcnt` or `vscnt` wait to zero after a global store or atomic is a release fence that the next store publishes. A wait on `lgkmcnt` alone gives workgroup scope and so no edge. GDS barriers are not modelled.
+- SPIR-V atomics are strong, with the scope operand and the acquire and release bits of the semantics. An edge reaches global memory when the semantics name Uniform, CrossWorkgroup, or Image memory, or no storage class at all; semantics naming only Workgroup or Subgroup memory give none. `OpMemoryBarrier` is a fence.
+- Scalar AMDGPU accesses are attributed to lane 0. A race inside a vendor library is reported like any other. Warp-level races stay in step 6.
+- Tests: per ISA, a last-block reduction without a fence reports a race and with the fence reports none, a flag at workgroup scope reports a race and at device scope with release and acquire reports none, a kernel of atomics reports none, checks off builds no global shadow, and an address outside every allocation builds no page. Core tests cover the clock rules and concurrent threads.
 
 ### 6. Strict mode
 

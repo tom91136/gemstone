@@ -413,6 +413,13 @@ private object VMInterpreter {
       program.builtins.get(variable).contains(BuiltIn.SampleMask) &&
         program.globals.get(variable).exists(_.storageClass == StorageClass.Output)
     )
+    val globalRaces: GlobalRaceShadow | Null =
+      control.races.map(GlobalRaceShadow(
+        _,
+        dispatch.kernelName,
+        memory,
+        math.min(geometry.groupTotal, Int.MaxValue.toLong).toInt
+      )).orNull
     val groupSize  = geometry.groupSize
     val totalLocal = geometry.groupVolume.raw
     val subgroup   = program.subgroupSizes.get(function.id).fold(
@@ -485,6 +492,12 @@ private object VMInterpreter {
       groupState.workgroup = if (workgroupImage.isEmpty) workgroupImage else workgroupImage.clone()
       groupState.races =
         control.races.map(SharedRaceShadow(_, dispatch.kernelName, group, workgroupImage.length, 1)).orNull
+      groupState.global = globalRaces match {
+        case null                      => null
+        case checked: GlobalRaceShadow =>
+          val count = geometry.groupCount
+          checked.group(group.x.raw + count.x.raw * (group.y.raw + count.y.raw * group.z.raw), group, -1)
+      }
       val executions   = mutable.ArrayBuffer.empty[InvocationState]
       val numSubgroups = (activeLocalCount.toLong + subgroup.toLong - 1L) / subgroup.toLong
       var linearLocal  = 0

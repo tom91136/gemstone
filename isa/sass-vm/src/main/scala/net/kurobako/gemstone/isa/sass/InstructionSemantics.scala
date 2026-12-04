@@ -120,7 +120,7 @@ object InstructionSemantics {
     var current  = Option.empty[Long]
     var branches = false
     statements.foreach {
-      case VMAssembler.Statement.Source(address, _, _)                                     => current = Some(address)
+      case VMAssembler.Statement.Source(address, _, _, _)                                  => current = Some(address)
       case VMAssembler.Statement.Execute(instruction, predication) if current.contains(at) =>
         found.append(VMIR.PredicatedInstruction(instruction, predication))
       case VMAssembler.Statement.Branch(_, _) if current.contains(at) => branches = true
@@ -281,8 +281,8 @@ object InstructionSemantics {
     )
     SASSLowering(
       placed.statements.takeWhile {
-        case VMAssembler.Statement.Source(_, _, _) => false
-        case _                                     => true
+        case VMAssembler.Statement.Source(_, _, _, _) => false
+        case _                                        => true
       }.collect { case VMAssembler.Statement.Execute(initial, None) => initial },
       predicated,
       placed.registerCount,

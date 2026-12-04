@@ -559,11 +559,22 @@ private object VMCompiler {
     case Statement.Label(label) => Right(Vec(VMAssembler.Statement.Label(label)))
     case Statement.Instruction(instruction @ Instruction(Form.BrxIdx(index, Operand.Symbol(table)), _, guard)) =>
       indexedBranch(index, table, guard, tables).map(branch =>
-        Vec(VMAssembler.Statement.Source(ordinal.unsafe[Long >= 0], text(instruction)), branch)
+        Vec(
+          VMAssembler.Statement.Source(
+            ordinal.unsafe[Long >= 0],
+            text(instruction),
+            order = VMMemoryOrder.of(instruction)
+          ),
+          branch
+        )
       )
     case Statement.Instruction(instruction) =>
       lowerInstruction(instruction).map(
-        VMAssembler.Statement.Source(ordinal.unsafe[Long >= 0], text(instruction)) +: _
+        VMAssembler.Statement.Source(
+          ordinal.unsafe[Long >= 0],
+          text(instruction),
+          order = VMMemoryOrder.of(instruction)
+        ) +: _
       ).leftMap {
         case Error.Invalid(detail)        => Error.Invalid(s"${instruction.qualifiedOpcode}: $detail")
         case Error.Unsupported(_, detail) => Error.Unsupported(instruction.qualifiedOpcode, detail)

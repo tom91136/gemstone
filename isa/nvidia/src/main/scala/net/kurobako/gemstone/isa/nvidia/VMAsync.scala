@@ -35,7 +35,11 @@ private object VMAsync {
   def mbarrier(context: VMContext, address: Long): Either[Fault, MBarrier] =
     if ((address & 7L) != 0) Left(Fault.Misaligned(s"misaligned shared mbarrier address: $address"))
     else sharedTarget(context, address, 8, "mbarrier").flatMap((owner, canonical) =>
-      owner.mbarriers.get(canonical).toRight(Fault.Backend(s"uninitialised mbarrier at shared address $address"))
+      owner.mbarriers.get(canonical).toRight(Fault.Backend(s"uninitialised mbarrier at shared address $address")).map {
+        found =>
+          found.races = owner.races
+          found
+      }
     )
 
   def readShared(owner: VMWorkgroup, start: Long, count: Int): Array[Byte] = {

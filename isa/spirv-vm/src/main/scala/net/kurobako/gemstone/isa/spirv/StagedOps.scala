@@ -985,11 +985,22 @@ private[isa] object StagedOps {
       val resultType: Int,
       pointer: Int,
       val scope: Int,
-      semantics: Int,
+      val semantics: Int,
       val bytes: Int in 1 ~ 8,
       val bits: Long,
       anyStorage: Boolean
   ) {
+
+    /** `memory` once it knows the scope and semantics of the access that follows. */
+    def noted(values: InvocationValues, memory: MemoryState): MemoryState = {
+      if (memory.tracking)
+        (scalar(values, scope), scalar(values, semantics)) match {
+          case (Right(memoryScope), Right(memorySemantics)) => memory.ordered(memoryScope, memorySemantics)
+          case _                                            => ()
+        }
+      memory
+    }
+
     def locate(values: InvocationValues): Either[Fault, Pointer] = {
       val located =
         if (!anyStorage) target(values, pointer, resultType, opcode)
@@ -1019,7 +1030,10 @@ private[isa] object StagedOps {
           target.locate(values) match {
             case Left(error)     => Left(error)
             case Right(location) =>
-              memory.atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope))(previous =>
+              target.noted(
+                values,
+                memory
+              ).atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope))(previous =>
                 kernel(previous, operand)
               ) match {
                 case Left(error)     => Left(error)
@@ -1046,7 +1060,10 @@ private[isa] object StagedOps {
           target.locate(values) match {
             case Left(error)     => Left(error)
             case Right(location) =>
-              memory.atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope))(kernel(_)) match {
+              target.noted(
+                values,
+                memory
+              ).atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope))(kernel(_)) match {
                 case Left(error)     => Left(error)
                 case Right(previous) =>
                   values.updateScalar(destination, target.resultType, previous & target.bits)
@@ -1081,7 +1098,10 @@ private[isa] object StagedOps {
               memoryControls(values, target.scope, semantics, target.opcode) match {
                 case Left(error) => Left(error)
                 case Right(_)    =>
-                  memory.atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope))(previous =>
+                  target.noted(
+                    values,
+                    memory
+                  ).atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope))(previous =>
                     kernel(previous, update, against)
                   ) match {
                     case Left(error)     => Left(error)

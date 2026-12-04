@@ -351,7 +351,8 @@ private object VMCompiler {
             text(instruction.operation),
             instruction.scheduling.map(scheduling =>
               Schedule.Encoded(scheduling.stall, scheduling.writeBarrier.nonEmpty)
-            )
+            ),
+            VMMemoryOrder.of(instruction)
           ) +:
             (statements.take(1) ++ arrivals ++ saves ++ statements.drop(1) ++ restores)
         )

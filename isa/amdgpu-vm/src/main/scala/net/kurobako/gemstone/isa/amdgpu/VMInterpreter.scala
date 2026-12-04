@@ -185,6 +185,15 @@ private object VMInterpreter {
     }
 
   // Workgroups advance through the shared bounded workgroups without materialising a result collection.
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def globalGroup(shadow: GlobalRaceShadow | Null, dispatch: KernelTask, group: Coordinates)
+      : GlobalRaceShadow.GroupRace | Null = shadow match {
+    case null                      => null
+    case checked: GlobalRaceShadow =>
+      val count = dispatch.geometry.groupCount
+      checked.group(group.x.raw + count.x.raw * (group.y.raw + count.y.raw * group.z.raw), group, -1)
+  }
+
   private def runDispatch(
       program: Kernel,
       kernarg: Array[Byte],
@@ -225,8 +234,18 @@ private object VMInterpreter {
     )
     val hostcall       = hostcallOffset.map(offset => HostcallBuffer(offset, HostcallListener(context.handler)))
     val dispatchMemory = VMDispatchMemory(kernel, kernarg, packet, allocations, memory, kernargAddress, heap, hostcall)
-    val slices         = CodeSlices(CodeSlice(program, program.jumpTable, dispatchMemory), peers, allocations)
-    val schedule       = launch.context.schedule
+    val slices         = CodeSlices(
+      CodeSlice(program, program.jumpTable, dispatchMemory),
+      peers,
+      allocations,
+      control.races.map(GlobalRaceShadow(
+        _,
+        kernel.name.raw,
+        memory,
+        math.min(dispatch.geometry.groupTotal, Int.MaxValue.toLong).toInt
+      )).orNull
+    )
+    val schedule = launch.context.schedule
     if (dispatch.cooperative) runResident(slices, dispatch, control, observer, schedule)
     else if (schedule.seeded) runSeeded(slices, dispatch, control, observer, schedule)
     else
@@ -406,6 +425,7 @@ private object VMInterpreter {
     )
     private val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
     barriers.races = control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize)).orNull
+    barriers.global = globalGroup(slices.globalRaces, dispatch, group)
     private val waves = Array.tabulate(waveCount) { waveIndex =>
       val start = waveIndex * waveSize
       val lanes = math.min(waveSize, localCount - start).unsafe[Int where Between[1, 64]]
@@ -530,6 +550,7 @@ private object VMInterpreter {
     val waves    = Array.ofDim[WaveRun | Null](waveCount)
     val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
     barriers.races = control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize)).orNull
+    barriers.global = globalGroup(slices.globalRaces, dispatch, group)
     // A wave can end before others reach a barrier in divergent control flow; it must not restart next round.
     val finished              = Array.ofDim[Boolean](waveCount)
     val order                 = if (schedule eq ConcurrencySchedule.Fixed) null else Array.ofDim[Int](waveCount)
@@ -712,6 +733,11 @@ private object VMInterpreter {
     private var conditionMask    = 0L
     private var codeBase         = slice.base
     private var instructionIndex = program.entryInstruction
+    private var strongLoad       = false
+    private var unreleased       = false
+    private var releasePending   = false
+    private var releaseSerial    = -1L
+    private var serial           = 0L
     private var located          = Location.Global
     private val generation       = ResourceGeneration.of(program.isa)
     // the leading bytes of the last located access in range, short of all of them only through a buffer
@@ -1555,6 +1581,7 @@ private object VMInterpreter {
 
     private def loadFrom(load: Instruction.Load, registers: VectorRegisters, lane: Lane, at: Long): Fault | Null = {
       val bytes = load.bytes
+      strongLoad = load.coherent
       seen(lane, LaunchObserver.AccessKind.Read, at, Math.min(bytes, inRange))
       if (located == Location.Global && inRange < bytes)
         dispatchMemory.readBytes(at, inRange.unsafe[Int >= 0]) match {
@@ -1851,7 +1878,9 @@ private object VMInterpreter {
           writeLDS(lds, secondAddress, vectorBytes(file, srcB, lane, bytes.widen))
           null
         }
-      case Instruction.CacheWritebackInvalidate => ScalarControl.writebackInvalidate(this)
+      case Instruction.CacheWritebackInvalidate =>
+        ordered(acquire = true, release = true)
+        ScalarControl.writebackInvalidate(this)
       case other => Left(Fault.IllegalInstruction(s"unhandled AMDGPU instruction $other"))
     }
 
@@ -2491,6 +2520,7 @@ private object VMInterpreter {
       case Instruction.Wait               => ScalarControl.fence(this)
       case counts: Instruction.WaitCounts =>
         waited(counts)
+        releasedByWait(counts)
         ScalarControl.fence(this)
       case Instruction.Sleep =>
         dispatchMemory.memory.flushHostWrites().flatMap(_ => if (resident) YieldStep else NextStep)
@@ -2564,8 +2594,10 @@ private object VMInterpreter {
       case Instruction.SReadClock(dest, clock)      => ScalarControl.readClock(Execute, this)(dest, clock)
       case Instruction.Halt(reason)                 => ScalarControl.halt(this)(reason)
       case Instruction.Hostcall                     => ScalarControl.hostcall(this)
-      case Instruction.CacheInvalidate              => ScalarControl.invalidate(this)
-      case other                                    =>
+      case Instruction.CacheInvalidate              =>
+        ordered(acquire = true, release = false)
+        ScalarControl.invalidate(this)
+      case other =>
         Left(Fault.IllegalInstruction(s"unhandled AMDGPU instruction $other"))
     }
 
@@ -2573,7 +2605,8 @@ private object VMInterpreter {
 
     /** Steps the instruction at `index`, or skips it as a vector instruction while VSKIP is set. */
     def stepOrSkip(index: Int): Either[Fault, Int] =
-      if ((mode & (1 << ScalarControl.VectorSkipShift)) != 0 && skipped(index)) NextStep else step(index)
+      if ((mode & (1 << ScalarControl.VectorSkipShift)) != 0 && skipped(index)) NextStep
+      else { serial += 1L; step(index) }
 
     /** The scalar stores and the branch stack, which execution dispatches apart from the frequent instructions. */
 
@@ -4865,8 +4898,54 @@ private object VMInterpreter {
 
     private def seen(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit = {
       if (barriers.races != null && located == Location.Local) raced(lane, kind, ldsOffset(at), bytes)
+      if (barriers.global != null && located == Location.Global) racedGlobal(lane, kind, at, bytes)
+      strongLoad = false
       observed(lane, kind, at, bytes)
     }
+
+    /** A global access, which hardware orders only through the cache controls, waits, and invalidates around it. A
+      * coherent load and an atomic are strong. A global store carries no scope, so the first store after a wait on
+      * every outstanding store is the release of that idiom and is strong, and any other store is plain.
+      */
+    private def racedGlobal(lane: Int, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit = {
+      val write  = kind != LaunchObserver.AccessKind.Read
+      val atomic = kind == LaunchObserver.AccessKind.Atomic
+      if (releasePending && releaseSerial < 0L && write && !atomic) releaseSerial = serial
+      val releasing = releasePending && write && !atomic && releaseSerial == serial
+      if (releasePending && write && !atomic && releaseSerial != serial) {
+        releasePending = false
+        releaseSerial = -1L
+      }
+      if (write) unreleased = true
+      barriers.global.nn.access(
+        workgroupLane(lane),
+        instructionOffsets(instructionIndex).toLong,
+        at,
+        bytes,
+        write = write,
+        strong = atomic || releasing || strongLoad,
+        scope = GlobalRaceShadow.Device,
+        acquire = false,
+        release = false
+      )
+    }
+
+    /** A wait on every outstanding vector memory store after some were issued makes them visible to the device. */
+    private def releasedByWait(counts: Instruction.WaitCounts): Unit =
+      if (
+        barriers.global != null && unreleased && counts.counts.exists(wait =>
+          (wait.counter == WaitCounter.Vm || wait.counter == WaitCounter.Vs) && wait.count == 0 && wait.base.isEmpty
+        )
+      ) {
+        barriers.global.nn.fence(acquire = false, release = true, sequential = false, GlobalRaceShadow.Device)
+        unreleased = false
+        releasePending = true
+        releaseSerial = -1L
+      }
+
+    private def ordered(acquire: Boolean, release: Boolean): Unit =
+      if (barriers.global != null)
+        barriers.global.nn.fence(acquire, release, sequential = false, GlobalRaceShadow.Device)
 
     private def observed(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit =
       observer.observed(watcher =>
@@ -4885,8 +4964,10 @@ private object VMInterpreter {
     }
 
     /** A scalar access has no lane of its own, so it is reported from the wave's first. */
-    private def seenScalar(kind: LaunchObserver.AccessKind, at: Long, bytes: Long): Unit =
+    private def seenScalar(kind: LaunchObserver.AccessKind, at: Long, bytes: Long): Unit = {
+      if (barriers.global != null) racedGlobal(0, kind, at, bytes.toInt)
       observer.observed(emit(_, 0, Space.Global, kind, at, bytes.toInt))
+    }
 
     /** A scalar wait reports each counter it constrains from the wave's first lane, as scalar accesses are. */
     private def waited(counts: Instruction.WaitCounts): Unit =

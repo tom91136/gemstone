@@ -438,7 +438,10 @@ private[isa] class VMMachineOps(val context: VMContext)
   inline def trap: Flow[Step] =
     Left(Fault.Trap(s"${context.kernel.isaName.toLowerCaseRoot} trap 0 at pc ${context.pc}"))
 
-  inline def fenceHost: Flow[Step] = context.device.memory.fenceHostMemory().map(_ => Step.Advance)
+  inline def fenceHost: Flow[Step] = {
+    VMObservation.fence(context)
+    context.device.memory.fenceHostMemory().map(_ => Step.Advance)
+  }
 
   inline def asyncCommit(bulk: Boolean)(inline next: => Flow[Step]): Flow[Step] = {
     VMObservation.groups(context, AsyncKind.Commit, bulk, 0L)
@@ -980,7 +983,9 @@ private[isa] class VMMachineOps(val context: VMContext)
     VMObservation.barrier(context, lane, AsyncKind.Wait, barrier, phase)
     VMMachineOps.mbarrierTest(context, barrier, phase, parity) match {
       case Left(fault)     => Left(fault)
-      case Right(complete) => next(if (complete) 1L else 0L)
+      case Right(complete) =>
+        if (complete) VMObservation.waited(context, lane, barrier)
+        next(if (complete) 1L else 0L)
     }
   }
 

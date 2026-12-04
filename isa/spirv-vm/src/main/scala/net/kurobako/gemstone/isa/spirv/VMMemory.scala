@@ -48,7 +48,17 @@ private object VMMemory {
   private inline val Alignment     = 16
   inline val GlobalAperture        = AddressLayout.SpirvGlobalAperture
   inline val WorkgroupAperture     = AddressLayout.SpirvWorkgroupAperture
-  inline val PrivateAperture       = AddressLayout.SpirvPrivateAperture
+
+  private inline val AcquireSemantics              = 0x2L
+  private inline val ReleaseSemantics              = 0x4L
+  private inline val AcquireReleaseSemantics       = 0x8L
+  private inline val SequentialSemantics           = 0x10L
+  private inline val UniformMemorySemantics        = 0x40L
+  private inline val SubgroupMemorySemantics       = 0x80L
+  private inline val WorkgroupMemorySemantics      = 0x100L
+  private inline val CrossWorkgroupMemorySemantics = 0x200L
+  private inline val ImageMemorySemantics          = 0x800L
+  inline val PrivateAperture                       = AddressLayout.SpirvPrivateAperture
 
   def apertureAddress(aperture: Long, offset: Int): Long = (aperture << ApertureShift) | offset.toLong
 
@@ -177,12 +187,18 @@ private object VMMemory {
     def flushHostReads(): Either[Fault, Unit] = memory.flushHostReads()
     def readStamp: Long                       = memory.readStamp
     // the stamp of the executing invocation's pending read
-    var since: Long                                   = AddressSpace.Now
-    def fence(): Either[Fault, Unit]                  = memory.fenceHostMemory()
-    var helperInvocation: Boolean                     = false
-    var observer: LaunchObserver | Null               = null
-    var lane: Int >= 0                                = 0
-    var races: SharedRaceShadow | Null                = null
+    var since: Long                               = AddressSpace.Now
+    def fence(): Either[Fault, Unit]              = memory.fenceHostMemory()
+    var helperInvocation: Boolean                 = false
+    var observer: LaunchObserver | Null           = null
+    var lane: Int >= 0                            = 0
+    var races: SharedRaceShadow | Null            = null
+    var global: GlobalRaceShadow.GroupRace | Null = null
+
+    def tracking: Boolean                             = global != null
+    private var orderScope                            = GlobalRaceShadow.Device
+    private var orderAcquire                          = false
+    private var orderRelease                          = false
     var pc: Int                                       = 0
     var invocation: Arena                             = Arena()
     var workgroup: Array[Byte]                        = Array.emptyByteArray
@@ -226,6 +242,54 @@ private object VMMemory {
           bytes = size
         )
 
+    private def deviceScope(scope: Long): Int =
+      if (scope == Scope.Workgroup || scope == Scope.Subgroup || scope == Scope.Invocation || scope == 6L)
+        GlobalRaceShadow.Workgroup
+      else GlobalRaceShadow.Device
+
+    private def reachesGlobal(semantics: Long): Boolean = {
+      val named = semantics & (UniformMemorySemantics | CrossWorkgroupMemorySemantics | ImageMemorySemantics)
+      named != 0L || (semantics & (WorkgroupMemorySemantics | SubgroupMemorySemantics)) == 0L
+    }
+
+    /** The scope and semantics operands of the atomic the next access belongs to. */
+    def ordered(scope: Long, semantics: Long): Unit = {
+      orderScope = deviceScope(scope)
+      val reaches = reachesGlobal(semantics)
+      orderAcquire = reaches && (semantics & (AcquireSemantics | AcquireReleaseSemantics | SequentialSemantics)) != 0L
+      orderRelease = reaches && (semantics & (ReleaseSemantics | AcquireReleaseSemantics | SequentialSemantics)) != 0L
+    }
+
+    /** An `OpMemoryBarrier` at `scope` with `semantics`. */
+    def fenced(scope: Long, semantics: Long): Unit =
+      if (global != null && reachesGlobal(semantics)) {
+        val sequential = (semantics & SequentialSemantics) != 0L
+        global.nn.fence(
+          acquire = sequential || (semantics & (AcquireSemantics | AcquireReleaseSemantics)) != 0L,
+          release = sequential || (semantics & (ReleaseSemantics | AcquireReleaseSemantics)) != 0L,
+          sequential = sequential,
+          deviceScope(scope)
+        )
+      }
+
+    private def racedGlobal(pointer: Pointer, size: Int, kind: LaunchObserver.AccessKind): Unit = {
+      if (storage(pointer.address) == null && !outsideBounds(pointer, size.toLong))
+        global.nn.access(
+          lane,
+          pc.toLong,
+          pointer.address,
+          size,
+          write = kind != LaunchObserver.AccessKind.Read,
+          strong = kind == LaunchObserver.AccessKind.Atomic,
+          scope = orderScope,
+          acquire = orderAcquire,
+          release = orderRelease
+        )
+      orderScope = GlobalRaceShadow.Device
+      orderAcquire = false
+      orderRelease = false
+    }
+
     private def seen[E, A](
         pointer: Pointer,
         size: Int,
@@ -234,6 +298,7 @@ private object VMMemory {
       if (result.isRight) {
         if (observer != null) watch(pointer, size, kind)
         if (races != null) raced(pointer, size, kind)
+        if (global != null) racedGlobal(pointer, size, kind)
       }
       result
     }

@@ -44,8 +44,9 @@ private[isa] object VMInterpreter {
   }
 
   /** One workgroup's side of a [[ClusterSync]]: its lanes' arrivals and the cohorts waiting for a phase to complete. */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private class Phases(laneCount: Int, live: () => VMLaneMask, val sync: ClusterSync, val name: String) {
+    var race: GlobalRaceShadow.GroupRace | Null   = null
     lazy val waiting: ArrayBuffer[ClusterWaiting] = mutable.ArrayBuffer.empty[ClusterWaiting]
     lazy val lanePhase: Array[Long]               = Array.fill(laneCount)(-1L)
     lazy val waitedPhase: Array[Long]             = Array.fill(laneCount)(-1L)
@@ -53,6 +54,14 @@ private[isa] object VMInterpreter {
 
     def arrivals: Boolean = arrived.nonEmpty
     def arrival: Boolean  = arrived.intersect(live()) == live()
+
+    /** Every member reached this phase's barrier: the cluster's workgroups are ordered, or the grid's epoch advances.
+      */
+    def passed(): Unit = {
+      val groups = mutable.ArrayBuffer.empty[GlobalRaceShadow.GroupRace]
+      sync.members.foreach(member => if (member.race != null) groups += member.race.nn)
+      if (name == "grid") groups.foreach(_.gridBarrier()) else GlobalRaceShadow.order(groups.toSeq)
+    }
   }
 
   // Frames compare by identity, so warp-scoped keys never match across activations.
@@ -400,6 +409,33 @@ private[isa] object VMInterpreter {
       dynamicSharedBytes: Int >= 0,
       cluster: Option[Dimensions] = None,
       cooperative: Boolean = false
+  ): Either[Fault, Unit] = launchChecked(
+    kernel,
+    geometry,
+    parameterBlock,
+    device.control.races.fold(device)(monitor =>
+      device.copy(globalRaces =
+        GlobalRaceShadow(
+          monitor,
+          kernel.name.raw,
+          device.memory,
+          math.min(geometry.groupTotal, Int.MaxValue.toLong).toInt
+        )
+      )
+    ),
+    dynamicSharedBytes,
+    cluster,
+    cooperative
+  )
+
+  private def launchChecked(
+      kernel: Kernel,
+      geometry: LaunchGeometry,
+      parameterBlock: Array[Byte],
+      device: VMDevice,
+      dynamicSharedBytes: Int >= 0,
+      cluster: Option[Dimensions],
+      cooperative: Boolean
   ): Either[Fault, Unit] =
     for {
       laneCount <- geometry.groupVolume.refine[Int in 1 ~ 1024]
@@ -817,6 +853,19 @@ private[isa] object VMInterpreter {
     private val races: SharedRaceShadow | Null =
       device.control.races.map(SharedRaceShadow(_, kernel.name.raw, group, sharedBytes, 32)).orNull
     workgroup.races = races
+    private val groupRace: GlobalRaceShadow.GroupRace | Null = device.globalRaces match {
+      case null                     => null
+      case shadow: GlobalRaceShadow =>
+        val count  = geometry.groupCount
+        val linear = group.x.raw + count.x.raw.toLong * (group.y.raw + count.y.raw.toLong * group.z.raw)
+        val shape  = cluster.getOrElse(Dimensions.One)
+        val inside = cluster.map { _ =>
+          val across = (count.x.raw / shape.x.raw).toLong
+          val rows   = (count.y.raw / shape.y.raw).toLong
+          (group.x.raw / shape.x.raw) + across * ((group.y.raw / shape.y.raw) + rows * (group.z.raw / shape.z.raw))
+        }
+        shadow.group(linear.toInt, group, inside.fold(-1)(_.toInt))
+    }
     private val observing = device.observer != null
     private val root      = VMFrame(
       kernel.entry.routine,
@@ -837,7 +886,8 @@ private[isa] object VMInterpreter {
       launchGrid,
       cluster.getOrElse(Dimensions.One),
       cluster.nonEmpty,
-      races
+      races,
+      groupRace
     )
     context.spin = SpinWatch((workgroup.laneCount + 31) >> 5, pace)
     private val schedule     = device.schedule.forWorkgroup(group)
@@ -865,6 +915,8 @@ private[isa] object VMInterpreter {
 
     val clusterPhases: Phases = Phases(workgroup.laneCount, () => live, sync, "cluster")
     val gridPhases: Phases    = Phases(workgroup.laneCount, () => live, gridSync, "grid")
+    clusterPhases.race = groupRace
+    gridPhases.race = groupRace
 
     private type Run = boundary.Label[Either[Fault, Unit]]
 
@@ -1077,6 +1129,7 @@ private[isa] object VMInterpreter {
       if (sync.arrived) {
         if (sync.completes(phases) && (phases.arrived.nonEmpty || sync.members.nonEmpty)) {
           sync.phase += 1L
+          phases.passed()
           if (sync.members.isEmpty) phases.arrived = VMLaneMask.Empty
           else sync.members.foreach(_.arrived = VMLaneMask.Empty)
         }

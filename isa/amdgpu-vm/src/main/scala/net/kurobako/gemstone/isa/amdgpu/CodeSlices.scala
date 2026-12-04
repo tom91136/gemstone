@@ -5,7 +5,13 @@ import java.util.concurrent.ConcurrentHashMap
 import net.kurobako.gemstone.vm.*
 
 /** A dispatch's code: the dispatched program, and the programs its waves have called into. */
-private class CodeSlices(val origin: CodeSlice, peers: PeerCode, mappings: Array[GlobalMapping]) {
+@SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+private class CodeSlices(
+    val origin: CodeSlice,
+    peers: PeerCode,
+    mappings: Array[GlobalMapping],
+    val globalRaces: GlobalRaceShadow | Null = null
+) {
   private val resolved = ConcurrentHashMap[Long, Either[Fault, Option[CodeSlice]]]()
 
   private def resolve(id: ProgramId): Either[Fault, Option[CodeSlice]] =

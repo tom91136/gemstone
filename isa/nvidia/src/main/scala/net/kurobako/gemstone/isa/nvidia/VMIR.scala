@@ -1788,7 +1788,8 @@ private[isa] object VMIR {
       instructions: Vec[PredicatedInstruction],
       sources: Vec[Long] = Vec.empty,
       sourceTexts: Map[Long, String] = Map.empty,
-      sourceSchedules: Map[Long, Schedule] = Map.empty
+      sourceSchedules: Map[Long, Schedule] = Map.empty,
+      sourceOrders: Map[Long, Int] = Map.empty
   ) {
 
     /** Whether the program marks where a diverged path hands over to the others, as SASS does. */
@@ -1808,6 +1809,9 @@ private[isa] object VMIR {
     def sourceText(pc: Pc): Option[String] = sources.lift(pc.toInt).flatMap(sourceTexts.get)
 
     def schedule(pc: Pc): Option[Schedule] = sources.lift(pc.toInt).flatMap(sourceSchedules.get)
+
+    /** The [[MemoryOrder]] code of the source instruction at `pc`, zero when it names none. */
+    def order(pc: Pc): Int = sources.lift(pc.toInt).flatMap(sourceOrders.get).getOrElse(0)
 
     /** Whether the instruction at `pc` is the first its source instruction lowered to; with no sources, each is. */
     def begins(pc: Pc): Boolean =
