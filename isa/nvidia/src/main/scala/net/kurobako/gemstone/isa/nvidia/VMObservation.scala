@@ -175,6 +175,10 @@ private object VMObservation {
     if (context.races != null) globalRaced(context, lane, kind, address, bytes)
   }
 
+  /** A surface or texture access, which only the race shadow learns of. */
+  def surface(context: VMContext, lane: WorkgroupLane, kind: AccessKind, address: Long, bytes: Long): Unit =
+    if (context.races != null) globalRaced(context, lane, kind, address, bytes)
+
   /** An asynchronous transfer that names no barrier. */
   inline def asynchronous(context: VMContext, inline lane: WorkgroupLane, inline bytes: Long): Unit =
     context.observer.observed(observer => step(observer, lane, AsyncKind.Transfer, DefaultTarget, bytes))

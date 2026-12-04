@@ -655,12 +655,18 @@ private object VMInterpreter {
       registersPerLane = None,
       sharedBytes = workgroupImage.length.toLong.unsafe[Long >= 0]
     )))
-    if (context.schedule.seeded) runSeeded()
-    else
-      Dispatch.forEachGroup(geometry, workgroups) { (_, group, _) =>
-        if (parallel) runGroup(group, MemoryState(storage), Reuse(totalLocal))
-        else runGroup(group, state, sequential)
-      }
+    val result =
+      if (context.schedule.seeded) runSeeded()
+      else
+        Dispatch.forEachGroup(geometry, workgroups) { (_, group, _) =>
+          if (parallel) runGroup(group, MemoryState(storage), Reuse(totalLocal))
+          else runGroup(group, state, sequential)
+        }
+    globalRaces match {
+      case null                     => ()
+      case shadow: GlobalRaceShadow => shadow.close()
+    }
+    result
   }
 
   // Invocation setup fills the machine frame sequentially and fails fast on invalid builtins.

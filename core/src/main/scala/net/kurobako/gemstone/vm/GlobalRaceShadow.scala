@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.vm
 
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReferenceArray
@@ -23,7 +24,9 @@ object GlobalRaceShadow {
   private val GranuleShift     = 3
   private val Granules         = 1 << (PageShift - GranuleShift)
   private val Slots            = 4
-  private val SlotBytes        = 24L
+  private val SlotBytes        = 28L
+  private val SpillBytes       = 96L
+  private val PageBytes        = 256L
   private val FunctionBits     = 48
   private val SiteMask         = (1L << FunctionBits) - 1L
   private val WriteBit         = 1 << 8
@@ -32,6 +35,7 @@ object GlobalRaceShadow {
   private val ThreadShift      = 12
   private val ThreadMask       = (1 << 20) - 1
   private val MaskBits         = 0xff
+  private val KindBits         = WriteBit | StrongBit | (3 << ScopeShift)
   private[vm] val DefaultLimit = 1L << 30
   private val built            = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
 
@@ -44,15 +48,15 @@ object GlobalRaceShadow {
 
   /** A vector clock: the latest time of each workgroup that the owner is ordered after. */
   private[vm] final class Clock {
-    private val times = mutable.LongMap.empty[Int]
+    private val times = mutable.LongMap.empty[Long]
 
-    def get(group: Int): Int = times.getOrElse(group.toLong, 0)
+    def get(group: Int): Long = times.getOrElse(group.toLong, 0L)
 
-    def set(group: Int, time: Int): Unit = times.update(group.toLong, time)
+    def set(group: Int, time: Long): Unit = times.update(group.toLong, time)
 
     def join(other: Clock): Unit =
       if (other ne this)
-        other.times.foreachEntry((group, time) => if (time > times.getOrElse(group, 0)) times.update(group, time))
+        other.times.foreachEntry((group, time) => if (time > times.getOrElse(group, 0L)) times.update(group, time))
 
     def copy(): Clock = { val result = Clock(); result.join(this); result }
   }
@@ -73,17 +77,31 @@ object GlobalRaceShadow {
     }
   }
 
-  /** The race state of up to one page of an allocation, four recorded accesses per eight bytes. */
+  /** An access of one workgroup to a granule that no longer fits its four slots. Accesses of equal time, epoch, kind,
+    * and scope share one entry and union their bytes.
+    */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private[vm] final class Spill(val owner: Int, val time: Long, val epoch: Int, var meta: Int, val site: Long)
+
+  /** The race state of up to one page of an allocation, four recorded accesses per eight bytes. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private[vm] final class Page {
-    var capacity = 0
-    var ident    = Array.emptyLongArray
-    var site     = Array.emptyLongArray
-    var meta     = Array.emptyIntArray
-    var epoch    = Array.emptyIntArray
+    var capacity                                                    = 0
+    var owner                                                       = Array.emptyIntArray
+    var time                                                        = Array.emptyLongArray
+    var site                                                        = Array.emptyLongArray
+    var meta                                                        = Array.emptyIntArray
+    var epoch                                                       = Array.emptyIntArray
+    var spilled: mutable.LongMap[mutable.ArrayBuffer[Spill]] | Null = null
+
+    def spills(granule: Int): mutable.ArrayBuffer[Spill] = {
+      if (spilled == null) spilled = mutable.LongMap.empty[mutable.ArrayBuffer[Spill]]
+      spilled.nn.getOrElseUpdate(granule.toLong, mutable.ArrayBuffer.empty[Spill])
+    }
 
     def resize(granules: Int): Unit = {
-      ident = java.util.Arrays.copyOf(ident, granules * Slots)
+      owner = java.util.Arrays.copyOf(owner, granules * Slots)
+      time = java.util.Arrays.copyOf(time, granules * Slots)
       site = java.util.Arrays.copyOf(site, granules * Slots)
       meta = java.util.Arrays.copyOf(meta, granules * Slots)
       epoch = java.util.Arrays.copyOf(epoch, granules * Slots)
@@ -104,15 +122,15 @@ object GlobalRaceShadow {
     private var fencedScope           = Workgroup
     private var pending: Clock | Null = null
 
-    clock.set(index, 1)
+    clock.set(index, 1L)
 
     /** The number that names `routine` in the sites of this launch's accesses. */
     def function(routine: String): Long = shadow.function(routine)
 
-    private[GlobalRaceShadow] def ordered(group: Int, time: Int, recorded: Int): Boolean =
+    private[GlobalRaceShadow] def ordered(group: Int, time: Long, recorded: Int): Boolean =
       recorded < epoch || time <= clock.get(group)
 
-    private[GlobalRaceShadow] def now: Int = clock.get(index)
+    private[GlobalRaceShadow] def now: Long = clock.get(index)
 
     private[GlobalRaceShadow] def epochNow: Int = epoch
 
@@ -120,7 +138,7 @@ object GlobalRaceShadow {
 
     private[GlobalRaceShadow] def take(all: Clock): Unit = clock.join(all)
 
-    private def tick(): Unit = clock.set(index, clock.get(index) + 1)
+    private def tick(): Unit = clock.set(index, clock.get(index) + 1L)
 
     /** Checks and records `thread`'s access of `bytes` bytes at the guest `address`, reporting at most one race. A
       * `strong` access is an atomic, or a load or store the ISA orders, which races with other strong accesses only
@@ -137,7 +155,7 @@ object GlobalRaceShadow {
         scope: Int,
         acquire: Boolean,
         release: Boolean
-    ): Unit = if (bytes > 0) shadow.resolve(address, bytes) match {
+    ): Unit = if (bytes > 0 && !shadow.isClosed) shadow.resolve(address, bytes) match {
       case null             => ()
       case located: Located =>
         val reaches = strong && scope > Workgroup
@@ -186,6 +204,8 @@ object GlobalRaceShadow {
     def gridBarrier(): Unit = epoch += 1
 
     private[GlobalRaceShadow] def advance(): Unit = tick()
+
+    private[vm] def skip(ticks: Long): Unit = clock.set(index, clock.get(index) + ticks)
   }
 
   /** Orders every access the `members` made so far before every access they make next, as a cluster barrier does for
@@ -201,8 +221,10 @@ object GlobalRaceShadow {
 /** The race state of a launch's global memory, which every workgroup reports into whatever thread runs it, so every
   * entry point is safe to call concurrently. It holds a page for each page of an allocation that an access touched and
   * no more, a page holds the granules up to the last one touched, and an address that lies in no allocation touches
-  * nothing. Together the pages hold at most a fixed number of bytes; the first access beyond that is reported once and
-  * is not tracked.
+  * nothing. The pages of every launch of one monitor together hold at most a fixed number of bytes, and a launch gives
+  * its bytes back when it closes; the first access beyond the limit is reported once and is not tracked. A granule that
+  * more workgroups touch than it has slots keeps the latest access of each in a spill table, which the limit counts as
+  * well, so an access that is not recorded in a slot is still checked.
   *
   * Order is a vector clock for each workgroup, as in FastTrack: a release publishes the clock at its address, and an
   * acquire of that address takes it. A sequential fence publishes to and takes from one launch-wide clock, which orders
@@ -221,21 +243,42 @@ class GlobalRaceShadow(
   GlobalRaceShadow.built.get()(0) += 1L
   monitor.register(this)
 
-  private val clusters       = AtomicReferenceArray[Integer](math.max(groups, 1))
-  private val places         = AtomicReferenceArray[Coordinates](math.max(groups, 1))
-  private val allocated      = ConcurrentHashMap[Long, ConcurrentHashMap[Long, Page]]()
-  private val syncs          = ConcurrentHashMap[Long, SyncVar]()
-  private val names          = mutable.ArrayBuffer.empty[String]
-  private val used           = AtomicLong(0L)
-  private val pageCount      = AtomicInteger(0)
-  private[vm] val sequential = SyncVar()
+  private val clusters         = AtomicReferenceArray[Integer](math.max(groups, 1))
+  private val places           = AtomicReferenceArray[Coordinates](math.max(groups, 1))
+  private val allocated        = ConcurrentHashMap[Long, ConcurrentHashMap[Long, Page]]()
+  private val syncs            = ConcurrentHashMap[Long, SyncVar]()
+  private val names            = mutable.ArrayBuffer.empty[String]
+  private val held             = AtomicLong(0L)
+  private val peak             = AtomicLong(0L)
+  private val pageCount        = AtomicInteger(0)
+  private val clustered        = AtomicBoolean(false)
+  private[vm] val sequential   = SyncVar()
+  @volatile private var closed = false
 
-  /** How many pages and shadow bytes this launch holds. */
+  /** How many pages and shadow bytes this launch held at most. */
   def pages: Long = pageCount.get().toLong
-  def bytes: Long = used.get()
+  def bytes: Long = peak.get()
+
+  private[vm] def isClosed: Boolean = closed
+
+  /** The launch is over: its pages go, and the bytes they held return to the limit its monitor shares among launches.
+    */
+  def close(): Unit = {
+    closed = true
+    allocated.clear()
+    syncs.clear()
+    monitor.release(held.getAndSet(0L))
+  }
+
+  private def charge(delta: Long): Boolean =
+    monitor.reserve(delta, limit) && {
+      val _ = peak.accumulateAndGet(held.addAndGet(delta), (a, b) => math.max(a, b))
+      true
+    }
 
   /** The handle for workgroup number `index` of the launch, which is in cluster `cluster`, or -1 for none. */
   def group(index: Int, coordinates: Coordinates, cluster: Int): GroupRace = {
+    if (cluster >= 0) clustered.set(true)
     clusters.set(index, Integer.valueOf(cluster))
     places.set(index, coordinates)
     GroupRace(this, index, cluster)
@@ -268,12 +311,17 @@ class GlobalRaceShadow(
         cluster != null && cluster.intValue >= 0 && cluster == clusters.get(b)
       })
 
+  private def sameCluster(a: Int, b: Int): Boolean =
+    a == b || !clustered.get() || {
+      val cluster = clusters.get(a)
+      cluster != null && cluster.intValue >= 0 && cluster == clusters.get(b)
+    }
+
   private def page(allocation: Long, index: Long): Page = {
     val table = allocated.computeIfAbsent(allocation, _ => ConcurrentHashMap[Long, Page]())
     val found = table.get(index)
     if (found != null) found
-    else
-      table.computeIfAbsent(index, _ => { pageCount.incrementAndGet(); Page() })
+    else table.computeIfAbsent(index, _ => Page())
   }
 
   private[vm] def touch(
@@ -289,27 +337,35 @@ class GlobalRaceShadow(
     var at    = where.offset
     val end   = where.offset + bytes
     var found = false
-    while (at < end) {
+    while (at < end && !closed) {
       val inside = (at & ((1 << GranuleShift) - 1)).toInt
       val count  = math.min((1 << GranuleShift) - inside, (end - at).toInt)
       val mask   = ((1 << count) - 1) << inside
       val target = page(where.allocation, at >> PageShift)
       val slot   = ((at >> GranuleShift).toInt) & (Granules - 1)
       target.synchronized {
-        if (slot >= target.capacity && !grow(target, slot + 1)) monitor.notice(
-          s"global race shadow limit of $limit bytes reached; later global accesses are not checked"
-        )
+        if (slot >= target.capacity && !grow(target, slot + 1)) limitReached()
         else found = granule(target, slot, by, where, at, mask, thread, site, write, strong, scope, found)
       }
       at += count
     }
   }
 
+  private def limitReached(): Unit =
+    monitor.notice(
+      s"global race shadow limit of $limit bytes reached; accesses to granules it cannot hold are not checked"
+    )
+
   private def grow(target: Page, needed: Int): Boolean = {
     val granules = math.min(Granules, math.max(needed, math.max(16, target.capacity * 2)))
-    val delta    = (granules - target.capacity).toLong * Slots * SlotBytes
-    if (used.addAndGet(delta) > limit) { used.addAndGet(-delta); false }
-    else { target.resize(granules); true }
+    val first    = target.capacity == 0
+    val delta    = (granules - target.capacity).toLong * Slots * SlotBytes + (if (first) PageBytes else 0L)
+    if (!charge(delta)) false
+    else {
+      if (first) pageCount.incrementAndGet()
+      target.resize(granules)
+      true
+    }
   }
 
   private def granule(
@@ -330,27 +386,57 @@ class GlobalRaceShadow(
     var reported = alreadyReported
     var s        = 0
     while (s < Slots) {
-      val id = target.ident(base + s)
-      if (id != 0L) {
-        val old = target.meta(base + s)
-        if ((old & mask & MaskBits) != 0) {
-          val owner = (id >>> 32).toInt - 1
-          if (
-            owner != by.index && (write || (old & WriteBit) != 0) && !reported &&
-            !(strong && (old & StrongBit) != 0 && includes(scope, by.index, owner) &&
-              includes((old >> ScopeShift) & 3, owner, by.index)) &&
-            !by.ordered(owner, id.toInt, target.epoch(base + s))
-          ) {
-            reported = true
-            report(where, at, owner, target.site(base + s), old, by, thread, site, write, strong)
-          }
-        }
+      val owner = target.owner(base + s) - 1
+      if (
+        owner >= 0 && !reported &&
+        clashes(
+          by,
+          owner,
+          target.time(base + s),
+          target.epoch(base + s),
+          target.meta(base + s),
+          mask,
+          write,
+          strong,
+          scope
+        )
+      ) {
+        reported = true
+        report(where, at, owner, target.site(base + s), target.meta(base + s), by, thread, site, write, strong)
       }
       s += 1
+    }
+    target.spilled match {
+      case null                                               => ()
+      case table: mutable.LongMap[mutable.ArrayBuffer[Spill]] =>
+        table.get(slot.toLong).foreach(_.foreach { entry =>
+          if (!reported && clashes(by, entry.owner, entry.time, entry.epoch, entry.meta, mask, write, strong, scope)) {
+            reported = true
+            report(where, at, entry.owner, entry.site, entry.meta, by, thread, site, write, strong)
+          }
+        })
     }
     record(target, base, by, mask, thread, site, write, strong, scope)
     reported
   }
+
+  private def clashes(
+      by: GroupRace,
+      owner: Int,
+      time: Long,
+      epoch: Int,
+      old: Int,
+      mask: Int,
+      write: Boolean,
+      strong: Boolean,
+      scope: Int
+  ): Boolean =
+    owner != by.index &&
+      (old & mask & MaskBits) != 0 &&
+      (write || (old & WriteBit) != 0) &&
+      !(strong && (old & StrongBit) != 0 && includes(scope, by.index, owner) &&
+        includes((old >> ScopeShift) & 3, owner, by.index)) &&
+      !by.ordered(owner, time, epoch)
 
   private def report(
       where: Located,
@@ -383,6 +469,21 @@ class GlobalRaceShadow(
     ))
   }
 
+  private def spill(target: Page, granule: Int, at: Int): Unit = {
+    val owner = target.owner(at) - 1
+    val meta  = target.meta(at)
+    val kept  = target.spills(granule)
+    kept.find(entry =>
+      entry.owner == owner && (entry.meta & KindBits) == (meta & KindBits) && entry.time == target.time(at) &&
+        entry.epoch == target.epoch(at)
+    ) match {
+      case Some(entry) => entry.meta |= meta & MaskBits
+      case None        =>
+        if (charge(SpillBytes)) kept += Spill(owner, target.time(at), target.epoch(at), meta, target.site(at))
+        else limitReached()
+    }
+  }
+
   private def record(
       target: Page,
       base: Int,
@@ -398,24 +499,31 @@ class GlobalRaceShadow(
     var empty  = -1
     var s      = 0
     while (s < Slots) {
-      val id = target.ident(base + s)
-      if (id == 0L) { if (empty < 0) empty = s }
+      val owner = target.owner(base + s) - 1
+      if (owner < 0) { if (empty < 0) empty = s }
       else {
         val old       = target.meta(base + s)
-        val owner     = (id >>> 32).toInt - 1
         val covered   = (old & MaskBits & ~mask) == 0
         val dominated = covered &&
           (write || (old & WriteBit) == 0) &&
-          (!strong || ((old & StrongBit) != 0 && scope <= ((old >> ScopeShift) & 3))) &&
-          (owner == by.index || by.ordered(owner, id.toInt, target.epoch(base + s)))
+          (!strong || ((old & StrongBit) != 0 && scope <= ((old >> ScopeShift) & 3) && sameCluster(owner, by.index))) &&
+          (owner == by.index || by.ordered(owner, target.time(base + s), target.epoch(base + s)))
         if (dominated) {
-          if (chosen < 0) chosen = s else target.ident(base + s) = 0L
+          if (chosen < 0) chosen = s else target.owner(base + s) = 0
         }
       }
       s += 1
     }
-    val slot = if (chosen >= 0) chosen else if (empty >= 0) empty else by.index & (Slots - 1)
-    target.ident(base + slot) = ((by.index + 1).toLong << 32) | (by.now.toLong & 0xffffffffL)
+    val slot =
+      if (chosen >= 0) chosen
+      else if (empty >= 0) empty
+      else {
+        val victim = by.index & (Slots - 1)
+        spill(target, base / Slots, base + victim)
+        victim
+      }
+    target.owner(base + slot) = by.index + 1
+    target.time(base + slot) = by.now
     target.site(base + slot) = site
     target.epoch(base + slot) = by.epochNow
     target.meta(base + slot) = mask | (if (write) WriteBit else 0) | (if (strong) StrongBit else 0) |

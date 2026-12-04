@@ -401,6 +401,7 @@ private[isa] object VMInterpreter {
   private val launchGrid: VMContext.Launch = launch(_, _, _, _, _)
 
   /** Runs every workgroup of one launch, including device-side launches sharing the parent's heap. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def launch(
       kernel: Kernel,
       geometry: LaunchGeometry,
@@ -409,11 +410,8 @@ private[isa] object VMInterpreter {
       dynamicSharedBytes: Int >= 0,
       cluster: Option[Dimensions] = None,
       cooperative: Boolean = false
-  ): Either[Fault, Unit] = launchChecked(
-    kernel,
-    geometry,
-    parameterBlock,
-    device.control.races.fold(device)(monitor =>
+  ): Either[Fault, Unit] = {
+    val checked = device.control.races.fold(device)(monitor =>
       device.copy(globalRaces =
         GlobalRaceShadow(
           monitor,
@@ -422,11 +420,14 @@ private[isa] object VMInterpreter {
           math.min(geometry.groupTotal, Int.MaxValue.toLong).toInt
         )
       )
-    ),
-    dynamicSharedBytes,
-    cluster,
-    cooperative
-  )
+    )
+    val result = launchChecked(kernel, geometry, parameterBlock, checked, dynamicSharedBytes, cluster, cooperative)
+    checked.globalRaces match {
+      case null                     => ()
+      case shadow: GlobalRaceShadow => shadow.close()
+    }
+    result
+  }
 
   private def launchChecked(
       kernel: Kernel,

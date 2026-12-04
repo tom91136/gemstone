@@ -50,7 +50,9 @@ class TextureExecutionSuite extends Suite {
       handle: Long = 1L,
       threads: Int > 0 = 1,
       version: String = "8.0",
-      target: String = "sm_80"
+      target: String = "sm_80",
+      blocks: Int > 0 = 1,
+      control: TaskControl = TaskControl()
   ): Either[Fault, Unit] = {
     val source = s""".version $version
       .target $target
@@ -67,13 +69,14 @@ class TextureExecutionSuite extends Suite {
       }"""
     execute(
       compileKernel(source),
-      1,
+      blocks,
       threads,
       Map(
         ("out": NonEmpty[String]) -> Argument.fromLong(Base + OutputOffset),
         ("h": NonEmpty[String])   -> Argument.fromLong(handle)
       ),
-      memory
+      memory,
+      control
     )
   }
 
@@ -458,6 +461,47 @@ class TextureExecutionSuite extends Suite {
       sured.b.add.1d.u32.trap [%rd2, {%r8}], %r0;"""
     assertEquals(run(body, memory), Right(()))
     assertEquals(memory.word(0), 11L)
+  }
+
+  private def raced(body: String, elements: Int, check: RaceMonitor): Either[Fault, Unit] =
+    run(
+      body,
+      memoryWith(Array.ofDim[Byte](16), 1 -> surface(elements)),
+      blocks = 2,
+      control = TaskControl(races = Some(check))
+    )
+
+  private def monitor() = RaceMonitor(_ => Right(()))
+
+  test("surface stores of two workgroups to one element report a race and to their own elements report none") {
+    val store  = "mov.u32 %r0, 5;\n mov.u32 %r8, "
+    val shared = monitor()
+    assertEquals(raced(store + "0;\n sust.b.1d.b32.trap [%rd2, {%r8}], {%r0};", 2, shared), Right(()))
+    assert(shared.detected > 0L, "no race was reported")
+    val apart = monitor()
+    assertEquals(
+      raced(store + "%ctaid.x;\n shl.b32 %r8, %r8, 2;\n sust.b.1d.b32.trap [%rd2, {%r8}], {%r0};", 2, apart),
+      Right(())
+    )
+    assertEquals(apart.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a surface reduction in one workgroup races with a plain load of another") {
+    val body = s"""mov.u32 %r0, 3;
+      mov.u32 %r8, 0;
+      mov.u32 %r9, %ctaid.x;
+      mov.u64 %rd3, $Base;
+      .reg .pred %q;
+      setp.eq.u32 %q, %r9, 0;
+      @%q bra REDUCE;
+      ld.global.u32 %r1, [%rd3];
+      bra DONE;
+      REDUCE:
+      sured.b.add.1d.u32.trap [%rd2, {%r8}], %r0;
+      DONE:"""
+    val check = monitor()
+    assertEquals(raced(body, 1, check), Right(()))
+    assert(check.detected > 0L, "no race was reported")
   }
 
   test("sured.b.max.1d.u64 keeps the larger value") {

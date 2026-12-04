@@ -63,6 +63,15 @@ class RaceMonitor(handler: Event => Either[Fault, Unit]) {
 
   private[vm] def register(shadow: GlobalRaceShadow): Unit = synchronized { val _ = shadows += shadow }
 
+  private val shadowBytes = java.util.concurrent.atomic.AtomicLong(0L)
+
+  /** Takes `delta` bytes of global shadow from the `limit` that every launch of this task shares. */
+  private[vm] def reserve(delta: Long, limit: Long): Boolean =
+    if (shadowBytes.addAndGet(delta) > limit) { shadowBytes.addAndGet(-delta); false }
+    else true
+
+  private[vm] def release(delta: Long): Unit = { val _ = shadowBytes.addAndGet(-delta) }
+
   /** The pages and bytes the global shadows of this task hold, which stay zero while no launch touches global memory.
     */
   def globalPages: Long = synchronized(shadows.map(_.pages).sum)

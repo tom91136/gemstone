@@ -9,6 +9,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
+import net.kurobako.gemstone.vm.LaunchObserver.AccessKind
 
 /** CUDA device-runtime calls, executed per lane on the caller's `.param` storage. */
 private object VMBuiltins {
@@ -50,7 +51,10 @@ private object VMBuiltins {
       parameters.lift(index).fold(0L)(storage.readParameter(_, 0, size))
     def returnValue(value: Long): Unit = returnParameters.headOption.foreach(storage.writeParameter(_, 0, 64, value))
     def output(value: Long): Either[Fault, Unit] =
-      if (parameters.nonEmpty) VMMemoryAccess.storeGeneric(context, lane, parameter(0), 32, value) else Right(())
+      if (parameters.nonEmpty) {
+        VMObservation.surface(context, lane, AccessKind.Write, parameter(0), 4L)
+        VMMemoryAccess.storeGeneric(context, lane, parameter(0), 32, value)
+      } else Right(())
     builtin match {
       case Builtin.GetDevice       => output(0L).map(_ => returnValue(0L))
       case Builtin.DeviceAttribute =>
@@ -79,7 +83,10 @@ private object VMBuiltins {
         parameterBufferV2(context, storage, parameters, parameter(_, _)).map(returnValue(_))
       case Builtin.StreamCreate =>
         if (parameter(1, 4) != StreamNonBlocking) Right(returnValue(InvalidValue))
-        else VMMemoryAccess.storeGeneric(context, lane, parameter(0), 64, StreamHandle).map(_ => returnValue(0L))
+        else {
+          VMObservation.surface(context, lane, AccessKind.Write, parameter(0), 8L)
+          VMMemoryAccess.storeGeneric(context, lane, parameter(0), 64, StreamHandle).map(_ => returnValue(0L))
+        }
       case Builtin.LaunchDeviceV2 => launchV2(context, parameter(0)).map(_ => returnValue(0L))
       case Builtin.GridHandle     =>
         Right(returnValue(if (parameter(0, 4) == GridScope && context.device.gridWorkspace != 0L) GridHandle else 0L))
@@ -87,8 +94,10 @@ private object VMBuiltins {
   }
 
   private def printf(context: VMContext, lane: WorkgroupLane, format: Long, arguments: Long): Either[Fault, Long] = {
-    def load(address: Long, width: ScalarBitWidth): Either[Fault, Long] =
+    def load(address: Long, width: ScalarBitWidth): Either[Fault, Long] = {
+      VMObservation.surface(context, lane, AccessKind.Read, address, width.toScalarByteWidth.toLong)
       VMMemoryAccess.loadValue(context, lane, MemoryAccess.Generic(false), address, width).map(_ => context.scalar.elem)
+    }
     val byte: VMPrintf.ReadByte = load(_, 8).map(_.toInt)
     VMPrintf.decode(
       byte,

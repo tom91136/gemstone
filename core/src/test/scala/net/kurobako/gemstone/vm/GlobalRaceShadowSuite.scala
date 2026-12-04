@@ -262,4 +262,118 @@ class GlobalRaceShadowSuite extends Suite {
     assert(f.monitor.detected > 0L)
     assert(f.monitor.reports.size <= 64)
   }
+
+  test("a record dominated across clusters does not hide a cluster scoped race with the dropped record") {
+    val f = Fixture(groups = 8)
+    val r = f.shadow.group(3, Coordinates(3, 0, 0), 1)
+    val w = f.shadow.group(4, Coordinates(4, 0, 0), 2)
+    val x = f.shadow.group(5, Coordinates(5, 0, 0), 2)
+    f.strong(r, 1L, 0L, write = true, release = true)
+    f.strong(w, 2L, 0L, write = false, acquire = true)
+    f.strong(w, 3L, 0L, write = true)
+    f.strong(x, 4L, 0L, write = true, scope = Cluster)
+    assert(
+      f.monitor.reports.exists(race => race.first.instruction == 1L && race.second.instruction == 4L),
+      f.monitor.reports.map(_.describe).toString
+    )
+  }
+
+  test("a granule read by more workgroups than it has slots still reports a write unordered with the first reader") {
+    val f      = Fixture(groups = 8)
+    val others = (3 to 7).map(i => f.shadow.group(i, Coordinates(i.unsafe[Int >= 0], 0, 0), -1))
+    val groups = Vector(f.a, f.b, f.c) ++ others.take(2)
+    groups.zipWithIndex.foreach((group, i) => f.plain(group, 0, 100L + i, 0L, write = false))
+    groups.drop(1).zipWithIndex.foreach((group, i) => f.strong(group, 200L + i, 128L, write = true, release = true))
+    val writer = others(2)
+    f.strong(writer, 300L, 128L, write = false, acquire = true)
+    f.plain(writer, 0, 301L, 0L, write = true)
+    assert(
+      f.monitor.reports.exists(race => race.first.instruction == 100L && race.second.instruction == 301L),
+      f.monitor.reports.map(_.describe).toString
+    )
+  }
+
+  test("launches of one monitor share the shadow byte limit") {
+    val printed = ArrayBuffer.empty[Event]
+    val monitor = RaceMonitor { event => printed += event; Right(()) }
+    val memory  = ArrayMemory(first -> (1 << 16))
+    val one     = GlobalRaceShadow(monitor, "k", memory, 1, 3000L)
+    val two     = GlobalRaceShadow(monitor, "k", memory, 1, 3000L)
+    val address = memory.address(first, 0L.unsafe[Long >= 0]).toOption.get.raw
+    Seq(one, two).foreach(shadow =>
+      shadow.group(0, Coordinates(0, 0, 0), -1)
+        .access(0, 1L, address, 4, write = true, strong = false, Workgroup, acquire = false, release = false)
+    )
+    assert(monitor.globalBytes <= 3000L, s"${monitor.globalBytes}")
+    assert(printed.nonEmpty, "no notice was printed")
+  }
+
+  test("closing a shadow returns its bytes to the monitor's limit") {
+    val monitor = RaceMonitor(_ => Right(()))
+    val memory  = ArrayMemory(first -> (1 << 16))
+    val address = memory.address(first, 0L.unsafe[Long >= 0]).toOption.get.raw
+    val one     = GlobalRaceShadow(monitor, "k", memory, 1, 3000L)
+    one.group(0, Coordinates(0, 0, 0), -1)
+      .access(0, 1L, address, 4, write = true, strong = false, Workgroup, acquire = false, release = false)
+    one.close()
+    val two = GlobalRaceShadow(monitor, "k", memory, 1, 3000L)
+    two.group(0, Coordinates(0, 0, 0), -1)
+      .access(0, 1L, address, 4, write = true, strong = false, Workgroup, acquire = false, release = false)
+    assertEquals(two.pages, 1L)
+    assertEquals(two.bytes, one.bytes)
+  }
+
+  test("a page the limit refused is not counted") {
+    val f    = Fixture()
+    val tiny = GlobalRaceShadow(RaceMonitor(_ => Right(())), "k", f.memory, 1, 100L)
+    tiny.group(0, Coordinates(0, 0, 0), -1)
+      .access(0, 1L, f.at(first, 0L), 4, write = true, strong = false, Workgroup, acquire = false, release = false)
+    assertEquals((tiny.pages, tiny.bytes), (0L, 0L))
+  }
+
+  test("a clock that ticks past the int range still orders a release before an acquire") {
+    val f = Fixture()
+    f.a.skip(Int.MaxValue.toLong - 2L)
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    (0 until 4).foreach(_ => f.a.fence(acquire = false, release = true, sequential = false, Device))
+    f.strong(f.a, 2L, 128L, write = true, release = true)
+    f.strong(f.b, 3L, 128L, write = false, acquire = true)
+    f.plain(f.b, 0, 4L, 0L, write = false)
+    assertEquals(f.monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  private def crowded(f: Fixture): (IndexedSeq[GroupRace], GroupRace) = {
+    val others = (3 to 4).map(i => f.shadow.group(i, Coordinates(i.unsafe[Int >= 0], 0, 0), -1))
+    (Vector(f.b, f.c, others.head), others(1))
+  }
+
+  test("a spilled record keeps the time of its own bytes, so a write ordered after the early byte reports nothing") {
+    val f              = Fixture(groups = 8)
+    val (fillers, far) = crowded(f)
+    f.plain(f.a, 0, 1L, 0L, write = true, bytes = 1)
+    f.strong(f.a, 2L, 128L, write = true, release = true)
+    f.strong(f.b, 3L, 128L, write = false, acquire = true)
+    fillers.zipWithIndex.foreach((group, i) => f.plain(group, 0, 10L + i, 1L + i, write = true, bytes = 1))
+    f.plain(f.a, 0, 4L, 6L, write = true, bytes = 1)
+    f.plain(far, 0, 5L, 5L, write = true, bytes = 1)
+    f.plain(f.b, 0, 6L, 0L, write = true, bytes = 1)
+    assertEquals(f.monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a spilled record keeps the scope of its own bytes, so two device scope atomics report nothing") {
+    val f              = Fixture(groups = 8)
+    val (fillers, far) = crowded(f)
+    f.a.access(0, 1L, f.at(first, 0L), 1, write = true, strong = true, Workgroup, acquire = false, release = false)
+    fillers.zipWithIndex.foreach((group, i) => f.plain(group, 0, 10L + i, 1L + i, write = true, bytes = 1))
+    f.a.access(0, 2L, f.at(first, 6L), 1, write = true, strong = true, Device, acquire = false, release = false)
+    f.plain(far, 0, 5L, 5L, write = true, bytes = 1)
+    f.b.access(0, 3L, f.at(first, 6L), 1, write = true, strong = true, Device, acquire = false, release = false)
+    assertEquals(f.monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  test("the page objects count against the shadow bytes") {
+    val f = Fixture()
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    assert(f.shadow.bytes > 16L * 4L * 28L, s"${f.shadow.bytes}")
+  }
 }

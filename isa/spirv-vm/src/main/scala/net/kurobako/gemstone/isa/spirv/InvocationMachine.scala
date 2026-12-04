@@ -2033,7 +2033,10 @@ private object InvocationMachine {
           case Right(order) =>
             if ((order & 0xaL) != 0L)
               Left(Fault.InvalidRequest("OpAtomicFlagClear cannot use Acquire or AcquireRelease memory semantics"))
-            else execution.memory.atomicWriteScalar(location, 0L, 4) match {
+            else {
+              noteOrder(execution, scope, semantics)
+              execution.memory.atomicWriteScalar(location, 0L, 4)
+            } match {
               case Left(error) => Left(error)
               case Right(())   => next
             }

@@ -9,6 +9,7 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.texture.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchObserver.AccessKind
 
 /** Texture and surface access over the device's memory, which the core sampler works on through [[TexelMemory]]. */
 private object VMTexture {
@@ -18,21 +19,25 @@ private object VMTexture {
   private class DeviceMemory(context: VMContext, lane: WorkgroupLane) extends TexelMemory {
     var failure: Option[Fault] = None
 
-    def read(address: Long, size: Int): Option[Array[Byte]] =
+    def read(address: Long, size: Int): Option[Array[Byte]] = {
+      VMObservation.surface(context, lane, AccessKind.Read, address, size.toLong)
       context.device.memory.read(GuestAddress(address), size.unsafe[Int >= 0]) match {
         case Right(bytes) => Some(Vec.toArray(bytes))
         case Left(fault)  =>
           failure = Some(VMWriteBuffer.located(fault, context.pc, lane))
           None
       }
+    }
 
-    def write(address: Long, bytes: Array[Byte]): Boolean =
+    def write(address: Long, bytes: Array[Byte]): Boolean = {
+      VMObservation.surface(context, lane, AccessKind.Write, address, bytes.length.toLong)
       context.device.memory.write(GuestAddress(address), Vec.unsafeWrapArray(bytes)) match {
         case Right(_)    => true
         case Left(fault) =>
           failure = Some(VMWriteBuffer.located(fault, context.pc, lane))
           false
       }
+    }
   }
 
   /** Reads of the address an access resolves to, without touching memory. */
@@ -263,6 +268,7 @@ private object VMTexture {
       SurfaceAccess.load(position(d, coordinates), bytes, reduce.boundary, locator).left.map(fault(memory, _)).flatMap {
         _ =>
           locator.address.foreach { address =>
+            VMObservation.surface(context, lane, AccessKind.Atomic, address, bytes.toLong)
             val width: ScalarBitWidth = if (bytes == 4) 32 else 64
             val update: AtomicUpdate  = previous => reduce.operation(previous, operand, width)
             context.effects.stage(VMWrite.Atomic(lane, reduce.fetched, address, width, AtomicTarget.Device, update))

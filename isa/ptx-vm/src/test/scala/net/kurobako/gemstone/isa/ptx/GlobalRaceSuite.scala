@@ -133,6 +133,35 @@ class GlobalRaceSuite extends Suite {
     "}"
   )
 
+  private def deviceQuery(offset: String): Vector[String] = header ++ Vector(
+    ".extern .func (.param .b32 query_retval) cudaGetDevice(.param .b64 query_pointer);",
+    ".visible .entry query(.param .u64 data, .param .u64 flag, .param .u64 out) {",
+    ".reg .u64 %d,%o,%a;",
+    ".reg .u32 %bid,%returned;",
+    "ld.param.u64 %d,[data];",
+    "mov.u32 %bid,%ctaid.x;",
+    s"mul.wide.u32 %o,%bid,$offset;",
+    "add.u64 %a,%d,%o;",
+    "{",
+    ".param .b64 pointer;",
+    ".param .b32 returned;",
+    "st.param.b64 [pointer],%a;",
+    "call.uni (returned), cudaGetDevice, (pointer);",
+    "ld.param.b32 %returned,[returned];",
+    "}",
+    "ret;",
+    "}"
+  )
+
+  test("a device runtime out-parameter written by two workgroups to one address reports a race") {
+    val shared = monitor()
+    assertEquals(run(deviceQuery("0"), 2, Some(shared))._1, Right(()))
+    assert(shared.detected > 0L, "no race was reported")
+    val apart = monitor()
+    assertEquals(run(deviceQuery("16"), 2, Some(apart))._1, Right(()))
+    assertEquals(apart.reports.map(_.describe), Vector.empty)
+  }
+
   private def ordinal(lines: Vector[String], text: String): Long =
     lines.filterNot(line => line.isEmpty || line.startsWith(".") || line.endsWith(":") || line == "}").indexWhere(
       _.startsWith(text)

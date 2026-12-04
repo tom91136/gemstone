@@ -243,7 +243,9 @@ private object VMMemory {
         )
 
     private def deviceScope(scope: Long): Int =
-      if (scope == Scope.Workgroup || scope == Scope.Subgroup || scope == Scope.Invocation || scope == 6L)
+      if (
+        scope == Scope.Workgroup || scope == Scope.Subgroup || scope == Scope.Invocation || scope == Scope.ShaderCallKHR
+      )
         GlobalRaceShadow.Workgroup
       else GlobalRaceShadow.Device
 

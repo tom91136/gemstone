@@ -17,6 +17,10 @@ class GlobalRaceSuite extends Suite {
 
   private def waitStores: Vec[Instruction] = Vec(Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Vm, 0, None))))
 
+  private def waitStoresSplit: Vec[Instruction] = Vec(
+    Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Vs, 0, Some(InstructionSource.Constant(0L)))))
+  )
+
   private def waitLds: Vec[Instruction] = Vec(Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Lgkm, 0, None))))
 
   private val invalidate: Vec[Instruction] = Vec(Instruction.CacheInvalidate)
@@ -133,6 +137,12 @@ class GlobalRaceSuite extends Suite {
   test("a flag released after a store wait and acquired through an invalidate orders the data") {
     val checked = monitor()
     assertEquals(run(published(waitStores, invalidate), 2, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a flag released after a split store wait with a zero base orders the data") {
+    val checked = monitor()
+    assertEquals(run(published(waitStoresSplit, invalidate), 2, Some(checked)), Right(()))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 

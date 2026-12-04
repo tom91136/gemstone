@@ -95,6 +95,24 @@ class GlobalRaceSuite extends Suite {
     %done = OpLabel
   """)
 
+  private val flagClear = kernel("""
+    %is_writer = OpIEqual %bool %id %zero
+    %mark = OpPtrAccessChain %uint_ptr %out %eight
+    OpSelectionMerge %done None
+    OpBranchConditional %is_writer %write %read
+    %write = OpLabel
+    OpStore %out %three
+    OpAtomicFlagClear %mark %device %release
+    OpBranch %done
+    %read = OpLabel
+    %was = OpAtomicFlagTestAndSet %bool %mark %device %acquire
+    %data = OpLoad %uint %out
+    %result = OpPtrAccessChain %uint_ptr %out %nine
+    OpStore %result %data
+    OpBranch %done
+    %done = OpLabel
+  """)
+
   private val atomics = kernel("""
     %counter = OpPtrAccessChain %uint_ptr %out %eight
     %old = OpAtomicIAdd %uint %counter %device %relaxed %one
@@ -147,6 +165,12 @@ class GlobalRaceSuite extends Suite {
   test("a flag released and acquired at device scope reports nothing") {
     val checked = monitor()
     assertEquals(run(flag("device"), testDimensions(2), Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a flag cleared with release and tested and set with acquire at device scope orders the data") {
+    val checked = monitor()
+    assertEquals(run(flagClear, testDimensions(2), Some(checked)), Right(()))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 

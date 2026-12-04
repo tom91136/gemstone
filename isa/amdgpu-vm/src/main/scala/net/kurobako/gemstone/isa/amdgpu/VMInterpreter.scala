@@ -194,6 +194,7 @@ private object VMInterpreter {
       checked.group(group.x.raw + count.x.raw * (group.y.raw + count.y.raw * group.z.raw), group, -1)
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def runDispatch(
       program: Kernel,
       kernarg: Array[Byte],
@@ -246,12 +247,18 @@ private object VMInterpreter {
       )).orNull
     )
     val schedule = launch.context.schedule
-    if (dispatch.cooperative) runResident(slices, dispatch, control, observer, schedule)
-    else if (schedule.seeded) runSeeded(slices, dispatch, control, observer, schedule)
-    else
-      Dispatch.forEachGroup(dispatch.geometry, workgroups)((_, group, pace) =>
-        runGroup(slices, dispatch, group, control, observer, pace, schedule.forWorkgroup(group))
-      )
+    val result   =
+      if (dispatch.cooperative) runResident(slices, dispatch, control, observer, schedule)
+      else if (schedule.seeded) runSeeded(slices, dispatch, control, observer, schedule)
+      else
+        Dispatch.forEachGroup(dispatch.geometry, workgroups)((_, group, pace) =>
+          runGroup(slices, dispatch, group, control, observer, pace, schedule.forWorkgroup(group))
+        )
+    slices.globalRaces match {
+      case null                     => ()
+      case shadow: GlobalRaceShadow => shadow.close()
+    }
+    result
   }
 
   def registerGranule(kernel: CodeObjectKernel): Int = kernel.target.isa match {
@@ -4934,7 +4941,11 @@ private object VMInterpreter {
     private def releasedByWait(counts: Instruction.WaitCounts): Unit =
       if (
         barriers.global != null && unreleased && counts.counts.exists(wait =>
-          (wait.counter == WaitCounter.Vm || wait.counter == WaitCounter.Vs) && wait.count == 0 && wait.base.isEmpty
+          (wait.counter == WaitCounter.Vm || wait.counter == WaitCounter.Vs) && wait.count == 0 &&
+            wait.base.forall {
+              case InstructionSource.Constant(0L) => true
+              case _                              => false
+            }
         )
       ) {
         barriers.global.nn.fence(acquire = false, release = true, sequential = false, GlobalRaceShadow.Device)
