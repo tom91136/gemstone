@@ -10,10 +10,12 @@ object SharedRaceShadow {
   private val FirstReader  = 2
   private val FunctionBits = 48
   private val SiteMask     = (1L << FunctionBits) - 1L
-  private val allocated    = java.util.concurrent.atomic.AtomicLong(0L)
+  private val built        = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
 
-  /** How many shadows this process has built, so a run that checks nothing can show it built none. */
-  def created: Long = allocated.get()
+  /** How many shadows the calling thread has built, so a run that checks nothing can show it built none whatever else
+    * runs in the process.
+    */
+  def created: Long = built.get()(0)
 }
 
 /** The race state of one workgroup's shared memory, per byte: two writers and two readers, each pair from different
@@ -31,7 +33,7 @@ class SharedRaceShadow(monitor: RaceMonitor, kernel: String, group: Coordinates,
     derives CanEqual {
   import SharedRaceShadow.*
 
-  allocated.incrementAndGet()
+  SharedRaceShadow.built.get()(0) += 1L
 
   private var capacity = 0
   private var epoch    = 1

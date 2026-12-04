@@ -82,8 +82,11 @@ class SharedRaceSuite extends Suite {
 
   test("with checks off the racy kernel runs and no shadow is allocated") {
     val before = SharedRaceShadow.created
+    run(racy, Some(monitor()))
+    assert(SharedRaceShadow.created > before, "a checked launch built no shadow on the calling thread")
+    val unchecked = SharedRaceShadow.created
     run(racy, None)
-    assertEquals(SharedRaceShadow.created, before)
+    assertEquals(SharedRaceShadow.created, unchecked)
   }
 
   for (address <- Seq(0x10000000L, 0x80000000L, 0xfffffffcL))

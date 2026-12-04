@@ -112,8 +112,11 @@ class SharedRaceSuite extends Suite {
 
   test("with checks off the racy kernel runs and no shadow is allocated") {
     val before = SharedRaceShadow.created
+    assertEquals(run(reduction(""), Some(monitor()))._1, Right(()))
+    assert(SharedRaceShadow.created > before, "a checked launch built no shadow on the calling thread")
+    val unchecked = SharedRaceShadow.created
     assertEquals(run(reduction(""), None)._1, Right(()))
-    assertEquals(SharedRaceShadow.created, before)
+    assertEquals(SharedRaceShadow.created, unchecked)
   }
 
   private def boxKernel(before: String, issue: String, after: String): String =
