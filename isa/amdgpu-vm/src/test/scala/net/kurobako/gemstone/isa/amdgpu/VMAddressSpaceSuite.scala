@@ -197,7 +197,10 @@ class VMAddressSpaceSuite extends Suite {
     val globals = Array.fill[Byte](8)(0x55)
     assertEquals(execute(straddling(VMAddressSpace.LocalBase, 65536), globals), Right(()))
     assertEquals(LittleEndian.decodeInt32(globals, 0), 0)
-    assert(execute(straddling(VMAddressSpace.PrivateBase, 4096), Array.ofDim[Byte](8)).isLeft)
+    // dwords past a wave's private segment read zero from the ring rather than falling through to global memory
+    val privateGlobals = Array.fill[Byte](8)(0x55)
+    assertEquals(execute(straddling(VMAddressSpace.PrivateBase, 4096), privateGlobals), Right(()))
+    assertEquals(LittleEndian.decodeInt32(privateGlobals, 0), 0)
   }
 
   test("architectural aperture sources and SH_MEM_BASES agree for complete and sliced hardware reads") {

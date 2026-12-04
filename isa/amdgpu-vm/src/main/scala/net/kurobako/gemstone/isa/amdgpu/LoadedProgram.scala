@@ -70,7 +70,8 @@ object LoadedProgram {
       layouts = manifests.view.flatMap { manifest =>
         val layout = KernargLayout(
           manifest.metadata.parameters.take(manifest.metadata.explicitParameterCount),
-          manifest.hiddenArguments
+          manifest.hiddenArguments,
+          manifest.metadata.argumentBlockSize
         )
         Vec(
           (manifest.name: String)            -> layout,

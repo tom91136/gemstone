@@ -335,10 +335,12 @@ class InstructionSemanticsSuite extends Suite {
           |  val v0 = BufferResource.base(SRSRC, `SRSRC+1`)
           |  val v1 = BufferResource.index(generation = ResourceGeneration.GFX10, `SRSRC+3`, indexed = false, UInt[32](0), wave.lane())
           |  val v2 = BufferResource.valid(generation = ResourceGeneration.GFX10, `SRSRC+1`, `SRSRC+2`, `SRSRC+3`, indexed = false, v1, VADDR + 8, SOFFSET, bytes = 4, component = 4)
-          |  val v3 = VADDR.to[UInt[64]] + 8 + (SOFFSET / 32).to[UInt[64]]
-          |  val v4 = v0 + SOFFSET.to[UInt[64]] + BufferResource.bufferOffset(generation = ResourceGeneration.GFX10, `SRSRC+1`, `SRSRC+3`, indexed = false, v1, VADDR + 8)
-          |  if (v0 == UInt[64](0)) scratch.store32(v3, VDATA) else ()
-          |  if (v0 != UInt[64](0) && v2 > 0) global.store32(v4, VDATA) else ()
+          |  val v3 = PrivateSegment.valid(`SRSRC+2`, (VADDR.to[UInt[64]] + 8 + (SOFFSET / 32).to[UInt[64]]).to[UInt[64]], bytes = 4, component = 4)
+          |  val v4 = PrivateSegment.select(v0, v2, v3)
+          |  val v5 = VADDR.to[UInt[64]] + 8 + (SOFFSET / 32).to[UInt[64]]
+          |  val v6 = v0 + SOFFSET.to[UInt[64]] + BufferResource.bufferOffset(generation = ResourceGeneration.GFX10, `SRSRC+1`, `SRSRC+3`, indexed = false, v1, VADDR + 8)
+          |  if (v0 == UInt[64](0) && v4 > 0) scratch.store32(v5, VDATA) else ()
+          |  if (v0 != UInt[64](0) && v4 > 0) global.store32(v6, VDATA) else ()
           |  ()
           |}""".stripMargin
       )

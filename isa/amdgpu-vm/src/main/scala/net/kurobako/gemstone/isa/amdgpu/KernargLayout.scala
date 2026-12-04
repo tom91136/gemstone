@@ -12,7 +12,8 @@ import net.kurobako.gemstone.vm.*
   */
 private case class KernargLayout(
     parameters: Vec[KernelMetadata.Parameter],
-    hidden: Vec[CodeObjectMetadata.HiddenArgument]
+    hidden: Vec[CodeObjectMetadata.HiddenArgument],
+    argumentBlockSize: Int >= 0 = 0
 ) {
   def hiddenValue(kind: String, geometry: LaunchGeometry): Long = kind match {
     case "hidden_block_count_x"   => geometry.groupCount.x.toLong
@@ -38,18 +39,57 @@ private case class KernargLayout(
       memory: AddressSpace,
       buffer: KernelTask.ArgumentBuffer,
       geometry: LaunchGeometry
-  ): Either[Fault, Unit] =
-    hidden.filter(argument => argument.valueKind == "hidden_private_base" || argument.valueKind == "hidden_shared_base")
-      .foldLeft[Either[Fault, Unit]](Right(())) { (result, argument) =>
-        result.flatMap(_ =>
-          memory.writeValue(
-            buffer.region,
-            (buffer.offset.raw + argument.offset).unsafe[Long >= 0],
-            hiddenValue(argument.valueKind, geometry),
-            math.min(argument.width, 4).unsafe[Int in 1 ~ 8]
-          )
+  ): Either[Fault, Unit] = {
+    val apertures =
+      hidden.filter(argument =>
+        argument.valueKind == "hidden_private_base" || argument.valueKind == "hidden_shared_base"
+      )
+    apertures.foldLeft[Either[Fault, Unit]](Right(())) { (result, argument) =>
+      result.flatMap(_ =>
+        memory.writeValue(
+          buffer.region,
+          (buffer.offset.raw + argument.offset).unsafe[Long >= 0],
+          hiddenValue(argument.valueKind, geometry),
+          math.min(argument.width, 4).unsafe[Int in 1 ~ 8]
+        )
+      )
+    }.flatMap { _ =>
+      // Code objects that declare no hidden arguments leave the COV5 aperture fields out of their metadata, but the
+      // backend still reads them from fixed offsets in the implicit block (LLVM ImplicitArg::Offset_COV5).
+      if (hidden.nonEmpty) Right(())
+      else {
+        val start = alignUp(argumentBlockSize, ImplicitAlignment)
+        stampOptional(memory, buffer, start + PrivateBaseOffset, VMAddressSpace.PrivateBase >>> 32).flatMap(_ =>
+          stampOptional(memory, buffer, start + SharedBaseOffset, VMAddressSpace.LocalBase >>> 32)
         )
       }
+    }
+  }
+
+  private def stampOptional(
+      memory: AddressSpace,
+      buffer: KernelTask.ArgumentBuffer,
+      offset: Int,
+      value: Long
+  ): Either[Fault, Unit] = {
+    val at = buffer.offset.raw + offset.toLong
+    if (at < 0L) Right(())
+    else
+      memory.address(buffer.region, at.unsafe[Long >= 0]) match {
+        case Left(_)        => Right(())
+        case Right(address) =>
+          memory.locate(address, 4) match {
+            case Right(_) => memory.writeValue(buffer.region, at.unsafe[Long >= 0], value, 4)
+            case Left(_)  => Right(())
+          }
+      }
+  }
+
+  private inline val PrivateBaseOffset = 192
+  private inline val SharedBaseOffset  = 196
+  private inline val ImplicitAlignment = 8
+
+  private def alignUp(value: Int, alignment: Int): Int = (value + alignment - 1) / alignment * alignment
 
   /** `explicit` placed at their declared offsets, followed by the hidden arguments, in `size` bytes. */
   def pack(explicit: Vec[Vec[Byte]], geometry: LaunchGeometry, size: Int): Either[Fault, Array[Byte]] = {

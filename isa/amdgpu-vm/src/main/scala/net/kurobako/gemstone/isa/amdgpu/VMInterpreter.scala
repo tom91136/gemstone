@@ -399,8 +399,13 @@ private object VMInterpreter {
       Array.ofDim[Byte](effectiveGroupSegmentSize(kernel.groupSegmentSize, dispatch.groupSegmentBytes))
     private val waveSize  = kernel.waveSize
     private val waveCount = (localCount + waveSize - 1) / waveSize
-    private val barriers  = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
-    private val waves     = Array.tabulate(waveCount) { waveIndex =>
+    private val ring      = PrivateSegment.Ring(
+      PrivateSegment.laneBytes(ResourceGeneration.of(program.isa), kernel.privateSegmentSize.toLong),
+      waveSize,
+      waveCount.unsafe[Int > 0]
+    )
+    private val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
+    private val waves    = Array.tabulate(waveCount) { waveIndex =>
       val start = waveIndex * waveSize
       val lanes = math.min(waveSize, localCount - start).unsafe[Int where Between[1, 64]]
       WaveRun(
@@ -410,6 +415,7 @@ private object VMInterpreter {
         start,
         lanes,
         lds,
+        ring,
         barriers,
         control,
         observer,
@@ -508,8 +514,13 @@ private object VMInterpreter {
     val lds        = Array.ofDim[Byte](effectiveGroupSegmentSize(kernel.groupSegmentSize, dispatch.groupSegmentBytes))
     val waveSize   = kernel.waveSize
     val waveCount  = (localCount + waveSize - 1) / waveSize
-    val waves      = Array.ofDim[WaveRun | Null](waveCount)
-    val barriers   = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
+    val ring       = PrivateSegment.Ring(
+      PrivateSegment.laneBytes(ResourceGeneration.of(program.isa), kernel.privateSegmentSize.toLong),
+      waveSize,
+      waveCount.unsafe[Int > 0]
+    )
+    val waves    = Array.ofDim[WaveRun | Null](waveCount)
+    val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
     // A wave can end before others reach a barrier in divergent control flow; it must not restart next round.
     val finished              = Array.ofDim[Boolean](waveCount)
     val order                 = if (schedule eq ConcurrencySchedule.Fixed) null else Array.ofDim[Int](waveCount)
@@ -536,6 +547,7 @@ private object VMInterpreter {
                   start,
                   lanes,
                   lds,
+                  ring,
                   barriers,
                   control,
                   observer,
@@ -592,6 +604,7 @@ private object VMInterpreter {
                 start,
                 lanes,
                 lds,
+                ring,
                 barriers,
                 control,
                 observer,
@@ -638,6 +651,7 @@ private object VMInterpreter {
       localStart: Int,
       lanes: Int in 1 ~ 64,
       lds: Array[Byte],
+      ring: PrivateSegment.Ring,
       barriers: WorkgroupBarriers,
       control: TaskControl,
       observer: LaunchObserver | Null,
@@ -677,15 +691,17 @@ private object VMInterpreter {
     private val modeWritable = ModeRegister.writable(program.isa)
     private val m0           = program.m0
     private val discarded    = program.discarded
-    // The 4096-byte floor proves the per-lane allocation is positive.
-    private val scratch          = ScratchMemory(lanes, math.max(4096, kernel.privateSegmentSize).unsafe[Int > 0])
+    // The wave's slot in the workgroup's scratch ring; the descriptor names the ring and the prologue adds the offset.
+    private val scratchOffset    = ring.waveOffset(waveIndex)
     private var conditionMask    = 0L
     private var codeBase         = slice.base
     private var instructionIndex = program.entryInstruction
     private var located          = Location.Global
     private val generation       = ResourceGeneration.of(program.isa)
     // the leading bytes of the last located access in range, short of all of them only through a buffer
-    private var inRange          = 0
+    private var inRange = 0
+    // whether the last access was a private buffer access past its scratch segment, for the observer's trace
+    private var privateDiscarded = false
     private val resident         = sliced
     private var gwsWait          = GlobalWaveSyncResources.Idle
     private var backwardBranches = 0
@@ -703,7 +719,15 @@ private object VMInterpreter {
         nextUserSgpr += count
         start.unsafe[ScalarRegisterIndex]
       }
-      if (requested(KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER)) nextUserSgpr += 4
+      if (requested(KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER)) {
+        val descriptor = PrivateSegment.descriptor(program.isa, ring.bytes, waveSize)
+        val first      = reserve(4)
+        var word       = 0
+        while (word < 4) {
+          scalar(first.offsetBy(word.unsafe[Int >= 0])) = descriptor(word)
+          word += 1
+        }
+      }
       if (requested(KernelCodeProperty.ENABLE_SGPR_DISPATCH_PTR)) setPair(scalar, reserve(2), DispatchAddress)
       if (requested(KernelCodeProperty.ENABLE_SGPR_QUEUE_PTR)) setPair(scalar, reserve(2), QueueAddress)
       if (requested(KernelCodeProperty.ENABLE_SGPR_KERNARG_SEGMENT_PTR))
@@ -718,6 +742,9 @@ private object VMInterpreter {
       if (enabled(kernel.computePgmRsrc2, 8)) scalar(reserve(1)) = Bits.unsigned32(group.y).toLong
       if (enabled(kernel.computePgmRsrc2, 9)) scalar(reserve(1)) = Bits.unsigned32(group.z).toLong
       if (enabled(kernel.computePgmRsrc2, 10)) scalar(reserve(1)) = 0L
+      // The scratch wavefront offset runs the descriptor's ring base up to this wave's slot.
+      if (enabled(kernel.computePgmRsrc2, 0) && PrivateSegment.wavefrontOffset(program.isa))
+        scalar(reserve(1)) = scratchOffset.toLong
       if (program.isa == ISA.RDNA4) {
         // RDNA4 architected workgroup IDs: TTMP9=X, TTMP7={Z[15:0],Y[15:0]}.
         scalar(Source.TTMP_GFX9PLUS_MIN + 9) = Bits.unsigned32(group.x).toLong
@@ -978,6 +1005,7 @@ private object VMInterpreter {
       */
     private def locate(address: MemoryAddress, lane: Int >= 0, bytes: Int, component: Int = 4): Long = {
       inRange = bytes
+      privateDiscarded = false
       address match {
         case MemoryAddress.Global(register, base, offset) =>
           located = Location.Global
@@ -1061,10 +1089,24 @@ private object VMInterpreter {
           fromRaw[UInt[64]](pair),
           fromRaw[UInt[32]](added)
         )) + address.offset.toLong
-      } else if (descriptorBase == 0L) {
-        // A null descriptor addresses wave-interleaved scratch; its scalar offset spans every lane.
-        located = Location.Private
-        Execute.interleavedAddress(start, added, waveSize.toLong)
+      } else if (
+        descriptorBase == 0L ||
+        (descriptorBase >= PrivateSegment.Base && descriptorBase - PrivateSegment.Base < ring.bytes.toLong)
+      ) {
+        // The scratch descriptor names the workgroup's ring; a wave's prologue adds its slot to the base. The scalar
+        // offset spans the wave, as the compiler encodes a uniform private offset, and the lane's own offset follows.
+        val at = Execute.interleavedAddress(start, added, waveSize.toLong)
+        inRange = PrivateSegment.inRange(
+          word2 = word2,
+          offset = at,
+          bytes = bytes,
+          component = Math.min(component, bytes)
+        )
+        if (inRange == 0) {
+          located = Location.Discarded
+          privateDiscarded = true
+        } else located = Location.Private
+        at
       } else {
         val within  = Bits.low32(start).toLong
         val indexed = address.index.isDefined
@@ -1299,9 +1341,6 @@ private object VMInterpreter {
       case None        => 0L
     }
 
-    private def privateFault(offset: Long, bytes: Int): Fault =
-      Fault.Memory(s"private access at offset $offset ($bytes bytes) exceeds the private segment")
-
     // Per-lane accesses report a fault or null so local and private lanes allocate nothing.
     private val loaded = LongRef(0L)
 
@@ -1333,6 +1372,119 @@ private object VMInterpreter {
       control.checkpoint(PollBackoffCharge).flatMap(_ => next)
     }
 
+    /** The ring byte lane's private byte `offset` reaches in this wave's slot. */
+    private def privateAt(lane: Lane, offset: Long): Long =
+      scratchOffset.toLong + (offset & ~3L) * waveSize.toLong + lane.toLong * 4L + (offset & 3L)
+
+    // the ring bytes one dword apart, which a dword-interleaved access skips
+    private def dwordStride: Long = waveSize.toLong * 4L
+
+    /** `bytes`, one to eight, from private `offset`, reading zero outside the ring. */
+    private def readPrivate(lane: Lane, offset: Long, bytes: Int in 1 ~ 8): Long = {
+      var value = 0L
+      var index = 0
+      // a dword-aligned access reads its dwords whole; other offsets have to place each byte
+      if ((offset & 3L) == 0L)
+        if (bytes == 4) {
+          val at = privateAt(lane, offset)
+          value = if (ring.contains(at, 4)) ring.readDword(at) else 0L
+        } else if (bytes == 8) {
+          val at = privateAt(lane, offset)
+          if (ring.contains(at, 4)) value = ring.readDword(at)
+          if (ring.contains(at + dwordStride, 4)) value |= ring.readDword(at + dwordStride) << 32
+        } else
+          while (index < bytes) {
+            val size = math.min(4, bytes.raw - index)
+            val at   = privateAt(lane, offset + index)
+            if (ring.contains(at, size)) value |= ring.read(at, size) << (index * 8)
+            index += 4
+          }
+      else
+        while (index < bytes) {
+          val at = privateAt(lane, offset + index)
+          if (ring.contains(at, 1)) value |= (ring.byte(at) & 0xffL) << (index * 8)
+          index += 1
+        }
+      value
+    }
+
+    /** `bytes` from private `offset`, reading zero outside the ring. */
+    private def readPrivateBytes(lane: Lane, offset: Long, bytes: Int): Array[Byte] = {
+      val data  = Array.ofDim[Byte](bytes)
+      var index = 0
+      if ((offset & 3L) == 0L)
+        while (index < bytes) {
+          val size = math.min(4, bytes - index)
+          val at   = privateAt(lane, offset + index)
+          if (ring.contains(at, size)) {
+            val dword = ring.read(at, size)
+            var byte  = 0
+            while (byte < size) {
+              data(index + byte) = (dword >>> (byte * 8)).toByte
+              byte += 1
+            }
+          }
+          index += 4
+        }
+      else
+        while (index < bytes) {
+          val at = privateAt(lane, offset + index)
+          if (ring.contains(at, 1)) data(index) = ring.byte(at)
+          index += 1
+        }
+      data
+    }
+
+    /** Writes `value` to private `offset`, dropping bytes outside the ring. */
+    private def writePrivate(lane: Lane, offset: Long, value: Long, bytes: Int in 1 ~ 8): Unit = {
+      var index = 0
+      if ((offset & 3L) == 0L)
+        if (bytes == 4) {
+          val at = privateAt(lane, offset)
+          if (ring.contains(at, 4)) ring.writeDword(at, value)
+        } else if (bytes == 8) {
+          val at = privateAt(lane, offset)
+          if (ring.contains(at, 4)) ring.writeDword(at, value)
+          if (ring.contains(at + dwordStride, 4)) ring.writeDword(at + dwordStride, value >>> 32)
+        } else
+          while (index < bytes) {
+            val size = math.min(4, bytes.raw - index)
+            val at   = privateAt(lane, offset + index)
+            if (ring.contains(at, size)) ring.write(at, value >>> (index * 8), size)
+            index += 4
+          }
+      else
+        while (index < bytes) {
+          val at = privateAt(lane, offset + index)
+          if (ring.contains(at, 1)) ring.write(at, value >>> (index * 8), 1)
+          index += 1
+        }
+    }
+
+    /** Writes `data` to private `offset`, dropping bytes outside the ring. */
+    private def writePrivateBytes(lane: Lane, offset: Long, data: Array[Byte]): Unit = {
+      var index = 0
+      if ((offset & 3L) == 0L)
+        while (index < data.length) {
+          val size  = math.min(4, data.length - index)
+          val at    = privateAt(lane, offset + index)
+          var dword = 0L
+          var byte  = 0
+          while (byte < size) {
+            dword |= (data(index + byte) & 0xffL) << (byte * 8)
+            byte += 1
+          }
+          if (ring.contains(at, size)) ring.write(at, dword, size)
+          index += 4
+        }
+      else
+        while (index < data.length) {
+          val at = privateAt(lane, offset + index)
+          if (ring.contains(at, 1)) ring.write(at, data(index) & 0xffL, 1)
+          index += 1
+        }
+    }
+
     /** Reads at most eight bytes from a located access into `loaded`. */
     private def readValue(at: Long, lane: Lane, bytes: Int in 1 ~ 8, coherent: Boolean): Fault | Null =
       located match {
@@ -1347,9 +1499,8 @@ private object VMInterpreter {
             fault
           } else dispatchMemory.readValueInto(at, bytes, loaded)
         case Location.Private =>
-          val storage = scratch(lane)
-          if (!ByteRange.contains(storage.length, at, bytes.toLong)) privateFault(at, bytes)
-          else { loaded.elem = LittleEndian.decode(storage, at.toInt, bytes); null }
+          loaded.elem = readPrivate(lane, at, bytes)
+          null
         case Location.Local =>
           val offset = checkedLdsOffset(lds, at, bytes)
           loaded.elem =
@@ -1365,9 +1516,8 @@ private object VMInterpreter {
       located match {
         case Location.Global  => dispatchMemory.writeValue(at, value, bytes).left.getOrElse(null)
         case Location.Private =>
-          val storage = scratch(lane)
-          if (!ByteRange.contains(storage.length, at, bytes.toLong)) privateFault(at, bytes)
-          else { LittleEndian.write(value, storage, at.toInt, bytes); null }
+          writePrivate(lane, at, value, bytes)
+          null
         case Location.Local =>
           val offset = checkedLdsOffset(lds, at, bytes)
           if (offset == InvalidLdsOffset) writeLDS(lds, at, LittleEndian.toArray(value, bytes.widen))
@@ -1381,6 +1531,7 @@ private object VMInterpreter {
 
     private def loadPlacedLane(load: Instruction.Load, registers: VectorRegisters, lane: Lane): Fault | Null = {
       inRange = placedRanges(lane)
+      privateDiscarded = placedPrivateDiscarded(lane)
       located = Location.fromOrdinal(placedLocations(lane))
       loadFrom(load, registers, lane, placedAddresses(lane))
     }
@@ -1397,7 +1548,13 @@ private object VMInterpreter {
             writeVectorBytes(registers, load.dest, lane, padded)
             null
         }
-      else if (bytes > 8) located match {
+      else if (located == Location.Private && inRange < bytes) {
+        val data   = readPrivateBytes(lane, at, inRange.unsafe[Int >= 0])
+        val padded = Array.ofDim[Byte](bytes)
+        Array.copy(data, 0, padded, 0, data.length)
+        writeVectorBytes(registers, load.dest, lane, padded)
+        null
+      } else if (bytes > 8) located match {
         case Location.Global =>
           dispatchMemory.readBytes(at, load.bytes) match {
             case Left(fault) => fault
@@ -1406,9 +1563,8 @@ private object VMInterpreter {
               null
           }
         case Location.Private =>
-          val storage = scratch(lane)
-          if (!ByteRange.contains(storage.length, at, bytes.toLong)) privateFault(at, bytes)
-          else { writeVectorBytes(registers, load.dest, lane, storage, at.toInt, bytes); null }
+          writeVectorBytes(registers, load.dest, lane, readPrivateBytes(lane, at, bytes))
+          null
         case Location.Local =>
           val offset = checkedLdsOffset(lds, at, bytes)
           if (offset == InvalidLdsOffset) writeVectorBytes(registers, load.dest, lane, ldsBytes(lds, at, bytes))
@@ -1528,7 +1684,10 @@ private object VMInterpreter {
     private def storeLane(store: Instruction.Store, registers: VectorRegisters, lane: Lane): Fault | Null = {
       val at = locate(store.address, lane, store.bytes)
       seen(lane, LaunchObserver.AccessKind.Write, at, Math.min(store.bytes, inRange))
-      if (located == Location.Global && inRange < store.bytes)
+      if (located == Location.Private && inRange < store.bytes) {
+        writePrivateBytes(lane, at, vectorBytes(registers, store.src, lane, inRange.unsafe[Int >= 0]))
+        null
+      } else if (located == Location.Global && inRange < store.bytes)
         dispatchMemory.writeBytes(at, vectorBytes(registers, store.src, lane, inRange.unsafe[Int >= 0]))
           .left.getOrElse(null)
       else if (store.bytes > 8) {
@@ -1536,9 +1695,8 @@ private object VMInterpreter {
         located match {
           case Location.Global  => dispatchMemory.writeBytes(at, data).left.getOrElse(null)
           case Location.Private =>
-            val storage = scratch(lane)
-            if (!ByteRange.contains(storage.length, at, data.length.toLong)) privateFault(at, data.length)
-            else { Array.copy(data, 0, storage, at.toInt, data.length); null }
+            writePrivateBytes(lane, at, data)
+            null
           case Location.Local =>
             writeLDS(lds, at, data)
             null
@@ -1614,9 +1772,10 @@ private object VMInterpreter {
     }
 
     // The places prepareReads located, which the lanes of a non-coherent load then read from.
-    private val placedAddresses = Array.ofDim[Long](lanes)
-    private val placedRanges    = Array.ofDim[Int](lanes)
-    private val placedLocations = Array.ofDim[Int](lanes)
+    private val placedAddresses        = Array.ofDim[Long](lanes)
+    private val placedRanges           = Array.ofDim[Int](lanes)
+    private val placedLocations        = Array.ofDim[Int](lanes)
+    private val placedPrivateDiscarded = Array.ofDim[Boolean](lanes)
 
     // Only collect addresses that the load will read from host memory; apertures, code-object images and
     // out-of-range buffer lanes never reach the host pump.
@@ -1627,6 +1786,7 @@ private object VMInterpreter {
         placedAddresses(lane) = at
         placedRanges(lane) = inRange
         placedLocations(lane) = located.ordinal
+        placedPrivateDiscarded(lane) = privateDiscarded
         if (located == Location.Global && dispatchMemory.isExternal(at, inRange.unsafe[Int >= 0]))
           reads.add(GuestAddress(at), inRange.unsafe[Int >= 0])
       }
@@ -4682,7 +4842,8 @@ private object VMInterpreter {
           case Location.Global    => emit(watcher, lane, Space.Global, kind, at, bytes)
           case Location.Local     => emit(watcher, lane, Space.Shared, kind, ldsOffset(at), bytes)
           case Location.Private   => emit(watcher, lane, Space.Local, kind, at, bytes)
-          case Location.Discarded => ()
+          case Location.Discarded =>
+            if (privateDiscarded) emit(watcher, lane, Space.Local, kind, at, 0)
         }
       )
 

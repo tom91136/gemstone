@@ -8,11 +8,15 @@ import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
+import net.kurobako.gemstone.semantics.Space
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.bits.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
+import net.kurobako.gemstone.vm.LaunchObserver.AccessKind
+import scala.collection.mutable
+import scala.collection.mutable.ArrayBuffer
 
 class ExecutionOperandSuite extends Suite {
   for (target <- Vec(Target("gfx900"), Target("gfx1036")))
@@ -2874,6 +2878,200 @@ class ExecutionOperandSuite extends Suite {
       ),
       0x12345678
     )
+  }
+
+  private class AccessRecorder extends LaunchObserver {
+    val accesses: ArrayBuffer[(AccessKind, Space, Int)] =
+      mutable.ArrayBuffer.empty[(LaunchObserver.AccessKind, Space, Int)]
+
+    def instruction(at: Fault.Location, state: ArchitecturalState): Either[Fault, Unit] = Right(())
+
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: LaunchObserver.AccessKind,
+        address: Long,
+        bytes: Int >= 0
+    ): Unit = accesses += ((kind, space, bytes))
+  }
+
+  test("gfx803 dispatch writes the ROCr private segment buffer descriptor") {
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 16)
+    val address    = memory.address(allocation, 0L).value.raw
+    val operations = Vec(
+      Instruction.VMove(0, InstructionSource.Constant(address & 0xffffffffL)),
+      Instruction.VMove(1, InstructionSource.Constant(address >>> 32)),
+      Instruction.VMove(3, InstructionSource.Scalar(0)),
+      Instruction.Store(3, MemoryAddress.Global(0, None, 0), 4, false),
+      Instruction.VMove(3, InstructionSource.Scalar(1)),
+      Instruction.Store(3, MemoryAddress.Global(0, None, 4), 4, false),
+      Instruction.VMove(3, InstructionSource.Scalar(2)),
+      Instruction.Store(3, MemoryAddress.Global(0, None, 8), 4, false),
+      Instruction.VMove(3, InstructionSource.Scalar(3)),
+      Instruction.Store(3, MemoryAddress.Global(0, None, 12), 4, false),
+      Instruction.End
+    )
+    val source = codeKernel(
+      target = Target("gfx803"),
+      privateSegmentSize = 4096,
+      kernelCodeProperties = KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER
+    )
+    assertEquals(runIR(operations, memory, source), Right(()))
+    assertEquals(memory.getInt(allocation, 0), PrivateSegment.Base.toInt)
+    assertEquals(memory.getInt(allocation, 4), 0x80000000)
+    assertEquals(memory.getInt(allocation, 8), 64 * 4096)
+    assertEquals(memory.getInt(allocation, 12), 0x00ea4688)
+  }
+
+  test("out-of-range private buffer loads read zero and stores are dropped, with a trace") {
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 16)
+    val address    = memory.address(allocation, 0L).value.raw
+    val observer   = AccessRecorder()
+    val descriptor = Vec(
+      Instruction.SMove(0, InstructionSource.Constant(0L)),
+      Instruction.SMove(1, InstructionSource.Constant(0x80000000L)),
+      Instruction.SMove(2, InstructionSource.Constant(0x10000L)),
+      Instruction.SMove(3, InstructionSource.Constant(0x00ea4688L))
+    )
+    val operations = Vec(
+      Instruction.VMove(0, InstructionSource.Constant(address & 0xffffffffL)),
+      Instruction.VMove(1, InstructionSource.Constant(address >>> 32)),
+      Instruction.VMove(2, InstructionSource.Constant(0x12345678L))
+    ) ++ descriptor ++ Vec(
+      Instruction.Load(3, MemoryAddress.Buffer(None, 0, None, 100000), 4, false, LoadPlacement.Full),
+      Instruction.Store(3, MemoryAddress.Global(0, None, 0), 4, false),
+      Instruction.Store(2, MemoryAddress.Buffer(None, 0, None, 100004), 4, false),
+      Instruction.End
+    )
+    val result = executeKernel(
+      irKernel(operations),
+      singleTask(),
+      memory,
+      TaskControl(observer = Some(observer))
+    )
+    assertEquals(result, Right(()))
+    assertEquals(memory.getInt(allocation, 0), 0)
+    assertEquals(
+      observer.accesses.toList,
+      List(
+        (LaunchObserver.AccessKind.Read, Space.Local, 0),
+        (LaunchObserver.AccessKind.Write, Space.Global, 4),
+        (LaunchObserver.AccessKind.Write, Space.Local, 0)
+      )
+    )
+  }
+
+  test("each lane's scratch dword is its own dword of the wave's slot") {
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 64 * 4)
+    val address    = memory.address(allocation, 0L).value.raw
+    val operations = Vec(
+      Instruction.SMove64(6, InstructionSource.Constant(address)),
+      Instruction.VMove(1, InstructionSource.Constant(0L)),
+      Instruction.VBinary(
+        VectorBinaryOperation.AddU32,
+        2,
+        InstructionSource.VectorRegister(0.unsafe[VectorRegisterIndex]),
+        InstructionSource.Constant(1L),
+        false
+      ),
+      Instruction.Store(2, MemoryAddress.Scratch(Some(1), None, 0), 4, false),
+      Instruction.Load(3, MemoryAddress.Scratch(Some(1), None, 0), 4, false, LoadPlacement.Full),
+      Instruction.Store(3, MemoryAddress.LaneGlobal(Some(6), 0), 4, false),
+      Instruction.End
+    )
+    val source = codeKernel(target = Target("gfx900"), privateSegmentSize = 128)
+    val task   = KernelTask.validated("kernel", Dimensions(64, 1, 1), Dimensions.One, Vec.empty).value
+    assertEquals(runIR(operations, memory, source, task), Right(()))
+    val read = Vec.from((0 until 64).map(lane => memory.getInt(allocation, (lane * 4).unsafe[Int >= 0])))
+    assertEquals(read, Vec.from(1 to 64))
+  }
+
+  test("a private load at a negative offset reads the previous wave's slot") {
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 512)
+    val address    = memory.address(allocation, 0L).value.raw
+    val operations = Vec(
+      Instruction.SMove64(6, InstructionSource.Constant(address)),
+      // the prologue adds the wave offset the dispatch places in the private segment wavefront offset SGPR
+      Instruction.SBinary(ScalarBinaryOperation.AddU32, 0, InstructionSource.Scalar(0), InstructionSource.Scalar(4)),
+      Instruction.SBinary(
+        ScalarBinaryOperation.AddCarryU32,
+        1,
+        InstructionSource.Scalar(1),
+        InstructionSource.Constant(0L)
+      ),
+      Instruction.VMove(2, InstructionSource.Constant(0xdeadbeefL)),
+      Instruction.Store(2, MemoryAddress.Scratch(None, None, 4088), 4, false),
+      Instruction.Load(3, MemoryAddress.Scratch(None, None, -8), 4, false, LoadPlacement.Full),
+      Instruction.Store(3, MemoryAddress.LaneGlobal(Some(6), 0), 4, false),
+      Instruction.End
+    )
+    val source = codeKernel(
+      target = Target("gfx803"),
+      privateSegmentSize = 128,
+      kernelCodeProperties = KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER,
+      computePgmRsrc2 = 1
+    )
+    val task = KernelTask.validated("kernel", Dimensions(128, 1, 1), Dimensions.One, Vec.empty).value
+    assertEquals(runIR(operations, memory, source, task), Right(()))
+    // both waves store by lane, so the last one to run, wave 1, holds the read of wave 0's last dword rows
+    val read = Vec.from((0 until 64).map(lane => memory.getInt(allocation, (lane * 4).unsafe[Int >= 0])))
+    assertEquals(read, Vec.fill(64)(0xdeadbeef))
+  }
+
+  test("a negative private offset in the first wave reads zero without faulting") {
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 64 * 4)
+    val address    = memory.address(allocation, 0L).value.raw
+    val operations = Vec(
+      Instruction.SMove64(6, InstructionSource.Constant(address)),
+      Instruction.VMove(1, InstructionSource.Constant(0L)),
+      Instruction.VMove(2, InstructionSource.Constant(0xdeadbeefL)),
+      Instruction.Store(2, MemoryAddress.Scratch(Some(1), None, 0), 4, false),
+      // rocsolver's getri_kernel_small loads eight bytes at -8
+      Instruction.Load(3, MemoryAddress.Scratch(Some(1), None, -8), 8, false, LoadPlacement.Full),
+      Instruction.Store(3, MemoryAddress.LaneGlobal(Some(6), 0), 4, false),
+      Instruction.End
+    )
+    val source = codeKernel(target = Target("gfx803"), privateSegmentSize = 128)
+    val task   = KernelTask.validated("kernel", Dimensions(64, 1, 1), Dimensions.One, Vec.empty).value
+    assertEquals(runIR(operations, memory, source, task), Right(()))
+    val read = Vec.from((0 until 64).map(lane => memory.getInt(allocation, (lane * 4).unsafe[Int >= 0])))
+    assertEquals(read, Vec.fill(64)(0))
+  }
+
+  test("a private buffer access reads zero and drops its store when the descriptor has no records") {
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 64 * 4)
+    val address    = memory.address(allocation, 0L).value.raw
+    val operations = Vec(
+      Instruction.SMove64(6, InstructionSource.Constant(address)),
+      Instruction.VMove(1, InstructionSource.Constant(0L)),
+      Instruction.VMove(2, InstructionSource.Constant(0x2aL)),
+      Instruction.Store(2, MemoryAddress.Buffer(None, 0, None, 0), 4, false),
+      Instruction.SMove(2, InstructionSource.Constant(0L)),
+      Instruction.Load(3, MemoryAddress.Buffer(None, 0, None, 0), 4, false, LoadPlacement.Full),
+      Instruction.Store(3, MemoryAddress.LaneGlobal(Some(6), 0), 4, false),
+      Instruction.End
+    )
+    val source = codeKernel(
+      target = Target("gfx803"),
+      privateSegmentSize = 128,
+      kernelCodeProperties = KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER
+    )
+    val task = KernelTask.validated("kernel", Dimensions(64, 1, 1), Dimensions.One, Vec.empty).value
+    assertEquals(runIR(operations, memory, source, task), Right(()))
+    val read = Vec.from((0 until 64).map(lane => memory.getInt(allocation, (lane * 4).unsafe[Int >= 0])))
+    assertEquals(read, Vec.fill(64)(0))
   }
 
   test("rounding, binary16 and integer conversions, as HIP's ceilf, half math and casts emit them (CDNA3 ISA 12.8)") {

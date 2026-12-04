@@ -23,14 +23,8 @@ private[isa] object AMDGPUHarness {
   /** The workgroup's LDS allocation, in bytes. */
   inline val LdsBytes = 0x10010
 
-  /** The bytes of a lane's private segment, past which execution faults. */
-  inline val PrivateSegment = 4096
-
-  /** `offset` into a lane's private segment where `size` bytes from it fit, as execution checks it. */
-  private def privateOffset(offset: Long, size: Int): Long = {
-    require(offset >= 0L && offset <= PrivateSegment - size, s"private access at offset $offset exceeds the segment")
-    offset
-  }
+  /** The bytes of a lane's private segment, past which a scratch access reads zero and drops its store. */
+  val PrivateSegmentBytes: Long = PrivateSegment.Floor
 
   /** Little-endian loads and stores on the bytes and byte address an access of `size` bytes locates. */
   trait Located[A] extends Memory[A] {
@@ -74,7 +68,7 @@ private[isa] object AMDGPUHarness {
   }
 
   class Scratch(bytes: SeededMemory) extends PrivateMemory with Located[UInt[64]] {
-    protected def locate(address: UInt[64], size: Int): (SeededMemory, Long) = (bytes, privateOffset(address.raw, size))
+    protected def locate(address: UInt[64], size: Int): (SeededMemory, Long) = (bytes, address.raw)
   }
 
   /** Flat addresses routed by aperture as execution routes them. */
@@ -83,7 +77,7 @@ private[isa] object AMDGPUHarness {
     protected def locate(address: UInt[64], size: Int): (SeededMemory, Long) =
       if (VMAddressSpace.isLocal(address.raw))
         (shared, Execute.ldsOffset(VMAddressSpace.offset(address.raw)))
-      else if (VMAddressSpace.isPrivate(address.raw)) (scratch, privateOffset(VMAddressSpace.offset(address.raw), size))
+      else if (VMAddressSpace.isPrivate(address.raw)) (scratch, VMAddressSpace.offset(address.raw))
       else (global, address.raw)
   }
 
@@ -185,7 +179,7 @@ private[isa] class AMDGPUHarness(val lane: Int = AMDGPUHarness.Lane) {
 
   val globalBytes: SeededMemory  = SeededMemory(initial(_))
   val sharedBytes: SeededMemory  = SeededMemory(_ => 0, LdsBytes, 0xffffffffL)
-  val privateBytes: SeededMemory = SeededMemory(_ => 0)
+  val privateBytes: SeededMemory = SeededMemory(_ => 0, PrivateSegmentBytes)
 
   private val vectorWrites: mutable.Map[Int, Long] = mutable.Map.empty
 

@@ -96,12 +96,17 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
       val checked: Boolean = true
   ) {
 
-    /** `bytes`, one to eight, from `offset`. */
+    /** `bytes`, one to eight, from `offset`, out of range of the descriptor reading zero. */
     def read(offset: Int, bytes: Int): Term = {
       val loaded = load(Space.Global, at(address, offset), bytes)
       val global = if (checked) Select(valid(offset), loaded, Literal(0L)) else loaded
       scratch.fold(global)(found =>
-        Select(found.condition, load(Space.Private, at(found.address, offset), bytes), global)
+        Select(
+          found.condition,
+          if (checked) Select(valid(offset), load(Space.Private, at(found.address, offset), bytes), Literal(0L))
+          else load(Space.Private, at(found.address, offset), bytes),
+          global
+        )
       )
     }
 
@@ -109,7 +114,10 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
       if (!checked) Term.Steps(Term.Step("_", store(Space.Global, at(address, offset), value, bytes)))
       else
         Term.Steps(scratch.map(found =>
-          when(found.condition, store(Space.Private, at(found.address, offset), value, bytes))
+          when(
+            Render.and(found.condition, valid(offset)),
+            store(Space.Private, at(found.address, offset), value, bytes)
+          )
         ).toVec) :+
           when(
             scratch.fold(valid(offset))(found => Render.and(found.other, valid(offset))),
@@ -185,10 +193,12 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
       )
     )
 
-    /** The bytes in range of an access of `bytes` checked in `component`-byte parts. */
+    /** The bytes in range of an access of `bytes` checked in `component`-byte parts. The private segment checks the
+      * descriptor's NUM_RECORDS against the wave-interleaved offset, as execution does.
+      */
     def valid(bytes: Int, component: Int): Term = {
-      val part = math.min(component, bytes)
-      steps.bind(
+      val part   = math.min(component, bytes)
+      val global = steps.bind(
         "inRange",
         Render.primitive(words(1), words(2), words(3), index, within, added)(
           (
@@ -213,6 +223,13 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
             )
         )
       )
+      val scratch = steps.bind(
+        "privateRange",
+        Render.primitive(words(2), Render.interleavedAddress(start, added, Literal(naming.waveSize.toLong)))(
+          (word2: UInt[32], offset: UInt[64]) => PrivateSegment.valid(word2, offset, bytes = bytes, component = part)
+        )
+      )
+      steps.bind("scratchInRange", Render.primitive(base, global, scratch)(PrivateSegment.select))
     }
 
     /** Whether a whole texel of the format the descriptor names is in range. */
@@ -634,18 +651,19 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
       case (true, Some((_, other, _))) => Render.and(other, located.valid(0))
     }
     Located(
-      located.scratch.map((condition, other, address) =>
+      located.scratch.map { (condition, other, address) =>
+        val accessed = steps.bind("privateInRange", Render.and(condition, located.valid(0)))
         (
-          condition,
+          accessed,
           other,
           steps.bind(
             "private",
-            Render.primitive(condition, address)((accessed: Boolean, at: UInt[64]) =>
-              AtomicAlignment.where(accessed, at, bytes)
+            Render.primitive(accessed, address)((enabled: Boolean, at: UInt[64]) =>
+              AtomicAlignment.where(enabled, at, bytes)
             )
           )
         )
-      ),
+      },
       steps.bind(
         "address",
         Render.primitive(global, located.address)((accessed: Boolean, at: UInt[64]) =>
