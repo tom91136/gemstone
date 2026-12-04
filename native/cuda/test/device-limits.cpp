@@ -876,6 +876,22 @@ TEST_CASE("CUDA tools attribute table reports device attributes and the silicon 
   CHECK(query(0, 0x10, 0, nullptr) == CUDA_ERROR_INVALID_VALUE);
 }
 
+TEST_CASE("CUDA tools attribute table reports the device number of each device", "[cuda][limits]") {
+  const gemstone_test::Environment devices(gemstone::environment::DeviceCount, "2");
+  createContext();
+  const auto *const table = toolsTable(ToolsAttributeId);
+  const auto query = toolsSlot<ToolsDeviceQuery>(table, 1);
+  for (uint32_t device = 0; device < 2U; ++device) {
+    uint32_t number = 0x55;
+    CHECK(query(&number, static_cast<int>(device)) == CUDA_SUCCESS);
+    CHECK(number == device);
+  }
+  uint32_t untouched = 0x55;
+  CHECK(query(&untouched, 2) == CUDA_ERROR_INVALID_DEVICE);
+  CHECK(untouched == 0x55);
+  CHECK(query(nullptr, 0) == CUDA_ERROR_INVALID_VALUE);
+}
+
 TEST_CASE("CUDA tools device info reports a chip for every target CUDA 13 compiles PTX for", "[cuda][limits]") {
   const auto [name, architecture, implementation] = GENERATE(table<const char *, uint32_t, uint32_t>({{"sm_75", 0x160, 0x4},
                                                                                                       {"sm_80", 0x170, 0x0},
@@ -970,6 +986,68 @@ TEST_CASE("CUDA tools context notify table validates its context", "[cuda][limit
   CHECK(call(reinterpret_cast<CUcontext>(0x1234), &target) == CUDA_ERROR_INVALID_CONTEXT);
 }
 
+TEST_CASE("CUDA tools context profiling object is stable per context and clears when destroyed", "[cuda][limits]") {
+  auto *const context = createContext();
+  const auto *const table = toolsTable(ToolsContextQueryId);
+  const auto acquire = toolsSlot<CUresult (*)(CUcontext, uint64_t *)>(table, 30);
+  uint64_t first[2] = {0x55, 0x55};
+  CHECK(acquire(context, first) == CUDA_SUCCESS);
+  CHECK(first[0] != 0);
+  CHECK(first[1] == 0x55);
+  uint64_t second[2] = {0, 0};
+  CHECK(acquire(context, second) == CUDA_SUCCESS);
+  CHECK(second[0] == first[0]);
+  CHECK(acquire(context, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(acquire(nullptr, second) == CUDA_ERROR_INVALID_CONTEXT);
+  CHECK(acquire(reinterpret_cast<CUcontext>(0x1234), second) == CUDA_ERROR_INVALID_CONTEXT);
+  auto *const retired = createContext();
+  uint64_t handle = 0;
+  CHECK(acquire(retired, &handle) == CUDA_SUCCESS);
+  CHECK(handle != 0);
+  CHECK(cuCtxDestroy_v2(retired) == CUDA_SUCCESS);
+  uint64_t gone[2] = {0x55, 0x55};
+  CHECK(acquire(retired, gone) == CUDA_SUCCESS);
+  CHECK(gone[0] == 0);
+  CHECK(gone[1] == 0x55);
+}
+
+namespace {
+
+struct ToolsCallbackObservation {
+  uint32_t calls = 0;
+  void *argument = nullptr;
+};
+
+void toolsCallback(void *argument) {
+  auto *const observation = static_cast<ToolsCallbackObservation *>(argument);
+  ++observation->calls;
+  observation->argument = argument;
+}
+
+uint32_t toolsCountingCallbackCalls;
+
+void toolsCountingCallback(void *) { ++toolsCountingCallbackCalls; }
+
+} // namespace
+
+TEST_CASE("CUDA tools context table runs a callback with its argument", "[cuda][limits]") {
+  auto *const context = createContext();
+  const auto *const table = toolsTable(ToolsContextQueryId);
+  const auto run = toolsSlot<CUresult (*)(CUcontext, void (*)(void *), void *)>(table, 47);
+  ToolsCallbackObservation observation;
+  CHECK(run(context, toolsCallback, &observation) == CUDA_SUCCESS);
+  CHECK(observation.calls == 1);
+  CHECK(observation.argument == &observation);
+  ToolsCallbackObservation none;
+  CHECK(run(context, nullptr, &none) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(none.calls == 0);
+  toolsCountingCallbackCalls = 0;
+  CHECK(run(context, toolsCountingCallback, nullptr) == CUDA_SUCCESS);
+  CHECK(toolsCountingCallbackCalls == 1);
+  CHECK(run(nullptr, toolsCallback, &observation) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(observation.calls == 1);
+}
+
 TEST_CASE("CUDA tools device modes report none on the emulated device", "[cuda][limits]") {
   constexpr std::array<unsigned char, 16> id{0xf6, 0xd3, 0xf4, 0xd9, 0x2d, 0xe3, 0x80, 0x40,
                                              0x9f, 0x0c, 0x05, 0x8c, 0xf1, 0xb2, 0x90, 0x6b};
@@ -1028,7 +1106,7 @@ TEST_CASE("CUDA tools topology marks absent clusters and unknown queries per ent
   CHECK(toolsCall(interface, 46, empty) == CUDA_SUCCESS);
   ToolsTopologyRequest missing{.handle = request.handle, .count = 1};
   CHECK(toolsCall(interface, 46, missing) == CUDA_ERROR_INVALID_VALUE);
-  for (const uint32_t query : {5U, 6U, 7U}) {
+  for (const uint32_t query : {6U, 7U}) {
     ToolsTopologyEntry entry{.query = query};
     ToolsTopologyRequest unserved{.handle = request.handle, .count = 1, .entries = &entry};
     CHECK(toolsCall(interface, 46, unserved) == CUDA_ERROR_NOT_SUPPORTED);
@@ -1124,6 +1202,22 @@ TEST_CASE("CUDA tools topology groups multiprocessors by the target's compute ca
         == (paired ? pairedPlacements({{0, 0}, {0, 1}}) : std::vector<ToolsPlacement>{{0, 0}, {0, 2}, {0, 1}, {0, 3}}));
 }
 
+TEST_CASE("CUDA tools topology answers query 5 on every unit", "[cuda][limits]") {
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_90");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  for (const uint32_t unit : {0U, 1U, 3U, 0x40U}) {
+    CAPTURE(unit);
+    ToolsTopologyEntry entry{.query = 5, .unit = unit, .value = 0x55};
+    ToolsTopologyRequest request{.handle = toolsHandle(interface), .count = 1, .entries = &entry};
+    CHECK(toolsCall(interface, 46, request) == CUDA_SUCCESS);
+    CHECK(entry.status == 0);
+    CHECK(entry.unit == 1);
+    CHECK(entry.value == 0x55);
+  }
+}
+
 TEST_CASE("CUDA tools memory partitions replay the queries of the probed RTX 4060 Ti", "[cuda][limits]") {
   const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
   createContext();
@@ -1167,13 +1261,95 @@ TEST_CASE("CUDA tools memory partitions mark unsupported queries per entry", "[c
     CAPTURE(query);
     CHECK(toolsTopology(interface, query, 0, 58).status == 6);
   }
-  for (const uint32_t query : {12U, 14U, 15U}) {
+  for (const uint32_t query : {12U}) {
     ToolsTopologyEntry entry{.query = query};
     ToolsTopologyRequest unserved{.handle = toolsHandle(interface), .count = 1, .entries = &entry};
     CHECK(toolsCall(interface, 58, unserved) == CUDA_ERROR_NOT_SUPPORTED);
   }
   ToolsTopologyRequest missing{.handle = toolsHandle(interface), .count = 1};
   CHECK(toolsCall(interface, 58, missing) == CUDA_ERROR_INVALID_VALUE);
+}
+
+TEST_CASE("CUDA tools memory partitions answer the queries Blackwell asks", "[cuda][limits]") {
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_120");
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  std::array<ToolsTopologyEntry, 3> entries{};
+  entries[0].query = 14;
+  entries[0].value = 0x55;
+  entries[1].query = 15;
+  entries[1].value = 0x55;
+  entries[2].query = 16;
+  entries[2].value = 0x55;
+  for (auto &entry : entries)
+    for (auto &word : entry.reserved)
+      word = 0x66;
+  ToolsTopologyRequest request{.handle = toolsHandle(interface), .count = entries.size(), .entries = entries.data()};
+  REQUIRE(toolsCall(interface, 58, request) == CUDA_SUCCESS);
+  CHECK(entries[0].status == 0);
+  CHECK(entries[0].unit == 0);
+  CHECK(entries[0].value == 0x55);
+  CHECK(entries[0].reserved[0] == 0x56);
+  CHECK(entries[0].reserved[1] == 0);
+  CHECK(entries[0].reserved[2] == 0x66);
+  CHECK(entries[0].reserved[3] == 0x66);
+  CHECK(entries[1].status == 0);
+  CHECK(entries[1].unit == 0);
+  CHECK(entries[1].value == 0);
+  for (const auto word : entries[1].reserved)
+    CHECK(word == 0x66);
+  CHECK(entries[2].status == 6);
+  CHECK(entries[2].unit == 0);
+  CHECK(entries[2].value == 0x55);
+  CHECK(entries[2].reserved[0] == 0);
+  CHECK(entries[2].reserved[1] == 0);
+  CHECK(entries[2].reserved[2] == 0x66);
+  CHECK(entries[2].reserved[3] == 0x66);
+}
+
+TEST_CASE("CUDA tools device profiling setup classifies the driver object once", "[cuda][limits]") {
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  const auto setup = toolsSlot<CUresult (*)(void *)>(interface, 37);
+  const auto state = toolsSlot<CUresult (*)(void *)>(interface, 39);
+  struct ToolsProfilingRequest {
+    uint32_t size;
+    uint32_t flag;
+    uint64_t object;
+  };
+  ToolsHandleRequest first{.size = 0x20};
+  REQUIRE(toolsCall(interface, 4, first) == CUDA_SUCCESS);
+  auto *const object = reinterpret_cast<uint32_t *>(static_cast<uintptr_t>(first.handle));
+  CHECK(object[9] == 0);
+  CHECK(object[14] == 0);
+  ToolsProfilingRequest request{.size = 0x10, .flag = 0, .object = first.handle};
+  CHECK(state(&request) == 7);
+  CHECK(setup(&request) == CUDA_SUCCESS);
+  CHECK(object[9] == 0xc0000006);
+  CHECK(object[14] == 0xb2cc);
+  CHECK(state(&request) == 12);
+  CHECK(setup(&request) == 5);
+  object[9] = 0;
+  object[14] = 0;
+  CHECK(setup(&request) == 7);
+  object[9] = 0xc0000006;
+  object[14] = 0xb2cc;
+  CHECK(state(&request) == 12);
+
+  ToolsHandleRequest second{.size = 0x20};
+  REQUIRE(toolsCall(interface, 4, second) == CUDA_SUCCESS);
+  request.object = second.handle;
+  CHECK(state(&request) == 7);
+  CHECK(setup(&request) == CUDA_SUCCESS);
+  CHECK(setup(&request) == 5);
+
+  request.object = 0;
+  CHECK(setup(&request) == 5);
+  CHECK(state(&request) == 5);
+  CHECK(setup(nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(state(nullptr) == CUDA_ERROR_INVALID_VALUE);
 }
 
 TEST_CASE("CUDA tools attribute table fills the versioned device record up to the requested size", "[cuda][limits]") {

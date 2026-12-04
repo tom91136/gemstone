@@ -20,6 +20,7 @@ inline constexpr int PairedMultiprocessorsFrom = 70;
 inline constexpr uint32_t DerivedTextureClusters = 6;
 inline constexpr uint32_t DerivedClusterMask4 = 7;
 inline constexpr uint32_t DerivedClusterMask8 = 3;
+inline constexpr uint32_t TopologyQuery5 = 1;
 
 inline constexpr int PartitionBusBits = 64;
 inline constexpr int StackedPartitionBusBits = 512;
@@ -28,6 +29,8 @@ inline constexpr uint32_t PartitionMask2 = 3;
 inline constexpr uint32_t PartitionMask3 = 255;
 inline constexpr uint32_t PartitionMask4 = 1;
 inline constexpr uint32_t PartitionMask6 = 3;
+inline constexpr uint64_t PartitionQuery14 = 86;
+inline constexpr uint32_t PartitionQuery15 = 0;
 
 struct DevicePreset {
   std::string_view name;

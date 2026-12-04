@@ -43,6 +43,7 @@ object GenerateDevicePresets {
          |inline constexpr uint32_t DerivedTextureClusters = ${derived.textureClusters};
          |inline constexpr uint32_t DerivedClusterMask4 = ${derived.mask4};
          |inline constexpr uint32_t DerivedClusterMask8 = ${derived.mask8};
+         |inline constexpr uint32_t TopologyQuery5 = ${DevicePreset.topologyQuery5.value};
          |
          |inline constexpr int PartitionBusBits = ${partitions.busBits};
          |inline constexpr int StackedPartitionBusBits = ${partitions.stackedBusBits};
@@ -51,6 +52,8 @@ object GenerateDevicePresets {
          |inline constexpr uint32_t PartitionMask3 = ${partitions.mask3};
          |inline constexpr uint32_t PartitionMask4 = ${partitions.mask4};
          |inline constexpr uint32_t PartitionMask6 = ${partitions.mask6};
+         |inline constexpr uint64_t PartitionQuery14 = ${partitions.query14};
+         |inline constexpr uint32_t PartitionQuery15 = ${partitions.query15};
          |
          |struct DevicePreset {
          |  std::string_view name;

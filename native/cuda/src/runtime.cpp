@@ -705,6 +705,7 @@ ContextLimits defaultContextLimits() {
 }
 std::mutex contextMutex;
 std::map<CUcontext, int> contexts;
+std::set<CUcontext> retiredContexts;
 std::map<CUcontext, CUfunc_cache> cacheConfigs;
 std::map<CUcontext, ContextLimits> contextLimits;
 std::atomic<uint64_t> nextContext{1};
@@ -798,6 +799,12 @@ bool contextIsLive(CUcontext context) {
   return contexts.contains(context);
 }
 
+bool contextRetired(CUcontext context) {
+  if (!context) return false;
+  std::scoped_lock const lock{contextMutex};
+  return retiredContexts.contains(context);
+}
+
 int contextDevice(CUcontext context) {
   std::scoped_lock const lock{contextMutex};
   const auto found = contexts.find(context);
@@ -817,6 +824,7 @@ CUresult trackContext(CUcontext context, int device) {
   } catch (const std::exception &) {
     return CUDA_ERROR_UNKNOWN;
   }
+  retiredContexts.erase(context);
   return CUDA_SUCCESS;
 }
 
@@ -887,6 +895,7 @@ void untrackContext(CUcontext context) {
   {
     std::scoped_lock const lock{contextMutex};
     contexts.erase(context);
+    retiredContexts.insert(context);
     cacheConfigs.erase(context);
     contextLimits.erase(context);
   }
@@ -3212,22 +3221,71 @@ CUresult toolsDeviceInfo(ToolsDeviceInfoRequest *request) {
 }
 
 std::mutex toolsHandleMutex;
-std::deque<uint64_t> toolsHandles;
+
+struct ToolsDeviceObject {
+  std::array<uint32_t, 9> header{};
+  uint32_t profilingClass = 0;
+  std::array<uint32_t, 4> reserved{};
+  uint32_t deviceId = 0;
+  std::array<uint32_t, 3> tail{};
+  bool prepared = false;
+};
+static_assert(offsetof(ToolsDeviceObject, profilingClass) == 36);
+static_assert(offsetof(ToolsDeviceObject, deviceId) == 56);
+
+std::deque<ToolsDeviceObject> toolsDeviceObjects;
 
 CUresult toolsDeviceHandle(ToolsHandleRequest *request) {
   if (!request) return CUDA_ERROR_INVALID_VALUE;
   if (!validDevice(static_cast<int>(request->device))) return ToolsStatusBadDevice;
   std::scoped_lock const lock{toolsHandleMutex};
-  request->handle = reinterpret_cast<uintptr_t>(&toolsHandles.emplace_back(toolsHandles.size()));
+  request->handle = reinterpret_cast<uintptr_t>(&toolsDeviceObjects.emplace_back());
   return CUDA_SUCCESS;
 }
 
 CUresult toolsHandleStatus(uint64_t handle) {
   if (!handle) return ToolsStatusBadParameter;
   std::scoped_lock const lock{toolsHandleMutex};
-  for (const auto &known : toolsHandles)
+  for (const auto &known : toolsDeviceObjects)
     if (reinterpret_cast<uintptr_t>(&known) == handle) return CUDA_SUCCESS;
   return ToolsStatusBadDevice;
+}
+
+ToolsDeviceObject *toolsDeviceObject(uint64_t handle) {
+  if (!handle) return nullptr;
+  std::scoped_lock const lock{toolsHandleMutex};
+  for (auto &known : toolsDeviceObjects)
+    if (reinterpret_cast<uintptr_t>(&known) == handle) return &known;
+  return nullptr;
+}
+
+constexpr uint32_t ToolsProfilingClass = 0xc0000006;
+constexpr uint32_t ToolsProfilingDevice = 0xb2cc;
+
+struct ToolsDeviceRequest {
+  uint32_t size;
+  uint32_t flag;
+  uint64_t object;
+};
+
+CUresult toolsDeviceProfilingSetup(ToolsDeviceRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  auto *const object = toolsDeviceObject(request->object);
+  if (!object) return ToolsStatusBadParameter;
+  if (object->profilingClass || object->deviceId) return ToolsStatusBadParameter;
+  if (object->prepared) return ToolsStatusBadDevice;
+  object->profilingClass = ToolsProfilingClass;
+  object->deviceId = ToolsProfilingDevice;
+  object->prepared = true;
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsDeviceProfilingState(ToolsDeviceRequest *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  const auto *const object = toolsDeviceObject(request->object);
+  if (!object) return ToolsStatusBadParameter;
+  const bool prepared = object->prepared && object->profilingClass == ToolsProfilingClass && object->deviceId == ToolsProfilingDevice;
+  return prepared ? ToolsStatusUnsupported : ToolsStatusBadDevice;
 }
 
 struct TextureCluster {
@@ -3298,8 +3356,11 @@ CUresult toolsTopology(ToolsTopologyRequest *request) {
       case 2: answer(&gemstone::GraphicsCluster::physical); break;
       case 3: answer(&gemstone::GraphicsCluster::textureClusters); break;
       case 4: answer(&gemstone::GraphicsCluster::mask4); break;
-      case 8: answer(&gemstone::GraphicsCluster::mask8); break;
       case 5:
+        entry.unit = gemstone::TopologyQuery5;
+        entry.status = ToolsEntryAnswered;
+        break;
+      case 8: answer(&gemstone::GraphicsCluster::mask8); break;
       case 6:
       case 7: return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools topology query of an unobserved meaning");
       default: entry.status = ToolsEntryAbsent; break;
@@ -3328,9 +3389,17 @@ CUresult toolsMemoryPartitions(ToolsTopologyRequest *request) {
       case 4: answer(gemstone::PartitionMask4); break;
       case 6: answer(gemstone::PartitionMask6); break;
       case 13: answer(entry.unit); break;
-      case 12:
       case 14:
-      case 15: return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools memory partition query of an unobserved meaning");
+        std::memcpy(entry.reserved, &gemstone::PartitionQuery14, sizeof(gemstone::PartitionQuery14));
+        entry.status = ToolsEntryAnswered;
+        break;
+      case 15: answer(gemstone::PartitionQuery15); break;
+      case 16:
+        entry.reserved[0] = 0;
+        entry.reserved[1] = 0;
+        entry.status = ToolsEntryUnsupported;
+        break;
+      case 12: return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools memory partition query of an unobserved meaning");
       default: entry.status = ToolsEntryUnsupported; break;
     }
     return CUDA_SUCCESS;
@@ -3389,6 +3458,13 @@ CUresult toolsDeviceToken(uint32_t *token, int device) {
   if (!token) return CUDA_ERROR_INVALID_VALUE;
   if (!validDevice(device)) return ToolsInvalidDevice;
   *token = ToolsDeviceToken + static_cast<uint32_t>(device);
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsDeviceNumber(uint32_t *number, int device) {
+  if (!number) return CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(device)) return ToolsInvalidDevice;
+  *number = static_cast<uint32_t>(device);
   return CUDA_SUCCESS;
 }
 
@@ -3509,6 +3585,38 @@ CUresult toolsContextNotify(CUcontext context, void *target) {
   return toolsContextCheck(context);
 }
 
+struct ToolsContextObject {
+  uint64_t reserved = 0;
+};
+
+std::mutex toolsContextObjectMutex;
+std::deque<ToolsContextObject> toolsContextObjects;
+std::map<CUcontext, ToolsContextObject *> toolsContextObjectByContext;
+
+CUresult toolsContextProfilingObject(CUcontext context, uint64_t *object) {
+  if (!object) return CUDA_ERROR_INVALID_VALUE;
+  if (!context) return CUDA_ERROR_INVALID_CONTEXT;
+  if (!contextIsLive(context)) {
+    if (!contextRetired(context)) return CUDA_ERROR_INVALID_CONTEXT;
+    *object = 0;
+    return CUDA_SUCCESS;
+  }
+  std::scoped_lock const lock{toolsContextObjectMutex};
+  auto &known = toolsContextObjectByContext[context];
+  if (!known) known = &toolsContextObjects.emplace_back();
+  *object = reinterpret_cast<uintptr_t>(known);
+  return CUDA_SUCCESS;
+}
+
+using ToolsContextCallback = void (*)(void *);
+
+CUresult toolsContextRun(CUcontext context, ToolsContextCallback callback, void *argument) {
+  if (!context || !callback) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto status = toolsContextCheck(context); status != CUDA_SUCCESS) return status;
+  callback(argument);
+  return CUDA_SUCCESS;
+}
+
 template <class Function> const void *slotFunction(Function function) { return reinterpret_cast<const void *>(function); }
 
 const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> ToolsSlotOverrides{
@@ -3543,11 +3651,13 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
      {{3, slotFunction(toolsContextDevice)},
       {4, slotFunction(driverMetadataQuery)},
       {8, slotFunction(toolsContextLevel)},
+      {30, slotFunction(toolsContextProfilingObject)},
       {35, slotFunction(toolsContextModules)},
       {1, slotFunction(toolsStreamWait)},
       {38, slotFunction(toolsStreamCreate)},
       {39, slotFunction(driverStreamId)},
       {40, slotFunction(toolsContextReserved)},
+      {47, slotFunction(toolsContextRun)},
       {51, slotFunction(driverStreamHandle)},
       {82, slotFunction(toolsContextSelf)}}},
     {"a6b1ff99ecc4c94f92f91928663d5585", {{27, slotFunction(toolsSubmitCommands)}, {28, slotFunction(toolsEncodeFill)}}},
@@ -3555,7 +3665,8 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
     {"bfdb432dbf3c5a4a945eb34029e81e75", {{10, slotFunction(toolsAllocate)}, {47, slotFunction(toolsAllocate)}}},
     {"41ae717da9eba64f999be3c27f3c140f", {{1, slotFunction(toolsInterfaceOfKind)}}},
     {"b10541e1f7c7c74a9f64f223be99f1e2",
-     {{2, slotFunction(toolsDeviceCount)},
+     {{1, slotFunction(toolsDeviceNumber)},
+      {2, slotFunction(toolsDeviceCount)},
       {5, slotFunction(toolsDeviceAttribute)},
       {7, slotFunction(toolsDeviceToken)},
       {8, slotFunction(toolsDevicePresent)},
@@ -3571,6 +3682,8 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {12, slotFunction(toolsRequestUnsupported)},
       {29, slotFunction(toolsClock)},
       {33, slotFunction(toolsDeviceUuid)},
+      {37, slotFunction(toolsDeviceProfilingSetup)},
+      {39, slotFunction(toolsDeviceProfilingState)},
       {46, slotFunction(toolsTopology)},
       {55, slotFunction(toolsMultiprocessorPlacement)},
       {58, slotFunction(toolsMemoryPartitions)},

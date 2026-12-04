@@ -62,6 +62,13 @@ class GenerateDevicePresetsSuite extends Suite {
     assert(rendered.contains("inline constexpr uint32_t PartitionMask6 = 3;"))
   }
 
+  test("the shape of topology and partition queries renders from the preset data") {
+    val rendered = GenerateDevicePresets.render(DevicePreset.all)
+    assert(rendered.contains("inline constexpr uint32_t TopologyQuery5 = 1;"))
+    assert(rendered.contains("inline constexpr uint64_t PartitionQuery14 = 86;"))
+    assert(rendered.contains("inline constexpr uint32_t PartitionQuery15 = 0;"))
+  }
+
   test("every preset is rendered exactly once") {
     val rendered = GenerateDevicePresets.render(DevicePreset.all)
     assertEquals(

@@ -14,6 +14,7 @@ case class DerivedClusters(textureClusters: Int, mask4: Int, mask8: Int)
 
 /** The framebuffer partitions of a card: the bus bits each serves, below `stackedFrom` bus bits and from there on, and
   * the masks the CUDA driver answers for each under partition queries 2, 3, 4 and 6, whose units are not identified.
+  * Queries 14 and 15 are answered once for the card, also with meanings not identified.
   */
 case class MemoryPartitions(
     busBits: Int,
@@ -22,7 +23,9 @@ case class MemoryPartitions(
     mask2: Int,
     mask3: Int,
     mask4: Int,
-    mask6: Int
+    mask6: Int,
+    query14: Long,
+    query15: Int
 )
 
 /** A card a run can report as. A card without `clusters` derives them from its multiprocessors. */
@@ -53,6 +56,17 @@ object DevicePreset {
     )
   )
 
+  /** The unit field topology query 5 writes, the same for every input unit on both probed cards. */
+  val topologyQuery5: Sourced[Int] = Sourced(
+    1,
+    Source.Probed(
+      "driver topology requests (table 41ae717d kind 4, slot 46, query 5)",
+      "RTX 4060 Ti and RTX 3060 Laptop GPU",
+      "NVIDIA 620.70.06 and 580.196.07",
+      "CUDA 13.3"
+    )
+  )
+
   val memoryPartitions: Sourced[MemoryPartitions] = Sourced(
     MemoryPartitions(
       busBits = 64,
@@ -61,10 +75,13 @@ object DevicePreset {
       mask2 = 0x3,
       mask3 = 0xff,
       mask4 = 0x1,
-      mask6 = 0x3
+      mask6 = 0x3,
+      query14 = 0x56,
+      query15 = 0
     ),
     Source.Estimate(
-      "64 bus bits a partition and its masks as the probed RTX 4060 Ti and RTX 3060 Laptop GPUs report; " +
+      "64 bus bits a partition and its masks and the 0x56 and 0 words of queries 14 and 15 as the probed RTX 4060 Ti " +
+        "reports; the RTX 3060 Laptop GPU answers query 14 the same and query 15 only for its first partition; " +
         "512 bits assumed for stacked memory, which no probed card has"
     )
   )
