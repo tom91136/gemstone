@@ -1,0 +1,16 @@
+# Bounded seeded corpus: cases common to the CUDA and HIP unified suites that exercise block scans and barriers,
+# cross-workgroup publication through atomics and fences, and stream dependency chains. The Catch2 spec is the whole
+# selection: a catch2 case is one shard of the spec, so naming the tests keeps one test per case and the run short.
+extends = "short"
+include_programs = ["unified"]
+specs = [
+  "memory/managed/atomic-publication-32",
+  "memory/managed/fence-publication-32",
+  "memory/managed/atomic-return-values-32",
+  "memory/managed/failed-cas-32",
+  "edge/i32/compact/primitive_block_scan",
+  "edge/i32/compact/inplace_scan_canary",
+  "edge/i32/compact/dependency_diamond",
+  "stress/i32/compact/dependency_diamond",
+  "stress/i32/compact/primitive_block_scan",
+]

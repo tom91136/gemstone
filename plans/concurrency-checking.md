@@ -1,6 +1,6 @@
 # Concurrency checking
 
-Status: in progress; steps 1 to 5 are done, and step 6 is done for shared, local, private, and global memory initialisation on NVIDIA, AMDGPU, and SPIR-V, and for inactive lanes on NVIDIA and SPIR-V. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
+Status: in progress; steps 1 to 5 and 7 are done, and step 6 is done for shared, local, private, and global memory initialisation on NVIDIA, AMDGPU, and SPIR-V, and for inactive lanes on NVIDIA and SPIR-V. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
 
 ## Goal
 
@@ -107,8 +107,29 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
 
 ### 7. Corpus runs
 
-- Run the conformance workloads under a set of seeds. A case that changes result with the seed and reports no race points at the emulator. A case that reports a race points at the program or library.
-- Add a bounded seeded workload to CI.
+- Done: `conformance/emulate --seed <schedule>` runs the fixed order first and then each named `random:<seed>` or
+  `pct:<seed>:<depth>` schedule as its own emulated run. The schedule and the checks are server settings, so each
+  schedule gets its own server; `--checks` defaults to `races` and passes any list through unchanged, so `strict`
+  and the global-memory checks join without harness changes. Each run is written under `<output>/seeded/<tag>` and
+  the harness writes `<output>/seeded/report.md`: the fixed result and every seed's result for each case, the cases
+  whose result changes with the schedule, the Catch2 test that failed inside a shard, and every race with its case
+  and schedule. The command exits red on a failed case, a seed-dependent result, or a race in one of the suite's own
+  programs.
+- A case whose result changes with the schedule and reports no race is an emulator defect candidate, named with the
+  seeds that differ. A race fails the run when its program is not a `vendor_*` program; a race in a vendor program is
+  recorded and does not fail, because the only per-case metadata that marks vendor payload is the program name. The
+  exact split, a kernel loaded from `support/lib` rather than the artifact, needs the module in the race report; the
+  monitor does not carry it yet.
+- `conformance/workloads/seeded-bounded.toml` is the bounded workload: nine CUDA and HIP unified tests selected
+  through `specs`, so one Catch2 case is one test rather than a shard of the whole spec set. On the 3900x it took
+  143 s on `hip/gfx1033` and 151 s on `cuda-sass/sm_89` over fixed plus `random:1`, `random:2`, `random:3`, and
+  `pct:5:2`.
+- First runs: on `hip/gfx1033` all nine cases were stable over the five schedules with no race. On
+  `cuda-sass/sm_89` the same nine were stable too, but the wider unified spec set exposed
+  `atomics/cuda/integer-operations`: `fixed` and `pct:5:2` pass, `random:2` reads 9142 and `random:3` reads 8247 for
+  the shared `atomicAdd` counter of block 0 against 8256, with no race reported. `cuda-ptx/sm_89` passes all three
+  schedules, so the defect is in the SASS interpreter's seeded path. Add the case to the bounded workload once it is
+  fixed.
 
 ## Checks
 

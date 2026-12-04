@@ -39,6 +39,8 @@ object CLI {
       profile: String,
       workload: String,
       dryRun: Boolean,
+      seeds: Vector[String],
+      checks: String,
       selectors: Vector[String]
   )
 
@@ -89,8 +91,13 @@ object CLI {
     Opts.option[String]("profile", "Conformance build profile: complete, or a machine profile"),
     Opts.option[String]("workload", "Conformance workload").withDefault("short"),
     Opts.flag("dry-run", "List the selected cases per route without running them").orFalse,
+    Opts.options[String](
+      "seed",
+      "Concurrency schedule for a seeded run; repeat for each schedule"
+    ).orEmpty.map(_.toVector),
+    Opts.option[String]("checks", "Concurrency checks for seeded runs").withDefault("races"),
     Opts.arguments[String]("selector").orEmpty.map(_.toVector)
-  ).mapN(Emulation(_, _, _, _, _, _, _, _))
+  ).mapN(Emulation(_, _, _, _, _, _, _, _, _, _))
 
   private val command = Command("conformance", "Run the GPU conformance suite") {
     Opts.subcommand("run", "Run artifacts directly on host devices") {
@@ -315,70 +322,106 @@ object CLI {
       environment.NativeDir                           -> s"${emulation.server.native.toAbsolutePath}",
       conformanceEnvironment.ForwardedEnvironmentKeys -> environment.TraceList
     )
-    // a Unix socket path is limited to 107 bytes, which a deep checkout would exceed
-    val session   = Files.createTempDirectory("gemstone-conformance-")
-    val recording = emulation.server.jfr.map { jfr =>
-      prune(Files.createDirectories(jfr), RetainedRecordings - 1)
-      Files.createTempDirectory(jfr, "emulate-").resolve("server.jfr")
-    }
-    val java      = Vector(s"${emulation.server.java}")
-    val serverJvm = Vector(heap, UnsafeAccess) ++ emulation.server.javaOptions ++ recording.toVector.flatMap(file =>
-      Vector(
-        s"-XX:StartFlightRecording=settings=profile,disk=true,maxsize=512m,dumponexit=true,filename=$file",
-        "-Xlog:jfr+startup=off"
-      )
-    )
-    // the probe reads device JSON from stdout, so JVM diagnostics must not land there
-    val clientJvm = Vector(
-      "-Xms32m",
-      "-Xmx256m",
-      UnsafeAccess,
-      "-XX:+UseSerialGC",
-      "-XX:TieredStopAtLevel=1",
-      "-XX:ActiveProcessorCount=1",
-      "-XX:-UsePerfData",
-      "-Xlog:all=warning:stderr"
-    )
-    def gemstone(jvm: Vector[String], arguments: String*): Vector[String] =
-      java ++ jvm ++ Vector("-cp", emulation.server.classpath, MainClass) ++ arguments
-    val endpointFile = session.resolve("endpoint.json")
-    val listen       =
-      emulation.server.listen.getOrElse(s"unix://${session.resolve("rpc.sock").toUri.getRawPath}")
-    val script = session.resolve("launcher.sh")
-    Console.println(s"Conformance server: $jobs concurrent case(s), $heap")
-    recording.foreach(file => Console.println(s"Conformance JFR recording: $file"))
-    val process = Process(
-      gemstone(serverJvm, "serve", "--listen", listen, "--endpoint-file", s"$endpointFile"),
-      root.toFile,
-      settings.toSeq*
-    ).run(ProcessLogger(Console.println(_), Console.err.println(_)))
-    val _ = sys.addShutdownHook(process.destroy())
-    try {
-      val address = endpoint(endpointFile, process)
-      val _       = Files.writeString(
-        script,
-        launcher(gemstone(clientJvm, "run", "--server", address), settings),
-        StandardCharsets.UTF_8
-      )
-      try
-        run(
-          emulation.suite,
-          Vector("--direct", "--workloads", s"${emulation.workloads}", "--workload", emulation.workload) ++
-            (if (emulation.dryRun) Vector("--dry-run") else Vector.empty) ++ activeRoutes ++
-            Vector("--isolated-launcher", "--launcher", "--", "/bin/sh", s"$script"),
-          settings
-        )
-      finally {
-        val stopped =
-          try Process(gemstone(clientJvm, "shutdown", "--server", address), root.toFile, settings.toSeq*).! == 0
-          catch { case NonFatal(_) => false }
-        if (!stopped) process.destroy()
+    def execute(settings: Map[String, String], output: Path): Int = {
+      val suite = emulation.suite.copy(output = output)
+      // a Unix socket path is limited to 107 bytes, which a deep checkout would exceed
+      val session   = Files.createTempDirectory("gemstone-conformance-")
+      val recording = emulation.server.jfr.map { jfr =>
+        prune(Files.createDirectories(jfr), RetainedRecordings - 1)
+        Files.createTempDirectory(jfr, "emulate-").resolve("server.jfr")
       }
-    } finally {
-      if (process.isAlive()) process.destroy()
-      val _ = process.exitValue()
-      recording.foreach(file => Console.println(s"Conformance JFR written to: $file"))
-      Vector(endpointFile, script, session.resolve("rpc.sock"), session).foreach(Files.deleteIfExists(_))
+      val java      = Vector(s"${emulation.server.java}")
+      val serverJvm = Vector(heap, UnsafeAccess) ++ emulation.server.javaOptions ++ recording.toVector.flatMap(file =>
+        Vector(
+          s"-XX:StartFlightRecording=settings=profile,disk=true,maxsize=512m,dumponexit=true,filename=$file",
+          "-Xlog:jfr+startup=off"
+        )
+      )
+      // the probe reads device JSON from stdout, so JVM diagnostics must not land there
+      val clientJvm = Vector(
+        "-Xms32m",
+        "-Xmx256m",
+        UnsafeAccess,
+        "-XX:+UseSerialGC",
+        "-XX:TieredStopAtLevel=1",
+        "-XX:ActiveProcessorCount=1",
+        "-XX:-UsePerfData",
+        "-Xlog:all=warning:stderr"
+      )
+      def gemstone(jvm: Vector[String], arguments: String*): Vector[String] =
+        java ++ jvm ++ Vector("-cp", emulation.server.classpath, MainClass) ++ arguments
+      val endpointFile = session.resolve("endpoint.json")
+      val listen       =
+        emulation.server.listen.getOrElse(s"unix://${session.resolve("rpc.sock").toUri.getRawPath}")
+      val script = session.resolve("launcher.sh")
+      Console.println(s"Conformance server: $jobs concurrent case(s), $heap")
+      recording.foreach(file => Console.println(s"Conformance JFR recording: $file"))
+      val process = Process(
+        gemstone(serverJvm, "serve", "--listen", listen, "--endpoint-file", s"$endpointFile"),
+        root.toFile,
+        settings.toSeq*
+      ).run(ProcessLogger(Console.println(_), Console.err.println(_)))
+      val _ = sys.addShutdownHook(process.destroy())
+      try {
+        val address = endpoint(endpointFile, process)
+        val _       = Files.writeString(
+          script,
+          launcher(gemstone(clientJvm, "run", "--server", address), settings),
+          StandardCharsets.UTF_8
+        )
+        try
+          run(
+            suite,
+            Vector("--direct", "--workloads", s"${emulation.workloads}", "--workload", emulation.workload) ++
+              (if (emulation.dryRun) Vector("--dry-run") else Vector.empty) ++ activeRoutes ++
+              Vector("--isolated-launcher", "--launcher", "--", "/bin/sh", s"$script"),
+            settings
+          )
+        finally {
+          val stopped =
+            try Process(gemstone(clientJvm, "shutdown", "--server", address), root.toFile, settings.toSeq*).! == 0
+            catch { case NonFatal(_) => false }
+          if (!stopped) process.destroy()
+        }
+      } finally {
+        if (process.isAlive()) process.destroy()
+        val _ = process.exitValue()
+        recording.foreach(file => Console.println(s"Conformance JFR written to: $file"))
+        Vector(endpointFile, script, session.resolve("rpc.sock"), session).foreach(Files.deleteIfExists(_))
+      }
+    }
+
+    val seeds = if (emulation.dryRun) Vector.empty else emulation.seeds
+    if (seeds.isEmpty) execute(settings, emulation.suite.output)
+    else {
+      val schedules = SeededRun.schedules(seeds)
+      val seeded    = emulation.suite.output.resolve("seeded")
+      val statuses  = schedules.map { schedule =>
+        Console.println(s"Conformance seeded run: ${schedule.value} (checks '${emulation.checks}')")
+        val runSettings = settings ++ Map(
+          environment.Schedule -> schedule.value,
+          environment.Checks   -> emulation.checks
+        )
+        schedule.value -> execute(runSettings, seeded.resolve(schedule.tag))
+      }
+      val unreadable =
+        schedules.filterNot(schedule => Files.isDirectory(seeded.resolve(schedule.tag).resolve("direct")))
+      if (unreadable.nonEmpty) {
+        Console.err.println(s"Conformance seeded run: no report for ${unreadable.map(_.value).mkString(", ")}")
+        1
+      } else {
+        val runs       = schedules.map(schedule => SeededRun.readRun(seeded.resolve(schedule.tag), schedule.value))
+        val comparison = SeededRun.compare(runs)
+        val file       = seeded.resolve("report.md")
+        val _          = Files.createDirectories(seeded)
+        val _          = Files.writeString(file, SeededRun.report(comparison, emulation.workload, emulation.checks))
+        Console.println(s"Conformance seeded report: $file")
+        Console.println(
+          s"Conformance seeded run: ${comparison.cases.size} case(s), ${comparison.cases.count(_.seedDependent)} " +
+            s"seed-dependent, ${comparison.raced.size} raced, ${if (comparison.failed) "failed" else "passed"}"
+        )
+        if (comparison.failed || statuses.exists((_, status) => status != 0)) 1 else 0
+      }
     }
   }
 }
