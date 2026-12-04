@@ -12,6 +12,8 @@
 #include <utility>
 #include <vector>
 
+#include <dlfcn.h>
+
 #include <aspartame/unordered_map.hpp>
 #include <aspartame/vector.hpp>
 #include <aspartame/view.hpp>
@@ -135,8 +137,11 @@ bool AqlRuntime::installCodeObject(std::span<const uint8_t> image, std::span<con
   auto *connection = launchClient();
   if (!connection) return false;
   if (trace) std::fprintf(stderr, "Gemstone loading HSA code object bytes=%zu\n", image.size());
-  const auto program =
-      connection->call(LoadProgram{.encoding = ProgramEncoding::HSACodeObject, .image = std::vector<uint8_t>(image.begin(), image.end())});
+  Dl_info info{};
+  const auto source =
+      dladdr(image.data(), &info) && info.dli_fname && *info.dli_fname ? std::optional<std::string>(info.dli_fname) : std::nullopt;
+  const auto program = connection->call(
+      LoadProgram{.encoding = ProgramEncoding::HSACodeObject, .image = std::vector<uint8_t>(image.begin(), image.end()), .source = source});
   if (!program) {
     fail(program.error().detail);
     return false;

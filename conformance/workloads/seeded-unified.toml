@@ -1,0 +1,4 @@
+# The full unified spec set, with no tags filtered: every test the unified program advertises. Used for the wide seeded
+# run that compares the fixed schedule with random and pointwise schedules.
+include_programs = ["unified"]
+specs = ["*"]

@@ -109,6 +109,23 @@ class SharedRaceShadowSuite extends Suite {
     assertEquals(f.monitor.detected, 1L)
   }
 
+  test("a race names the module of the program that launched it") {
+    val printed = ArrayBuffer.empty[Event]
+    val monitor = RaceMonitor(
+      event => { printed += event; Right(()) },
+      Some("/artifacts/cuda/sm_89/support-13.3/lib/libcublas.so.13")
+    )
+    val shadow = SharedRaceShadow(monitor, "k", origin, 16, 1, 64)
+    shadow.access(0, 1L, write = true, atomic = false, offset = 0L, bytes = 1)
+    shadow.access(1, 2L, write = true, atomic = false, offset = 0L, bytes = 1)
+    val text = printed.head match {
+      case Event.Print(_, arguments, _) =>
+        arguments.toVector.collectFirst { case Event.PrintArgument.Text(value) => value }.getOrElse("")
+      case other => fail(s"unexpected event $other")
+    }
+    assert(text.contains("module '/artifacts/cuda/sm_89/support-13.3/lib/libcublas.so.13'"), text)
+  }
+
   test("a race is printed to stderr once per pair of instructions") {
     val f = Fixture()
     for (_ <- 0 until 3) {

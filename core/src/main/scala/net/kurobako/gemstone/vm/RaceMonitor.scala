@@ -25,7 +25,7 @@ object RaceMonitor {
 
   /** Two accesses to the shared byte `offset` of `group` with no workgroup barrier between them, or to the byte
     * `offset` of global `allocation` from different workgroups with no release and acquire edge between them; `first`
-    * came first.
+    * came first. `module` names the loaded module the kernel came from, when the task reported one.
     */
   case class Race(
       kernel: String,
@@ -33,14 +33,17 @@ object RaceMonitor {
       offset: Long,
       first: Access,
       second: Access,
-      allocation: Option[Long] = None
+      allocation: Option[Long] = None,
+      module: Option[String] = None
   ) {
     def describe: String = allocation.fold(
-      s"data race on shared memory offset 0x${offset.toHexString} in kernel '$kernel', workgroup " +
-        s"(${group.x}, ${group.y}, ${group.z}): ${first.describe} and ${second.describe} with no barrier between them"
+      s"data race on shared memory offset 0x${offset.toHexString} in kernel '$kernel'" +
+        module.fold("")(name => s" (module '$name')") +
+        s", workgroup (${group.x}, ${group.y}, ${group.z}): ${first.describe} and ${second.describe} with no barrier between them"
     )(id =>
-      s"data race on global memory allocation $id offset 0x${offset.toHexString} in kernel '$kernel': " +
-        s"${first.describe} and ${second.describe} with no ordering between them"
+      s"data race on global memory allocation $id offset 0x${offset.toHexString} in kernel '$kernel'" +
+        module.fold("")(name => s" (module '$name')") +
+        s": ${first.describe} and ${second.describe} with no ordering between them"
     )
   }
 
@@ -49,7 +52,7 @@ object RaceMonitor {
 
 /** Collects the races of one task. Workgroups run on several threads, so every entry point is synchronised. */
 @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-class RaceMonitor(handler: Event => Either[Fault, Unit]) {
+class RaceMonitor(handler: Event => Either[Fault, Unit], module: Option[String] = None) {
   import RaceMonitor.*
 
   private val seen       = mutable.HashSet.empty[(String, Option[String], Long, Option[String], Long)]
@@ -90,11 +93,19 @@ class RaceMonitor(handler: Event => Either[Fault, Unit]) {
   /** Counts `race` and prints it to stderr unless this pair of instructions has been printed already. */
   def report(race: Race): Unit = synchronized {
     total += 1L
-    val pair = (race.kernel, race.first.function, race.first.instruction, race.second.function, race.second.instruction)
+    val reported = if (race.module.isDefined) race else race.copy(module = module)
+    val pair     =
+      (
+        reported.kernel,
+        reported.first.function,
+        reported.first.instruction,
+        reported.second.function,
+        reported.second.instruction
+      )
     if (seen.add(pair))
       if (kept.size < ReportLimit) {
-        kept += race
-        val _ = handler(Event.Print("%s\n", Vec(Event.PrintArgument.Text(race.describe)), Event.PrintStream.Stderr))
+        kept += reported
+        val _ = handler(Event.Print("%s\n", Vec(Event.PrintArgument.Text(reported.describe)), Event.PrintStream.Stderr))
       } else if (!suppressed) {
         suppressed = true
         val _ = handler(Event.Print(

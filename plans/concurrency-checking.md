@@ -110,26 +110,48 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
 - Done: `conformance/emulate --seed <schedule>` runs the fixed order first and then each named `random:<seed>` or
   `pct:<seed>:<depth>` schedule as its own emulated run. The schedule and the checks are server settings, so each
   schedule gets its own server; `--checks` defaults to `races` and passes any list through unchanged, so `strict`
-  and the global-memory checks join without harness changes. Each run is written under `<output>/seeded/<tag>` and
+  and the global-memory checks join without harness changes. `--checks off` leaves `GEMSTONE_CHECKS` unset, which
+  gives a control run of the same schedules without checks. Each run is written under `<output>/seeded/<tag>` and
   the harness writes `<output>/seeded/report.md`: the fixed result and every seed's result for each case, the cases
   whose result changes with the schedule, the Catch2 test that failed inside a shard, and every race with its case
   and schedule. The command exits red on a failed case, a seed-dependent result, or a race in one of the suite's own
   programs.
 - A case whose result changes with the schedule and reports no race is an emulator defect candidate, named with the
-  seeds that differ. A race fails the run when its program is not a `vendor_*` program; a race in a vendor program is
-  recorded and does not fail, because the only per-case metadata that marks vendor payload is the program name. The
-  exact split, a kernel loaded from `support/lib` rather than the artifact, needs the module in the race report; the
-  monitor does not carry it yet.
+  seeds that differ. A race fails the run when its module is compiled by the suite; a race in a vendor module is
+  recorded and does not fail. A race line names the loaded module (`(module '<path>')`) and the harness treats a path
+  with a `support`, `support-*`, `vendor`, or `vendor-*` segment as vendor, so a kernel loaded from `support/lib`
+  rather than the artifact is classified from its file. A line without a module, or with the stable `program-<id>`
+  id the session uses when a load carries no source, falls back to the `vendor_*` program name. The CUDA and HSA
+  native runtimes report the loaded object behind the image, from `dladdr` or the reader's file; HIP code objects
+  loaded by file name do not carry a path, so those races use the program-name fallback.
 - `conformance/workloads/seeded-bounded.toml` is the bounded workload: nine CUDA and HIP unified tests selected
   through `specs`, so one Catch2 case is one test rather than a shard of the whole spec set. On the 3900x it took
   143 s on `hip/gfx1033` and 151 s on `cuda-sass/sm_89` over fixed plus `random:1`, `random:2`, `random:3`, and
   `pct:5:2`.
+- The `Seeded conformance` CI step runs that bounded workload under the same four seeds on the first `cuda-sass/*`
+  or `hip/*` route of each conformance shard, with the case shard cleared so every selected case runs.
+- The harness refuses an empty `--checks`, a blank seed, and `--checks` without `--seed`, and normalises schedule
+  spellings before deduplicating them. It clears each schedule's output before running, records a schedule that fails
+  to start or leaves no readable report, continues with the other schedules, always writes `report.md`, and exits red.
+  Skipped or missing results are labelled not run, not emulator defects, and only cases with no race appear in the
+  seed-dependent section. A race line must match the monitor's exact format; the monitor's notice that further races
+  are not printed makes the reported count "at least N".
+- Known harness limits: a `cases`-format batch's member identities are not mapped back to report rows, schedule tags
+  that differ only by case alias on case-insensitive filesystems, and the output-path index lookup assumes no case
+  sharding. No target uses batch cases today, the seed list keeps one spelling, and the seeded command passes no shard.
 - First runs: on `hip/gfx1033` all nine cases were stable over the five schedules with no race. On
   `cuda-sass/sm_89` the same nine were stable too, but the wider unified spec set exposed
-  `atomics/cuda/integer-operations`: `fixed` and `pct:5:2` pass, `random:2` reads 9142 and `random:3` reads 8247 for
-  the shared `atomicAdd` counter of block 0 against 8256, with no race reported. `cuda-ptx/sm_89` passes all three
-  schedules, so the defect is in the SASS interpreter's seeded path. Add the case to the bounded workload once it is
-  fixed.
+  `atomics/cuda/integer-operations`: `fixed` and `pct:5:2` pass, `random:1` reads 8057, `random:2` reads 9142, and
+  `random:3` reads 8247 for the shared `atomicAdd` counter of block 0 against 8256, with no race reported.
+  `cuda-ptx/sm_89` passes all three schedules, so the defect is in the SASS interpreter's seeded path. Add the case
+  to the bounded workload once it is fixed.
+- The full `seeded-unified` run (1009 cases) found a second seeded defect: the two big-index thrust tests exhaust
+  the server heap in the seeded interpreter, which allocates a block per workgroup (`Vec.tabulate(total)`), because
+  a 2^30-element launch has 4,194,304 workgroups. The server throws `OutOfMemoryError` and every later launch in that
+  schedule returns `cudaErrorLaunchFailure`; the fixed path uses the bounded block pool and only times out at the
+  case budget. The 87 later pass-to-fail cases and three skip-to-fail cases per seeded schedule are collateral, and
+  the for-each and adjacent-difference failures are one defect. The HIP full set (1009 cases over four
+  schedules) is stable with no race. This is emulator work, not a suite fix.
 
 ## Checks
 

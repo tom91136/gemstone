@@ -257,7 +257,7 @@ object ExecutionRPC {
         rowPitch: Int > 0,
         slicePitch: Int > 0
     ) extends Operation[Vec[Byte]]
-    case LoadProgram(encoding: ProgramEncoding, image: Vec[Byte])
+    case LoadProgram(encoding: ProgramEncoding, image: Vec[Byte], source: Option[String] = None)
         extends Operation[ProgramId]
     case DescribeSpecialization(image: Vec[Byte])
         extends Operation[Vec[SpecializationInfo]]

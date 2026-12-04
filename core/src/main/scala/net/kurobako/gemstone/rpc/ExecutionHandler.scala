@@ -76,8 +76,8 @@ object ExecutionHandler {
           ExecutionSession.Rectangle(offset, rowBytes, rowCount, sliceCount, rowPitch, slicePitch)
         )
       )
-    case request @ Operation.LoadProgram(encoding, image) =>
-      encode(request, session.load(encoding, image))
+    case request @ Operation.LoadProgram(encoding, image, source) =>
+      encode(request, session.load(encoding, image, source))
     case request @ Operation.DescribeSpecialization(image) =>
       encode(request, session.describeSpecialization(image))
     case request @ Operation.SpecializeImage(image, constants) =>

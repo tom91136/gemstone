@@ -14,6 +14,13 @@ class SeededRunSuite extends munit.FunSuite {
   private def xmlEscaped(text: String): String =
     text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
 
+  /** A line in the monitor's exact format, so the reader's anchored match is exercised. */
+  private def race(module: Option[String] = None, offset: Long = 0x4L, kernel: String = "reduce"): String =
+    s"data race on shared memory offset 0x${offset.toHexString} in kernel '$kernel'" +
+      module.fold("")(name => s" (module '$name')") +
+      ", workgroup (0, 0, 0): thread 0 wrote at instruction 0x8 and thread 1 read at instruction 0xc " +
+      "with no barrier between them\n"
+
   private def runDirectory(root: Path, schedule: String, cases: Vector[(String, String, String)]): Path = {
     val directory = root.resolve(schedule)
     val run       = directory.resolve("direct/run-1")
@@ -91,7 +98,7 @@ class SeededRunSuite extends munit.FunSuite {
         (
           "r1/unified/beta",
           "pass",
-          "data race on shared memory offset 0x4 in kernel 'reduce', workgroup (0, 0, 0): thread 0 wrote at instruction 0x8\n"
+          race()
         )
       )
     )
@@ -141,7 +148,7 @@ class SeededRunSuite extends munit.FunSuite {
     val root = Files.createTempDirectory("seeded-program-race-")
     val runs = Vector("fixed", "random-1").map { schedule =>
       SeededRun.readRun(
-        runDirectory(root, schedule, Vector(("r1/unified/alpha", "pass", "data race on shared memory offset 0x0\n"))),
+        runDirectory(root, schedule, Vector(("r1/unified/alpha", "pass", race(offset = 0L)))),
         schedule
       )
     }
@@ -157,7 +164,7 @@ class SeededRunSuite extends munit.FunSuite {
         runDirectory(
           root,
           schedule,
-          Vector(("r1/vendor_cuda_cusparse/alpha", "pass", "data race on global memory allocation 7\n"))
+          Vector(("r1/vendor_cuda_cusparse/alpha", "pass", race()))
         ),
         schedule
       )
@@ -167,12 +174,221 @@ class SeededRunSuite extends munit.FunSuite {
     assert(!comparison.failed)
   }
 
+  test("a quoted race phrase is not counted as a race") {
+    val root = Files.createTempDirectory("seeded-quoted-race-")
+    val run  = SeededRun.readRun(
+      runDirectory(
+        root,
+        "fixed",
+        Vector(("r1/unified/alpha", "pass", "note: data race on shared memory offset 0x0\nok\n"))
+      ),
+      "fixed"
+    )
+    assertEquals(run.races, Vector.empty)
+  }
+
+  test("a truncated race report says at least the printed count") {
+    val root   = Files.createTempDirectory("seeded-truncated-")
+    val output =
+      "data race on shared memory offset 0x4 in kernel 'reduce', workgroup (0, 0, 0): thread 0 wrote at " +
+        "instruction 0x8 and thread 1 read at instruction 0xc with no barrier between them\n" +
+        "further data races are not printed\n"
+    val run = SeededRun.readRun(runDirectory(root, "fixed", Vector(("r1/unified/alpha", "pass", output))), "fixed")
+    val comparison = SeededRun.compare(Vector(run))
+    assert(SeededRun.report(comparison, "w", "races").contains("at least 1 line(s)"), "report must not under-count")
+  }
+
+  test("a case skipped under one schedule is not an emulator defect") {
+    val root = Files.createTempDirectory("seeded-skip-")
+    val runs = Vector(
+      SeededRun.readRun(
+        runDirectory(root.resolve("a"), "fixed", Vector(("r1/unified/alpha", "pass", "ok\n"))),
+        "fixed"
+      ),
+      SeededRun.readRun(
+        runDirectory(root.resolve("b"), "random-1", Vector(("r1/unified/alpha", "skip", ""))),
+        "random-1"
+      )
+    )
+    val comparison = SeededRun.compare(runs)
+    assertEquals(comparison.cases.head.verdict.label, "not run (skipped or missing)")
+    assert(comparison.failed)
+  }
+
+  test("a raced case is not listed as a seed-dependent result with no race") {
+    val root = Files.createTempDirectory("seeded-raced-dependent-")
+    val race =
+      "data race on shared memory offset 0x4 in kernel 'k', workgroup (0, 0, 0): thread 0 wrote at instruction 0x8 " +
+        "and thread 1 read at instruction 0xc with no barrier between them\n"
+    val runs = Vector(
+      SeededRun.readRun(
+        runDirectory(root.resolve("a"), "fixed", Vector(("r1/unified/alpha", "pass", "ok\n"))),
+        "fixed"
+      ),
+      SeededRun.readRun(
+        runDirectory(root.resolve("b"), "random-1", Vector(("r1/unified/alpha", "failure", race))),
+        "random-1"
+      )
+    )
+    val text  = SeededRun.report(SeededRun.compare(runs), "w", "races")
+    val start = text.indexOf("## Seed-dependent results")
+    val end   = text.indexOf("## Races")
+    assert(start >= 0 && end > start)
+    assert(
+      !text.substring(start, end).contains("r1/unified/alpha"),
+      "raced case must not appear in the no-race section"
+    )
+  }
+
+  test("equivalent schedule spellings run once") {
+    assertEquals(
+      SeededRun.schedules(Vector("FIXED", "fixed", "random:01", "random:1", "pct:02:3", "pct:2:3")).map(_.value),
+      Vector("fixed", "random:1", "pct:2:3")
+    )
+  }
+
+  test("a blank seed is refused") {
+    interceptMessage[IllegalArgumentException]("blank concurrency schedule") {
+      SeededRun.schedules(Vector(""))
+    }
+  }
+
+  test("an empty check list is refused") {
+    assertEquals(SeededRun.checksSetting(""), Left("checks must not be empty; use 'off' to disable"))
+    assertEquals(SeededRun.checksSetting("off"), Right(None))
+    assertEquals(SeededRun.checksSetting("none"), Right(None))
+    assertEquals(SeededRun.checksSetting("races,fail"), Right(Some("races,fail")))
+  }
+
+  test("checks without a seed are refused") {
+    assertEquals(SeededRun.seededChecks(Vector.empty, Some("races")), Left("--checks needs --seed"))
+    assertEquals(SeededRun.seededChecks(Vector.empty, None), Right(None))
+    assertEquals(SeededRun.seededChecks(Vector("random:1"), None), Right(Some("races")))
+    assertEquals(SeededRun.seededChecks(Vector("random:1"), Some("off")), Right(None))
+  }
+
+  test("a schedule without a report is recorded and the report still lists it") {
+    val root = Files.createTempDirectory("seeded-schedule-failure-")
+    val run  = SeededRun.readRun(runDirectory(root, "fixed", Vector(("r1/unified/alpha", "pass", "ok\n"))), "fixed")
+    val comparison =
+      SeededRun.compare(Vector(run), Vector(SeededRun.ScheduleFailure("random-1", "server did not start")))
+    assert(comparison.failed)
+    val text = SeededRun.report(comparison, "w", "races")
+    assert(text.contains("## Failed schedules"))
+    assert(text.contains("random-1"))
+    assert(text.contains("server did not start"))
+  }
+
+  test("clearing a schedule removes an earlier run") {
+    val directory = Files.createTempDirectory("seeded-clear-")
+    write(directory.resolve("direct/run-1/junit.xml"), "<testsuite/>")
+    SeededRun.clearRun(directory)
+    assert(!Files.exists(directory))
+  }
+
+  test("the summary word matches a non-zero driver status") {
+    val root = Files.createTempDirectory("seeded-word-")
+    val run  = SeededRun.readRun(runDirectory(root, "fixed", Vector(("r1/unified/alpha", "pass", "ok\n"))), "fixed")
+    val comparison = SeededRun.compare(Vector(run))
+    assertEquals(SeededRun.outcome(comparison, Vector(0)), "passed")
+    assertEquals(SeededRun.outcome(comparison, Vector(0, 124)), "failed")
+  }
+
+  test("a race line must match the monitor format") {
+    val line =
+      "data race on shared memory offset 0x4 in kernel 'reduce' (module '/artifacts/support/lib/libx.so'), " +
+        "workgroup (0, 0, 0): thread 0 atomically wrote at function 'f' instruction 0x8 and thread 1 read at " +
+        "instruction 0xc with no barrier between them"
+    assert(SeededRun.isRaceLine(line))
+    assertEquals(SeededRun.raceModule(line), Some("/artifacts/support/lib/libx.so"))
+    assert(!SeededRun.isRaceLine(line.replace(" with no barrier between them", "")))
+    assert(!SeededRun.isRaceLine("note: " + line))
+  }
+
+  test("a global race line matches the monitor format") {
+    val line =
+      "data race on global memory allocation 7 offset 0x10 in kernel 'reduce' " +
+        "(module '/artifacts/support/lib/libx.so'): workgroup (0, 0, 0) thread 0 atomically wrote at " +
+        "function 'f' instruction 0x8 and workgroup (1, 0, 0) thread 1 read at instruction 0xc with no ordering " +
+        "between them"
+    assert(SeededRun.isRaceLine(line))
+    assertEquals(SeededRun.raceModule(line), Some("/artifacts/support/lib/libx.so"))
+    val bare = line.replace(" (module '/artifacts/support/lib/libx.so')", "")
+    assert(SeededRun.isRaceLine(bare))
+    assertEquals(SeededRun.raceModule(bare), None)
+    assert(!SeededRun.isRaceLine(line.replace(" with no ordering between them", "")))
+  }
+
+  test("a stable program id falls back to the program-name split") {
+    val line      = race(Some("program-7"), offset = 0L)
+    val root      = Files.createTempDirectory("seeded-program-id-")
+    val suiteRuns = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(
+        runDirectory(root.resolve("suite"), schedule, Vector(("r1/unified/alpha", "pass", line))),
+        schedule
+      )
+    }
+    val vendorRuns = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(
+        runDirectory(root.resolve("vendor"), schedule, Vector(("r1/vendor_cuda_cusparse/alpha", "pass", line))),
+        schedule
+      )
+    }
+    assertEquals(SeededRun.compare(suiteRuns).cases.map(_.verdict), Vector(Verdict.RaceInProgram))
+    assertEquals(SeededRun.compare(vendorRuns).cases.map(_.verdict), Vector(Verdict.RaceInVendor))
+  }
+
+  test("a race names the loaded module and the module decides the vendor split") {
+    val line = race(Some("/artifacts/cuda/sm_89/support-13.3/lib/libcublas.so.13"), offset = 0L)
+    assert(SeededRun.isRaceLine(line))
+    assertEquals(SeededRun.raceModule(line), Some("/artifacts/cuda/sm_89/support-13.3/lib/libcublas.so.13"))
+    assertEquals(SeededRun.raceModule(race(offset = 0L)), None)
+    val root = Files.createTempDirectory("seeded-support-module-")
+    val runs = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(runDirectory(root, schedule, Vector(("r1/unified/alpha", "pass", line))), schedule)
+    }
+    val comparison = SeededRun.compare(runs)
+    assertEquals(comparison.cases.map(_.verdict), Vector(Verdict.RaceInVendor))
+    assert(!comparison.failed)
+  }
+
+  test("a race in a suite module fails even when the program name starts with vendor") {
+    val line = race(Some("/artifacts/cuda/sm_89/unified"), offset = 0L)
+    val root = Files.createTempDirectory("seeded-suite-module-")
+    val runs = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(runDirectory(root, schedule, Vector(("r1/vendor_cuda_cusparse/alpha", "pass", line))), schedule)
+    }
+    val comparison = SeededRun.compare(runs)
+    assertEquals(comparison.cases.map(_.verdict), Vector(Verdict.RaceInProgram))
+    assert(comparison.failed)
+  }
+
+  test("a race without a module keeps the program-name split") {
+    val suite     = race(offset = 0L)
+    val vendor    = suite
+    val root      = Files.createTempDirectory("seeded-module-fallback-")
+    val suiteRuns = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(
+        runDirectory(root.resolve("suite"), schedule, Vector(("r1/unified/alpha", "pass", suite))),
+        schedule
+      )
+    }
+    val vendorRuns = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(
+        runDirectory(root.resolve("vendor"), schedule, Vector(("r1/vendor_cuda_cusparse/alpha", "pass", vendor))),
+        schedule
+      )
+    }
+    assertEquals(SeededRun.compare(suiteRuns).cases.map(_.verdict), Vector(Verdict.RaceInProgram))
+    assertEquals(SeededRun.compare(vendorRuns).cases.map(_.verdict), Vector(Verdict.RaceInVendor))
+  }
+
   test("the report names each schedule, the verdict, and each race") {
     val root = Files.createTempDirectory("seeded-report-")
     val runs = Vector(
       SeededRun.readRun(runDirectory(root, "fixed", Vector(("r1/unified/alpha", "pass", "ok\n"))), "fixed"),
       SeededRun.readRun(
-        runDirectory(root, "random-1", Vector(("r1/unified/alpha", "pass", "data race on shared memory offset 0x0\n"))),
+        runDirectory(root, "random-1", Vector(("r1/unified/alpha", "pass", race(offset = 0L)))),
         "random:1"
       )
     )

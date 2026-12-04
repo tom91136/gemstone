@@ -36,9 +36,11 @@ object ConcurrencyChecks {
 /** Which checks a launch runs besides executing, from `GEMSTONE_CHECKS`. */
 case class ConcurrencyChecks(races: Boolean, failOnRace: Boolean, strict: Boolean = false) derives CanEqual {
 
-  /** The monitor one task reports races to, or none when race checking is off. */
-  def monitor(handler: Event => Either[Fault, Unit]): Option[RaceMonitor] =
-    Option.when(races)(RaceMonitor(handler))
+  /** The monitor one task reports races to, or none when race checking is off. `module` names the loaded module on a
+    * race line.
+    */
+  def monitor(handler: Event => Either[Fault, Unit], module: Option[String] = None): Option[RaceMonitor] =
+    Option.when(races)(RaceMonitor(handler, module))
 
   /** The monitor one task reports strict-mode findings to, or none when strict checking is off. */
   def strictMonitor(handler: Event => Either[Fault, Unit]): Option[StrictMonitor] =

@@ -687,6 +687,26 @@ jobs:
           heap=$(awk '/^MemTotal:/ { printf "%dm", $2 / 1024 / 4 }' /proc/meminfo)
           sbt --server --batch "-J-Xmx$heap" 'set conformance / conformanceJfr := true' \
             "conformance/emulate --prebuilt --workload $CONFORMANCE_WORKLOAD ${{ matrix.routes }}"
+      # A shard owns a seeded route when its selector list names one; the first such route is emulated under the bounded
+      # workload and every schedule. The case shard is cleared so all selected cases run.
+      - name: Seeded conformance
+        timeout-minutes: 60
+        env:
+          CONFORMANCE_CASE_SHARD: ""
+        run: |
+          route=""
+          for candidate in ${{ matrix.routes }}; do
+            case "$candidate" in
+              cuda-sass/*|hip/*) route="$candidate"; break ;;
+            esac
+          done
+          if [ -z "$route" ]; then
+            echo "no seeded route in this shard"
+            exit 0
+          fi
+          heap=$(awk '/^MemTotal:/ { printf "%dm", $2 / 1024 / 4 }' /proc/meminfo)
+          sbt --server --batch "-J-Xmx$heap" \
+            "conformance/emulate --prebuilt --workload seeded-bounded --seed random:1 --seed random:2 --seed random:3 --seed pct:5:2 $route"
       # the server records one JFR file per run, in a temporary directory; rename it after the shard
       - name: Collect JFR
         if: ${{ !cancelled() && !env.ACT }}

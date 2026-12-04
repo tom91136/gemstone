@@ -12,7 +12,9 @@ import scala.util.Using
 /** Reads the runs of one seeded workload, compares them with the fixed schedule, and writes the triage report.
   *
   * A case that changes result with the schedule and reports no race points at the emulator. A case that reports a race
-  * points at the program that launched the kernel, or at a vendor program whose kernels come from a vendor library.
+  * points at the module that launched the kernel: a module under the artifact's support directory is a vendor module,
+  * and any other module is compiled by the suite. A race line without a module, or with the stable `program-<id>` id,
+  * falls back to the program name.
   */
 object SeededRun {
   enum Status(val label: String) derives CanEqual {
@@ -25,8 +27,9 @@ object SeededRun {
   enum Verdict(val label: String) derives CanEqual {
     case Stable        extends Verdict("stable")
     case SeedDependent extends Verdict("seed-dependent (no race; emulator defect candidate)")
+    case NotRun        extends Verdict("not run (skipped or missing)")
     case RaceInProgram extends Verdict("race in program (fails)")
-    case RaceInVendor  extends Verdict("race in vendor program (recorded)")
+    case RaceInVendor  extends Verdict("race in vendor module (recorded)")
   }
 
   final case class Schedule(value: String) {
@@ -45,12 +48,78 @@ object SeededRun {
   }
 
   final case class Race(caseName: String, program: String, schedule: String, line: String) {
-    def vendor: Boolean = program.startsWith("vendor_")
+    def vendor: Boolean = SeededRun.raceModule(line) match {
+      case Some(module) if !SeededRun.isStableProgramId(module) =>
+        module
+          .split('/')
+          .exists(part =>
+            part == "support" || part.startsWith("support-") || part == "vendor" || part.startsWith("vendor-")
+          )
+      case _ => program.startsWith("vendor_")
+    }
   }
 
-  final case class Run(schedule: String, cases: Vector[CaseResult], races: Vector[Race])
+  private val StableProgramId = """program-\d+""".r
 
-  private final case class Detail(name: String, program: String, races: Vector[String], failures: Vector[String])
+  /** Whether `module` is the stable id `ExecutionSession` uses when a load carried no source path. */
+  def isStableProgramId(module: String): Boolean = StableProgramId.matches(module)
+
+  private val SharedRaceLine =
+    """^data race on shared memory offset 0x[0-9a-f]+ in kernel '[^']*'(?: \(module '([^']*)'\))?, workgroup \(\d+, \d+, \d+\): thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ and thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ with no barrier between them$""".r
+
+  private val GlobalRaceLine =
+    """^data race on global memory allocation \d+ offset 0x[0-9a-f]+ in kernel '[^']*'(?: \(module '([^']*)'\))?: workgroup \(\d+, \d+, \d+\) thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ and workgroup \(\d+, \d+, \d+\) thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ with no ordering between them$""".r
+
+  private val RaceLinePatterns = Vector(SharedRaceLine, GlobalRaceLine)
+
+  /** Whether `line` is exactly one race line from the monitor, not program text that quotes one. */
+  def isRaceLine(line: String): Boolean = RaceLinePatterns.exists(_.matches(line.trim))
+
+  /** The loaded module named on a race line, if the emulator reported one. */
+  def raceModule(line: String): Option[String] =
+    RaceLinePatterns.iterator
+      .map(_.findFirstMatchIn(line.trim))
+      .collectFirst { case Some(matched) => Option(matched.group(1)) }
+      .flatten
+
+  /** The checks a seeded run asks the server for; `off` and `none` leave `GEMSTONE_CHECKS` unset. */
+  def checksSetting(checks: String): Either[String, Option[String]] =
+    checks.trim.toLowerCase(java.util.Locale.ROOT) match {
+      case ""             => Left("checks must not be empty; use 'off' to disable")
+      case "off" | "none" => Right(None)
+      case _              => Right(Some(checks))
+    }
+
+  /** Rejects `--checks` without `--seed`, where it would have no effect, and validates the check list. */
+  def seededChecks(seeds: Vector[String], checks: Option[String]): Either[String, Option[String]] =
+    if (seeds.isEmpty) {
+      if (checks.isDefined) Left("--checks needs --seed") else Right(None)
+    } else checksSetting(checks.getOrElse("races"))
+
+  /** Removes a schedule's output from an earlier invocation, so a failed driver cannot be read as a current run. */
+  def clearRun(directory: Path): Unit =
+    if (Files.exists(directory)) {
+      val paths = Using.resource(Files.walk(directory))(_.iterator().asScala.toVector)
+      paths.reverse.foreach(path => Files.deleteIfExists(path))
+      ()
+    }
+
+  final case class ScheduleFailure(schedule: String, message: String)
+
+  final case class Run(
+      schedule: String,
+      cases: Vector[CaseResult],
+      races: Vector[Race],
+      racesTruncated: Boolean = false
+  )
+
+  private final case class Detail(
+      name: String,
+      program: String,
+      races: Vector[String],
+      failures: Vector[String],
+      truncated: Boolean
+  )
 
   final case class CaseComparison(
       name: String,
@@ -64,19 +133,44 @@ object SeededRun {
     def seedDependent: Boolean = results.map(_._2).distinct.sizeIs > 1
   }
 
-  final case class Comparison(schedules: Vector[String], cases: Vector[CaseComparison]) {
+  final case class Comparison(
+      schedules: Vector[String],
+      cases: Vector[CaseComparison],
+      scheduleFailures: Vector[ScheduleFailure] = Vector.empty,
+      racesTruncated: Boolean = false
+  ) {
     def failed: Boolean =
-      cases.exists(_.results.exists((_, status) => status == Status.Failed || status == Status.Missing)) ||
-        cases.exists(c => c.seedDependent || c.verdict == Verdict.RaceInProgram)
+      scheduleFailures.nonEmpty ||
+        cases.exists(_.results.exists((_, status) => status == Status.Failed || status == Status.Missing)) ||
+        cases.exists(c =>
+          c.verdict == Verdict.SeedDependent || c.verdict == Verdict.RaceInProgram || c.verdict == Verdict.NotRun
+        )
     def raced: Vector[CaseComparison] = cases.filter(_.races.nonEmpty)
   }
 
+  /** Whether the command exits red: a failed comparison or any non-zero driver status. */
+  def failed(comparison: Comparison, driverStatuses: Vector[Int]): Boolean =
+    comparison.failed || driverStatuses.exists(_ != 0)
+
+  /** The word the summary prints; it must agree with the exit status. */
+  def outcome(comparison: Comparison, driverStatuses: Vector[Int]): String =
+    if (failed(comparison, driverStatuses)) "failed" else "passed"
+
   def schedules(seeds: Vector[String]): Vector[Schedule] = {
-    seeds.foreach { value =>
-      if (ConcurrencySchedule.parse(value).isLeft)
-        throw IllegalArgumentException(s"invalid concurrency schedule '$value'")
+    val canonical = seeds.map { value =>
+      if (value.trim.isEmpty) throw IllegalArgumentException("blank concurrency schedule")
+      ConcurrencySchedule.parse(value) match {
+        case Left(_)         => throw IllegalArgumentException(s"invalid concurrency schedule '$value'")
+        case Right(schedule) => Schedule(render(schedule))
+      }
     }
-    (Schedule("fixed") +: seeds.map(Schedule(_))).distinctBy(_.value)
+    (Schedule("fixed") +: canonical).distinctBy(_.value)
+  }
+
+  private def render(schedule: ConcurrencySchedule): String = schedule match {
+    case ConcurrencySchedule.Fixed          => "fixed"
+    case random: ConcurrencySchedule.Random => s"random:${random.seed}"
+    case pct: ConcurrencySchedule.Pct       => s"pct:${pct.seed}:${pct.depth}"
   }
 
   def readRun(directory: Path, schedule: String): Run = {
@@ -89,7 +183,7 @@ object SeededRun {
       .flatMap { path =>
         val parts = run.relativize(path).iterator().asScala.map(_.toString).toVector
         val owner = parts match {
-          case Vector(route, program, index, _) if index.forall(_.isDigit) && route != "warmup" =>
+          case Vector(route, program, index, _) if index.forall(_.isDigit) =>
             val batch = path.getParent.resolve("batch.cases")
             val names =
               if (Files.isRegularFile(batch)) Files.readAllLines(batch, StandardCharsets.UTF_8).asScala.toVector
@@ -98,21 +192,32 @@ object SeededRun {
           case _ => Vector.empty
         }
         val lines = Files.readAllLines(path, StandardCharsets.UTF_8).asScala.toVector
+        val races = lines.map(_.trim).filter(isRaceLine)
         owner.map((name, program) =>
-          Detail(name, program, lines.filter(_.contains("data race on ")).map(_.trim), failures(lines))
+          Detail(
+            name,
+            program,
+            races,
+            failures(lines),
+            lines.exists(_.trim == "further data races are not printed")
+          )
         )
       }
       .toVector
     val races = details.flatMap(detail => detail.races.map(line => Race(detail.name, detail.program, schedule, line)))
     val failuresByCase = details.groupMapReduce(_.name)(_.failures)(_ ++ _)
-    Run(schedule, cases.map(c => c.copy(failures = failuresByCase.getOrElse(c.name, Vector.empty).distinct)), races)
+    Run(
+      schedule,
+      cases.map(c => c.copy(failures = failuresByCase.getOrElse(c.name, Vector.empty).distinct)),
+      races,
+      details.exists(_.truncated)
+    )
   }
 
-  def compare(runs: Vector[Run]): Comparison = {
-    require(runs.nonEmpty, "a seeded comparison needs at least one run")
-    val first = runs.head
+  def compare(runs: Vector[Run], scheduleFailures: Vector[ScheduleFailure] = Vector.empty): Comparison = {
+    val first = runs.headOption.map(_.cases).getOrElse(Vector.empty)
     val names =
-      runs.foldLeft(first.cases.map(_.name))((all, run) => all ++ run.cases.map(_.name).filterNot(all.contains))
+      runs.foldLeft(first.map(_.name))((all, run) => all ++ run.cases.map(_.name).filterNot(all.contains))
     val lookup = runs.map(run => run.schedule -> run.cases.map(c => c.name -> c).toMap).toMap
     val cases  = names.map { name =>
       val results  = runs.map(run => run.schedule -> lookup(run.schedule).get(name).fold(Status.Missing)(_.status))
@@ -125,13 +230,15 @@ object SeededRun {
       val tentative = CaseComparison(name, program, results, outputs.sizeIs > 1, races, failures, Verdict.Stable)
       tentative.copy(verdict = verdict(tentative))
     }
-    Comparison(runs.map(_.schedule), cases)
+    Comparison(runs.map(_.schedule), cases, scheduleFailures, runs.exists(_.racesTruncated))
   }
 
   private def verdict(c: CaseComparison): Verdict =
     if (c.races.nonEmpty) {
       if (c.races.forall(_.vendor)) Verdict.RaceInVendor else Verdict.RaceInProgram
-    } else if (c.seedDependent) Verdict.SeedDependent
+    } else if (c.results.exists((_, status) => status == Status.Missing)) Verdict.NotRun
+    else if (c.seedDependent && c.results.exists((_, status) => status == Status.Skipped)) Verdict.NotRun
+    else if (c.seedDependent) Verdict.SeedDependent
     else Verdict.Stable
 
   def report(comparison: Comparison, workload: String, checks: String): String = {
@@ -147,15 +254,35 @@ object SeededRun {
     append(
       s"- cases: ${comparison.cases.size} (${summary.map((status, count) => s"$count ${status.label}").mkString(", ")})"
     )
-    append(s"- races: ${comparison.raced.map(_.races.size).sum} line(s) in ${comparison.raced.size} case(s)")
+    val raceCount = comparison.raced.map(_.races.size).sum
+    append(
+      s"- races: ${if (comparison.racesTruncated) "at least " else ""}$raceCount line(s) in ${comparison.raced.size} case(s)"
+    )
+    if (comparison.racesTruncated)
+      append("- the monitor stopped after its report limit; the true race count is higher")
     append("")
-    append("## Cases")
+    if (schedules.isEmpty) {
+      append("No schedule produced a report.")
+      append("")
+    } else {
+      append("## Cases")
+      append("")
+      append(s"| case | ${schedules.mkString(" | ")} | verdict |")
+      append(s"| --- | ${schedules.map(_ => "---").mkString(" | ")} | --- |")
+      comparison.cases.foreach { c =>
+        val result = c.results.map((_, status) => status.label).mkString(" | ")
+        append(s"| ${c.name} | $result | ${c.verdict.label} |")
+      }
+      append("")
+    }
+    append("## Failed schedules")
     append("")
-    append(s"| case | ${schedules.mkString(" | ")} | verdict |")
-    append(s"| --- | ${schedules.map(_ => "---").mkString(" | ")} | --- |")
-    comparison.cases.foreach { c =>
-      val result = c.results.map((_, status) => status.label).mkString(" | ")
-      append(s"| ${c.name} | $result | ${c.verdict.label} |")
+    comparison.scheduleFailures match {
+      case Vector() => append("None.")
+      case failed   =>
+        append("| schedule | failure |")
+        append("| --- | --- |")
+        failed.foreach(failure => append(s"| ${failure.schedule} | ${failure.message.replace("|", "\\|")} |"))
     }
     append("")
     append("## Failing tests")
@@ -170,7 +297,7 @@ object SeededRun {
     append("")
     append("## Seed-dependent results")
     append("")
-    comparison.cases.filter(_.seedDependent) match {
+    comparison.cases.filter(_.verdict == Verdict.SeedDependent) match {
       case Vector()  => append("None.")
       case dependent =>
         append("A case that changes result with the schedule and reports no race points at the emulator. Reduce it and")
@@ -194,7 +321,7 @@ object SeededRun {
         )
     }
     append("")
-    append("## Vendor-program races (recorded, not failing)")
+    append("## Vendor-module races (recorded, not failing)")
     append("")
     comparison.raced.flatMap(_.races).filter(_.vendor) match {
       case Vector() => append("None.")

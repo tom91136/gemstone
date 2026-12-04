@@ -20,6 +20,7 @@
 #include <utility>
 #include <vector>
 
+#include <dlfcn.h>
 #include <hsa.h>
 #include <hsa_ext_amd.h>
 #include <unistd.h>
@@ -123,6 +124,7 @@ using AllocationRef = std::shared_ptr<Allocation>;
 struct Reader {
   std::vector<uint8_t> bytes;
   bool legacy = false;
+  std::optional<std::string> source;
 };
 
 struct Kernel {
@@ -2135,13 +2137,28 @@ extern "C" void hsa_queue_store_write_index_screlease(const hsa_queue_t *queue, 
 
 namespace {
 
-hsa_status_t createCodeObject(const void *object, size_t size, uint64_t *result, bool legacy) {
+std::optional<std::string> imageModule(const void *image) {
+  Dl_info info{};
+  if (image && dladdr(image, &info) && info.dli_fname && *info.dli_fname) return std::string(info.dli_fname);
+  return std::nullopt;
+}
+
+std::optional<std::string> fileSource(int file) {
+  std::array<char, 4096> path{};
+  const auto length = readlink(("/proc/self/fd/" + std::to_string(file)).c_str(), path.data(), path.size() - 1);
+  if (length <= 0) return std::nullopt;
+  return std::string(path.data(), static_cast<size_t>(length));
+}
+
+hsa_status_t createCodeObject(const void *object, size_t size, uint64_t *result, bool legacy,
+                              std::optional<std::string> source = std::nullopt) {
   auto &runtime = state();
   if (const auto status = requireInitialised(runtime); status != HSA_STATUS_SUCCESS) return status;
   if (!object || size == 0 || !result) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   try {
     auto reader = std::make_shared<Reader>();
     reader->legacy = legacy;
+    reader->source = std::move(source);
     reader->bytes.assign(static_cast<const uint8_t *>(object), static_cast<const uint8_t *>(object) + size);
     std::scoped_lock const guard(runtime.lock);
     const uint64_t handle = runtime.nextHandle++;
@@ -2157,11 +2174,11 @@ hsa_status_t createCodeObject(const void *object, size_t size, uint64_t *result,
 } // namespace
 
 extern "C" hsa_status_t hsa_code_object_reader_create_from_memory(const void *object, size_t size, hsa_code_object_reader_t *result) {
-  return createCodeObject(object, size, result ? &result->handle : nullptr, false);
+  return createCodeObject(object, size, result ? &result->handle : nullptr, false, imageModule(object));
 }
 
 extern "C" hsa_status_t hsa_code_object_deserialize(void *object, size_t size, const char *, hsa_code_object_t *result) {
-  return createCodeObject(object, size, result ? &result->handle : nullptr, true);
+  return createCodeObject(object, size, result ? &result->handle : nullptr, true, imageModule(object));
 }
 
 extern "C" hsa_status_t hsa_code_object_reader_create_from_file(hsa_file_t file, hsa_code_object_reader_t *result) {
@@ -2176,7 +2193,7 @@ extern "C" hsa_status_t hsa_code_object_reader_create_from_file(hsa_file_t file,
     if (read <= 0) return HSA_STATUS_ERROR_INVALID_FILE;
     offset += static_cast<size_t>(read);
   }
-  return hsa_code_object_reader_create_from_memory(bytes.data(), bytes.size(), result);
+  return createCodeObject(bytes.data(), bytes.size(), result ? &result->handle : nullptr, false, fileSource(file));
 }
 
 namespace {
@@ -2243,7 +2260,8 @@ hsa_status_t loadCodeObject(hsa_executable_t executableHandle, hsa_agent_t agent
 
   traceLoader("load", executableHandle.handle, readerValue->bytes.size());
 
-  auto loadedProgram = runtime.client->call(LoadProgram{.encoding = ProgramEncoding::HSACodeObject, .image = readerValue->bytes});
+  auto loadedProgram = runtime.client->call(
+      LoadProgram{.encoding = ProgramEncoding::HSACodeObject, .image = readerValue->bytes, .source = readerValue->source});
   if (!loadedProgram) {
     if (traceLoaders()) std::fprintf(stderr, "Gemstone HSA module load failed: %s\n", loadedProgram.error().detail.c_str());
     return HSA_STATUS_ERROR_INVALID_CODE_OBJECT;

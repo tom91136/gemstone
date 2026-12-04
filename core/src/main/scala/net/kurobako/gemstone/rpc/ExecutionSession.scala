@@ -81,7 +81,7 @@ object ExecutionSession {
 
   /** Program retention and binding reservations share the session state lock. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class ProgramEntry(val loaded: Backend.Program) {
+  private class ProgramEntry(val loaded: Backend.Program, val source: Option[String]) {
     private var retained                               = Set.empty[AllocationId]
     private var reservation: Option[Set[AllocationId]] = None
     private var unloading                              = false
@@ -301,7 +301,11 @@ class ExecutionSession(
     }
   }
 
-  def load(encoding: ProgramEncoding, image: Vec[Byte]): Either[ExecutionFailure, ProgramId] = {
+  def load(
+      encoding: ProgramEncoding,
+      image: Vec[Byte],
+      source: Option[String] = None
+  ): Either[ExecutionFailure, ProgramId] = {
     // Reserve the identity under the state lock, but decode outside it: allocation
     // and dispatch requests must not wait behind loading a large code object.
     val reserved = stateLock.withLock {
@@ -316,7 +320,9 @@ class ExecutionSession(
         programLifecycleLock.writeLock().withLock(backendFor(encoding).flatMap(_.load(image).left.map(rejected(_))))
       _ <- program.bindFunctionPointerNamespace(id).left.map(failure(_)).flatMap { _ =>
         stateLock.withLock {
-          open.map(current => state.set(current.copy(programs = current.programs.updated(id, ProgramEntry(program)))))
+          open.map(current =>
+            state.set(current.copy(programs = current.programs.updated(id, ProgramEntry(program, source))))
+          )
         }
       }.left.map { error =>
         programLifecycleLock.writeLock().withLock(program.close())
@@ -569,11 +575,13 @@ class ExecutionSession(
   private def enqueue(current: State, program: Option[ProgramId], references: Set[AllocationId], device: Int = 0)(
       execute: Completion.Execute
   ): CompletionId = {
-    val id      = current.nextCompletion
+    val id     = current.nextCompletion
+    val module =
+      program.flatMap(id => current.programs.get(id).flatMap(_.source)).orElse(program.map(id => s"program-${id.raw}"))
     val control = TaskControl(
       taskLimits,
       onSlice = () => host.schedulePublication(id),
-      races = checks.monitor(handleEvent(id, _)),
+      races = checks.monitor(handleEvent(id, _), module),
       strict = checks.strictMonitor(handleEvent(id, _))
     )
     val completion = Completion(id, program, execute, references, control, device, maxPrintEvents)

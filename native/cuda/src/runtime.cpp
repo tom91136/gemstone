@@ -1770,8 +1770,16 @@ CUresult functionClusterAttribute(CUfunction function, CUfunction_attribute attr
   return CUDA_SUCCESS;
 }
 
+// The loaded object a module image came from, when the pointer lives in a mapped library or executable.
+std::optional<std::string> imageModule(const void *image) {
+  Dl_info info{};
+  if (image && dladdr(image, &info) && info.dli_fname && *info.dli_fname) return std::string(info.dli_fname);
+  return std::nullopt;
+}
+
 // Fills in an unregistered or deferred module from its image and uploads it; the program is unloaded again on failure.
 CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOnly) {
+  const auto source = imageModule(image);
   auto encoding = ProgramEncoding::PTXText;
   std::optional<size_t> binarySize;
   std::optional<Fatbin> fatbin;
@@ -1817,7 +1825,7 @@ CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOn
 
   entry.encoding = encoding;
   const auto *imageBytes = reinterpret_cast<const uint8_t *>(imageText);
-  LoadProgram request{.encoding = encoding, .image = std::vector<uint8_t>(imageBytes, imageBytes + size)};
+  LoadProgram request{.encoding = encoding, .image = std::vector<uint8_t>(imageBytes, imageBytes + size), .source = source};
   auto loaded = client->call(request);
   if (!loaded) {
     if (gemstone::traceEnabled("cuda")) std::fprintf(stderr, "Gemstone CUDA module load failed: %s\n", loaded.error().detail.c_str());

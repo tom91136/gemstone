@@ -40,7 +40,7 @@ object CLI {
       workload: String,
       dryRun: Boolean,
       seeds: Vector[String],
-      checks: String,
+      checks: Option[String],
       selectors: Vector[String]
   )
 
@@ -95,7 +95,7 @@ object CLI {
       "seed",
       "Concurrency schedule for a seeded run; repeat for each schedule"
     ).orEmpty.map(_.toVector),
-    Opts.option[String]("checks", "Concurrency checks for seeded runs").withDefault("races"),
+    Opts.option[String]("checks", "Concurrency checks for seeded runs; 'off' leaves them unset").orNone,
     Opts.arguments[String]("selector").orEmpty.map(_.toVector)
   ).mapN(Emulation(_, _, _, _, _, _, _, _, _, _))
 
@@ -391,37 +391,62 @@ object CLI {
       }
     }
 
-    val seeds = if (emulation.dryRun) Vector.empty else emulation.seeds
-    if (seeds.isEmpty) execute(settings, emulation.suite.output)
-    else {
-      val schedules = SeededRun.schedules(seeds)
-      val seeded    = emulation.suite.output.resolve("seeded")
-      val statuses  = schedules.map { schedule =>
-        Console.println(s"Conformance seeded run: ${schedule.value} (checks '${emulation.checks}')")
-        val runSettings = settings ++ Map(
-          environment.Schedule -> schedule.value,
-          environment.Checks   -> emulation.checks
-        )
-        schedule.value -> execute(runSettings, seeded.resolve(schedule.tag))
-      }
-      val unreadable =
-        schedules.filterNot(schedule => Files.isDirectory(seeded.resolve(schedule.tag).resolve("direct")))
-      if (unreadable.nonEmpty) {
-        Console.err.println(s"Conformance seeded run: no report for ${unreadable.map(_.value).mkString(", ")}")
+    val seeds  = if (emulation.dryRun) Vector.empty else emulation.seeds
+    val checks =
+      if (emulation.dryRun) Right(None)
+      else SeededRun.seededChecks(seeds, emulation.checks)
+    checks match {
+      case Left(error) =>
+        Console.err.println(s"Conformance: $error")
         1
-      } else {
-        val runs       = schedules.map(schedule => SeededRun.readRun(seeded.resolve(schedule.tag), schedule.value))
-        val comparison = SeededRun.compare(runs)
+      case Right(_) if seeds.isEmpty => execute(settings, emulation.suite.output)
+      case Right(checks)             =>
+        val schedules = SeededRun.schedules(seeds)
+        val seeded    = emulation.suite.output.resolve("seeded")
+        val attempts  = schedules.map { schedule =>
+          Console.println(s"Conformance seeded run: ${schedule.value} (checks '${checks.getOrElse("off")}')")
+          val runSettings =
+            settings ++ Map(environment.Schedule -> schedule.value) ++ checks.map(environment.Checks -> _)
+          val directory = seeded.resolve(schedule.tag)
+          SeededRun.clearRun(directory)
+          try {
+            val status = execute(runSettings, directory)
+            try Right((status, SeededRun.readRun(directory, schedule.value)))
+            catch {
+              case NonFatal(error) =>
+                Left(
+                  SeededRun.ScheduleFailure(
+                    schedule.value,
+                    s"no readable report (driver exit $status): ${failureMessage(error)}"
+                  )
+                )
+            }
+          } catch {
+            case NonFatal(error) =>
+              Left(SeededRun.ScheduleFailure(schedule.value, s"driver failed: ${failureMessage(error)}"))
+          }
+        }
+        val completed  = attempts.collect { case Right(result) => result }
+        val failures   = attempts.collect { case Left(failure) => failure }
+        val runs       = completed.map(_._2)
+        val statuses   = completed.map(_._1)
+        val comparison = SeededRun.compare(runs, failures)
         val file       = seeded.resolve("report.md")
         val _          = Files.createDirectories(seeded)
-        val _          = Files.writeString(file, SeededRun.report(comparison, emulation.workload, emulation.checks))
+        val _ = Files.writeString(file, SeededRun.report(comparison, emulation.workload, checks.getOrElse("off")))
+        failures.foreach(failure =>
+          Console.err.println(s"Conformance seeded run ${failure.schedule}: ${failure.message}")
+        )
         Console.println(s"Conformance seeded report: $file")
         Console.println(
-          s"Conformance seeded run: ${comparison.cases.size} case(s), ${comparison.cases.count(_.seedDependent)} " +
-            s"seed-dependent, ${comparison.raced.size} raced, ${if (comparison.failed) "failed" else "passed"}"
+          s"Conformance seeded run: ${comparison.cases.size} case(s), " +
+            s"${comparison.cases.count(_.verdict == SeededRun.Verdict.SeedDependent)} seed-dependent, " +
+            s"${comparison.raced.size} raced, ${SeededRun.outcome(comparison, statuses)}"
         )
-        if (comparison.failed || statuses.exists((_, status) => status != 0)) 1 else 0
-      }
+        if (SeededRun.failed(comparison, statuses)) 1 else 0
     }
   }
+
+  private def failureMessage(error: Throwable): String =
+    Option(error.getMessage).filter(_.nonEmpty).getOrElse(error.getClass.getSimpleName)
 }

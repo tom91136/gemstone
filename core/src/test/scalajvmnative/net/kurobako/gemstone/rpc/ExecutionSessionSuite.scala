@@ -15,6 +15,7 @@ import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchGeometry.*
 import scala.collection.mutable
 import scala.runtime.LongRef
 import scala.util.Try
@@ -72,6 +73,37 @@ class ExecutionSessionSuite extends Suite {
 
   private def pooled(workers: WorkerPool, backend: Backend): ExecutionSession =
     ExecutionSession(List(backend), executionContext = workers, parallelism = workers.parallelism)
+
+  test("a race line names the module passed to load") {
+    val program = new Backend.Program {
+      override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
+      override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
+        KernelMetadata.validated(0, 0, Vec.empty).left.map(Fault.InvalidRequest(_))
+      override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] = {
+        context.control.races.foreach(
+          _.report(
+            RaceMonitor.Race(
+              "kernel",
+              Coordinates(0, 0, 0),
+              0L,
+              RaceMonitor.Access(0, None, 1L, write = true, atomic = false),
+              RaceMonitor.Access(1, None, 2L, write = true, atomic = false)
+            )
+          )
+        )
+        Right(())
+      }
+    }
+    Using.resource(
+      ExecutionSession(List(ProgramBackend(program)), checks = ConcurrencyChecks(races = true, failOnRace = false))
+    ) { service =>
+      val loaded     = service.load(encoding, Vec.empty, Some("/artifacts/support-13.3/lib/libfoo.so")).toOption.get
+      val completion = service.launch(loaded, task("race")).toOption.get
+      assertEquals(service.awaitCompletion(completion), Right(()))
+      val text = service.completionPrints(completion, Event.PrintStream.Stderr).toOption.get
+      assert(text.contains("module '/artifacts/support-13.3/lib/libfoo.so'"), text)
+    }
+  }
 
   test("allocations past the Int range accept host and kernel accesses at their end") {
     Using.resource(ExecutionSession(backends = List(TestBackend()))) { service =>
