@@ -7,7 +7,6 @@
 #include <string_view>
 #include <vector>
 
-#include <spawn.h>
 #include <unistd.h>
 
 #include <catch2/catch_session.hpp>
@@ -20,8 +19,6 @@
 #include "conformance/device.hpp"
 
 #include <sys/wait.h>
-
-extern char **environ;
 
 namespace {
 
@@ -55,18 +52,18 @@ Run run(const fs::path &executable, std::string_view extra) {
   arguments.push_back(nullptr);
   int pipes[2];
   if (pipe(pipes) != 0) return {};
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_addchdir_np(&actions, directory.c_str());
-  posix_spawn_file_actions_adddup2(&actions, pipes[1], STDOUT_FILENO);
-  posix_spawn_file_actions_addclose(&actions, pipes[0]);
-  posix_spawn_file_actions_addclose(&actions, pipes[1]);
-  pid_t child = 0;
-  const auto error = posix_spawn(&child, path.c_str(), &actions, nullptr, arguments.data(), environ);
-  posix_spawn_file_actions_destroy(&actions);
+  const pid_t child = fork();
+  if (child == 0) {
+    close(pipes[0]);
+    if (dup2(pipes[1], STDOUT_FILENO) < 0) _exit(127);
+    close(pipes[1]);
+    if (chdir(directory.c_str()) != 0) _exit(127);
+    execv(path.c_str(), arguments.data());
+    _exit(127);
+  }
   close(pipes[1]);
   Run result;
-  if (error == 0) {
+  if (child > 0) {
     char chunk[4096];
     while (const auto count = read(pipes[0], chunk, sizeof(chunk))) {
       if (count < 0) break;
@@ -74,7 +71,7 @@ Run run(const fs::path &executable, std::string_view extra) {
     }
   }
   close(pipes[0]);
-  if (error != 0) return result;
+  if (child <= 0) return result;
   int status = 0;
   if (waitpid(child, &status, 0) < 0) return result;
   result.status = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);

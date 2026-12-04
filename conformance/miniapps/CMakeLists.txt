@@ -362,6 +362,11 @@ function(configure_miniapp app model stage target_output)
   # Upstream CTest cases invoke the original CLI. Staged executables use the
   # Catch adapter and conformance decks; keep this local to each child build.
   set(BUILD_TESTING OFF)
+  if(CONFORMANCE_BACKEND STREQUAL "hip" AND model STREQUAL "omp-target"
+      AND NOT "$ENV{CONFORMANCE_SYSROOT}" STREQUAL "")
+    # ROCm's libomp and libomptarget need GLIBC_2.34, newer than the sysroot; only these miniapps link them
+    set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--allow-shlib-undefined")
+  endif()
   add_subdirectory("${stage}" "build/${app}-${model}" EXCLUDE_FROM_ALL)
   if(NOT TARGET "${CONFORMANCE_MINIAPP_TARGET}")
     message(FATAL_ERROR "${app}/${model} did not define its conformance test target")

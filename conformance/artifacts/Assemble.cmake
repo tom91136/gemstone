@@ -98,6 +98,11 @@ if(NOT "$ENV{CONFORMANCE_SYSROOT}" STREQUAL "")
 endif()
 if(BACKEND STREQUAL "hip")
   list(APPEND backend_cmake_arguments -DCMAKE_HIP_PLATFORM=amd)
+  if(sysroot_flags)
+    list(APPEND backend_cmake_arguments "-DCMAKE_HIP_FLAGS=${sysroot_flags}")
+    # glibc 2.28 keeps pthread out of libc
+    list(APPEND backend_cmake_arguments "-DCMAKE_EXE_LINKER_FLAGS=-lpthread")
+  endif()
 elseif(BACKEND STREQUAL "cuda")
   list(APPEND backend_cmake_arguments "-DCONFORMANCE_CUDA_CODE=${CONFORMANCE_CUDA_CODE}")
   # nvcc 11.8 builds the CUDA sources as C++17, so the lint holds them to it

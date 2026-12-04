@@ -1,5 +1,9 @@
 include(FetchContent)
 enable_language(HIP)
+if(NOT "$ENV{CONFORMANCE_SYSROOT}" STREQUAL "")
+  # ROCm's rocRAND, rocFFT, rocSOLVER, and rocSPARSE are Ubuntu builds newer than the sysroot; suite code keeps the check
+  set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--allow-shlib-undefined")
+endif()
 FetchContent_MakeAvailable(rocm_examples)
 
 set(CMAKE_HIP_STANDARD 17)

@@ -111,6 +111,7 @@ RUN mkdir -p /opt/sysroot \
         libgcc libstdc++ libstdc++-devel libstdc++-static \
         libatomic libatomic-static \
         libgfortran \
+        sqlite-devel \
         kernel-headers \
         gcc gcc-c++ \
         gcc-toolset-15-gcc gcc-toolset-15-gcc-c++ \
@@ -344,8 +345,10 @@ RUN printf '%s\n' /opt/rocm/lib /opt/rocm/llvm/lib \
     > /etc/ld.so.conf.d/conformance.conf && ldconfig
 
 FROM hip-base AS toolchain-hip
+COPY --from=sysroot /opt/sysroot /opt/sysroot
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
+ENV CONFORMANCE_SYSROOT=/opt/sysroot
 
 # ROCm's LLVM ships no clang-tidy; upstream parses HIP against the same ROCm tree.
 FROM hip-base AS lint-hip
@@ -354,8 +357,10 @@ FROM hip-base AS lint-hip
 COPY patches/hip-device-lib-decls.patch /tmp/hip-device-lib-decls.patch
 RUN patch --batch --fuzz=0 -d /opt/rocm -p1 < /tmp/hip-device-lib-decls.patch
 COPY --from=llvm-tidy /llvm/ /
+COPY --from=sysroot /opt/sysroot /opt/sysroot
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
+ENV CONFORMANCE_SYSROOT=/opt/sysroot
 
 FROM rocm-repository AS hsa-base
 ARG DEBIAN_FRONTEND=noninteractive
