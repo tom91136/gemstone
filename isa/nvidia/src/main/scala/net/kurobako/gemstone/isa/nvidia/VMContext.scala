@@ -21,7 +21,7 @@ private object VMContext {
 /** The machine state visible to one instruction issue: the dispatch, the workgroup, the issuing frame and lanes, and
   * the buffer that stages the instruction's effects.
   */
-@SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+@SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
 private class VMContext(
     val kernel: Kernel,
     val geometry: LaunchGeometry,
@@ -33,7 +33,8 @@ private class VMContext(
     var frame: VMFrame,
     val launch: VMContext.Launch,
     val clusterShape: Dimensions = Dimensions.One,
-    val explicitCluster: Boolean = false
+    val explicitCluster: Boolean = false,
+    val races: SharedRaceShadow | Null = null
 ) {
   var spin: SpinWatch    = SpinWatch.Off
   var pc: Pc             = Pc.Entry

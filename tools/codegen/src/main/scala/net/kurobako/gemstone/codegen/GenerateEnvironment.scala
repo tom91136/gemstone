@@ -43,6 +43,7 @@ object GenerateEnvironment {
     "GEMSTONE",
     Vector(
       "GEMSTONE_BITWUZLA_EXE"                    -> "",
+      "GEMSTONE_CHECKS"                          -> "",
       "GEMSTONE_CONTAINER_EXE"                   -> "",
       "GEMSTONE_CUDA_CODE_MODE"                  -> "",
       "GEMSTONE_CUDA_NVJITLINK_LIBRARY_FILE"     -> "",

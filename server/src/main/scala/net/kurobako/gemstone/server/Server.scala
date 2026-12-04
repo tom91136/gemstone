@@ -60,6 +60,7 @@ object Server {
               .toRight(s"${env.Device} must be a known device preset name, not '$value'")
           }
         schedule <- ConcurrencySchedule.fromEnvironment(values)
+        checks   <- ConcurrencyChecks.fromEnvironment(values)
       } yield Settings(
         limits = TaskControl.Limits(instructions),
         parallelism = workers.toIntExact,
@@ -67,7 +68,8 @@ object Server {
         requestTimeoutMillis = (timeout * 1000L).toIntExact,
         record = record,
         tracePerformance = configuration.lookup(values, env.TraceList).exists(configuration.traceEnabled(_, "perf")),
-        schedule = schedule
+        schedule = schedule,
+        checks = checks
       )
     }
 
@@ -88,7 +90,8 @@ object Server {
       record: Option[Path] = None,
       tracePerformance: Boolean = false,
       bind: Bind = Bind.Tcp(),
-      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+      checks: ConcurrencyChecks = ConcurrencyChecks.Off
   )
 
   /** Explicit settings keep startup independent of the process environment. */
@@ -130,6 +133,7 @@ object Server {
             specialization = capabilities.specialization,
             graphics = capabilities.graphics,
             schedule = settings.schedule,
+            checks = settings.checks,
             ipc = exports
           ),
         client => journal.foreach(_.clientClosed(client))

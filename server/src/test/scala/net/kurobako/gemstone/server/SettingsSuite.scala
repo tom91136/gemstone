@@ -80,6 +80,15 @@ class SettingsSuite extends Suite {
     assert(Server.Settings.fromEnvironment(Map(environment.Schedule -> "garbage")).isLeft)
   }
 
+  test("checks setting is off by default and parses races and fail") {
+    assertEquals(Server.Settings.fromEnvironment(Map.empty).map(_.checks), Right(ConcurrencyChecks.Off))
+    assertEquals(
+      Server.Settings.fromEnvironment(Map(environment.Checks -> "races,fail")).map(_.checks),
+      Right(ConcurrencyChecks(races = true, failOnRace = true))
+    )
+    assert(Server.Settings.fromEnvironment(Map(environment.Checks -> "garbage")).isLeft)
+  }
+
   test("performance tracing follows scope tokens and ignores unrelated categories") {
     for (
       (value, expected) <- List(

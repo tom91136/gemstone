@@ -795,8 +795,12 @@ private[isa] object VMInterpreter {
       pace: Pace = Pace.Free,
       gridSync: ClusterSync = ClusterSync()
   ) {
-    private val workgroup = block.workgroup
-    private val effects   = block.effects
+    private val workgroup   = block.workgroup
+    private val effects     = block.effects
+    private val sharedBytes = math.min(kernel.staticSharedBytes.raw + dynamicSharedBytes.raw, Int.MaxValue.toLong).toInt
+    private val races: SharedRaceShadow | Null =
+      device.control.races.map(SharedRaceShadow(_, kernel.name.raw, group, sharedBytes, 32)).orNull
+    workgroup.races = races
     private val observing = device.observer != null
     private val root      = VMFrame(
       kernel.entry.routine,
@@ -816,7 +820,8 @@ private[isa] object VMInterpreter {
       root,
       launchGrid,
       cluster.getOrElse(Dimensions.One),
-      cluster.nonEmpty
+      cluster.nonEmpty,
+      races
     )
     context.spin = SpinWatch((workgroup.laneCount + 31) >> 5, pace)
     private val schedule     = device.schedule.forWorkgroup(group)
@@ -1210,6 +1215,13 @@ private[isa] object VMInterpreter {
           released.mapInPlace(waiter => waiter.copy(cohort = waiter.cohort.copy(partition = VMLaneMask.Empty)))
       }
 
+    /** The lanes of a workgroup barrier ran every access they made before it ahead of every one they make after. */
+    private def ordered(participants: VMLaneMask): Unit = context.races match {
+      case null                     => ()
+      case shadow: SharedRaceShadow =>
+        if (live.subtract(participants).isEmpty) shadow.barrier() else shadow.barrier(participants.contains(_))
+    }
+
     private def releaseBarrier(key: BarrierKey)(using Run): Unit = {
       val arrived = barrierMasks.getOrElse(key, VMLaneMask.Empty)
       val parked  = waiting.getOrElse(key, null)
@@ -1217,6 +1229,10 @@ private[isa] object VMInterpreter {
       if (parked != null) takeResumable(parked, arrived)
       resumed.foreach(resume(_))
       participants(key, arrived).foreach { participants =>
+        key match {
+          case BarrierKey.Workgroup(_) => ordered(participants)
+          case _                       => ()
+        }
         released.clear()
         if (parked != null) takeParticipating(parked, participants)
         val remaining = arrived.subtract(participants)

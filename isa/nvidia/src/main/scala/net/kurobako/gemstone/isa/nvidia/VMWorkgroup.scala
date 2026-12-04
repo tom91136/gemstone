@@ -84,14 +84,20 @@ private class VMWorkgroup(val laneCount: Int in 1 ~ 1024) {
       }
     }
 
+  /** The race shadow of this workgroup's shared memory, when the launch checks for races. */
+  var races: SharedRaceShadow | Null = null
+
   def mbarrier(canonical: Long): Either[Fault, MBarrier] =
-    mbarriers.get(canonical) match {
+    (mbarriers.get(canonical) match {
       case Some(barrier) => Right(barrier)
       case None          =>
         MBarrier.fromStoredInitialState(readShared(canonical, 64)).map { barrier =>
           mbarriers(canonical) = barrier
           barrier
         }
+    }).map { barrier =>
+      barrier.races = races
+      barrier
     }
 
   def readLocal(lane: WorkgroupLane, address: Long, width: ScalarBitWidth): Long =

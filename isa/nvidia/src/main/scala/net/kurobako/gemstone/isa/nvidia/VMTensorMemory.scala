@@ -34,6 +34,10 @@ private object VMTensorMemory {
   private def byte(owner: VMWorkgroup, offset: Long): Long =
     owner.readShared(VMAddressSpace.SharedBase + (offset & 0x3ffffL), 8)
 
+  /** The address of the 16 bytes [[chunk]] reads, in the window of `owner` as a CTA of its cluster. */
+  def address(owner: VMWorkgroup, offset: Long): Long =
+    VMAddressSpace.clusterAddress(VMAddressSpace.SharedBase + (offset & 0x3ffffL), owner.clusterRank)
+
   def chunk(owner: VMWorkgroup, offset: Long): Array[Byte] =
     Array.tabulate(16)(index => byte(owner, offset + index).toByte)
 

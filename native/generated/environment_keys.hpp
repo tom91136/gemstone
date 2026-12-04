@@ -5,6 +5,7 @@
 
 namespace gemstone::environment {
 inline constexpr char BitwuzlaExe[] = "GEMSTONE_BITWUZLA_EXE";
+inline constexpr char Checks[] = "GEMSTONE_CHECKS";
 inline constexpr char ContainerExe[] = "GEMSTONE_CONTAINER_EXE";
 inline constexpr char CudaCodeMode[] = "GEMSTONE_CUDA_CODE_MODE";
 inline constexpr char CudaNvjitlinkLibraryFile[] = "GEMSTONE_CUDA_NVJITLINK_LIBRARY_FILE";

@@ -13,7 +13,17 @@ private object VMState {
     * that its completions advance, and a wave waits on the one it last joined until its phase moves past the one the
     * wave last saw. Barrier 0 is the null named barrier, on which everything but a join does nothing.
     */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   class WorkgroupBarriers(waves: Int, named: Boolean = false) {
+
+    /** The race state of the workgroup's LDS, which a completed barrier orders every earlier access before. */
+    var races: SharedRaceShadow | Null = null
+
+    private def ordered(): Unit = if (races != null) races.nn.barrier()
+
+    private def orderedNamed(barrier: Int): Unit =
+      if (races != null) races.nn.barrierUnits(wave => joined(wave) == barrier)
+
     private val live      = Array.ofDim[Boolean](waves)
     private val arrived   = Array.ofDim[Boolean](2, waves)
     private val completed = Array.ofDim[Boolean](2, waves)
@@ -31,12 +41,14 @@ private object VMState {
       if (live.indices.forall(wave => !live(wave) || arrived(barrier)(wave))) {
         java.util.Arrays.fill(arrived(barrier), false)
         java.util.Arrays.fill(completed(barrier), true)
+        ordered()
       }
 
     private def completeNamed(barrier: Int): Unit =
       if (expected(barrier) > 0 && arrivals(barrier) >= expected(barrier)) {
         arrivals(barrier) = 0
         phases(barrier) += 1
+        orderedNamed(barrier)
       }
 
     private def namedBarrier(id: Int): Either[Fault, Int] =

@@ -182,6 +182,8 @@ private object VMMemory {
     var helperInvocation: Boolean                     = false
     var observer: LaunchObserver | Null               = null
     var lane: Int >= 0                                = 0
+    var races: SharedRaceShadow | Null                = null
+    var pc: Int                                       = 0
     var invocation: Arena                             = Arena()
     var workgroup: Array[Byte]                        = Array.emptyByteArray
     private def suppressed(pointer: Pointer): Boolean =
@@ -213,12 +215,26 @@ private object VMMemory {
         observer.nn.access(lane, resolved, kind, address, size.unsafe[Int >= 0])
       }
 
+    private def raced(pointer: Pointer, size: Int, kind: LaunchObserver.AccessKind): Unit =
+      if (aperture(pointer.address) == WorkgroupAperture && !outsideBounds(pointer, size.toLong))
+        races.nn.access(
+          lane,
+          pc.toLong,
+          write = kind != LaunchObserver.AccessKind.Read,
+          atomic = kind == LaunchObserver.AccessKind.Atomic,
+          offset = offsetOf(pointer.address).raw,
+          bytes = size
+        )
+
     private def seen[E, A](
         pointer: Pointer,
         size: Int,
         kind: LaunchObserver.AccessKind
     )(result: Either[E, A]): Either[E, A] = {
-      if (observer != null && result.isRight) watch(pointer, size, kind)
+      if (result.isRight) {
+        if (observer != null) watch(pointer, size, kind)
+        if (races != null) raced(pointer, size, kind)
+      }
       result
     }
 
@@ -302,7 +318,10 @@ private object VMMemory {
           }
         }
       }
-      if (read && observer != null) watch(pointer, size.raw, LaunchObserver.AccessKind.Read)
+      if (read) {
+        if (observer != null) watch(pointer, size.raw, LaunchObserver.AccessKind.Read)
+        if (races != null) raced(pointer, size.raw, LaunchObserver.AccessKind.Read)
+      }
       read
     }
 

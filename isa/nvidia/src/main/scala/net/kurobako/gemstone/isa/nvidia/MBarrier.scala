@@ -37,7 +37,7 @@ private object MBarrier {
   * barrier's TRANS64 state before an arrival: the reset arrival count from bit 1 and the outstanding arrivals from bit
   * 43, each as 2^20 minus the count, and the phase parity in bit 63.
   */
-@SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+@SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
 private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
   import MBarrier.*
 
@@ -48,6 +48,9 @@ private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
   private var invalidated     = false
   // Once every participant has dropped out, no later phase can complete.
   private var exhausted = false
+
+  /** The race shadow of the CTA that holds this barrier, which a completed phase orders every earlier access before. */
+  var races: SharedRaceShadow | Null = null
 
   def state: Long =
     (((MaximumCount + 1L - expected) & MaximumCount) << 1) |
@@ -101,6 +104,7 @@ private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
   private def completePhase(): Unit =
     if (pendingArrivals == 0 && pendingBytes == 0 && !exhausted) {
       phase += 1L
+      if (races != null) races.nn.barrier()
       pendingArrivals = expected
       exhausted = expected == 0
     }

@@ -8,12 +8,15 @@ import net.kurobako.gemstone.isa.nvidia.fixtures.*
 import net.kurobako.gemstone.isa.nvidia.fixtures.WarpgroupProducts.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.testing.*
+import net.kurobako.gemstone.vm.*
 
 /** `wgmma.mma_async` on one warpgroup against a CPU product. The kernels are hand-written PTX that ptxas 13.3 assembles
   * for sm_90a.
   */
 class WarpgroupSuite extends Suite {
-  private def run(test: Case, edit: String => String = identity)(using munit.Location): Unit = {
+  private def run(test: Case, edit: String => String = identity, control: TaskControl = TaskControl())(using
+      munit.Location
+  ): Unit = {
     val launch  = WarpgroupProducts.launch(test)
     val lanesAt = launch.image.size
     val outAt   = lanesAt + launch.lanes.size * 4
@@ -31,7 +34,7 @@ class WarpgroupSuite extends Suite {
       ("out": NonEmpty[String])   -> Argument.fromLong(memory.start.offset(outAt.toLong).raw),
       ("keep": NonEmpty[String])  -> Argument.fromLong(if (test.scale == "!p") 0L else 1L)
     )
-    assertEquals(execute(compileKernel(edit(kernel(test))), 1, 128, arguments, memory), Right(()))
+    assertEquals(execute(compileKernel(edit(kernel(test))), 1, 128, arguments, memory, control), Right(()))
     val stored = memory.words(outAt.toLong, 128 * launch.registers)
     assertEquals(mismatches(test, launch.registers, stored).take(4), Vec.empty[String])
   }
@@ -49,6 +52,20 @@ class WarpgroupSuite extends Suite {
         )
       )
     }
+
+  private val product = Case(8, Type.F32, Type.F16, Type.F16)
+
+  test("a product reads operands that another warp stored without a barrier, and a race is reported") {
+    val checked = RaceMonitor(_ => Right(()))
+    run(product, _.replace("COPIED:\n  bar.sync 0;", "COPIED:"), TaskControl(races = Some(checked)))
+    assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("a product reads operands behind a barrier and no race is reported") {
+    val checked = RaceMonitor(_ => Right(()))
+    run(product, control = TaskControl(races = Some(checked)))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
 
   test("wgmma.fence, commit_group and wait_group lower to nothing the VM waits on") {
     val kernel = compileKernel(""".version 8.7

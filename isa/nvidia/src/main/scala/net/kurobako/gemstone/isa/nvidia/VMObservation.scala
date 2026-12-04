@@ -21,6 +21,44 @@ private object VMObservation {
   /** The offset of a shared address within its CTA's shared window. */
   def sharedOffset(address: Long): Long = VMAddressSpace.sharedAddress(address) - VMAddressSpace.SharedBase
 
+  /** The shared offset of `address` when it lies in this workgroup's own shared memory, which is all that is shadowed.
+    */
+  private def ownShared(context: VMContext, address: Long): Boolean =
+    context.workgroup.sharedOwner(address) eq context.workgroup
+
+  private def raced(context: VMContext, lane: WorkgroupLane, kind: AccessKind, address: Long, bytes: Long): Unit =
+    context.races match {
+      case null                     => ()
+      case shadow: SharedRaceShadow =>
+        if (ownShared(context, address)) {
+          val routine = context.frame.routine
+          val at      = routine.program.source(context.pc).fold(context.pc.toInt.toLong)(_.raw)
+          val site    = if (routine eq context.kernel.entry.routine) at else shadow.function(routine.name.raw) | at
+          shadow.access(
+            lane.toInt,
+            site,
+            write = kind != AccessKind.Read,
+            atomic = kind == AccessKind.Atomic,
+            offset = sharedOffset(address),
+            bytes = bytes.min(Int.MaxValue.toLong).toInt
+          )
+        }
+    }
+
+  private def racedResolved(
+      context: VMContext,
+      lane: WorkgroupLane,
+      kind: AccessKind,
+      space: MemoryAccess,
+      address: Long,
+      bytes: Long
+  ): Unit = VMMemoryAccess.route(context, space, address, count(bytes))(
+    (_, _) => (),
+    raced(context, lane, kind, address, bytes),
+    _ => (),
+    ()
+  )
+
   /** An access to the space `access` resolves `address` to. */
   inline def access(
       context: VMContext,
@@ -29,9 +67,10 @@ private object VMObservation {
       inline space: MemoryAccess,
       inline address: Long,
       inline bytes: Long
-  )
-      : Unit =
+  ): Unit = {
     context.observer.observed(observer => resolved(context, observer, lane, kind, space, address, bytes))
+    if (context.races != null) racedResolved(context, lane, kind, space, address, bytes)
+  }
 
   /** An access to the shared window of some CTA of the cluster. */
   inline def shared(
@@ -40,8 +79,20 @@ private object VMObservation {
       inline kind: AccessKind,
       inline address: Long,
       inline bytes: Long
-  ): Unit =
+  ): Unit = {
     context.observer.observed(observer => in(observer, lane, Space.Shared, kind, sharedOffset(address), bytes))
+    if (context.races != null) raced(context, lane, kind, address, bytes)
+  }
+
+  /** A read or write of this workgroup's shared `address` that only the race shadow learns of. */
+  inline def race(
+      context: VMContext,
+      inline lane: WorkgroupLane,
+      inline kind: AccessKind,
+      inline address: Long,
+      inline bytes: Long
+  ): Unit =
+    if (context.races != null) raced(context, lane, kind, address, bytes)
 
   /** An atomic read-modify-write of the shared or global `address`. */
   inline def atomic(
@@ -50,11 +101,13 @@ private object VMObservation {
       inline address: Long,
       inline bytes: Long,
       inline shared: Boolean
-  ): Unit =
+  ): Unit = {
     context.observer.observed { observer =>
       if (shared) in(observer, lane, Space.Shared, AccessKind.Atomic, sharedOffset(address), bytes)
       else in(observer, lane, Space.Global, AccessKind.Atomic, address, bytes)
     }
+    if (shared && context.races != null) raced(context, lane, AccessKind.Atomic, address, bytes)
+  }
 
   /** An access to device memory. */
   inline def global(
@@ -116,15 +169,27 @@ private object VMObservation {
         )
     }
 
-  /** The shared chunks of a tensor transfer's box, placed from the shared address `start`. */
+  /** The shared chunks of a tensor transfer's box in the CTA `cta`, placed from the shared address `start`. */
   inline def box(
       context: VMContext,
       inline lane: WorkgroupLane,
       inline kind: AccessKind,
+      inline cta: VMWorkgroup,
       inline start: Long,
       inline transfer: Array[Byte]
-  ): Unit =
+  ): Unit = {
     context.observer.observed(observer => chunks(observer, lane, kind, start, transfer))
+    if (context.races != null && (cta eq context.workgroup)) racedChunks(context, lane, kind, start, transfer)
+  }
+
+  private def racedChunks(
+      context: VMContext,
+      lane: WorkgroupLane,
+      kind: AccessKind,
+      start: Long,
+      transfer: Array[Byte]
+  ): Unit =
+    TensorLayout.place(transfer, start)((offset, _, count) => raced(context, lane, kind, offset, count.toLong))
 
   private def chunks(
       observer: LaunchObserver,

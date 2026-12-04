@@ -3,6 +3,7 @@ package net.kurobako.gemstone.testing
 
 private object environmentKeys {
   val BitwuzlaExe: String = "GEMSTONE_BITWUZLA_EXE"
+  val Checks: String = "GEMSTONE_CHECKS"
   val ContainerExe: String = "GEMSTONE_CONTAINER_EXE"
   val CudaCodeMode: String = "GEMSTONE_CUDA_CODE_MODE"
   val CudaNvjitlinkLibraryFile: String = "GEMSTONE_CUDA_NVJITLINK_LIBRARY_FILE"

@@ -1,6 +1,6 @@
 # Concurrency checking
 
-Status: in progress; steps 1 and 2 are done. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
+Status: in progress; steps 1, 2, and 4 are done. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
 
 ## Goal
 
@@ -63,8 +63,13 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
 
 ### 4. Shared-memory races
 
-- Barrier-interval detection on every ISA.
-- Test first with kernels that miss a barrier in a reduction, and with race-free kernels that must report nothing.
+- Done: `GEMSTONE_CHECKS=races` turns on barrier-interval detection on NVIDIA (SASS and PTX), AMDGPU, and SPIR-V, and `fail` makes a launch that raced fail with a fault. The key is a comma-separated list, so `strict` can join it in step 6. With the key unset no shadow is built.
+- One `SharedRaceShadow` per workgroup keeps, per shared byte, two writers and two readers from different lockstep units, and a workgroup barrier starts a new interval by bumping an epoch. The shadow holds no more bytes than the workgroup's shared size, and accesses outside it are not tracked. A barrier among only some threads, and a named barrier on AMDGPU, drops the recorded accesses of its participants, so it can hide a race but never invents one. A completed NVIDIA mbarrier phase orders like a full barrier, which hides races but keeps a tensor load that every thread waits for on its mbarrier from reporting. Atomics race with plain accesses only.
+- NVIDIA hooks cover tensor memory chunk loads, tensor box transfers (attributed to the issuing lane), and warpgroup matrix operand reads (attributed to the first lane of the warpgroup).
+- Lanes of one warp or wave never race with each other here, because they run each instruction together. Warp-level races on sm_70 and newer belong to step 5 or 6.
+- A report goes to the task's stderr as a print event and names kernel, workgroup, both threads, both instruction offsets, and the shared offset. Neither loader keeps source line tables, so no source line is named.
+- SPIR-V counts a control barrier whose semantics name workgroup memory, with or without ordering bits. Shared memory of another CTA in a cluster is not shadowed.
+- Test: per ISA, a reduction that misses a barrier reports a race, the same reduction with its barrier and a kernel with shared atomics report nothing, and with checks off no shadow is built.
 
 ### 5. Global-memory races
 

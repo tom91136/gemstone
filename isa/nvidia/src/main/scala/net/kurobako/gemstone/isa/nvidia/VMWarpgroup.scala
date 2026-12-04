@@ -7,6 +7,7 @@ import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchObserver.AccessKind
 
 /** Warpgroup matrix products on the VM. The VM completes each product when it issues, which the asynchronous ones
   * allow: their results and sources are undefined to every access until a `wgmma.wait_group` that covers them. Sources
@@ -74,7 +75,8 @@ private object VMWarpgroup {
       rows: Int,
       columns: Int,
       transposed: Boolean,
-      side: Side
+      side: Side,
+      first: Int
   ): Array[Long] = {
     val layout = Warpgroup.Descriptor(descriptor)
     val bits   = element.bits.raw
@@ -83,7 +85,8 @@ private object VMWarpgroup {
       val (mn, k)       = if (side == Side.B) (column, row) else (row, column)
       val (offset, bit) = layout.locate(bits = bits, mn = mn, k = k, transposed = transposed)
       val address       = VMAddressSpace.SharedBase + offset
-      val raw           = bits match {
+      VMObservation.race(context, lane(first, 0), AccessKind.Read, address, math.max(bits / 8, 1).toLong)
+      val raw = bits match {
         case 32 => context.workgroup.readShared(address, 32)
         case 16 => context.workgroup.readShared(address, 16)
         case 8  => context.workgroup.readShared(address, 8)
@@ -178,8 +181,8 @@ private object VMWarpgroup {
           }
         }
         values
-      }(descriptor => shared(context, descriptor, product.a.element, rows, depth, operation.transposeA, Side.A))
-      val right  = shared(context, b, product.b.element, k, n, operation.transposeB, Side.B)
+      }(descriptor => shared(context, descriptor, product.a.element, rows, depth, operation.transposeA, Side.A, first))
+      val right  = shared(context, b, product.b.element, k, n, operation.transposeB, Side.B, first)
       val addend = Array.ofDim[Long](rows * n)
       val d      = product.d.element
       (0 until Warpgroup.Lanes).foreach { index =>

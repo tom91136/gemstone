@@ -145,6 +145,7 @@ class ExecutionSession(
     graphics: Option[GraphicsBackend] = None,
     maxPrintEvents: Int > 0 = 16384,
     schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+    checks: ConcurrencyChecks = ConcurrencyChecks.Off,
     ipc: IpcExports = IpcExports()
 ) extends AutoCloseable {
   import ExecutionSession.*
@@ -566,8 +567,9 @@ class ExecutionSession(
   private def enqueue(current: State, program: Option[ProgramId], references: Set[AllocationId], device: Int = 0)(
       execute: Completion.Execute
   ): CompletionId = {
-    val id         = current.nextCompletion
-    val control    = TaskControl(taskLimits, onSlice = () => host.schedulePublication(id))
+    val id      = current.nextCompletion
+    val control =
+      TaskControl(taskLimits, onSlice = () => host.schedulePublication(id), races = checks.monitor(handleEvent(id, _)))
     val completion = Completion(id, program, execute, references, control, device, maxPrintEvents)
     state.set(current.copy(completions = current.completions.updated(id, completion), nextCompletion = id.next))
     pendingCompletions.enqueue(completion)
@@ -702,7 +704,7 @@ class ExecutionSession(
                     programs,
                     schedule
                   )
-                )
+                ).flatMap(done => checks.verdict(completion.control.races).map(_ => done))
                 host.retire(completion)
                 executed.left.map(failure(_))
               }

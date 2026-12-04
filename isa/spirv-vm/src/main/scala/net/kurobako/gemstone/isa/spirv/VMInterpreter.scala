@@ -473,6 +473,8 @@ private object VMInterpreter {
         case Right(value)  => value
       }
       groupState.workgroup = if (workgroupImage.isEmpty) workgroupImage else workgroupImage.clone()
+      groupState.races =
+        control.races.map(SharedRaceShadow(_, dispatch.kernelName, group, workgroupImage.length, 1)).orNull
       val executions   = mutable.ArrayBuffer.empty[InvocationState]
       val numSubgroups = (activeLocalCount.toLong + subgroup.toLong - 1L) / subgroup.toLong
       var linearLocal  = 0
@@ -693,7 +695,12 @@ private object VMInterpreter {
   // charged in batches so lanes do not contend on the shared allowance; a charge precedes every exit, so an exhausted
   // budget still wins over the outcome of the instructions it no longer covered.
   // ops are polymorphic by design, and the loops run per dispatch or per instruction of one kind
-  @SuppressWarnings(Array("scalafix:DisableSyntax.return", "scalafix:DisableSyntax.var", "bonsai:megamorphic-call"))
+  @SuppressWarnings(Array(
+    "scalafix:DisableSyntax.return",
+    "scalafix:DisableSyntax.var",
+    "scalafix:DisableSyntax.null",
+    "bonsai:megamorphic-call"
+  ))
   private def resumeInvocation(
       program: VMProgram,
       ops: Array[Op],
@@ -718,6 +725,7 @@ private object VMInterpreter {
         charged
       }
     while (execution.pc < execution.currentFunction.end) {
+      if (memory.races != null) memory.pc = execution.pc
       val result = ops(execution.pc).run(execution, memory)
       executed += 1
       execution.issued += 1L

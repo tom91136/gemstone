@@ -404,6 +404,29 @@ private object CollectiveOps {
     }
 
   /** Completes a rendezvous. */
+  private val WorkgroupMemorySemantics = 0x100L
+
+  /** A barrier whose semantics name workgroup memory starts a new race interval for the invocations that reach it. The
+    * ordering bits are not required, because producers differ on whether they set them for a bare barrier.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def orderSharedMemory(
+      memory: MemoryState,
+      participants: Vec[InvocationState],
+      scope: Int,
+      semantics: Long
+  ): Unit = memory.races match {
+    case null                     => ()
+    case shadow: SharedRaceShadow =>
+      if ((semantics & WorkgroupMemorySemantics) != 0L)
+        if (scope == Scope.Workgroup) shadow.barrier()
+        else {
+          val members = mutable.BitSet.empty
+          participants.foreach(participant => members += participant.ordinal.raw)
+          shadow.barrier(members.contains)
+        }
+  }
+
   private def combine(
       program: VMProgram,
       participants: Vec[InvocationState],
@@ -749,6 +772,7 @@ private object CollectiveOps {
           Vec.fill(participants.size)(Some(VMValue.Bits(resultType, Array(reserved))))
         )
       case CollectivePayload.Barrier(memoryScope, semantics) =>
+        orderSharedMemory(memory, participants, expected.scope, semantics)
         // Broader scopes publish to and refresh host memory. Fence once at the rendezvous, before lanes resume.
         val fence =
           if (semantics == 0L || memoryScope == Scope.Workgroup || memoryScope == Scope.Subgroup || memoryScope == 4)

@@ -11,7 +11,8 @@ class Device(
     backends: BackendRegistry,
     memory: AddressSpace,
     limits: TaskControl.Limits = TaskControl.Limits.Default,
-    schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+    schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+    checks: ConcurrencyChecks = ConcurrencyChecks.Off
 ) {
   def load(format: ProgramFormat, image: Vec[Byte]): Either[Fault, Backend.Program] = backends.load(format, image)
 
@@ -24,15 +25,17 @@ class Device(
       task: KernelTask,
       observer: Option[LaunchObserver] = None
   ): Either[Fault, Vec[Event]] = {
-    val events = ConcurrentLinkedQueue[Event]()
+    val events  = ConcurrentLinkedQueue[Event]()
+    val handler = (event: Event) => Right(events.add(event)).map(_ => ())
+    val races   = checks.monitor(handler)
     program.execute(
       task,
       TaskContext(
         observer.fold(memory)(ObservedAddressSpace(memory, _)),
-        TaskControl(limits, observer),
-        event => Right(events.add(event)).map(_ => ()),
+        TaskControl(limits, observer, races = races),
+        handler,
         schedule = schedule
       )
-    ).map(_ => Vec.from(events.asScala))
+    ).flatMap(_ => checks.verdict(races)).map(_ => Vec.from(events.asScala))
   }
 }

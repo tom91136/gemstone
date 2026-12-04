@@ -900,7 +900,7 @@ private[isa] class VMMachineOps(val context: VMContext)
       start: Long,
       transfer: Array[Byte]
   )(inline next: => Flow[Unit]): Flow[Unit] = {
-    VMObservation.box(context, lane, AccessKind.Write, start, transfer)
+    VMObservation.box(context, lane, AccessKind.Write, cta, start, transfer)
     TensorLayout.place(transfer, start)((offset, from, count) => cta.writeSharedBytes(offset, transfer, from, count))
     next
   }
@@ -911,7 +911,7 @@ private[isa] class VMMachineOps(val context: VMContext)
       start: Long,
       transfer: Array[Byte]
   )(inline next: => Flow[Unit]): Flow[Unit] = {
-    VMObservation.box(context, lane, AccessKind.Read, start, transfer)
+    VMObservation.box(context, lane, AccessKind.Read, cta, start, transfer)
     VMObservation.asynchronous(context, lane, TensorLayout.fact(transfer, TensorLayout.Fact.Bytes))
     TensorLayout.place(transfer, start)((offset, from, count) => cta.readSharedBytes(offset, transfer, from, count))
     next
@@ -1141,7 +1141,7 @@ private[isa] class VMMachineOps(val context: VMContext)
   inline def loadChunk(lane: WorkgroupLane, cta: VMWorkgroup, offset: Long, packing: Matrix.Packing)(
       inline next: Array[Byte] => Flow[Unit]
   ): Flow[Unit] = {
-    VMObservation.shared(context, lane, AccessKind.Read, offset, 16L)
+    VMObservation.shared(context, lane, AccessKind.Read, VMTensorMemory.address(cta, offset), 16L)
     next(packing.unpack(VMTensorMemory.chunk(cta, offset)))
   }
 }

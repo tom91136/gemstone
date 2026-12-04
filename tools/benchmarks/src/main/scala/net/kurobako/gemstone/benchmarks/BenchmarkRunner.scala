@@ -148,8 +148,14 @@ object BenchmarkRunner {
     }
   }
 
-  def launch(observe: Boolean): LaunchControl =
-    if (observe) () => TaskControl(observer = Some(ProfileRecorder())) else () => TaskControl()
+  def launch(observe: Boolean): LaunchControl = {
+    val checks = ConcurrencyChecks.fromEnvironment(sys.env).fold(error => sys.error(error), identity)
+    () =>
+      TaskControl(
+        observer = Option.when(observe)(ProfileRecorder()),
+        races = checks.monitor(_ => Right(()))
+      )
+  }
 
   def record(benchmark: LaunchControl => BenchmarkSample): Either[String, ProfileStream] = {
     val recorder = ProfileRecorder()

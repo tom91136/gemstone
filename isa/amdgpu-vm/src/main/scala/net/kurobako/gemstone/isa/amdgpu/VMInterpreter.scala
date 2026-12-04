@@ -405,7 +405,8 @@ private object VMInterpreter {
       waveCount.unsafe[Int > 0]
     )
     private val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
-    private val waves    = Array.tabulate(waveCount) { waveIndex =>
+    barriers.races = control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize)).orNull
+    private val waves = Array.tabulate(waveCount) { waveIndex =>
       val start = waveIndex * waveSize
       val lanes = math.min(waveSize, localCount - start).unsafe[Int where Between[1, 64]]
       WaveRun(
@@ -490,7 +491,10 @@ private object VMInterpreter {
         val waiting = arrived.count(identity)
         if (live == 0) Right(Residency.Complete)
         else {
-          if (waiting == live) java.util.Arrays.fill(arrived, false)
+          if (waiting == live) {
+            java.util.Arrays.fill(arrived, false)
+            if (barriers.races != null) barriers.races.nn.barrier()
+          }
           Right(if (progressed) Residency.Progressed else Residency.Stalled)
         }
       }
@@ -521,15 +525,17 @@ private object VMInterpreter {
     )
     val waves    = Array.ofDim[WaveRun | Null](waveCount)
     val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
+    barriers.races = control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize)).orNull
     // A wave can end before others reach a barrier in divergent control flow; it must not restart next round.
     val finished              = Array.ofDim[Boolean](waveCount)
     val order                 = if (schedule eq ConcurrencySchedule.Fixed) null else Array.ofDim[Int](waveCount)
     var complete              = false
     var failure: Fault | Null = null
     while (!complete && failure == null) {
-      var waiting = 0
-      var blocked = 0
-      var live    = 0
+      var waiting   = 0
+      var blocked   = 0
+      var live      = 0
+      var atBarrier = 0
       if (order eq null) {
         var waveIndex = 0
         while (waveIndex < waveCount && failure == null) {
@@ -561,6 +567,7 @@ private object VMInterpreter {
               case Right(WaveBoundary.Barrier) =>
                 waves(waveIndex) = wave
                 waiting += 1
+                atBarrier += 1
               case Right(WaveBoundary.Suspended) =>
                 waves(waveIndex) = wave
                 waiting += 1
@@ -618,6 +625,7 @@ private object VMInterpreter {
             case Right(WaveBoundary.Barrier) =>
               waves(waveIndex) = wave
               waiting += 1
+              atBarrier += 1
             case Right(WaveBoundary.Suspended) =>
               waves(waveIndex) = wave
               waiting += 1
@@ -630,6 +638,7 @@ private object VMInterpreter {
           step += 1
         }
       }
+      if (failure == null && live > 0 && atBarrier == live && barriers.races != null) barriers.races.nn.barrier()
       if (failure == null)
         if (live == 0 || waiting == 0) complete = true
         else if (blocked == live)
@@ -4836,7 +4845,22 @@ private object VMInterpreter {
     ): Unit = observer.access(workgroupLane(lane), space, kind, address, bytes.unsafe[Int >= 0])
 
     /** Reports an access to where `located` resolved it, which a discarded one does not reach. */
-    private def seen(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit =
+    private def raced(lane: Lane, kind: LaunchObserver.AccessKind, offset: Long, bytes: Int): Unit =
+      barriers.races.nn.access(
+        workgroupLane(lane),
+        instructionOffsets(instructionIndex).toLong,
+        write = kind != LaunchObserver.AccessKind.Read,
+        atomic = kind == LaunchObserver.AccessKind.Atomic,
+        offset = offset,
+        bytes = bytes
+      )
+
+    private def seen(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit = {
+      if (barriers.races != null && located == Location.Local) raced(lane, kind, ldsOffset(at), bytes)
+      observed(lane, kind, at, bytes)
+    }
+
+    private def observed(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit =
       observer.observed(watcher =>
         located match {
           case Location.Global    => emit(watcher, lane, Space.Global, kind, at, bytes)
@@ -4847,8 +4871,10 @@ private object VMInterpreter {
         }
       )
 
-    private def seenShared(lane: Lane, kind: LaunchObserver.AccessKind, address: Long, bytes: Int): Unit =
+    private def seenShared(lane: Lane, kind: LaunchObserver.AccessKind, address: Long, bytes: Int): Unit = {
+      if (barriers.races != null) raced(lane, kind, ldsOffset(address), bytes)
       observer.observed(emit(_, lane, Space.Shared, kind, ldsOffset(address), bytes))
+    }
 
     /** A scalar access has no lane of its own, so it is reported from the wave's first. */
     private def seenScalar(kind: LaunchObserver.AccessKind, at: Long, bytes: Long): Unit =
