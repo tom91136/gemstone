@@ -15,7 +15,7 @@ class SharedRaceHooksSuite extends Suite {
 
   private class Fixture {
     val monitor: RaceMonitor     = RaceMonitor(_ => Right(()))
-    val shadow: SharedRaceShadow = SharedRaceShadow(monitor, "k", Coordinates(0, 0, 0), 4096, 32)
+    val shadow: SharedRaceShadow = SharedRaceShadow(monitor, "k", Coordinates(0, 0, 0), 4096, 32, 64)
     val workgroup: VMWorkgroup   = VMWorkgroup(lanes)
     val context: VMContext       = VMContext(
       kernel(Vec(Instruction.NoOp)),

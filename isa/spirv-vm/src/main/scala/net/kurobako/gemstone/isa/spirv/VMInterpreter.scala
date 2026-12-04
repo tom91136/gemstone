@@ -491,7 +491,14 @@ private object VMInterpreter {
       }
       groupState.workgroup = if (workgroupImage.isEmpty) workgroupImage else workgroupImage.clone()
       groupState.races =
-        control.races.map(SharedRaceShadow(_, dispatch.kernelName, group, workgroupImage.length, 1)).orNull
+        control.races.map(SharedRaceShadow(
+          _,
+          dispatch.kernelName,
+          group,
+          workgroupImage.length,
+          1,
+          activeLocalCount
+        )).orNull
       groupState.global = globalRaces match {
         case null                      => null
         case checked: GlobalRaceShadow =>

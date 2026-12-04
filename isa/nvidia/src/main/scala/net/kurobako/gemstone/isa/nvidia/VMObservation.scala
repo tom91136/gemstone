@@ -45,6 +45,13 @@ private object VMObservation {
         }
     }
 
+  def released(context: VMContext, lane: WorkgroupLane, address: Long): Unit =
+    context.races match {
+      case null                     => ()
+      case shadow: SharedRaceShadow =>
+        VMAsync.mbarrier(context, address).foreach(found => if (found.races eq shadow) found.released(lane.toInt))
+    }
+
   def waited(context: VMContext, lane: WorkgroupLane, address: Long): Unit =
     context.races match {
       case null                     => ()

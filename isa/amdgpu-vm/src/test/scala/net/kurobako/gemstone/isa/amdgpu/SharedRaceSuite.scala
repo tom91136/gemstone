@@ -101,7 +101,7 @@ class SharedRaceSuite extends Suite {
 
   test("a named barrier orders the accesses of the waves that joined it and no others") {
     val checked  = monitor()
-    val shadow   = SharedRaceShadow(checked, "k", Coordinates(0, 0, 0), 64, 64)
+    val shadow   = SharedRaceShadow(checked, "k", Coordinates(0, 0, 0), 64, 64, 256)
     val barriers = VMState.WorkgroupBarriers(4, named = true)
     barriers.races = shadow
     assertEquals(barriers.initialise(1, 2), Right(()))

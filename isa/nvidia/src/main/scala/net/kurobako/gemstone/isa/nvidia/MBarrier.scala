@@ -54,8 +54,16 @@ private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
     */
   var races: SharedRaceShadow | Null = null
 
-  /** The number the race shadow gave the last completed phase. */
-  var completion = 0
+  private val tickets = scala.collection.mutable.ArrayBuffer.empty[SharedRaceShadow.Ticket]
+
+  /** What the arrivals of the last completed phase released, for the threads that wait on it. */
+  var completion: Array[SharedRaceShadow.Ticket] = Array.empty[SharedRaceShadow.Ticket]
+
+  /** `thread` arrives or completes a transaction, which releases what it accessed so far. */
+  def released(thread: Int): Unit = races match {
+    case null                     => ()
+    case shadow: SharedRaceShadow => tickets += shadow.arrival(thread)
+  }
 
   def state: Long =
     (((MaximumCount + 1L - expected) & MaximumCount) << 1) |
@@ -109,7 +117,7 @@ private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
   private def completePhase(): Unit =
     if (pendingArrivals == 0 && pendingBytes == 0 && !exhausted) {
       phase += 1L
-      if (races != null) completion = races.nn.completed()
+      if (races != null) { completion = tickets.toArray; tickets.clear() }
       pendingArrivals = expected
       exhausted = expected == 0
     }

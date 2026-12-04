@@ -9,10 +9,10 @@ class SharedRaceShadowSuite extends Suite {
 
   private val origin = Coordinates(0, 0, 0)
 
-  private class Fixture(unitLanes: Int = 1, sharedBytes: Int = 1 << 22) {
+  private class Fixture(unitLanes: Int = 1, sharedBytes: Int = 1 << 22, groupThreads: Int = 2048) {
     val printed: ArrayBuffer[Event] = ArrayBuffer.empty[Event]
     val monitor: RaceMonitor        = RaceMonitor { event => printed += event; Right(()) }
-    val shadow: SharedRaceShadow    = SharedRaceShadow(monitor, "k", origin, sharedBytes, unitLanes)
+    val shadow: SharedRaceShadow    = SharedRaceShadow(monitor, "k", origin, sharedBytes, unitLanes, groupThreads)
   }
 
   test("a write and a read by different threads in one interval race") {
@@ -143,7 +143,7 @@ class SharedRaceShadowSuite extends Suite {
   test("a monitor that must fail reports a fault once a race is seen") {
     val monitor: RaceMonitor = RaceMonitor(_ => Right(()))
     assertEquals(monitor.verdict(failOnRace = true), Right(()))
-    val shadow = SharedRaceShadow(monitor, "k", origin, 16, 1)
+    val shadow = SharedRaceShadow(monitor, "k", origin, 16, 1, 64)
     shadow.access(0, 1L, write = true, atomic = false, offset = 0L, bytes = 1)
     shadow.access(1, 2L, write = true, atomic = false, offset = 0L, bytes = 1)
     assert(monitor.verdict(failOnRace = true).isLeft)
@@ -193,6 +193,60 @@ class SharedRaceShadowSuite extends Suite {
     assertEquals(f.monitor.detected, 0L)
   }
 
+  test("a barrier of some threads does not order their earlier accesses before the other threads") {
+    val f = Fixture()
+    f.shadow.access(0, 1L, write = true, atomic = false, offset = 0L, bytes = 4)
+    f.shadow.barrier(thread => thread < 32)
+    f.shadow.access(1, 2L, write = false, atomic = false, offset = 0L, bytes = 4)
+    assertEquals(f.monitor.detected, 0L)
+    f.shadow.access(32, 3L, write = false, atomic = false, offset = 0L, bytes = 4)
+    assertEquals(f.monitor.detected, 1L)
+    val race = f.monitor.reports.head
+    assertEquals((race.first.thread, race.second.thread), (0, 32))
+  }
+
+  test("a barrier of some threads orders the order it carried: a chain of two barriers reaches the third thread") {
+    val f = Fixture()
+    f.shadow.access(0, 1L, write = true, atomic = false, offset = 0L, bytes = 4)
+    f.shadow.barrier(thread => thread == 0 || thread == 1)
+    f.shadow.barrier(thread => thread == 1 || thread == 2)
+    f.shadow.access(2, 2L, write = false, atomic = false, offset = 0L, bytes = 4)
+    assertEquals(f.monitor.detected, 0L)
+  }
+
+  test("a write after a thread's arrival is not ordered by the completion it did not release") {
+    val f     = Fixture()
+    val first = f.shadow.arrival(1)
+    f.shadow.access(1, 1L, write = true, atomic = false, offset = 0L, bytes = 4)
+    val second = f.shadow.arrival(2)
+    f.shadow.waited(3, Array(first, second))
+    f.shadow.access(3, 2L, write = false, atomic = false, offset = 0L, bytes = 4)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("a write before a thread's arrival is ordered for the threads that waited and not for the others") {
+    val f = Fixture()
+    f.shadow.access(1, 1L, write = true, atomic = false, offset = 0L, bytes = 4)
+    val first  = f.shadow.arrival(1)
+    val second = f.shadow.arrival(2)
+    f.shadow.waited(3, Array(first, second))
+    f.shadow.access(3, 2L, write = false, atomic = false, offset = 0L, bytes = 4)
+    assertEquals(f.monitor.detected, 0L)
+    f.shadow.access(4, 3L, write = false, atomic = false, offset = 0L, bytes = 4)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("what a releasing thread learned from an earlier completion reaches the thread that waits on its barrier") {
+    val f = Fixture()
+    f.shadow.access(1, 1L, write = true, atomic = false, offset = 0L, bytes = 4)
+    val producer = f.shadow.arrival(1)
+    f.shadow.waited(2, Array(producer))
+    val relay = f.shadow.arrival(2)
+    f.shadow.waited(3, Array(relay))
+    f.shadow.access(3, 2L, write = false, atomic = false, offset = 0L, bytes = 4)
+    assertEquals(f.monitor.detected, 0L)
+  }
+
   test("a shadow another thread builds does not move the count the calling thread reads") {
     val before  = SharedRaceShadow.created
     val builder = Thread { () => Fixture(); () }
@@ -201,5 +255,68 @@ class SharedRaceShadowSuite extends Suite {
     assertEquals(SharedRaceShadow.created, before)
     Fixture()
     assertEquals(SharedRaceShadow.created, before + 1L)
+  }
+
+  private def read(f: Fixture, thread: Int, site: Long, offset: Long = 0L): Unit =
+    f.shadow.access(thread, site, write = false, atomic = false, offset = offset, bytes = 4)
+
+  private def write(f: Fixture, thread: Int, site: Long, offset: Long = 0L): Unit =
+    f.shadow.access(thread, site, write = true, atomic = false, offset = offset, bytes = 4)
+
+  test("a re-read after an ordering is stamped after it, so a later write by the ordered thread still races") {
+    val f = Fixture()
+    read(f, 1, 1L)
+    f.shadow.barrier(Set(1, 2).contains)
+    read(f, 1, 2L)
+    write(f, 2, 3L)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("an mbarrier waiter is not ordered after what the arriver accessed after arriving") {
+    val f      = Fixture()
+    val ticket = f.shadow.arrival(1)
+    write(f, 1, 1L)
+    f.shadow.barrier(Set(1, 2).contains)
+    f.shadow.waited(3, Array(ticket))
+    read(f, 3, 2L)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("an mbarrier waiter is not ordered after what another thread wrote after the arriver arrived") {
+    val f      = Fixture()
+    val ticket = f.shadow.arrival(1)
+    write(f, 2, 1L, 8L)
+    f.shadow.barrier(Set(1, 2).contains)
+    f.shadow.waited(3, Array(ticket))
+    read(f, 3, 2L, 8L)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("a third reader after a barrier is kept and races with a later writer") {
+    val f = Fixture()
+    read(f, 1, 1L)
+    read(f, 2, 2L)
+    f.shadow.barrier(Set(1, 2, 4).contains)
+    read(f, 3, 3L)
+    write(f, 4, 4L)
+    assert(f.monitor.reports.exists(race => race.first.thread == 3 && race.second.thread == 4), f.printed.toString)
+  }
+
+  test("a third writer after a barrier is kept and races with a later reader") {
+    val f = Fixture()
+    write(f, 1, 1L)
+    write(f, 2, 2L)
+    f.shadow.barrier(Set(1, 2, 4).contains)
+    write(f, 3, 3L)
+    read(f, 4, 4L)
+    assert(f.monitor.reports.exists(race => race.first.thread == 3 && race.second.thread == 4), f.printed.toString)
+  }
+
+  test("a barrier reaches a participant above the 1024th thread that touched nothing before it") {
+    val f = Fixture()
+    write(f, 0, 1L)
+    f.shadow.barrier(Set(0, 1100).contains)
+    read(f, 1100, 2L)
+    assertEquals(f.monitor.reports.map(_.describe), Vector.empty)
   }
 }

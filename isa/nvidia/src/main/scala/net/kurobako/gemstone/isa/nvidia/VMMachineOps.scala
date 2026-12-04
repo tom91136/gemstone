@@ -722,6 +722,8 @@ private[isa] class VMMachineOps(val context: VMContext)
       bytes: Long
   )(inline next: => Flow[Unit]): Flow[Unit] = {
     VMObservation.transfer(context, lane, cta, barrier, bytes)
+    if (cta eq context.workgroup)
+      cta.mbarrier(barrier).foreach(found => if (found.races eq context.races) found.released(lane.toInt))
     VMAsync.complete(cta, barrier, bytes) match {
       case Left(fault) => Left(fault)
       case _           => next
@@ -960,21 +962,26 @@ private[isa] class VMMachineOps(val context: VMContext)
       bytes: Long,
       drop: Boolean,
       complete: Boolean
-  )(inline next: Long => Flow[Unit]): Flow[Unit] =
+  )(inline next: Long => Flow[Unit]): Flow[Unit] = {
+    VMObservation.released(context, lane, barrier)
     VMAsync.mbarrier(context, barrier).flatMap(_.arrive(count, bytes, drop, complete)) match {
       case Left(fault)  => Left(fault)
       case Right(token) =>
         VMObservation.barrier(context, lane, AsyncKind.Arrive, barrier, bytes)
         next(token)
     }
+  }
 
   inline def mbarrierTransaction(lane: WorkgroupLane, barrier: Long, bytes: Long, complete: Boolean)(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = VMMachineOps.mbarrierTransaction(context, barrier, bytes, complete) match {
-    case Left(fault) => Left(fault)
-    case _           =>
-      VMObservation.barrier(context, lane, if (complete) AsyncKind.Complete else AsyncKind.Expect, barrier, bytes)
-      next
+  ): Flow[Unit] = {
+    if (complete) VMObservation.released(context, lane, barrier)
+    VMMachineOps.mbarrierTransaction(context, barrier, bytes, complete) match {
+      case Left(fault) => Left(fault)
+      case _           =>
+        VMObservation.barrier(context, lane, if (complete) AsyncKind.Complete else AsyncKind.Expect, barrier, bytes)
+        next
+    }
   }
 
   inline def mbarrierTest(lane: WorkgroupLane, barrier: Long, phase: Long, parity: Boolean)(

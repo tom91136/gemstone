@@ -431,7 +431,8 @@ private object VMInterpreter {
       waveCount.unsafe[Int > 0]
     )
     private val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
-    barriers.races = control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize)).orNull
+    barriers.races =
+      control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize, waveCount * waveSize)).orNull
     barriers.global = globalGroup(slices.globalRaces, dispatch, group)
     private val waves = Array.tabulate(waveCount) { waveIndex =>
       val start = waveIndex * waveSize
@@ -556,7 +557,8 @@ private object VMInterpreter {
     )
     val waves    = Array.ofDim[WaveRun | Null](waveCount)
     val barriers = WorkgroupBarriers(waveCount, program.isa == ISA.CDNA5)
-    barriers.races = control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize)).orNull
+    barriers.races =
+      control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize, waveCount * waveSize)).orNull
     barriers.global = globalGroup(slices.globalRaces, dispatch, group)
     // A wave can end before others reach a barrier in divergent control flow; it must not restart next round.
     val finished              = Array.ofDim[Boolean](waveCount)

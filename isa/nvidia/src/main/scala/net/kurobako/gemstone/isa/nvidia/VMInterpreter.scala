@@ -852,7 +852,7 @@ private[isa] object VMInterpreter {
     private val effects     = block.effects
     private val sharedBytes = math.min(kernel.staticSharedBytes.raw + dynamicSharedBytes.raw, Int.MaxValue.toLong).toInt
     private val races: SharedRaceShadow | Null =
-      device.control.races.map(SharedRaceShadow(_, kernel.name.raw, group, sharedBytes, 32)).orNull
+      device.control.races.map(SharedRaceShadow(_, kernel.name.raw, group, sharedBytes, 32, block.laneCount.raw)).orNull
     workgroup.races = races
     private val groupRace: GlobalRaceShadow.GroupRace | Null = device.globalRaces match {
       case null                     => null

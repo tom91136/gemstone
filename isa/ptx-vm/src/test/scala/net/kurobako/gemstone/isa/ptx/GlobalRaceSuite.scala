@@ -162,6 +162,77 @@ class GlobalRaceSuite extends Suite {
     assertEquals(apart.reports.map(_.describe), Vector.empty)
   }
 
+  private def arrivals(before: String, after: String) = header ++ Vector(
+    ".visible .entry arrivals(.param .u64 data, .param .u64 out) {",
+    ".shared .align 8 .b64 bar;",
+    ".shared .align 4 .b32 cell;",
+    ".reg .u32 %t,%v;",
+    ".reg .u64 %state;",
+    ".reg .pred %zero,%a,%b,%c,%p;",
+    "mov.u32 %t,%tid.x;",
+    "setp.eq.u32 %zero,%t,0;",
+    "@%zero mbarrier.init.shared::cta.b64 [bar],2;",
+    "bar.sync 0;",
+    "mov.u32 %v,5;",
+    "setp.eq.u32 %a,%t,32;",
+    "setp.eq.u32 %b,%t,64;",
+    "setp.eq.u32 %c,%t,96;",
+    "@!%a bra AFTERA;",
+    before,
+    "mbarrier.arrive.shared::cta.b64 %state,[bar];",
+    after,
+    "AFTERA:",
+    "@!%b bra AFTERB;",
+    "mbarrier.arrive.shared::cta.b64 %state,[bar];",
+    "AFTERB:",
+    "@!%c bra DONE;",
+    "WAIT:",
+    "mbarrier.test_wait.parity.shared::cta.b64 %p,[bar],0;",
+    "@!%p bra WAIT;",
+    "ld.shared.u32 %v,[cell];",
+    "DONE:",
+    "ret;",
+    "}"
+  )
+
+  private val partial = header ++ Vector(
+    ".visible .entry partial(.param .u64 data, .param .u64 out) {",
+    ".shared .align 4 .b32 cell;",
+    ".reg .u32 %t,%v;",
+    ".reg .pred %zero,%reader;",
+    "mov.u32 %t,%tid.x;",
+    "mov.u32 %v,5;",
+    "setp.eq.u32 %zero,%t,0;",
+    "@%zero st.shared.u32 [cell],%v;",
+    "setp.lt.u32 %reader,%t,32;",
+    "@!%reader bra OTHER;",
+    "bar.sync 1, 32;",
+    "bra DONE;",
+    "OTHER:",
+    "setp.eq.u32 %reader,%t,32;",
+    "@!%reader bra DONE;",
+    "ld.shared.u32 %v,[cell];",
+    "DONE:",
+    "ret;",
+    "}"
+  )
+
+  test("a write after a thread's mbarrier arrival is not ordered for the thread that waited on the completion") {
+    val write   = "st.shared.u32 [cell],%v;"
+    val checked = monitor()
+    assertEquals(run(arrivals("", write), 1, Some(checked), 128)._1, Right(()))
+    assert(checked.reports.exists(race => Set(race.first.thread, race.second.thread) == Set(32, 96)), "no race")
+    val ordered = monitor()
+    assertEquals(run(arrivals(write, ""), 1, Some(ordered), 128)._1, Right(()))
+    assertEquals(ordered.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a named barrier of one warp does not order its writes before a thread of another warp") {
+    val checked = monitor()
+    assertEquals(run(partial, 1, Some(checked), 64)._1, Right(()))
+    assert(checked.reports.exists(race => Set(race.first.thread, race.second.thread) == Set(0, 32)), "no race")
+  }
+
   private def ordinal(lines: Vector[String], text: String): Long =
     lines.filterNot(line => line.isEmpty || line.startsWith(".") || line.endsWith(":") || line == "}").indexWhere(
       _.startsWith(text)
