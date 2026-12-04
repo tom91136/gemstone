@@ -36,6 +36,48 @@ private object VMLowering {
     ops
   }
 
+  /** The pcs at which a seeded schedule may switch to another invocation: instructions that access or order memory. */
+  def memoryPoints(program: VMProgram): Array[Boolean] =
+    Array.tabulate(program.module.instructions.size)(pc => isMemoryPoint(program.module.instructions(pc).opcode))
+
+  private val memoryPrefixes = Seq(
+    "OpAtomic",
+    "OpImageSample",
+    "OpImageFetch",
+    "OpImageRead",
+    "OpImageWrite",
+    "OpImageGather",
+    "OpImageDrefGather",
+    "OpImageSparseSample",
+    "OpImageSparseFetch",
+    "OpImageSparseRead",
+    "OpImageSparseGather",
+    "OpImageSparseDrefGather",
+    "OpCooperativeMatrixLoad",
+    "OpCooperativeMatrixStore",
+    "OpCooperativeVectorLoad",
+    "OpCooperativeVectorStore",
+    "OpCooperativeVectorOuterProductAccumulate",
+    "OpCooperativeVectorReduceSumAccumulate",
+    "OpGroupAsyncCopy",
+    "OpReadPipe",
+    "OpWritePipe",
+    "OpReservedReadPipe",
+    "OpReservedWritePipe",
+    "OpPredicatedLoad",
+    "OpPredicatedStore",
+    "OpSubgroupBlockRead",
+    "OpSubgroupBlockWrite",
+    "OpSubgroupImageBlock",
+    "OpSubgroupImageMediaBlock",
+    "OpTensorRead",
+    "OpTensorWrite"
+  )
+
+  def isMemoryPoint(opcode: String): Boolean =
+    opcode == "OpLoad" || opcode == "OpStore" || opcode == "OpCopyMemory" || opcode == "OpCopyMemorySized" ||
+      opcode == "OpMemoryBarrier" || memoryPrefixes.exists(opcode.startsWith)
+
   /** The op families in the order lowering tries them, each with what its ops run. */
   def families(site: Site): Vec[(String, PartialFunction[Instruction, Op])] = Vec(
     "labels, branches, calls and returns"                   -> ControlOps.lower(site),

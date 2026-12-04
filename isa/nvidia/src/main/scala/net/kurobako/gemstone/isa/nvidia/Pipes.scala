@@ -22,6 +22,19 @@ object Pipes {
     case _ => false
   }
 
+  /** Whether a seeded schedule may switch to another cohort after the instruction. */
+  def switchesSchedule(instruction: Instruction): Boolean = reachesMemory(instruction) ||
+    (instruction match {
+      case Instruction.Fence                                                                         => true
+      case Instruction.Tensor(_: (Matrix.Operation.LoadMatrix | Matrix.Operation.WarpgroupMultiply)) => true
+      case _: (Instruction.MBarrierInit | Instruction.MBarrierArrive | Instruction.MBarrierPending |
+            Instruction.MBarrierTransaction | Instruction.MBarrierTest | Instruction.MBarrierInvalidate |
+            Instruction.AsyncBulkFill | Instruction.AsyncSharedReduce | Instruction.AsyncTensor |
+            Instruction.TensorMapReplace | Instruction.TensorMemoryShift | Instruction.TensorMemoryCommit |
+            Instruction.TensorMemoryMultiply) => true
+      case _ => false
+    })
+
   def of(instruction: Instruction): Option[Pipe] = instruction match {
     case _: (Instruction.Tensor | Instruction.TensorMemoryMultiply) => Some(Pipe.Tensor)
     case _: (Instruction.IntegerUnary | Instruction.BitFind | Instruction.CompareSetCombined |

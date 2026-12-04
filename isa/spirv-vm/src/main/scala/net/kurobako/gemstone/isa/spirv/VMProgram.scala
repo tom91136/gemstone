@@ -232,6 +232,8 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   val usesNonUniformCollectives: Boolean = module.instructions.exists(VMCollectives.isNonUniform)
 
+  lazy val memoryPoints: Array[Boolean] = VMLowering.memoryPoints(this)
+
   private val typeTable: Array[Option[RuntimeType]] = {
     val table = Array.fill[Option[RuntimeType]](idBound)(None)
     types.foreach { case (id, value) => table(id) = Some(value) }

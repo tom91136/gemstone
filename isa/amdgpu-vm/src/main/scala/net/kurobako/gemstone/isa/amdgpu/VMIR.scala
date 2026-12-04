@@ -1659,6 +1659,10 @@ private object VMIR {
       }
     }
 
+    /** Which instructions end a wave's turn under a seeded schedule. */
+    lazy val memoryPoints: Array[Boolean] =
+      Array.tabulate(instructions.size)(index => MemoryPoints.of(instructions(index)))
+
     /** The registers and state each instruction reads and writes, as a launch records them. */
     lazy val uses: Vec[RegisterUse] = {
       val stream = CodeStream(textBytes, source.mode)

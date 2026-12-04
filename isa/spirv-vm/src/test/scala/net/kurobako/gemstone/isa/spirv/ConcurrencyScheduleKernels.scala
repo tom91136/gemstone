@@ -18,6 +18,7 @@ object ConcurrencyScheduleKernels {
     %fn = OpTypeFunction %void %uint_ptr
     %zero = OpConstant %uint 0
     %one = OpConstant %uint 1
+    %relaxed = OpConstant %uint 0
     %workgroup = OpVariable %id_vector_ptr Input
     %main = OpFunction %void None %fn
     %out = OpFunctionParameter %uint_ptr
@@ -47,9 +48,7 @@ object ConcurrencyScheduleKernels {
     OpBranchConditional %is_waiter %increment %done
     %increment = OpLabel
     %slot = OpPtrAccessChain %uint_ptr %out %one
-    %count = OpLoad %uint %slot
-    %next = OpIAdd %uint %count %one
-    OpStore %slot %next
+    %count = OpAtomicIAdd %uint %slot %one %relaxed %one
     OpBranch %done
     %done = OpLabel
     OpReturn

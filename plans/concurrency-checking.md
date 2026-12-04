@@ -1,6 +1,6 @@
 # Concurrency checking
 
-Status: in progress; steps 1, 2, and 4 are done. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
+Status: in progress; steps 1 to 4 are done. It comes before `ecosystem-conformance.md` and `workload-corpus.md`, which need it to tell a race in a program from a defect in the emulator.
 
 ## Goal
 
@@ -58,8 +58,10 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
 
 ### 3. Memory scheduling points and PCT
 
-- Switch points at memory, atomic, and fence instructions, and the PCT schedule.
-- Measure the cost against the fixed order on the benchmark cases.
+- Done: under a seeded schedule a wave, cohort, or invocation gives up its turn after each memory, atomic, or fence instruction, and the schedule's `pick` chooses the next one inside the workgroup. AMDGPU ends a wave's slice with a `Switched` boundary at the instructions `MemoryPoints` names, NVIDIA keeps running a cohort until its next memory, fence, mbarrier, tensor, or async-copy instruction or a divergence, and SPIR-V preempts an invocation after an `OpLoad`, `OpStore`, `OpCopyMemory*`, `OpAtomic*`, `OpMemoryBarrier`, or an image, cooperative-matrix, or async-copy opcode. AMDGPU hostcalls are switch points too, and a seeded sweep across waves skips waves blocked on a semaphore or barrier until another wave progresses, so waiting waves cannot raise a false hang. ALU instructions are not switch points. SPIR-V cannot tell a private variable from shared memory at lowering, so its private accesses are switch points too. The fixed schedule consults none of this.
+- Done: `pct:<seed>:<depth>` parses to `ConcurrencySchedule.Pct`. Threads get random priorities, the highest runnable priority runs, and `depth - 1` distinct change points each demote the thread that took that step below every thread demoted before it (depth is at most 4096). The launch length is unknown, so the change points fall log-uniformly over the first 2^24 steps, which keeps the bound within a small factor of a known length at any scale but is not the published bound. A thread that yields, blocks, or takes 4096 steps in a row drops below the others, so a spin cannot starve the thread that releases it. Across workgroups a PCT launch uses the random sweep.
+- Done: a replay of a PCT launch from its checkpoint matches the launch, as for `random`.
+- Measured on the benchmark cases (7950x under load 15, four pinned cores, JFR off, base and new alternating): the fixed schedule is not slower beyond the spread between rounds of the same build, with new/base medians of 0.84 to 1.07 over 11 cases in 4 rounds, and 1.33 for `amdgpu-alu` and 1.07 for `ptx-generic-shared`, which read 0.92 and 1.17 over 6 further rounds, so the host load dominates those two. Allocation per operation takes the same discrete values in both builds (`ptx-vector-add` 417 to 879 KB per operation). Under `random` and `pct` the single-wave benchmark kernels run at 0.7 to 1.3 times the fixed time, except `spirv-execution` at 2.6 and 2.7 times, and multi-warp NVIDIA kernels of 1024 lanes (`nvidia-control-flow`, `ptx-calls`) at 0.97 to 1.06 times. No benchmark case has more than one wave per AMDGPU workgroup or more than one invocation per SPIR-V workgroup, so the cost of a seeded multi-wave AMDGPU or multi-invocation SPIR-V launch is not measured.
 
 ### 4. Shared-memory races
 

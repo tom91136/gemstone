@@ -61,7 +61,7 @@ private object VMInterpreter {
 
   /** Where a wave stops: arrived at a workgroup barrier, ended, or suspended mid-flow while it waits or yields. */
   private enum WaveBoundary derives CanEqual {
-    case Barrier, End, Suspended
+    case Barrier, End, Suspended, Switched
   }
 
   private enum Residency derives CanEqual {
@@ -422,11 +422,13 @@ private object VMInterpreter {
         observer,
         gws,
         Pace.Free,
-        sliced
+        sliced,
+        schedule.seeded
       )
     }
     private val finished = Array.fill(waveCount)(false)
     private val arrived  = Array.fill(waveCount)(false)
+    private val blocked  = Array.fill(waveCount)(false)
     private val order    = if (schedule eq ConcurrencySchedule.Fixed) null else Array.ofDim[Int](waveCount)
 
     def advance(): Either[Fault, Residency] = {
@@ -446,43 +448,45 @@ private object VMInterpreter {
                 finished(waveIndex) = true
                 barriers.drop(waveIndex)
                 progressed = true
-              case Right(WaveBoundary.Suspended) => if (!wave.stalled) progressed = true
+              case Right(WaveBoundary.Suspended | WaveBoundary.Switched) => if (!wave.stalled) progressed = true
             }
           }
           waveIndex += 1
         }
       } else {
         val ordering = order.nn
-        var count    = 0
-        var w        = 0
-        while (w < waveCount) {
-          if (!finished(w) && !arrived(w)) { ordering(count) = w; count += 1 }
-          w += 1
-        }
-        var i = count - 1
-        while (i > 0) {
-          val j   = schedule.choose(i + 1)
-          val tmp = ordering(i)
-          ordering(i) = ordering(j)
-          ordering(j) = tmp
-          i -= 1
-        }
-        var step = 0
-        while (step < count && failure == null) {
-          val waveIndex = ordering(step)
-          val wave      = waves(waveIndex)
-          wave.run() match {
-            case Left(error)                 => failure = error
-            case Right(WaveBoundary.Barrier) =>
-              arrived(waveIndex) = true
-              progressed = true
-            case Right(WaveBoundary.End) =>
-              finished(waveIndex) = true
-              barriers.drop(waveIndex)
-              progressed = true
-            case Right(WaveBoundary.Suspended) => if (!wave.stalled) progressed = true
+        java.util.Arrays.fill(blocked, false)
+        var picks = 0
+        var open  = true
+        while (open && (picks < waveCount || !progressed) && failure == null) {
+          var count = 0
+          var w     = 0
+          while (w < waveCount) {
+            if (!finished(w) && !arrived(w) && !blocked(w)) { ordering(count) = w; count += 1 }
+            w += 1
           }
-          step += 1
+          if (count == 0) open = false
+          else {
+            val waveIndex = ordering(schedule.pick(ordering, count))
+            val wave      = waves(waveIndex)
+            wave.run() match {
+              case Left(error)                 => failure = error
+              case Right(WaveBoundary.Barrier) =>
+                arrived(waveIndex) = true
+                progressed = true
+              case Right(WaveBoundary.End) =>
+                finished(waveIndex) = true
+                barriers.drop(waveIndex)
+                progressed = true
+              case Right(WaveBoundary.Suspended) =>
+                schedule.yielded(waveIndex)
+                if (wave.stalled) blocked(waveIndex) = true
+                else progressed = true
+              case Right(WaveBoundary.Switched) => progressed = true
+            }
+            if (progressed) java.util.Arrays.fill(blocked, false)
+            picks += 1
+          }
         }
       }
       if (failure != null) Left(failure)
@@ -568,7 +572,7 @@ private object VMInterpreter {
                 waves(waveIndex) = wave
                 waiting += 1
                 atBarrier += 1
-              case Right(WaveBoundary.Suspended) =>
+              case Right(WaveBoundary.Suspended | WaveBoundary.Switched) =>
                 waves(waveIndex) = wave
                 waiting += 1
                 if (wave.stalled) blocked += 1
@@ -626,7 +630,7 @@ private object VMInterpreter {
               waves(waveIndex) = wave
               waiting += 1
               atBarrier += 1
-            case Right(WaveBoundary.Suspended) =>
+            case Right(WaveBoundary.Suspended | WaveBoundary.Switched) =>
               waves(waveIndex) = wave
               waiting += 1
               if (wave.stalled) blocked += 1
@@ -668,19 +672,22 @@ private object VMInterpreter {
       gws: GlobalWaveSyncResources | Null,
       pace: Pace,
       // whether a backward branch ends the wave's slice so another workgroup can run
-      sliced: Boolean = false
+      sliced: Boolean = false,
+      // whether a memory instruction ends the wave's slice so another wave can run
+      switching: Boolean = false
   ) extends AMDGPUSinks[Long, Either[Fault, Int]] with PendingMachineOps {
     private val program = slices.origin.program
     private val kernel  = program.source
     // the code the wave runs now: the dispatched program's, or that of another program it has called into
-    private var slice              = slices.origin
-    private var operations         = program.instructions
-    private var skippedOperations  = program.skipped
-    private var instructionIndices = program.instructionIndices
-    private var instructionOffsets = program.instructionOffsets
-    private var jumps              = slice.jumps
-    private var dispatchMemory     = slice.memory
-    private val waveSize           = kernel.waveSize
+    private var slice                               = slices.origin
+    private var operations                          = program.instructions
+    private var skippedOperations                   = program.skipped
+    private var memoryPoints: Array[Boolean] | Null = if (switching) program.memoryPoints else null
+    private var instructionIndices                  = program.instructionIndices
+    private var instructionOffsets                  = program.instructionOffsets
+    private var jumps                               = slice.jumps
+    private var dispatchMemory                      = slice.memory
+    private val waveSize                            = kernel.waveSize
     // Loads share their staged host reads only within this wave; workgroups run concurrently.
     private val reads = AddressSpace.ReadRangeBuffer(waveSize.widen[Int > 0])
     // the wave's ordinal within its workgroup, which the timeline names the unit by
@@ -978,6 +985,7 @@ private object VMInterpreter {
       slice = next
       operations = next.program.instructions
       skippedOperations = next.program.skipped
+      memoryPoints = if (switching) next.program.memoryPoints else null
       instructionIndices = next.program.instructionIndices
       instructionOffsets = next.program.instructionOffsets
       jumps = next.jumps
@@ -4982,7 +4990,9 @@ private object VMInterpreter {
                 // Matching the unboxed Int avoids boxed equality per instruction.
                 val next: Int = value
                 next match {
-                  case Step.Next => instructionIndex += 1
+                  case Step.Next =>
+                    if ((memoryPoints ne null) && memoryPoints.nn(instructionIndex)) boundary = WaveBoundary.Switched
+                    instructionIndex += 1
                   case Step.Exit =>
                     transition(MachineEvent.Kind.Retired, location)
                     boundary = WaveBoundary.End

@@ -25,8 +25,89 @@ class ConcurrencyScheduleSuite extends Suite {
     assert(ConcurrencySchedule.parse("random:").isLeft)
   }
 
-  test("rejects PCT schedule as unimplemented") {
-    assert(ConcurrencySchedule.parse("pct:123:5").isLeft)
+  test("parses PCT schedules with a seed and a depth") {
+    ConcurrencySchedule.parse("pct:123:5") match {
+      case Right(pct: ConcurrencySchedule.Pct) =>
+        assertEquals(pct.seed, 123L)
+        assertEquals(pct.depth, 5)
+        assert(pct.seeded)
+      case other => fail(s"expected a PCT schedule, found $other")
+    }
+    assert(ConcurrencySchedule.parse("pct:-7:1").isRight)
+  }
+
+  test("rejects malformed PCT schedules") {
+    assert(ConcurrencySchedule.parse("pct:123").isLeft)
+    assert(ConcurrencySchedule.parse("pct:123:0").isLeft)
+    assert(ConcurrencySchedule.parse("pct:x:2").isLeft)
+    assert(ConcurrencySchedule.parse("pct:1:2:3").isLeft)
+  }
+
+  private def picks(schedule: ConcurrencySchedule, ids: Array[Int], steps: Int): Seq[Int] = (1 to steps).map(_ =>
+    ids(schedule.pick(ids, ids.length))
+  )
+
+  test("PCT of depth one keeps running the highest priority thread") {
+    for (seed <- 0L until 16L) {
+      val sequence = picks(ConcurrencySchedule.Pct(seed, 1), Array(0, 1, 2, 3), 64)
+      assertEquals(sequence.distinct.size, 1)
+    }
+  }
+
+  test("PCT switches thread at most once per change point and repeats under one seed") {
+    for (seed <- 0L until 64L) {
+      val sequence = picks(ConcurrencySchedule.Pct(seed, 3), Array(0, 1, 2), 256)
+      assert(sequence.zip(sequence.tail).count { case (a, b) => a != b } <= 2, s"seed $seed: $sequence")
+      assertEquals(sequence, picks(ConcurrencySchedule.Pct(seed, 3), Array(0, 1, 2), 256))
+    }
+  }
+
+  test("PCT demotes each thread below every thread demoted before it") {
+    val seeds = (0L until 5000L).filter { seed =>
+      val points = ConcurrencySchedule.Pct(seed, 3).changePoints
+      points.length == 2 && points(0) < points(1) && points(1) <= 64
+    }
+    assert(seeds.nonEmpty)
+    seeds.foreach { seed =>
+      val second   = ConcurrencySchedule.Pct(seed, 3).changePoints(1).toInt
+      val sequence = picks(ConcurrencySchedule.Pct(seed, 3), Array(0, 1), second + 1)
+      assertNotEquals(sequence(second - 1), sequence.head, s"seed $seed: $sequence")
+      assertEquals(sequence(second), sequence.head, s"seed $seed: $sequence")
+    }
+  }
+
+  test("PCT change points are distinct") {
+    for (seed <- 0L until 2000L) {
+      val points = ConcurrencySchedule.Pct(seed, 8).changePoints
+      assertEquals(points.length, 7)
+      assertEquals(points.distinct.length, 7, s"seed $seed: ${points.toSeq}")
+    }
+  }
+
+  test("PCT starts with different thread priorities under different seeds") {
+    val firsts = (0L until 64L).map(seed => picks(ConcurrencySchedule.Pct(seed, 1), Array(0, 1, 2, 3), 1).head).toSet
+    assertEquals(firsts, Set(0, 1, 2, 3))
+  }
+
+  test("PCT runs a yielding thread after the others") {
+    val pct = ConcurrencySchedule.Pct(5L, 1)
+    val ids = Array(0, 1, 2)
+    val top = ids(pct.pick(ids, ids.length))
+    pct.yielded(top)
+    assertNotEquals(ids(pct.pick(ids, ids.length)), top)
+  }
+
+  test("PCT workgroup and launch schedules are fresh and deterministic") {
+    val pct = ConcurrencySchedule.Pct(9L, 2)
+    val ids = Array(0, 1, 2)
+    assertEquals(
+      picks(pct.forWorkgroup(Coordinates(1, 0, 0)), ids, 32),
+      picks(pct.forWorkgroup(Coordinates(1, 0, 0)), ids, 32)
+    )
+    assertEquals(
+      (1 to 8).map(_ => pct.forLaunch.choose(100)),
+      (1 to 8).map(_ => pct.forLaunch.choose(100))
+    )
   }
 
   test("rejects unknown schedules") {

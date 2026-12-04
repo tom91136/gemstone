@@ -10,6 +10,49 @@ import net.kurobako.gemstone.vm.LaunchGeometry.*
 
 trait ConcurrencyScheduleKernels { self: Suite =>
 
+  val counterSource: String =
+    """.version 7.0
+      |.target sm_70
+      |.address_size 64
+      |.visible .entry counter(.param .u64 out) {
+      |  .reg .u64 %out_addr;
+      |  .reg .u32 %value;
+      |  ld.param.u64 %out_addr, [out];
+      |  ld.global.u32 %value, [%out_addr];
+      |  add.u32 %value, %value, 1;
+      |  st.global.u32 [%out_addr], %value;
+      |  ret;
+      |}""".stripMargin
+
+  /** The first warp stores 1 then 2 to word 0; the second ANDs `polls` loads of it into word 1, which is 1 only when
+    * every load fell between the two stores.
+    */
+  def depthTwoSource(polls: Int): String =
+    (Seq(
+      ".version 7.0",
+      ".target sm_70",
+      ".address_size 64",
+      ".visible .entry depth_two(.param .u64 out) {",
+      "  .reg .u64 %out_addr, %flag_addr;",
+      "  .reg .u32 %tid, %value, %all;",
+      "  .reg .pred %p;",
+      "  ld.param.u64 %out_addr, [out];",
+      "  add.u64 %flag_addr, %out_addr, 4;",
+      "  mov.u32 %tid, %tid.x;",
+      "  setp.ge.u32 %p, %tid, 32;",
+      "  @%p bra POLL;",
+      "  st.global.u32 [%out_addr], 1;",
+      "  st.global.u32 [%out_addr], 2;",
+      "  bra.uni FINISH;",
+      "POLL:",
+      "  mov.u32 %all, 1;"
+    ) ++ (1 to polls).flatMap(_ => Seq("  ld.global.u32 %value, [%out_addr];", "  and.b32 %all, %all, %value;")) ++ Seq(
+      "  st.global.u32 [%flag_addr], %all;",
+      "FINISH:",
+      "  ret;",
+      "}"
+    )).mkString("\n")
+
   val workgroupOrderSource: String =
     """.version 8.0
       |.target sm_80

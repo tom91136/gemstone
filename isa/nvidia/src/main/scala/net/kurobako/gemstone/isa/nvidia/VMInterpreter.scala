@@ -209,11 +209,27 @@ private[isa] object VMInterpreter {
       }
     }
 
-    def choose(schedule: ConcurrencySchedule): Cohort =
+    private var ids = Array.ofDim[Int](16)
+
+    /** Removes the cohort with unit `following` when it is queued, and otherwise the one the schedule picks. */
+    def choose(schedule: ConcurrencySchedule, following: Int): Cohort =
       if (count <= 1) removeHead()
       else {
-        val total  = count
-        val choice = schedule.choose(total)
+        if (ids.length < count) ids = Array.ofDim[Int](count * 2)
+        var seen  = 0
+        var found = -1
+        var i     = 0
+        while (i < order.size) {
+          val queued = order(i).cohort
+          if (queued ne null) {
+            val unit: Int = queued.id
+            ids(seen) = unit
+            if (unit == following) found = seen
+            seen += 1
+          }
+          i += 1
+        }
+        val choice = if (found >= 0) found else schedule.pick(ids, seen)
         if (choice == 0) removeHead() else removeAt(choice)
       }
 
@@ -825,6 +841,8 @@ private[isa] object VMInterpreter {
     )
     context.spin = SpinWatch((workgroup.laneCount + 31) >> 5, pace)
     private val schedule     = device.schedule.forWorkgroup(group)
+    private val seeded       = device.schedule.seeded
+    private var following    = -1
     private var live         = initialLive
     private val ready        = ReadyQueue()
     private var runningAhead = false
@@ -1646,7 +1664,7 @@ private[isa] object VMInterpreter {
         if (ready.isEmpty || stalled > ready.size || idle >= SpinBackoff) wake()
         if (ready.isEmpty) deadlock()
       }
-      var cohort = if (schedule eq ConcurrencySchedule.Fixed) ready.removeHead() else ready.choose(schedule)
+      var cohort = if (seeded) ready.choose(schedule, following) else ready.removeHead()
       val frame  = cohort.frame
       frame.live = frame.live.intersect(live)
       val surviving = cohort.lanes.intersect(live)
@@ -1676,7 +1694,15 @@ private[isa] object VMInterpreter {
         runningAhead = frame.routine.program.runsAhead && !yielding && runAhead < RunAheadLimit &&
           diverged(cohort, frame)
         runAhead = if (runningAhead) runAhead + 1 else 0
+        val minted = units
         step(cohort, instruction)
+        if (seeded) {
+          if (yielding) schedule.yielded(cohort.id)
+          val unit: Int = cohort.id
+          following =
+            if (yielding || units != minted || Pipes.switchesSchedule(instruction.instruction)) -1
+            else unit
+        }
         runningAhead = false
         sleeping = false
       }

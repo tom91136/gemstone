@@ -79,15 +79,90 @@ class ConcurrencyScheduleSuite extends Suite with ConcurrencyScheduleKernels {
   }
 
   test("cohort order in workgroup changes with seed and reproduces under same seed and fixed default") {
-    val fixed          = runWithSchedule(ConcurrencySchedule.Fixed)
-    val resSeed0       = runWithSchedule(ConcurrencySchedule.Random(0L))
-    val repeated       = ConcurrencySchedule.Random(1L)
-    val resSeed1       = runWithSchedule(repeated)
-    val resSeed1Repeat = runWithSchedule(repeated)
+    val fixed    = runWithSchedule(ConcurrencySchedule.Fixed)
+    val outcomes = (0L until 8L).map(seed => runWithSchedule(ConcurrencySchedule.Random(seed)))
 
-    assertEquals(resSeed1, resSeed1Repeat)
-    assertNotEquals(resSeed0, resSeed1)
-    assert(fixed == resSeed0 || fixed == resSeed1)
+    assertEquals(outcomes, (0L until 8L).map(seed => runWithSchedule(ConcurrencySchedule.Random(seed))))
+    assertEquals(outcomes.toSet, Set(100, 200))
+    assert(outcomes.contains(fixed))
+  }
+
+  private def cells(source: String, schedule: ConcurrencySchedule): (Int, Int) = {
+    val kernel = compileKernel(source)
+    val memory = DeviceMemory(64)
+    val result = execute(
+      kernel,
+      blocks = 1,
+      threads = 64,
+      arguments = Map(("out": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
+      memory = memory,
+      schedule = schedule
+    )
+    assertEquals(result, Right(()))
+    (memory.readInt32(memory.start).toOption.get, memory.readInt32(memory.start.offset(4L)).toOption.get)
+  }
+
+  test("an unsynchronised counter loses an update under some seeded schedules and repeats under one seed") {
+    val counts = (0L until 16L).map(seed => cells(counterSource, ConcurrencySchedule.Random(seed))._1)
+    assert(counts.contains(1), s"no seed lost an update: $counts")
+    assertEquals(counts, (0L until 16L).map(seed => cells(counterSource, ConcurrencySchedule.Random(seed))._1))
+    assert(cells(counterSource, ConcurrencySchedule.Fixed)._1 >= 1)
+  }
+
+  test("PCT finds an ordering bug of depth two that random seeds rarely find") {
+    val source                                                  = depthTwoSource(12)
+    def found(schedule: Long => ConcurrencySchedule): Seq[Long] = (0L until 400L).filter(seed =>
+      cells(source, schedule(seed))._2 == 1
+    )
+    val random = found(ConcurrencySchedule.Random(_))
+    val pct    = found(ConcurrencySchedule.Pct(_, 2))
+    assert(pct.nonEmpty, "PCT found no seed in 400")
+    assert(pct.size > random.size, s"PCT found ${pct.size} seeds, random ${random.size}")
+    assertEquals(pct, found(ConcurrencySchedule.Pct(_, 2)))
+    assertEquals(cells(source, ConcurrencySchedule.Fixed)._2, 0)
+  }
+
+  test("warps that wait on a named barrier until one warp arrives never report a hang under any seed") {
+    val source = """.version 7.0
+      |.target sm_70
+      |.address_size 64
+      |.visible .entry named(.param .u64 out) {
+      |  .reg .u64 %out_addr;
+      |  .reg .u32 %tid, %value;
+      |  .reg .pred %p;
+      |  ld.param.u64 %out_addr, [out];
+      |  mov.u32 %tid, %tid.x;
+      |  setp.ge.u32 %p, %tid, 32;
+      |  @%p bra WAIT;
+      |  ld.global.u32 %value, [%out_addr];
+      |  add.u32 %value, %value, 1;
+      |  st.global.u32 [%out_addr], %value;
+      |  bar.arrive 1, 128;
+      |  bra.uni FINISH;
+      |WAIT:
+      |  bar.sync 1, 128;
+      |FINISH:
+      |  ret;
+      |}""".stripMargin
+    val kernel = compileKernel(source)
+    for {
+      seed <- 0L until 32L
+      make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))
+    } {
+      val memory = DeviceMemory(64)
+      assertEquals(
+        execute(
+          kernel,
+          blocks = 1,
+          threads = 128,
+          arguments = Map(("out": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
+          memory = memory,
+          schedule = make(seed)
+        ),
+        Right(()),
+        s"seed $seed"
+      )
+    }
   }
 
   test("one seeded schedule repeats the same launch in one process") {
@@ -160,16 +235,22 @@ class ConcurrencyScheduleSuite extends Suite with ConcurrencyScheduleKernels {
       |  st.global.u32 [%rd8], %r8;
       |  ret;
       |}""".stripMargin
-    for (seed <- 0L to 3L) {
-      val (result, memory) = launch(source, 3, 8, ConcurrencySchedule.Random(seed), cooperative = true)
+    for {
+      seed <- 0L to 3L
+      make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))
+    } {
+      val (result, memory) = launch(source, 3, 8, make(seed), cooperative = true)
       assertEquals(result, Right(()))
       assertEquals(memory.words(800L, 24), Vec.fill(24)(2L))
     }
   }
 
   test("a workgroup spinning on a flag another sets completes under several seeds") {
-    for (seed <- 0L to 3L) {
-      val (result, memory) = launch(spinSource, 2, 1, ConcurrencySchedule.Random(seed))
+    for {
+      seed <- 0L to 3L
+      make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))
+    } {
+      val (result, memory) = launch(spinSource, 2, 1, make(seed))
       assertEquals(result, Right(()))
       assertEquals(memory.ints(4L, 1), Vec(1))
     }
@@ -194,4 +275,62 @@ class ConcurrencyScheduleSuite extends Suite with ConcurrencyScheduleKernels {
     assertEquals(memory.ints(0L, 1), Vec(1))
   }
 
+  private def sharedExchange(barrier: String): String =
+    Vector(
+      ".version 8.0",
+      ".target sm_80",
+      ".address_size 64",
+      ".visible .entry reduce(.param .u64 out) {",
+      ".shared .align 4 .b8 buf[256];",
+      ".reg .u64 %out,%base,%offset,%addr;",
+      ".reg .u32 %tid,%value,%other;",
+      ".reg .pred %p;",
+      "ld.param.u64 %out,[out];",
+      "mov.u32 %tid,%tid.x;",
+      "mov.u64 %base,buf;",
+      "mul.wide.u32 %offset,%tid,4;",
+      "add.u64 %addr,%base,%offset;",
+      "add.u32 %value,%tid,1;",
+      "st.shared.u32 [%addr],%value;",
+      barrier,
+      "setp.ge.u32 %p,%tid,32;",
+      "@%p bra DONE;",
+      "ld.shared.u32 %other,[%addr+128];",
+      "add.u32 %value,%value,%other;",
+      "st.global.u32 [%out],%value;",
+      "DONE:",
+      "ret;",
+      "}"
+    ).mkString("\n")
+
+  private def raceReports(schedule: ConcurrencySchedule, source: String): Vector[String] = {
+    val checked = RaceMonitor(_ => Right(()))
+    val memory  = DeviceMemory(16)
+    assertEquals(
+      execute(
+        compileKernel(source),
+        1,
+        64,
+        Map(("out": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
+        memory,
+        TaskControl(races = Some(checked)),
+        schedule = schedule
+      ),
+      Right(())
+    )
+    checked.reports.map(_.describe).toVector
+  }
+
+  test("race checking under a pct schedule reports an unordered shared exchange and not one behind a barrier") {
+    for (seed <- 0L until 16L) {
+      assert(
+        raceReports(ConcurrencySchedule.Pct(seed, 2), sharedExchange("")).nonEmpty,
+        s"seed $seed: no race reported"
+      )
+      assertEquals(
+        raceReports(ConcurrencySchedule.Pct(seed, 2), sharedExchange("bar.sync 0;")),
+        Vector.empty[String]
+      )
+    }
+  }
 }

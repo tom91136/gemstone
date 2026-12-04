@@ -18,41 +18,42 @@ import scala.util.Using
 
 class ConcurrencyReplaySuite extends Suite with ConcurrencyScheduleKernels {
 
-  test("ReplayDevice reproduces a seeded launch") {
-    Using.resource(WorkerPool(1, minGroups = 1L, minWorkItems = 1L)) { pool =>
-      val memory  = DeviceMemory(4096)
-      val backend = PTXBackend(
-        workgroups = pool,
-        text = instruction => Some(Printer.render(instruction))
-      )
-      val task = KernelTask.validated(
-        "wg_wait",
-        Dimensions(1, 1, 1),
-        Dimensions(2, 1, 1),
-        Vec(KernelTask.Argument.Memory(AllocationId(1L), 0L))
-      ).value
-      val replay = ReplayDevice(
-        BackendRegistry(Vec(backend)),
-        memory,
-        TaskControl.Limits(2000000L),
-        ConcurrencySchedule.Random(7L)
-      )
-      val checkpoints = mutable.ArrayBuffer.empty[ReplayDevice.Checkpoint]
-      val whole       = replay.launch(
-        ProgramFormat.PTXText,
-        Vec.from(spinSource.getBytes(StandardCharsets.UTF_8)),
-        task,
-        (checkpoint, _, _) => Right(checkpoints += checkpoint).map(_ => ())
-      )
-      assertEquals(whole.map(_.size), Right(0))
-      val finished = memory.ints(4L, 1)
-      assertEquals(finished, Vec(1))
+  for ((label, schedule) <- Seq("random" -> ConcurrencySchedule.Random(7L), "PCT" -> ConcurrencySchedule.Pct(7L, 3)))
+    test(s"ReplayDevice reproduces a seeded $label launch") {
+      Using.resource(WorkerPool(1, minGroups = 1L, minWorkItems = 1L)) { pool =>
+        val memory  = DeviceMemory(4096)
+        val backend = PTXBackend(
+          workgroups = pool,
+          text = instruction => Some(Printer.render(instruction))
+        )
+        val task = KernelTask.validated(
+          "wg_wait",
+          Dimensions(1, 1, 1),
+          Dimensions(2, 1, 1),
+          Vec(KernelTask.Argument.Memory(AllocationId(1L), 0L))
+        ).value
+        val replay = ReplayDevice(
+          BackendRegistry(Vec(backend)),
+          memory,
+          TaskControl.Limits(2000000L),
+          schedule
+        )
+        val checkpoints = mutable.ArrayBuffer.empty[ReplayDevice.Checkpoint]
+        val whole       = replay.launch(
+          ProgramFormat.PTXText,
+          Vec.from(spinSource.getBytes(StandardCharsets.UTF_8)),
+          task,
+          (checkpoint, _, _) => Right(checkpoints += checkpoint).map(_ => ())
+        )
+        assertEquals(whole.map(_.size), Right(0))
+        val finished = memory.ints(4L, 1)
+        assertEquals(finished, Vec(1))
 
-      val resumed = replay.resume(checkpoints(10), (_, _, _) => Right(()))
-      assertEquals(resumed.map(_.size), Right(0))
-      assertEquals(memory.ints(4L, 1), finished)
+        val resumed = replay.resume(checkpoints(10), (_, _, _) => Right(()))
+        assertEquals(resumed.map(_.size), Right(0))
+        assertEquals(memory.ints(4L, 1), finished)
+      }
     }
-  }
 
   test("a seeded cluster launch replays exactly") {
     Using.resource(WorkerPool(2, minGroups = 1L, minWorkItems = 1L)) { pool =>

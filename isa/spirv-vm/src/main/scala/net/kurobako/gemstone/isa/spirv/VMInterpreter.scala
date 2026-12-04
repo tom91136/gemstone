@@ -452,7 +452,17 @@ private object VMInterpreter {
         if (!started) start().map(_ => true)
         else if (finished) Right(false)
         else
-          runRound(program, timeline, ops, executions, groupState, control, schedule, order).map { progressed =>
+          runRound(
+            program,
+            timeline,
+            ops,
+            executions,
+            groupState,
+            control,
+            schedule,
+            order,
+            program.memoryPoints
+          ).map { progressed =>
             if (!executions.exists(!_.completed)) complete = true
             progressed
           }
@@ -706,7 +716,8 @@ private object VMInterpreter {
       ops: Array[Op],
       execution: InvocationState,
       control: TaskControl,
-      sliceCharges: Int = SliceCharges
+      sliceCharges: Int = SliceCharges,
+      switching: Array[Boolean] = Array.emptyBooleanArray
   ): Either[Fault, Unit] = {
     val memory = execution.memory
     memory.helperInvocation = execution.helperInvocation
@@ -725,8 +736,9 @@ private object VMInterpreter {
         charged
       }
     while (execution.pc < execution.currentFunction.end) {
-      if (memory.races != null) memory.pc = execution.pc
-      val result = ops(execution.pc).run(execution, memory)
+      val at = execution.pc
+      if (memory.races != null) memory.pc = at
+      val result = ops(at).run(execution, memory)
       executed += 1
       execution.issued += 1L
       result match {
@@ -741,6 +753,7 @@ private object VMInterpreter {
           }
       }
       if (execution.yielded) return charge()
+      if (switching.length != 0 && switching(at)) { execution.preempted = true; return charge() }
       if (executed == ChargeInterval) charge() match {
         case Left(fault) => return Left(fault)
         case Right(())   =>
@@ -828,7 +841,8 @@ private object VMInterpreter {
       memory: MemoryState,
       control: TaskControl,
       schedule: ConcurrencySchedule,
-      order: Array[Int] | Null
+      order: Array[Int] | Null,
+      switching: Array[Boolean]
   ): Either[Fault, Boolean] = {
     var progressed = false
     var budget     = SliceCharges
@@ -852,35 +866,34 @@ private object VMInterpreter {
       }
     } else {
       val ordering = order.nn
-      var count    = 0
-      while (count < order.length) { ordering(count) = count; count += 1 }
-      var i = count - 1
-      while (i > 0) {
-        val j   = schedule.choose(i + 1)
-        val tmp = ordering(i)
-        ordering(i) = ordering(j)
-        ordering(j) = tmp
-        i -= 1
-      }
-      var step = 0
-      while (step < count && budget > 0) {
-        val execution = executions(ordering(step))
-        if (
-          !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
-          execution.reconvergenceJoin.isEmpty
-        ) {
+      var picks    = 0
+      while (picks < order.length && budget > 0) {
+        var count = 0
+        var index = 0
+        while (index < executions.size) {
+          val candidate = executions(index)
+          if (
+            !candidate.completed && candidate.suspended.isEmpty && candidate.quadRequest.isEmpty &&
+            candidate.reconvergenceJoin.isEmpty
+          ) { ordering(count) = index; count += 1 }
+          index += 1
+        }
+        if (count == 0) picks = order.length
+        else {
+          val chosen    = ordering(schedule.pick(ordering, count))
+          val execution = executions(chosen)
           progressed = true
           val before = execution.issued
-          resumeInvocation(program, ops, execution, control, budget) match {
+          resumeInvocation(program, ops, execution, control, budget, switching) match {
             case Left(error) => return Left(located(error, timeline, execution))
             case Right(())   => ()
           }
           budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
+          picks += 1
         }
-        step += 1
       }
     }
-    if (budget == 0) {
+    if (budget == 0 || (order ne null)) {
       // Lanes the slice did not reach have not reached their next convergence point.
       var index = 0
       while (index < executions.size) {

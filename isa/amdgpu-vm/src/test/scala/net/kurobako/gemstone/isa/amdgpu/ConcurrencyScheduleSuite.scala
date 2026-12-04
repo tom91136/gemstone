@@ -15,7 +15,10 @@ import net.kurobako.gemstone.vm.LaunchGeometry.*
 
 class ConcurrencyScheduleSuite extends Suite {
 
-  private def run(schedule: ConcurrencySchedule, operations: Vec[Instruction]): Long = {
+  private def run(schedule: ConcurrencySchedule, operations: Vec[Instruction]): Long =
+    cells(schedule, operations)._1
+
+  private def cells(schedule: ConcurrencySchedule, operations: Vec[Instruction]): (Long, Long) = {
     val memory = RegionMemory()
     val id     = AllocationId(1)
     memory.allocate(id, 64, GuestAddress(0x1000L))
@@ -32,8 +35,84 @@ class ConcurrencyScheduleSuite extends Suite {
       VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty),
       Right(())
     )
-    val bytes = memory.read(id, 0L, 4).value
-    LittleEndian.decodeInt32(bytes, 0)
+    val bytes = memory.read(id, 0L, 8).value
+    (LittleEndian.decodeInt32(bytes, 0), LittleEndian.decodeInt32(bytes, 4))
+  }
+
+  private val counter = Vec[Instruction](
+    Instruction.VMove(3, InstructionSource.Constant(0)),
+    Instruction.Load(0, MemoryAddress.Global(3, None, 0x1000), 4, false, LoadPlacement.Full),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      0,
+      InstructionSource.VectorRegister(0),
+      InstructionSource.Constant(1),
+      false
+    ),
+    Instruction.Store(0, MemoryAddress.Global(3, None, 0x1000), 4, false),
+    Instruction.End
+  )
+
+  /** Wave 0 stores 1 then 2 to word 0; wave 1 ANDs `polls` loads of it into word 1, which is 1 only when every load
+    * fell between the two stores.
+    */
+  private def depthTwo(polls: Int): Vec[Instruction] = {
+    val poll = polls * 2 + 4
+    Vec.from(
+      Seq[Instruction](
+        Instruction.SReadWaveId(0),
+        Instruction.SCmp(ScalarCompareOperation.EqualU32, InstructionSource.Scalar(0), InstructionSource.Constant(0)),
+        Instruction.Branch(ScalarBranchCondition.SccNonZero, poll + 3),
+        Instruction.VMove(3, InstructionSource.Constant(0)),
+        Instruction.VMove(1, InstructionSource.Constant(1))
+      ) ++ (1 to polls).flatMap(_ =>
+        Seq[Instruction](
+          Instruction.Load(0, MemoryAddress.Global(3, None, 0x1000), 4, false, LoadPlacement.Full),
+          Instruction.VBinary(
+            VectorBinaryOperation.And32,
+            1,
+            InstructionSource.VectorRegister(1),
+            InstructionSource.VectorRegister(0),
+            false
+          )
+        )
+      ) ++ Seq[Instruction](
+        Instruction.Store(1, MemoryAddress.Global(3, None, 0x1004), 4, false),
+        Instruction.End,
+        Instruction.VMove(3, InstructionSource.Constant(0)),
+        Instruction.VMove(2, InstructionSource.Constant(1)),
+        Instruction.Store(2, MemoryAddress.Global(3, None, 0x1000), 4, false),
+        Instruction.VMove(2, InstructionSource.Constant(2)),
+        Instruction.Store(2, MemoryAddress.Global(3, None, 0x1000), 4, false),
+        Instruction.End
+      )
+    )
+  }
+
+  test("hostcall, which the host answers by writing device memory, is a switch point like other memory accesses") {
+    assert(MemoryPoints.of(Instruction.Hostcall))
+    assert(MemoryPoints.of(Instruction.Load(0, MemoryAddress.Global(3, None, 0), 4, false, LoadPlacement.Full)))
+    assert(!MemoryPoints.of(Instruction.SMove(0, InstructionSource.Constant(0))))
+  }
+
+  test("an unsynchronised counter loses an update under some seeded schedules and repeats under one seed") {
+    val counts = (0L until 16L).map(seed => run(ConcurrencySchedule.Random(seed), counter))
+    assert(counts.contains(1L), s"no seed lost an update: $counts")
+    assertEquals(counts, (0L until 16L).map(seed => run(ConcurrencySchedule.Random(seed), counter)))
+    assertEquals(run(ConcurrencySchedule.Fixed, counter), 2L)
+  }
+
+  test("PCT finds an ordering bug of depth two that random seeds rarely find") {
+    val kernel                                                  = depthTwo(12)
+    def found(schedule: Long => ConcurrencySchedule): Seq[Long] = (0L until 400L).filter(seed =>
+      cells(schedule(seed), kernel)._2 == 1L
+    )
+    val random = found(ConcurrencySchedule.Random(_))
+    val pct    = found(ConcurrencySchedule.Pct(_, 2))
+    assert(pct.nonEmpty, "PCT found no seed in 400")
+    assert(pct.size > random.size, s"PCT found ${pct.size} seeds, random ${random.size}")
+    assertEquals(pct, found(ConcurrencySchedule.Pct(_, 2)))
+    assertEquals(cells(ConcurrencySchedule.Fixed, kernel)._2, 0L)
   }
 
   private def lastWriter(schedule: ConcurrencySchedule): Long =
@@ -157,7 +236,7 @@ class ConcurrencyScheduleSuite extends Suite {
 
     assertEquals(seed1, again)
     assertNotEquals(seed0, seed1)
-    assert(fixed == seed0 || fixed == seed1)
+    assertEquals(fixed, 10L)
   }
 
   test("a cooperative launch with a grid barrier completes under several seeds") {
@@ -169,7 +248,10 @@ class ConcurrencyScheduleSuite extends Suite {
                   |global_store_dword v0, v2, s[2:3]
                   |s_endpgm
                   |""".stripMargin
-    for (seed <- 0L to 3L) {
+    for {
+      seed <- 0L to 3L
+      make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))
+    } {
       val memory = RegionMemory()
       val out    = AllocationId(1L)
       memory.allocate(out, 64)
@@ -179,7 +261,7 @@ class ConcurrencyScheduleSuite extends Suite {
           groups = 2,
           cooperative = true,
           memory = memory,
-          schedule = ConcurrencySchedule.Random(seed)
+          schedule = make(seed)
         ),
         Right(())
       )
@@ -188,7 +270,10 @@ class ConcurrencyScheduleSuite extends Suite {
   }
 
   test("a workgroup spinning on a flag another sets completes under several seeds") {
-    for (seed <- 0L to 3L) {
+    for {
+      seed <- 0L to 3L
+      make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))
+    } {
       val memory = RegionMemory()
       val out    = AllocationId(1L)
       memory.allocate(out, 64)
@@ -198,7 +283,7 @@ class ConcurrencyScheduleSuite extends Suite {
           groups = 2,
           cooperative = false,
           memory = memory,
-          schedule = ConcurrencySchedule.Random(seed)
+          schedule = make(seed)
         ),
         Right(())
       )
@@ -273,6 +358,45 @@ class ConcurrencyScheduleSuite extends Suite {
     )
   }
 
+  test("waves that block on a semaphore until one wave signals never raise a false hang under any seed") {
+    val text = """s_get_waveid_in_workgroup s0
+                 |s_barrier
+                 |s_cmp_eq_u32 s0, 0
+                 |s_cbranch_scc0 waiter
+                 |ds_gws_sema_v offset:1 gds
+                 |s_waitcnt vmcnt(0) expcnt(0) lgkmcnt(0)
+                 |ds_gws_sema_v offset:1 gds
+                 |s_waitcnt vmcnt(0) expcnt(0) lgkmcnt(0)
+                 |ds_gws_sema_v offset:1 gds
+                 |s_waitcnt vmcnt(0) expcnt(0) lgkmcnt(0)
+                 |s_endpgm
+                 |waiter:
+                 |ds_gws_sema_p offset:1 gds
+                 |s_waitcnt vmcnt(0) expcnt(0) lgkmcnt(0)
+                 |s_endpgm
+                 |""".stripMargin
+    for {
+      seed <- 0L until 32L
+      make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))
+    } {
+      val memory = RegionMemory()
+      memory.allocate(AllocationId(1L), 64)
+      assertEquals(
+        CooperativeDispatchSuite.launch(
+          text,
+          groups = 1,
+          cooperative = true,
+          memory = memory,
+          schedule = make(seed),
+          groupSize = 128,
+          target = Target("gfx1010")
+        ),
+        Right(()),
+        s"seed $seed"
+      )
+    }
+  }
+
   test("a cooperative barrier that never completes is a hang") {
     val text = """s_cmp_eq_u32 s0, 0
                  |s_cbranch_scc0 exit
@@ -300,5 +424,42 @@ class ConcurrencyScheduleSuite extends Suite {
           error.message.contains("Hang") || error.message.contains("hangs") || error.message.contains("waits")
         )
     )
+  }
+
+  private def sharedExchange(barrier: Boolean): Vec[Instruction] = Vec[Instruction](
+    Instruction.SReadWaveId(0),
+    Instruction.VMove(1, InstructionSource.Scalar(0)),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyLowU32,
+      2,
+      InstructionSource.VectorRegister(1),
+      InstructionSource.Constant(4),
+      false
+    ),
+    Instruction.VMove(6, InstructionSource.Constant(0L)),
+    Instruction.Store(1, MemoryAddress.Local(2, 0), 4, false)
+  ) ++ (if (barrier) Vec[Instruction](Instruction.Barrier) else Vec.empty[Instruction]) ++ Vec[Instruction](
+    Instruction.Load(5, MemoryAddress.Local(6, 0), 4, false, LoadPlacement.Full),
+    Instruction.End
+  )
+
+  private def raceReports(schedule: ConcurrencySchedule, operations: Vec[Instruction]): Vector[String] = {
+    val checked = RaceMonitor(_ => Right(()))
+    val kernel  = irKernel(operations, codeKernel(groupSegmentSize = 64))
+    val task    = KernelTask.validated("race_kernel", Dimensions(128, 1, 1), Dimensions.One, Vec.empty).value
+    val context = TaskContext(RegionMemory(), TaskControl(races = Some(checked)), _ => Right(()), schedule = schedule)
+    assertEquals(
+      VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty),
+      Right(())
+    )
+    checked.reports.map(_.describe).toVector
+  }
+
+  test("race checking under a pct schedule reports an unordered shared exchange and not one behind a barrier") {
+    for (seed <- 0L until 16L) {
+      val schedule = () => ConcurrencySchedule.Pct(seed, 2)
+      assert(raceReports(schedule(), sharedExchange(false)).nonEmpty, s"seed $seed: no race reported")
+      assertEquals(raceReports(schedule(), sharedExchange(true)), Vector.empty[String])
+    }
   }
 }
