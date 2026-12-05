@@ -40,7 +40,8 @@ private object VMObservation {
             write = kind != AccessKind.Read,
             atomic = kind == AccessKind.Atomic,
             offset = sharedOffset(address),
-            bytes = count
+            bytes = count,
+            cohort = context.cohort.warpBits(lane.toInt).toInt
           )
       }
       context.init match {

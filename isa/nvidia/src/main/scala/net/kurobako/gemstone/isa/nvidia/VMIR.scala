@@ -1877,6 +1877,7 @@ private[isa] object VMIR {
       pairAllocationBarrier: Option[Long] = None,
       registersPerLane: Option[Int >= 0] = None,
       staticSharedBytes: Long >= 0 = 0L,
+      independentThreads: Boolean = false,
       launchTargets: NonEmpty[String] => Either[Fault, Kernel] = name =>
         Left(Fault.Backend(s"cudaLaunchDevice target is not a lowered entry: $name"))
   ) {

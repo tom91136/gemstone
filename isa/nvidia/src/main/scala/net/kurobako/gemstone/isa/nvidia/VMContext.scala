@@ -42,6 +42,7 @@ private class VMContext(
   var spin: SpinWatch    = SpinWatch.Off
   var pc: Pc             = Pc.Entry
   var active: VMLaneMask = VMLaneMask.Empty
+  var cohort: VMLaneMask = VMLaneMask.Empty
 
   var partition: VMLaneMask = VMLaneMask.Empty
   var issued: Long          = 0L

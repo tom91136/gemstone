@@ -120,6 +120,7 @@ private object VMCompiler {
         cluster = Option.when(kernel.requiredCluster != LaunchGeometry.Dimensions.One)(kernel.requiredCluster),
         registersPerLane = Some(kernel.registerCount),
         staticSharedBytes = kernel.sharedSizeBytes.raw.toLong.unsafe[Long >= 0],
+        independentThreads = module.sm >= 70,
         // ptxas's CTA-pair tensor memory allocation hands its address over through an mbarrier in the tcgen05
         // partition of reserved shared memory, at offset 0x48
         pairAllocationBarrier = Option.when(functions.exists(_.instructions.exists(instruction =>

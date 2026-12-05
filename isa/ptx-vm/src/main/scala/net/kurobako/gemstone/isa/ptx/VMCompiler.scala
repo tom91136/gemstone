@@ -338,7 +338,8 @@ private object VMCompiler {
       entries,
       module.functionTable,
       cluster,
-      staticSharedBytes = shared.extent.unsafe[Long >= 0]
+      staticSharedBytes = shared.extent.unsafe[Long >= 0],
+      independentThreads = module.architecture >= 70
     )
 
   private def lowerEntry(entry: Statement.Entry, compilation: KernelCompilation): Either[Error, Entry] =

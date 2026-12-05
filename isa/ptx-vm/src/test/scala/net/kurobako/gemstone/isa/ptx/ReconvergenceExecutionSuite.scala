@@ -32,6 +32,20 @@ class ReconvergenceExecutionSuite extends Suite {
       recorder: Option[ProfileRecorder] = None,
       budget: Long = 100000000L
   ): Vec[Int] = {
+    val (result, seen) = launch(body, threads, words, registers, recorder, budget)
+    assertEquals(result, Right(()))
+    seen
+  }
+
+  private def launch(
+      body: String,
+      threads: Int,
+      words: Int,
+      registers: String = "",
+      recorder: Option[ProfileRecorder] = None,
+      budget: Long = 100000000L,
+      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+  ): (Either[Fault, Unit], Vec[Int]) = {
     val kernel = compileKernel(s""".version 8.0
       |.target sm_80
       |.address_size 64
@@ -54,10 +68,10 @@ class ReconvergenceExecutionSuite extends Suite {
       threads.unsafe[Int > 0],
       Map(("data": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
       memory,
-      control = TaskControl(TaskControl.Limits(budget.unsafe[Long > 0]), recorder)
+      control = TaskControl(TaskControl.Limits(budget.unsafe[Long > 0]), recorder),
+      schedule = schedule
     )
-    assertEquals(result, Right(()))
-    memory.ints(from = 0, count = words)
+    (result, memory.ints(from = 0, count = words))
   }
 
   private def spinLock(threads: Int): Vec[Int] = run(
@@ -194,11 +208,11 @@ class ReconvergenceExecutionSuite extends Suite {
     assertEquals(seen, Vec.tabulate(32)(lane => if (lane < 8) 0 else lane ^ 56))
   }
 
-  test("lanes that exit late leave the rest to synchronise and shuffle among themselves") {
-    val seen = run(
-      """setp.lt.u32 %p, %t, 8;
+  private def exitLate(prefix: String, sync: String = "bar.warp.sync -1;"): String =
+    s"""setp.lt.u32 %p, %t, 8;
         |@%p bra WORK;
-        |bar.warp.sync -1;
+        |$prefix
+        |$sync
         |mul.lo.u32 %v, %t, 7;
         |shfl.sync.idx.b32 %w, %v, 8, 31, -1;
         |xor.b32 %w, %w, %t;
@@ -210,11 +224,59 @@ class ReconvergenceExecutionSuite extends Suite {
         |add.u32 %i, %i, 1;
         |setp.lt.u32 %q, %i, 50;
         |@%q bra.uni SPIN;
-        |DONE:""".stripMargin,
-      threads = 32,
-      words = 32
+        |DONE:""".stripMargin
+
+  private val exitLateExpected = Vec.tabulate(32)(lane => if (lane < 8) 0 else lane ^ 56)
+
+  test("lanes that exit late leave the rest to synchronise and shuffle among themselves") {
+    assertEquals(run(exitLate(""), threads = 32, words = 32), exitLateExpected)
+  }
+
+  private val seededSchedules: Vector[(String, ConcurrencySchedule)] = (0L until 200L).map(seed =>
+    s"random:$seed" -> ConcurrencySchedule.Random(seed)
+  ).toVector ++
+    (0L until 50L).map(seed => s"pct:$seed:2" -> ConcurrencySchedule.Pct(seed, 2)).toVector
+
+  private def failingSchedules(prefix: String, sync: String = "bar.warp.sync -1;"): Vector[String] =
+    seededSchedules.flatMap { (name, schedule) =>
+      val (result, seen) = launch(exitLate(prefix, sync), threads = 32, words = 32, schedule = schedule)
+      Option.when(result != Right(()) || seen != exitLateExpected)(s"$name: $result")
+    }
+
+  test("lanes that exit late complete under seeded schedules while the rest wait at a warp sync") {
+    val failing = failingSchedules("")
+    assertEquals(
+      failing.size,
+      0,
+      s"${failing.size} of ${seededSchedules.size} schedules failed, first: ${failing.take(3)}"
     )
-    assertEquals(seen, Vec.tabulate(32)(lane => if (lane < 8) 0 else lane ^ 56))
+  }
+
+  test("lanes that exit late complete under seeded schedules when the waiting path ran ahead of the sync") {
+    val failing = failingSchedules("mov.u32 %v, 1;")
+    assertEquals(
+      failing.size,
+      0,
+      s"${failing.size} of ${seededSchedules.size} schedules failed, first: ${failing.take(3)}"
+    )
+  }
+
+  test("lanes that exit late complete under seeded schedules while the rest wait at a shuffle") {
+    val failing = failingSchedules("", sync = "")
+    assertEquals(
+      failing.size,
+      0,
+      s"${failing.size} of ${seededSchedules.size} schedules failed, first: ${failing.take(3)}"
+    )
+  }
+
+  test("lanes that exit late complete under seeded schedules when the waiting path ran ahead of the shuffle") {
+    val failing = failingSchedules("mov.u32 %v, 1;", sync = "")
+    assertEquals(
+      failing.size,
+      0,
+      s"${failing.size} of ${seededSchedules.size} schedules failed, first: ${failing.take(3)}"
+    )
   }
 
   test("lanes that leave a loop on different iterations rejoin after it") {

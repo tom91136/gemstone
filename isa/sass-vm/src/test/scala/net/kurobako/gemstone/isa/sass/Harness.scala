@@ -208,7 +208,8 @@ object Harness extends munit.Assertions {
         memory: Memory = Memory(),
         cooperative: Boolean = false,
         control: TaskControl = TaskControl(),
-        dynamicShared: Int >= 0 = 0
+        dynamicShared: Int >= 0 = 0,
+        schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
     )(
         args: Arg*
     )(using munit.Location): Either[Fault, Run] = {
@@ -235,7 +236,17 @@ object Harness extends munit.Assertions {
           ).left.map(
             Fault.InvalidRequest(_)
           )
-        _ <- memory.run(program, task, control)
+        _ <-
+          if (schedule == ConcurrencySchedule.Fixed) memory.run(program, task, control)
+          else
+            VMKernelLaunch.execute(
+              program,
+              KernelLaunch(
+                task,
+                TaskContext(memory, control, _ => Right(()), schedule = schedule),
+                Workgroups.Sequential
+              )
+            )
       } yield Run(memory, regions.map(_.map(_._1)))
     }
 
@@ -245,11 +256,15 @@ object Harness extends munit.Assertions {
         memory: Memory = Memory(),
         cooperative: Boolean = false,
         control: TaskControl = TaskControl(),
-        dynamicShared: Int >= 0 = 0
+        dynamicShared: Int >= 0 = 0,
+        schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
     )(
         args: Arg*
     )(using munit.Location): Run =
-      run(block, grid, memory, cooperative, control, dynamicShared)(args*).fold(error => fail(error.message), identity)
+      run(block, grid, memory, cooperative, control, dynamicShared, schedule)(args*).fold(
+        error => fail(error.message),
+        identity
+      )
   }
 
   case class Run(memory: Memory, buffers: Vec[Option[AllocationId]]) {

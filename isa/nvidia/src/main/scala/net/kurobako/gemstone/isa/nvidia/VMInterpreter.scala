@@ -218,45 +218,46 @@ private[isa] object VMInterpreter {
       }
     }
 
-    private var ids = Array.ofDim[Int](16)
+    private var ids    = Array.ofDim[Int](16)
+    private var places = Array.ofDim[Int](16)
 
-    /** Removes the cohort with unit `following` when it is queued, and otherwise the one the schedule picks. */
-    def choose(schedule: ConcurrencySchedule, following: Int): Cohort =
+    /** Removes the cohort with unit `following` when it is queued, and otherwise the one the schedule picks. Without
+      * `independent` threads a warp stays in lockstep, so only the first queued cohort of each warp can be chosen.
+      */
+    def choose(schedule: ConcurrencySchedule, following: Int, independent: Boolean): Cohort =
       if (count <= 1) removeHead()
       else {
-        if (ids.length < count) ids = Array.ofDim[Int](count * 2)
+        if (ids.length < count) { ids = Array.ofDim[Int](count * 2); places = Array.ofDim[Int](count * 2) }
         var seen  = 0
         var found = -1
+        var taken = 0
         var i     = 0
         while (i < order.size) {
           val queued = order(i).cohort
           if (queued ne null) {
-            val unit: Int = queued.id
-            ids(seen) = unit
-            if (unit == following) found = seen
-            seen += 1
+            var warps = 0
+            if (!independent) queued.lanes.foreachWarp((base, _) => warps |= 1 << (base >> 5))
+            if ((warps & taken) == 0) {
+              val unit: Int = queued.id
+              ids(seen) = unit
+              places(seen) = i
+              if (unit == following) found = seen
+              seen += 1
+            }
+            taken |= warps
           }
           i += 1
         }
         val choice = if (found >= 0) found else schedule.pick(ids, seen)
-        if (choice == 0) removeHead() else removeAt(choice)
+        removeAt(places(choice))
       }
 
-    private def removeAt(choice: Int): Cohort = {
-      var seen   = -1
-      var i      = 0
-      var target = -1
-      while (i < order.size && target < 0) {
-        if (order(i).cohort ne null) { seen += 1; if (seen == choice) target = i }
-        if (target < 0) i += 1
-      }
-      if (target >= 0) {
-        val slot   = order.remove(target)
-        val cohort = release(slot)
-        while (order.nonEmpty && (order.head.cohort eq null))
-          spare += order.removeHead()
-        cohort
-      } else removeHead()
+    private def removeAt(target: Int): Cohort = {
+      val slot   = order.remove(target)
+      val cohort = release(slot)
+      while (order.nonEmpty && (order.head.cohort eq null))
+        spare += order.removeHead()
+      cohort
     }
 
     def removeHead(): Cohort = {
@@ -852,7 +853,9 @@ private[isa] object VMInterpreter {
     private val effects     = block.effects
     private val sharedBytes = math.min(kernel.staticSharedBytes.raw + dynamicSharedBytes.raw, Int.MaxValue.toLong).toInt
     private val races: SharedRaceShadow | Null =
-      device.control.races.map(SharedRaceShadow(_, kernel.name.raw, group, sharedBytes, 32, block.laneCount.raw)).orNull
+      device.control.races.map(
+        SharedRaceShadow(_, kernel.name.raw, group, sharedBytes, 32, block.laneCount.raw, kernel.independentThreads)
+      ).orNull
     workgroup.races = races
     private val groupRace: GlobalRaceShadow.GroupRace | Null = device.globalRaces match {
       case null                     => null
@@ -916,7 +919,7 @@ private[isa] object VMInterpreter {
     private var sleeping     = false
     private var idle         = 0
     private val asleep       = mutable.ArrayBuffer.empty[Cohort]
-    private var stalled      = 0
+    private val stalledUnits = mutable.HashSet.empty[Int]
     private val barrierMasks = mutable.LinkedHashMap.empty[BarrierKey, VMLaneMask]
     private val operations   = mutable.LinkedHashMap.empty[BarrierKey, Option[Option[PredicateOperation]]]
     private val counts       = mutable.LinkedHashMap.empty[BarrierKey, Int]
@@ -1042,7 +1045,7 @@ private[isa] object VMInterpreter {
 
     private def advance(cohort: Cohort, lanes: VMLaneMask)(using Run): Unit =
       if (cohort.pc.toInt == Int.MaxValue) fail(Fault.Backend("program counter overflow"))
-      else { stalled = 0; enqueue(cohort.copy(pc = Pc(cohort.pc.unwrap + 1), lanes = lanes)) }
+      else { stalledUnits.clear(); enqueue(cohort.copy(pc = Pc(cohort.pc.unwrap + 1), lanes = lanes)) }
 
     private def enterCall(
         cohort: Cohort,
@@ -1309,6 +1312,12 @@ private[isa] object VMInterpreter {
         if (live.subtract(participants).isEmpty) shadow.barrier() else shadow.barrier(participants.contains(_))
     }
 
+    /** The lanes of each warp ran a synchronising operation, which orders their earlier accesses before later ones. */
+    private def warpSynchronised(lanes: VMLaneMask): Unit = context.races match {
+      case null                     => ()
+      case shadow: SharedRaceShadow => lanes.foreachWarp((base, bits) => shadow.warpSync(base >> 5, bits.toInt))
+    }
+
     private def releaseBarrier(key: BarrierKey)(using Run): Unit = {
       val arrived = barrierMasks.getOrElse(key, VMLaneMask.Empty)
       val parked  = waiting.getOrElse(key, null)
@@ -1318,6 +1327,7 @@ private[isa] object VMInterpreter {
       participants(key, arrived).foreach { participants =>
         key match {
           case BarrierKey.Workgroup(_) => ordered(participants)
+          case _: BarrierKey.Warp      => warpSynchronised(participants)
           case _                       => ()
         }
         released.clear()
@@ -1648,6 +1658,7 @@ private[isa] object VMInterpreter {
       context.frame = frame
       context.pc = cohort.pc
       context.active = active
+      context.cohort = cohort.lanes
       context.partition = cohort.partition
       // The launch's issue ordinal is its timeline's time axis; only an observed launch needs one.
       val issue = if (observing) device.control.nextIssue() else 0L
@@ -1770,10 +1781,10 @@ private[isa] object VMInterpreter {
       pace.step()
       if (asleep.nonEmpty) {
         idle += 1
-        if (ready.isEmpty || stalled > ready.size || idle >= SpinBackoff) wake()
+        if (ready.isEmpty || allStalled || idle >= SpinBackoff) wake()
         if (ready.isEmpty) deadlock()
       }
-      var cohort = if (seeded) ready.choose(schedule, following) else ready.removeHead()
+      var cohort = if (seeded) ready.choose(schedule, following, kernel.independentThreads) else ready.removeHead()
       val frame  = cohort.frame
       frame.live = frame.live.intersect(live)
       val surviving = cohort.lanes.intersect(live)
@@ -1791,11 +1802,18 @@ private[isa] object VMInterpreter {
             else synchroniseWarpInstruction(memberMask, cohort)
           if (delayed.nonEmpty) enqueue(cohort.copy(lanes = delayed))
           if (runnable ne cohort.lanes) cohort = cohort.copy(lanes = runnable)
+          warpSynchronised(cohort.lanes)
         case None => ()
       }
-      if (cohort.lanes.isEmpty) stalled += 1
-      else {
-        stalled = 0
+      if (cohort.lanes.isEmpty) {
+        val unit: Int = cohort.id
+        stalledUnits += unit
+        if (seeded) {
+          schedule.yielded(cohort.id)
+          following = -1
+        }
+      } else {
+        stalledUnits.clear()
         val yielding = instruction.instruction match {
           case Instruction.Yield | Instruction.Spin => true; case _ => false
         }
@@ -1824,8 +1842,8 @@ private[isa] object VMInterpreter {
       woken.foreach(enqueue(_))
     }
 
-    /** A path that has not yielded within this many steps hands over regardless, as a path spinning without a yield
-      * would otherwise starve the others.
+    /** In an unseeded run, a path that has not yielded within this many steps queues behind the others, as a path
+      * spinning without a yield would otherwise starve them. A seeded run keeps a path until its next memory point.
       */
     private inline val RunAheadLimit = 1 << 16
 
@@ -1839,8 +1857,14 @@ private[isa] object VMInterpreter {
       cohort.lanes.warpBits(lane.raw) != (frame.live.warpBits(lane.raw) & live.warpBits(lane.raw))
     }
 
-    /** Every ready cohort has waited in turn for lanes that have not moved since. */
-    private def stuck: Boolean = stalled > ready.size && asleep.isEmpty
+    /** Every ready cohort has stalled since the last step that ran, so waiting longer cannot change anything. */
+    private def allStalled: Boolean = stalledUnits.nonEmpty && stalledUnits.size >= ready.size && ready.cohorts.forall {
+      cohort =>
+        val unit: Int = cohort.id
+        stalledUnits.contains(unit)
+    }
+
+    private def stuck: Boolean = allStalled && asleep.isEmpty
 
     def run(): Either[Fault, Unit] = boundary {
       start()

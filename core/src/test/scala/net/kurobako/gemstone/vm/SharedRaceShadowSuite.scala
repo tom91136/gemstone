@@ -9,10 +9,16 @@ class SharedRaceShadowSuite extends Suite {
 
   private val origin = Coordinates(0, 0, 0)
 
-  private class Fixture(unitLanes: Int = 1, sharedBytes: Int = 1 << 22, groupThreads: Int = 2048) {
+  private class Fixture(
+      unitLanes: Int = 1,
+      sharedBytes: Int = 1 << 22,
+      groupThreads: Int = 2048,
+      independent: Boolean = false
+  ) {
     val printed: ArrayBuffer[Event] = ArrayBuffer.empty[Event]
     val monitor: RaceMonitor        = RaceMonitor { event => printed += event; Right(()) }
-    val shadow: SharedRaceShadow    = SharedRaceShadow(monitor, "k", origin, sharedBytes, unitLanes, groupThreads)
+    val shadow: SharedRaceShadow    =
+      SharedRaceShadow(monitor, "k", origin, sharedBytes, unitLanes, groupThreads, independent)
   }
 
   test("a write and a read by different threads in one interval race") {
@@ -317,5 +323,113 @@ class SharedRaceShadowSuite extends Suite {
     f.shadow.barrier(Set(0, 1100).contains)
     read(f, 1100, 2L)
     assertEquals(f.monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  private def warpFixture(): Fixture = Fixture(unitLanes = 32, independent = true)
+
+  private def store(f: Fixture, thread: Int, cohort: Int): Unit =
+    f.shadow.access(thread, 1L, write = true, atomic = false, offset = 0L, bytes = 4, cohort = cohort)
+
+  private def load(f: Fixture, thread: Int, cohort: Int = 0): Unit =
+    f.shadow.access(thread, 2L, write = false, atomic = false, offset = 0L, bytes = 4, cohort = cohort)
+
+  test("lanes of one warp race unless the later lane was in the earlier access's cohort") {
+    val f = warpFixture()
+    store(f, 0, cohort = 0xffff)
+    load(f, 5)
+    assertEquals(f.monitor.detected, 0L)
+    load(f, 20)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("a warp sync of every lane orders earlier accesses before later ones, and one before the access does not") {
+    val f = warpFixture()
+    f.shadow.warpSync(0, -1)
+    store(f, 0, cohort = 1)
+    load(f, 20)
+    assertEquals(f.monitor.detected, 1L)
+    val g = warpFixture()
+    store(g, 0, cohort = 1)
+    g.shadow.warpSync(0, -1)
+    load(g, 20)
+    assertEquals(g.monitor.detected, 0L)
+  }
+
+  test("a partial warp sync orders only the pairs of lanes it names") {
+    val f = warpFixture()
+    store(f, 0, cohort = 1)
+    f.shadow.warpSync(0, 1 | (1 << 20))
+    load(f, 20)
+    assertEquals(f.monitor.detected, 0L)
+    load(f, 21)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("a sync of one warp does not order lanes of another warp") {
+    val f = warpFixture()
+    store(f, 0, cohort = 1)
+    f.shadow.warpSync(0, -1)
+    f.shadow.warpSync(1, -1)
+    load(f, 33)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("two cohorts of one warp keep separate records, so a third lane races with the earlier cohort") {
+    val f = warpFixture()
+    store(f, 0, cohort = 0xf)
+    store(f, 1, cohort = 0xf0)
+    load(f, 2)
+    assertEquals(f.monitor.detected, 1L)
+  }
+
+  test("a partial sync does not order the write of a lane whose record a same-cohort write replaced") {
+    val f = warpFixture()
+    store(f, 0, cohort = 0x3)
+    store(f, 1, cohort = 0x3)
+    f.shadow.warpSync(0, (1 << 1) | (1 << 20))
+    load(f, 20)
+    assertEquals(f.monitor.detected, 1L)
+    assertEquals(f.monitor.reports.head.first.thread, 0)
+  }
+
+  test("a partial sync does not order the read of a lane whose record a same-cohort read replaced") {
+    val f = warpFixture()
+    load(f, 0, cohort = 0x3)
+    load(f, 1, cohort = 0x3)
+    f.shadow.warpSync(0, 1 | (1 << 20))
+    store(f, 20, cohort = 0)
+    assertEquals(f.monitor.detected, 1L)
+    assertEquals(f.monitor.reports.head.first.thread, 1)
+  }
+
+  test("a sync that covers every lane a same-cohort record stands for orders it") {
+    val f = warpFixture()
+    store(f, 0, cohort = 0x3)
+    store(f, 1, cohort = 0x3)
+    f.shadow.warpSync(0, 0x3 | (1 << 20))
+    load(f, 20)
+    assertEquals(f.monitor.detected, 0L)
+  }
+
+  test(
+    "an access ordered by a warp sync stays ordered, and a later unordered pair still races, after the clock wraps"
+  ) {
+    val f = warpFixture()
+    store(f, 0, cohort = 1)
+    f.shadow.warpSync(0, -1)
+    f.shadow.nearClockWrap()
+    f.shadow.warpSync(0, -1)
+    f.shadow.warpSync(0, -1)
+    load(f, 20)
+    assertEquals(f.monitor.detected, 0L)
+    f.shadow.warpSync(0, -1)
+    store(f, 1, cohort = 2)
+    f.shadow.warpSync(0, -1)
+    f.shadow.nearClockWrap()
+    f.shadow.warpSync(0, -1)
+    f.shadow.warpSync(0, -1)
+    store(f, 2, cohort = 4)
+    load(f, 20)
+    assertEquals(f.monitor.detected, 1L)
   }
 }
