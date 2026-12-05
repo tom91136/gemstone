@@ -46,6 +46,9 @@ class GlobalRaceShadowSuite extends Suite {
         acquire: Boolean = false,
         release: Boolean = false
     ): Unit = group.access(0, site, at(first, offset), 4, write, strong = true, scope, acquire, release)
+
+    def relaxed(group: GroupRace, site: Long, offset: Long): Unit =
+      group.access(0, site, at(first, offset), 4, write = true, strong = false, Device, false, false, relaxed = true)
   }
 
   test("a plain write and read from different workgroups race and the report names both") {
@@ -124,6 +127,80 @@ class GlobalRaceShadowSuite extends Suite {
     f.strong(f.b, 3L, 128L, write = false)
     f.plain(f.b, 0, 4L, 0L, write = false)
     assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("a store is ordered after reads made before a relaxed publish once its workgroup observed the publish") {
+    val f = Fixture()
+    f.plain(f.a, 0, 1L, 0L, write = false)
+    f.relaxed(f.a, 2L, 128L)
+    f.strong(f.b, 3L, 128L, write = false)
+    f.plain(f.b, 0, 4L, 0L, write = true)
+    assertEquals(f.monitor.detected, 0L)
+  }
+
+  test("a store stays unordered after reads made after the relaxed publish") {
+    val f = Fixture()
+    f.relaxed(f.a, 2L, 128L)
+    f.plain(f.a, 0, 1L, 0L, write = false)
+    f.strong(f.b, 3L, 128L, write = false)
+    f.plain(f.b, 0, 4L, 0L, write = true)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("a store of a workgroup that never observed the relaxed publish races with the earlier read") {
+    val f = Fixture()
+    f.plain(f.a, 0, 1L, 0L, write = false)
+    f.relaxed(f.a, 2L, 128L)
+    f.plain(f.b, 0, 4L, 0L, write = true)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("a plain load of the relaxed publish does not order a store after the earlier read") {
+    val f = Fixture()
+    f.plain(f.a, 0, 1L, 0L, write = false)
+    f.relaxed(f.a, 2L, 128L)
+    f.plain(f.b, 0, 3L, 128L, write = false)
+    f.plain(f.b, 0, 4L, 0L, write = true)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("a read is not ordered after a write of the publisher by observing a relaxed publish") {
+    val f = Fixture()
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    f.relaxed(f.a, 2L, 128L)
+    f.strong(f.b, 3L, 128L, write = false)
+    f.plain(f.b, 0, 4L, 0L, write = false)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("a write is not ordered after a write of the publisher by observing a relaxed publish") {
+    val f = Fixture()
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    f.plain(f.a, 0, 5L, 8L, write = false)
+    f.relaxed(f.a, 2L, 128L)
+    f.strong(f.b, 3L, 128L, write = false)
+    f.plain(f.b, 0, 4L, 0L, write = true)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("two relaxed stores of one address from different workgroups still race after an observation") {
+    val f = Fixture()
+    f.relaxed(f.a, 1L, 0L)
+    f.relaxed(f.a, 2L, 128L)
+    f.strong(f.b, 3L, 128L, write = false)
+    f.relaxed(f.b, 4L, 0L)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("the reads a relaxed publish was made after carry through a chain of relaxed publishes") {
+    val f = Fixture()
+    f.plain(f.a, 0, 1L, 0L, write = false)
+    f.relaxed(f.a, 2L, 128L)
+    f.strong(f.b, 3L, 128L, write = false)
+    f.relaxed(f.b, 5L, 136L)
+    f.strong(f.c, 6L, 136L, write = false)
+    f.plain(f.c, 0, 4L, 0L, write = true)
+    assertEquals(f.monitor.detected, 0L)
   }
 
   test("a release fence before a relaxed flag and an acquire fence after a relaxed read order the data") {

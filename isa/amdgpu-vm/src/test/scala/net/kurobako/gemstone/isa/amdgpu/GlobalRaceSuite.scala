@@ -356,4 +356,110 @@ class GlobalRaceSuite extends Suite {
     val load  = operations.indexOf(dataLoad) * 4L
     assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
   }
+
+  private def add(
+      target: VectorRegisterIndex,
+      left: VectorRegisterIndex,
+      right: VectorRegisterIndex
+  ) = Instruction.VBinary(
+    VectorBinaryOperation.AddU32,
+    target,
+    InstructionSource.VectorRegister(left),
+    InstructionSource.VectorRegister(right),
+    false
+  )
+
+  private def scaled(target: VectorRegisterIndex, source: VectorRegisterIndex, factor: Long) = Instruction.VBinary(
+    VectorBinaryOperation.MultiplyLowU32,
+    target,
+    InstructionSource.VectorRegister(source),
+    InstructionSource.Constant(factor),
+    false
+  )
+
+  private val tileLoad   = Instruction.Load(20, global(0), 4, false, LoadPlacement.Full)
+  private val ownStore   = Instruction.Store(4, global(18), 4, false)
+  private val otherLoad  = Instruction.Load(22, global(24), 4, false, LoadPlacement.Full)
+  private val otherStore = Instruction.Store(4, global(24), 4, false)
+  private val overwrite  = Instruction.Store(4, global(16), 4, false)
+
+  // each workgroup takes a ticket, reads the tile, publishes with a relaxed store, spins on the other's flag, then
+  // stores over the tile at an address that is the tile for the later ticket only
+  private def compaction(observe: Option[Boolean], writes: Boolean, other: Option[Boolean]): Vec[Instruction] =
+    Vec[Instruction](
+      Instruction.VMove64(0, InstructionSource.Constant(data)),
+      Instruction.VMove64(2, InstructionSource.Constant(flag)),
+      Instruction.VMove(4, InstructionSource.Constant(1L)),
+      Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+      scaled(6, 5, 64L),
+      Instruction.VBinary(
+        VectorBinaryOperation.Xor32,
+        7,
+        InstructionSource.VectorRegister(5),
+        InstructionSource.Constant(1L),
+        false
+      ),
+      scaled(8, 7, 64L),
+      Instruction.VMove64(10, InstructionSource.Constant(flag + 64L)),
+      add(10, 10, 6),
+      Instruction.VMove64(12, InstructionSource.Constant(flag + 64L)),
+      add(12, 12, 8),
+      Instruction.VMove64(16, InstructionSource.Constant(data)),
+      add(16, 16, 8),
+      Instruction.VMove64(18, InstructionSource.Constant(data + 128L)),
+      add(18, 18, 6),
+      Instruction.VMove64(24, InstructionSource.Constant(data + 128L)),
+      add(24, 24, 8),
+      tileLoad
+    ) ++ (if (writes) Vec[Instruction](ownStore) else Vec.empty[Instruction]) ++ Vec[Instruction](
+      Instruction.Store(4, global(10), 4, false, ordering = StoreOrdering.Relaxed)
+    ) ++ observe.fold(Vec.empty[Instruction])(coherent =>
+      Vec[Instruction](Instruction.Load(21, global(12), 4, false, LoadPlacement.Full, coherent = coherent))
+    ) ++ other.fold(Vec.empty[Instruction])(store => Vec[Instruction](if (store) otherStore else otherLoad)) ++
+      Vec[Instruction](
+        overwrite,
+        Instruction.End
+      )
+
+  test("a store over a tile the publisher read, after a relaxed observation of its publish, reports nothing") {
+    val checked = monitor()
+    assertEquals(run(compaction(Some(true), false, None), 2, Some(checked)), Right(()))
+    assertEquals(checked.detected, 0L, checked.reports.map(_.describe).toString)
+  }
+
+  test("a store over a tile the publisher read, after a plain load of its publish, reports a race") {
+    val operations = compaction(Some(false), false, None)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val load  = operations.indexOf(tileLoad) * 4L
+    val store = operations.indexOf(overwrite) * 4L
+    assert(names(checked, load, store), s"no report names $load and $store: ${checked.reports.map(_.describe)}")
+  }
+
+  test("a store over a tile the publisher read, with no observation of its publish, reports a race") {
+    val operations = compaction(None, false, None)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val load  = operations.indexOf(tileLoad) * 4L
+    val store = operations.indexOf(overwrite) * 4L
+    assert(names(checked, load, store), s"no report names $load and $store: ${checked.reports.map(_.describe)}")
+  }
+
+  test("a read of a store the publisher made, after a relaxed observation of its publish, reports a race") {
+    val operations = compaction(Some(true), true, Some(false))
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(ownStore) * 4L
+    val load  = operations.indexOf(otherLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
+  test("a store over a store the publisher made, after a relaxed observation of its publish, reports a race") {
+    val operations = compaction(Some(true), true, Some(true))
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val first  = operations.indexOf(ownStore) * 4L
+    val second = operations.indexOf(otherStore) * 4L
+    assert(names(checked, first, second), s"no report names $first and $second: ${checked.reports.map(_.describe)}")
+  }
 }

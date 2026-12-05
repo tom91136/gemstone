@@ -105,8 +105,10 @@ object GlobalRaceShadow {
     }
   }
 
-  /** What releases at one address published. A publication at cluster scope is visible only within its cluster. */
-  private[vm] final class SyncVar(budget: Budget) {
+  /** What one address published to the workgroups that reach it. A publication at cluster scope is visible only within
+    * its cluster.
+    */
+  private[vm] final class Published(budget: Budget) {
     private val device   = Clock(budget)
     private val clusters = mutable.LongMap.empty[Clock]
 
@@ -119,6 +121,20 @@ object GlobalRaceShadow {
       if (scope >= Device) into.join(device)
       if (scope >= Cluster && cluster >= 0) clusters.get(cluster.toLong).foreach(into.join(_))
     }
+  }
+
+  /** What releases at one address published, and separately the reads that the relaxed stores at it were made after. */
+  private[vm] final class SyncVar(budget: Budget) {
+    private val ordered = Published(budget)
+    private val reads   = Published(budget)
+
+    def publish(from: Clock, scope: Int, cluster: Int): Unit = ordered.publish(from, scope, cluster)
+
+    def visibleTo(into: Clock, scope: Int, cluster: Int): Unit = ordered.visibleTo(into, scope, cluster)
+
+    def publishReads(from: Clock, scope: Int, cluster: Int): Unit = reads.publish(from, scope, cluster)
+
+    def readsVisibleTo(into: Clock, scope: Int, cluster: Int): Unit = reads.visibleTo(into, scope, cluster)
   }
 
   /** An access of one workgroup to a granule that no longer fits its four slots. Accesses of equal time, epoch, kind,
@@ -161,6 +177,7 @@ object GlobalRaceShadow {
   final class GroupRace private[GlobalRaceShadow] (shadow: GlobalRaceShadow, val index: Int, val cluster: Int)
       derives CanEqual {
     private val clock                 = Clock(shadow.ClockBudget)
+    private val readsSeen             = Clock(shadow.ClockBudget)
     private var own                   = 1L
     private var epoch                 = 0
     private var fenced: Clock | Null  = null
@@ -176,6 +193,8 @@ object GlobalRaceShadow {
 
     private[GlobalRaceShadow] def ordered(group: Int, time: Long, recorded: Int): Boolean =
       recorded < epoch || time <= clock.get(group)
+
+    private[GlobalRaceShadow] def readOrdered(group: Int, time: Long): Boolean = time <= readsSeen.get(group)
 
     private[GlobalRaceShadow] def now: Long = own
 
@@ -210,10 +229,19 @@ object GlobalRaceShadow {
         begin()
         val reaches = strong && scope > Workgroup
         if (reaches) {
-          if (acquire) shadow.sync(address).foreach(_.visibleTo(clock, scope, cluster))
-          else shadow.sync(address).foreach(_.visibleTo(laterAcquire(), scope, cluster))
+          val published = shadow.sync(address)
+          if (acquire) published.foreach(_.visibleTo(clock, scope, cluster))
+          else published.foreach(_.visibleTo(laterAcquire(), scope, cluster))
+          if (!write) published.foreach(_.readsVisibleTo(readsSeen, scope, cluster))
         }
         shadow.touch(this, located, thread, site, bytes, write, strong, relaxed, scope)
+        if (write && relaxed && scope > Workgroup) {
+          val reads = clock.copy()
+          reads.join(readsSeen)
+          shadow.syncFor(address).publishReads(reads, scope, cluster)
+          reads.release()
+          tick()
+        }
         if (reaches && write) {
           if (release) {
             shadow.syncFor(address).publish(clock, scope, cluster)
@@ -262,6 +290,7 @@ object GlobalRaceShadow {
     /** This workgroup has finished: its clocks give their bytes back, and it makes no further access. */
     def retire(): Unit = {
       clock.release()
+      readsSeen.release()
       releaseFenced()
       pending match {
         case null        => ()
@@ -521,7 +550,8 @@ class GlobalRaceShadow(
         (strong || (old & StrongBit) != 0) &&
         includes(scope, by.index, owner) &&
         includes((old >> ScopeShift) & 3, owner, by.index)) &&
-      !by.ordered(owner, time, epoch)
+      !by.ordered(owner, time, epoch) &&
+      !((old & WriteBit) == 0 && by.readOrdered(owner, time))
 
   private def report(
       where: Located,
