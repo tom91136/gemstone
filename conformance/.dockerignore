@@ -4,3 +4,6 @@
 !patches/hip-device-lib-decls.patch
 !patches/libgomp-default-device.patch
 !apt-install
+!cmake/
+!cmake/Sysroot.cmake
+!cmake/SysrootInitialCache.cmake

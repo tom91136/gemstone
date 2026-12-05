@@ -376,6 +376,7 @@ RUN printf '%s\n' /opt/rocm/lib /opt/rocm/llvm/lib \
     > /etc/ld.so.conf.d/conformance.conf && ldconfig
 
 FROM toolchain-hip AS rocblas-rebuilt
+COPY cmake/Sysroot.cmake cmake/SysrootInitialCache.cmake /opt/conformance-cmake/
 ARG ROCM_VERSION
 ARG ROCBLAS_SOURCE_SHA256
 ARG TENSILE_REF
@@ -383,6 +384,11 @@ ARG TENSILE_SOURCE_SHA256
 ARG TENSILE_VERSION
 ARG ROCBLAS_ARCHITECTURES
 RUN apt-install git libmsgpack-cxx-dev python3-venv python3-pip
+RUN mkdir -p /opt/msgpack-cxx/include \
+    && ln -s /usr/include/msgpack /usr/include/msgpack.hpp /usr/include/boost /opt/msgpack-cxx/include/ \
+    && printf '%s\n' 'add_library(msgpack-cxx INTERFACE IMPORTED)' \
+       'set_target_properties(msgpack-cxx PROPERTIES INTERFACE_INCLUDE_DIRECTORIES /opt/msgpack-cxx/include)' \
+       > /opt/msgpack-cxx/msgpack-cxx-config.cmake
 RUN curl -fsSL "https://codeload.github.com/ROCm/rocBLAS/tar.gz/refs/tags/rocm-${ROCM_VERSION}" -o /tmp/rocblas.tar.gz \
     && echo "${ROCBLAS_SOURCE_SHA256}  /tmp/rocblas.tar.gz" | sha256sum --check --strict \
     && mkdir /opt/rocblas-src \
@@ -394,7 +400,7 @@ RUN curl -fsSL "https://codeload.github.com/ROCm/Tensile/tar.gz/${TENSILE_REF}" 
     && tar -xzf /tmp/tensile.tar.gz --strip-components=1 -C /opt/tensile-src \
     && rm /tmp/tensile.tar.gz
 RUN architectures=$(printf '%s' "${ROCBLAS_ARCHITECTURES}" | tr ',' ';') \
-    && cmake -S /opt/rocblas-src -B /opt/rocblas-build -G Ninja \
+    && cmake -C /opt/conformance-cmake/SysrootInitialCache.cmake -S /opt/rocblas-src -B /opt/rocblas-build -G Ninja \
        -DCMAKE_TOOLCHAIN_FILE=/opt/rocblas-src/toolchain-linux.cmake \
        -DCMAKE_BUILD_TYPE=Release \
        -DROCM_PATH=/opt/rocm -DROCM_DIR=/opt/rocm -DCMAKE_PREFIX_PATH=/opt/rocm \
@@ -405,7 +411,7 @@ RUN architectures=$(printf '%s' "${ROCBLAS_ARCHITECTURES}" | tr ',' ';') \
        -DTensile_CODE_OBJECT_VERSION=default -DTensile_LOGIC=asm_full \
        -DTensile_LIBRARY_FORMAT=msgpack -DTensile_SEPARATE_ARCHITECTURES=ON \
        -DTensile_LAZY_LIBRARY_LOADING=ON -DBUILD_WITH_HIPBLASLT=OFF \
-       -DROCM_DISABLE_LDCONFIG=ON \
+       -DROCM_DISABLE_LDCONFIG=ON -Dmsgpack-cxx_DIR=/opt/msgpack-cxx \
     && ninja -C /opt/rocblas-build -j 8 install \
     && rm -rf /opt/rocblas-src /opt/rocblas-build /opt/tensile-src
 

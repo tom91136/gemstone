@@ -1,0 +1,5 @@
+include("${CMAKE_CURRENT_LIST_DIR}/Sysroot.cmake")
+conformance_sysroot_flags(sysroot_flags "$ENV{CONFORMANCE_SYSROOT}")
+foreach(language IN ITEMS C CXX HIP)
+  set(CMAKE_${language}_FLAGS "${sysroot_flags}" CACHE STRING "")
+endforeach()
