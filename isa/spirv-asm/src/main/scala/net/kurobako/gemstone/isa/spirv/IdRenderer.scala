@@ -4,6 +4,7 @@ import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.semantics.render.*
+import scala.annotation.unused
 
 object IdRenderer {
 
@@ -379,7 +380,9 @@ class IdRenderer(instance: IdRenderer.Instance, declarations: Scope[Int])
     )
   }
 
-  inline def atomic(ids: OperandIds, anyStorage: Boolean)(inline kernel: (Term, Term) => Term): Option[Term.Steps] =
+  inline def atomic(ids: OperandIds, anyStorage: Boolean, @unused overwrites: Boolean)(
+      inline kernel: (Term, Term) => Term
+  ): Option[Term.Steps] =
     modify(ids, Seq(ids(3)), kernel(Variable(result(ids, 0)), lane(ids(3), 0)))
   inline def atomicUpdate(ids: OperandIds)(inline kernel: Term => Term): Option[Term.Steps] =
     modify(ids, Seq.empty, kernel(Variable(result(ids, 0))))

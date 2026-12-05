@@ -658,12 +658,15 @@ private object VMMemory {
       Fault.Misaligned(s"$size-byte atomic at 0x${pointer.address.toHexString}")
 
     def atomicWriteScalar(pointer: Pointer, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] =
-      atomicModifyScalar(pointer, size)(_ => value).map(_ => ())
+      atomicModifyScalar(pointer, size, overwrites = true)(_ => value).map(_ => ())
 
-    def atomicModifyScalar(pointer: Pointer, size: Int in 1 ~ 8, dispatchLocal: Boolean = false)(
-        update: Long => Long
-    ): Either[Fault, Long] = {
-      globalRead(pointer, size.raw)
+    def atomicModifyScalar(
+        pointer: Pointer,
+        size: Int in 1 ~ 8,
+        dispatchLocal: Boolean = false,
+        overwrites: Boolean = false
+    )(update: Long => Long): Either[Fault, Long] = {
+      if (!overwrites) globalRead(pointer, size.raw)
       seen(pointer, size.raw, LaunchObserver.AccessKind.Atomic)(atomicModify(pointer, size, dispatchLocal)(update))
     }
 

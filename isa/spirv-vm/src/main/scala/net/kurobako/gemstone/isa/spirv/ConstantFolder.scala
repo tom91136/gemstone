@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv
 import LaneOps.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
+import scala.annotation.unused
 
 /** The sink family that evaluates semantics as closures outside an op, for specialisation constant folding. Unary
   * kernels take the binary shape and ignore their second operand; constants never take the other shapes.
@@ -77,12 +78,14 @@ private object ConstantFolder extends SPIRVSinks[Long, Kernel2] {
       inline kernel: (Long, Long, Long, Long) => Long
   ): Kernel2 = unsupported
   inline def unsignedConversion(ids: OperandIds)(inline representable: Long => Long, inline kernel: Long => Long)
-      : Kernel2                                                                                         = unsupported
-  inline def atomic(ids: OperandIds, anyStorage: Boolean)(inline kernel: (Long, Long) => Long): Kernel2 = unsupported
-  inline def atomicUpdate(ids: OperandIds)(inline kernel: Long => Long): Kernel2                        = unsupported
-  inline def compareExchange(ids: OperandIds)(inline kernel: (Long, Long, Long) => Long): Kernel2       = unsupported
-  inline def addresses(ids: OperandIds)(inline kernel: (Long, Long) => Long): Kernel2                   = unsupported
-  inline def addressDifference(ids: OperandIds)(inline kernel: (Long, Long, Long) => Long): Kernel2     = unsupported
-  inline def halfLoad(ids: OperandIds, aligned: Boolean)(inline convert: Long => Long): Kernel2         = unsupported
-  inline def halfStore(ids: OperandIds, aligned: Boolean)(inline convert: Long => Long): Kernel2        = unsupported
+      : Kernel2 = unsupported
+  inline def atomic(ids: OperandIds, anyStorage: Boolean, @unused overwrites: Boolean)(
+      inline kernel: (Long, Long) => Long
+  ): Kernel2                                                                                        = unsupported
+  inline def atomicUpdate(ids: OperandIds)(inline kernel: Long => Long): Kernel2                    = unsupported
+  inline def compareExchange(ids: OperandIds)(inline kernel: (Long, Long, Long) => Long): Kernel2   = unsupported
+  inline def addresses(ids: OperandIds)(inline kernel: (Long, Long) => Long): Kernel2               = unsupported
+  inline def addressDifference(ids: OperandIds)(inline kernel: (Long, Long, Long) => Long): Kernel2 = unsupported
+  inline def halfLoad(ids: OperandIds, aligned: Boolean)(inline convert: Long => Long): Kernel2     = unsupported
+  inline def halfStore(ids: OperandIds, aligned: Boolean)(inline convert: Long => Long): Kernel2    = unsupported
 }

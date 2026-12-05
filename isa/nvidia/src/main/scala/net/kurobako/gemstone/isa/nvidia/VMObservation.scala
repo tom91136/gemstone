@@ -209,7 +209,8 @@ private object VMObservation {
       inline lane: WorkgroupLane,
       inline address: Long,
       inline bytes: Long,
-      inline shared: Boolean
+      inline shared: Boolean,
+      inline overwrites: Boolean
   ): Unit = {
     context.observer.observed { observer =>
       if (shared) in(observer, lane, Space.Shared, AccessKind.Atomic, sharedOffset(address), bytes)
@@ -217,6 +218,7 @@ private object VMObservation {
     }
     if (context.tracked)
       if (shared) raced(context, lane, AccessKind.Atomic, address, bytes)
+      else if (overwrites) globalRaced(context, lane, AccessKind.Atomic, address, bytes)
       else globalAccessed(context, lane, AccessKind.Atomic, address, bytes)
   }
 

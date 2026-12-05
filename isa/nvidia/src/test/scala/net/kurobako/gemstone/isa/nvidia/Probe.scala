@@ -6,6 +6,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.testing.*
 import scala.annotation.publicInBinary
+import scala.annotation.unused
 import scala.collection.mutable
 
 @publicInBinary
@@ -219,6 +220,7 @@ private class Probe(inputs: Long*) extends NvidiaSinks[Long, Vector[Long]] {
       address: Value,
       source: Value,
       width: ScalarBitWidth,
-      space: MemorySpace
+      space: MemorySpace,
+      @unused overwrites: Boolean
   ): Applied[Vector[Long]] = Applied(at(0), at(1))(Vector(_))
 }

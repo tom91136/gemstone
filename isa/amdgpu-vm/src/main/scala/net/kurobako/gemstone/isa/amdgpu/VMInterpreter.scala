@@ -1732,14 +1732,15 @@ private object VMInterpreter {
         returnValue: Boolean,
         lane: Lane,
         update: Long => Long,
-        file: VectorRegisters
+        file: VectorRegisters,
+        overwrites: Boolean = false
     ): Fault | Null = {
       val at    = locate(address, lane, bytes, bytes)
       val fault =
         if ((at & (bytes - 1).toLong) != 0L && located != Location.Discarded && !texel(address))
           misalignedAtomic(lane, at, bytes)
         else {
-          seen(lane, LaunchObserver.AccessKind.Atomic, at, bytes)
+          seen(lane, LaunchObserver.AccessKind.Atomic, at, bytes, overwrites)
           if (located == Location.Global) dispatchMemory.atomicModifyValue(at, bytes)(update) match {
             case Left(fault)     => fault
             case Right(previous) =>
@@ -4659,7 +4660,8 @@ private object VMInterpreter {
               instruction.returnValue,
               lane,
               kernel(_, operand),
-              file
+              file,
+              instruction.operation == AtomicOperation.Exchange
             )
           }
         }
@@ -4735,9 +4737,13 @@ private object VMInterpreter {
       inline def apply(inline kernel: (Long, Long) => Long): Either[Fault, Int] = {
         def update(instruction: Instruction.SAtomic): Either[Fault, Int] = {
           val operand = scalarData(instruction.data, 0, instruction.bytes)
-          scalarExchange(instruction.address, instruction.data, instruction.bytes, instruction.returnValue)(
-            kernel(_, operand)
-          )
+          scalarExchange(
+            instruction.address,
+            instruction.data,
+            instruction.bytes,
+            instruction.returnValue,
+            instruction.operation == AtomicOperation.Exchange
+          )(kernel(_, operand))
         }
         update(instruction)
       }
@@ -4797,10 +4803,11 @@ private object VMInterpreter {
         address: ScalarAddress,
         data: ScalarRegisterIndex,
         bytes: Int in (4, 8),
-        returnValue: Boolean
+        returnValue: Boolean,
+        overwrites: Boolean = false
     )(update: Long => Long): Either[Fault, Int] = {
       val at = scalarLocated(address, bytes, 1)
-      if (scalarKept != 0) seenScalar(LaunchObserver.AccessKind.Atomic, at, bytes.toLong)
+      if (scalarKept != 0) seenScalar(LaunchObserver.AccessKind.Atomic, at, bytes.toLong, overwrites)
       val previous = if (scalarKept == 0) Right(0L) else dispatchMemory.atomicModifyValue(at, bytes)(update)
       previous.map { old =>
         if (returnValue)
@@ -4888,11 +4895,17 @@ private object VMInterpreter {
           )
       }
 
-    private def seen(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit = {
+    private def seen(
+        lane: Lane,
+        kind: LaunchObserver.AccessKind,
+        at: Long,
+        bytes: Int,
+        overwrites: Boolean = false
+    ): Unit = {
       if (ring.init != null && located == Location.Private) privateRead(lane, kind, at, bytes)
       if (barriers.races != null && located == Location.Local) raced(lane, kind, ldsOffset(at), bytes)
       if (barriers.global != null && located == Location.Global) racedGlobal(lane, kind, at, bytes)
-      if (barriers.globalInit != null && located == Location.Global) globalRead(lane, kind, at, bytes)
+      if (barriers.globalInit != null && !overwrites && located == Location.Global) globalRead(lane, kind, at, bytes)
       if (barriers.init != null && located == Location.Local) written(lane, kind, ldsOffset(at), bytes)
       strongLoad = false
       observed(lane, kind, at, bytes)
@@ -4964,9 +4977,14 @@ private object VMInterpreter {
     }
 
     /** A scalar access has no lane of its own, so it is reported from the wave's first. */
-    private def seenScalar(kind: LaunchObserver.AccessKind, at: Long, bytes: Long): Unit = {
+    private def seenScalar(
+        kind: LaunchObserver.AccessKind,
+        at: Long,
+        bytes: Long,
+        overwrites: Boolean = false
+    ): Unit = {
       if (barriers.global != null) racedGlobal(0, kind, at, bytes.toInt)
-      if (barriers.globalInit != null) globalRead(0, kind, at, bytes.toInt)
+      if (barriers.globalInit != null && !overwrites) globalRead(0, kind, at, bytes.toInt)
       observer.observed(emit(_, 0, Space.Global, kind, at, bytes.toInt))
     }
 

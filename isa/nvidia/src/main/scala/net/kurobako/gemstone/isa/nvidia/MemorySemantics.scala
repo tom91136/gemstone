@@ -103,28 +103,31 @@ private[isa] object MemorySemantics {
       space: MemorySpace
   ): R = (operation, width.raw) match {
     case (AtomicOperation.FloatAdd, 16) =>
-      sinks.atomic(fetched, address, source, width, space)((old, operand) =>
+      sinks.atomic(fetched, address, source, width, space, overwrites = false)((old, operand) =>
         algebra.primitive(algebra.truncate(old, 16), algebra.truncate(operand, 16))((x: Float16, y: Float16) =>
           FloatArithmetic.atomicAdd(x, y)
         )
       )
     case (AtomicOperation.FloatAdd, 32) =>
-      sinks.atomic(fetched, address, source, width, space)((old, operand) =>
+      sinks.atomic(fetched, address, source, width, space, overwrites = false)((old, operand) =>
         algebra.primitive(algebra.truncate(old, 32), algebra.truncate(operand, 32))((x: Float32, y: Float32) =>
           FloatArithmetic.atomicAdd(x, y)
         )
       )
     case (AtomicOperation.FloatAdd, _) =>
-      sinks.atomic(fetched, address, source, width, space)((old, operand) =>
+      sinks.atomic(fetched, address, source, width, space, overwrites = false)((old, operand) =>
         algebra.primitive(old, operand)((x: Float64, y: Float64) => FloatArithmetic.atomicAdd(x, y))
       )
     case (AtomicOperation.PackedHalfAdd, _) =>
-      sinks.atomic(fetched, address, source, width, space)((old, operand) =>
+      sinks.atomic(fetched, address, source, width, space, overwrites = false)((old, operand) =>
         algebra.primitive(algebra.truncate(old, 32), algebra.truncate(operand, 32))(
           FloatArithmetic.atomicAddPackedHalf(_, _)
         )
       )
-    case _ => operation.staged(algebra, width)(sinks.atomic(fetched, address, source, width, space))
+    case _ =>
+      operation.staged(algebra, width)(
+        sinks.atomic(fetched, address, source, width, space, overwrites = operation == AtomicOperation.Exchange)
+      )
   }
 
   /** `atom.cas`: the value stored over the old value, which is `value` where the old value equals `comparator` in

@@ -296,6 +296,28 @@ class StrictSuite extends Suite {
     "}"
   )
 
+  private def globalStoring(name: String, body: Vector[String]): Vector[String] = Vector(
+    ".version 8.0",
+    ".target sm_80",
+    ".address_size 64",
+    s".visible .entry $name(.param .u64 src, .param .u64 out) {",
+    ".reg .u64 %src,%out;",
+    ".reg .u32 %value,%one;",
+    "ld.param.u64 %src,[src];",
+    "ld.param.u64 %out,[out];",
+    "mov.u32 %one,1;"
+  ) ++ body ++ Vector("ret;", "}")
+
+  private val globalExchange =
+    globalStoring("gexch", Vector("atom.global.exch.b32 %value,[%src],%one;", "st.global.u32 [%out],%value;"))
+
+  private val globalCompareSwap =
+    globalStoring("gcas", Vector("atom.global.cas.b32 %value,[%src],%one,%one;", "st.global.u32 [%out],%value;"))
+
+  private val globalReleaseStore = globalStoring("grelease", Vector("st.release.gpu.global.u32 [%src],%one;"))
+
+  private val globalRelaxedStore = globalStoring("grelaxed", Vector("st.relaxed.gpu.global.u32 [%src],%one;"))
+
   private val globalWrite = Vector(
     ".version 8.0",
     ".target sm_80",
@@ -352,6 +374,33 @@ class StrictSuite extends Suite {
       Vector((StrictMonitor.Kind.Uninitialised, atomic))
     )
   }
+
+  test("a compare and swap on a global allocation that nothing wrote reports the swap") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.launch(globalCompareSwap, Some(checked)), Right(()))
+    val swap = ordinal(globalCompareSwap, "atom.global.cas")
+    assertEquals(
+      checked.reports.map(finding => (finding.kind, finding.instruction)),
+      Vector((StrictMonitor.Kind.Uninitialised, swap))
+    )
+  }
+
+  for (
+    (label, store) <- Seq(
+      "an exchange"     -> globalExchange,
+      "a release store" -> globalReleaseStore,
+      "a relaxed store" -> globalRelaxedStore
+    )
+  )
+    test(s"$label on a global allocation that nothing wrote reports nothing and a later load reports nothing") {
+      val buffers = Buffers()
+      val checked = monitor()
+      assertEquals(buffers.launch(store, Some(checked)), Right(()))
+      assertEquals(checked.reports.map(_.describe), Vector.empty)
+      assertEquals(buffers.launch(globalRead, Some(checked)), Right(()))
+      assertEquals(checked.reports.map(_.describe), Vector.empty)
+    }
 
   test("a global allocation filled by a host copy-in reports nothing") {
     val buffers = Buffers()

@@ -183,14 +183,16 @@ private[isa] trait NvidiaSinks[V, R] extends Any {
   ): R
 
   /** An atomic read-modify-write of `width` bits, from the old value and the operand to the value stored; the old value
-    * goes to `fetched` when present.
+    * goes to `fetched` when present. `overwrites` is set where the value stored does not depend on the old value, so
+    * the write counts as a store to strict mode.
     */
   inline def atomic(
       fetched: Option[Register],
       address: Value,
       source: Value,
       width: ScalarBitWidth,
-      space: MemorySpace
+      space: MemorySpace,
+      overwrites: Boolean
   ): Sink.Binary[V, R]
 
   /** `mma` on every participating warp, whose 32 lanes must all be active: each element of D is `element` of its

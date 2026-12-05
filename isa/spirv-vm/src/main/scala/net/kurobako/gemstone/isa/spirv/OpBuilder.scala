@@ -294,8 +294,8 @@ private class OpBuilder(site: Site, opcode: String) extends SPIRVSinks[Long, Op]
     )
   }
 
-  inline def atomic(ids: OperandIds, anyStorage: Boolean)(inline kernel: (Long, Long) => Long): Op =
-    StagedOps.Modify(access(ids, anyStorage), ids.result, ids(3))(kernel)
+  inline def atomic(ids: OperandIds, anyStorage: Boolean, overwrites: Boolean)(inline kernel: (Long, Long) => Long)
+      : Op = StagedOps.Modify(access(ids, anyStorage), ids.result, ids(3), overwrites)(kernel)
 
   inline def atomicUpdate(ids: OperandIds)(inline kernel: Long => Long): Op =
     StagedOps.Update(access(ids, anyStorage = true), ids.result)(kernel)

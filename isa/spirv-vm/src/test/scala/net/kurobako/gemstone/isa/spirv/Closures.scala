@@ -2,6 +2,7 @@ package net.kurobako.gemstone.isa.spirv
 
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
+import scala.annotation.unused
 
 /** The sink family that turns staged semantics into functions from operands to results, both in the order the shape
   * reads and writes them: a lane per operand, the lanes of each operand of a fold in turn, and a second result after
@@ -85,7 +86,9 @@ object Closures extends SPIRVSinks[Long, Seq[Long] => Seq[Long]] {
   ): Closure = in => Seq(kernel(in(0), in(1), in(2), in(3)), inRange(in(2), in(3)))
   inline def unsignedConversion(ids: OperandIds)(inline representable: Long => Long, inline kernel: Long => Long)
       : Closure = in => Seq(kernel(in.head), representable(in.head))
-  inline def atomic(ids: OperandIds, anyStorage: Boolean)(inline kernel: (Long, Long) => Long): Closure =
+  inline def atomic(ids: OperandIds, anyStorage: Boolean, @unused overwrites: Boolean)(
+      inline kernel: (Long, Long) => Long
+  ): Closure =
     in => Seq(kernel(in(0), in(1)))
   inline def atomicUpdate(ids: OperandIds)(inline kernel: Long => Long): Closure = in => Seq(kernel(in.head))
   inline def compareExchange(ids: OperandIds)(inline kernel: (Long, Long, Long) => Long): Closure =

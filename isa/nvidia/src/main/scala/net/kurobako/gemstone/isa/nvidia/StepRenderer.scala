@@ -11,6 +11,7 @@ import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.semantics.render.*
 import net.kurobako.gemstone.semantics.render.Term.Steps.*
 import scala.annotation.publicInBinary
+import scala.annotation.unused
 import scala.collection.mutable
 
 @publicInBinary
@@ -537,7 +538,8 @@ private[isa] class StepRenderer(names: Names) extends NvidiaSinks[Term, Option[T
       address: Value,
       source: Value,
       width: ScalarBitWidth,
-      space: MemorySpace
+      space: MemorySpace,
+      @unused overwrites: Boolean
   ): Atomic = Atomic(names, fetched, address, source, width, space)
 
   /** One element of D from its operands: the element `c` of C, row `i` of A as `a0` on and column `j` of B as `b0` on,

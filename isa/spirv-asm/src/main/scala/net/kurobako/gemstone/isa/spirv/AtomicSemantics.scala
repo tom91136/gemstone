@@ -19,39 +19,49 @@ object AtomicSemantics {
       ids: OperandIds
   )(otherwise: => R): R = opcode match {
     case SPIRV.Opcode.AtomicExchange =>
-      sinks.atomic(ids, anyStorage = false)((_, value) => algebra.truncate(value, width))
+      sinks.atomic(ids, anyStorage = false, overwrites = true)((_, value) => algebra.truncate(value, width))
     case SPIRV.Opcode.AtomicIAdd =>
-      sinks.atomic(ids, anyStorage = true)((old, value) => algebra.truncate(algebra.add(old, value), width))
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
+        algebra.truncate(algebra.add(old, value), width)
+      )
     case SPIRV.Opcode.AtomicISub =>
-      sinks.atomic(ids, anyStorage = true)((old, value) => algebra.truncate(algebra.subtract(old, value), width))
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
+        algebra.truncate(algebra.subtract(old, value), width)
+      )
     case SPIRV.Opcode.AtomicSMin =>
-      sinks.atomic(ids, anyStorage = true)((old, value) =>
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
         algebra.truncate(
           algebra.minimum(algebra.signExtend(old, width), algebra.signExtend(value, width), signed = true),
           width
         )
       )
     case SPIRV.Opcode.AtomicUMin =>
-      sinks.atomic(ids, anyStorage = true)((old, value) =>
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
         algebra.minimum(algebra.truncate(old, width), algebra.truncate(value, width), signed = false)
       )
     case SPIRV.Opcode.AtomicSMax =>
-      sinks.atomic(ids, anyStorage = true)((old, value) =>
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
         algebra.truncate(
           algebra.maximum(algebra.signExtend(old, width), algebra.signExtend(value, width), signed = true),
           width
         )
       )
     case SPIRV.Opcode.AtomicUMax =>
-      sinks.atomic(ids, anyStorage = true)((old, value) =>
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
         algebra.maximum(algebra.truncate(old, width), algebra.truncate(value, width), signed = false)
       )
     case SPIRV.Opcode.AtomicAnd =>
-      sinks.atomic(ids, anyStorage = true)((old, value) => algebra.truncate(algebra.and(old, value), width))
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
+        algebra.truncate(algebra.and(old, value), width)
+      )
     case SPIRV.Opcode.AtomicOr =>
-      sinks.atomic(ids, anyStorage = true)((old, value) => algebra.truncate(algebra.or(old, value), width))
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
+        algebra.truncate(algebra.or(old, value), width)
+      )
     case SPIRV.Opcode.AtomicXor =>
-      sinks.atomic(ids, anyStorage = true)((old, value) => algebra.truncate(algebra.xor(old, value), width))
+      sinks.atomic(ids, anyStorage = true, overwrites = false)((old, value) =>
+        algebra.truncate(algebra.xor(old, value), width)
+      )
     case _ => otherwise
   }
 
@@ -88,9 +98,12 @@ object AtomicSemantics {
       inline single: (Float32, Float32) => Float32,
       inline double: (Float64, Float64) => Float64
   )(ids: OperandIds): R = width.raw match {
-    case 16 => sinks.atomic(ids, anyStorage = false)((old, value) => algebra.primitive(old, value)(half))
-    case 32 => sinks.atomic(ids, anyStorage = false)((old, value) => algebra.primitive(old, value)(single))
-    case _  => sinks.atomic(ids, anyStorage = false)((old, value) => algebra.primitive(old, value)(double))
+    case 16 =>
+      sinks.atomic(ids, anyStorage = false, overwrites = false)((old, value) => algebra.primitive(old, value)(half))
+    case 32 =>
+      sinks.atomic(ids, anyStorage = false, overwrites = false)((old, value) => algebra.primitive(old, value)(single))
+    case _ =>
+      sinks.atomic(ids, anyStorage = false, overwrites = false)((old, value) => algebra.primitive(old, value)(double))
   }
 
   /** OpAtomicCompareExchange over the previous value, the value and the comparator. */

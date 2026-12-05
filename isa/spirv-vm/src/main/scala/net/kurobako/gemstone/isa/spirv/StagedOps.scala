@@ -1018,11 +1018,12 @@ private[isa] object StagedOps {
   }
 
   /** A read-modify-write storing the kernel of the previous value and a scalar operand. */
-  class Modify(access: Target, dest: Int, value: Int) {
+  class Modify(access: Target, dest: Int, value: Int, overwrites: Boolean = false) {
     inline def apply(inline kernel: (Long, Long) => Long): Op = {
       val target      = access
       val destination = dest
       val source      = value
+      val overwriting = overwrites
       class ModifyOp extends Op {
         def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] = {
           val values  = execution.values
@@ -1033,7 +1034,7 @@ private[isa] object StagedOps {
               target.noted(
                 values,
                 memory
-              ).atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope))(previous =>
+              ).atomicModifyScalar(location, target.bytes, dispatchLocal(values, target.scope), overwriting)(previous =>
                 kernel(previous, operand)
               ) match {
                 case Left(error)     => Left(error)

@@ -380,6 +380,21 @@ class StrictSuite extends Suite {
   """
   )
 
+  private val globalExchange = globalKernel(
+    "\"gexch\"",
+    """
+    %old = OpAtomicExchange %uint %src %device %none %seven
+    OpStore %out %old
+  """
+  )
+
+  private val globalAtomicStore = globalKernel(
+    "\"gstore\"",
+    """
+    OpAtomicStore %src %device %none %seven
+  """
+  )
+
   private val globalWrite = globalKernel(
     "\"gwrite\"",
     """
@@ -393,12 +408,12 @@ class StrictSuite extends Suite {
     val source: AllocationId = memory.allocate(4L)
     val out: AllocationId    = memory.allocate(4L)
 
-    def launch(module: Module, name: NonEmpty[String], strict: Option[StrictMonitor]): Unit =
+    def launch(module: Module, name: String, strict: Option[StrictMonitor]): Unit =
       assertEquals(
         execute(
           load(module).value,
           task(
-            name,
+            name.unsafe[NonEmpty[String]],
             Vec(buffer(source, 0L, Some(4L)), buffer(out, 0L, Some(4L))),
             local = testDimensions(1)
           ),
@@ -427,6 +442,21 @@ class StrictSuite extends Suite {
       Vector((StrictMonitor.Kind.Uninitialised, 23L))
     )
   }
+
+  for (
+    (label, module, name) <- Seq(
+      ("an exchange", globalExchange, "gexch"),
+      ("an atomic store", globalAtomicStore, "gstore")
+    )
+  )
+    test(s"$label on a global allocation that nothing wrote reports nothing and a later load reports nothing") {
+      val buffers = Buffers()
+      val checked = monitor()
+      buffers.launch(module, name, Some(checked))
+      assertEquals(checked.reports.map(_.describe), Vector.empty)
+      buffers.launch(globalRead, "gread", Some(checked))
+      assertEquals(checked.reports.map(_.describe), Vector.empty)
+    }
 
   test("a global allocation filled by a host copy-in reports nothing") {
     val buffers = Buffers()

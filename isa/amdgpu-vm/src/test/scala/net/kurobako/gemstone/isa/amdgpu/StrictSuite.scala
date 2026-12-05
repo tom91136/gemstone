@@ -153,6 +153,12 @@ class StrictSuite extends Suite {
         Instruction.End
       )
 
+    val exchange: Vec[Instruction] =
+      address ++ Vec(
+        Instruction.Atomic(AtomicOperation.Exchange, 4, MemoryAddress.Global(0, None, 0), 6, 4, true),
+        Instruction.End
+      )
+
     val writing: Vec[Instruction] =
       address ++ Vec(Instruction.Store(4, MemoryAddress.Global(0, None, 0), 4, false), Instruction.End)
 
@@ -193,6 +199,15 @@ class StrictSuite extends Suite {
       ),
       checked.reports.map(_.describe).toString
     )
+  }
+
+  test("an exchange on a global allocation that nothing wrote reports nothing and a later load reports nothing") {
+    val buffers = Buffers()
+    val checked = monitor()
+    buffers.launch(buffers.exchange, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+    buffers.launch(buffers.reading, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
   test("a global allocation filled by a host copy-in reports nothing") {

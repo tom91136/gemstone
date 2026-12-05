@@ -107,6 +107,11 @@ class StrictSuite extends Suite {
     "LDC.64 R2, c[0x0][0x160]; LDC.64 R4, c[0x0][0x168]; LDG.E R6, [R2.64]; STG.E [R4.64], R6; EXIT"
   private val globalWrite = "LDC.64 R2, c[0x0][0x160]; MOV R6, 0x7; STG.E [R2.64], R6; EXIT"
 
+  private def atomicOn(operation: String) =
+    s"LDC.64 R2, c[0x0][0x160]; MOV R7, 0x7; ATOMG.E.$operation.STRONG.GPU PT, R6, [R2.64], R7; EXIT"
+
+  private val globalStrongStore = "LDC.64 R2, c[0x0][0x160]; MOV R7, 0x7; STG.E.STRONG.GPU [R2.64], R7; EXIT"
+
   private class Buffers {
     val memory: Memory = Memory()
     memory.trackWrites()
@@ -130,6 +135,26 @@ class StrictSuite extends Suite {
     )
     assert(checked.reports.head.detail.contains(s"allocation ${buffers.source.raw}"), checked.reports.head.detail)
   }
+
+  test("an atomic add on a global allocation that nothing wrote reports the atomic") {
+    val buffers = Buffers()
+    val checked = monitor()
+    buffers.launch(atomicOn("ADD"), Some(checked))
+    assertEquals(
+      checked.reports.map(finding => (finding.kind, finding.instruction)),
+      Vector((StrictMonitor.Kind.Uninitialised, 2 * 16L))
+    )
+  }
+
+  for ((label, store) <- Seq("an exchange" -> atomicOn("EXCH"), "a strong store" -> globalStrongStore))
+    test(s"$label on a global allocation that nothing wrote reports nothing and a later load reports nothing") {
+      val buffers = Buffers()
+      val checked = monitor()
+      buffers.launch(store, Some(checked))
+      assertEquals(checked.reports.map(_.describe), Vector.empty)
+      buffers.launch(globalRead, Some(checked))
+      assertEquals(checked.reports.map(_.describe), Vector.empty)
+    }
 
   test("a global allocation filled by a host copy-in reports nothing") {
     val buffers = Buffers()

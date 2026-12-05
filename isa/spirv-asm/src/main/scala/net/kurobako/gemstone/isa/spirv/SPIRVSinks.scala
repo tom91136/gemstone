@@ -121,9 +121,10 @@ trait SPIRVSinks[V, R] {
   inline def unsignedConversion(ids: OperandIds)(inline representable: V => V, inline kernel: V => V): R
 
   /** An atomic read-modify-write over pointer, scope, semantics and an operand; the kernel maps the previous value and
-    * the operand to the stored value. Integer operations accept a pointer into any storage class.
+    * the operand to the stored value. Integer operations accept a pointer into any storage class. `overwrites` is set
+    * where the stored value does not depend on the previous one, so strict mode counts the access as a store.
     */
-  inline def atomic(ids: OperandIds, anyStorage: Boolean)(inline kernel: (V, V) => V): R
+  inline def atomic(ids: OperandIds, anyStorage: Boolean, overwrites: Boolean)(inline kernel: (V, V) => V): R
 
   /** As [[atomic]] over pointer, scope and semantics alone. */
   inline def atomicUpdate(ids: OperandIds)(inline kernel: V => V): R

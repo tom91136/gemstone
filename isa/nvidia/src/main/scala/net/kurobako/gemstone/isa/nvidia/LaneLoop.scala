@@ -817,8 +817,9 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
       address: Value,
       source: Value,
       width: ScalarBitWidth,
-      space: MemorySpace
-  ): Atomic = Atomic(context, fetched, address, source, width, space)
+      space: MemorySpace,
+      overwrites: Boolean
+  ): Atomic = Atomic(context, fetched, address, source, width, space, overwrites)
 
   inline def multiplyMatrices(operation: Matrix.Operation.Multiply)(
       inline element: MatrixOperands[Long] => Long
@@ -873,7 +874,14 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
       VMMemoryAccess.misalignedAtomic(context, lane, raw, width) match {
         case null =>
           val target = VMMemoryAccess.atomicTarget(context, space, raw, width)
-          VMObservation.atomic(context, lane, raw, width.toScalarByteWidth.toLong, target == AtomicTarget.Shared)
+          VMObservation.atomic(
+            context,
+            lane,
+            raw,
+            width.toScalarByteWidth.toLong,
+            target == AtomicTarget.Shared,
+            overwrites = false
+          )
           effects.stage(VMWrite.Atomic(
             lane,
             Some(destination),
@@ -911,7 +919,7 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         case fault: Fault => Left(fault)
         case null         =>
           val target = VMMemoryAccess.atomicTarget(context, space, raw, 64)
-          VMObservation.atomic(context, lane, raw, 16L, target == AtomicTarget.Shared)
+          VMObservation.atomic(context, lane, raw, 16L, target == AtomicTarget.Shared, overwrites = false)
           effects.stage(VMWrite.AtomicWide(
             lane,
             destinations,

@@ -96,7 +96,8 @@ private object LaneFaults {
       address: Value,
       source: Value,
       width: ScalarBitWidth,
-      space: MemorySpace
+      space: MemorySpace,
+      overwrites: Boolean
   ) extends Sink.Binary[Long, Either[Fault, Unit]] {
     inline def apply(inline kernel: (Long, Long) => Long): Either[Fault, Unit] = {
       class Combined(operand: Long) extends AtomicUpdate {
@@ -114,7 +115,14 @@ private object LaneFaults {
         VMMemoryAccess.misalignedAtomic(context, lane, raw, width) match {
           case null =>
             val target = VMMemoryAccess.atomicTarget(context, space, raw, width)
-            VMObservation.atomic(context, lane, raw, width.toScalarByteWidth.toLong, target == AtomicTarget.Shared)
+            VMObservation.atomic(
+              context,
+              lane,
+              raw,
+              width.toScalarByteWidth.toLong,
+              target == AtomicTarget.Shared,
+              overwrites
+            )
             context.effects.stage(VMWrite.Atomic(
               lane,
               fetched,
