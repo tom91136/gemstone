@@ -2,7 +2,7 @@ package net.kurobako.gemstone.codegen
 
 /** Vulkan implementation policies for every function in the pinned headers. */
 object VulkanAdapter {
-  private enum Policy derives CanEqual {
+  private[codegen] enum Policy derives CanEqual {
     case Global, Device, Query, DeviceVoid, CommandResult, Record, Destroy, Manual, Unsupported
     case Create(destroy: String, scope: String)
     case Alias(target: String)
@@ -381,7 +381,7 @@ vkGetBufferOpaqueCaptureAddress vkGetDeviceMemoryOpaqueCaptureAddress""",
   private def signature(function: GenerateOfficialAPIManifest.Function, parameters: Vector[String]): String =
     s"extern \"C\" VKAPI_ATTR ${function.returnType.raw} VKAPI_CALL ${function.name}(${parameters.mkString(", ")})"
 
-  private def boundary(function: GenerateOfficialAPIManifest.Function, policy: Policy): String = {
+  private[codegen] def boundary(function: GenerateOfficialAPIManifest.Function, policy: Policy): String = {
     val arguments = function.parameters.indices.map(index => s"p$index").mkString(", ")
     val invoke    = s"${implementation(function.name.raw)}($arguments)"
     val body      = policy match {
@@ -414,8 +414,9 @@ try {
           case CommandResult | Record => "handleArena(p0)"
           case _                      => "deviceArena(handleArena(p0))"
         }
-        val failure = policy match {
-          case Global | Device | CommandResult => "return VK_ERROR_OUT_OF_HOST_MEMORY;"
+        val returnsVoid = function.returnType.raw == "void"
+        val failure     = policy match {
+          case Global | Device | CommandResult => if (returnsVoid) "" else "return VK_ERROR_OUT_OF_HOST_MEMORY;"
           case DeviceVoid                      =>
             "std::lock_guard lock(stateMutex);\nconst auto found = devices.find(p0);\nif (found != devices.end()) found->second->lost = true;\nstateChanged.notify_all();"
           case Record =>
@@ -423,9 +424,9 @@ try {
           case Query => ""
           case _     => throw IllegalArgumentException(s"unexpected boundary policy $policy")
         }
-        val result  = if (function.returnType.raw == "void") "" else "return "
+        val result  = if (returnsVoid) "" else "return "
         val unknown = policy match {
-          case Global | Device | CommandResult => "return VK_ERROR_UNKNOWN;"
+          case Global | Device | CommandResult => if (returnsVoid) "" else "return VK_ERROR_UNKNOWN;"
           case _                               => failure
         }
         s"host::Scope scope($arena);\ntry { $result$invoke; } catch (const std::bad_alloc &) { $failure } catch (...) { $unknown }"

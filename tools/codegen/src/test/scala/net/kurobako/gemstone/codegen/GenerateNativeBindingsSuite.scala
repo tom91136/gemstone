@@ -429,4 +429,34 @@ class GenerateNativeBindingsSuite extends Suite {
       assert(unknown.getMessage.contains("cudartOther"), unknown.getMessage)
     }
   }
+
+  test("a void Vulkan wrapper under a status policy returns no value on any failure") {
+    import VulkanAdapter.Policy.*
+    val function = upickle.default.read[GenerateOfficialAPIManifest.Function](
+      ujson.Obj(
+        "name"         -> "vkProbe",
+        "returnType"   -> "void",
+        "functionType" -> "void (VkDevice)",
+        "parameters"   -> ujson.Arr("VkDevice")
+      )
+    )
+    for (policy <- Vector(Global, Device, CommandResult)) {
+      val wrapper = VulkanAdapter.boundary(function, policy)
+      assert(wrapper.contains("catch (const std::bad_alloc &) {  } catch (...) {  }"), wrapper)
+      assert(!wrapper.contains("return VK_"), wrapper)
+    }
+    val status = upickle.default.read[GenerateOfficialAPIManifest.Function](
+      ujson.Obj(
+        "name"         -> "vkProbeStatus",
+        "returnType"   -> "VkResult",
+        "functionType" -> "VkResult (VkDevice)",
+        "parameters"   -> ujson.Arr("VkDevice")
+      )
+    )
+    val wrapper = VulkanAdapter.boundary(status, Device)
+    assert(
+      wrapper.contains("return VK_ERROR_OUT_OF_HOST_MEMORY;") && wrapper.contains("return VK_ERROR_UNKNOWN;"),
+      wrapper
+    )
+  }
 }
