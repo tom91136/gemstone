@@ -49,7 +49,7 @@ function(conformance_vendor_offload_targets library result)
   endforeach()
 
   if(library STREQUAL "rocblas")
-    file(GLOB files "${dir}/rocblas/library/*")
+    file(GLOB_RECURSE files "${dir}/rocblas/library/*")
     set(kernels)
     foreach(file IN LISTS files)
       if(file MATCHES "(gfx[0-9a-f]+)\\.(co|hsaco)$")
