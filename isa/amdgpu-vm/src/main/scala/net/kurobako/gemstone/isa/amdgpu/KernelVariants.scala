@@ -38,7 +38,7 @@ private object KernelVariants {
     }).filter(_ != GenericArch)
 
   /** ROCm mangles the coarse architecture enum into helper names even for a concrete GFX revision (gfx1036 uses the
-    * gfx1030 enum, and rocPRIM spells gfx90a as 910).
+    * gfx1030 enum, rocPRIM spells gfx90a as 910, and rocPRIM files the gfx115x parts under its gfx1100 entry).
     */
   private def archCandidates(targetName: String): Vec[String] = {
     val target = if (targetName == "gfx90a") "910" else targetName.drop(3).toUpperCaseRoot
@@ -49,7 +49,8 @@ private object KernelVariants {
       )
         target.take(3) + "0"
       else target
-    Vec(target, family).distinct
+    val rdna3 = if (target.length == 4 && target.startsWith("11")) "1100" else target
+    Vec(target, family, rdna3).distinct
   }
 
   /** Maps every name to the body it dispatches to. Some ROCm bundles carry four-byte `s_endpgm` placeholders for the

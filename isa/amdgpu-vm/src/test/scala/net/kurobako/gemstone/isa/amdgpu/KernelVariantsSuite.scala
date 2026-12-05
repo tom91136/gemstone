@@ -30,6 +30,22 @@ class KernelVariantsSuite extends Suite {
     assertEquals(aliases.values.toSet, Set(selected))
   }
 
+  test("gfx1151 selects the rdna3 gfx1100 variant when rocPRIM lists no gfx115x entry") {
+    val rdna3   = "wrapped_target_archE1100E"
+    val rdna4   = "wrapped_target_archE1200E"
+    val generic = "wrapped_target_archE4294967295E"
+    val aliases = KernelVariants.select(Set(rdna3, rdna4, generic), "gfx1151", _ == rdna3).value
+    assertEquals(aliases.values.toSet, Set(rdna3))
+  }
+
+  test("gfx1151 prefers an exact or gfx1150 variant over the gfx1100 one") {
+    val exact  = "wrapped_target_archE1151E"
+    val family = "wrapped_target_archE1150E"
+    val rdna3  = "wrapped_target_archE1100E"
+    assertEquals(KernelVariants.select(Set(exact, family, rdna3), "gfx1151", _ => true).value(rdna3), exact)
+    assertEquals(KernelVariants.select(Set(family, rdna3), "gfx1151", _ => true).value(rdna3), family)
+  }
+
   test("AMDGPU kernel aliases select the indexed implementation matching the code-object target") {
     val generic = "wrapped_target_archE"
     val gfx900  = "wrapped_target_archE900E"
