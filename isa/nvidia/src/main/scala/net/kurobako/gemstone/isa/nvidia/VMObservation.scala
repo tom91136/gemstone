@@ -27,22 +27,29 @@ private object VMObservation {
     context.workgroup.sharedOwner(address) eq context.workgroup
 
   private def raced(context: VMContext, lane: WorkgroupLane, kind: AccessKind, address: Long, bytes: Long): Unit =
-    context.races match {
-      case null                     => ()
-      case shadow: SharedRaceShadow =>
-        if (ownShared(context, address)) {
-          val routine = context.frame.routine
-          val at      = routine.program.source(context.pc).fold(context.pc.toInt.toLong)(_.raw)
-          val site    = if (routine eq context.kernel.entry.routine) at else shadow.function(routine.name.raw) | at
+    if (ownShared(context, address)) {
+      val routine = context.frame.routine
+      val at      = context.offsetOf(context.frame, context.pc)
+      val count   = bytes.min(Int.MaxValue.toLong).toInt
+      context.races match {
+        case null                     => ()
+        case shadow: SharedRaceShadow =>
           shadow.access(
             lane.toInt,
-            site,
+            if (routine eq context.kernel.entry.routine) at else shadow.function(routine.name.raw) | at,
             write = kind != AccessKind.Read,
             atomic = kind == AccessKind.Atomic,
             offset = sharedOffset(address),
-            bytes = bytes.min(Int.MaxValue.toLong).toInt
+            bytes = count
           )
-        }
+      }
+      context.init match {
+        case null               => ()
+        case shadow: InitShadow =>
+          if (kind != AccessKind.Write) {
+            shadow.read(lane.toInt, context.functionOf(context.frame), at, sharedOffset(address), count)
+          }
+      }
     }
 
   def released(context: VMContext, lane: WorkgroupLane, address: Long): Unit =
@@ -114,9 +121,21 @@ private object VMObservation {
   ): Unit = VMMemoryAccess.route(context, space, address, count(bytes))(
     (_, _) => (),
     raced(context, lane, kind, address, bytes),
-    _ => (),
+    local => localRead(context, lane, kind, local, bytes),
     globalRaced(context, lane, kind, address, bytes)
   )
+
+  private def localRead(context: VMContext, lane: WorkgroupLane, kind: AccessKind, address: Long, bytes: Long): Unit = {
+    val init = context.workgroup.localInit
+    if (init.length != 0 && kind != AccessKind.Write)
+      init(lane.raw).read(
+        lane.toInt,
+        context.functionOf(context.frame),
+        context.offsetOf(context.frame, context.pc),
+        address,
+        bytes.min(Int.MaxValue.toLong).toInt
+      )
+  }
 
   /** An access to the space `access` resolves `address` to. */
   inline def access(
@@ -128,7 +147,7 @@ private object VMObservation {
       inline bytes: Long
   ): Unit = {
     context.observer.observed(observer => resolved(context, observer, lane, kind, space, address, bytes))
-    if (context.races != null) racedResolved(context, lane, kind, space, address, bytes)
+    if (context.tracked) racedResolved(context, lane, kind, space, address, bytes)
   }
 
   /** An access to the shared window of some CTA of the cluster. */
@@ -140,7 +159,7 @@ private object VMObservation {
       inline bytes: Long
   ): Unit = {
     context.observer.observed(observer => in(observer, lane, Space.Shared, kind, sharedOffset(address), bytes))
-    if (context.races != null) raced(context, lane, kind, address, bytes)
+    if (context.tracked) raced(context, lane, kind, address, bytes)
   }
 
   /** A read or write of this workgroup's shared `address` that only the race shadow learns of. */
@@ -151,7 +170,7 @@ private object VMObservation {
       inline address: Long,
       inline bytes: Long
   ): Unit =
-    if (context.races != null) raced(context, lane, kind, address, bytes)
+    if (context.tracked) raced(context, lane, kind, address, bytes)
 
   /** An atomic read-modify-write of the shared or global `address`. */
   inline def atomic(
@@ -165,7 +184,7 @@ private object VMObservation {
       if (shared) in(observer, lane, Space.Shared, AccessKind.Atomic, sharedOffset(address), bytes)
       else in(observer, lane, Space.Global, AccessKind.Atomic, address, bytes)
     }
-    if (context.races != null)
+    if (context.tracked)
       if (shared) raced(context, lane, AccessKind.Atomic, address, bytes)
       else globalRaced(context, lane, AccessKind.Atomic, address, bytes)
   }
@@ -255,7 +274,7 @@ private object VMObservation {
       inline transfer: Array[Byte]
   ): Unit = {
     context.observer.observed(observer => chunks(observer, lane, kind, start, transfer))
-    if (context.races != null && (cta eq context.workgroup)) racedChunks(context, lane, kind, start, transfer)
+    if (context.tracked && (cta eq context.workgroup)) racedChunks(context, lane, kind, start, transfer)
   }
 
   private def racedChunks(

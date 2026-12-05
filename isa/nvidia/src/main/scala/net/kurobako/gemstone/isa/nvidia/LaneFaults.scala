@@ -17,6 +17,47 @@ private object LaneFaults {
   def absent(instruction: String, lane: WorkgroupLane): Fault =
     Fault.Backend(s"$instruction lane $lane is absent from its member mask")
 
+  /** Reports a shuffle by `lane` of the lane `from`, which is live but not executing the shuffle or outside the mask.
+    */
+  def inactiveSource(context: VMContext, lane: WorkgroupLane, from: WorkgroupLane, member: Boolean): Unit =
+    if (!context.active.contains(from.raw) && context.frame.live.contains(from.raw))
+      context.finding(
+        StrictMonitor.Kind.InactiveLane,
+        lane,
+        context.frame,
+        context.pc,
+        s"the shuffle reads lane ${from & 31}, which is not executing it"
+      )
+    else if (!member)
+      context.finding(
+        StrictMonitor.Kind.InactiveLane,
+        lane,
+        context.frame,
+        context.pc,
+        s"the shuffle reads lane ${from & 31}, which is outside its mask"
+      )
+
+  /** Reports a warp collective of `lane` whose mask `mask` names live lanes that are not executing it. */
+  def inactiveMembers(context: VMContext, lane: WorkgroupLane, mask: Long): Unit = {
+    if (((mask >>> (lane & 31)) & 1L) == 0L)
+      context.finding(
+        StrictMonitor.Kind.MaskMismatch,
+        lane,
+        context.frame,
+        context.pc,
+        s"the mask 0x${mask.toHexString} leaves out the executing lane ${lane & 31}"
+      )
+    val inactive = mask & 0xffffffffL & ~context.active.warpBits(lane.raw) & context.frame.live.warpBits(lane.raw)
+    if (inactive != 0L)
+      context.finding(
+        StrictMonitor.Kind.InactiveLane,
+        lane,
+        context.frame,
+        context.pc,
+        s"the mask 0x${mask.toHexString} names lanes 0x${inactive.toHexString}, which are not executing it"
+      )
+  }
+
   /** The predicates of the lanes in `members` of `lane`'s warp as bits, or -1 when any is undefined. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   def gather(context: VMContext, lane: WorkgroupLane, members: Long, predicate: Predicate): Long = {

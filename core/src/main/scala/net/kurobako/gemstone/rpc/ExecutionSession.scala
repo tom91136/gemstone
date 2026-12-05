@@ -568,8 +568,12 @@ class ExecutionSession(
       execute: Completion.Execute
   ): CompletionId = {
     val id      = current.nextCompletion
-    val control =
-      TaskControl(taskLimits, onSlice = () => host.schedulePublication(id), races = checks.monitor(handleEvent(id, _)))
+    val control = TaskControl(
+      taskLimits,
+      onSlice = () => host.schedulePublication(id),
+      races = checks.monitor(handleEvent(id, _)),
+      strict = checks.strictMonitor(handleEvent(id, _))
+    )
     val completion = Completion(id, program, execute, references, control, device, maxPrintEvents)
     state.set(current.copy(completions = current.completions.updated(id, completion), nextCompletion = id.next))
     pendingCompletions.enqueue(completion)
@@ -704,7 +708,7 @@ class ExecutionSession(
                     programs,
                     schedule
                   )
-                ).flatMap(done => checks.verdict(completion.control.races).map(_ => done))
+                ).flatMap(done => checks.verdict(completion.control.races, completion.control.strict).map(_ => done))
                 host.retire(completion)
                 executed.left.map(failure(_))
               }

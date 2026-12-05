@@ -28,14 +28,15 @@ class Device(
     val events  = ConcurrentLinkedQueue[Event]()
     val handler = (event: Event) => Right(events.add(event)).map(_ => ())
     val races   = checks.monitor(handler)
+    val strict  = checks.strictMonitor(handler)
     program.execute(
       task,
       TaskContext(
         observer.fold(memory)(ObservedAddressSpace(memory, _)),
-        TaskControl(limits, observer, races = races),
+        TaskControl(limits, observer, races = races, strict = strict),
         handler,
         schedule = schedule
       )
-    ).flatMap(_ => checks.verdict(races)).map(_ => Vec.from(events.asScala))
+    ).flatMap(_ => checks.verdict(races, strict)).map(_ => Vec.from(events.asScala))
   }
 }

@@ -136,7 +136,6 @@ class SharedRaceShadowSuite extends Suite {
       Right(ConcurrencyChecks(races = true, failOnRace = true))
     )
     assert(ConcurrencyChecks.parse("fail").isLeft)
-    assert(ConcurrencyChecks.parse("strict").isLeft)
     assert(ConcurrencyChecks.parse("garbage").isLeft)
   }
 

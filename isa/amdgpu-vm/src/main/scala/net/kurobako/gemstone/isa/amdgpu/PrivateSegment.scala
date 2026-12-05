@@ -175,11 +175,17 @@ private[isa] object PrivateSegment {
         }
     }
 
-    def writeDword(at: Long, value: Long): Unit =
+    /** The written bytes of the ring, when the launch checks strictly. */
+    var init: net.kurobako.gemstone.vm.InitShadow | Null = null
+
+    def writeDword(at: Long, value: Long): Unit = {
+      if (init != null) init.nn.write(at, 4)
       LittleEndian.write(value, cells(), at.toInt, 4)
+    }
 
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     def write(at: Long, value: Long, size: Int): Unit = {
+      if (init != null) init.nn.write(at, size)
       val destination = cells()
       size match {
         case 1 => destination(at.toInt) = value.toByte

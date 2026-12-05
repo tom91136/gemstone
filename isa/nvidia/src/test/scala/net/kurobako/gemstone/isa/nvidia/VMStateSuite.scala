@@ -215,4 +215,8 @@ class VMStateSuite extends Suite {
     assertEquals(lanes(0).conditionCodes.read(VMConditionCodes.Flag.Carry), None)
     assertEquals(lanes(1).conditionCodes.readThreeInputCarry, None)
   }
+
+  test("workgroups that check nothing strictly share one empty local shadow array") {
+    assert(VMWorkgroup(4).localInit eq VMWorkgroup(8).localInit)
+  }
 }

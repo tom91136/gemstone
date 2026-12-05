@@ -86,6 +86,10 @@ class SettingsSuite extends Suite {
       Server.Settings.fromEnvironment(Map(environment.Checks -> "races,fail")).map(_.checks),
       Right(ConcurrencyChecks(races = true, failOnRace = true))
     )
+    assertEquals(
+      Server.Settings.fromEnvironment(Map(environment.Checks -> "strict,fail")).map(_.checks),
+      Right(ConcurrencyChecks(races = false, failOnRace = true, strict = true))
+    )
     assert(Server.Settings.fromEnvironment(Map(environment.Checks -> "garbage")).isLeft)
   }
 

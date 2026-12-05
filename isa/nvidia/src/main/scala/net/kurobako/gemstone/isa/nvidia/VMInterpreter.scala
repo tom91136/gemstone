@@ -867,6 +867,19 @@ private[isa] object VMInterpreter {
         }
         shadow.group(linear.toInt, group, inside.fold(-1)(_.toInt))
     }
+    @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+    private val init: InitShadow | Null = device.control.strict match {
+      case None          => null
+      case Some(monitor) => InitShadow(monitor, kernel.name.raw, group, "shared", sharedBytes)
+    }
+    workgroup.init = init
+    device.control.strict match {
+      case None          => ()
+      case Some(monitor) =>
+        workgroup.localInit = Array.fill(workgroup.laneCount.raw)(
+          SparseInitShadow(monitor, kernel.name.raw, group, "local", VMAddressSpace.LocalLimit)
+        )
+    }
     private val observing = device.observer != null
     private val root      = VMFrame(
       kernel.entry.routine,
@@ -888,7 +901,9 @@ private[isa] object VMInterpreter {
       cluster.getOrElse(Dimensions.One),
       cluster.nonEmpty,
       races,
-      groupRace
+      groupRace,
+      init,
+      device.control.strict.orNull
     )
     context.spin = SpinWatch((workgroup.laneCount + 31) >> 5, pace)
     private val schedule     = device.schedule.forWorkgroup(group)
@@ -1404,6 +1419,44 @@ private[isa] object VMInterpreter {
       )
     }
 
+    /** A warp barrier whose mask leaves out an arriving lane, or overlaps the mask another arrival at it names. */
+    private def checkWarpMask(
+        cohort: Cohort,
+        base: WorkgroupLane.WarpBase,
+        members: Long,
+        lanes: VMLaneMask,
+        groups: Vec[((WorkgroupLane.WarpBase, Long), VMLaneMask)]
+    ): Unit = {
+      val frame                         = cohort.frame
+      val outside                       = lanes.filterLanes(lane => ((members >>> (lane & 31)) & 1L) == 0L)
+      def clashes(names: Long): Boolean =
+        ((names ^ members) & 0xffffffffL) != 0L && (names & members & 0xffffffffL) != 0L
+      val other = barrierMasks.keys.collectFirst {
+        case BarrierKey.Warp(`base`, pc, parked, names) if pc == cohort.pc && (parked eq frame) && clashes(names) =>
+          names
+      }.orElse(groups.collectFirst { case ((`base`, names), _) if clashes(names) => names })
+      outside.headOption.foreach(lane =>
+        context.finding(
+          StrictMonitor.Kind.MaskMismatch,
+          lane,
+          frame,
+          cohort.pc,
+          s"mask 0x${members.toHexString} leaves out the arriving lane ${lane & 31}"
+        )
+      )
+      other.foreach(names =>
+        lanes.headOption.foreach(lane =>
+          context.finding(
+            StrictMonitor.Kind.MaskMismatch,
+            lane,
+            frame,
+            cohort.pc,
+            s"mask 0x${members.toHexString} overlaps the mask 0x${names.toHexString} of other arriving lanes"
+          )
+        )
+      )
+    }
+
     private def arriveWarp(cohort: Cohort, lanes: VMLaneMask, key: BarrierKey)(using Run): Unit = {
       parkWarp(cohort, lanes, key)
       releaseBarrier(key)
@@ -1654,7 +1707,9 @@ private[isa] object VMInterpreter {
           arrivals.foreach(arriveWorkgroup(cohort, _, reduction, !blocking))
         case Right(Step.WarpSync(memberMask, exclusive)) =>
           advance(cohort, skipped)
-          byWarp(active)(context.read(_, memberMask)).foreach { case ((base, members), lanes) =>
+          val groups = byWarp(active)(context.read(_, memberMask))
+          groups.foreach { case ((base, members), lanes) =>
+            if (context.strict != null) checkWarpMask(cohort, base, members, lanes, groups)
             val arrival = if (exclusive) cohort.copy(partition = memberLanes(base, members, frame)) else cohort
             arriveWarp(arrival, lanes, BarrierKey.Warp(base, cohort.pc, frame, members))
           }

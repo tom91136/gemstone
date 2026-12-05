@@ -22,6 +22,9 @@ private object VMState {
     /** This workgroup's view of the dispatch's global memory race state. */
     var global: GlobalRaceShadow.GroupRace | Null = null
 
+    /** The written bytes of the workgroup's LDS, when the launch checks strictly. */
+    var init: InitShadow | Null = null
+
     private def ordered(): Unit = if (races != null) races.nn.barrier()
 
     private def orderedNamed(barrier: Int): Unit =

@@ -153,7 +153,8 @@ object BenchmarkRunner {
     () =>
       TaskControl(
         observer = Option.when(observe)(ProfileRecorder()),
-        races = checks.monitor(_ => Right(()))
+        races = checks.monitor(_ => Right(())),
+        strict = checks.strictMonitor(_ => Right(()))
       )
   }
 

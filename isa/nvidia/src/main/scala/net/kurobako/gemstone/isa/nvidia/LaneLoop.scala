@@ -393,6 +393,8 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         val target   = source(index, select, bound, size).toInt
         val from     = WorkgroupLane.fromIndex(warpBase + target)
         val member   = ((context.read(lane, memberMask) >> target) & 1L) != 0L
+        if (context.strict != null && valid(index, select, bound, size) != 0L)
+          LaneFaults.inactiveSource(context, lane, from, member)
         effects.stageRegister(lane, destination, if (member) value(context.read(from, operand)) else 0L)
       }
       validity.foreach { predicate =>
@@ -418,6 +420,7 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         voter: Predicate,
         memberMask: Value
     ): Either[Fault, Unit] = everyLane(context) { lane =>
+      if (context.strict != null) LaneFaults.inactiveMembers(context, lane, context.read(lane, memberMask))
       val members = context.read(lane, memberMask) & context.active.warpBits(lane.raw)
       val votes   = gather(context, lane, members, voter)
       if (votes < 0L) Left(undefinedVote(context, lane, members, voter))
@@ -435,6 +438,7 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         voter: Predicate,
         memberMask: Value
     ): Either[Fault, Unit] = everyLane(context) { lane =>
+      if (context.strict != null) LaneFaults.inactiveMembers(context, lane, context.read(lane, memberMask))
       val members = context.read(lane, memberMask) & context.active.warpBits(lane.raw)
       val votes   = gather(context, lane, members, voter)
       if (votes < 0L) Left(undefinedVote(context, lane, members, voter))

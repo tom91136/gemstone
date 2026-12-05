@@ -63,12 +63,14 @@ private class VMWorkgroup(val laneCount: Int in 1 ~ 1024) {
 
   /** Writes `count` bytes of `bytes` into this CTA's own shared memory at the address `start` within its window. */
   def writeSharedBytes(start: Long, bytes: Array[Byte], from: Int, count: Int): Unit = {
+    written(start, count)
     forgetMBarriers(start, count.toLong)
     shared.write(start, bytes, from, count)
   }
 
   private def writeOwnShared(base: Long, width: ScalarBitWidth, value: Long): Unit = {
     val size = width.toScalarByteWidth
+    written(base, size)
     forgetMBarriers(base, size.toLong)
     shared.write(base, value, size.widen)
   }
@@ -83,6 +85,12 @@ private class VMWorkgroup(val laneCount: Int in 1 ~ 1024) {
         word += 8L
       }
     }
+
+  /** The written bytes of this workgroup's shared memory, when the launch checks strictly. */
+  var init: InitShadow | Null = null
+
+  private def written(start: Long, count: Int): Unit =
+    if (init != null) init.nn.write(start - VMAddressSpace.SharedBase, count)
 
   /** The race shadow of this workgroup's shared memory, when the launch checks for races. */
   var races: SharedRaceShadow | Null = null
@@ -103,8 +111,13 @@ private class VMWorkgroup(val laneCount: Int in 1 ~ 1024) {
   def readLocal(lane: WorkgroupLane, address: Long, width: ScalarBitWidth): Long =
     local(lane.raw).read(address, width.toScalarByteWidth.widen)
 
-  def writeLocal(lane: WorkgroupLane, address: Long, width: ScalarBitWidth, value: Long): Unit =
+  /** The written bytes of each thread's local window, when the launch checks strictly. */
+  var localInit: Array[SparseInitShadow] = VMWorkgroup.NoLocalInit
+
+  def writeLocal(lane: WorkgroupLane, address: Long, width: ScalarBitWidth, value: Long): Unit = {
+    if (localInit.length != 0) localInit(lane.raw).write(address, width.toScalarByteWidth.raw)
     local(lane.raw).write(address, value, width.toScalarByteWidth.widen)
+  }
 
   /** Buffers occupy their own aperture, each 256-byte aligned; the first one allocated after a reset is the kernel
     * parameter block.
@@ -200,4 +213,8 @@ private class VMWorkgroup(val laneCount: Int in 1 ~ 1024) {
     lastBase = 0L
     lastBuffer = Array.emptyByteArray
   }
+}
+
+private object VMWorkgroup {
+  val NoLocalInit: Array[SparseInitShadow] = Array.empty
 }

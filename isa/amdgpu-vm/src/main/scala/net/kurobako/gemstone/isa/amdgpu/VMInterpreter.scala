@@ -434,6 +434,8 @@ private object VMInterpreter {
     barriers.races =
       control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize, waveCount * waveSize)).orNull
     barriers.global = globalGroup(slices.globalRaces, dispatch, group)
+    barriers.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "LDS", lds.length)).orNull
+    ring.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "private", ring.bytes)).orNull
     private val waves = Array.tabulate(waveCount) { waveIndex =>
       val start = waveIndex * waveSize
       val lanes = math.min(waveSize, localCount - start).unsafe[Int where Between[1, 64]]
@@ -560,6 +562,8 @@ private object VMInterpreter {
     barriers.races =
       control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize, waveCount * waveSize)).orNull
     barriers.global = globalGroup(slices.globalRaces, dispatch, group)
+    barriers.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "LDS", lds.length)).orNull
+    ring.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "private", ring.bytes)).orNull
     // A wave can end before others reach a barrier in divergent control flow; it must not restart next round.
     val finished              = Array.ofDim[Boolean](waveCount)
     val order                 = if (schedule eq ConcurrencySchedule.Fixed) null else Array.ofDim[Int](waveCount)
@@ -4905,9 +4909,33 @@ private object VMInterpreter {
         bytes = bytes
       )
 
+    private def written(lane: Lane, kind: LaunchObserver.AccessKind, offset: Long, bytes: Int): Unit = {
+      val init = barriers.init.nn
+      if (kind != LaunchObserver.AccessKind.Write)
+        init.read(workgroupLane(lane), None, instructionOffsets(instructionIndex).toLong, offset, bytes)
+      if (kind != LaunchObserver.AccessKind.Read) init.write(offset, bytes)
+    }
+
+    private def privateRead(lane: Lane, kind: LaunchObserver.AccessKind, offset: Long, bytes: Int): Unit =
+      if (kind != LaunchObserver.AccessKind.Write) {
+        val init  = ring.init.nn
+        var index = 0
+        while (index < bytes && init.unwritten(privateAt(lane, offset + index), 1).isEmpty) index += 1
+        if (index < bytes)
+          init.read(
+            workgroupLane(lane),
+            None,
+            instructionOffsets(instructionIndex).toLong,
+            privateAt(lane, offset + index),
+            1
+          )
+      }
+
     private def seen(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit = {
+      if (ring.init != null && located == Location.Private) privateRead(lane, kind, at, bytes)
       if (barriers.races != null && located == Location.Local) raced(lane, kind, ldsOffset(at), bytes)
       if (barriers.global != null && located == Location.Global) racedGlobal(lane, kind, at, bytes)
+      if (barriers.init != null && located == Location.Local) written(lane, kind, ldsOffset(at), bytes)
       strongLoad = false
       observed(lane, kind, at, bytes)
     }
@@ -4973,6 +5001,7 @@ private object VMInterpreter {
 
     private def seenShared(lane: Lane, kind: LaunchObserver.AccessKind, address: Long, bytes: Int): Unit = {
       if (barriers.races != null) raced(lane, kind, ldsOffset(address), bytes)
+      if (barriers.init != null) written(lane, kind, ldsOffset(address), bytes)
       observer.observed(emit(_, lane, Space.Shared, kind, ldsOffset(address), bytes))
     }
 

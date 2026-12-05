@@ -35,7 +35,9 @@ private class VMContext(
     val clusterShape: Dimensions = Dimensions.One,
     val explicitCluster: Boolean = false,
     val races: SharedRaceShadow | Null = null,
-    val groupRace: GlobalRaceShadow.GroupRace | Null = null
+    val groupRace: GlobalRaceShadow.GroupRace | Null = null,
+    val init: InitShadow | Null = null,
+    val strict: StrictMonitor | Null = null
 ) {
   var spin: SpinWatch    = SpinWatch.Off
   var pc: Pc             = Pc.Entry
@@ -45,6 +47,22 @@ private class VMContext(
   var issued: Long          = 0L
 
   val observer: LaunchObserver | Null = device.observer
+
+  val tracked: Boolean = races != null || groupRace != null || init != null || workgroup.localInit.length != 0
+
+  /** The ISA instruction address of `pc` within `frame`'s routine, as race and strict reports name it. */
+  def offsetOf(frame: VMFrame, pc: Pc): Long = frame.routine.program.source(pc).fold(pc.toInt.toLong)(_.raw)
+
+  /** The function a report names for `frame`, which is none within the kernel's own routine. */
+  def functionOf(frame: VMFrame): Option[String] =
+    Option.when(frame.routine ne kernel.entry.routine)(frame.routine.name.raw)
+
+  /** Reports a strict-mode finding of `lane` at the instruction `pc` of `frame`. */
+  def finding(kind: StrictMonitor.Kind, lane: WorkgroupLane, frame: VMFrame, pc: Pc, detail: => String): Unit =
+    if (strict != null)
+      strict.nn.report(
+        StrictMonitor.Finding(kind, kernel.name.raw, group, lane.toInt, functionOf(frame), offsetOf(frame, pc), detail)
+      )
 
   private val sharedWindow =
     if (explicitCluster)

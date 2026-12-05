@@ -599,12 +599,46 @@ private object CollectiveOps {
     }
   }
 
-  /** The results of a shuffle, which [[GroupResolution]] picks from the invocations that took part. */
+  /** Reports each shuffle that reads an invocation outside the subgroup or one that did not reach the shuffle. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def inactiveSources(
+      memory: MemoryState,
+      participants: Vec[InvocationState],
+      positions: Array[Int],
+      indices: Vec[Long],
+      selection: Collective.Selection
+  ): Unit = {
+    val size = participants.head.invocation.subgroupSize.toLong
+    var at   = 0
+    while (at < positions.length) {
+      val source = selection.source(Execute)(positions(at).toLong, indices(at), size)
+      val detail =
+        if (source < 0L || source >= size) s"shuffle source invocation $source is outside the subgroup of $size"
+        else if (!positions.contains(source.toInt)) s"shuffle source invocation $source is not active"
+        else ""
+      if (detail.nonEmpty)
+        memory.strict.nn.report(
+          StrictMonitor.Finding(
+            StrictMonitor.Kind.InactiveLane,
+            memory.kernel,
+            memory.group,
+            participants(at).ordinal.raw,
+            None,
+            participants(at).pc.toLong,
+            detail
+          )
+        )
+      at += 1
+    }
+  }
+
+  /** The results of a shuffle, which [[GroupResolution]] picks from the invocations that took part. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private def resolveShuffle(
       participants: Vec[InvocationState],
       expected: CollectiveRequest,
-      resultType: Int
+      resultType: Int,
+      memory: MemoryState
   ): Either[Fault, Vec[Option[VMValue]]] = {
     val payloads = participants.flatMap(_.suspended.map(_.payload))
     val data     = payloads.collect { case CollectivePayload.Shuffle(data = VMValue.Bits(_, lanes)) => lanes }
@@ -627,6 +661,7 @@ private object CollectiveOps {
       }
       val unit      = subgroupUnit(participants, positions, size, columns, components)
       val selection = Collective.Selection.of(expected.operation, expected.selector)
+      if (memory.strict != null) inactiveSources(memory, participants, positions, indices, selection)
       var component = 0
       while (component < components) {
         GroupResolution.shuffle(Execute, unit)(selection, component, components, component)
@@ -779,7 +814,8 @@ private object CollectiveOps {
             Right(())
           else memory.fence()
         fence.map(_ => Vec.fill(participants.size)(None))
-      case CollectivePayload.Shuffle(resultType = resultType)   => resolveShuffle(participants, expected, resultType)
+      case CollectivePayload.Shuffle(resultType = resultType) =>
+        resolveShuffle(participants, expected, resultType, memory)
       case CollectivePayload.ShuffleUp(resultType = resultType) =>
         resolveShift(participants, Collective.ShuffleDirection.Up, resultType)
       case CollectivePayload.ShuffleDown(resultType = resultType) =>

@@ -81,6 +81,10 @@ private object VMInterpreter {
                 Pointer(address.raw, pointee, global.storageClass)
               )
             case None => layout.append(image.bytes, program.typeAlignment(pointee)).map { address =>
+                if (global.storageClass == StorageClass.Private && global.initialiser.isEmpty)
+                  layout.uninitialised(address, image.bytes.length)
+                if (global.storageClass == StorageClass.Workgroup && global.initialiser.isDefined)
+                  layout.initialised(address, image.bytes.length)
                 val bounded = program.vulkan && global.storageClass == StorageClass.Private
                 Pointer(
                   address,
@@ -197,7 +201,9 @@ private object VMInterpreter {
           template,
           privateBuiltins.map(_._2),
           privateLayout.result(),
+          privateLayout.uninitialisedRanges(),
           workgroupLayout.result(),
+          workgroupLayout.initialisedRanges(),
           storage
         )
       } yield ()
@@ -389,7 +395,9 @@ private object VMInterpreter {
       template: InvocationValues,
       builtins: Vector[PrivateBuiltin],
       privateImage: Array[Byte],
+      privateUninitialised: Vector[(Int, Int)],
       workgroupImage: Array[Byte],
+      workgroupInitialised: Vector[(Int, Int)],
       storage: Storage
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, workgroups) = launch
@@ -505,6 +513,14 @@ private object VMInterpreter {
           val count = geometry.groupCount
           checked.group(group.x.raw + count.x.raw * (group.y.raw + count.y.raw * group.z.raw), group, -1)
       }
+      groupState.init = control.strict.map { monitor =>
+        val shadow = InitShadow(monitor, dispatch.kernelName, group, "workgroup", workgroupImage.length)
+        workgroupInitialised.foreach((at, length) => shadow.write(at.toLong, length))
+        shadow
+      }.orNull
+      groupState.strict = control.strict.orNull
+      groupState.kernel = dispatch.kernelName
+      groupState.group = group
       val executions   = mutable.ArrayBuffer.empty[InvocationState]
       val numSubgroups = (activeLocalCount.toLong + subgroup.toLong - 1L) / subgroup.toLong
       var linearLocal  = 0
@@ -565,6 +581,12 @@ private object VMInterpreter {
             case Left(error)  => return Left(error)
             case Right(value) => value
           }
+          execution.storage.init = control.strict.map { monitor =>
+            val shadow = SparseInitShadow(monitor, dispatch.kernelName, group, "private", Int.MaxValue.toLong)
+            shadow.write(0L, privateImage.length)
+            privateUninitialised.foreach((at, length) => shadow.clear(at.toLong, length))
+            shadow
+          }.orNull
           execution.fragmentInvocation = fragment
           execution.sampleMask = maskVariable.flatMap(stageValues.get).collect { case VMValue.Address(_, pointer) =>
             pointer
@@ -763,7 +785,7 @@ private object VMInterpreter {
       }
     while (execution.pc < execution.currentFunction.end) {
       val at = execution.pc
-      if (memory.races != null) memory.pc = at
+      if (memory.races != null || memory.init != null) memory.pc = at
       val result = ops(at).run(execution, memory)
       executed += 1
       execution.issued += 1L

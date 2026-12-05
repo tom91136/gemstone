@@ -35,7 +35,8 @@ class TaskControl(
     val limits: TaskControl.Limits = TaskControl.Limits.Default,
     val observer: Option[LaunchObserver] = None,
     onSlice: () => Unit = () => (),
-    val races: Option[RaceMonitor] = None
+    val races: Option[RaceMonitor] = None,
+    val strict: Option[StrictMonitor] = None
 ) {
   import TaskControl.*
 

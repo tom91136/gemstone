@@ -81,9 +81,21 @@ private object VMMemory {
   /** Lays out the dispatch-owned variables of one aperture into an initial image. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   class Layout(aperture: Long) {
-    private val image   = mutable.ArrayBuilder.ofByte()
-    private val patches = mutable.ArrayBuffer.empty[(Int, Array[Byte])]
-    private var size    = 0
+    private val image     = mutable.ArrayBuilder.ofByte()
+    private val patches   = mutable.ArrayBuffer.empty[(Int, Array[Byte])]
+    private val unwritten = mutable.ArrayBuffer.empty[(Int, Int)]
+    private val written   = mutable.ArrayBuffer.empty[(Int, Int)]
+    private var size      = 0
+
+    /** Notes that the `length` bytes at `address` hold no value until the program stores one. */
+    def uninitialised(address: Long, length: Int): Unit = unwritten += (offsetOf(address).toInt -> length)
+
+    def uninitialisedRanges(): Vector[(Int, Int)] = unwritten.toVector
+
+    /** Notes that the `length` bytes at `address` take their value from an initialiser. */
+    def initialised(address: Long, length: Int): Unit = written += (offsetOf(address).toInt -> length)
+
+    def initialisedRanges(): Vector[(Int, Int)] = written.toVector
 
     def append(bytes: Vec[Byte], alignment: Int): Either[Fault, Long] = {
       val start = aligned(size, alignment)
@@ -113,10 +125,11 @@ private object VMMemory {
   }
 
   /** Bump-allocated private storage of one invocation. A function's variables are released when it returns. */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   class Arena {
-    var bytes: Array[Byte] = Array.ofDim[Byte](256)
-    var top: Int           = 0
+    var bytes: Array[Byte]            = Array.ofDim[Byte](256)
+    var top: Int                      = 0
+    var init: SparseInitShadow | Null = null
 
     /** Pointers stored here with descriptor metadata, valid while the stored address bits are unchanged. */
     val pointers: mutable.LongMap[Pointer] = mutable.LongMap.empty
@@ -136,6 +149,7 @@ private object VMMemory {
       else {
         reserve(start + size)
         java.util.Arrays.fill(bytes, start, start + size, 0.toByte)
+        if (init != null) init.nn.clear(start.toLong, size)
         top = start + size
         Right(apertureAddress(PrivateAperture, start))
       }
@@ -194,6 +208,10 @@ private object VMMemory {
     var lane: Int >= 0                            = 0
     var races: SharedRaceShadow | Null            = null
     var global: GlobalRaceShadow.GroupRace | Null = null
+    var init: InitShadow | Null                   = null
+    var strict: StrictMonitor | Null              = null
+    var kernel: String                            = ""
+    var group: LaunchGeometry.Coordinates         = LaunchGeometry.Coordinates.origin
 
     def tracking: Boolean                             = global != null
     private var orderScope                            = GlobalRaceShadow.Device
@@ -292,6 +310,19 @@ private object VMMemory {
       orderRelease = false
     }
 
+    private def written(pointer: Pointer, size: Int, kind: LaunchObserver.AccessKind): Unit =
+      if (!outsideBounds(pointer, size.toLong)) aperture(pointer.address) match {
+        case WorkgroupAperture =>
+          val offset = offsetOf(pointer.address).raw
+          if (kind != LaunchObserver.AccessKind.Write) init.nn.read(lane, None, pc.toLong, offset, size)
+          if (kind != LaunchObserver.AccessKind.Read) init.nn.write(offset, size)
+        case PrivateAperture if invocation.init != null =>
+          val offset = offsetOf(pointer.address).raw
+          if (kind != LaunchObserver.AccessKind.Write) invocation.init.nn.read(lane, None, pc.toLong, offset, size)
+          if (kind != LaunchObserver.AccessKind.Read) invocation.init.nn.write(offset, size)
+        case _ => ()
+      }
+
     private def seen[E, A](
         pointer: Pointer,
         size: Int,
@@ -301,6 +332,7 @@ private object VMMemory {
         if (observer != null) watch(pointer, size, kind)
         if (races != null) raced(pointer, size, kind)
         if (global != null) racedGlobal(pointer, size, kind)
+        if (init != null) written(pointer, size, kind)
       }
       result
     }
@@ -388,6 +420,7 @@ private object VMMemory {
       if (read) {
         if (observer != null) watch(pointer, size.raw, LaunchObserver.AccessKind.Read)
         if (races != null) raced(pointer, size.raw, LaunchObserver.AccessKind.Read)
+        if (init != null) written(pointer, size.raw, LaunchObserver.AccessKind.Read)
       }
       read
     }
