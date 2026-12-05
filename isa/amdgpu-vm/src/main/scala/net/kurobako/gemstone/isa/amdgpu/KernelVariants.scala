@@ -1,9 +1,7 @@
 package net.kurobako.gemstone.isa.amdgpu
 
-import cats.syntax.all.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
-import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.string.*
 
 /** Resolves the per-architecture kernel aliases HIP/ROCm emit (`..._target_archE<revision>E...`). */
@@ -54,27 +52,25 @@ private object KernelVariants {
   }
 
   /** Maps every name to the body it dispatches to. Some ROCm bundles carry four-byte `s_endpgm` placeholders for the
-    * target aliases and the real body in a generic one; `usable` rejects placeholders. Verifier entries whose every
-    * variant is a placeholder keep a deterministic fallback, so loading succeeds and only a dispatch of one faults.
+    * target aliases and the real body in a generic one; `usable` rejects placeholders. rocPRIM 4.4 also names a kernel
+    * per GPU generation, so a module carries groups for other generations that hold no body for the target. Those keep
+    * a deterministic fallback, so loading succeeds and only a dispatch of one runs a body built for another target.
     */
-  def select(
-      names: Set[String],
-      targetName: String,
-      usable: String => Boolean
-  ): Either[NonEmpty[String], Map[String, String]] = {
-    val targets = archCandidates(targetName)
-    names.groupBy(logicalName(_)).view.map { case (logical, group) =>
+  def select(names: Set[String], targetName: String, usable: String => Boolean): Map[String, String] = {
+    val targets  = archCandidates(targetName)
+    val resolved = names.groupBy(logicalName(_)).view.map { case (logical, group) =>
       val entries  = group.toVector.sorted
       val variants = entries.view.filter(name => archSuffix(name).nonEmpty).toVec
-      if (variants.isEmpty) Right(logical -> entries.min)
-      else {
-        val targetVariants = targets.flatMap(target => variants.filter(name => archSuffix(name).contains(target)))
-        lazy val generic   = entries.find(name => archSuffix(name).isEmpty && usable(name))
-        val fallback       = targetVariants.headOption.orElse(entries.find(name => archSuffix(name).isEmpty))
-        targetVariants.find(usable).orElse(generic).orElse(fallback)
-          .toRight[NonEmpty[String]](s"AMDGPU kernel variant $logical has no $targetName implementation")
-          .map(logical -> _)
-      }
-    }.toVec.sequence.map(_.toMap).map(resolved => names.view.map(name => name -> resolved(logicalName(name))).toMap)
+      val body     =
+        if (variants.isEmpty) entries.min
+        else {
+          val targetVariants = targets.flatMap(target => variants.filter(name => archSuffix(name).contains(target)))
+          lazy val generic   = entries.find(name => archSuffix(name).isEmpty && usable(name))
+          targetVariants.find(usable).orElse(generic).orElse(targetVariants.headOption)
+            .orElse(entries.find(name => archSuffix(name).isEmpty)).getOrElse(entries.min)
+        }
+      logical -> body
+    }.toMap
+    names.view.map(name => name -> resolved(logicalName(name))).toMap
   }
 }

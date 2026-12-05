@@ -50,7 +50,7 @@ object LoadedProgram {
       manifests <- CodeObjectMetadata.decodeNotes(indexed.notes)
         .leftMap(error => Fault.InvalidRequest(error.message))
         .map(_.getOrElse(Vec.empty[CodeObjectMetadata.KernelManifest]))
-      aliases <- KernelVariants.select(
+      aliases = KernelVariants.select(
         indexed.kernelNames.toSet[String],
         indexed.target.name,
         name =>
@@ -59,7 +59,7 @@ object LoadedProgram {
               !VMCompiler.decodeInstruction(code, indexed.target).contains(VMIR.Instruction.End)
             }
           }
-      ).leftMap(detail => Fault.InvalidRequest(detail))
+      )
       metadata = manifests.view.flatMap(manifest =>
         Vec(
           manifest.name                      -> manifest.metadata,

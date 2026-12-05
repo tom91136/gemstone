@@ -65,7 +65,7 @@ class LoadedProgramMetadataSuite extends Suite {
   }
 
   test("an exact kernel name keeps its own launch bound ahead of the selected variant alias") {
-    val aliases = KernelVariants.select(Set(generic, variant), "gfx1036", _ => true).value
+    val aliases = KernelVariants.select(Set(generic, variant), "gfx1036", _ => true)
     assertEquals(aliases(generic), variant, "the generic name aliases the 192-bound gfx1030 body")
 
     val decoded = CodeObject.decode(Vec.unsafeWrapArray(image())).value
