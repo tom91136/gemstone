@@ -62,6 +62,7 @@ gemstone_require_abi_implementations(
 
 if(BUILD_TESTING)
   gemstone_boundary_test(PLATFORM hsa CASES hsaCases INCLUDE_DIRECTORIES "${HSA_INCLUDE_DIR}")
+  gemstone_boundary_test(PLATFORM hsakmt CASES hsakmtCases INCLUDE_DIRECTORIES "${HSAKMT_INCLUDE_DIR}")
   gemstone_memory_client(hsa gemstone_hsa_runtime)
   add_executable(gemstone_hsa_doorbell_test test/doorbell_monitor_test.cpp)
   target_link_libraries(gemstone_hsa_doorbell_test PRIVATE gemstone_hsa_core)

@@ -484,7 +484,8 @@ hsaKmtRegisterMemory hsaKmtRegisterMemoryToNodes hsaKmtRegisterMemoryWithFlags h
 hsaKmtResetEvent hsaKmtRuntimeDisable hsaKmtRuntimeEnable hsaKmtSVMSetAttr hsaKmtSetEvent hsaKmtSetMemoryPolicy
 hsaKmtSetMemoryUserData hsaKmtSetQueueCUMask hsaKmtSetTrapHandler hsaKmtSetXNACKMode hsaKmtUnmapMemoryToGPU
 hsaKmtUpdateQueue hsaKmtWaitOnEvent hsaKmtWaitOnEvent_Ext hsaKmtWaitOnMultipleEvents hsaKmtWaitOnMultipleEvents_Ext""")
-      )
+      ),
+      Some(Boundary(Vector(Failure("HSAKMT_STATUS", "HSAKMT_STATUS_NO_MEMORY", "HSAKMT_STATUS_ERROR"))))
     ),
     Platform(
       "levelzero",
