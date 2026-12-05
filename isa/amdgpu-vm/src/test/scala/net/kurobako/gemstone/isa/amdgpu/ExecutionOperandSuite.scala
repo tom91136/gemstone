@@ -1642,6 +1642,16 @@ class ExecutionOperandSuite extends Suite {
     }
   }
 
+  test("rocsolver getri pivot swaps decode a signed scratch offset of -8") {
+    val target = Target("gfx1151")
+    // librocsolver 7.1.1, gfx1151 getri_kernel_small<15, complex<float>> at 0x3216E4.
+    val load = decoded(target, Vec(0xf8, 0x1f, 0x55, 0xdc, 0x03, 0x00, 0xfc, 0x01).map(_.toByte))
+    assertEquals(
+      load,
+      Instruction.Load(1, MemoryAddress.Scratch(Some(3), None, -8), 8, false, LoadPlacement.Full)
+    )
+  }
+
   test("RDNA dual moves read both sources before either destination is written") {
     val target = Target("gfx1100")
     // LLVM gfx11 VOPD fixture, with source X set to v2: mov v255,v2 :: mov v6,v255.
