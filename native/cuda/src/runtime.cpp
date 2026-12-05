@@ -54,6 +54,7 @@
 #include <cuda_runtime_api.h>
 
 #include "gemstone_cuda_entry_points.hpp"
+#include "gemstone_cuda_guards.hpp"
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_target_limits.hpp"
@@ -2329,14 +2330,14 @@ void toolsRuntimeCallbackGetBuffer2(void **pointer, size_t *size) {
 }
 
 const void *cudartInterfaceTable[13] = {reinterpret_cast<const void *>(static_cast<uintptr_t>(13 * sizeof(void *))),
-                                        reinterpret_cast<const void *>(cudartGetModuleFromCubin),
+                                        reinterpret_cast<const void *>(gemstone::boundary::guarded<&cudartGetModuleFromCubin>()),
                                         reinterpret_cast<const void *>(gemstone_boundary_cuDevicePrimaryCtxRetain),
                                         nullptr,
                                         nullptr,
                                         nullptr,
-                                        reinterpret_cast<const void *>(cudartGetModuleFromCubinExt1),
+                                        reinterpret_cast<const void *>(gemstone::boundary::guarded<&cudartGetModuleFromCubinExt1>()),
                                         reinterpret_cast<const void *>(cudartInterfaceFn7),
-                                        reinterpret_cast<const void *>(cudartGetModuleFromCubinExt2),
+                                        reinterpret_cast<const void *>(gemstone::boundary::guarded<&cudartGetModuleFromCubinExt2>()),
                                         nullptr,
                                         nullptr,
                                         nullptr,

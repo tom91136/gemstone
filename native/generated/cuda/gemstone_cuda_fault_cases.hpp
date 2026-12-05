@@ -368,5 +368,32 @@ inline const std::vector<Case> cudaCases{
   Case{.name = "cudaStreamQuery", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_cudaStreamQuery(zero<cudaStream_t>()) == (outOfMemory ? cudaErrorMemoryAllocation : cudaErrorUnknown); }},
   Case{.name = "cudaStreamSynchronize", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_cudaStreamSynchronize(zero<cudaStream_t>()) == (outOfMemory ? cudaErrorMemoryAllocation : cudaErrorUnknown); }},
   Case{.name = "cudaStreamWaitEvent", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_cudaStreamWaitEvent(zero<cudaStream_t>(), zero<cudaEvent_t>(), zero<unsigned int>()) == (outOfMemory ? cudaErrorMemoryAllocation : cudaErrorUnknown); }},
+  Case{.name = "cudartGetModuleFromCubin", .kind = Kind::Status, .check = [](bool outOfMemory) {
+    using Pfn = CUresult (*)(CUmodule *, const void *);
+#ifdef GEMSTONE_FAULT_UNGUARDED
+    const Pfn function = &Throwing<Pfn>::call;
+#else
+    const Pfn function = gemstone::boundary::guarded<&Throwing<Pfn>::call>();
+#endif
+    return handedOutReports<CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN>(outOfMemory, function);
+  }},
+  Case{.name = "cudartGetModuleFromCubinExt1", .kind = Kind::Status, .check = [](bool outOfMemory) {
+    using Pfn = CUresult (*)(CUmodule *, const void *, void *, void *, unsigned);
+#ifdef GEMSTONE_FAULT_UNGUARDED
+    const Pfn function = &Throwing<Pfn>::call;
+#else
+    const Pfn function = gemstone::boundary::guarded<&Throwing<Pfn>::call>();
+#endif
+    return handedOutReports<CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN>(outOfMemory, function);
+  }},
+  Case{.name = "cudartGetModuleFromCubinExt2", .kind = Kind::Status, .check = [](bool outOfMemory) {
+    using Pfn = CUresult (*)(const void *, CUmodule *, void *, void *, unsigned);
+#ifdef GEMSTONE_FAULT_UNGUARDED
+    const Pfn function = &Throwing<Pfn>::call;
+#else
+    const Pfn function = gemstone::boundary::guarded<&Throwing<Pfn>::call>();
+#endif
+    return handedOutReports<CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN>(outOfMemory, function);
+  }},
 };
 } // namespace gemstone::fault

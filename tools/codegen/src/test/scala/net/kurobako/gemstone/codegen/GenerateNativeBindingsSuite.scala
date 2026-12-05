@@ -383,4 +383,50 @@ class GenerateNativeBindingsSuite extends Suite {
       assert(shadowing.getMessage.contains("cuStub"), shadowing.getMessage)
     }
   }
+
+  test("a function handed out by address is guarded with the failure code of its result type") {
+    val input = manifest()
+    surface(input, "cuda-driver")("functions") = boundaryFunctions
+    val handedOut = policy().copy(
+      failures = Vector(Failure("CUresult", "OOM", "UNKNOWN"), Failure("cudaError_t", "RT_OOM", "RT_UNKNOWN")),
+      handedOut = Vector(Extra.of("CUresult cudartLoad(CUmodule *, const void *, unsigned)"))
+    )
+    fixture(input) { (manifest, output) =>
+      val coverage: Coverage.Partial = Coverage.Partial(boundaryStatuses, implemented)
+      generate(manifest, output, partial(coverage, Some(handedOut)))
+      val files  = snapshot(output)
+      val guards = files("cuda/gemstone_cuda_guards.hpp")
+      assert(
+        guards.contains(
+          "if constexpr (std::is_same_v<Result, CUresult>) return guardedFunction<OOM, UNKNOWN, Function>();"
+        ),
+        guards
+      )
+      assert(
+        guards.contains(
+          "else if constexpr (std::is_same_v<Result, cudaError_t>) return guardedFunction<RT_OOM, RT_UNKNOWN, Function>();"
+        ),
+        guards
+      )
+      assert(files("cuda/gemstone_cuda_boundaries.h").contains("#include \"gemstone_cuda_guards.hpp\""))
+      assert(!files("cuda/gemstone_cuda_exports.txt").contains("cudartLoad"))
+      val cases = files("cuda/gemstone_cuda_fault_cases.hpp")
+      for (
+        expected <- Vector(
+          "Case{.name = \"cudartLoad\", .kind = Kind::Status",
+          "using Pfn = CUresult (*)(CUmodule *, const void *, unsigned);",
+          "gemstone::boundary::guarded<&Throwing<Pfn>::call>()",
+          "handedOutReports<OOM, UNKNOWN>(outOfMemory, function)"
+        )
+      ) assert(cases.contains(expected), cases)
+      val unknown = intercept[IllegalArgumentException](
+        generate(
+          manifest,
+          output,
+          partial(coverage, Some(handedOut.copy(handedOut = Vector(Extra.of("int cudartOther(void *)")))))
+        )
+      )
+      assert(unknown.getMessage.contains("cudartOther"), unknown.getMessage)
+    }
+  }
 }

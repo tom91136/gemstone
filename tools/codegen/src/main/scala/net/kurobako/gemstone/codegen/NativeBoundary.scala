@@ -219,7 +219,8 @@ object NativeBoundary {
       policy.tableStatus.flatMap(cType => policy.failures.find(_.cType == cType)).toVector.flatMap(failure =>
         tables.map(table => table -> failure)
       )
-    val guardInclude = if (guarded.isEmpty) "" else s"\n#include \"${prefix}_guards.hpp\""
+    val guards       = guarded.nonEmpty || policy.handedOut.nonEmpty
+    val guardInclude = if (!guards) "" else s"\n#include \"${prefix}_guards.hpp\""
     val boundaries   =
       s"""#pragma once
          |
@@ -277,9 +278,22 @@ object NativeBoundary {
          |}
          |""".stripMargin
 
-    val guardFiles = guarded.headOption.toVector.map { (_, failure) =>
+    val guardFailures =
+      policy.tableStatus.fold(policy.failures)(cType => policy.failures.filter(_.cType == cType))
+    val guardFiles = Option.when(guards) {
       def typeName(table: GenerateOfficialAPIManifest.DispatchTable) = table.name.raw.stripPrefix("_")
-      val overloads                                                  = guarded.map { (table, _) =>
+      def guarding(failure: Failure) = s"guardedFunction<${failure.outOfMemory}, ${failure.unknown}, Function>()"
+      val selector                   = guardFailures match {
+        case Vector(failure) => s"  return ${guarding(failure)};"
+        case failures        =>
+          val arms = failures.map(failure =>
+            s"if constexpr (std::is_same_v<Result, ${failure.cType}>) return ${guarding(failure)};"
+          )
+          s"""  using Result = typename ResultOf<decltype(Function)>::type;
+             |  ${arms.mkString("\n  else ")}
+             |  else static_assert(!std::is_same_v<Result, Result>, "no failure code for this result type");""".stripMargin
+      }
+      val overloads = guarded.map { (table, failure) =>
         val fields = table.fields.map(field =>
           s"  guardField<${failure.outOfMemory}, ${failure.unknown}, &${typeName(table)}::${field.name.raw}>(table);"
         )
@@ -288,24 +302,43 @@ object NativeBoundary {
       s"${prefix}_guards.hpp" ->
         s"""#pragma once
            |
+           |#include <type_traits>
+           |
            |#include <gemstone/boundary.hpp>
            |
            |#include "${prefix}_impl_names.h"
            |
            |namespace gemstone::boundary {
            |
-           |template <auto Function> constexpr auto guarded() noexcept { return guardedFunction<${failure.outOfMemory}, ${failure.unknown}, Function>(); }
+           |template <auto Function> constexpr auto guarded() noexcept {
+           |$selector
+           |}
            |
            |${overloads.mkString("\n\n")}
            |
            |} // namespace gemstone::boundary
            |""".stripMargin
-    }
+    }.toVector
     val tableCases = guarded.flatMap { (table, failure) =>
       table.fields.map { field =>
         val typeName = table.name.raw.stripPrefix("_")
         s"""  Case{.name = "$typeName.${field.name.raw}", .kind = Kind::Status, .check = [](bool outOfMemory) { return tableReports<${failure.outOfMemory}, ${failure.unknown}, &$typeName::${field.name.raw}, $typeName>(outOfMemory); }},"""
       }
+    }
+    val handedOutCases = policy.handedOut.map { extra =>
+      val result  = extra.returnType.trim
+      val failure = policy.failures.find(_.cType == result).getOrElse(
+        throw IllegalArgumentException(s"${platform.name}: no failure code for the result $result of ${extra.name}")
+      )
+      s"""  Case{.name = "${extra.name}", .kind = Kind::Status, .check = [](bool outOfMemory) {
+         |    using Pfn = $result (*)(${extra.parameters.mkString(", ")});
+         |#ifdef GEMSTONE_FAULT_UNGUARDED
+         |    const Pfn function = &Throwing<Pfn>::call;
+         |#else
+         |    const Pfn function = gemstone::boundary::guarded<&Throwing<Pfn>::call>();
+         |#endif
+         |    return handedOutReports<${failure.outOfMemory}, ${failure.unknown}>(outOfMemory, function);
+         |  }},""".stripMargin
     }
     val calls =
       s"""#pragma once
@@ -319,7 +352,7 @@ object NativeBoundary {
          |
          |namespace gemstone::fault {
          |inline const std::vector<Case> ${platform.name}Cases{
-         |${(kinds.map(check) ++ tableCases).mkString("\n")}
+         |${(kinds.map(check) ++ tableCases ++ handedOutCases).mkString("\n")}
          |};
          |} // namespace gemstone::fault
          |""".stripMargin

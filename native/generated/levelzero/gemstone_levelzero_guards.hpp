@@ -1,13 +1,17 @@
 /* Generated from the official API manifest format 6. Regenerate with: sbt codegen */
 #pragma once
 
+#include <type_traits>
+
 #include <gemstone/boundary.hpp>
 
 #include "gemstone_levelzero_impl_names.h"
 
 namespace gemstone::boundary {
 
-template <auto Function> constexpr auto guarded() noexcept { return guardedFunction<ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY, ZE_RESULT_ERROR_UNKNOWN, Function>(); }
+template <auto Function> constexpr auto guarded() noexcept {
+  return guardedFunction<ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY, ZE_RESULT_ERROR_UNKNOWN, Function>();
+}
 
 inline void guard(ze_command_list_dditable_t *table) noexcept {
   guardField<ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY, ZE_RESULT_ERROR_UNKNOWN, &ze_command_list_dditable_t::pfnCreate>(table);

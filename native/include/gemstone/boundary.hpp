@@ -30,6 +30,12 @@ template <auto OutOfMemory, auto Unknown, typename R> R reported() noexcept {
   else unreportable();
 }
 
+template <typename Pfn> struct ResultOf;
+
+template <typename R, typename... A> struct ResultOf<R (*)(A...)> {
+  using type = R;
+};
+
 template <auto OutOfMemory, auto Unknown, auto Function, typename Pfn> struct Guarded;
 
 template <auto OutOfMemory, auto Unknown, auto Function, typename R, typename... A>

@@ -36,6 +36,11 @@ template <typename R, typename... A> struct Throwing<R (*)(A...)> {
   static R invokeWithZeros(R (*function)(A...)) { return function(zero<A>()...); }
 };
 
+// A function the implementation hands out by address, which only its caller's guard stands in front of
+template <auto OutOfMemory, auto Unknown, typename Pfn> bool handedOutReports(bool outOfMemory, Pfn function) {
+  return Throwing<Pfn>::invokeWithZeros(function) == (outOfMemory ? OutOfMemory : Unknown);
+}
+
 // The control build leaves the table as the implementation filled it
 template <auto OutOfMemory, auto Unknown, auto Field, typename Table> bool tableReports(bool outOfMemory) {
   using Pfn = std::remove_cvref_t<decltype(std::declval<Table &>().*Field)>;

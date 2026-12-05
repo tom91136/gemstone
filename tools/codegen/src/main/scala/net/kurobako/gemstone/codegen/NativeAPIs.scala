@@ -78,7 +78,9 @@ object NativeAPIs {
   /** The generated exception boundary of a facade. `aliases` map exported names to the function sharing their
     * implementation, and `extras` declare the hand-written exports outside the manifest. `leading` precedes the headers
     * and `trailing` follows them wherever the hand-written sources see the vendor declarations. A `renamed` function is
-    * already used by the vendor headers, which an asm label cannot follow, so it takes a macro instead.
+    * already used by the vendor headers, which an asm label cannot follow, so it takes a macro instead. `handedOut`
+    * names hand-written functions outside the manifest that the sources hand to callers by address, which no export
+    * list or dispatch table of the headers reveals; each is reached through `guarded<&function>()`.
     */
   case class Boundary(
       failures: Vector[Failure],
@@ -87,7 +89,8 @@ object NativeAPIs {
       leading: Vector[String] = Vector.empty,
       trailing: Vector[String] = Vector.empty,
       renamed: Vector[String] = Vector.empty,
-      tableStatus: Option[String] = None
+      tableStatus: Option[String] = None,
+      handedOut: Vector[Extra] = Vector.empty
   )
 
   case class Platform(name: String, surfaces: Vector[Surface], coverage: Coverage, boundary: Option[Boundary] = None) {
@@ -302,6 +305,11 @@ cudaStreamAttachMemAsync cudaStreamBeginCapture cudaStreamEndCapture"""),
           Extra.of(
             "CUresult cuStreamGetCaptureInfo_v2(CUstream, CUstreamCaptureStatus *, cuuint64_t *, CUgraph *, const CUgraphNode **, size_t *)"
           )
+        ),
+        handedOut = Vector(
+          Extra.of("CUresult cudartGetModuleFromCubin(CUmodule *, const void *)"),
+          Extra.of("CUresult cudartGetModuleFromCubinExt1(CUmodule *, const void *, void *, void *, unsigned)"),
+          Extra.of("CUresult cudartGetModuleFromCubinExt2(const void *, CUmodule *, void *, void *, unsigned)")
         ),
         leading = Vector("#define __CUDA_API_VERSION_INTERNAL 1")
       ))

@@ -4,6 +4,7 @@
 #include <gemstone/export.h>
 
 #include "gemstone_cuda_impl_names.h"
+#include "gemstone_cuda_guards.hpp"
 
 extern "C" {
 cudaError_t gemstone_boundary___cudaGetKernel(cudaKernel_t *, const void *) noexcept __asm__("__cudaGetKernel") GEMSTONE_PUBLIC_API;
