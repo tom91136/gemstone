@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "gemstone_vulkan_adapter.hpp"
+#include <gemstone/boundary.hpp>
 
 #include "state.hpp"
 
@@ -22,7 +23,7 @@ static PFN_vkVoidFunction supportedFunction(const char *name) {
 
 } // namespace gemstone::vulkan
 
-extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *name) {
+extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice device, const char *name) try {
   if (!device || !name) return nullptr;
   const std::string_view function(name);
   if (function == "vkResetQueryPoolEXT") {
@@ -38,9 +39,11 @@ extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice
       || function == "vkDestroyInstance" || function == "vkGetInstanceProcAddr")
     return nullptr;
   return supportedFunction(name);
+} catch (...) {
+  return nullptr;
 }
 
-extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) {
+extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) try {
   if (!name) return nullptr;
   if (!instance) {
     if (std::strcmp(name, "vkGetInstanceProcAddr") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkGetInstanceProcAddr);
@@ -66,6 +69,8 @@ extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInst
       return nullptr;
   }
   return supportedFunction(name);
+} catch (...) {
+  return nullptr;
 }
 
 #include "gemstone_vulkan_boundaries.inc"
@@ -98,6 +103,8 @@ VkResult createPipelines(VkDevice device, VkPipelineCache cache, uint32_t count,
       result = VK_ERROR_OUT_OF_HOST_MEMORY;
     } catch (const std::invalid_argument &) {
       result = VK_ERROR_FEATURE_NOT_PRESENT;
+    } catch (...) {
+      result = VK_ERROR_UNKNOWN;
     }
   }
   return result;
@@ -110,8 +117,8 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkResetDescriptorPool(VkDevice device,
   host::Scope const scope(handleArena(pool));
   try {
     return implVkResetDescriptorPool(device, pool, arg2);
-  } catch (const std::bad_alloc &) {
-    return VK_ERROR_OUT_OF_HOST_MEMORY;
+  } catch (...) {
+    return gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
   }
 }
 
@@ -121,12 +128,12 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkAllocateDescriptorSets(VkDevice devi
   host::Scope const scope(info ? handleArena(info->descriptorPool) : nullptr);
   try {
     return implVkAllocateDescriptorSets(device, info, sets);
-  } catch (const std::bad_alloc &) {
+  } catch (...) {
     if (info && sets) {
       implVkFreeDescriptorSets(device, info->descriptorPool, info->descriptorSetCount, sets);
       std::fill_n(sets, info->descriptorSetCount, VK_NULL_HANDLE);
     }
-    return VK_ERROR_OUT_OF_HOST_MEMORY;
+    return gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
   }
 }
 
@@ -143,8 +150,8 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkResetCommandPool(VkDevice device, Vk
     if (result == VK_SUCCESS && (arg2 & VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT))
       if (auto *arena = handleArena(pool)) arena->trim();
     return result;
-  } catch (const std::bad_alloc &) {
-    return VK_ERROR_OUT_OF_HOST_MEMORY;
+  } catch (...) {
+    return gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
   }
 }
 
@@ -154,12 +161,12 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkAllocateCommandBuffers(VkDevice devi
   host::Scope const scope(info ? handleArena(info->commandPool) : nullptr);
   try {
     return implVkAllocateCommandBuffers(device, info, output);
-  } catch (const std::bad_alloc &) {
+  } catch (...) {
     if (info && output) {
       implVkFreeCommandBuffers(device, info->commandPool, info->commandBufferCount, output);
       std::fill_n(output, info->commandBufferCount, VK_NULL_HANDLE);
     }
-    return VK_ERROR_OUT_OF_HOST_MEMORY;
+    return gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
   }
 }
 
@@ -170,8 +177,8 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkResetCommandBuffer(VkCommandBuffer c
     if (result == VK_SUCCESS && (arg1 & VK_COMMAND_BUFFER_RESET_RELEASE_RESOURCES_BIT))
       if (auto *arena = handleArena(command)) arena->trim();
     return result;
-  } catch (const std::bad_alloc &) {
-    return VK_ERROR_OUT_OF_HOST_MEMORY;
+  } catch (...) {
+    return gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
   }
 }
 
@@ -180,7 +187,7 @@ extern "C" VKAPI_ATTR void VKAPI_CALL vkTrimCommandPool(VkDevice device, VkComma
   try {
     implVkTrimCommandPool(device, pool, arg2);
     if (auto *arena = handleArena(pool)) arena->trim();
-  } catch (const std::bad_alloc &) {
+  } catch (...) {
     std::scoped_lock const lock(stateMutex);
     const auto found = devices.find(device);
     if (found != devices.end()) found->second->lost = true;

@@ -10,6 +10,7 @@
 #include <iterator>
 #include <map>
 #include <optional>
+#include <stdexcept>
 #include <stop_token>
 #include <string>
 #include <thread>
@@ -4199,12 +4200,15 @@ struct AllocationAudit {
   };
   std::map<void *, Entry> live;
   size_t calls = 0, frees = 0, failAt = SIZE_MAX;
-  bool wrongThread = false, wrongFree = false, wrongAlignment = false;
+  bool wrongThread = false, wrongFree = false, wrongAlignment = false, throwOther = false;
   std::thread::id thread = std::this_thread::get_id();
   static void *VKAPI_CALL allocate(void *data, size_t size, size_t alignment, VkSystemAllocationScope scope) {
     auto &audit = *static_cast<AllocationAudit *>(data);
     audit.wrongThread |= std::this_thread::get_id() != audit.thread;
-    if (audit.calls++ >= audit.failAt) return nullptr;
+    if (audit.calls++ >= audit.failAt) {
+      if (audit.throwOther) throw std::runtime_error("injected");
+      return nullptr;
+    }
     void *p = nullptr;
     if (posix_memalign(&p, std::max(alignment, sizeof(void *)), size) != 0) return nullptr;
     audit.wrongAlignment |= (reinterpret_cast<uintptr_t>(p) % alignment) != 0;
@@ -4272,6 +4276,48 @@ VkDevice allocatorDevice(VkInstance instance, const VkAllocationCallbacks *callb
   return device;
 }
 } // namespace
+
+TEST_CASE("an exception that escapes an implementation becomes a Vulkan result", "[vulkan][allocation][boundary]") {
+  const bool other = GENERATE(false, true);
+  const VkResult expected = other ? VK_ERROR_UNKNOWN : VK_ERROR_OUT_OF_HOST_MEMORY;
+  AllocationAudit audit;
+  audit.throwOther = other;
+  const auto callbacks = audit.callbacks();
+  SECTION("a generated entry point") {
+    VkInstanceCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+    VkInstance instance{};
+    audit.failAt = 0;
+    const auto result = [&] noexcept { return vkCreateInstance(&info, &callbacks, &instance); }();
+    REQUIRE(result == expected);
+    audit.requireClean();
+  }
+  SECTION("a hand-written entry point") {
+    TestDevice runtime;
+    gemstone_test::RpcFixture fixture;
+    const gemstone_test::RpcEnvironment environment(fixture);
+    fixture.shaderDescriptors({});
+    const uint32_t shader[]{0x07230203, 0x00010000, 0, 1, 0};
+    VkShaderModuleCreateInfo moduleInfo{};
+    moduleInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+    moduleInfo.codeSize = sizeof(shader);
+    moduleInfo.pCode = shader;
+    VkShaderModule module{};
+    REQUIRE(vkCreateShaderModule(runtime.device, &moduleInfo, nullptr, &module) == VK_SUCCESS);
+    VkComputePipelineCreateInfo info{};
+    info.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+    info.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+    info.stage.module = module;
+    info.stage.pName = "main";
+    VkPipeline output{};
+    audit.failAt = 0;
+    const auto result = [&] noexcept { return vkCreateComputePipelines(runtime.device, VK_NULL_HANDLE, 1, &info, &callbacks, &output); }();
+    REQUIRE(result == expected);
+    REQUIRE(output == VK_NULL_HANDLE);
+    audit.requireClean();
+  }
+}
 
 TEST_CASE("Vulkan pipeline batches preserve partial success and roll back allocation failures", "[vulkan][allocation]") {
   TestDevice runtime;

@@ -225,9 +225,12 @@ function(gemstone_require_abi_implementations)
     endif()
     target_compile_options("${ARG_TARGET}" PRIVATE
       "$<$<COMPILE_LANG_AND_ID:CXX,Clang,GNU>:SHELL:-include ${boundary_header}>")
-    set_target_properties("${ARG_TARGET}" PROPERTIES
-      GEMSTONE_EXPORTS "${generated_directory}/gemstone_${ARG_PLATFORM}_exports.txt")
   endif()
+  set(exports_file "${generated_directory}/gemstone_${ARG_PLATFORM}_exports.txt")
+  if(NOT EXISTS "${exports_file}")
+    message(FATAL_ERROR "${exports_file} is missing; regenerate the native bindings")
+  endif()
+  set_target_properties("${ARG_TARGET}" PROPERTIES GEMSTONE_EXPORTS "${exports_file}")
   if(ARG_FORCE_INCLUDE)
     set(public_header "${generated_directory}/gemstone_${ARG_PLATFORM}_api.h")
     target_compile_options("${ARG_TARGET}" PRIVATE

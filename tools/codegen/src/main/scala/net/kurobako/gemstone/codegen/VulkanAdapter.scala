@@ -352,12 +352,21 @@ vkGetBufferOpaqueCaptureAddress vkGetDeviceMemoryOpaqueCaptureAddress""",
       val parameters = function.parameters.mkString(", ")
       s"${function.returnType.raw} ${implementation(function.name.raw)}($parameters);"
     }.mkString("\n")
+    val exports = functions.map { function =>
+      val kind = policies(function.name.raw) match {
+        case Manual      => "manual"
+        case Unsupported => "stub"
+        case _           => "boundary"
+      }
+      s"${function.name.raw}\t$kind\n"
+    }.sorted.mkString
     Vector(
       "gemstone_vulkan_adapter.hpp" ->
         s"#pragma once\n#include <vulkan/vulkan.h>\nnamespace gemstone::vulkan {\n$implementations\n}\n",
       "gemstone_vulkan_boundaries.inc"  -> wrappers,
       "gemstone_vulkan_unsupported.cpp" -> ("#include <cstdlib>\n#include <vulkan/vulkan.h>\n" + unsupported),
-      "gemstone_vulkan_lookup.inc"      -> lookup
+      "gemstone_vulkan_lookup.inc"      -> lookup,
+      "gemstone_vulkan_exports.txt"     -> exports
     )
   }
 
@@ -394,7 +403,7 @@ try {
     else { $cleanup }
     return result;
   } catch (...) { $cleanup throw; }
-} catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; }"""
+} catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }"""
       case Destroy =>
         val handle    = s"p${function.parameters.size - 2}"
         val allocator = s"p${function.parameters.size - 1}"
@@ -414,8 +423,12 @@ try {
           case Query => ""
           case _     => throw IllegalArgumentException(s"unexpected boundary policy $policy")
         }
-        val result = if (function.returnType.raw == "void") "" else "return "
-        s"host::Scope scope($arena);\ntry { $result$invoke; } catch (const std::bad_alloc &) { $failure }"
+        val result  = if (function.returnType.raw == "void") "" else "return "
+        val unknown = policy match {
+          case Global | Device | CommandResult => "return VK_ERROR_UNKNOWN;"
+          case _                               => failure
+        }
+        s"host::Scope scope($arena);\ntry { $result$invoke; } catch (const std::bad_alloc &) { $failure } catch (...) { $unknown }"
     }
     definition(function) + s" {\n$body\n}"
   }
