@@ -65,14 +65,16 @@ object NativeAPIs {
 
   /** The generated exception boundary of a facade. `aliases` map exported names to the function sharing their
     * implementation, and `extras` declare the hand-written exports outside the manifest. `leading` precedes the headers
-    * and `trailing` follows them wherever the hand-written sources see the vendor declarations.
+    * and `trailing` follows them wherever the hand-written sources see the vendor declarations. A `renamed` function is
+    * already used by the vendor headers, which an asm label cannot follow, so it takes a macro instead.
     */
   case class Boundary(
       failures: Vector[Failure],
       aliases: Vector[(String, String)] = Vector.empty,
       extras: Vector[Extra] = Vector.empty,
       leading: Vector[String] = Vector.empty,
-      trailing: Vector[String] = Vector.empty
+      trailing: Vector[String] = Vector.empty,
+      renamed: Vector[String] = Vector.empty
   )
 
   case class Platform(name: String, surfaces: Vector[Surface], coverage: Coverage, boundary: Option[Boundary] = None) {
@@ -344,7 +346,26 @@ hipThreadExchangeStreamCaptureMode"""),
         ).map(_ -> "hipError_t()"),
         // the pinned headers overload some entry points, so aliases cannot take the declared type
         erased = true
-      )
+      ),
+      Some(Boundary(
+        Vector(Failure("hipError_t", "hipErrorOutOfMemory", "hipErrorUnknown")),
+        extras = Vector(
+          Extra.of(
+            "hipError_t hipExtModuleLaunchKernel(hipFunction_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, size_t, hipStream_t, void **, void **, hipEvent_t, hipEvent_t, uint32_t)"
+          ),
+          Extra.of("hipError_t hipGetDeviceProperties(void *, int)"),
+          Extra.of("hipError_t __hipPopCallConfiguration(dim3 *, dim3 *, size_t *, hipStream_t *)"),
+          Extra.of("hipError_t __hipPushCallConfiguration(dim3, dim3, size_t, hipStream_t)"),
+          Extra.of("void ** __hipRegisterFatBinary(const void *)"),
+          Extra.of(
+            "void __hipRegisterFunction(void **, const void *, char *, const char *, unsigned int, uint3 *, uint3 *, dim3 *, dim3 *, int *)"
+          ),
+          Extra.of("void __hipRegisterVar(void **, void *, char *, char *, int, size_t, int, int)"),
+          Extra.of("void __hipUnregisterFatBinary(void **)")
+        ),
+        trailing = Vector("#undef hipGetDeviceProperties"),
+        renamed = Vector("hipCreateChannelDesc", "hipMallocFromPoolAsync")
+      ))
     ),
     Platform(
       "hsa",

@@ -130,6 +130,9 @@ object NativeBoundary {
       policy.aliases.map(_._1).distinct.size == policy.aliases.size,
       s"${platform.name}: duplicate boundary alias"
     )
+    policy.renamed.foreach(name =>
+      require(defined(name), s"${platform.name}: renamed $name has no hand-written definition")
+    )
     policy.aliases.foreach { (alias, target) =>
       require(defined(target), s"${platform.name}: alias $alias targets $target, which has no hand-written definition")
       require(!defined(alias) && !stubs(alias), s"${platform.name}: alias $alias is also defined or unsupported")
@@ -137,9 +140,10 @@ object NativeBoundary {
     val kinds   = definitions.map(signature => signature -> classify(policy, signature))
     val exports = definitions.map(_.name -> "boundary") ++ policy.aliases.map(_._1 -> "alias") ++
       stubs.toVector.map(_ -> "stub")
-    val includes = (policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
+    val macros   = policy.renamed.map(name => s"#define $name ${implName(name)}")
+    val includes = (macros ++ policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
 
-    val labels = definitions.map(signature =>
+    val labels = definitions.filterNot(signature => policy.renamed.contains(signature.name)).map(signature =>
       signature.declaration(signature.name, " __asm__(\"" + implName(signature.name) + "\");")
     )
     val names =

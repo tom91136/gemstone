@@ -174,6 +174,25 @@ class GenerateNativeBindingsSuite extends Suite {
     leading = Vector("#define LEGACY 1")
   )
 
+  test("a renamed function takes a macro in place of an asm label") {
+    val input = manifest()
+    surface(input, "cuda-driver")("functions") = boundaryFunctions
+    fixture(input) { (manifest, output) =>
+      generate(
+        manifest,
+        output,
+        partial(Coverage.Partial(boundaryStatuses, implemented), Some(policy().copy(renamed = Vector("cuName"))))
+      )
+      val files  = snapshot(output)
+      val names  = files("cuda/gemstone_cuda_impl_names.h")
+      val faults = files("cuda/gemstone_cuda_faults.cpp")
+      assert(names.contains("#define cuName gemstone_impl_cuName"), names)
+      assert(!names.contains("const char *cuName"), names)
+      assert(names.contains("CUresult cuDone(int) __asm__(\"gemstone_impl_cuDone\");"), names)
+      assert(faults.contains("#define cuName gemstone_impl_cuName"), faults)
+    }
+  }
+
   test("the boundary defines each exported name over a labelled implementation") {
     val input = manifest()
     surface(input, "cuda-driver")("functions") = boundaryFunctions

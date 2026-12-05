@@ -35,6 +35,7 @@ gemstone_require_abi_implementations(
   EXPORT "hip*" "__hip*")
 
 if(BUILD_TESTING)
+  gemstone_boundary_test(PLATFORM hip CASES hipCases INCLUDE_DIRECTORIES "${HIP_INCLUDE_DIR}" "${HSA_INCLUDE_DIR}")
   gemstone_memory_client(hip gemstone_hip_runtime)
   add_executable(gemstone_hip_fatbinary_exit_test test/fatbinary_exit.cpp)
   gemstone_project_target(gemstone_hip_fatbinary_exit_test)
