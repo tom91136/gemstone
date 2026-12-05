@@ -89,6 +89,136 @@ class ConcurrencyScheduleSuite extends Suite {
     )
   }
 
+  /** Counts the workgroups between their first and last memory access in word 0 and keeps the most in word 1. */
+  private val resident = Vec[Instruction](
+    Instruction.VMove(3, InstructionSource.Constant(0)),
+    Instruction.VMove(0, InstructionSource.Constant(1)),
+    Instruction.Atomic(AtomicOperation.Add, 1, MemoryAddress.Global(3, None, 0x1000), 0, 4, returnValue = true),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      1,
+      InstructionSource.VectorRegister(1),
+      InstructionSource.Constant(1),
+      false
+    ),
+    Instruction.Atomic(AtomicOperation.MaximumUnsigned, 2, MemoryAddress.Global(3, None, 0x1004), 1, 4, false),
+    Instruction.Atomic(AtomicOperation.Subtract, 2, MemoryAddress.Global(3, None, 0x1000), 0, 4, false),
+    Instruction.End
+  )
+
+  private def residents(schedule: ConcurrencySchedule, groups: Int > 0): (Long, Long) = {
+    val memory = RegionMemory()
+    val id     = AllocationId(1)
+    memory.allocate(id, 64, GuestAddress(0x1000L))
+    val kernel  = irKernel(resident, codeKernel(target = Target("gfx900")))
+    val task    = KernelTask.validated("resident", Dimensions.One, Dimensions(groups, 1, 1), Vec.empty).value
+    val context = TaskContext(memory, TaskControl(), _ => Right(()), schedule = schedule)
+    assertEquals(
+      VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty),
+      Right(())
+    )
+    val bytes = memory.read(id, 0L, 8).value
+    (LittleEndian.decodeInt32(bytes, 0), LittleEndian.decodeInt32(bytes, 4))
+  }
+
+  test("a seeded launch keeps no more workgroups resident than a processor holds") {
+    for (make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))) {
+      val (live, peak) = residents(make(5L), 512)
+      assertEquals(live, 0L)
+      assert(peak > 1L && peak <= Residents.Window, s"$peak of 512 workgroups were resident at once")
+    }
+  }
+
+  private val plantedData = 0x8000L
+  private val plantedFlag = 0x9000L
+
+  /** A group takes the ticket `t` from a counter. Groups with `t` of 200 or more store to one word, and read an LDS
+    * word nothing stored; groups below 200 store to words of their own and read LDS they stored.
+    */
+  private val planted = Vec[Instruction](
+    Instruction.VMove64(2, InstructionSource.Constant(plantedFlag)),
+    Instruction.VMove(4, InstructionSource.Constant(1L)),
+    Instruction.Atomic(AtomicOperation.Add, 5, MemoryAddress.Global(2, None, 0), 4, 4, true),
+    Instruction.VBinary(
+      VectorBinaryOperation.MinimumU32,
+      6,
+      InstructionSource.VectorRegister(5),
+      InstructionSource.Constant(200L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyLowU32,
+      7,
+      InstructionSource.VectorRegister(6),
+      InstructionSource.Constant(4L),
+      false
+    ),
+    Instruction.VMove64(0, InstructionSource.Constant(plantedData)),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      0,
+      InstructionSource.VectorRegister(0),
+      InstructionSource.VectorRegister(7),
+      false
+    ),
+    Instruction.Store(4, MemoryAddress.Global(0, None, 0), 4, false),
+    Instruction.VMove(8, InstructionSource.Constant(0L)),
+    Instruction.Store(4, MemoryAddress.Local(8, 0), 4, false),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      9,
+      InstructionSource.VectorRegister(6),
+      InstructionSource.Constant(56L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyHighU32,
+      9,
+      InstructionSource.VectorRegister(9),
+      InstructionSource.Constant(0x1000000L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyLowU32,
+      9,
+      InstructionSource.VectorRegister(9),
+      InstructionSource.Constant(32L),
+      false
+    ),
+    Instruction.Load(10, MemoryAddress.Local(9, 0), 4, false, LoadPlacement.Full),
+    Instruction.End
+  )
+
+  test("a seeded launch of more workgroups than are resident still checks races and strict reads in late groups") {
+    val races  = RaceMonitor(_ => Right(()))
+    val strict = StrictMonitor(_ => Right(()))
+    val memory = RegionMemory()
+    memory.allocate(AllocationId(1), 0x2000, GuestAddress(plantedData))
+    val kernel  = irKernel(planted, codeKernel(groupSegmentSize = 64, target = Target("gfx900")))
+    val task    = KernelTask.validated("planted", Dimensions.One, Dimensions(256, 1, 1), Vec.empty).value
+    val context = TaskContext(
+      memory,
+      TaskControl(races = Some(races), strict = Some(strict)),
+      _ => Right(()),
+      schedule = ConcurrencySchedule.Random(3L)
+    )
+    assertEquals(
+      VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty),
+      Right(())
+    )
+    val late = (group: Option[Coordinates]) => group.exists(_.x.raw > Residents.Window)
+    assert(
+      races.reports.exists(race => late(race.first.group) && late(race.second.group)),
+      races.reports.map(_.describe).toString
+    )
+    assert(
+      strict.reports.exists(finding =>
+        finding.kind == StrictMonitor.Kind.Uninitialised && finding.group.x.raw > Residents.Window
+      ),
+      strict.reports.map(_.describe).toString
+    )
+  }
+
   test("hostcall, which the host answers by writing device memory, is a switch point like other memory accesses") {
     assert(MemoryPoints.of(Instruction.Hostcall))
     assert(MemoryPoints.of(Instruction.Load(0, MemoryAddress.Global(3, None, 0), 4, false, LoadPlacement.Full)))

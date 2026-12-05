@@ -285,7 +285,6 @@ private object VMInterpreter {
     * wave until it reaches a barrier, waits, sleeps, spins or ends. A sweep in which no wave advances is a deadlock. A
     * seeded schedule picks the order of each sweep but still gives every unfinished group one advance.
     */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private def runResident(
       slices: CodeSlices,
       dispatch: KernelTask,
@@ -301,25 +300,13 @@ private object VMInterpreter {
         val gws   = GlobalWaveSyncResources()
         // the HIP runtime sets resource 0 to a barrier of one wave per workgroup before each cooperative launch
         gws.initialise(0, total - 1L)
-        val groups = Array.tabulate[ResidentGroup | Null](total) { index =>
-          val group = dispatch.geometry.groupCoordinates(index.toLong.unsafe[Long >= 0])
-          ResidentGroup(
-            slices,
-            dispatch,
-            group,
-            control,
-            observer,
-            gws,
-            schedule.forWorkgroup(group),
-            sliced = true
-          )
-        }
-        interleaveGroups(groups, total, schedule)
+        interleaveGroups(slices, dispatch, control, observer, gws, schedule, total, total)
     }
 
-  /** Runs a non-cooperative seeded launch's workgroups on this thread, a sweep advancing every unfinished group once.
+  /** Runs a non-cooperative seeded launch's workgroups on this thread, a sweep advancing every resident group once.
+    * Only [[Residents.Window]] groups are resident at a time, admitted in index order as earlier ones complete.
     */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def runSeeded(
       slices: CodeSlices,
       dispatch: KernelTask,
@@ -331,80 +318,39 @@ private object VMInterpreter {
       case Left(_) =>
         Left(Fault.InvalidRequest(s"${dispatch.geometry.groupTotal} workgroups cannot run on one thread"))
       case Right(count) =>
-        val total  = count.toInt
-        val groups = Array.tabulate[ResidentGroup | Null](total) { index =>
-          val group = dispatch.geometry.groupCoordinates(index.toLong.unsafe[Long >= 0])
-          ResidentGroup(
-            slices,
-            dispatch,
-            group,
-            control,
-            observer,
-            null,
-            schedule.forWorkgroup(group),
-            sliced = true
-          )
-        }
-        interleaveGroups(groups, total, schedule)
+        interleaveGroups(slices, dispatch, control, observer, null, schedule, count.toInt, Residents.Window)
     }
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def interleaveGroups(
-      groups: Array[ResidentGroup | Null],
+      slices: CodeSlices,
+      dispatch: KernelTask,
+      control: TaskControl,
+      observer: LaunchObserver | Null,
+      gws: GlobalWaveSyncResources | Null,
+      schedule: ConcurrencySchedule,
       total: Int,
-      schedule: ConcurrencySchedule
-  ): Either[Fault, Unit] = {
-    val order                 = if (schedule.seeded) Array.ofDim[Int](total) else null
-    val launchSchedule        = if (schedule.seeded) schedule.forLaunch else schedule
-    var remaining             = total
-    var failure: Fault | Null = null
-    while (remaining > 0 && failure == null) {
-      var progressed = false
-      if (order eq null) {
-        var index = 0
-        while (index < total && failure == null) {
-          val group = groups(index)
-          if (group != null) group.advance() match {
-            case Left(error)               => failure = error
-            case Right(Residency.Complete) =>
-              groups(index) = null
-              remaining -= 1
-              progressed = true
-            case Right(Residency.Progressed) => progressed = true
-            case Right(Residency.Stalled)    => ()
-          }
-          index += 1
-        }
-      } else {
-        val ordering = order.nn
-        var count    = 0
-        var index    = 0
-        while (index < total) {
-          if (groups(index) != null) { ordering(count) = index; count += 1 }
-          index += 1
-        }
-        ConcurrencySchedule.shuffle(launchSchedule, ordering, count)
-        var step = 0
-        while (step < count && failure == null) {
-          val at    = ordering(step)
-          val group = groups(at)
-          if (group != null) group.advance() match {
-            case Left(error)               => failure = error
-            case Right(Residency.Complete) =>
-              groups(at) = null
-              remaining -= 1
-              progressed = true
-            case Right(Residency.Progressed) => progressed = true
-            case Right(Residency.Stalled)    => ()
-          }
-          step += 1
-        }
-      }
-      if (failure == null && remaining > 0 && !progressed)
-        failure = Fault.Hang("every remaining wave waits on a GWS resource or barrier that no wave can release")
-    }
-    if (failure == null) Right(()) else Left(failure)
-  }
+      window: Int
+  ): Either[Fault, Unit] =
+    Residents.interleave[ResidentGroup](total, window, schedule.forLaunch)(
+      index => {
+        val group = dispatch.geometry.groupCoordinates(index.toLong.unsafe[Long >= 0])
+        Right(ResidentGroup(
+          slices,
+          dispatch,
+          group,
+          control,
+          observer,
+          gws,
+          schedule.forWorkgroup(group),
+          sliced = true
+        ))
+      },
+      (_, group) => group.advance().map(_ != Residency.Stalled),
+      _.complete,
+      (_, _) => (),
+      _ => Fault.Hang("every remaining wave waits on a GWS resource or barrier that no wave can release")
+    )
 
   /** A resident workgroup's waves; a wave at a barrier waits there until every live wave has arrived or ended. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
@@ -461,6 +407,9 @@ private object VMInterpreter {
     private val arrived  = Array.fill(waveCount)(false)
     private val blocked  = Array.fill(waveCount)(false)
     private val order    = if (schedule eq ConcurrencySchedule.Fixed) null else Array.ofDim[Int](waveCount)
+    private var done     = false
+
+    def complete: Boolean = done
 
     def advance(): Either[Fault, Residency] = {
       var failure: Fault | Null = null
@@ -524,8 +473,10 @@ private object VMInterpreter {
       else {
         val live    = finished.count(!_)
         val waiting = arrived.count(identity)
-        if (live == 0) Right(Residency.Complete)
-        else {
+        if (live == 0) {
+          done = true
+          Right(Residency.Complete)
+        } else {
           if (waiting == live) {
             java.util.Arrays.fill(arrived, false)
             if (barriers.races != null) barriers.races.nn.barrier()

@@ -326,6 +326,65 @@ class ConcurrencyScheduleSuite extends Suite {
     }
   }
 
+  test("a seeded launch keeps no more workgroups resident than a processor holds") {
+    for (make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))) {
+      val memory  = RegionMemory()
+      val region  = memory.allocate(8L)
+      val program = load(residentModule).value
+      assertEquals(
+        execute(
+          program,
+          task(
+            "resident",
+            Vec(buffer(region, 0L, Some(8L))),
+            local = testDimensions(1),
+            groups = testDimensions(512)
+          ),
+          memory,
+          schedule = make(5L)
+        ),
+        Right(())
+      )
+      val peak = word(memory, region, 4)
+      assertEquals(word(memory, region, 0), 0L)
+      assert(peak > 1L && peak <= Residents.Window, s"$peak of 512 workgroups were resident at once")
+    }
+  }
+
+  test("a seeded launch of more workgroups than are resident still checks races and strict reads in late groups") {
+    val races   = RaceMonitor(_ => Right(()))
+    val strict  = StrictMonitor(_ => Right(()))
+    val memory  = RegionMemory()
+    val region  = memory.allocate(1024L)
+    val program = load(plantedModule).value
+    assertEquals(
+      execute(
+        program,
+        task(
+          "planted",
+          Vec(buffer(region, 0L, Some(1024L))),
+          local = testDimensions(1),
+          groups = testDimensions(256)
+        ),
+        memory,
+        control = TaskControl(races = Some(races), strict = Some(strict)),
+        schedule = ConcurrencySchedule.Random(3L)
+      ),
+      Right(())
+    )
+    val late = (group: Option[LaunchGeometry.Coordinates]) => group.exists(_.x.raw > Residents.Window)
+    assert(
+      races.reports.exists(race => late(race.first.group) && late(race.second.group)),
+      races.reports.map(_.describe).toString
+    )
+    assert(
+      strict.reports.exists(finding =>
+        finding.kind == StrictMonitor.Kind.Uninitialised && finding.group.x.raw > Residents.Window
+      ),
+      strict.reports.map(_.describe).toString
+    )
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private class FirstSetter extends LaunchObserver {
     private var setterSeen       = false

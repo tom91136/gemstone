@@ -644,39 +644,20 @@ private object VMInterpreter {
         case Left(_) =>
           Left(Fault.InvalidRequest(s"${geometry.groupTotal} workgroups cannot run on one thread"))
         case Right(total) =>
-          val count = total.toInt
-          val runs  = mutable.ArrayBuffer.empty[GroupRun]
-          var index = 0
-          while (index < count) {
-            val group = geometry.groupCoordinates(index.toLong.unsafe[Long >= 0])
-            runs += GroupRun(group, MemoryState(storage), Reuse(totalLocal))
-            index += 1
-          }
-          var failure: Fault | Null = null
-          runs.foreach(run => if (failure == null) run.start().left.foreach(failure = _))
-          val launchSchedule = context.schedule.forLaunch
-          val order          = Array.ofDim[Int](runs.size)
-          while (failure == null && runs.exists(!_.finished)) {
-            var active   = 0
-            var position = 0
-            while (position < runs.size) {
-              if (!runs(position).finished) { order(active) = position; active += 1 }
-              position += 1
-            }
-            ConcurrencySchedule.shuffle(launchSchedule, order, active)
-            var progressed = false
-            var step       = 0
-            while (step < active && failure == null) {
-              runs(order(step)).step() match {
-                case Left(error) => failure = error
-                case Right(made) => progressed ||= made
-              }
-              step += 1
-            }
-            if (failure == null && !progressed && runs.exists(!_.finished))
-              failure = Fault.Hang("SPIR-V workgroups wait on one another")
-          }
-          if (failure == null) Right(()) else Left(failure)
+          Residents.interleave[GroupRun](total.toInt, Residents.Window, context.schedule.forLaunch)(
+            index => {
+              val run = GroupRun(
+                geometry.groupCoordinates(index.toLong.unsafe[Long >= 0]),
+                MemoryState(storage),
+                Reuse(totalLocal)
+              )
+              run.start().map(_ => run)
+            },
+            (_, run) => run.step(),
+            _.finished,
+            (_, _) => (),
+            _ => Fault.Hang("SPIR-V workgroups wait on one another")
+          )
       }
 
     control.observer.foreach(_.launched(KernelResources(

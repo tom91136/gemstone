@@ -54,4 +54,66 @@ object ConcurrencyScheduleKernels {
     OpReturn
     OpFunctionEnd
   """
+
+  val residentModule: Module = spv"""
+    $openCL
+    OpEntryPoint Kernel %main "resident"
+    OpExecutionMode %main LocalSize 1 1 1
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %fn = OpTypeFunction %void %uint_ptr
+    %one = OpConstant %uint 1
+    %relaxed = OpConstant %uint 0
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    %old = OpAtomicIAdd %uint %out %one %relaxed %one
+    %now = OpIAdd %uint %old %one
+    %peak = OpPtrAccessChain %uint_ptr %out %one
+    %seen = OpAtomicUMax %uint %peak %one %relaxed %now
+    %left = OpAtomicISub %uint %out %one %relaxed %one
+    OpReturn
+    OpFunctionEnd
+  """
+
+  val plantedModule: Module = spv"""
+    $openCL
+    OpEntryPoint Kernel %main "planted"
+    OpExecutionMode %main LocalSize 1 1 1
+    %void = OpTypeVoid
+    %bool = OpTypeBool
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %shared_ptr = OpTypePointer Workgroup %uint
+    %length = OpConstant %uint 16
+    %tile_t = OpTypeArray %uint %length
+    %tile_ptr = OpTypePointer Workgroup %tile_t
+    %fn = OpTypeFunction %void %uint_ptr
+    %zero = OpConstant %uint 0
+    %one = OpConstant %uint 1
+    %relaxed = OpConstant %uint 0
+    %limit = OpConstant %uint 200
+    %bias = OpConstant %uint 56
+    %eight = OpConstant %uint 8
+    %tile = OpVariable %tile_ptr Workgroup
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    %old = OpAtomicIAdd %uint %out %one %relaxed %one
+    %below = OpULessThan %bool %old %limit
+    %k = OpSelect %uint %below %old %limit
+    %index = OpIAdd %uint %k %one
+    %cell = OpPtrAccessChain %uint_ptr %out %index
+    OpStore %cell %old
+    %first = OpAccessChain %shared_ptr %tile %zero
+    OpStore %first %k
+    %sum = OpIAdd %uint %k %bias
+    %flag = OpShiftRightLogical %uint %sum %eight
+    %at = OpIMul %uint %flag %eight
+    %slot = OpAccessChain %shared_ptr %tile %at
+    %value = OpLoad %uint %slot
+    OpReturn
+    OpFunctionEnd
+  """
 }

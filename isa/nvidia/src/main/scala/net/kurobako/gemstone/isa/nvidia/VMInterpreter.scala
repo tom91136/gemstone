@@ -294,6 +294,7 @@ private[isa] object VMInterpreter {
 
     def reset(): Unit = {
       workgroup.reset()
+      workgroup.localInit = VMWorkgroup.NoLocalInit
       frames.reset()
       effects.clear()
     }
@@ -509,25 +510,38 @@ private[isa] object VMInterpreter {
     geometry.groupTotal.refine[Long in 1L ~ 2147483647L].left.map(_ =>
       tooManyOnOneThread(geometry.groupTotal, "workgroups")
     ).flatMap { count =>
-      val total   = count.toInt
-      val blocks  = Vec.tabulate(total)(_ => Block(geometry.groupVolume.unsafe[Int in 1 ~ 1024]))
-      val members = Vec.tabulate(total) { index =>
-        val group = geometry.groupCoordinates(index.toLong.unsafe[Long >= 0])
-        Execution(
-          kernel,
-          geometry,
-          group,
-          liveLanes(geometry, group, allLanes),
-          parameterBlock,
-          device,
-          dynamicSharedBytes,
-          blocks(index),
-          shape
-        )
-      }
-      val result = interleave(kernel, members, "seeded workgroups wait on one another", device.schedule.forLaunch)
-      blocks.zipWithIndex.foreach((block, index) => log.add(index.toLong, block.workgroup.prints))
-      result
+      val laneCount = geometry.groupVolume.unsafe[Int in 1 ~ 1024]
+      val spare     = mutable.ArrayDeque.empty[Block]
+      sweep[Block](
+        kernel,
+        count.toInt,
+        Residents.Window,
+        "seeded workgroups wait on one another",
+        device.schedule.forLaunch
+      )(
+        index => {
+          val block = spare.removeLastOption().fold(Block(laneCount)) { block => block.reset(); block }
+          val group = geometry.groupCoordinates(index.toLong.unsafe[Long >= 0])
+          (
+            block,
+            Execution(
+              kernel,
+              geometry,
+              group,
+              liveLanes(geometry, group, allLanes),
+              parameterBlock,
+              device,
+              dynamicSharedBytes,
+              block,
+              shape
+            )
+          )
+        },
+        (index, block) => {
+          log.add(index.toLong, block.workgroup.prints)
+          spare += block
+        }
+      )
     }
 
   /** Runs every cluster's workgroups on this thread, retaining cluster addressing and sweeping all members together. A
@@ -560,7 +574,9 @@ private[isa] object VMInterpreter {
         grid.groupTotal.refine[Long in 1L ~ 2147483647L].left.map(_ =>
           tooManyOnOneThread(grid.groupTotal, "clusters")
         ).flatMap { total =>
-          val units = Vec.tabulate(total.toInt) { index =>
+          val window   = if (cooperative) total.toInt * size else math.max(size, Residents.Window / size * size)
+          val building = mutable.HashMap.empty[Int, (Vec[Block], Vec[Execution])]
+          def build(index: Int): (Vec[Block], Vec[Execution]) = {
             val origin = grid.groupCoordinates(index.toLong.unsafe[Long >= 0])
             val blocks = Vec.tabulate(size)(_ => Block(laneCount))
             val sync   = ClusterSync()
@@ -600,16 +616,20 @@ private[isa] object VMInterpreter {
             sync.members = members.map(_.clusterPhases)
             (blocks, members)
           }
-          val members = units.flatMap(_._2)
-          val result  =
-            interleave(
-              kernel,
-              members,
-              "seeded cluster workgroups wait on one another",
-              launchDevice.schedule.forLaunch
-            )
-          units.zipWithIndex.foreach((unit, index) => log.add(index.toLong, unit._1.flatMap(_.workgroup.prints)))
-          result
+          sweep[Block](
+            kernel,
+            total.toInt * size,
+            window,
+            "seeded cluster workgroups wait on one another",
+            launchDevice.schedule.forLaunch
+          )(
+            member => {
+              val unit = building.getOrElseUpdate(member / size, build(member / size))
+              if (member % size == size - 1) building.remove(member / size)
+              (unit._1(member % size), unit._2(member % size))
+            },
+            (member, block) => log.add(member.toLong, block.workgroup.prints)
+          )
         }
       }
     }
@@ -738,55 +758,39 @@ private[isa] object VMInterpreter {
   /** Steps each of `members` in turn until all finish, failing when a full sweep advances none. A seeded schedule picks
     * the order of each sweep, but every unfinished member still takes one slice per sweep.
     */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def interleave(
       kernel: Kernel,
       members: Vec[Execution],
       stuck: String,
       schedule: ConcurrencySchedule
-  ): Either[Fault, Unit] = {
-    members.foreach(_.begin())
-    val order                  = Option.when(schedule.seeded)(Array.ofDim[Int](members.size))
-    var failure: Option[Fault] = None
-    var pending                = true
-    while (failure.isEmpty && pending) {
-      var progressed = false
-      order match {
-        case None =>
-          members.foreach { member =>
-            if (failure.isEmpty && !member.finished) {
-              val runnable = member.runnable
-              member.slice().left.foreach(fault => failure = Some(member.fault(fault)))
-              progressed ||= runnable || member.runnable
-            }
-          }
-        case Some(ordering) =>
-          var count = 0
-          var index = 0
-          while (index < members.size) {
-            if (!members(index).finished) { ordering(count) = index; count += 1 }
-            index += 1
-          }
-          ConcurrencySchedule.shuffle(schedule, ordering, count)
-          var step = 0
-          while (step < count && failure.isEmpty) {
-            val member   = members(ordering(step))
-            val runnable = member.runnable
-            member.slice().left.foreach(fault => failure = Some(member.fault(fault)))
-            progressed ||= runnable || member.runnable
-            step += 1
-          }
+  ): Either[Fault, Unit] =
+    sweep[Unit](kernel, members.size, members.size, stuck, schedule)(index => ((), members(index)), (_, _) => ())
+
+  /** As [[interleave]] for a launch that admits its members in index order as earlier ones finish, so no more than
+    * `window` are resident, and hands each finished member's `R` back to `retire`.
+    */
+  private def sweep[R](kernel: Kernel, total: Int, window: Int, stuck: String, schedule: ConcurrencySchedule)(
+      admit: Int => (R, Execution),
+      retire: (Int, R) => Unit
+  ): Either[Fault, Unit] =
+    Residents.interleave[(R, Execution)](total, window, schedule)(
+      index => {
+        val member = admit(index)
+        member._2.begin()
+        Right(member)
+      },
+      (_, member) => {
+        val execution = member._2
+        val runnable  = execution.runnable
+        execution.slice().left.map(execution.fault).map(_ => runnable || execution.runnable)
+      },
+      _._2.finished,
+      (index, member) => retire(index, member._1),
+      members => {
+        val waits = members.flatMap(_._2.describeWaits).distinct.sorted
+        Fault.Hang(s"execution deadlocked: ${kernel.name}: ${if (waits.nonEmpty) waits.mkString(", ") else stuck}")
       }
-      pending = members.exists(!_.finished)
-      if (pending && !progressed && failure.isEmpty) {
-        val waits = members.flatMap(_.describeWaits).distinct.sorted
-        failure = Some(Fault.Hang(s"execution deadlocked: ${kernel.name}: ${
-            if (waits.nonEmpty) waits.mkString(", ") else stuck
-          }"))
-      }
-    }
-    failure.toLeft(())
-  }
+    )
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def liveLanes(geometry: LaunchGeometry, group: Coordinates, allLanes: VMLaneMask): VMLaneMask =

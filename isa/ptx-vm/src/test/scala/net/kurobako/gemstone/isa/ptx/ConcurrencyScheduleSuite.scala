@@ -256,6 +256,94 @@ class ConcurrencyScheduleSuite extends Suite with ConcurrencyScheduleKernels {
     }
   }
 
+  private val residentSource = """.version 8.0
+    |.target sm_80
+    |.address_size 64
+    |.visible .entry resident(.param .u64 out) {
+    |  .reg .b32 %r<5>;
+    |  .reg .b64 %rd<2>;
+    |  .reg .pred %p;
+    |  ld.param.u64 %rd0, [out];
+    |  atom.global.add.u32 %r0, [%rd0], 1;
+    |  add.u32 %r1, %r0, 1;
+    |  atom.global.max.u32 %r2, [%rd0+4], %r1;
+    |  mov.u32 %r4, 0;
+    |LOOP:
+    |  add.u32 %r4, %r4, 1;
+    |  setp.lt.u32 %p, %r4, 100;
+    |  @%p bra LOOP;
+    |  atom.global.add.u32 %r3, [%rd0], 0xffffffff;
+    |  ret;
+    |}""".stripMargin
+
+  test("a seeded launch keeps no more workgroups resident than a processor holds") {
+    val groups: Int > 0 = 512
+    for (make <- Seq[Long => ConcurrencySchedule](ConcurrencySchedule.Random(_), ConcurrencySchedule.Pct(_, 3))) {
+      val (result, memory) = launch(residentSource, groups, 1, make(5L))
+      assertEquals(result, Right(()))
+      val (live, peak) = (memory.ints(0L, 1).head, memory.ints(4L, 1).head)
+      assertEquals(live, 0)
+      assert(peak > 1 && peak <= Residents.Window, s"$peak of $groups workgroups were resident at once")
+    }
+  }
+
+  private val plantedSource = """.version 8.0
+    |.target sm_80
+    |.address_size 64
+    |.visible .entry planted(.param .u64 data, .param .u64 ticket) {
+    |  .shared .align 4 .b8 buf[64];
+    |  .reg .u64 %d, %t, %a, %b, %o;
+    |  .reg .u32 %old, %k, %flag, %off, %v;
+    |  ld.param.u64 %d, [data];
+    |  ld.param.u64 %t, [ticket];
+    |  atom.global.add.u32 %old, [%t], 1;
+    |  min.u32 %k, %old, 200;
+    |  mul.wide.u32 %a, %k, 4;
+    |  add.u64 %a, %d, %a;
+    |  st.global.u32 [%a], %old;
+    |  mov.u64 %b, buf;
+    |  st.shared.u32 [%b], %k;
+    |  add.u32 %flag, %k, 56;
+    |  shr.u32 %flag, %flag, 8;
+    |  shl.b32 %off, %flag, 5;
+    |  cvt.u64.u32 %o, %off;
+    |  add.u64 %b, %b, %o;
+    |  ld.shared.u32 %v, [%b];
+    |  ret;
+    |}""".stripMargin
+
+  test("a seeded launch of more workgroups than are resident still checks races and strict reads in late groups") {
+    val races  = RaceMonitor(_ => Right(()))
+    val strict = StrictMonitor(_ => Right(()))
+    val memory = DeviceMemory(4096)
+    assertEquals(
+      execute(
+        compileKernel(plantedSource),
+        256,
+        1,
+        Map(
+          ("data": NonEmpty[String])   -> Argument.fromLong(memory.start.raw),
+          ("ticket": NonEmpty[String]) -> Argument.fromLong(memory.start.raw + 2048L)
+        ),
+        memory,
+        TaskControl(races = Some(races), strict = Some(strict)),
+        schedule = ConcurrencySchedule.Random(3L)
+      ),
+      Right(())
+    )
+    val late = (group: Option[Coordinates]) => group.exists(_.x.raw > Residents.Window)
+    assert(
+      races.reports.exists(race => late(race.first.group) && late(race.second.group)),
+      races.reports.map(_.describe).toString
+    )
+    assert(
+      strict.reports.exists(finding =>
+        finding.kind == StrictMonitor.Kind.Uninitialised && finding.group.x.raw > Residents.Window
+      ),
+      strict.reports.map(_.describe).toString
+    )
+  }
+
   test("a seeded launch keeps explicit 1x1x1 cluster addressing") {
     val source = """.version 8.0
       |.target sm_90
