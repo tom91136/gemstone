@@ -166,4 +166,11 @@ if(NOT "${rocsparse_entry}" IN_LIST arguments)
   fail("several bundles in one library must keep the canonical family image visible:\n${arguments}")
 endif()
 
+file(WRITE "${directory}/vendor/librocsparse.so.1" "CCOB\n")
+shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
+  arguments "${directory}/vendor" gfx1151)
+if(NOT "${rocsparse_entry}" IN_LIST arguments)
+  fail("a compressed bundle carries no readable target list and must stay visible:\n${arguments}")
+endif()
+
 file(REMOVE_RECURSE "${directory}")

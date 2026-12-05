@@ -25,6 +25,7 @@ for directory in ${LD_LIBRARY_PATH-}; do
 done
 
 library_has_code_object() {
+  grep -aqm1 CCOB "$1" 2>/dev/null && return 0
   matched=$(grep -aoE 'amdgcn-amd-amdhsa--gfx[0-9a-f]+' "$1" 2>/dev/null | sed 's/.*--//' | sort -u |
     while IFS= read -r architecture; do
       if [ "$architecture" = "$2" ]; then echo matched; break; fi
