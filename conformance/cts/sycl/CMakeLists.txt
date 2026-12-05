@@ -212,16 +212,15 @@ if(NOT SYCL_CTS_SHARD STREQUAL "")
   install(FILES "${CMAKE_CURRENT_BINARY_DIR}/shard.txt" DESTINATION . COMPONENT architecture)
 endif()
 
-set_property(GLOBAL APPEND PROPERTY JOB_POOLS sycl_cts_serial=1 sycl_cts_device=2)
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS sycl_cts_heavy=1)
 
 foreach(target IN LISTS sycl_cts_targets)
   if(TARGET "${target}_objects")
     string(REGEX REPLACE "^test_(full_conformance_)?" "" category "${target}")
     sycl_cts_shard_of("${category}" owner)
-    if(category MATCHES "${sycl_cts_serial}")
-      set_target_properties("${target}_objects" PROPERTIES JOB_POOL_COMPILE sycl_cts_serial)
-    elseif(NOT category MATCHES "${sycl_cts_wide}")
-      set_target_properties("${target}_objects" PROPERTIES JOB_POOL_COMPILE sycl_cts_device)
+    sycl_cts_pool_of("${category}" pool)
+    if(NOT pool STREQUAL "")
+      set_target_properties("${target}_objects" PROPERTIES JOB_POOL_COMPILE "${pool}")
     endif()
     # The upstream SYCL CTS is vendored third-party code; silence its
     # diagnostics so only project code is checked.

@@ -31,9 +31,8 @@ list(APPEND sycl_cts_shards
 list(LENGTH sycl_cts_shards sycl_cts_shard_count)
 math(EXPR sycl_cts_shard_count "${sycl_cts_shard_count} + 1")
 
-# a device or host frontend compile peaks at 5 to 12 GB on these, so a job runs one of them at a time; categories
-# matching sycl_cts_wide stay under 4 GB and run at the full job width, the others at depth two
-set(sycl_cts_serial "^((group_functions|accessor_legacy|reduction)_[0-9]+|handler)$")
+# a handler compile peaks at 11.3 GiB and a 15.3 GiB runner cannot fit another non-wide compile beside it, so every
+# non-wide category shares one job pool of depth one; categories matching sycl_cts_wide stay under 4 GB at full width
 set(sycl_cts_wide
   "^(math_builtin_api|vector_swizzles|accessor_generic|accessor_basic|accessor_placeholder|address_space|atomic.*|host_accessor|kernel_bundle|multi_ptr|spec_constants)(_[0-9]+)?$")
 
@@ -48,4 +47,12 @@ function(sycl_cts_shard_of category output)
     endif()
   endforeach()
   set(${output} ${owner} PARENT_SCOPE)
+endfunction()
+
+function(sycl_cts_pool_of category output)
+  if(category MATCHES "${sycl_cts_wide}")
+    set(${output} "" PARENT_SCOPE)
+  else()
+    set(${output} sycl_cts_heavy PARENT_SCOPE)
+  endif()
 endfunction()
