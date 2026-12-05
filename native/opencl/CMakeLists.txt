@@ -27,6 +27,8 @@ set_target_properties(gemstone_opencl PROPERTIES
 )
 
 if(BUILD_TESTING)
+  gemstone_boundary_test(PLATFORM opencl CASES openclCases INCLUDE_DIRECTORIES "${OPENCL_INCLUDE_DIR}"
+    DEFINITIONS CL_TARGET_OPENCL_VERSION=300)
   set(GEMSTONE_OPENCL_COMPILER_DIRECTORY "" CACHE PATH
     "Directory of the clang, llvm-spirv, and llvm-link the OpenCL tests run, prepended to PATH; the host's when empty")
   set(gemstone_opencl_test_environment)

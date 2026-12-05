@@ -501,7 +501,8 @@ clSVMAlloc clSVMFree clSetCommandQueueProperty clSetContextDestructorCallback cl
 clSetEventCallback clSetKernelArg clSetKernelArgMemPointerINTEL clSetKernelArgSVMPointer clSetKernelExecInfo
 clSetMemObjectDestructorCallback clSetProgramReleaseCallback clSetProgramSpecializationConstant clSetUserEventStatus
 clSharedMemAllocINTEL clUnloadCompiler clUnloadPlatformCompiler clWaitForEvents""")
-      )
+      ),
+      Some(Boundary(Vector(Failure("cl_int", "CL_OUT_OF_HOST_MEMORY", "CL_OUT_OF_RESOURCES"))))
     ),
     Platform(
       "nvml",

@@ -4939,7 +4939,7 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueMemAdviseINTEL(cl_command_queue queueVa
 CL_API_ENTRY void *CL_API_CALL clGetExtensionFunctionAddress(const char *name) {
   if (!name) return nullptr;
 #define GEMSTONE_EXTENSION(function)                                                                                                       \
-  if (std::strcmp(name, #function) == 0) return reinterpret_cast<void *>(&(function))
+  if (std::strcmp(name, #function) == 0) return reinterpret_cast<void *>(&(gemstone_boundary_##function))
   GEMSTONE_EXTENSION(clIcdGetPlatformIDsKHR);
   GEMSTONE_EXTENSION(clGetKernelSubGroupInfoKHR);
   GEMSTONE_EXTENSION(clGetKernelSuggestedLocalWorkSizeKHR);
