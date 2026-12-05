@@ -4,14 +4,14 @@ import net.kurobako.gemstone.vm.LaunchGeometry.*
 import net.kurobako.gemstone.vm.StrictMonitor.*
 
 object InitShadow {
-  private val built = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
+  private val built = ThreadCount()
 
   /** How many shadows the calling thread has built, so a run without `strict` can show it built none whatever else runs
     * in the process.
     */
-  def created: Long = built.get()(0)
+  def created: Long = built.get
 
-  private[vm] def count(): Unit = built.get()(0) += 1L
+  private[vm] def count(): Unit = built.increment()
 }
 
 /** A bit per byte of an allocation of `size` bytes, set once the byte is written. The bits are allocated up front and

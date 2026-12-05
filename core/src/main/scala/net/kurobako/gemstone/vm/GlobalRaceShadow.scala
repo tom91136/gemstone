@@ -38,12 +38,12 @@ object GlobalRaceShadow {
   private val MaskBits         = 0xff
   private val KindBits         = WriteBit | StrongBit | RelaxedBit | (3 << ScopeShift)
   private[vm] val DefaultLimit = 1L << 30
-  private val built            = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
+  private val built            = ThreadCount()
 
   /** How many shadows the calling thread has built, so a run that checks nothing can show it built none whatever else
     * runs in the process.
     */
-  def created: Long = built.get()(0)
+  def created: Long = built.get
 
   private[vm] final class Located(val allocation: Long, val offset: Long)
 
@@ -350,7 +350,7 @@ class GlobalRaceShadow(
 ) derives CanEqual {
   import GlobalRaceShadow.*
 
-  GlobalRaceShadow.built.get()(0) += 1L
+  GlobalRaceShadow.built.increment()
   monitor.register(this)
 
   private val clusters         = AtomicReferenceArray[Integer](math.max(groups, 1))

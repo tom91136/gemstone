@@ -6,7 +6,7 @@ object GlobalInitShadow {
   private val PageBits  = 12
   private val PageBytes = 1L << PageBits
   private val PageWords = 1 << (PageBits - 6)
-  private val built     = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
+  private val built     = ThreadCount()
 
   /** The page that every byte of has been written, which needs no bitmap. */
   private val Full = Array.emptyLongArray
@@ -17,7 +17,7 @@ object GlobalInitShadow {
   /** How many shadows the calling thread has built, so a session that checks nothing can show it built none whatever
     * else runs in the process.
     */
-  def created: Long = built.get()(0)
+  def created: Long = built.get
 }
 
 /** The written bytes of one device allocation, which lives as long as the allocation does and so spans launches. Pages
@@ -28,7 +28,7 @@ object GlobalInitShadow {
 class GlobalInitShadow(val size: Long) derives CanEqual {
   import GlobalInitShadow.*
 
-  built.get()(0) += 1L
+  built.increment()
 
   private val pages = AtomicReferenceArray[Array[Long]](
     if (size > TrackedLimit) 0 else ((size + PageBytes - 1L) >> PageBits).toInt

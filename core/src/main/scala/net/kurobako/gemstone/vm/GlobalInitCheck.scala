@@ -6,10 +6,10 @@ import net.kurobako.gemstone.vm.LaunchGeometry.*
 import net.kurobako.gemstone.vm.StrictMonitor.*
 
 object GlobalInitCheck {
-  private val built = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
+  private val built = ThreadCount()
 
   /** How many checks the calling thread has built, so a run without `strict` can show it built none. */
-  def created: Long = built.get()(0)
+  def created: Long = built.get
 
   /** The check for one workgroup, or none when the launch is not strict or the memory does not track its writes. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
@@ -26,7 +26,7 @@ object GlobalInitCheck {
   */
 class GlobalInitCheck private (monitor: StrictMonitor, memory: AddressSpace, kernel: String, group: Coordinates)
     derives CanEqual {
-  GlobalInitCheck.built.get()(0) += 1L
+  GlobalInitCheck.built.increment()
 
   /** Reports a read of `[address, address + bytes)` by `thread` at `instruction` when any byte of it is unwritten. */
   def read(thread: Int, function: Option[String], instruction: Long, address: Long, bytes: Int): Unit =

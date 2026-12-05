@@ -23,12 +23,12 @@ object SharedRaceShadow {
   private val SpillBytes   = 64L
   private val SpillLimit   = 1L << 24
   private val SiteMask     = (1L << FunctionBits) - 1L
-  private val built        = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
+  private val built        = ThreadCount()
 
   /** How many shadows the calling thread has built, so a run that checks nothing can show it built none whatever else
     * runs in the process.
     */
-  def created: Long = built.get()(0)
+  def created: Long = built.get
 }
 
 /** The race state of one workgroup's shared memory, per byte: two writers and two readers, each pair from different
@@ -59,7 +59,7 @@ class SharedRaceShadow(
 ) derives CanEqual {
   import SharedRaceShadow.*
 
-  SharedRaceShadow.built.get()(0) += 1L
+  SharedRaceShadow.built.increment()
 
   private var capacity                                                      = 0
   private var epoch                                                         = 1
