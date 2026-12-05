@@ -584,4 +584,80 @@ class GlobalRaceShadowSuite extends Suite {
     }
     assert(degraded.contains(true), "no limit changed any finding, so the property was not exercised")
   }
+
+  test("a read clock the limit refused orders every write after a read, so relaxed publishes never add a report") {
+    val operations                                        = 500
+    def script(seed: Long): Seq[(Int, Int, Int, Boolean)] = {
+      val random = scala.util.Random(seed)
+      Seq.tabulate(operations)(_ => (random.nextInt(6), random.nextInt(9), random.nextInt(4), random.nextBoolean()))
+    }
+    def racing(seed: Long, limit: Long): Set[Int] = {
+      val monitor                = RaceMonitor(_ => Right(()))
+      val memory                 = ArrayMemory(first -> 4096)
+      val shadow                 = GlobalRaceShadow(monitor, "k", memory, 6, limit)
+      val groups                 = Vector.tabulate(6)(i => shadow.group(i, Coordinates(i.unsafe[Int >= 0], 0, 0), -1))
+      def at(offset: Long): Long = memory.address(first, offset.unsafe[Long >= 0]).toOption.get.raw
+      script(seed).zipWithIndex.flatMap { case ((who, kind, cell, write), site) =>
+        val group  = groups(who)
+        val before = monitor.detected
+        val flag   = at(256L + cell * 8L)
+        kind match {
+          case 0 | 1 | 2 | 3 =>
+            group.access(0, site.toLong, at(cell * 8L), 4, write, strong = false, Workgroup, false, false)
+          case 4 =>
+            group.access(0, site.toLong, flag, 4, write = true, strong = true, Device, false, true)
+          case 5 =>
+            group.access(0, site.toLong, flag, 4, write = false, strong = true, Device, true, false)
+          case 6 | 7 =>
+            group.access(0, site.toLong, flag, 4, write = true, strong = false, Device, false, false, relaxed = true)
+          case _ =>
+            group.access(0, site.toLong, flag, 4, write = false, strong = true, Device, false, false, deferred = true)
+            group.observe(flag, Device, acquire = false)
+        }
+        Option.when(monitor.detected > before)(site)
+      }.toSet
+    }
+    val degraded = for {
+      seed  <- 0L until 24L
+      limit <- Seq(900L, 1200L, 1600L, 2400L, 4000L)
+    } yield {
+      val full  = racing(seed, 1L << 30)
+      val small = racing(seed, limit)
+      assert(small.subsetOf(full), s"seed $seed limit $limit reported ${small -- full} that the full clocks did not")
+      small != full
+    }
+    assert(degraded.contains(true), "no limit changed any finding, so the property was not exercised")
+  }
+
+  test("retired groups give their read clocks back, so a long relaxed chain holds only the flag's clocks") {
+    def peak(retire: Boolean): Long = {
+      val groups                 = 1000
+      val monitor                = RaceMonitor(_ => Right(()))
+      val memory                 = ArrayMemory(first -> (1 << 16))
+      val shadow                 = GlobalRaceShadow(monitor, "k", memory, groups, 1L << 30)
+      def at(offset: Long): Long = memory.address(first, offset.unsafe[Long >= 0]).toOption.get.raw
+      (0 until groups).foreach { i =>
+        val group = shadow.group(i, Coordinates(i.unsafe[Int >= 0], 0, 0), -1)
+        group.access(0, 1L, at(0L), 4, write = false, strong = true, Device, false, false, deferred = true)
+        group.observe(at(0L), Device, acquire = false)
+        group.access(0, 3L, at(0L), 4, write = true, strong = false, Device, false, false, relaxed = true)
+        if (retire) group.retire()
+      }
+      shadow.bytes
+    }
+    val retired   = peak(retire = true)
+    val unretired = peak(retire = false)
+    assert(retired < 400000L, s"$retired")
+    assert(unretired > 4 * retired, s"$unretired against $retired")
+  }
+
+  test("a deferred take runs for a workgroup whose first entry is still lazy") {
+    val f    = Fixture()
+    val flag = f.at(first, 128L)
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    f.a.access(0, 2L, flag, 4, write = true, strong = true, Device, acquire = false, release = true)
+    f.b.observe(flag, Device, acquire = true)
+    f.plain(f.b, 0, 4L, 0L, write = false)
+    assertEquals(f.monitor.detected, 0L)
+  }
 }
