@@ -1,6 +1,6 @@
 # Native toolchain
 
-Status: in progress. Steps 1 to 5 are done, and step 6 has moved the Clang CUDA, SYCL, and nvcc routes onto the sysroot; the CUDA 11.8 routes stay off it. Step 7 has moved `conformance_clang_release` to 23.1.5; the CUDA emulator now provides `cuMemGetAllocationGranularity`, so the OpenMP miniapps pass, and conformance lint accepts the deliberate inline assembly. Native `lint` is clean with clang-tidy 23.1.5. Host and container OpenCL tests run the toolchain image's pinned compiler.
+Status: in progress. Steps 1 to 5 are done, and step 6 has moved the Clang CUDA, SYCL, and nvcc routes onto the sysroot; the CUDA 11.8 routes stay off it. Step 7 has moved `conformance_clang_release` to 23.1.5; the CUDA emulator now provides `cuMemGetAllocationGranularity`, so the OpenMP miniapps pass, and conformance lint accepts the deliberate inline assembly. Native `lint` is clean with clang-tidy 23.1.5. Host and container OpenCL tests run the toolchain image's pinned compiler. The four risks are settled, with the limits recorded under Risks.
 
 ## Goal
 
@@ -103,12 +103,43 @@ The compiler version does not set the glibc floor. The sysroot does. The C++ run
 - `conformance/emulate --prebuilt --workload xlong` on the affected routes at step 6.
 - Failures stay red.
 
-## Risks to confirm
+## Risks
 
-- Whether C++ objects or exceptions cross between DSOs. `DT_NEEDED` shows no links between them, but a `dlopen` path has not been checked. A shared object would need one runtime, or the boundary changed.
-- Whether the sources rely on libstdc++-specific behaviour. They target GCC 13 and Clang 19 or newer today, so glaze and the C++23 uses need a libc++ build to confirm.
-- The cost of building natively in the image, including rootless podman, which has failed to write `/output` with CI's Docker settings.
-- Whether ASan works with the hermetic static libc++. An uninstrumented libc++ can give false container-overflow reports, so the sanitiser job may need its own instrumented libc++, or the system's dynamic C++ runtime.
+All four risks from the first draft are settled. One is closed, three are stated limits.
+
+### C++ across the DSOs
+
+Only the C ABI crosses a `dlopen` boundary. There are six `dlopen` calls under `native/`. `native/cuda/src/runtime.cpp` opens nvJitLink and binds eight functions whose parameters are `void *`, `int`, `size_t`, and `const char *`, and it opens its own library with `RTLD_NOLOAD` to resolve exported C entry points by name. The other four are tests that open `libcuda.so.1` or the Level Zero driver and look up C entry points. `native/hsa/src/amdgpu_state.cpp` also calls `dlsym(RTLD_NEXT)` for libc file functions. No lookup passes a `std::` type, and `native/cmake/CheckExports.cmake` fails the build when a DSO exports any `_Z` symbol, so a C++ symbol cannot be bound across a boundary by accident.
+
+Allocator ownership does not cross either. Buffers that cross the API are caller memory or vendor memory. A probe DSO built with the sanitiser flags imports `_Znam` and `_ZdlPvm` from the ASan runtime, and a `new[]` in that DSO freed with `delete` in the caller is reported as `alloc-dealloc-mismatch`.
+
+Exceptions are the limit. A probe built with the shipped flags threw `std::runtime_error` from an `extern "C"` function in a hermetic DSO. A caller with its own hermetic libc++ reached only `catch (...)`, and its typed handlers for `std::runtime_error` and `std::exception` missed. A caller built with GCC 13 and libstdc++ aborted with `libc++abi: terminating due to uncaught exception of type std::runtime_error`. An exception that leaves an entry point is therefore a defect for every consumer, and the invariant is that none does.
+
+The code keeps that invariant by hand. The RPC helpers in `native/cuda/src/runtime.cpp` are `noexcept` and catch everything, but the exported entry points are not wrapped uniformly, so an allocation failure inside one would terminate the process. I did not change this: a C caller cannot catch it in any case, and wrapping every entry point is a separate change over the generated API surface. The check that would settle it is a boundary wrapper generated with the entry points, with a test that forces `std::bad_alloc` through one.
+
+### libstdc++ behaviour
+
+Closed for the native DSOs. Every native job builds in the toolchain image with Clang 23.1.5, the sysroot, and the hermetic libc++ (`/opt/libcxx`), so the sources build and the tests pass without libstdc++: 634 `ctest` cases pass in the `sanitize` job of run 47236340975, and `ctest` passed in runs 46243162857 and 46040782286. Nothing in `native/` or `conformance/` tests `__GLIBCXX__` or `_LIBCPP_*`.
+
+Two things still build against libstdc++, both on purpose. The conformance host driver and its unit tests (`conformanceHost`) build with the host compiler, which is GCC 13.3.0 on `ubuntu-24.04`. The conformance programs link libstdc++ dynamically, as the design requires. Polyregion keeps `-static-libstdc++`. The GCC 13 floor in `native/CMakeLists.txt` is untested for the native DSOs, because no job builds them with GCC; it records the language floor and nothing checks it.
+
+### Cost of the image build
+
+Closed. In run 47236340975 the `build` job took 53.8 minutes, of which generated sources took 8.1 and the compile step 33.8. The compile step covers the Scala compile, a cold toolchain image build, and the native CMake build. The slowest image steps were the pinned LLVM tools download (206 s), the oneAPI compiler stage pull (166 s), the sysroot install (107 s), and the libc++ runtimes build (78 s). The 376 native compile steps ran in 6.0 minutes, and the 131 steps of the conformance host build that follow took 1.5. Downstream jobs load the exported image in under a minute. `sanitize` took 26.6 minutes, `smoke` 0.8, and `ctest` 5.2 and 4.8 in the two earlier runs.
+
+Fifty jobs failed in that run, but `build`, `lint`, `test (Native)`, `sanitize`, and `smoke` passed. `ctest` failed in set-up when the `setup-java` action download timed out. `conformance-build (cuda-1)` and `(cuda-11)` hit the 20 minute limit in `apt-install build-essential`, on a stalled Ubuntu mirror. The `Emulate` steps of 46 conformance shards failed. I read the log of `conformance (cuda-13)`: one case timed out after 4800 s and one `tools/profile` case exited 1, out of 2098. I did not read the others.
+
+Rootless podman wrote `/output` only because `ToolchainContainer.identity` passes `--userns keep-id` with `--user`. Docker's `--user <uid>:<gid>` alone makes `cp` fail under podman: `cp: cannot stat '/output/.': Permission denied`, with no files copied. With `--userns keep-id` the same command copied all five files and exited 0.
+
+### ASan with the hermetic libc++
+
+Closed, with one limit. The `sanitize` job builds every native target with `-fsanitize=address,shift,signed-integer-overflow,bounds` and links the shared ASan runtime and the uninstrumented static libc++ (`_LIBCPP_INSTRUMENTED_WITH_ASAN 0` in the image's `__config_site`). Container-overflow checks stay on, because the job sets only `detect_leaks=0`.
+
+False reports do not occur with this combination. A probe with the same flags exercised `std::vector<std::string>`, `std::deque`, `std::ostringstream`, `std::regex`, `std::filesystem`, and `std::format`, and ASan stayed silent. A `std::vector` read past its size was reported, so the vector annotations are active. They live in the headers, so they compile into every instrumented translation unit.
+
+The limit is `std::string`. Its annotations are off with an uninstrumented libc++, and a read past the size of a `std::string` that still has capacity was not reported. Reads past the capacity still hit the heap redzone. Fixing this needs a second libc++ built with `LLVM_USE_SANITIZER=Address` in the image, which I did not add.
+
+A false report is possible when a translation unit that mutates a container is not instrumented. A `std::vector` reserved in an instrumented unit and grown with `push_back` in an uninstrumented one gave a `container-overflow` on the next instrumented read, and the same code built entirely with ASan printed `sum=28`. The sanitiser build instruments every native unit, and no container crosses a DSO boundary, so this does not occur today. A prebuilt C++ object linked into that build would introduce it.
 
 ## Non-goals
 
