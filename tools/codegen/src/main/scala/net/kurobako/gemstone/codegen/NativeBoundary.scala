@@ -166,6 +166,7 @@ object NativeBoundary {
       functions: Vector[GenerateOfficialAPIManifest.Function],
       implemented: Set[String],
       stubs: Set[String],
+      tables: Vector[GenerateOfficialAPIManifest.DispatchTable],
       policy: Boundary
   ): Vector[(String, String)] = {
     val prefix      = s"gemstone_${platform.name}"
@@ -214,12 +215,17 @@ object NativeBoundary {
     )
     val libcPrefix =
       if (libcs) "\n\n#ifndef GEMSTONE_LIBC_PREFIX\n#define GEMSTONE_LIBC_PREFIX \"\"\n#endif" else ""
-    val boundaries =
+    val guarded =
+      policy.tableStatus.flatMap(cType => policy.failures.find(_.cType == cType)).toVector.flatMap(failure =>
+        tables.map(table => table -> failure)
+      )
+    val guardInclude = if (guarded.isEmpty) "" else s"\n#include \"${prefix}_guards.hpp\""
+    val boundaries   =
       s"""#pragma once
          |
          |#include <gemstone/export.h>
          |
-         |#include "${prefix}_impl_names.h"$libcPrefix
+         |#include "${prefix}_impl_names.h"$guardInclude$libcPrefix
          |
          |extern "C" {
          |${declarations.mkString("\n")}
@@ -271,6 +277,36 @@ object NativeBoundary {
          |}
          |""".stripMargin
 
+    val guardFiles = guarded.headOption.toVector.map { (_, failure) =>
+      def typeName(table: GenerateOfficialAPIManifest.DispatchTable) = table.name.raw.stripPrefix("_")
+      val overloads                                                  = guarded.map { (table, _) =>
+        val fields = table.fields.map(field =>
+          s"  guardField<${failure.outOfMemory}, ${failure.unknown}, &${typeName(table)}::${field.name.raw}>(table);"
+        )
+        s"inline void guard(${typeName(table)} *table) noexcept {\n${fields.mkString("\n")}\n}"
+      }
+      s"${prefix}_guards.hpp" ->
+        s"""#pragma once
+           |
+           |#include <gemstone/boundary.hpp>
+           |
+           |#include "${prefix}_impl_names.h"
+           |
+           |namespace gemstone::boundary {
+           |
+           |template <auto Function> constexpr auto guarded() noexcept { return guardedFunction<${failure.outOfMemory}, ${failure.unknown}, Function>(); }
+           |
+           |${overloads.mkString("\n\n")}
+           |
+           |} // namespace gemstone::boundary
+           |""".stripMargin
+    }
+    val tableCases = guarded.flatMap { (table, failure) =>
+      table.fields.map { field =>
+        val typeName = table.name.raw.stripPrefix("_")
+        s"""  Case{.name = "$typeName.${field.name.raw}", .kind = Kind::Status, .check = [](bool outOfMemory) { return tableReports<${failure.outOfMemory}, ${failure.unknown}, &$typeName::${field.name.raw}, $typeName>(outOfMemory); }},"""
+      }
+    }
     val calls =
       s"""#pragma once
          |
@@ -283,7 +319,7 @@ object NativeBoundary {
          |
          |namespace gemstone::fault {
          |inline const std::vector<Case> ${platform.name}Cases{
-         |${kinds.map(check).mkString("\n")}
+         |${(kinds.map(check) ++ tableCases).mkString("\n")}
          |};
          |} // namespace gemstone::fault
          |""".stripMargin
@@ -295,6 +331,6 @@ object NativeBoundary {
       s"${prefix}_faults.cpp"      -> faultSource,
       s"${prefix}_fault_cases.hpp" -> calls,
       s"${prefix}_exports.txt"     -> (exports.sortBy(_._1).map((name, kind) => s"$name\t$kind").mkString("\n") + "\n")
-    )
+    ) ++ guardFiles
   }
 }

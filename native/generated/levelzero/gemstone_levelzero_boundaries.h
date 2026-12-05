@@ -1,0 +1,86 @@
+/* Generated from the official API manifest format 6. Regenerate with: sbt codegen */
+#pragma once
+
+#include <gemstone/export.h>
+
+#include "gemstone_levelzero_impl_names.h"
+#include "gemstone_levelzero_guards.hpp"
+
+extern "C" {
+ze_result_t gemstone_boundary_zeGetCommandListExpProcAddrTable(ze_api_version_t, ze_command_list_exp_dditable_t *) noexcept __asm__("zeGetCommandListExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetCommandListProcAddrTable(ze_api_version_t, ze_command_list_dditable_t *) noexcept __asm__("zeGetCommandListProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetCommandQueueProcAddrTable(ze_api_version_t, ze_command_queue_dditable_t *) noexcept __asm__("zeGetCommandQueueProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetContextProcAddrTable(ze_api_version_t, ze_context_dditable_t *) noexcept __asm__("zeGetContextProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetDeviceExpProcAddrTable(ze_api_version_t, ze_device_exp_dditable_t *) noexcept __asm__("zeGetDeviceExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetDeviceProcAddrTable(ze_api_version_t, ze_device_dditable_t *) noexcept __asm__("zeGetDeviceProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetDriverExpProcAddrTable(ze_api_version_t, ze_driver_exp_dditable_t *) noexcept __asm__("zeGetDriverExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetDriverProcAddrTable(ze_api_version_t, ze_driver_dditable_t *) noexcept __asm__("zeGetDriverProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetEventExpProcAddrTable(ze_api_version_t, ze_event_exp_dditable_t *) noexcept __asm__("zeGetEventExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetEventPoolProcAddrTable(ze_api_version_t, ze_event_pool_dditable_t *) noexcept __asm__("zeGetEventPoolProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetEventProcAddrTable(ze_api_version_t, ze_event_dditable_t *) noexcept __asm__("zeGetEventProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetExecutableGraphProcAddrTable(ze_api_version_t, ze_executable_graph_dditable_t *) noexcept __asm__("zeGetExecutableGraphProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetFabricEdgeExpProcAddrTable(ze_api_version_t, ze_fabric_edge_exp_dditable_t *) noexcept __asm__("zeGetFabricEdgeExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetFabricVertexExpProcAddrTable(ze_api_version_t, ze_fabric_vertex_exp_dditable_t *) noexcept __asm__("zeGetFabricVertexExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetFenceProcAddrTable(ze_api_version_t, ze_fence_dditable_t *) noexcept __asm__("zeGetFenceProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetGlobalProcAddrTable(ze_api_version_t, ze_global_dditable_t *) noexcept __asm__("zeGetGlobalProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetGraphProcAddrTable(ze_api_version_t, ze_graph_dditable_t *) noexcept __asm__("zeGetGraphProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetImageExpProcAddrTable(ze_api_version_t, ze_image_exp_dditable_t *) noexcept __asm__("zeGetImageExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetImageProcAddrTable(ze_api_version_t, ze_image_dditable_t *) noexcept __asm__("zeGetImageProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetKernelExpProcAddrTable(ze_api_version_t, ze_kernel_exp_dditable_t *) noexcept __asm__("zeGetKernelExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetKernelProcAddrTable(ze_api_version_t, ze_kernel_dditable_t *) noexcept __asm__("zeGetKernelProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetMemExpProcAddrTable(ze_api_version_t, ze_mem_exp_dditable_t *) noexcept __asm__("zeGetMemExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetMemProcAddrTable(ze_api_version_t, ze_mem_dditable_t *) noexcept __asm__("zeGetMemProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetModuleBuildLogProcAddrTable(ze_api_version_t, ze_module_build_log_dditable_t *) noexcept __asm__("zeGetModuleBuildLogProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetModuleProcAddrTable(ze_api_version_t, ze_module_dditable_t *) noexcept __asm__("zeGetModuleProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetPhysicalMemProcAddrTable(ze_api_version_t, ze_physical_mem_dditable_t *) noexcept __asm__("zeGetPhysicalMemProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetRTASBuilderExpProcAddrTable(ze_api_version_t, ze_rtas_builder_exp_dditable_t *) noexcept __asm__("zeGetRTASBuilderExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetRTASBuilderProcAddrTable(ze_api_version_t, ze_rtas_builder_dditable_t *) noexcept __asm__("zeGetRTASBuilderProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetRTASParallelOperationExpProcAddrTable(ze_api_version_t, ze_rtas_parallel_operation_exp_dditable_t *) noexcept __asm__("zeGetRTASParallelOperationExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetRTASParallelOperationProcAddrTable(ze_api_version_t, ze_rtas_parallel_operation_dditable_t *) noexcept __asm__("zeGetRTASParallelOperationProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetSamplerProcAddrTable(ze_api_version_t, ze_sampler_dditable_t *) noexcept __asm__("zeGetSamplerProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeGetVirtualMemProcAddrTable(ze_api_version_t, ze_virtual_mem_dditable_t *) noexcept __asm__("zeGetVirtualMemProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zeKernelSetGlobalOffsetExp(ze_kernel_handle_t, uint32_t, uint32_t, uint32_t) noexcept __asm__("zeKernelSetGlobalOffsetExp") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetDeviceExpProcAddrTable(ze_api_version_t, zes_device_exp_dditable_t *) noexcept __asm__("zesGetDeviceExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetDeviceProcAddrTable(ze_api_version_t, zes_device_dditable_t *) noexcept __asm__("zesGetDeviceProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetDiagnosticsProcAddrTable(ze_api_version_t, zes_diagnostics_dditable_t *) noexcept __asm__("zesGetDiagnosticsProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetDriverExpProcAddrTable(ze_api_version_t, zes_driver_exp_dditable_t *) noexcept __asm__("zesGetDriverExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetDriverProcAddrTable(ze_api_version_t, zes_driver_dditable_t *) noexcept __asm__("zesGetDriverProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetEngineProcAddrTable(ze_api_version_t, zes_engine_dditable_t *) noexcept __asm__("zesGetEngineProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetFabricPortProcAddrTable(ze_api_version_t, zes_fabric_port_dditable_t *) noexcept __asm__("zesGetFabricPortProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetFanProcAddrTable(ze_api_version_t, zes_fan_dditable_t *) noexcept __asm__("zesGetFanProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetFirmwareExpProcAddrTable(ze_api_version_t, zes_firmware_exp_dditable_t *) noexcept __asm__("zesGetFirmwareExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetFirmwareProcAddrTable(ze_api_version_t, zes_firmware_dditable_t *) noexcept __asm__("zesGetFirmwareProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetFrequencyProcAddrTable(ze_api_version_t, zes_frequency_dditable_t *) noexcept __asm__("zesGetFrequencyProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetGlobalProcAddrTable(ze_api_version_t, zes_global_dditable_t *) noexcept __asm__("zesGetGlobalProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetLedProcAddrTable(ze_api_version_t, zes_led_dditable_t *) noexcept __asm__("zesGetLedProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetMemoryProcAddrTable(ze_api_version_t, zes_memory_dditable_t *) noexcept __asm__("zesGetMemoryProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetOverclockProcAddrTable(ze_api_version_t, zes_overclock_dditable_t *) noexcept __asm__("zesGetOverclockProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetPerformanceFactorProcAddrTable(ze_api_version_t, zes_performance_factor_dditable_t *) noexcept __asm__("zesGetPerformanceFactorProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetPowerProcAddrTable(ze_api_version_t, zes_power_dditable_t *) noexcept __asm__("zesGetPowerProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetPsuProcAddrTable(ze_api_version_t, zes_psu_dditable_t *) noexcept __asm__("zesGetPsuProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetRasExpProcAddrTable(ze_api_version_t, zes_ras_exp_dditable_t *) noexcept __asm__("zesGetRasExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetRasProcAddrTable(ze_api_version_t, zes_ras_dditable_t *) noexcept __asm__("zesGetRasProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetSchedulerProcAddrTable(ze_api_version_t, zes_scheduler_dditable_t *) noexcept __asm__("zesGetSchedulerProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetStandbyProcAddrTable(ze_api_version_t, zes_standby_dditable_t *) noexcept __asm__("zesGetStandbyProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetTemperatureProcAddrTable(ze_api_version_t, zes_temperature_dditable_t *) noexcept __asm__("zesGetTemperatureProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zesGetVFManagementExpProcAddrTable(ze_api_version_t, zes_vf_management_exp_dditable_t *) noexcept __asm__("zesGetVFManagementExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetCommandListExpProcAddrTable(ze_api_version_t, zet_command_list_exp_dditable_t *) noexcept __asm__("zetGetCommandListExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetCommandListProcAddrTable(ze_api_version_t, zet_command_list_dditable_t *) noexcept __asm__("zetGetCommandListProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetContextProcAddrTable(ze_api_version_t, zet_context_dditable_t *) noexcept __asm__("zetGetContextProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetDebugProcAddrTable(ze_api_version_t, zet_debug_dditable_t *) noexcept __asm__("zetGetDebugProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetDeviceExpProcAddrTable(ze_api_version_t, zet_device_exp_dditable_t *) noexcept __asm__("zetGetDeviceExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetDeviceProcAddrTable(ze_api_version_t, zet_device_dditable_t *) noexcept __asm__("zetGetDeviceProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetKernelProcAddrTable(ze_api_version_t, zet_kernel_dditable_t *) noexcept __asm__("zetGetKernelProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricDecoderExpProcAddrTable(ze_api_version_t, zet_metric_decoder_exp_dditable_t *) noexcept __asm__("zetGetMetricDecoderExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricExpProcAddrTable(ze_api_version_t, zet_metric_exp_dditable_t *) noexcept __asm__("zetGetMetricExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricGroupExpProcAddrTable(ze_api_version_t, zet_metric_group_exp_dditable_t *) noexcept __asm__("zetGetMetricGroupExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricGroupProcAddrTable(ze_api_version_t, zet_metric_group_dditable_t *) noexcept __asm__("zetGetMetricGroupProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricProcAddrTable(ze_api_version_t, zet_metric_dditable_t *) noexcept __asm__("zetGetMetricProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricProgrammableExpProcAddrTable(ze_api_version_t, zet_metric_programmable_exp_dditable_t *) noexcept __asm__("zetGetMetricProgrammableExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricQueryPoolProcAddrTable(ze_api_version_t, zet_metric_query_pool_dditable_t *) noexcept __asm__("zetGetMetricQueryPoolProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricQueryProcAddrTable(ze_api_version_t, zet_metric_query_dditable_t *) noexcept __asm__("zetGetMetricQueryProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricStreamerProcAddrTable(ze_api_version_t, zet_metric_streamer_dditable_t *) noexcept __asm__("zetGetMetricStreamerProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetMetricTracerExpProcAddrTable(ze_api_version_t, zet_metric_tracer_exp_dditable_t *) noexcept __asm__("zetGetMetricTracerExpProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetModuleProcAddrTable(ze_api_version_t, zet_module_dditable_t *) noexcept __asm__("zetGetModuleProcAddrTable") GEMSTONE_PUBLIC_API;
+ze_result_t gemstone_boundary_zetGetTracerExpProcAddrTable(ze_api_version_t, zet_tracer_exp_dditable_t *) noexcept __asm__("zetGetTracerExpProcAddrTable") GEMSTONE_PUBLIC_API;
+}

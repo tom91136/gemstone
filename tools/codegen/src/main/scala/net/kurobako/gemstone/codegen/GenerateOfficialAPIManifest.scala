@@ -46,7 +46,8 @@ object GenerateOfficialAPIManifest {
       name: NonEmpty[String],
       functions: Vector[Function],
       dispatchTable: Option[DispatchTable],
-      entryPoints: Vector[EntryPoint] = Vector.empty
+      entryPoints: Vector[EntryPoint] = Vector.empty,
+      dispatchTables: Vector[DispatchTable] = Vector.empty
   ) derives ReadWriter
   case class Manifest(format: Int, surfaces: Vector[Surface]) derives ReadWriter
 
@@ -130,13 +131,24 @@ object GenerateOfficialAPIManifest {
           )
       }
     }
+    val dispatchTables = nodes.filter(node =>
+      node.kind.contains("RecordDecl") && node.explicit && node.children.nonEmpty &&
+        node.name.exists(surface.dispatchTables)
+    ).map { record =>
+      val fields = record.children.collect {
+        case field @ Node(Some("FieldDecl"), Some(name), Some(TypeInfo(cType)), _, _, _) if field.explicit =>
+          DispatchField(nonEmpty(name, "dispatch field"), nonEmpty(cType, "dispatch field type"))
+      }
+      DispatchTable(nonEmpty(record.name.get, "dispatch table"), fields.distinctBy(_.name))
+    }.distinctBy(_.name).sortBy(_.name.raw)
     Surface(
       nonEmpty(surface.name, "surface"),
       functions.distinctBy(_.name).sortBy(_.name.raw),
       dispatchTable,
       surface.entryPointHeader.fold(Vector.empty)(header =>
         entryPoints(surface, Files.readString(surface.include(references).resolve(header)))
-      )
+      ),
+      dispatchTables
     )
   }
 

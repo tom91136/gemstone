@@ -16,7 +16,8 @@ object NativeAPIs {
       val accepts: String => Boolean,
       val defines: Vector[String] = Vector.empty,
       val dispatchTable: Option[String] = None,
-      val entryPointHeader: Option[String] = None
+      val entryPointHeader: Option[String] = None,
+      val dispatchTables: String => Boolean = _ => false
   )
 
   /** A not-supported result; unimplemented functions returning `cType` alias the internal `stub`. */
@@ -85,7 +86,8 @@ object NativeAPIs {
       extras: Vector[Extra] = Vector.empty,
       leading: Vector[String] = Vector.empty,
       trailing: Vector[String] = Vector.empty,
-      renamed: Vector[String] = Vector.empty
+      renamed: Vector[String] = Vector.empty,
+      tableStatus: Option[String] = None
   )
 
   case class Platform(name: String, surfaces: Vector[Surface], coverage: Coverage, boundary: Option[Boundary] = None) {
@@ -493,9 +495,17 @@ hsaKmtUpdateQueue hsaKmtWaitOnEvent hsaKmtWaitOnEvent_Ext hsaKmtWaitOnMultipleEv
         "level-zero-ddi",
         Vector("ze_ddi.h", "zes_ddi.h", "zet_ddi.h"),
         _.resolve("oneapi/level-zero/include"),
-        name => name.endsWith("ProcAddrTable") && Vector("zeGet", "zesGet", "zetGet").exists(name.startsWith(_))
+        name => name.endsWith("ProcAddrTable") && Vector("zeGet", "zesGet", "zetGet").exists(name.startsWith(_)),
+        dispatchTables = name => name.matches("_zet?s?_.*_dditable_t")
       )),
-      Coverage.Complete
+      Coverage.Complete,
+      Some(Boundary(
+        Vector(Failure("ze_result_t", "ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY", "ZE_RESULT_ERROR_UNKNOWN")),
+        extras = Vector(
+          Extra.of("ze_result_t zeKernelSetGlobalOffsetExp(ze_kernel_handle_t, uint32_t, uint32_t, uint32_t)")
+        ),
+        tableStatus = Some("ze_result_t")
+      ))
     ),
     Platform(
       "opencl",

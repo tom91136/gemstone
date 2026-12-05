@@ -3,7 +3,11 @@
 #include <atomic>
 #include <new>
 #include <stdexcept>
+#include <type_traits>
+#include <utility>
 #include <vector>
+
+#include <gemstone/boundary.hpp>
 
 namespace gemstone::fault {
 
@@ -23,5 +27,26 @@ inline std::atomic<bool> throwBadAlloc{true};
 }
 
 template <typename T> T zero() { return T{}; }
+
+template <typename Pfn> struct Throwing;
+
+template <typename R, typename... A> struct Throwing<R (*)(A...)> {
+  [[noreturn]] static R call(A...) { raise(); }
+
+  static R invokeWithZeros(R (*function)(A...)) { return function(zero<A>()...); }
+};
+
+// The control build leaves the table as the implementation filled it
+template <auto OutOfMemory, auto Unknown, auto Field, typename Table> bool tableReports(bool outOfMemory) {
+  using Pfn = std::remove_cvref_t<decltype(std::declval<Table &>().*Field)>;
+  Table table{};
+  table.*Field = &Throwing<Pfn>::call;
+#ifndef GEMSTONE_FAULT_UNGUARDED
+  gemstone::boundary::guardField<OutOfMemory, Unknown, Field>(&table);
+#endif
+  const auto result = Throwing<Pfn>::invokeWithZeros(table.*Field);
+  if constexpr (std::is_pointer_v<std::remove_cvref_t<decltype(result)>>) return result == nullptr;
+  else return result == (outOfMemory ? OutOfMemory : Unknown);
+}
 
 } // namespace gemstone::fault

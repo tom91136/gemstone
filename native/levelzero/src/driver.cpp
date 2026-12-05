@@ -40,6 +40,8 @@
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_image_descriptor.hpp"
+#include "gemstone_levelzero_boundaries.h"
+#include "gemstone_levelzero_guards.hpp"
 #include <gemstone/copy_out.hpp>
 #include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
@@ -618,15 +620,15 @@ ze_result_t ZE_APICALL driverExtensionAddress(ze_driver_handle_t, const char *na
   if (!address) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   *address = nullptr;
   if (name && std::strcmp(name, "zexDriverImportExternalPointer") == 0) {
-    *address = reinterpret_cast<void *>(&driverImportExternalPointer);
+    *address = reinterpret_cast<void *>(gemstone::boundary::guarded<&driverImportExternalPointer>());
     return ZE_RESULT_SUCCESS;
   }
   if (name && std::strcmp(name, "zexDriverReleaseImportedPointer") == 0) {
-    *address = reinterpret_cast<void *>(&driverReleaseImportedPointer);
+    *address = reinterpret_cast<void *>(gemstone::boundary::guarded<&driverReleaseImportedPointer>());
     return ZE_RESULT_SUCCESS;
   }
   if (name && std::strcmp(name, "zeKernelSetGlobalOffsetExp") == 0) {
-    *address = reinterpret_cast<void *>(&kernelGlobalOffset);
+    *address = reinterpret_cast<void *>(&gemstone_boundary_zeKernelSetGlobalOffsetExp);
     return ZE_RESULT_SUCCESS;
   }
   return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
@@ -4069,6 +4071,7 @@ extern "C" ZE_DLLEXPORT ze_result_t ZE_APICALL zeKernelSetGlobalOffsetExp(ze_ker
     const auto checked = emptyTable(version, table);                                                                                       \
     if (checked != ZE_RESULT_SUCCESS) return checked
 #define TABLE_END                                                                                                                          \
+  gemstone::boundary::guard(table);                                                                                                        \
   return ZE_RESULT_SUCCESS;                                                                                                                \
   }
 

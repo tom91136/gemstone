@@ -21,6 +21,7 @@ set_target_properties(gemstone_levelzero PROPERTIES
 )
 
 if(BUILD_TESTING)
+  gemstone_boundary_test(PLATFORM levelzero CASES levelzeroCases INCLUDE_DIRECTORIES "${LEVEL_ZERO_INCLUDE_DIR}")
   include("${CMAKE_CURRENT_LIST_DIR}/../cmake/LevelZeroLoader.cmake")
   gemstone_add_level_zero_loader()
 

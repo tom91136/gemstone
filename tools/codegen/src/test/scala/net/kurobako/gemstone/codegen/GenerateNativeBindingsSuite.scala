@@ -174,6 +174,40 @@ class GenerateNativeBindingsSuite extends Suite {
     leading = Vector("#define LEGACY 1")
   )
 
+  test("each dispatch table of a bounded facade gets a guard over its function pointers") {
+    val input = manifest()
+    surface(input, "level-zero-ddi")("dispatchTables") = ujson.Arr(
+      ujson.Obj(
+        "name"   -> "_ze_probe_dditable_t",
+        "fields" -> ujson.Arr(
+          ujson.Obj("name" -> "pfnRun", "cType"  -> "x"),
+          ujson.Obj("name" -> "pfnStop", "cType" -> "x")
+        )
+      )
+    )
+    fixture(input) { (manifest, output) =>
+      val platforms = complete.map(platform =>
+        if (platform.name == "levelzero")
+          platform.copy(boundary = NativeAPIs.platforms.find(_.name == "levelzero").flatMap(_.boundary))
+        else platform
+      )
+      generate(manifest, output, platforms)
+      val files  = snapshot(output)
+      val guards = files("levelzero/gemstone_levelzero_guards.hpp")
+      assert(guards.contains("inline void guard(ze_probe_dditable_t *table) noexcept {"), guards)
+      assert(
+        guards.contains(
+          "guardField<ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY, ZE_RESULT_ERROR_UNKNOWN, &ze_probe_dditable_t::pfnRun>(table);"
+        ),
+        guards
+      )
+      assert(files("levelzero/gemstone_levelzero_boundaries.h").contains("#include \"gemstone_levelzero_guards.hpp\""))
+      assert(
+        files("levelzero/gemstone_levelzero_fault_cases.hpp").contains("Case{.name = \"ze_probe_dditable_t.pfnStop\"")
+      )
+    }
+  }
+
   test("a library function reports failure through errno under its own symbol") {
     val input = manifest()
     surface(input, "cuda-driver")("functions") = boundaryFunctions

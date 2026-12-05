@@ -71,7 +71,7 @@ object GenerateNativeBindings {
     val history     =
       Option.when(entryPoints.nonEmpty)(s"${prefix}_entry_points.hpp" -> entryPointHistory(platform, entryPoints))
     val boundary = platform.boundary.toVector.flatMap(
-      NativeBoundary.render(platform, functions, implemented, stubs, _)
+      NativeBoundary.render(platform, functions, implemented, stubs, surfaces.flatMap(_.dispatchTables), _)
     )
     val sources = Vector(
       s"${prefix}_api.h"    -> publicHeader(platform, functions),
