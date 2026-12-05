@@ -38,6 +38,7 @@ gemstone_require_abi_implementations(
   EXPORT "cu*" "__cuda*")
 set_target_properties(gemstone_cuda PROPERTIES C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default)
 if(BUILD_TESTING)
+  gemstone_boundary_test(PLATFORM cuda CASES cudaCases INCLUDE_DIRECTORIES "${CUDA_INCLUDE_DIR}")
   add_executable(cuda_process_exit_test test/process-exit.cpp)
   gemstone_project_target(cuda_process_exit_test)
   target_include_directories(cuda_process_exit_test SYSTEM PRIVATE "${CUDA_INCLUDE_DIR}")

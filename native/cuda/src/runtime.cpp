@@ -2330,7 +2330,7 @@ void toolsRuntimeCallbackGetBuffer2(void **pointer, size_t *size) {
 
 const void *cudartInterfaceTable[13] = {reinterpret_cast<const void *>(static_cast<uintptr_t>(13 * sizeof(void *))),
                                         reinterpret_cast<const void *>(cudartGetModuleFromCubin),
-                                        reinterpret_cast<const void *>(cuDevicePrimaryCtxRetain),
+                                        reinterpret_cast<const void *>(gemstone_boundary_cuDevicePrimaryCtxRetain),
                                         nullptr,
                                         nullptr,
                                         nullptr,
@@ -8106,55 +8106,3 @@ cudaError_t cudaLaunchKernelExC(const cudaLaunchConfig_t *config, const void *fu
 }
 
 } // extern "C"
-
-// Revisions and per-thread-stream spellings sharing an ABI and implementation are aliases of one definition.
-// NOLINTNEXTLINE(bugprone-macro-parentheses)
-#define GEMSTONE_CUDA_ALIAS(symbol, target) extern "C" decltype(target) symbol __attribute__((alias(#target)));
-GEMSTONE_CUDA_ALIAS(cuDeviceGetUuid, cuDeviceGetUuid_v2)
-
-GEMSTONE_CUDA_ALIAS(cuCtxCreate, cuCtxCreate_v2)
-GEMSTONE_CUDA_ALIAS(cuCtxDetach, cuCtxDestroy_v2)
-GEMSTONE_CUDA_ALIAS(cuCtxPushCurrent, cuCtxPushCurrent_v2)
-GEMSTONE_CUDA_ALIAS(cuCtxPopCurrent, cuCtxPopCurrent_v2)
-GEMSTONE_CUDA_ALIAS(cuDevicePrimaryCtxRelease, cuDevicePrimaryCtxRelease_v2)
-GEMSTONE_CUDA_ALIAS(cuDevicePrimaryCtxReset, cuDevicePrimaryCtxReset_v2)
-GEMSTONE_CUDA_ALIAS(cuDevicePrimaryCtxSetFlags, cuDevicePrimaryCtxSetFlags_v2)
-GEMSTONE_CUDA_ALIAS(cuMemHostRegister, cuMemHostRegister_v2)
-GEMSTONE_CUDA_ALIAS(cuMemGetMemPool, cuMemGetDefaultMemPool)
-GEMSTONE_CUDA_ALIAS(cuMemcpyHtoD_ptds, cuMemcpyHtoD_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyHtoD_v2_ptds, cuMemcpyHtoD_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoH_ptds, cuMemcpyDtoH_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoH_v2_ptds, cuMemcpyDtoH_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoD_ptds, cuMemcpyDtoD_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoD_v2_ptds, cuMemcpyDtoD_v2)
-GEMSTONE_CUDA_ALIAS(cuMemsetD8_ptds, cuMemsetD8_v2)
-GEMSTONE_CUDA_ALIAS(cuMemsetD8_v2_ptds, cuMemsetD8_v2)
-GEMSTONE_CUDA_ALIAS(cuMemsetD16_ptds, cuMemsetD16_v2)
-GEMSTONE_CUDA_ALIAS(cuMemsetD16_v2_ptds, cuMemsetD16_v2)
-GEMSTONE_CUDA_ALIAS(cuMemsetD32_ptds, cuMemsetD32_v2)
-GEMSTONE_CUDA_ALIAS(cuMemsetD32_v2_ptds, cuMemsetD32_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpy_ptds, cuMemcpy)
-GEMSTONE_CUDA_ALIAS(cuMemcpyAsync_ptsz, cuMemcpyAsync)
-GEMSTONE_CUDA_ALIAS(cuStreamBeginCapture_v2_ptsz, cuStreamBeginCapture_v2)
-extern "C" decltype(cuStreamBeginCapture_v2) gemstoneCudaAliasCuStreamBeginCapture __asm__("cuStreamBeginCapture")
-    __attribute__((alias("cuStreamBeginCapture_v2")));
-GEMSTONE_CUDA_ALIAS(cuStreamGetCaptureInfo_v2_ptsz, cuStreamGetCaptureInfo_v2)
-GEMSTONE_CUDA_ALIAS(cuStreamGetCaptureInfo_v3_ptsz, cuStreamGetCaptureInfo_v3)
-GEMSTONE_CUDA_ALIAS(cuMemcpyHtoDAsync_ptsz, cuMemcpyHtoDAsync_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyHtoDAsync_v2_ptsz, cuMemcpyHtoDAsync_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoHAsync_ptsz, cuMemcpyDtoHAsync_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoHAsync_v2_ptsz, cuMemcpyDtoHAsync_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoDAsync_ptsz, cuMemcpyDtoDAsync_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpyDtoDAsync_v2_ptsz, cuMemcpyDtoDAsync_v2)
-GEMSTONE_CUDA_ALIAS(cuMemsetD8Async_ptsz, cuMemsetD8Async)
-GEMSTONE_CUDA_ALIAS(cuMemsetD16Async_ptsz, cuMemsetD16Async)
-GEMSTONE_CUDA_ALIAS(cuMemsetD32Async_ptsz, cuMemsetD32Async)
-GEMSTONE_CUDA_ALIAS(cuMemcpy2DUnaligned_v2, cuMemcpy2D_v2)
-GEMSTONE_CUDA_ALIAS(cuMemcpy2DUnaligned, cuMemcpy2D)
-GEMSTONE_CUDA_ALIAS(cuLinkCreate, cuLinkCreate_v2)
-GEMSTONE_CUDA_ALIAS(cuLinkAddData, cuLinkAddData_v2)
-GEMSTONE_CUDA_ALIAS(cuLinkAddFile, cuLinkAddFile_v2)
-GEMSTONE_CUDA_ALIAS(cuLaunchKernel_ptsz, cuLaunchKernel)
-GEMSTONE_CUDA_ALIAS(cuStreamDestroy, cuStreamDestroy_v2)
-GEMSTONE_CUDA_ALIAS(cuEventElapsedTime, cuEventElapsedTime_v2)
-GEMSTONE_CUDA_ALIAS(cuEventDestroy, cuEventDestroy_v2)

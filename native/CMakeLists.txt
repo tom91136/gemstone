@@ -216,6 +216,18 @@ function(gemstone_require_abi_implementations)
     set_source_files_properties("${implementation_check}" PROPERTIES
       COMPILE_OPTIONS "-Wno-deprecated-declarations")
   endif()
+  set(boundary_header "${generated_directory}/gemstone_${ARG_PLATFORM}_boundaries.h")
+  if(EXISTS "${boundary_header}")
+    set(boundary_source "${generated_directory}/gemstone_${ARG_PLATFORM}_boundaries.cpp")
+    target_sources("${ARG_TARGET}" PRIVATE "${boundary_source}")
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
+      set_source_files_properties("${boundary_source}" PROPERTIES COMPILE_OPTIONS "-Wno-deprecated-declarations")
+    endif()
+    target_compile_options("${ARG_TARGET}" PRIVATE
+      "$<$<COMPILE_LANG_AND_ID:CXX,Clang,GNU>:SHELL:-include ${boundary_header}>")
+    set_target_properties("${ARG_TARGET}" PROPERTIES
+      GEMSTONE_EXPORTS "${generated_directory}/gemstone_${ARG_PLATFORM}_exports.txt")
+  endif()
   if(ARG_FORCE_INCLUDE)
     set(public_header "${generated_directory}/gemstone_${ARG_PLATFORM}_api.h")
     target_compile_options("${ARG_TARGET}" PRIVATE
@@ -231,6 +243,7 @@ endfunction()
 
 if(BUILD_TESTING)
   include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/MemoryFixtures.cmake")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/BoundaryTest.cmake")
 
   function(gemstone_memory_client api provider)
     add_executable(gemstone_memory_${api} test/memory.cpp)
@@ -308,8 +321,12 @@ if(BUILD_TESTING)
     add_test(NAME "dso/${target}-runpath"
       COMMAND "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}" "-DLIBRARY=$<TARGET_FILE:${target}>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRunpath.cmake")
+    get_target_property(expected_exports "${target}" GEMSTONE_EXPORTS)
+    if(NOT expected_exports)
+      set(expected_exports "")
+    endif()
     add_test(NAME "dso/${target}-exports"
-      COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DLIBRARY=$<TARGET_FILE:${target}>"
+      COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DLIBRARY=$<TARGET_FILE:${target}>" "-DEXPECTED=${expected_exports}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckExports.cmake")
     if(GEMSTONE_SYSROOT)
       add_test(NAME "dso/${target}-package"

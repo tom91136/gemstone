@@ -1,0 +1,239 @@
+package net.kurobako.gemstone.codegen
+
+import NativeAPIs.*
+
+/** The exception boundary of a facade. The hand-written sources define each exported function under the internal symbol
+  * `gemstone_impl_<name>`, through the labels in `<prefix>_impl_names.h`. The generated boundary defines the exported
+  * name, calls the implementation, and turns an escaping exception into the API's error code.
+  */
+object NativeBoundary {
+
+  /** A C function signature, with parameter types only. */
+  case class Signature(name: String, returnType: String, parameters: Vector[String]) {
+    private def result: String = if (returnType.endsWith("*")) returnType else s"$returnType "
+
+    def declaration(declared: String, suffix: String = ""): String =
+      s"$result$declared(${parameters.mkString(", ")})$suffix"
+
+    def definition(declared: String, suffix: String = ""): String = {
+      val named = parameters.zipWithIndex.map((parameter, index) =>
+        if (parameter.contains("(*)")) parameter.replace("(*)", s"(*p$index)") else s"$parameter p$index"
+      )
+      s"$result$declared(${named.mkString(", ")})$suffix"
+    }
+
+    def arguments: String = parameters.indices.map(index => s"p$index").mkString(", ")
+  }
+
+  private enum Kind derives CanEqual {
+    case Status(failure: Failure)
+    case Handle(failure: Failure)
+    case Pointer
+    case Text
+    case Terminating
+  }
+
+  def implName(name: String): String = s"gemstone_impl_$name"
+
+  def boundaryName(name: String): String = s"gemstone_boundary_$name"
+
+  private def classify(policy: Boundary, signature: Signature): Kind = {
+    val failures = policy.failures.map(failure => failure.cType -> failure).toMap
+    val result   = signature.returnType.trim
+    val reported = signature.parameters.lastOption.filter(_.endsWith(" *")).flatMap(last =>
+      failures.get(last.stripSuffix(" *"))
+    )
+    failures.get(result) match {
+      case Some(failure) => Kind.Status(failure)
+      case None          =>
+        if (result == "const char *") Kind.Text
+        else if (reported.isDefined && result != "void") Kind.Handle(reported.get)
+        else if (result.endsWith("*")) Kind.Pointer
+        else Kind.Terminating
+    }
+  }
+
+  private def code(failure: Failure): String =
+    s"gemstone::boundary::failure<${failure.cType}>(${failure.outOfMemory}, ${failure.unknown})"
+
+  private def body(signature: Signature, kind: Kind): String = {
+    val call = s"${signature.name}(${signature.arguments})"
+    kind match {
+      case Kind.Status(failure) => s"  try { return $call; } catch (...) { return ${code(failure)}; }"
+      case Kind.Handle(failure) =>
+        val last = s"p${signature.parameters.size - 1}"
+        s"""  try { return $call; } catch (...) {
+           |    const auto code = ${code(failure)};
+           |    if ($last) *$last = code;
+           |    return {};
+           |  }""".stripMargin
+      case Kind.Pointer     => s"  try { return $call; } catch (...) { return {}; }"
+      case Kind.Text        => s"  try { return $call; } catch (...) { return gemstone::boundary::UnknownFailureText; }"
+      case Kind.Terminating =>
+        val statement = if (signature.returnType.trim == "void") s"$call;" else s"return $call;"
+        s"  try { $statement } catch (...) { gemstone::boundary::unreportable(); }"
+    }
+  }
+
+  private def check(signature: Signature, kind: Kind): String = {
+    val name                       = boundaryName(signature.name)
+    val zeros                      = signature.parameters.map(parameter => s"zero<$parameter>()")
+    def call                       = s"$name(${zeros.mkString(", ")})"
+    def expected(failure: Failure) = s"(outOfMemory ? ${failure.outOfMemory} : ${failure.unknown})"
+    val (kindName, lambda)         = kind match {
+      case Kind.Status(failure) => ("Status", s"[](bool outOfMemory) { return $call == ${expected(failure)}; }")
+      case Kind.Handle(failure) =>
+        val arguments = (zeros.init :+ "&code").mkString(", ")
+        (
+          "Handle",
+          s"[](bool outOfMemory) { ${failure.cType} code{}; return $name($arguments) == nullptr && code == ${expected(failure)}; }"
+        )
+      case Kind.Pointer => ("Pointer", s"[](bool) { return $call == nullptr; }")
+      case Kind.Text    =>
+        ("Text", s"[](bool) { return std::string_view($call) == gemstone::boundary::UnknownFailureText; }")
+      case Kind.Terminating => ("Terminating", s"[](bool) { $call; return false; }")
+    }
+    s"""  Case{.name = "${signature.name}", .kind = Kind::$kindName, .check = $lambda},"""
+  }
+
+  /** Signatures of the functions the hand-written sources define, sorted by exported name. */
+  def definitions(
+      functions: Vector[GenerateOfficialAPIManifest.Function],
+      implemented: Set[String],
+      policy: Boundary
+  ): Vector[Signature] = {
+    val aliasNames = policy.aliases.map(_._1).toSet
+    val manifest   = functions.collect {
+      case function if implemented(function.name.raw) && !aliasNames(function.name.raw) =>
+        val open = function.functionType.indexOf('(')
+        Signature(function.name.raw, function.functionType.substring(0, open).trim, function.parameters.map(_.raw))
+    }
+    val clash = policy.extras.map(_.name).toSet.intersect(functions.map(_.name.raw).toSet)
+    require(clash.isEmpty, s"extra functions declared by the manifest: ${clash.toVector.sorted}")
+    (manifest ++ policy.extras.map(extra => Signature(extra.name, extra.returnType, extra.parameters))).sortBy(_.name)
+  }
+
+  /** The generated sources of the boundary, keyed by file name. `stubs` are the exported functions that are generated
+    * not-supported definitions rather than boundaries.
+    */
+  def render(
+      platform: Platform,
+      functions: Vector[GenerateOfficialAPIManifest.Function],
+      implemented: Set[String],
+      stubs: Set[String],
+      policy: Boundary
+  ): Vector[(String, String)] = {
+    val prefix      = s"gemstone_${platform.name}"
+    val definitions = this.definitions(functions, implemented, policy)
+    val defined     = definitions.map(_.name).toSet
+    require(
+      policy.aliases.map(_._1).distinct.size == policy.aliases.size,
+      s"${platform.name}: duplicate boundary alias"
+    )
+    policy.aliases.foreach { (alias, target) =>
+      require(defined(target), s"${platform.name}: alias $alias targets $target, which has no hand-written definition")
+      require(!defined(alias) && !stubs(alias), s"${platform.name}: alias $alias is also defined or unsupported")
+    }
+    val kinds   = definitions.map(signature => signature -> classify(policy, signature))
+    val exports = definitions.map(_.name -> "boundary") ++ policy.aliases.map(_._1 -> "alias") ++
+      stubs.toVector.map(_ -> "stub")
+    val includes = (policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
+
+    val labels = definitions.map(signature =>
+      signature.declaration(signature.name, " __asm__(\"" + implName(signature.name) + "\");")
+    )
+    val names =
+      s"""#pragma once
+         |
+         |$includes
+         |
+         |extern "C" {
+         |${labels.mkString("\n")}
+         |}
+         |""".stripMargin
+
+    val declarations = definitions.map(signature =>
+      signature.declaration(
+        boundaryName(signature.name),
+        " noexcept __asm__(\"" + signature.name + "\") GEMSTONE_PUBLIC_API;"
+      )
+    ) ++ policy.aliases.map((alias, target) =>
+      s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(\"$alias\") GEMSTONE_PUBLIC_API;"
+    )
+    val boundaries =
+      s"""#pragma once
+         |
+         |#include <gemstone/export.h>
+         |
+         |#include "${prefix}_impl_names.h"
+         |
+         |extern "C" {
+         |${declarations.mkString("\n")}
+         |}
+         |""".stripMargin
+
+    val definitionsSource =
+      kinds.map((signature, kind) =>
+        s"${signature.definition(boundaryName(signature.name), " noexcept")} {\n${body(signature, kind)}\n}"
+      ).mkString("\n\n")
+    val aliasSource = policy.aliases.map((alias, target) =>
+      s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __attribute__((alias(\"$target\")));"
+    ).mkString("\n")
+    val boundarySource =
+      s"""#include <gemstone/boundary.hpp>
+         |
+         |#include "${prefix}_boundaries.h"
+         |
+         |extern "C" {
+         |$definitionsSource
+         |
+         |$aliasSource
+         |}
+         |""".stripMargin
+
+    val faultDefinitions = definitions.map { signature =>
+      val fault = s"gemstone_fault_${signature.name}"
+      signature.declaration(fault, " __asm__(GEMSTONE_FAULT_LABEL \"" + signature.name + "\");") + "\n" +
+        signature.declaration(fault, " { gemstone::fault::raise(); }")
+    }
+    val faultSource =
+      s"""#include <boundary_faults.hpp>
+         |
+         |$includes
+         |
+         |#ifndef GEMSTONE_FAULT_LABEL
+         |#error "GEMSTONE_FAULT_LABEL selects the symbol prefix the faulting functions take"
+         |#endif
+         |
+         |extern "C" {
+         |${faultDefinitions.mkString("\n")}
+         |}
+         |""".stripMargin
+
+    val calls =
+      s"""#pragma once
+         |
+         |#include <string_view>
+         |
+         |#include <boundary_faults.hpp>
+         |#include <gemstone/boundary.hpp>
+         |
+         |#include "${prefix}_boundaries.h"
+         |
+         |namespace gemstone::fault {
+         |inline const std::vector<Case> ${platform.name}Cases{
+         |${kinds.map(check).mkString("\n")}
+         |};
+         |} // namespace gemstone::fault
+         |""".stripMargin
+
+    Vector(
+      s"${prefix}_impl_names.h"    -> names,
+      s"${prefix}_boundaries.h"    -> boundaries,
+      s"${prefix}_boundaries.cpp"  -> boundarySource,
+      s"${prefix}_faults.cpp"      -> faultSource,
+      s"${prefix}_fault_cases.hpp" -> calls,
+      s"${prefix}_exports.txt"     -> (exports.sortBy(_._1).map((name, kind) => s"$name\t$kind").mkString("\n") + "\n")
+    )
+  }
+}

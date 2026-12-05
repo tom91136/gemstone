@@ -54,18 +54,35 @@ object GenerateNativeBindings {
         Vector(s"${prefix}_unsupported.cpp" -> unsupported(platform, functions, partial))
       case Coverage.Vulkan => VulkanAdapter.render(functions)
     }
-    val dispatch =
-      surfaces.flatMap(_.dispatchTable).map(s"${prefix}_dispatch.hpp" -> dispatchTable(platform, functions, _))
+    val (implemented, stubs) = platform.coverage match {
+      case partial: Coverage.Partial =>
+        val names = functions.map(_.name.raw)
+        (partial.implemented, names.filterNot(partial.implemented).toSet ++ partial.legacy.map(_._1))
+      case Coverage.Complete => (functions.map(_.name.raw).toSet, Set.empty[String])
+      case Coverage.Vulkan   => (Set.empty[String], Set.empty[String])
+    }
+    val boundaryNames = platform.boundary.fold(Set.empty[String])(policy =>
+      NativeBoundary.definitions(functions, implemented, policy).map(_.name).toSet ++ policy.aliases.map(_._1)
+    )
+    val dispatch = surfaces.flatMap(_.dispatchTable).map(
+      s"${prefix}_dispatch.hpp" -> dispatchTable(platform, functions, _, boundaryNames)
+    )
     val entryPoints = surfaces.flatMap(_.entryPoints).sortBy(_.name.raw)
     val history     =
       Option.when(entryPoints.nonEmpty)(s"${prefix}_entry_points.hpp" -> entryPointHistory(platform, entryPoints))
+    val boundary = platform.boundary.toVector.flatMap(
+      NativeBoundary.render(platform, functions, implemented, stubs, _)
+    )
     val sources = Vector(
       s"${prefix}_api.h"    -> publicHeader(platform, functions),
       s"${prefix}_impl.cpp" -> implementationCheck(platform, functions)
-    ) ++ coverage ++ dispatch ++ history
+    ) ++ coverage ++ dispatch ++ history ++ boundary
     val directory = output.resolve(platform.name)
-    val banner    = GeneratedHeader.cpp(s"from the official API manifest format ${manifest.format}")
-    sources.map((name, content) => directory.resolve(name) -> (banner + content)) ++
+    val subject   = s"from the official API manifest format ${manifest.format}"
+    sources.map { (name, content) =>
+      val banner = if (name.endsWith(".txt")) GeneratedHeader.line("#", subject) else GeneratedHeader.cpp(subject)
+      directory.resolve(name) -> (banner + content)
+    } ++
       Option.when(platform.coverage == Coverage.Vulkan)(
         directory.resolve(s"${prefix}_graphics.hpp") ->
           (GeneratedHeader.cpp("from GraphicsProtocol enums") + GraphicsEnums.nativeSource)
@@ -196,14 +213,24 @@ object GenerateNativeBindings {
        |""".stripMargin
   }
 
-  private def dispatchTable(platform: Platform, functions: Vector[Function], table: DispatchTable): String = {
+  private def dispatchTable(
+      platform: Platform,
+      functions: Vector[Function],
+      table: DispatchTable,
+      boundaries: Set[String]
+  ): String = {
     val names       = functions.map(_.name.raw).toSet
     val assignments = table.fields.map { field =>
-      s"  dispatch.${field.name} = ${if (names(field.name)) s"&${field.name}" else "nullptr"};"
+      val target =
+        if (boundaries(field.name)) s"&${NativeBoundary.boundaryName(field.name)}"
+        else if (names(field.name)) s"&${field.name}"
+        else "nullptr"
+      s"  dispatch.${field.name} = $target;"
     }.mkString("\n")
+    val include = if (boundaries.nonEmpty) s"""\n#include "gemstone_${platform.name}_boundaries.h"""" else ""
     s"""#pragma once
        |
-       |#include "gemstone_${platform.name}_api.h"
+       |#include "gemstone_${platform.name}_api.h"$include
        |
        |namespace gemstone::${platform.name} {
        |inline void populateDispatch(${table.name} &dispatch) {

@@ -8,13 +8,15 @@ import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.files.*
 
 class GenerateNativeBindingsSuite extends Suite {
-  private val complete = NativeAPIs.platforms.map(_.copy(coverage = Coverage.Complete))
+  private val complete = NativeAPIs.platforms.map(_.copy(coverage = Coverage.Complete, boundary = None))
 
   private def generate(input: Path, output: Path, platforms: Vector[Platform] = complete): Unit =
     GenerateNativeBindings.generate(output, input, platforms)
 
-  private def partial(coverage: Coverage.Partial): Vector[Platform] =
-    complete.map(platform => if (platform.name == "cuda") platform.copy(coverage = coverage) else platform)
+  private def partial(coverage: Coverage.Partial, boundary: Option[Boundary] = None): Vector[Platform] =
+    complete.map(platform =>
+      if (platform.name == "cuda") platform.copy(coverage = coverage, boundary = boundary) else platform
+    )
 
   test("native signatures and dispatch holes follow a small independent manifest") {
     val input = manifest()
@@ -149,6 +151,143 @@ class GenerateNativeBindingsSuite extends Suite {
         generate(manifest, output, partial(Coverage.Partial(statuses, Set("cuDone", "cuRemoved"))))
       )
       assert(error.getMessage.contains("cuRemoved"), error.getMessage)
+    }
+  }
+
+  private val boundaryFunctions = ujson.Arr(
+    function("cuDone", "CUresult", "CUresult (int)", "int"),
+    function("cuStub", "CUresult", "CUresult (int)", "int"),
+    function("cuName", "const char *", "const char *(int)", "int"),
+    function("cuCreate", "CUhandle", "CUhandle (int, CUresult *)", "int", "CUresult *"),
+    function("cuPick", "void *", "void *(int)", "int"),
+    function("cuCallback", "CUresult", "CUresult (void (*)(int), int)", "void (*)(int)", "int"),
+    function("cuNotify", "void", "void (void *)", "void *"),
+    function("cuCount", "unsigned int", "unsigned int (void)")
+  )
+  private val boundaryStatuses = Vector(Status("CUresult", "DRIVER", "driverStub"))
+  private val implemented      =
+    Set("cuDone", "cuName", "cuCreate", "cuPick", "cuCallback", "cuNotify", "cuCount")
+  private def policy(aliases: Vector[(String, String)] = Vector("cuAlias" -> "cuDone")) = Boundary(
+    Vector(Failure("CUresult", "OOM", "UNKNOWN")),
+    aliases = aliases,
+    extras = Vector(Extra.of("CUresult cuLegacy(unsigned *, CUdevice)")),
+    leading = Vector("#define LEGACY 1")
+  )
+
+  test("the boundary defines each exported name over a labelled implementation") {
+    val input = manifest()
+    surface(input, "cuda-driver")("functions") = boundaryFunctions
+    fixture(input) { (manifest, output) =>
+      generate(manifest, output, partial(Coverage.Partial(boundaryStatuses, implemented), Some(policy())))
+      val files = snapshot(output)
+      val names = files("cuda/gemstone_cuda_impl_names.h")
+      for (
+        expected <- Vector(
+          "#define LEGACY 1",
+          "CUresult cuDone(int) __asm__(\"gemstone_impl_cuDone\");",
+          "CUresult cuCallback(void (*)(int), int) __asm__(\"gemstone_impl_cuCallback\");",
+          "CUresult cuLegacy(unsigned *, CUdevice) __asm__(\"gemstone_impl_cuLegacy\");"
+        )
+      ) assert(names.contains(expected), names)
+      assert(!names.contains("cuAlias") && !names.contains("cuStub"), names)
+      val declarations = files("cuda/gemstone_cuda_boundaries.h")
+      assert(
+        declarations.contains(
+          "CUresult gemstone_boundary_cuDone(int) noexcept __asm__(\"cuDone\") GEMSTONE_PUBLIC_API;"
+        ),
+        declarations
+      )
+      assert(
+        declarations.contains(
+          "decltype(gemstone_boundary_cuDone) gemstone_boundary_cuAlias __asm__(\"cuAlias\") GEMSTONE_PUBLIC_API;"
+        ),
+        declarations
+      )
+      val source = files("cuda/gemstone_cuda_boundaries.cpp")
+      for (
+        expected <- Vector(
+          "CUresult gemstone_boundary_cuDone(int p0) noexcept {\n  try { return cuDone(p0); } catch (...) { return gemstone::boundary::failure<CUresult>(OOM, UNKNOWN); }",
+          "const char *gemstone_boundary_cuName(int p0) noexcept {\n  try { return cuName(p0); } catch (...) { return gemstone::boundary::UnknownFailureText; }",
+          "CUhandle gemstone_boundary_cuCreate(int p0, CUresult * p1) noexcept {",
+          "if (p1) *p1 = code;",
+          "void *gemstone_boundary_cuPick(int p0) noexcept {\n  try { return cuPick(p0); } catch (...) { return {}; }",
+          "CUresult gemstone_boundary_cuCallback(void (*p0)(int), int p1) noexcept {",
+          "try { cuNotify(p0); } catch (...) { gemstone::boundary::unreportable(); }",
+          "try { return cuCount(); } catch (...) { gemstone::boundary::unreportable(); }",
+          "decltype(gemstone_boundary_cuDone) gemstone_boundary_cuAlias __attribute__((alias(\"cuDone\")));"
+        )
+      ) assert(source.contains(expected), source)
+      assertEquals(
+        files("cuda/gemstone_cuda_exports.txt").linesIterator.filterNot(_.startsWith("#")).toVector,
+        Vector(
+          "cuAlias\talias",
+          "cuCallback\tboundary",
+          "cuCount\tboundary",
+          "cuCreate\tboundary",
+          "cuDone\tboundary",
+          "cuLegacy\tboundary",
+          "cuName\tboundary",
+          "cuNotify\tboundary",
+          "cuPick\tboundary",
+          "cuStub\tstub",
+          "fixture\tstub"
+        )
+      )
+      val cases = files("cuda/gemstone_cuda_fault_cases.hpp")
+      for (
+        expected <- Vector(
+          "Case{.name = \"cuDone\", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_cuDone(zero<int>()) == (outOfMemory ? OOM : UNKNOWN); }},",
+          "Case{.name = \"cuCreate\", .kind = Kind::Handle,",
+          "&code",
+          "Case{.name = \"cuNotify\", .kind = Kind::Terminating,"
+        )
+      ) assert(cases.contains(expected), cases)
+      val faults = files("cuda/gemstone_cuda_faults.cpp")
+      assert(faults.contains("__asm__(GEMSTONE_FAULT_LABEL \"cuDone\");"), faults)
+      assert(!faults.contains("cuAlias"), faults)
+    }
+  }
+
+  test("the dispatch table of a bounded facade takes the boundary and keeps unsupported functions") {
+    val input = manifest()
+    surface(input, "opencl")("functions") = ujson.Arr(
+      function("clFixture", "int", "int (void)"),
+      function("clStub", "int", "int (void)")
+    )
+    surface(input, "opencl")("dispatchTable")("fields") = ujson.Arr(
+      ujson.Obj("name" -> "clFixture", "cType" -> "int (*)(void)"),
+      ujson.Obj("name" -> "clStub", "cType"    -> "int (*)(void)")
+    )
+    val platforms = complete.map { platform =>
+      if (platform.name == "opencl")
+        platform.copy(
+          coverage = Coverage.Partial(Vector(Status("int", "NOT_SUPPORTED", "stub")), Set("clFixture")),
+          boundary = Some(Boundary(Vector(Failure("int", "OOM", "UNKNOWN"))))
+        )
+      else platform
+    }
+    fixture(input) { (manifest, output) =>
+      generate(manifest, output, platforms)
+      val dispatch = snapshot(output)("opencl/gemstone_opencl_dispatch.hpp")
+      assert(dispatch.contains("dispatch.clFixture = &gemstone_boundary_clFixture;"), dispatch)
+      assert(dispatch.contains("dispatch.clStub = &clStub;"), dispatch)
+      assert(dispatch.contains("#include \"gemstone_opencl_boundaries.h\""), dispatch)
+    }
+  }
+
+  test("an alias must target a hand-written definition and may not shadow another export") {
+    val input = manifest()
+    surface(input, "cuda-driver")("functions") = boundaryFunctions
+    fixture(input) { (manifest, output) =>
+      val coverage: Coverage.Partial = Coverage.Partial(boundaryStatuses, implemented)
+      val missing                    = intercept[IllegalArgumentException](
+        generate(manifest, output, partial(coverage, Some(policy(Vector("cuAlias" -> "cuAbsent")))))
+      )
+      assert(missing.getMessage.contains("cuAbsent"), missing.getMessage)
+      val shadowing = intercept[IllegalArgumentException](
+        generate(manifest, output, partial(coverage, Some(policy(Vector("cuStub" -> "cuDone")))))
+      )
+      assert(shadowing.getMessage.contains("cuStub"), shadowing.getMessage)
     }
   }
 }

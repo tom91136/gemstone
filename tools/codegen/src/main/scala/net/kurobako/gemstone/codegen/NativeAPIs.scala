@@ -39,7 +39,43 @@ object NativeAPIs {
     case Vulkan
   }
 
-  case class Platform(name: String, surfaces: Vector[Surface], coverage: Coverage) {
+  /** Results of `cType` report a failure with `outOfMemory` for `std::bad_alloc` and `unknown` for anything else. */
+  case class Failure(cType: String, outOfMemory: String, unknown: String)
+
+  /** A function the hand-written sources define under an exported name the manifest does not declare. */
+  case class Extra(name: String, returnType: String, parameters: Vector[String])
+
+  object Extra {
+
+    /** Reads `return name(type, type)`, where parameters carry no names. */
+    def of(declaration: String): Extra = {
+      val open  = declaration.indexOf('(')
+      val head  = declaration.substring(0, open).trim
+      val split = head.lastIndexWhere(character => character == ' ' || character == '*')
+      require(declaration.endsWith(")") && split > 0, s"malformed declaration $declaration")
+      val inner      = declaration.substring(open + 1, declaration.length - 1)
+      val parameters = inner.foldLeft((Vector.empty[String], new StringBuilder, 0)) {
+        case ((done, current, depth), ',') if depth == 0 => (done :+ current.toString.trim, new StringBuilder, depth)
+        case ((done, current, depth), character)         =>
+          (done, current.append(character), depth + (if (character == '(') 1 else if (character == ')') -1 else 0))
+      } match { case (done, last, _) => (done :+ last.toString.trim).filter(_.nonEmpty).filterNot(_ == "void") }
+      Extra(head.substring(split + 1), head.substring(0, split + 1).trim, parameters)
+    }
+  }
+
+  /** The generated exception boundary of a facade. `aliases` map exported names to the function sharing their
+    * implementation, and `extras` declare the hand-written exports outside the manifest. `leading` precedes the headers
+    * and `trailing` follows them wherever the hand-written sources see the vendor declarations.
+    */
+  case class Boundary(
+      failures: Vector[Failure],
+      aliases: Vector[(String, String)] = Vector.empty,
+      extras: Vector[Extra] = Vector.empty,
+      leading: Vector[String] = Vector.empty,
+      trailing: Vector[String] = Vector.empty
+  )
+
+  case class Platform(name: String, surfaces: Vector[Surface], coverage: Coverage, boundary: Option[Boundary] = None) {
     def preamble: Vector[String] =
       surfaces.flatMap(_.defines).distinct.map(define => s"#define ${define.replace('=', ' ')}") ++
         surfaces.flatMap(_.headers).distinct.map(header => s"#include <$header>")
@@ -153,7 +189,107 @@ cudaStreamAttachMemAsync cudaStreamBeginCapture cudaStreamEndCapture"""),
           "cuStreamBatchMemOp"         -> "decltype(cuStreamBatchMemOp_v2)",
           "cuStreamWaitValue32"        -> "decltype(cuStreamWaitValue32_v2)"
         )
-      )
+      ),
+      Some(Boundary(
+        Vector(
+          Failure("CUresult", "CUDA_ERROR_OUT_OF_MEMORY", "CUDA_ERROR_UNKNOWN"),
+          Failure("cudaError_t", "cudaErrorMemoryAllocation", "cudaErrorUnknown")
+        ),
+        aliases = Vector(
+          "cuDeviceGetUuid"                -> "cuDeviceGetUuid_v2",
+          "cuCtxCreate"                    -> "cuCtxCreate_v2",
+          "cuCtxDetach"                    -> "cuCtxDestroy_v2",
+          "cuCtxPushCurrent"               -> "cuCtxPushCurrent_v2",
+          "cuCtxPopCurrent"                -> "cuCtxPopCurrent_v2",
+          "cuDevicePrimaryCtxRelease"      -> "cuDevicePrimaryCtxRelease_v2",
+          "cuDevicePrimaryCtxReset"        -> "cuDevicePrimaryCtxReset_v2",
+          "cuDevicePrimaryCtxSetFlags"     -> "cuDevicePrimaryCtxSetFlags_v2",
+          "cuMemHostRegister"              -> "cuMemHostRegister_v2",
+          "cuMemGetMemPool"                -> "cuMemGetDefaultMemPool",
+          "cuMemcpyHtoD_ptds"              -> "cuMemcpyHtoD_v2",
+          "cuMemcpyHtoD_v2_ptds"           -> "cuMemcpyHtoD_v2",
+          "cuMemcpyDtoH_ptds"              -> "cuMemcpyDtoH_v2",
+          "cuMemcpyDtoH_v2_ptds"           -> "cuMemcpyDtoH_v2",
+          "cuMemcpyDtoD_ptds"              -> "cuMemcpyDtoD_v2",
+          "cuMemcpyDtoD_v2_ptds"           -> "cuMemcpyDtoD_v2",
+          "cuMemsetD8_ptds"                -> "cuMemsetD8_v2",
+          "cuMemsetD8_v2_ptds"             -> "cuMemsetD8_v2",
+          "cuMemsetD16_ptds"               -> "cuMemsetD16_v2",
+          "cuMemsetD16_v2_ptds"            -> "cuMemsetD16_v2",
+          "cuMemsetD32_ptds"               -> "cuMemsetD32_v2",
+          "cuMemsetD32_v2_ptds"            -> "cuMemsetD32_v2",
+          "cuMemcpy_ptds"                  -> "cuMemcpy",
+          "cuMemcpyAsync_ptsz"             -> "cuMemcpyAsync",
+          "cuStreamBeginCapture_v2_ptsz"   -> "cuStreamBeginCapture_v2",
+          "cuStreamGetCaptureInfo_v2_ptsz" -> "cuStreamGetCaptureInfo_v2",
+          "cuStreamGetCaptureInfo_v3_ptsz" -> "cuStreamGetCaptureInfo_v3",
+          "cuMemcpyHtoDAsync_ptsz"         -> "cuMemcpyHtoDAsync_v2",
+          "cuMemcpyHtoDAsync_v2_ptsz"      -> "cuMemcpyHtoDAsync_v2",
+          "cuMemcpyDtoHAsync_ptsz"         -> "cuMemcpyDtoHAsync_v2",
+          "cuMemcpyDtoHAsync_v2_ptsz"      -> "cuMemcpyDtoHAsync_v2",
+          "cuMemcpyDtoDAsync_ptsz"         -> "cuMemcpyDtoDAsync_v2",
+          "cuMemcpyDtoDAsync_v2_ptsz"      -> "cuMemcpyDtoDAsync_v2",
+          "cuMemsetD8Async_ptsz"           -> "cuMemsetD8Async",
+          "cuMemsetD16Async_ptsz"          -> "cuMemsetD16Async",
+          "cuMemsetD32Async_ptsz"          -> "cuMemsetD32Async",
+          "cuMemcpy2DUnaligned_v2"         -> "cuMemcpy2D_v2",
+          "cuMemcpy2DUnaligned"            -> "cuMemcpy2D",
+          "cuLinkCreate"                   -> "cuLinkCreate_v2",
+          "cuLinkAddData"                  -> "cuLinkAddData_v2",
+          "cuLinkAddFile"                  -> "cuLinkAddFile_v2",
+          "cuLaunchKernel_ptsz"            -> "cuLaunchKernel",
+          "cuStreamDestroy"                -> "cuStreamDestroy_v2",
+          "cuEventElapsedTime"             -> "cuEventElapsedTime_v2",
+          "cuEventDestroy"                 -> "cuEventDestroy_v2",
+          "cuStreamBeginCapture"           -> "cuStreamBeginCapture_v2"
+        ),
+        extras = Vector(
+          Extra.of("CUresult cuArray3DCreate(CUarray *, const CUDA_ARRAY3D_DESCRIPTOR_v1 *)"),
+          Extra.of("CUresult cuArray3DGetDescriptor(CUDA_ARRAY3D_DESCRIPTOR_v1 *, CUarray)"),
+          Extra.of("CUresult cuArrayCreate(CUarray *, const CUDA_ARRAY_DESCRIPTOR_v1 *)"),
+          Extra.of("CUresult cuArrayGetDescriptor(CUDA_ARRAY_DESCRIPTOR_v1 *, CUarray)"),
+          Extra.of("CUresult cuCtxCreate_v2(CUcontext *, unsigned, CUdevice)"),
+          Extra.of("CUresult cuCtxCreate_v3(CUcontext *, CUexecAffinityParam *, int, unsigned, CUdevice)"),
+          Extra.of("cudaError_t __cudaGetKernel(cudaKernel_t *, const void *)"),
+          Extra.of("cudaError_t __cudaLaunchKernel(cudaKernel_t, dim3, dim3, void **, size_t, cudaStream_t)"),
+          Extra.of("cudaError_t __cudaPopCallConfiguration(dim3 *, dim3 *, size_t *, void *)"),
+          Extra.of("unsigned __cudaPushCallConfiguration(dim3, dim3, size_t, CUstream_st *)"),
+          Extra.of("void ** __cudaRegisterFatBinary(void *)"),
+          Extra.of("void __cudaRegisterFatBinaryEnd(void **)"),
+          Extra.of(
+            "void __cudaRegisterFunction(void **, const char *, char *, const char *, int, uint3 *, uint3 *, dim3 *, dim3 *, int *)"
+          ),
+          Extra.of("void __cudaRegisterVar(void **, const char *, char *, const char *, int, size_t, int, int)"),
+          Extra.of("void __cudaUnregisterFatBinary(void **)"),
+          Extra.of("CUresult cuDeviceTotalMem(unsigned *, CUdevice)"),
+          Extra.of("CUresult cuGetProcAddress(const char *, void **, int, cuuint64_t)"),
+          Extra.of(
+            "CUresult cuGraphAddKernelNode(CUgraphNode *, CUgraph, const CUgraphNode *, size_t, const CUDA_KERNEL_NODE_PARAMS_v1 *)"
+          ),
+          Extra.of(
+            "CUresult cuGraphExecKernelNodeSetParams(CUgraphExec, CUgraphNode, const CUDA_KERNEL_NODE_PARAMS_v1 *)"
+          ),
+          Extra.of("CUresult cuGraphExecUpdate(CUgraphExec, CUgraph, CUgraphNode *, CUgraphExecUpdateResult *)"),
+          Extra.of("CUresult cuGraphInstantiate(CUgraphExec *, CUgraph, CUgraphNode *, char *, size_t)"),
+          Extra.of("CUresult cuGraphInstantiate_v2(CUgraphExec *, CUgraph, CUgraphNode *, char *, size_t)"),
+          Extra.of("CUresult cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice)"),
+          Extra.of("CUresult cuMemAllocHost(void **, unsigned)"),
+          Extra.of("CUresult cuMemcpy2D(const CUDA_MEMCPY2D_v1 *)"),
+          Extra.of("CUresult cuMemcpy2DAsync(const CUDA_MEMCPY2D_v1 *, CUstream)"),
+          Extra.of("CUresult cuMemcpy3D(const CUDA_MEMCPY3D_v1 *)"),
+          Extra.of("CUresult cuMemcpy3DAsync(const CUDA_MEMCPY3D_v1 *, CUstream)"),
+          Extra.of("CUresult cuMemGetInfo(unsigned int *, unsigned int *)"),
+          Extra.of("CUresult cuMemPrefetchAsync(CUdeviceptr, size_t, CUdevice, CUstream)"),
+          Extra.of("CUresult cuModuleGetGlobal(CUdeviceptr_v1 *, unsigned *, CUmodule, const char *)"),
+          Extra.of("CUresult cuProfilerStart()"),
+          Extra.of("CUresult cuProfilerStop()"),
+          Extra.of("CUresult cuStreamGetCaptureInfo(CUstream, CUstreamCaptureStatus *, cuuint64_t *)"),
+          Extra.of(
+            "CUresult cuStreamGetCaptureInfo_v2(CUstream, CUstreamCaptureStatus *, cuuint64_t *, CUgraph *, const CUgraphNode **, size_t *)"
+          )
+        ),
+        leading = Vector("#define __CUDA_API_VERSION_INTERNAL 1")
+      ))
     ),
     Platform(
       "hip",
