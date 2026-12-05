@@ -14,11 +14,13 @@ function(gemstone_boundary_test)
     gemstone_project_target(${library})
     target_include_directories(${library} SYSTEM PRIVATE ${ARG_INCLUDE_DIRECTORIES})
     target_include_directories(${library} PRIVATE "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}" "${generated}" "${source_directory}")
-    target_compile_definitions(${library} PRIVATE ${ARG_DEFINITIONS})
+    target_compile_definitions(${library} PRIVATE ${ARG_DEFINITIONS} "GEMSTONE_LIBC_PREFIX=\"gemstone_test_\"")
     target_compile_options(${library} PRIVATE -Wno-deprecated-declarations)
   endforeach()
-  target_compile_definitions(${prefix}_fault_boundary PRIVATE "GEMSTONE_FAULT_LABEL=\"gemstone_impl_\"")
-  target_compile_definitions(${prefix}_fault_control PRIVATE "GEMSTONE_FAULT_LABEL=\"\"")
+  target_compile_definitions(${prefix}_fault_boundary PRIVATE
+    "GEMSTONE_FAULT_LABEL=\"gemstone_impl_\"" "GEMSTONE_FAULT_LIBC_LABEL=\"gemstone_impl_\"")
+  target_compile_definitions(${prefix}_fault_control PRIVATE
+    "GEMSTONE_FAULT_LABEL=\"\"" "GEMSTONE_FAULT_LIBC_LABEL=\"gemstone_test_\"")
 
   foreach(variant IN ITEMS boundary control)
     set(executable ${prefix}_fault_${variant}_test)
@@ -26,7 +28,7 @@ function(gemstone_boundary_test)
     gemstone_test_target(${executable})
     target_include_directories(${executable} SYSTEM PRIVATE ${ARG_INCLUDE_DIRECTORIES})
     target_include_directories(${executable} PRIVATE "${generated}")
-    target_compile_definitions(${executable} PRIVATE ${ARG_DEFINITIONS}
+    target_compile_definitions(${executable} PRIVATE ${ARG_DEFINITIONS} "GEMSTONE_LIBC_PREFIX=\"gemstone_test_\""
       "GEMSTONE_FAULT_CASES_HEADER=\"${prefix}_fault_cases.hpp\"" GEMSTONE_FAULT_CASES=gemstone::fault::${ARG_CASES})
     target_compile_options(${executable} PRIVATE -Wno-deprecated-declarations)
     target_link_libraries(${executable} PRIVATE ${prefix}_fault_${variant})

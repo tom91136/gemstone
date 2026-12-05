@@ -138,45 +138,37 @@ GEMSTONE_PUBLIC_API int openat64(int directory, const char *path, int flags, ...
   return real(directory, path, flags, mode);
 }
 
-// the sysroot's glibc defines these as inline wrappers, so the labels pin the exported names
-GEMSTONE_PUBLIC_API int gemstone_stat(const char *path, struct stat *status) noexcept __asm__("stat");
-GEMSTONE_PUBLIC_API int gemstone_stat64(const char *path, struct stat64 *status) noexcept __asm__("stat64");
-GEMSTONE_PUBLIC_API int gemstone_lstat(const char *path, struct stat *status) noexcept __asm__("lstat");
-GEMSTONE_PUBLIC_API int gemstone_lstat64(const char *path, struct stat64 *status) noexcept __asm__("lstat64");
-GEMSTONE_PUBLIC_API int gemstone_fstatat(int directory, const char *path, struct stat *status, int flags) noexcept __asm__("fstatat");
-GEMSTONE_PUBLIC_API int gemstone_fstatat64(int directory, const char *path, struct stat64 *status, int flags) noexcept __asm__("fstatat64");
-
-GEMSTONE_PUBLIC_API int gemstone_stat(const char *path, struct stat *status) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_stat(const char *path, struct stat *status) {
   return describePresented(path, status) ? 0 : passThrough(AT_FDCWD, path, status, 0);
 }
 
-GEMSTONE_PUBLIC_API int gemstone_stat64(const char *path, struct stat64 *status) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_stat64(const char *path, struct stat64 *status) {
   return describePresented(path, status) ? 0 : passThrough(AT_FDCWD, path, status, 0);
 }
 
-GEMSTONE_PUBLIC_API int gemstone_lstat(const char *path, struct stat *status) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_lstat(const char *path, struct stat *status) {
   return describePresented(path, status) ? 0 : passThrough(AT_FDCWD, path, status, AT_SYMLINK_NOFOLLOW);
 }
 
-GEMSTONE_PUBLIC_API int gemstone_lstat64(const char *path, struct stat64 *status) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_lstat64(const char *path, struct stat64 *status) {
   return describePresented(path, status) ? 0 : passThrough(AT_FDCWD, path, status, AT_SYMLINK_NOFOLLOW);
 }
 
-GEMSTONE_PUBLIC_API int gemstone_fstatat(int directory, const char *path, struct stat *status, int flags) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_fstatat(int directory, const char *path, struct stat *status, int flags) {
   return describePresented(path, status) ? 0 : passThrough(directory, path, status, flags);
 }
 
-GEMSTONE_PUBLIC_API int gemstone_fstatat64(int directory, const char *path, struct stat64 *status, int flags) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_fstatat64(int directory, const char *path, struct stat64 *status, int flags) {
   return describePresented(path, status) ? 0 : passThrough(directory, path, status, flags);
 }
 
-GEMSTONE_PUBLIC_API int access(const char *path, int mode) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_access(const char *path, int mode) {
   if (const auto node = presented(path)) return accessible(*node, mode);
   static const auto real = next<int (*)(const char *, int)>("access");
   return real(path, mode);
 }
 
-GEMSTONE_PUBLIC_API int faccessat(int directory, const char *path, int mode, int flags) noexcept {
+GEMSTONE_PUBLIC_API int gemstone_faccessat(int directory, const char *path, int mode, int flags) {
   if (const auto node = presented(path)) return accessible(*node, mode);
   static const auto real = next<int (*)(int, const char *, int, int)>("faccessat");
   return real(directory, path, mode, flags);

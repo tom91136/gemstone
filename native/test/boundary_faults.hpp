@@ -7,7 +7,7 @@
 
 namespace gemstone::fault {
 
-enum class Kind { Status, Handle, Pointer, Text, Terminating };
+enum class Kind { Status, Handle, Pointer, Text, Terminating, Libc };
 
 struct Case {
   const char *name;

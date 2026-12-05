@@ -174,6 +174,46 @@ class GenerateNativeBindingsSuite extends Suite {
     leading = Vector("#define LEGACY 1")
   )
 
+  test("a library function reports failure through errno under its own symbol") {
+    val input = manifest()
+    surface(input, "cuda-driver")("functions") = boundaryFunctions
+    val libc = policy().copy(extras =
+      Vector(Extra.libc("int cuOpen(const char *, int, ...)"), Extra.libc("int cuStat(const char *)", Some("stat")))
+    )
+    fixture(input) { (manifest, output) =>
+      generate(manifest, output, partial(Coverage.Partial(boundaryStatuses, implemented), Some(libc)))
+      val files   = snapshot(output)
+      val names   = files("cuda/gemstone_cuda_impl_names.h")
+      val headers = files("cuda/gemstone_cuda_boundaries.h")
+      val source  = files("cuda/gemstone_cuda_boundaries.cpp")
+      assert(names.contains("int cuOpen(const char *, int, ...) __asm__(\"gemstone_impl_cuOpen\");"), names)
+      assert(names.contains("int cuStat(const char *) __asm__(\"gemstone_impl_stat\");"), names)
+      assert(
+        headers.contains(
+          "gemstone_boundary_cuOpen(const char *, int, ...) noexcept __asm__(GEMSTONE_LIBC_PREFIX \"cuOpen\")"
+        ),
+        headers
+      )
+      assert(
+        headers.contains("gemstone_boundary_stat(const char *) noexcept __asm__(GEMSTONE_LIBC_PREFIX \"stat\")"),
+        headers
+      )
+      assert(source.contains("va_start(arguments, p1);"), source)
+      assert(
+        source.contains(
+          "try { return cuOpen(p0, p1, p2); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; }"
+        ),
+        source
+      )
+      assert(
+        source.contains("try { return cuStat(p0); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; }"),
+        source
+      )
+      assert(files("cuda/gemstone_cuda_exports.txt").contains("stat\tlibc"), files("cuda/gemstone_cuda_exports.txt"))
+      assert(files("cuda/gemstone_cuda_faults.cpp").contains("__asm__(GEMSTONE_FAULT_LIBC_LABEL \"stat\")"))
+    }
+  }
+
   test("a renamed function takes a macro in place of an asm label") {
     val input = manifest()
     surface(input, "cuda-driver")("functions") = boundaryFunctions

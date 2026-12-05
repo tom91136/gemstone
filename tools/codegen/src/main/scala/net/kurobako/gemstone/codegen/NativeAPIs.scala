@@ -42,12 +42,23 @@ object NativeAPIs {
   /** Results of `cType` report a failure with `outOfMemory` for `std::bad_alloc` and `unknown` for anything else. */
   case class Failure(cType: String, outOfMemory: String, unknown: String)
 
-  /** A function the hand-written sources define under an exported name the manifest does not declare. */
-  case class Extra(name: String, returnType: String, parameters: Vector[String])
+  /** A hand-written export outside the manifest. A `libc` export replaces a C library function, so it reports failure
+    * through `errno`, and its exported `symbol` differs from the identifier when the sources avoid the library header.
+    */
+  case class Extra(
+      name: String,
+      returnType: String,
+      parameters: Vector[String],
+      libc: Boolean = false,
+      symbol: Option[String] = None
+  )
 
   object Extra {
 
     /** Reads `return name(type, type)`, where parameters carry no names. */
+    def libc(declaration: String, symbol: Option[String] = None): Extra =
+      of(declaration).copy(libc = true, symbol = symbol)
+
     def of(declaration: String): Extra = {
       val open  = declaration.indexOf('(')
       val head  = declaration.substring(0, open).trim
@@ -427,7 +438,30 @@ hsa_signal_xor_acq_rel hsa_signal_xor_acquire hsa_signal_xor_relaxed hsa_signal_
 hsa_signal_xor_scacq_screl hsa_signal_xor_scacquire hsa_signal_xor_screlease hsa_status_string
 hsa_system_extension_supported hsa_system_get_info hsa_system_get_major_extension_table
 hsa_system_major_extension_supported""")
-      )
+      ),
+      Some(Boundary(
+        Vector(Failure("hsa_status_t", "HSA_STATUS_ERROR_OUT_OF_RESOURCES", "HSA_STATUS_ERROR")),
+        extras = Vector(
+          Extra.of(
+            "hsa_status_t gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t)"
+          ),
+          Extra.of(
+            "hsa_status_t gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t)"
+          ),
+          Extra.libc("int gemstone_access(const char *, int)", Some("access")),
+          Extra.libc("int gemstone_faccessat(int, const char *, int, int)", Some("faccessat")),
+          Extra.libc("int gemstone_fstatat(int, const char *, struct stat *, int)", Some("fstatat")),
+          Extra.libc("int gemstone_fstatat64(int, const char *, struct stat64 *, int)", Some("fstatat64")),
+          Extra.libc("int gemstone_lstat(const char *, struct stat *)", Some("lstat")),
+          Extra.libc("int gemstone_lstat64(const char *, struct stat64 *)", Some("lstat64")),
+          Extra.libc("int gemstone_stat(const char *, struct stat *)", Some("stat")),
+          Extra.libc("int gemstone_stat64(const char *, struct stat64 *)", Some("stat64")),
+          Extra.libc("int open(const char *, int, ...)"),
+          Extra.libc("int open64(const char *, int, ...)"),
+          Extra.libc("int openat(int, const char *, int, ...)"),
+          Extra.libc("int openat64(int, const char *, int, ...)")
+        )
+      ))
     ),
     Platform(
       "hsakmt",

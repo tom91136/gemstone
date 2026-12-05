@@ -39,10 +39,8 @@
 #include "gemstone/hsa/device_model.hpp"
 #include "gemstone/hsa/doorbell_monitor.hpp"
 #include "gemstone/hsa/executable_metadata.hpp"
-#include "gemstone/hsa/global.hpp"
 #include "gemstone/hsa/hostcall.hpp"
 #include "gemstone/hsa/images.hpp"
-#include "gemstone/hsa/memory_copy.hpp"
 #include "gemstone/hsa/target.hpp"
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
@@ -1031,25 +1029,31 @@ extern "C" hsa_status_t hsa_system_get_info(hsa_system_info_t attribute, void *v
   }
 }
 
+#ifdef GEMSTONE_HSA_RUNTIME_LIBRARY
+  #define GEMSTONE_EXPORTED(name) gemstone_boundary_##name
+#else
+  #define GEMSTONE_EXPORTED(name) name
+#endif
+
 // The images extension is the one public table; others are rejected rather than published as null functions.
 extern "C" hsa_status_t hsa_system_get_major_extension_table(uint16_t extension, uint16_t versionMajor, size_t size, void *table) {
   traceApiCall("hsa_system_get_major_extension_table", extension, versionMajor);
   if (const auto status = requireInitialised(state()); status != HSA_STATUS_SUCCESS) return status;
   if (extension != HSA_EXTENSION_IMAGES || versionMajor != 1 || !table) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   hsa_ext_images_1_pfn_t images{};
-  images.hsa_ext_image_get_capability = hsa_ext_image_get_capability;
-  images.hsa_ext_image_data_get_info = hsa_ext_image_data_get_info;
-  images.hsa_ext_image_create = hsa_ext_image_create;
-  images.hsa_ext_image_destroy = hsa_ext_image_destroy;
-  images.hsa_ext_image_copy = hsa_ext_image_copy;
-  images.hsa_ext_image_import = hsa_ext_image_import;
-  images.hsa_ext_image_export = hsa_ext_image_export;
-  images.hsa_ext_image_clear = hsa_ext_image_clear;
+  images.hsa_ext_image_get_capability = GEMSTONE_EXPORTED(hsa_ext_image_get_capability);
+  images.hsa_ext_image_data_get_info = GEMSTONE_EXPORTED(hsa_ext_image_data_get_info);
+  images.hsa_ext_image_create = GEMSTONE_EXPORTED(hsa_ext_image_create);
+  images.hsa_ext_image_destroy = GEMSTONE_EXPORTED(hsa_ext_image_destroy);
+  images.hsa_ext_image_copy = GEMSTONE_EXPORTED(hsa_ext_image_copy);
+  images.hsa_ext_image_import = GEMSTONE_EXPORTED(hsa_ext_image_import);
+  images.hsa_ext_image_export = GEMSTONE_EXPORTED(hsa_ext_image_export);
+  images.hsa_ext_image_clear = GEMSTONE_EXPORTED(hsa_ext_image_clear);
   images.hsa_ext_sampler_create = [](hsa_agent_t, const hsa_ext_sampler_descriptor_t *, hsa_ext_sampler_t *) { return NoSamplers; };
   images.hsa_ext_sampler_destroy = [](hsa_agent_t, hsa_ext_sampler_t) { return NoSamplers; };
-  images.hsa_ext_image_get_capability_with_layout = hsa_ext_image_get_capability_with_layout;
-  images.hsa_ext_image_data_get_info_with_layout = hsa_ext_image_data_get_info_with_layout;
-  images.hsa_ext_image_create_with_layout = hsa_ext_image_create_with_layout;
+  images.hsa_ext_image_get_capability_with_layout = GEMSTONE_EXPORTED(hsa_ext_image_get_capability_with_layout);
+  images.hsa_ext_image_data_get_info_with_layout = GEMSTONE_EXPORTED(hsa_ext_image_data_get_info_with_layout);
+  images.hsa_ext_image_create_with_layout = GEMSTONE_EXPORTED(hsa_ext_image_create_with_layout);
   images.hsa_ext_sampler_create_v2 = [](hsa_agent_t, const hsa_ext_sampler_descriptor_v2_t *, hsa_ext_sampler_t *) { return NoSamplers; };
   std::memcpy(table, &images, std::min(size, sizeof(images)));
   return HSA_STATUS_SUCCESS;

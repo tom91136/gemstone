@@ -9,7 +9,17 @@ import NativeAPIs.*
 object NativeBoundary {
 
   /** A C function signature, with parameter types only. */
-  case class Signature(name: String, returnType: String, parameters: Vector[String]) {
+  case class Signature(
+      name: String,
+      returnType: String,
+      parameters: Vector[String],
+      libc: Boolean = false,
+      symbol: Option[String] = None
+  ) {
+    def exported: String = symbol.getOrElse(name)
+
+    def variadic: Boolean = parameters.lastOption.contains("...")
+
     private def result: String = if (returnType.endsWith("*")) returnType else s"$returnType "
 
     def declaration(declared: String, suffix: String = ""): String =
@@ -17,12 +27,15 @@ object NativeBoundary {
 
     def definition(declared: String, suffix: String = ""): String = {
       val named = parameters.zipWithIndex.map((parameter, index) =>
-        if (parameter.contains("(*)")) parameter.replace("(*)", s"(*p$index)") else s"$parameter p$index"
+        if (parameter == "...") parameter
+        else if (parameter.contains("(*)")) parameter.replace("(*)", s"(*p$index)")
+        else s"$parameter p$index"
       )
       s"$result$declared(${named.mkString(", ")})$suffix"
     }
 
-    def arguments: String = parameters.indices.map(index => s"p$index").mkString(", ")
+    def arguments: String =
+      parameters.indices.filterNot(index => parameters(index) == "...").map(index => s"p$index").mkString(", ")
   }
 
   private enum Kind derives CanEqual {
@@ -31,13 +44,17 @@ object NativeBoundary {
     case Pointer
     case Text
     case Terminating
+    case Libc
   }
 
   def implName(name: String): String = s"gemstone_impl_$name"
 
   def boundaryName(name: String): String = s"gemstone_boundary_$name"
 
-  private def classify(policy: Boundary, signature: Signature): Kind = {
+  private def classify(policy: Boundary, signature: Signature): Kind =
+    if (signature.libc) Kind.Libc else classifyApi(policy, signature)
+
+  private def classifyApi(policy: Boundary, signature: Signature): Kind = {
     val failures = policy.failures.map(failure => failure.cType -> failure).toMap
     val result   = signature.returnType.trim
     val reported = signature.parameters.lastOption.filter(_.endsWith(" *")).flatMap(last =>
@@ -56,9 +73,29 @@ object NativeBoundary {
   private def code(failure: Failure): String =
     s"gemstone::boundary::failure<${failure.cType}>(${failure.outOfMemory}, ${failure.unknown})"
 
+  // the open family takes its creation mode from the variadic arguments, which the implementation reads again as a fixed one
+  private def libcBody(signature: Signature): String = {
+    val flags = s"p${signature.parameters.size - 2}"
+    val mode  = s"p${signature.parameters.size - 1}"
+    val read  =
+      if (!signature.variadic) ""
+      else
+        s"""  mode_t $mode = 0;
+           |  if (($flags & O_CREAT) != 0 || ($flags & O_TMPFILE) == O_TMPFILE) {
+           |    va_list arguments;
+           |    va_start(arguments, $flags);
+           |    $mode = va_arg(arguments, mode_t);
+           |    va_end(arguments);
+           |  }
+           |""".stripMargin
+    val arguments = if (signature.variadic) s"${signature.arguments}, $mode" else signature.arguments
+    s"""$read  try { return ${signature.name}($arguments); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }"""
+  }
+
   private def body(signature: Signature, kind: Kind): String = {
     val call = s"${signature.name}(${signature.arguments})"
     kind match {
+      case Kind.Libc            => libcBody(signature)
       case Kind.Status(failure) => s"  try { return $call; } catch (...) { return ${code(failure)}; }"
       case Kind.Handle(failure) =>
         val last = s"p${signature.parameters.size - 1}"
@@ -76,8 +113,8 @@ object NativeBoundary {
   }
 
   private def check(signature: Signature, kind: Kind): String = {
-    val name                       = boundaryName(signature.name)
-    val zeros                      = signature.parameters.map(parameter => s"zero<$parameter>()")
+    val name                       = boundaryName(signature.exported)
+    val zeros                      = signature.parameters.filterNot(_ == "...").map(parameter => s"zero<$parameter>()")
     def call                       = s"$name(${zeros.mkString(", ")})"
     def expected(failure: Failure) = s"(outOfMemory ? ${failure.outOfMemory} : ${failure.unknown})"
     val (kindName, lambda)         = kind match {
@@ -92,8 +129,13 @@ object NativeBoundary {
       case Kind.Text    =>
         ("Text", s"[](bool) { return std::string_view($call) == gemstone::boundary::UnknownFailureText; }")
       case Kind.Terminating => ("Terminating", s"[](bool) { $call; return false; }")
+      case Kind.Libc        =>
+        (
+          "Libc",
+          s"[](bool outOfMemory) { errno = 0; return $call == -1 && errno == (outOfMemory ? ENOMEM : EIO); }"
+        )
     }
-    s"""  Case{.name = "${signature.name}", .kind = Kind::$kindName, .check = $lambda},"""
+    s"""  Case{.name = "${signature.exported}", .kind = Kind::$kindName, .check = $lambda},"""
   }
 
   /** Signatures of the functions the hand-written sources define, sorted by exported name. */
@@ -108,9 +150,12 @@ object NativeBoundary {
         val open = function.functionType.indexOf('(')
         Signature(function.name.raw, function.functionType.substring(0, open).trim, function.parameters.map(_.raw))
     }
-    val clash = policy.extras.map(_.name).toSet.intersect(functions.map(_.name.raw).toSet)
+    val clash =
+      policy.extras.map(extra => extra.symbol.getOrElse(extra.name)).toSet.intersect(functions.map(_.name.raw).toSet)
     require(clash.isEmpty, s"extra functions declared by the manifest: ${clash.toVector.sorted}")
-    (manifest ++ policy.extras.map(extra => Signature(extra.name, extra.returnType, extra.parameters))).sortBy(_.name)
+    (manifest ++ policy.extras.map(extra =>
+      Signature(extra.name, extra.returnType, extra.parameters, extra.libc, extra.symbol)
+    )).sortBy(_.exported)
   }
 
   /** The generated sources of the boundary, keyed by file name. `stubs` are the exported functions that are generated
@@ -125,7 +170,7 @@ object NativeBoundary {
   ): Vector[(String, String)] = {
     val prefix      = s"gemstone_${platform.name}"
     val definitions = this.definitions(functions, implemented, policy)
-    val defined     = definitions.map(_.name).toSet
+    val defined     = definitions.map(_.exported).toSet
     require(
       policy.aliases.map(_._1).distinct.size == policy.aliases.size,
       s"${platform.name}: duplicate boundary alias"
@@ -138,13 +183,14 @@ object NativeBoundary {
       require(!defined(alias) && !stubs(alias), s"${platform.name}: alias $alias is also defined or unsupported")
     }
     val kinds   = definitions.map(signature => signature -> classify(policy, signature))
-    val exports = definitions.map(_.name -> "boundary") ++ policy.aliases.map(_._1 -> "alias") ++
+    val exports = definitions.map(signature => signature.exported -> (if (signature.libc) "libc" else "boundary")) ++
+      policy.aliases.map(_._1 -> "alias") ++
       stubs.toVector.map(_ -> "stub")
     val macros   = policy.renamed.map(name => s"#define $name ${implName(name)}")
     val includes = (macros ++ policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
 
     val labels = definitions.filterNot(signature => policy.renamed.contains(signature.name)).map(signature =>
-      signature.declaration(signature.name, " __asm__(\"" + implName(signature.name) + "\");")
+      signature.declaration(signature.name, " __asm__(\"" + implName(signature.exported) + "\");")
     )
     val names =
       s"""#pragma once
@@ -156,20 +202,24 @@ object NativeBoundary {
          |}
          |""".stripMargin
 
+    val libcs        = definitions.exists(_.libc)
     val declarations = definitions.map(signature =>
       signature.declaration(
-        boundaryName(signature.name),
-        " noexcept __asm__(\"" + signature.name + "\") GEMSTONE_PUBLIC_API;"
+        boundaryName(signature.exported),
+        " noexcept __asm__(" + (if (signature.libc) "GEMSTONE_LIBC_PREFIX " else "") + "\"" + signature.exported +
+          "\") GEMSTONE_PUBLIC_API;"
       )
     ) ++ policy.aliases.map((alias, target) =>
       s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(\"$alias\") GEMSTONE_PUBLIC_API;"
     )
+    val libcPrefix =
+      if (libcs) "\n\n#ifndef GEMSTONE_LIBC_PREFIX\n#define GEMSTONE_LIBC_PREFIX \"\"\n#endif" else ""
     val boundaries =
       s"""#pragma once
          |
          |#include <gemstone/export.h>
          |
-         |#include "${prefix}_impl_names.h"
+         |#include "${prefix}_impl_names.h"$libcPrefix
          |
          |extern "C" {
          |${declarations.mkString("\n")}
@@ -178,13 +228,15 @@ object NativeBoundary {
 
     val definitionsSource =
       kinds.map((signature, kind) =>
-        s"${signature.definition(boundaryName(signature.name), " noexcept")} {\n${body(signature, kind)}\n}"
+        s"${signature.definition(boundaryName(signature.exported), " noexcept")} {\n${body(signature, kind)}\n}"
       ).mkString("\n\n")
     val aliasSource = policy.aliases.map((alias, target) =>
       s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __attribute__((alias(\"$target\")));"
     ).mkString("\n")
+    val libcIncludes =
+      if (libcs) "#include <cerrno>\n#include <cstdarg>\n\n#include <fcntl.h>\n\n" else ""
     val boundarySource =
-      s"""#include <gemstone/boundary.hpp>
+      s"""$libcIncludes#include <gemstone/boundary.hpp>
          |
          |#include "${prefix}_boundaries.h"
          |
@@ -196,10 +248,15 @@ object NativeBoundary {
          |""".stripMargin
 
     val faultDefinitions = definitions.map { signature =>
-      val fault = s"gemstone_fault_${signature.name}"
-      signature.declaration(fault, " __asm__(GEMSTONE_FAULT_LABEL \"" + signature.name + "\");") + "\n" +
+      val fault = s"gemstone_fault_${signature.exported}"
+      val label = if (signature.libc) "GEMSTONE_FAULT_LIBC_LABEL" else "GEMSTONE_FAULT_LABEL"
+      signature.declaration(fault, s" __asm__($label \"" + signature.exported + "\");") + "\n" +
         signature.declaration(fault, " { gemstone::fault::raise(); }")
     }
+    val faultLibc =
+      if (libcs)
+        "\n#ifndef GEMSTONE_FAULT_LIBC_LABEL\n#error \"GEMSTONE_FAULT_LIBC_LABEL selects the symbol prefix the faulting C library functions take\"\n#endif"
+      else ""
     val faultSource =
       s"""#include <boundary_faults.hpp>
          |
@@ -207,7 +264,7 @@ object NativeBoundary {
          |
          |#ifndef GEMSTONE_FAULT_LABEL
          |#error "GEMSTONE_FAULT_LABEL selects the symbol prefix the faulting functions take"
-         |#endif
+         |#endif$faultLibc
          |
          |extern "C" {
          |${faultDefinitions.mkString("\n")}
@@ -217,7 +274,7 @@ object NativeBoundary {
     val calls =
       s"""#pragma once
          |
-         |#include <string_view>
+         |${if (libcs) "#include <cerrno>\n" else ""}#include <string_view>
          |
          |#include <boundary_faults.hpp>
          |#include <gemstone/boundary.hpp>

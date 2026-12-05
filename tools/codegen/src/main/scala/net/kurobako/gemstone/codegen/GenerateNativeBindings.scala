@@ -62,7 +62,7 @@ object GenerateNativeBindings {
       case Coverage.Vulkan   => (Set.empty[String], Set.empty[String])
     }
     val boundaryNames = platform.boundary.fold(Set.empty[String])(policy =>
-      NativeBoundary.definitions(functions, implemented, policy).map(_.name).toSet ++ policy.aliases.map(_._1)
+      NativeBoundary.definitions(functions, implemented, policy).map(_.exported).toSet ++ policy.aliases.map(_._1)
     )
     val dispatch = surfaces.flatMap(_.dispatchTable).map(
       s"${prefix}_dispatch.hpp" -> dispatchTable(platform, functions, _, boundaryNames)
