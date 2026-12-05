@@ -17,3 +17,7 @@ gemstone_require_abi_implementations(
   TARGET gemstone_nvml
   PLATFORM nvml
   EXPORT "nvml*")
+
+if(BUILD_TESTING)
+  gemstone_boundary_test(PLATFORM nvml CASES nvmlCases INCLUDE_DIRECTORIES "${NVML_INCLUDE_DIR}")
+endif()

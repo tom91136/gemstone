@@ -613,7 +613,11 @@ nvmlSystemGetCudaDriverVersion_v2
 nvmlSystemGetDriverVersion
 nvmlSystemGetNVMLVersion
 nvmlSystemGetProcessName""")
-      )
+      ),
+      Some(Boundary(
+        Vector(Failure("nvmlReturn_t", "NVML_ERROR_MEMORY", "NVML_ERROR_UNKNOWN")),
+        extras = Vector(Extra.of("nvmlReturn_t nvmlInternalGetExportTable(const void **, const void *)"))
+      ))
     ),
     Platform(
       "rocm_smi",
