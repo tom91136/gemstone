@@ -152,6 +152,15 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
   case budget. The 87 later pass-to-fail cases and three skip-to-fail cases per seeded schedule are collateral, and
   the for-each and adjacent-difference failures are one defect. The HIP full set (1009 cases over four
   schedules) is stable with no race. This is emulator work, not a suite fix.
+- Global-race corpus runs on the rebased tree (`b893e2e4`, `races` enables shared and global): `cuda-ptx/sm_89` is
+  clean over 1009 cases and fixed, `random:1`, `pct:5:2` (0 races); `sycl` shard 0 is clean over 794 cases and the
+  same three schedules (0 races, 0 seed-dependent). `hip/gfx906` reports 1145 lines in 70 cases, all in code linked
+  into the `unified` binary: 68 rocPRIM/thrust lookback-scan, partition, and unique cases whose release/acquire flag
+  idiom the AMDGPU hook does not order; the GWS grid barrier in `cooperative/hip/grid-sync` (the shadow's grid
+  barrier is NVIDIA-only); and the intentional overlapping writes in `runtime/hip/device_malloc/concurrent-threads`.
+  The HIP route is not a clean race gate until the AMDGPU release/acquire and grid-barrier hooks are complete, and
+  a vendor-library attribution rule that does not depend on the module path is needed for code linked into the test
+  binary.
 
 ## Checks
 
