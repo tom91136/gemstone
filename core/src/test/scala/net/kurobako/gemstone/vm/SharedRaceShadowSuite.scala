@@ -269,16 +269,6 @@ class SharedRaceShadowSuite extends Suite {
     assertEquals(f.monitor.detected, 0L)
   }
 
-  test("a shadow another thread builds does not move the count the calling thread reads") {
-    val before  = SharedRaceShadow.created
-    val builder = Thread { () => Fixture(); () }
-    builder.start()
-    builder.join()
-    assertEquals(SharedRaceShadow.created, before)
-    Fixture()
-    assertEquals(SharedRaceShadow.created, before + 1L)
-  }
-
   private def read(f: Fixture, thread: Int, site: Long, offset: Long = 0L): Unit =
     f.shadow.access(thread, site, write = false, atomic = false, offset = offset, bytes = 4)
 

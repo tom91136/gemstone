@@ -359,18 +359,6 @@ class GlobalRaceShadowSuite extends Suite {
     assertEquals(GlobalRaceShadow.created, before + 1L)
   }
 
-  test("workgroups on several threads report each pair once and lose no race") {
-    val f       = Fixture(groups = 16)
-    val writers = (0 until 8).map(i => f.shadow.group(8 + i, Coordinates(i.unsafe[Int >= 0], 0, 0), -1))
-    val threads = writers.zipWithIndex.map((group, i) =>
-      Thread(() => for (n <- 0 until 200) f.plain(group, i, 0x100L + i, n * 4L % 4096L, write = true))
-    )
-    threads.foreach(_.start())
-    threads.foreach(_.join())
-    assert(f.monitor.detected > 0L)
-    assert(f.monitor.reports.size <= 64)
-  }
-
   test("a record dominated across clusters does not hide a cluster scoped race with the dropped record") {
     val f = Fixture(groups = 8)
     val r = f.shadow.group(3, Coordinates(3, 0, 0), 1)

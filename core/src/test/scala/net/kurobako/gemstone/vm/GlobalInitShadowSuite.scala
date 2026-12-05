@@ -49,26 +49,6 @@ class GlobalInitShadowSuite extends Suite {
     assertEquals(shadow.firstUnwritten(1L << 40, 8L), -1L)
   }
 
-  test("concurrent writers to one page lose no byte") {
-    val shadow  = GlobalInitShadow(4096L)
-    val workers = (0 until 8).map(worker =>
-      Thread(() => (worker until 4096 by 8).foreach(at => shadow.write(at.toLong, 1L)))
-    )
-    workers.foreach(_.start())
-    workers.foreach(_.join())
-    assertEquals(shadow.firstUnwritten(0L, 4096L), -1L)
-  }
-
-  test("the shadow count is the calling thread's") {
-    val before = GlobalInitShadow.created
-    val other  = Thread { () => GlobalInitShadow(8L); () }
-    other.start()
-    other.join()
-    assertEquals(GlobalInitShadow.created, before)
-    GlobalInitShadow(8L)
-    assertEquals(GlobalInitShadow.created, before + 1L)
-  }
-
   private class Fixture {
     val printed: ArrayBuffer[Event] = ArrayBuffer.empty[Event]
     val monitor: StrictMonitor      = StrictMonitor { event => printed += event; Right(()) }

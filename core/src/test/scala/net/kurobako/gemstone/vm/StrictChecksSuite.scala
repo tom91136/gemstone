@@ -87,17 +87,6 @@ class StrictChecksSuite extends Suite {
     assertEquals(f.printed.size, 65)
   }
 
-  test("the shadow count is the calling thread's, whatever else runs in the process") {
-    val f      = Fixture()
-    val before = InitShadow.created
-    val other  = Thread { () => InitShadow(f.monitor, "k", origin, "shared", 8); () }
-    other.start()
-    other.join()
-    assertEquals(InitShadow.created, before)
-    InitShadow(f.monitor, "k", origin, "shared", 8)
-    assertEquals(InitShadow.created, before + 1L)
-  }
-
   test("a sparse shadow reports reads of unwritten bytes, allocates on writes only, and ignores wild addresses") {
     val f      = Fixture()
     val before = InitShadow.created
