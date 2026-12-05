@@ -129,11 +129,17 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkAllocateDescriptorSets(VkDevice devi
   try {
     return implVkAllocateDescriptorSets(device, info, sets);
   } catch (...) {
+    const auto result = gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
     if (info && sets) {
-      implVkFreeDescriptorSets(device, info->descriptorPool, info->descriptorSetCount, sets);
+      try {
+        implVkFreeDescriptorSets(device, info->descriptorPool, info->descriptorSetCount, sets);
+      } catch (...) {
+        std::fill_n(sets, info->descriptorSetCount, VK_NULL_HANDLE);
+        return result;
+      }
       std::fill_n(sets, info->descriptorSetCount, VK_NULL_HANDLE);
     }
-    return gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
+    return result;
   }
 }
 
@@ -162,11 +168,17 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkAllocateCommandBuffers(VkDevice devi
   try {
     return implVkAllocateCommandBuffers(device, info, output);
   } catch (...) {
+    const auto result = gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
     if (info && output) {
-      implVkFreeCommandBuffers(device, info->commandPool, info->commandBufferCount, output);
+      try {
+        implVkFreeCommandBuffers(device, info->commandPool, info->commandBufferCount, output);
+      } catch (...) {
+        std::fill_n(output, info->commandBufferCount, VK_NULL_HANDLE);
+        return result;
+      }
       std::fill_n(output, info->commandBufferCount, VK_NULL_HANDLE);
     }
-    return gemstone::boundary::failure<VkResult>(VK_ERROR_OUT_OF_HOST_MEMORY, VK_ERROR_UNKNOWN);
+    return result;
   }
 }
 
