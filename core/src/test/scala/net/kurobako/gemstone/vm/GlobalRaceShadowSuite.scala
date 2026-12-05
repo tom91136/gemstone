@@ -203,6 +203,37 @@ class GlobalRaceShadowSuite extends Suite {
     assertEquals(f.monitor.detected, 0L)
   }
 
+  test("a deferred load takes a publish that a store made while the load was between its check and its read") {
+    val f    = Fixture()
+    val flag = f.at(first, 128L)
+    f.b.access(0, 3L, flag, 4, write = false, strong = true, Device, acquire = true, release = false, deferred = true)
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    f.a.access(0, 2L, flag, 4, write = true, strong = true, Device, acquire = false, release = true)
+    f.b.observe(flag, Device, acquire = true)
+    f.plain(f.b, 0, 4L, 0L, write = false)
+    assertEquals(f.monitor.detected, 0L)
+  }
+
+  test("a load that takes before it reads misses a publish made in between and the data races") {
+    val f    = Fixture()
+    val flag = f.at(first, 128L)
+    f.b.access(0, 3L, flag, 4, write = false, strong = true, Device, acquire = true, release = false)
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    f.a.access(0, 2L, flag, 4, write = true, strong = true, Device, acquire = false, release = true)
+    f.plain(f.b, 0, 4L, 0L, write = false)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
+  test("a deferred load orders nothing until it observes") {
+    val f    = Fixture()
+    val flag = f.at(first, 128L)
+    f.plain(f.a, 0, 1L, 0L, write = true)
+    f.a.access(0, 2L, flag, 4, write = true, strong = true, Device, acquire = false, release = true)
+    f.b.access(0, 3L, flag, 4, write = false, strong = true, Device, acquire = true, release = false, deferred = true)
+    f.plain(f.b, 0, 4L, 0L, write = false)
+    assert(f.monitor.reports.exists(r => r.first.instruction == 1L && r.second.instruction == 4L))
+  }
+
   test("a release fence before a relaxed flag and an acquire fence after a relaxed read order the data") {
     val f = Fixture()
     f.plain(f.a, 0, 1L, 0L, write = true)

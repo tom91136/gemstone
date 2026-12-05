@@ -210,7 +210,8 @@ object GlobalRaceShadow {
       * `strong` access is an atomic, or a load or store the ISA orders, which races with other strong accesses only
       * where a scope leaves the other workgroup out. A `relaxed` store is one the ISA cannot tell from a relaxed atomic
       * store: it races with accesses that are not atomic, and not with a strong access. `acquire` and `release` give it
-      * edges at `scope`. An address that lies in no allocation is not tracked.
+      * edges at `scope`. A `deferred` load leaves taking what earlier stores published to `observe`, which the caller
+      * runs once the load has read its value. An address that lies in no allocation is not tracked.
       */
     def access(
         thread: Int,
@@ -222,18 +223,14 @@ object GlobalRaceShadow {
         scope: Int,
         acquire: Boolean,
         release: Boolean,
-        relaxed: Boolean = false
+        relaxed: Boolean = false,
+        deferred: Boolean = false
     ): Unit = if (bytes > 0 && !shadow.isClosed) shadow.resolve(address, bytes) match {
       case null             => ()
       case located: Located =>
         begin()
         val reaches = strong && scope > Workgroup
-        if (reaches) {
-          val published = shadow.sync(address)
-          if (acquire) published.foreach(_.visibleTo(clock, scope, cluster))
-          else published.foreach(_.visibleTo(laterAcquire(), scope, cluster))
-          if (!write) published.foreach(_.readsVisibleTo(readsSeen, scope, cluster))
-        }
+        if (reaches && !(deferred && !write)) takePublished(address, scope, acquire, write)
         shadow.touch(this, located, thread, site, bytes, write, strong, relaxed, scope)
         if (write && relaxed && scope > Workgroup) {
           val reads = clock.copy()
@@ -253,6 +250,23 @@ object GlobalRaceShadow {
                 shadow.syncFor(address).publish(prior, math.min(fencedScope, scope), cluster)
             }
         }
+    }
+
+    /** Takes what the stores to `address` published, for a strong load that `access` left to run after it read its
+      * value, because a store that the load observed publishes before it writes, and a take before the read can miss
+      * the publication of a store that the read then sees.
+      */
+    def observe(address: Long, scope: Int, acquire: Boolean): Unit =
+      if (!shadow.isClosed && scope > Workgroup) {
+        begin()
+        takePublished(address, scope, acquire, write = false)
+      }
+
+    private def takePublished(address: Long, scope: Int, acquire: Boolean, write: Boolean): Unit = {
+      val published = shadow.sync(address)
+      if (acquire) published.foreach(_.visibleTo(clock, scope, cluster))
+      else published.foreach(_.visibleTo(laterAcquire(), scope, cluster))
+      if (!write) published.foreach(_.readsVisibleTo(readsSeen, scope, cluster))
     }
 
     private def laterAcquire(): Clock = pending match {

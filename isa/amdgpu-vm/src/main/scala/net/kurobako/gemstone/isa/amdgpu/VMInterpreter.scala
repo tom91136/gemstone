@@ -1558,6 +1558,14 @@ private object VMInterpreter {
       val bytes = load.bytes
       strongLoad = load.coherent
       seen(lane, LaunchObserver.AccessKind.Read, at, Math.min(bytes, inRange))
+      val fault = loadedFrom(load, registers, lane, at)
+      if (load.coherent && located == Location.Global && barriers.global != null)
+        barriers.global.nn.observe(at, GlobalRaceShadow.Device, acquire = false)
+      fault
+    }
+
+    private def loadedFrom(load: Instruction.Load, registers: VectorRegisters, lane: Lane, at: Long): Fault | Null = {
+      val bytes = load.bytes
       if (located == Location.Global && inRange < bytes)
         dispatchMemory.readBytes(at, inRange.unsafe[Int >= 0]) match {
           case Left(fault) => fault
@@ -4950,7 +4958,8 @@ private object VMInterpreter {
         scope = GlobalRaceShadow.Device,
         acquire = false,
         release = false,
-        relaxed = relaxed
+        relaxed = relaxed,
+        deferred = strongLoad
       )
     }
 
