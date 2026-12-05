@@ -150,24 +150,21 @@ elseif(CONFORMANCE_BACKEND STREQUAL "hip")
   target_compile_definitions(unified PRIVATE UNIFIED_API_HIP=1)
   set(_unified_rocm_hints "${CMAKE_HIP_COMPILER_ROCM_ROOT}" "$ENV{ROCM_PATH}" /opt/rocm)
   if(CONFORMANCE_HIP_ENABLE_ROCBLAS)
-    set(_unified_rocblas_hints ${_unified_rocm_hints})
-    if(CONFORMANCE_ROCBLAS_REBUILT)
-      list(PREPEND _unified_rocblas_hints /opt/rocblas-rebuilt)
-    endif()
     find_path(ROCBLAS_INCLUDE_DIR rocblas/rocblas.h
-      HINTS ${_unified_rocblas_hints} PATH_SUFFIXES include NO_DEFAULT_PATH REQUIRED)
+      HINTS ${_unified_rocm_hints} PATH_SUFFIXES include NO_DEFAULT_PATH REQUIRED)
     find_library(ROCBLAS_LIBRARY rocblas
-      HINTS ${_unified_rocblas_hints} PATH_SUFFIXES lib lib64 NO_DEFAULT_PATH REQUIRED)
+      HINTS ${_unified_rocm_hints} PATH_SUFFIXES lib lib64 NO_DEFAULT_PATH REQUIRED)
     get_filename_component(ROCBLAS_LIBRARY_DIR "${ROCBLAS_LIBRARY}" DIRECTORY)
     conformance_runtime_plugins("${ROCBLAS_LIBRARY}")
     set(ROCBLAS_TENSILE_LIBRARY_DIR "${ROCBLAS_LIBRARY_DIR}/rocblas/library")
     set(ROCBLAS_TENSILE_AVAILABLE YES)
     foreach(hip_architecture IN LISTS CMAKE_HIP_ARCHITECTURES)
       string(REGEX REPLACE ":.*$" "" hip_architecture_base "${hip_architecture}")
-      file(GLOB rocblas_tensile_code_objects
+      file(GLOB_RECURSE rocblas_tensile_code_objects
         "${ROCBLAS_TENSILE_LIBRARY_DIR}/Kernels.so-*-${hip_architecture_base}*.hsaco")
-      if(NOT EXISTS "${ROCBLAS_TENSILE_LIBRARY_DIR}/TensileLibrary_lazy_${hip_architecture_base}.dat"
-          OR NOT rocblas_tensile_code_objects)
+      file(GLOB_RECURSE rocblas_tensile_libraries
+        "${ROCBLAS_TENSILE_LIBRARY_DIR}/TensileLibrary_lazy_${hip_architecture_base}.dat")
+      if(NOT rocblas_tensile_libraries OR NOT rocblas_tensile_code_objects)
         set(ROCBLAS_TENSILE_AVAILABLE NO)
         message(STATUS
           "rocBLAS has no Tensile kernels for ${hip_architecture_base}; HIP GEMM cases will skip")

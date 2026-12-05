@@ -327,10 +327,10 @@ RUN apt-install ca-certificates curl gpg \
 
 FROM rocm-repository AS hip-base
 ARG DEBIAN_FRONTEND=noninteractive
-RUN apt-install hip-dev rocblas-dev rocprim-dev rocthrust-dev
+RUN apt-install hip-dev
 RUN apt-install rocm-device-libs \
     && rm -rf /usr/include/hip
-RUN apt-install hipcub-dev rocrand-dev hiprand-dev rocfft-dev rocsparse-dev rocsolver-dev libsqlite3-dev
+RUN apt-install libsqlite3-dev
 ENV PATH="/opt/rocm/bin:/opt/rocm/llvm/bin:${PATH}" \
     CC=/opt/rocm/llvm/bin/amdclang \
     CXX=/opt/rocm/llvm/bin/amdclang++ \
@@ -344,23 +344,85 @@ ENV PATH="/opt/rocm/bin:/opt/rocm/llvm/bin:${PATH}" \
 RUN printf '%s\n' /opt/rocm/lib /opt/rocm/llvm/lib \
     > /etc/ld.so.conf.d/conformance.conf && ldconfig
 
-FROM hip-base AS toolchain-hip
+FROM ubuntu-build-base AS rocm-libraries-source
+ARG ROCM_LIBRARIES_URL
+ARG ROCM_LIBRARIES_SHA256
+RUN apt-install curl
+RUN curl -fsSL "${ROCM_LIBRARIES_URL}" -o /tmp/rocm-libraries.tar.gz \
+    && echo "${ROCM_LIBRARIES_SHA256}  /tmp/rocm-libraries.tar.gz" | sha256sum --check --strict \
+    && mkdir /rocm-libraries \
+    && tar -xzf /tmp/rocm-libraries.tar.gz --strip-components=1 -C /rocm-libraries --wildcards \
+       '*/cmake/*' '*/shared/tensile/*' \
+       '*/projects/rocprim/*' '*/projects/hipcub/*' '*/projects/rocthrust/*' '*/projects/rocrand/*' \
+       '*/projects/hiprand/*' '*/projects/rocfft/*' '*/projects/rocblas/*' '*/projects/rocsparse/*' \
+       '*/projects/rocsolver/*' \
+    && rm /tmp/rocm-libraries.tar.gz
+
+# Every math library the conformance cases use is built from one rocm-libraries commit against the packaged HIP headers,
+# into /opt/rocm over hip-dev, for the architectures of the route being built. The packaged math libraries are not
+# installed, so no image mixes the two. With --sysroot CMake has no library architecture and no longer searches
+# lib/x86_64-linux-gnu/cmake, and the Ubuntu msgpack-cxx and fmt configs name /usr/include, so both packages are copied
+# to a prefix the configs resolve to relative to themselves.
+FROM hip-base AS hip-libs
 COPY --from=sysroot /opt/sysroot /opt/sysroot
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
+COPY cmake/Sysroot.cmake cmake/SysrootInitialCache.cmake /opt/conformance-cmake/
 ENV CONFORMANCE_SYSROOT=/opt/sysroot
+RUN apt-install git rocm-cmake libmsgpack-cxx-dev libfmt-dev python3-venv python3-pip
+RUN mkdir -p /opt/extra/include /opt/extra/a/lib/cmake /opt/extra/lib/x86_64-linux-gnu \
+    && cp -a /usr/include/msgpack.hpp /usr/include/msgpack /usr/include/boost /usr/include/fmt /opt/extra/include/ \
+    && cp -a /usr/lib/x86_64-linux-gnu/cmake/msgpack-cxx /usr/lib/x86_64-linux-gnu/cmake/fmt /opt/extra/a/lib/cmake/ \
+    && cp -a /usr/lib/x86_64-linux-gnu/libfmt.* /opt/extra/lib/x86_64-linux-gnu/
+ARG ROCM_LIBRARIES_ARCHITECTURES
+ARG LIB_JOBS=8
+ENV ROCM_LIBRARIES_CMAKE="-C /opt/conformance-cmake/SysrootInitialCache.cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
+ -DCMAKE_PREFIX_PATH=/opt/rocm;/opt/extra/a -DCMAKE_INSTALL_PREFIX=/opt/rocm -DROCM_PATH=/opt/rocm -DROCM_DIR=/opt/rocm \
+ -DROCM_DISABLE_LDCONFIG=ON -DBUILD_TEST=OFF -DBUILD_BENCHMARK=OFF -DBUILD_EXAMPLE=OFF -DBUILD_CLIENTS_TESTS=OFF \
+ -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF"
+RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries \
+    architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
+    && for library in rocprim hipcub rocthrust rocrand hiprand; do \
+         cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/${library} -B /tmp/build-${library} \
+           -DGPU_TARGETS="${architectures}" -DAMDGPU_TARGETS="${architectures}" \
+         && ninja -C /tmp/build-${library} -j "${LIB_JOBS}" install \
+         && rm -rf /tmp/build-${library} || exit 1; \
+       done
+RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries \
+    architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
+    && cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/rocfft -B /tmp/build-rocfft \
+         -DGPU_TARGETS="${architectures}" -DAMDGPU_TARGETS="${architectures}" -DBUILD_CLIENTS_RIDER=OFF \
+    && ninja -C /tmp/build-rocfft -j "${LIB_JOBS}" install \
+    && rm -rf /tmp/build-rocfft
+RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries,rw \
+    architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
+    && cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/rocblas -B /tmp/build-rocblas \
+         -DCMAKE_TOOLCHAIN_FILE=/rocm-libraries/projects/rocblas/toolchain-linux.cmake \
+         -DGPU_TARGETS="${architectures}" -DTensile_ARCHITECTURE="${architectures}" \
+         -DTensile_CODE_OBJECT_VERSION=default -DTensile_LOGIC=asm_full \
+         -DTensile_LIBRARY_FORMAT=msgpack -DTensile_SEPARATE_ARCHITECTURES=ON \
+         -DTensile_LAZY_LIBRARY_LOADING=ON -DBUILD_WITH_HIPBLASLT=OFF \
+    && ninja -C /tmp/build-rocblas -j "${LIB_JOBS}" install \
+    && rm -rf /tmp/build-rocblas
+RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries \
+    architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
+    && for library in rocsparse rocsolver; do \
+         cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/${library} -B /tmp/build-${library} \
+           -DGPU_TARGETS="${architectures}" -DAMDGPU_TARGETS="${architectures}" \
+           -DBUILD_SHARED_LIBS=ON -DBUILD_WITH_SPARSE=OFF \
+         && ninja -C /tmp/build-${library} -j "${LIB_JOBS}" install \
+         && rm -rf /tmp/build-${library} || exit 1; \
+       done
+
+FROM hip-libs AS toolchain-hip
 
 # ROCm's LLVM ships no clang-tidy; upstream parses HIP against the same ROCm tree.
-FROM hip-base AS lint-hip
+FROM hip-libs AS lint-hip
 # ROCm 7.1.1 omits its device library declarations whenever Clang's HIP wrapper is included, and Clang 23 no longer
 # declares them all there.
 COPY patches/hip-device-lib-decls.patch /tmp/hip-device-lib-decls.patch
 RUN patch --batch --fuzz=0 -d /opt/rocm -p1 < /tmp/hip-device-lib-decls.patch
 COPY --from=llvm-tidy /llvm/ /
-COPY --from=sysroot /opt/sysroot /opt/sysroot
-COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
-COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
-ENV CONFORMANCE_SYSROOT=/opt/sysroot
 
 FROM rocm-repository AS hsa-base
 ARG DEBIAN_FRONTEND=noninteractive
@@ -374,48 +436,6 @@ ENV PATH="/opt/rocm/bin:/opt/rocm/llvm/bin:${PATH}" \
 # Make vendor runtimes discoverable by both the loader and CMake dependency scanning.
 RUN printf '%s\n' /opt/rocm/lib /opt/rocm/llvm/lib \
     > /etc/ld.so.conf.d/conformance.conf && ldconfig
-
-FROM toolchain-hip AS rocblas-rebuilt
-COPY cmake/Sysroot.cmake cmake/SysrootInitialCache.cmake /opt/conformance-cmake/
-ARG ROCM_VERSION
-ARG ROCBLAS_SOURCE_SHA256
-ARG TENSILE_REF
-ARG TENSILE_SOURCE_SHA256
-ARG TENSILE_VERSION
-ARG ROCBLAS_ARCHITECTURES
-RUN apt-install git libmsgpack-cxx-dev python3-venv python3-pip
-RUN mkdir -p /opt/msgpack-cxx/include \
-    && ln -s /usr/include/msgpack /usr/include/msgpack.hpp /usr/include/boost /opt/msgpack-cxx/include/ \
-    && printf '%s\n' 'add_library(msgpack-cxx INTERFACE IMPORTED)' \
-       'set_target_properties(msgpack-cxx PROPERTIES INTERFACE_INCLUDE_DIRECTORIES /opt/msgpack-cxx/include)' \
-       > /opt/msgpack-cxx/msgpack-cxx-config.cmake
-RUN curl -fsSL "https://codeload.github.com/ROCm/rocBLAS/tar.gz/refs/tags/rocm-${ROCM_VERSION}" -o /tmp/rocblas.tar.gz \
-    && echo "${ROCBLAS_SOURCE_SHA256}  /tmp/rocblas.tar.gz" | sha256sum --check --strict \
-    && mkdir /opt/rocblas-src \
-    && tar -xzf /tmp/rocblas.tar.gz --strip-components=1 -C /opt/rocblas-src \
-    && rm /tmp/rocblas.tar.gz
-RUN curl -fsSL "https://codeload.github.com/ROCm/Tensile/tar.gz/${TENSILE_REF}" -o /tmp/tensile.tar.gz \
-    && echo "${TENSILE_SOURCE_SHA256}  /tmp/tensile.tar.gz" | sha256sum --check --strict \
-    && mkdir /opt/tensile-src \
-    && tar -xzf /tmp/tensile.tar.gz --strip-components=1 -C /opt/tensile-src \
-    && rm /tmp/tensile.tar.gz
-RUN architectures=$(printf '%s' "${ROCBLAS_ARCHITECTURES}" | tr ',' ';') \
-    && cmake -C /opt/conformance-cmake/SysrootInitialCache.cmake -S /opt/rocblas-src -B /opt/rocblas-build -G Ninja \
-       -DCMAKE_TOOLCHAIN_FILE=/opt/rocblas-src/toolchain-linux.cmake \
-       -DCMAKE_BUILD_TYPE=Release \
-       -DROCM_PATH=/opt/rocm -DROCM_DIR=/opt/rocm -DCMAKE_PREFIX_PATH=/opt/rocm \
-       -DCPACK_PACKAGING_INSTALL_PREFIX=/opt/rocblas-rebuilt \
-       -DCMAKE_INSTALL_PREFIX=/opt/rocblas-rebuilt \
-       -DGPU_TARGETS="${architectures}" -DTensile_ARCHITECTURE="${architectures}" \
-       -DTENSILE_VERSION="${TENSILE_VERSION}" -DTensile_TEST_LOCAL_PATH=/opt/tensile-src \
-       -DTensile_CODE_OBJECT_VERSION=default -DTensile_LOGIC=asm_full \
-       -DTensile_LIBRARY_FORMAT=msgpack -DTensile_SEPARATE_ARCHITECTURES=ON \
-       -DTensile_LAZY_LIBRARY_LOADING=ON -DBUILD_WITH_HIPBLASLT=OFF \
-       -DROCM_DISABLE_LDCONFIG=ON -Dmsgpack-cxx_DIR=/opt/msgpack-cxx \
-    && ninja -C /opt/rocblas-build -j 8 install \
-    && rm -rf /opt/rocblas-src /opt/rocblas-build /opt/tensile-src
-
-FROM rocblas-rebuilt AS rocblas-rebuilt-dev
 
 FROM hsa-base AS toolchain-hsa
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja

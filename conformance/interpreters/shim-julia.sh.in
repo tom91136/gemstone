@@ -39,7 +39,7 @@ library_has_code_object() {
 
 rocblas_missing=0
 if [ -n "${ROCBLAS_TENSILE_LIBPATH-}" ] && [ -n "${CONFORMANCE_TARGET_ARCH-}" ] \
-    && [ ! -f "$ROCBLAS_TENSILE_LIBPATH/TensileLibrary_lazy_${CONFORMANCE_TARGET_ARCH}.dat" ]; then
+    && [ -z "$(find "$ROCBLAS_TENSILE_LIBPATH" -name "TensileLibrary_lazy_${CONFORMANCE_TARGET_ARCH}.dat" -print -quit)" ]; then
   rocblas_missing=1
 fi
 
