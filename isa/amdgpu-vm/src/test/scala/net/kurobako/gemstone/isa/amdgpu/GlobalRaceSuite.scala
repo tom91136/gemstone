@@ -64,14 +64,18 @@ class GlobalRaceSuite extends Suite {
 
   private val dataLoad = Instruction.Load(6, global(0), 4, false, LoadPlacement.Full)
 
-  private def published(release: Vec[Instruction], acquire: Vec[Instruction]): Vec[Instruction] =
+  private def published(
+      release: Vec[Instruction],
+      acquire: Vec[Instruction],
+      flagStore: StoreOrdering = StoreOrdering.Plain
+  ): Vec[Instruction] =
     Vec[Instruction](
       Instruction.VMove64(0, InstructionSource.Constant(data)),
       Instruction.VMove64(2, InstructionSource.Constant(flag)),
       Instruction.VMove(4, InstructionSource.Constant(42L)),
       Instruction.Load(5, global(2), 4, false, LoadPlacement.Full, coherent = true)
     ) ++ acquire ++ Vec[Instruction](dataLoad, dataStore) ++ release ++ Vec[Instruction](
-      Instruction.Store(4, global(2), 4, false),
+      Instruction.Store(4, global(2), 4, false, ordering = flagStore),
       Instruction.End
     )
 
@@ -101,6 +105,21 @@ class GlobalRaceSuite extends Suite {
       Vec.empty
     ).value
     val context = TaskContext(memory, TaskControl(races = races), _ => Right(()))
+    VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty)
+  }
+
+  private def runCooperative(operations: Vec[Instruction], groups: Int, races: RaceMonitor): Either[Fault, Unit] = {
+    val memory = RegionMemory()
+    memory.allocate(AllocationId(1), 512, GuestAddress(data))
+    val kernel = irKernel(operations, codeKernel(groupSegmentSize = 64))
+    val task   = KernelTask.validated(
+      "race_kernel",
+      Dimensions(1, 1, 1),
+      Dimensions(groups.unsafe[Int > 0], 1, 1),
+      Vec.empty,
+      cooperative = true
+    ).value
+    val context = TaskContext(memory, TaskControl(races = Some(races)), _ => Right(()))
     VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty)
   }
 
@@ -140,6 +159,15 @@ class GlobalRaceSuite extends Suite {
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
+  test("a flag acquired through an invalidate of caches the workgroup shares leaves the data racing") {
+    val operations = published(waitStores, Vec(Instruction.CacheInvalidateLocal))
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(dataStore) * 4L
+    val load  = operations.indexOf(dataLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
   test("a flag released after a split store wait with a zero base orders the data") {
     val checked = monitor()
     assertEquals(run(published(waitStoresSplit, invalidate), 2, Some(checked)), Right(()))
@@ -166,5 +194,166 @@ class GlobalRaceSuite extends Suite {
     val inside = monitor()
     assertEquals(run(wild(data + 508L), 1, Some(inside)), Right(()))
     assertEquals(inside.globalPages, 1L)
+  }
+
+  // global_store_dwordx4, s_waitcnt vmcnt(0), then a global_load_dwordx4 glc spin: rocPRIM's look-back on gfx906
+  private def lookback(ordering: StoreOrdering, coherent: Boolean): Vec[Instruction] = Vec[Instruction](
+    Instruction.VMove64(0, InstructionSource.Constant(data)),
+    Instruction.VMove64(2, InstructionSource.Constant(flag)),
+    Instruction.VMove(4, InstructionSource.Constant(1L)),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyLowU32,
+      6,
+      InstructionSource.VectorRegister(5),
+      InstructionSource.Constant(64L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.Xor32,
+      7,
+      InstructionSource.VectorRegister(5),
+      InstructionSource.Constant(1L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyLowU32,
+      8,
+      InstructionSource.VectorRegister(7),
+      InstructionSource.Constant(64L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      0,
+      InstructionSource.VectorRegister(0),
+      InstructionSource.VectorRegister(6),
+      false
+    ),
+    Instruction.VMove64(10, InstructionSource.Constant(data)),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      10,
+      InstructionSource.VectorRegister(10),
+      InstructionSource.VectorRegister(8),
+      false
+    ),
+    Instruction.Store(4, global(0), 4, false, ordering = ordering)
+  ) ++ waitStores ++ Vec[Instruction](
+    Instruction.Load(12, global(10), 4, false, LoadPlacement.Full, coherent = coherent),
+    Instruction.End
+  )
+
+  private def exchange(barrier: Vec[Instruction]): Vec[Instruction] = Vec[Instruction](
+    Instruction.VMove64(0, InstructionSource.Constant(data)),
+    Instruction.VMove64(2, InstructionSource.Constant(flag)),
+    Instruction.VMove(4, InstructionSource.Constant(1L)),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyLowU32,
+      6,
+      InstructionSource.VectorRegister(5),
+      InstructionSource.Constant(64L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.Xor32,
+      7,
+      InstructionSource.VectorRegister(5),
+      InstructionSource.Constant(1L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.MultiplyLowU32,
+      8,
+      InstructionSource.VectorRegister(7),
+      InstructionSource.Constant(64L),
+      false
+    ),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      0,
+      InstructionSource.VectorRegister(0),
+      InstructionSource.VectorRegister(6),
+      false
+    ),
+    Instruction.VMove64(10, InstructionSource.Constant(data)),
+    Instruction.VBinary(
+      VectorBinaryOperation.AddU32,
+      10,
+      InstructionSource.VectorRegister(10),
+      InstructionSource.VectorRegister(8),
+      false
+    ),
+    Instruction.Store(4, global(0), 4, false, ordering = StoreOrdering.Relaxed)
+  ) ++ waitStores ++ barrier ++ Vec[Instruction](
+    Instruction.Load(12, global(10), 4, false, LoadPlacement.Full),
+    Instruction.End
+  )
+
+  private val gridBarrier: Vec[Instruction] =
+    Vec(Instruction.GlobalWaveSync("ds_gws_barrier", GlobalWaveSyncOperation.Barrier, 4, 0))
+
+  test("a store read by every other workgroup after a ds_gws_barrier of the whole grid reports nothing") {
+    val checked = monitor()
+    assertEquals(runCooperative(exchange(gridBarrier), 2, checked), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a store read by another workgroup with no barrier between them reports a race") {
+    val checked = monitor()
+    assertEquals(runCooperative(exchange(Vec.empty), 2, checked), Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("a store with no scope bits read by a glc load in another workgroup reports nothing") {
+    val checked = monitor()
+    assertEquals(run(lookback(StoreOrdering.Relaxed, coherent = true), 2, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a store with device scope bits read by a coherent load in another workgroup reports nothing") {
+    val checked = monitor()
+    assertEquals(run(lookback(StoreOrdering.Device, coherent = true), 2, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a store with no scope bits read by a plain load in another workgroup reports a race") {
+    val checked = monitor()
+    assertEquals(run(lookback(StoreOrdering.Relaxed, coherent = false), 2, Some(checked)), Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("a store with device scope bits read by a plain load in another workgroup reports a race") {
+    val checked = monitor()
+    assertEquals(run(lookback(StoreOrdering.Device, coherent = false), 2, Some(checked)), Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("a plain store read by a glc load in another workgroup reports a race where the target has scope bits") {
+    val checked = monitor()
+    assertEquals(run(lookback(StoreOrdering.Plain, coherent = true), 2, Some(checked)), Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("two workgroups storing one address with no scope bits report a race") {
+    val checked = monitor()
+    val stores  = Vec[Instruction](
+      Instruction.VMove64(0, InstructionSource.Constant(data)),
+      Instruction.VMove(4, InstructionSource.Constant(1L)),
+      Instruction.Store(4, global(0), 4, false, ordering = StoreOrdering.Relaxed),
+      Instruction.End
+    )
+    assertEquals(run(stores, 2, Some(checked)), Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("a flag stored with no scope bits and read by a glc load does not order the data behind it") {
+    val operations = published(waitLds, Vec.empty, StoreOrdering.Relaxed)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(dataStore) * 4L
+    val load  = operations.indexOf(dataLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
   }
 }

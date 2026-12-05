@@ -200,6 +200,14 @@ private object VMIR {
     case Full, Low, High, LowZeroingHigh, HighZeroingLow
   }
 
+  /** What a global store's encoding says about atomicity. A store of a target without scope bits is [[Relaxed]]: it is
+    * also the monotonic atomic store, so only an access that is not atomic can race with it. A store whose scope bits
+    * reach the device is [[Device]], and any other store is [[Plain]].
+    */
+  enum StoreOrdering derives CanEqual {
+    case Plain, Relaxed, Device
+  }
+
   /** How typed buffer and image components occupy registers: a dword each, two 16-bit halves to a register from the low
     * one, one half in the high half of the first register, or a half in the low bits of a register each.
     */
@@ -1348,6 +1356,9 @@ private object VMIR {
     case VShiftRight64(dest: VectorRegisterIndex, amount: InstructionSource, src: InstructionSource)
     case VShiftRightArithmetic64(dest: VectorRegisterIndex, amount: InstructionSource, src: InstructionSource)
     case CacheInvalidate
+
+    /** An invalidate of caches that a workgroup shares, which orders nothing for the other workgroups of the device. */
+    case CacheInvalidateLocal
     case CacheWritebackInvalidate
     case Load(
         dest: VectorRegisterIndex,
@@ -1365,7 +1376,8 @@ private object VMIR {
         address: MemoryAddress,
         bytes: Int in 1 ~ 16,
         high: Boolean,
-        bank: RegisterBank = RegisterBank.Vector
+        bank: RegisterBank = RegisterBank.Vector,
+        ordering: StoreOrdering = StoreOrdering.Plain
     )
     case Atomic(
         operation: AtomicOperation,

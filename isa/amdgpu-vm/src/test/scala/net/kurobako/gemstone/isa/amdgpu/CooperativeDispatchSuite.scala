@@ -208,7 +208,7 @@ class CooperativeDispatchSuite extends Suite {
   }
 
   /** Each work-item's output and the arrival count after `groups` workgroups of [[GroupSize]] run `grid`. */
-  private def gridSync(grid: GridSync, groups: Int, cooperative: Boolean)(using
+  private def gridSync(grid: GridSync, groups: Int, cooperative: Boolean, races: Option[RaceMonitor] = None)(using
       munit.Location
   ): Either[Fault, (Vec[Int], Int)] = {
     val memory = RegionMemory()
@@ -254,7 +254,7 @@ class CooperativeDispatchSuite extends Suite {
       ),
       cooperative = cooperative
     ).value
-    executeKernel(compileKernel(source), task, memory, TaskControl(Limits)).map(_ =>
+    executeKernel(compileKernel(source), task, memory, TaskControl(Limits, races = races)).map(_ =>
       (Vec.tabulate(total)(index => memory.getInt(output, (index * 4).unsafe[Int >= 0])), memory.getInt(count, 0))
     )
   }
@@ -265,6 +265,20 @@ class CooperativeDispatchSuite extends Suite {
         val total = groups * GroupSize
         assertEquals(gridSync(grid, groups, cooperative = true), Right((Vec.fill(total)(total), total)), groups)
       }
+    }
+    // the GFX11 and GFX12 code acquires before its arrival atomic and spins relaxed, so nothing orders the load after
+    val spinsRelaxed = grid.target.isa match {
+      case ISA.RDNA3 | ISA.RDNA4 => true
+      case _                     => false
+    }
+    test(s"${grid.target} grid.sync() ${
+        if (spinsRelaxed) "leaves" else "orders"
+      } the accesses around it for the global race check") {
+      val checked = RaceMonitor(_ => Right(()))
+      val total   = 3 * GroupSize
+      assertEquals(gridSync(grid, 3, cooperative = true, Some(checked)), Right((Vec.fill(total)(total), total)))
+      if (spinsRelaxed) assert(checked.detected > 0L, "no race was reported")
+      else assertEquals(checked.reports.map(_.describe), Vector.empty)
     }
     test(s"${grid.target} grid.sync() outside a cooperative dispatch cannot wait for later workgroups") {
       val result = gridSync(grid, 3, cooperative = false)

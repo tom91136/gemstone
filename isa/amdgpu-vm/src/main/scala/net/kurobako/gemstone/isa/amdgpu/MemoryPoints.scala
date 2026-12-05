@@ -6,7 +6,8 @@ import VMIR.*
 private object MemoryPoints {
 
   def of(instruction: Instruction): Boolean = instruction match {
-    case Instruction.CacheInvalidate | Instruction.CacheWritebackInvalidate | Instruction.Hostcall => true
+    case Instruction.CacheInvalidate | Instruction.CacheInvalidateLocal | Instruction.CacheWritebackInvalidate |
+        Instruction.Hostcall => true
     case _: (Instruction.Load | Instruction.Store | Instruction.Atomic | Instruction.LocalSource2 |
           Instruction.CompareSwap | Instruction.AtomicExtended | Instruction.LocalCounter | Instruction.ExchangePair |
           Instruction.LoadTranspose | Instruction.LoadPair | Instruction.StorePair | Instruction.FormatLoad |

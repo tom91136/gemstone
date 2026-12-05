@@ -303,7 +303,7 @@ private object VMInterpreter {
         Left(Fault.InvalidRequest(s"${dispatch.geometry.groupTotal} workgroups cannot be resident at once"))
       case Right(count) =>
         val total = count.toInt
-        val gws   = GlobalWaveSyncResources()
+        val gws   = GlobalWaveSyncResources(total)
         // the HIP runtime sets resource 0 to a barrier of one wave per workgroup before each cooperative launch
         gws.initialise(0, total - 1L)
         interleaveGroups(slices, dispatch, control, observer, gws, schedule, total, total)
@@ -708,6 +708,7 @@ private object VMInterpreter {
     private var codeBase         = slice.base
     private var instructionIndex = program.entryInstruction
     private var strongLoad       = false
+    private var storeOrdering    = StoreOrdering.Plain
     private var unreleased       = false
     private var releasePending   = false
     private var releaseSerial    = -1L
@@ -1701,6 +1702,7 @@ private object VMInterpreter {
 
     private def storeLane(store: Instruction.Store, registers: VectorRegisters, lane: Lane): Fault | Null = {
       val at = locate(store.address, lane, store.bytes)
+      storeOrdering = store.ordering
       seen(lane, LaunchObserver.AccessKind.Write, at, Math.min(store.bytes, inRange))
       if (located == Location.Private && inRange < store.bytes) {
         writePrivateBytes(lane, at, vectorBytes(registers, store.src, lane, inRange.unsafe[Int >= 0]))
@@ -2377,7 +2379,7 @@ private object VMInterpreter {
           val resource = ((Bits.low32(scalar(m0)).toInt >>> 16) + offset) & (GlobalWaveSyncResources.Count - 1)
           val lane     = java.lang.Long.numberOfTrailingZeros(active.bits)
           val value    = Bits.low32(registers(bank, data)(lane)).toLong
-          gwsWait = resources.step(operation, resource, value, gwsWait)
+          gwsWait = resources.step(operation, resource, value, gwsWait, barriers.global)
           // A GWS resource is a launch-wide barrier or semaphore, which the shared vocabulary has no reason for; the
           // wave reports the wait for the resource as a memory wait, the nearest the vocabulary offers.
           if (gwsWait == GlobalWaveSyncResources.Idle) NextStep else blocked(MachineUnit.Reason.Memory)
@@ -2536,7 +2538,7 @@ private object VMInterpreter {
         }
       case state @ (Instruction.SSetReg | _: Instruction.SSetMode | _: Instruction.SGetMode | _: Instruction.SGetPc |
           _: Instruction.SReadWaveId | _: Instruction.SReadClock | _: Instruction.Halt | Instruction.Hostcall |
-          Instruction.CacheInvalidate) =>
+          Instruction.CacheInvalidate | Instruction.CacheInvalidateLocal) =>
         stepState(state)
       case Instruction.SSetPc(src)               => ScalarControl.setPc(this)(src)
       case Instruction.SSwapPc(dest, src)        => ScalarControl.swapPc(Execute, this)(dest, src)
@@ -2572,7 +2574,8 @@ private object VMInterpreter {
       case Instruction.CacheInvalidate              =>
         ordered(acquire = true, release = false)
         ScalarControl.invalidate(this)
-      case other =>
+      case Instruction.CacheInvalidateLocal => ScalarControl.invalidate(this)
+      case other                            =>
         Left(Fault.IllegalInstruction(s"unhandled AMDGPU instruction $other"))
     }
 
@@ -4916,12 +4919,14 @@ private object VMInterpreter {
       if (barriers.globalInit != null && !overwrites && located == Location.Global) globalRead(lane, kind, at, bytes)
       if (barriers.init != null && located == Location.Local) written(lane, kind, ldsOffset(at), bytes)
       strongLoad = false
+      storeOrdering = StoreOrdering.Plain
       observed(lane, kind, at, bytes)
     }
 
     /** A global access, which hardware orders only through the cache controls, waits, and invalidates around it. A
-      * coherent load and an atomic are strong. A global store carries no scope, so the first store after a wait on
-      * every outstanding store is the release of that idiom and is strong, and any other store is plain.
+      * coherent load and an atomic are strong. A store with device scope bits is strong. A store of a target without
+      * scope bits is the relaxed atomic store as well, so the first store after a wait on every outstanding store is
+      * the release of that idiom and is strong, and any other such store is relaxed.
       */
     private def racedGlobal(lane: Int, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit = {
       val write  = kind != LaunchObserver.AccessKind.Read
@@ -4933,16 +4938,19 @@ private object VMInterpreter {
         releaseSerial = -1L
       }
       if (write) unreleased = true
+      val scoped  = write && !atomic && storeOrdering == StoreOrdering.Device
+      val relaxed = write && !atomic && !releasing && storeOrdering == StoreOrdering.Relaxed
       barriers.global.nn.access(
         workgroupLane(lane),
         instructionOffsets(instructionIndex).toLong,
         at,
         bytes,
         write = write,
-        strong = atomic || releasing || strongLoad,
+        strong = atomic || releasing || strongLoad || scoped,
         scope = GlobalRaceShadow.Device,
         acquire = false,
-        release = false
+        release = false,
+        relaxed = relaxed
       )
     }
 

@@ -382,10 +382,10 @@ private object ScalarControl {
       case sync: Instruction.GlobalWaveSync                    => Some(globalWaveSync(machine)(sync))
       case Instruction.Halt(reason)                            => Some(halt(machine)(reason))
       case Instruction.Hostcall                                => Some(hostcall(machine))
-      case Instruction.CacheInvalidate                         => Some(invalidate(machine))
-      case Instruction.CacheWritebackInvalidate                => Some(writebackInvalidate(machine))
-      case Instruction.SGetMode(dest, offset, size)            => Some(getMode(Render, machine)(dest, offset, size))
-      case Instruction.SSetMode(offset, size, source)          =>
+      case Instruction.CacheInvalidate | Instruction.CacheInvalidateLocal => Some(invalidate(machine))
+      case Instruction.CacheWritebackInvalidate                           => Some(writebackInvalidate(machine))
+      case Instruction.SGetMode(dest, offset, size)   => Some(getMode(Render, machine)(dest, offset, size))
+      case Instruction.SSetMode(offset, size, source) =>
         Some(setMode(Render, machine)(offset, size, source, writable))
       case Instruction.SetVectorSkip(src, bit)  => Some(setVectorSkip(Render, machine)(src, bit))
       case Instruction.SReadClock(dest, clock)  => Some(readClock(Render, machine)(dest, clock))

@@ -28,6 +28,85 @@ class AMDGPUMemorySuite extends Suite {
         Instruction.CacheInvalidate
       ),
       ("cache writeback with scope flags", Target("gfx942"), Vec(0, 0xc0, 0xa0, 0xe0, 0, 0, 0, 0), Instruction.Wait),
+      // llvm-mc buffer_inv sc1, buffer_inv sc0, buffer_gl0_inv, buffer_gl1_inv.
+      (
+        "an invalidate with the device scope flag",
+        Target("gfx942"),
+        Vec(0, 0x80, 0xa4, 0xe0, 0, 0, 0, 0),
+        Instruction.CacheInvalidate
+      ),
+      (
+        "an invalidate with the workgroup scope flag",
+        Target("gfx942"),
+        Vec(0, 0x40, 0xa4, 0xe0, 0, 0, 0, 0),
+        Instruction.CacheInvalidateLocal
+      ),
+      (
+        "a GL0 invalidate",
+        Target("gfx1030"),
+        Vec(0, 0, 0xc4, 0xe1, 0, 0, 0, 0),
+        Instruction.CacheInvalidateLocal
+      ),
+      ("a GL1 invalidate", Target("gfx1030"), Vec(0, 0, 0xc8, 0xe1, 0, 0, 0, 0), Instruction.CacheInvalidate),
+      // llvm-mc global_inv scope:SCOPE_SE and global_inv scope:SCOPE_DEV.
+      (
+        "a global invalidate at shader engine scope",
+        Target("gfx1200"),
+        Vec(0x7c, 0xc0, 0x0a, 0xee, 0, 0, 0x04, 0, 0, 0, 0, 0),
+        Instruction.CacheInvalidateLocal
+      ),
+      (
+        "a global invalidate at device scope",
+        Target("gfx1200"),
+        Vec(0x7c, 0xc0, 0x0a, 0xee, 0, 0, 0x08, 0, 0, 0, 0, 0),
+        Instruction.CacheInvalidate
+      ),
+      // llvm-mc global_store_dword v[2:3], v1, off on gfx906, which has no scope bits in a store.
+      (
+        "a global store of a target with no scope bits",
+        Target("gfx906"),
+        Vec(0x00, 0x80, 0x70, 0xdc, 0x02, 0x01, 0x7f, 0x00),
+        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, ordering = StoreOrdering.Relaxed)
+      ),
+      // llvm-mc global_store_dword v[2:3], v1, off sc1 and sc0 on gfx942.
+      (
+        "a global store with the device scope flag",
+        Target("gfx942"),
+        Vec(0x00, 0x80, 0x70, 0xde, 0x02, 0x01, 0x7f, 0x00),
+        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, ordering = StoreOrdering.Device)
+      ),
+      (
+        "a global store with the workgroup scope flag",
+        Target("gfx942"),
+        Vec(0x00, 0x80, 0x71, 0xdc, 0x02, 0x01, 0x7f, 0x00),
+        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false)
+      ),
+      // llvm-mc global_load_dword v4, v[2:3], off sc1 and sc0 on gfx942.
+      (
+        "a global load with the device scope flag",
+        Target("gfx942"),
+        Vec(0x00, 0x80, 0x50, 0xde, 0x02, 0x00, 0x7f, 0x04),
+        Instruction.Load(4, MemoryAddress.Global(2, None, 0), 4, false, LoadPlacement.Full, coherent = true)
+      ),
+      (
+        "a global load with the workgroup scope flag",
+        Target("gfx942"),
+        Vec(0x00, 0x80, 0x51, 0xdc, 0x02, 0x00, 0x7f, 0x04),
+        Instruction.Load(4, MemoryAddress.Global(2, None, 0), 4, false, LoadPlacement.Full)
+      ),
+      // llvm-mc global_store_b32 v[2:3], v1, off and the same with scope:SCOPE_DEV on gfx1200.
+      (
+        "a global store with no scope at the wide encoding",
+        Target("gfx1200"),
+        Vec(0x7c, 0x80, 0x06, 0xee, 0x00, 0x00, 0x80, 0x00, 0x02, 0x00, 0x00, 0x00),
+        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false)
+      ),
+      (
+        "a global store with device scope at the wide encoding",
+        Target("gfx1200"),
+        Vec(0x7c, 0x80, 0x06, 0xee, 0x00, 0x00, 0x88, 0x00, 0x02, 0x00, 0x00, 0x00),
+        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, ordering = StoreOrdering.Device)
+      ),
       (
         "MUBUF byte store",
         Target("gfx1030"),
@@ -289,7 +368,7 @@ class AMDGPUMemorySuite extends Suite {
     }
     assertEquals(
       VMCompiler.decodeInstruction(Vec(0xff, 0x0f, 0x70, 0xdc, 0, 6, 0, 0).map(_.toByte), Target("gfx90a")),
-      Right(Instruction.Store(6, MemoryAddress.Flat(0, 4095), 4, false))
+      Right(Instruction.Store(6, MemoryAddress.Flat(0, 4095), 4, false, ordering = StoreOrdering.Relaxed))
     )
     assertEquals(
       VMCompiler.decodeInstruction(Vec(0xff, 0x0f, 0x09, 0xdd, 0, 6, 0, 2).map(_.toByte), Target("gfx90a")),
@@ -479,11 +558,11 @@ class AMDGPUMemorySuite extends Suite {
     )
     assertEquals(
       VMCompiler.decodeInstruction(Vec[Byte](0x10, 0, 0x6a, 0xdc.toByte, 0, 2, 0x7c, 0), Target("gfx1100")),
-      Right(Instruction.Store(2, MemoryAddress.Global(0, None, 16), 4, false))
+      Right(Instruction.Store(2, MemoryAddress.Global(0, None, 16), 4, false, ordering = StoreOrdering.Relaxed))
     )
     assertEquals(
       VMCompiler.decodeInstruction(Vec[Byte](0x10, 0, 0x68, 0xdc.toByte, 0, 2, 0x7c, 0), Target("gfx1100")),
-      Right(Instruction.Store(2, MemoryAddress.Flat(0, 16), 4, false))
+      Right(Instruction.Store(2, MemoryAddress.Flat(0, 16), 4, false, ordering = StoreOrdering.Relaxed))
     )
   }
 

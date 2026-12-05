@@ -209,7 +209,9 @@ private object RegisterUses {
         Instruction.VShiftRightArithmetic64
 
     private type Memory =
-      Instruction.CacheInvalidate.type | Instruction.CacheWritebackInvalidate.type | Instruction.Load |
+      Instruction.CacheInvalidate.type | Instruction.CacheInvalidateLocal.type |
+        Instruction.CacheWritebackInvalidate.type |
+        Instruction.Load |
         Instruction.Store | Instruction.Atomic | Instruction.LocalSource2 | Instruction.CompareSwap |
         Instruction.AtomicExtended | Instruction.LocalCounter | Instruction.ExchangePair | Instruction.GlobalWaveSync |
         Instruction.LoadTranspose | Instruction.LoadPair | Instruction.StorePair | Instruction.FormatLoad |
@@ -458,8 +460,9 @@ private object RegisterUses {
     }
 
     private def reaching(instruction: Memory): Use = instruction match {
-      case Instruction.CacheInvalidate | Instruction.CacheWritebackInvalidate => NoUse
-      case i: Instruction.Load                                                =>
+      case Instruction.CacheInvalidate | Instruction.CacheInvalidateLocal | Instruction.CacheWritebackInvalidate =>
+        NoUse
+      case i: Instruction.Load =>
         val existing = i.placement match {
           case LoadPlacement.Low | LoadPlacement.High => vector(i.dest, 1, i.bank)
           case LoadPlacement.Full | LoadPlacement.LowZeroingHigh | LoadPlacement.HighZeroingLow => Unused

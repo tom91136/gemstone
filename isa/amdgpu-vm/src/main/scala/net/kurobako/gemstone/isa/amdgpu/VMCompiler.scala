@@ -1453,7 +1453,7 @@ private object VMCompiler {
           Instruction.ForkRelative | Instruction.Fork | Instruction.Join | Instruction.SetVectorSkip) => true
     case Instruction.SSetReg | Instruction.SGprIndexOff | Instruction.Barrier | Instruction.BarrierLeave |
         Instruction.Wait | Instruction.Sleep | Instruction.End | Instruction.Hostcall |
-        Instruction.CacheInvalidate | Instruction.CacheWritebackInvalidate => true
+        Instruction.CacheInvalidate | Instruction.CacheInvalidateLocal | Instruction.CacheWritebackInvalidate => true
     case Instruction.WaitCounts(_) => true
     case _                         => false
   }
@@ -4451,8 +4451,17 @@ private object VMCompiler {
     val returnValue =
       if (wide) (machine(EncodingField.TH) & 1L) != 0
       else machine.isSet(if (machine.contains(EncodingField.GLC)) EncodingField.GLC else EncodingField.SC0)
-    val coherent = if (wide) machine(EncodingField.SCOPE) >= 2 else returnValue
-    val segment  =
+    // GFX942 and GFX950 carry the scope in SC0 and SC1, whose agent and system scopes both set SC1
+    val coherent = target.isa match {
+      case ISA.CDNA3 | ISA.CDNA4 => machine.isSet(EncodingField.SC1)
+      case _                     => if (wide) machine(EncodingField.SCOPE) >= 2 else returnValue
+    }
+    // only GFX942 and later encode a scope in a store, so the others' monotonic atomic store is a plain store
+    val storeOrdering =
+      if (wide || target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4)
+        if (coherent) StoreOrdering.Device else StoreOrdering.Plain
+      else StoreOrdering.Relaxed
+    val segment =
       if (machine.format == EncodingFormat.VSCRATCH || machine.format == EncodingFormat.FLAT_SCRATCH) 1L
       else if (machine.format == EncodingFormat.VGLOBAL) 2L
       else if (machine.format == EncodingFormat.VFLAT) 0L
@@ -4489,7 +4498,9 @@ private object VMCompiler {
       ordered = coherent && segment != 1
       bank    = if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
       operation <- machine.definition match {
-        case GlobalInv                                   => Right(Instruction.CacheInvalidate)
+        case GlobalInv =>
+          Right(if (machine(EncodingField.SCOPE) >= 2) Instruction.CacheInvalidate
+          else Instruction.CacheInvalidateLocal)
         case GlobalWb                                    => Right(Instruction.Wait)
         case GlobalWbinv                                 => Right(Instruction.CacheWritebackInvalidate)
         case GlobalLoadDwordAddtid | GlobalLoadAddtidB32 =>
@@ -4503,7 +4514,14 @@ private object VMCompiler {
             ordered
           ))
         case GlobalStoreDwordAddtid | GlobalStoreAddtidB32 =>
-          Right(Instruction.Store(dataRegister, MemoryAddress.LaneGlobal(scalar, memoryOffset), 4, false, bank))
+          Right(Instruction.Store(
+            dataRegister,
+            MemoryAddress.LaneGlobal(scalar, memoryOffset),
+            4,
+            false,
+            bank,
+            storeOrdering
+          ))
         // LDS DMA: each lane's element lands from M0 plus the offset, at its index times the element's dwords
         case GlobalLoadLdsDword | ScratchLoadLdsDword => Right(Instruction.LoadLocal(address, 4, false, memoryOffset))
         case GlobalLoadLdsDwordx3                     => Right(Instruction.LoadLocal(address, 12, false, memoryOffset))
@@ -4527,7 +4545,7 @@ private object VMCompiler {
                 ordered && !signed && placement == LoadPlacement.Full
               ))
             case VectorMemoryAccess.Store(bytes, high) =>
-              Right(Instruction.Store(dataRegister, address, bytes, high, bank))
+              Right(Instruction.Store(dataRegister, address, bytes, high, bank, storeOrdering))
             case VectorMemoryAccess.Atomic(operation, bytes) =>
               Right(Instruction.Atomic(operation, destination, address, dataRegister, bytes, returnValue, bank))
             // the comparand follows the data
@@ -4559,7 +4577,13 @@ private object VMCompiler {
 
   private def decodeBuffer(machine: InstructionDecoder.Decoded, target: Target): Either[NonEmpty[String], Instruction] =
     machine.definition match {
-      case BufferInv | BufferInvl2 | BufferWbinvl1 | BufferWbinvl1Vol | BufferWbinvl1Sc | BufferGl0Inv | BufferGl1Inv =>
+      case BufferGl0Inv => Right(Instruction.CacheInvalidateLocal)
+      case BufferInv    =>
+        Right(
+          if (machine.contains(EncodingField.SC1) && machine.isSet(EncodingField.SC1)) Instruction.CacheInvalidate
+          else Instruction.CacheInvalidateLocal
+        )
+      case BufferInvl2 | BufferWbinvl1 | BufferWbinvl1Vol | BufferWbinvl1Sc | BufferGl1Inv =>
         Right(Instruction.CacheInvalidate)
       // Wait already flushes staged host writes before execution continues.
       case BufferWbl2 => Right(Instruction.Wait)

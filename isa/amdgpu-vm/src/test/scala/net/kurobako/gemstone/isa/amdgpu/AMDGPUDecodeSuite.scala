@@ -138,11 +138,11 @@ class AMDGPUDecodeSuite extends Suite {
     )
     assertEquals(
       decoded(target, 0x00, 0x80, 0x78, 0xdc, 0x17, 0x0d, 0x7d, 0x00),
-      Instruction.Store(13, MemoryAddress.Global(23, None, 0), 16, false)
+      Instruction.Store(13, MemoryAddress.Global(23, None, 0), 16, false, ordering = StoreOrdering.Relaxed)
     )
     assertEquals(
       decoded(target, 0x00, 0x80, 0x70, 0xdc, 0x40, 0x09, 0x7d, 0x00),
-      Instruction.Store(9, MemoryAddress.Global(64, None, 0), 4, false)
+      Instruction.Store(9, MemoryAddress.Global(64, None, 0), 4, false, ordering = StoreOrdering.Relaxed)
     )
   }
 

@@ -32,10 +32,11 @@ object GlobalRaceShadow {
   private val WriteBit         = 1 << 8
   private val StrongBit        = 1 << 9
   private val ScopeShift       = 10
-  private val ThreadShift      = 12
-  private val ThreadMask       = (1 << 20) - 1
+  private val RelaxedBit       = 1 << 12
+  private val ThreadShift      = 13
+  private val ThreadMask       = (1 << 19) - 1
   private val MaskBits         = 0xff
-  private val KindBits         = WriteBit | StrongBit | (3 << ScopeShift)
+  private val KindBits         = WriteBit | StrongBit | RelaxedBit | (3 << ScopeShift)
   private[vm] val DefaultLimit = 1L << 30
   private val built            = ThreadLocal.withInitial[Array[Long]](() => Array(0L))
 
@@ -188,8 +189,9 @@ object GlobalRaceShadow {
 
     /** Checks and records `thread`'s access of `bytes` bytes at the guest `address`, reporting at most one race. A
       * `strong` access is an atomic, or a load or store the ISA orders, which races with other strong accesses only
-      * where a scope leaves the other workgroup out. `acquire` and `release` give it edges at `scope`. An address that
-      * lies in no allocation is not tracked.
+      * where a scope leaves the other workgroup out. A `relaxed` store is one the ISA cannot tell from a relaxed atomic
+      * store: it races with accesses that are not atomic, and not with a strong access. `acquire` and `release` give it
+      * edges at `scope`. An address that lies in no allocation is not tracked.
       */
     def access(
         thread: Int,
@@ -200,7 +202,8 @@ object GlobalRaceShadow {
         strong: Boolean,
         scope: Int,
         acquire: Boolean,
-        release: Boolean
+        release: Boolean,
+        relaxed: Boolean = false
     ): Unit = if (bytes > 0 && !shadow.isClosed) shadow.resolve(address, bytes) match {
       case null             => ()
       case located: Located =>
@@ -210,7 +213,7 @@ object GlobalRaceShadow {
           if (acquire) shadow.sync(address).foreach(_.visibleTo(clock, scope, cluster))
           else shadow.sync(address).foreach(_.visibleTo(laterAcquire(), scope, cluster))
         }
-        shadow.touch(this, located, thread, site, bytes, write, strong, scope)
+        shadow.touch(this, located, thread, site, bytes, write, strong, relaxed, scope)
         if (reaches && write) {
           if (release) {
             shadow.syncFor(address).publish(clock, scope, cluster)
@@ -404,6 +407,7 @@ class GlobalRaceShadow(
       bytes: Int,
       write: Boolean,
       strong: Boolean,
+      relaxed: Boolean,
       scope: Int
   ): Unit = {
     var at    = where.offset
@@ -417,7 +421,7 @@ class GlobalRaceShadow(
       val slot   = ((at >> GranuleShift).toInt) & (Granules - 1)
       target.synchronized {
         if (slot >= target.capacity && !grow(target, slot + 1)) limitReached()
-        else found = granule(target, slot, by, where, at, mask, thread, site, write, strong, scope, found)
+        else found = granule(target, slot, by, where, at, mask, thread, site, write, strong, relaxed, scope, found)
       }
       at += count
     }
@@ -451,6 +455,7 @@ class GlobalRaceShadow(
       site: Long,
       write: Boolean,
       strong: Boolean,
+      relaxed: Boolean,
       scope: Int,
       alreadyReported: Boolean
   ): Boolean = {
@@ -470,6 +475,7 @@ class GlobalRaceShadow(
           mask,
           write,
           strong,
+          relaxed,
           scope
         )
       ) {
@@ -482,13 +488,16 @@ class GlobalRaceShadow(
       case null                                               => ()
       case table: mutable.LongMap[mutable.ArrayBuffer[Spill]] =>
         table.get(slot.toLong).foreach(_.foreach { entry =>
-          if (!reported && clashes(by, entry.owner, entry.time, entry.epoch, entry.meta, mask, write, strong, scope)) {
+          if (
+            !reported &&
+            clashes(by, entry.owner, entry.time, entry.epoch, entry.meta, mask, write, strong, relaxed, scope)
+          ) {
             reported = true
             report(where, at, entry.owner, entry.site, entry.meta, by, thread, site, write, strong)
           }
         })
     }
-    record(target, base, by, mask, thread, site, write, strong, scope)
+    record(target, base, by, mask, thread, site, write, strong, relaxed, scope)
     reported
   }
 
@@ -501,12 +510,16 @@ class GlobalRaceShadow(
       mask: Int,
       write: Boolean,
       strong: Boolean,
+      relaxed: Boolean,
       scope: Int
   ): Boolean =
     owner != by.index &&
       (old & mask & MaskBits) != 0 &&
       (write || (old & WriteBit) != 0) &&
-      !(strong && (old & StrongBit) != 0 && includes(scope, by.index, owner) &&
+      !((strong || relaxed) &&
+        (old & (StrongBit | RelaxedBit)) != 0 &&
+        (strong || (old & StrongBit) != 0) &&
+        includes(scope, by.index, owner) &&
         includes((old >> ScopeShift) & 3, owner, by.index)) &&
       !by.ordered(owner, time, epoch)
 
@@ -565,6 +578,7 @@ class GlobalRaceShadow(
       site: Long,
       write: Boolean,
       strong: Boolean,
+      relaxed: Boolean,
       scope: Int
   ): Unit = {
     var chosen = -1
@@ -578,6 +592,7 @@ class GlobalRaceShadow(
         val covered   = (old & MaskBits & ~mask) == 0
         val dominated = covered &&
           (write || (old & WriteBit) == 0) &&
+          (!relaxed || (old & RelaxedBit) != 0) &&
           (!strong || ((old & StrongBit) != 0 && scope <= ((old >> ScopeShift) & 3) && sameCluster(owner, by.index))) &&
           (owner == by.index || by.ordered(owner, target.time(base + s), target.epoch(base + s)))
         if (dominated) {
@@ -599,6 +614,6 @@ class GlobalRaceShadow(
     target.site(base + slot) = site
     target.epoch(base + slot) = by.epochNow
     target.meta(base + slot) = mask | (if (write) WriteBit else 0) | (if (strong) StrongBit else 0) |
-      (scope << ScopeShift) | ((thread & ThreadMask) << ThreadShift)
+      (if (relaxed) RelaxedBit else 0) | (scope << ScopeShift) | ((thread & ThreadMask) << ThreadShift)
   }
 }

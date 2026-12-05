@@ -1476,7 +1476,7 @@ private class LaneRenderer(naming: RenderContext.Names, guard: Option[Term])
           }
         }
       }
-    case Instruction.Store(src, address, bytes, high, bank) =>
+    case Instruction.Store(src, address, bytes, high, bank, _) =>
       located(address).map { (space, address) =>
         if (bytes > 8)
           Term.Steps(Vec.tabulate(bytes / 4)(index =>

@@ -401,7 +401,7 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
             })
         }
         steps.result
-      case Instruction.Store(src, address: MemoryAddress.Buffer, bytes, high, bank) =>
+      case Instruction.Store(src, address: MemoryAddress.Buffer, bytes, high, bank, _) =>
         val located = Buffered(address, steps).located(bytes, 4)
         if (bytes > 4)
           (0 until bytes / 4).foreach(index => steps ++= located.write(index * 4, 4, register(bank, src, index)))
