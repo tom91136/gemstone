@@ -1,6 +1,8 @@
 package net.kurobako.gemstone.isa.sass
 
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.sass.Harness.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
 
@@ -99,5 +101,67 @@ class StrictSuite extends Suite {
     val before = InitShadow.created
     run(uninitialisedLocal, None)
     assertEquals(InitShadow.created, before)
+  }
+
+  private val globalRead =
+    "LDC.64 R2, c[0x0][0x160]; LDC.64 R4, c[0x0][0x168]; LDG.E R6, [R2.64]; STG.E [R4.64], R6; EXIT"
+  private val globalWrite = "LDC.64 R2, c[0x0][0x160]; MOV R6, 0x7; STG.E [R2.64], R6; EXIT"
+
+  private class Buffers {
+    val memory: Memory = Memory()
+    memory.trackWrites()
+    val source: AllocationId = memory.allocate(64L)
+    val out: AllocationId    = memory.allocate(64L)
+
+    def launch(text: String, strict: Option[StrictMonitor]): Unit =
+      program(86, text).launch(1, memory = memory, control = TaskControl(strict = strict))(
+        Arg.Region(source),
+        Arg.Region(out)
+      ): Unit
+  }
+
+  test("a load of a global allocation that nothing wrote reports the load and the allocation") {
+    val buffers = Buffers()
+    val checked = monitor()
+    buffers.launch(globalRead, Some(checked))
+    assertEquals(
+      checked.reports.map(finding => (finding.kind, finding.instruction)),
+      Vector((StrictMonitor.Kind.Uninitialised, 2 * 16L))
+    )
+    assert(checked.reports.head.detail.contains(s"allocation ${buffers.source.raw}"), checked.reports.head.detail)
+  }
+
+  test("a global allocation filled by a host copy-in reports nothing") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.memory.write(buffers.source, 0L, Vec[Byte](1, 2, 3, 4)), Right(()))
+    buffers.launch(globalRead, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a global allocation filled by a host scalar write reports nothing") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.memory.writeValue(buffers.source, 0L, 0L, 4), Right(()))
+    buffers.launch(globalRead, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a global allocation written by an earlier kernel reports nothing in the next") {
+    val buffers = Buffers()
+    val checked = monitor()
+    buffers.launch(globalWrite, Some(checked))
+    buffers.launch(globalRead, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("with strict off a global load builds no global initialisation check") {
+    val buffers      = Buffers()
+    val strictBefore = GlobalInitCheck.created
+    buffers.launch(globalRead, Some(monitor()))
+    assert(GlobalInitCheck.created > strictBefore, "a strict launch built no check on the calling thread")
+    val before = GlobalInitCheck.created
+    buffers.launch(globalRead, None)
+    assertEquals(GlobalInitCheck.created, before)
   }
 }

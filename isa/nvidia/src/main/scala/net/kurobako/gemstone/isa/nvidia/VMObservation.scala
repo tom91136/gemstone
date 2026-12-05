@@ -98,6 +98,36 @@ private object VMObservation {
       )
   }
 
+  private def globalInitRead(
+      context: VMContext,
+      lane: WorkgroupLane,
+      kind: AccessKind,
+      address: Long,
+      bytes: Long
+  ): Unit = context.globalInit match {
+    case null                   => ()
+    case check: GlobalInitCheck =>
+      if (kind != AccessKind.Write)
+        check.read(
+          lane.toInt,
+          context.functionOf(context.frame),
+          context.offsetOf(context.frame, context.pc),
+          address,
+          count(bytes).raw
+        )
+  }
+
+  private def globalAccessed(
+      context: VMContext,
+      lane: WorkgroupLane,
+      kind: AccessKind,
+      address: Long,
+      bytes: Long
+  ): Unit = {
+    globalRaced(context, lane, kind, address, bytes)
+    globalInitRead(context, lane, kind, address, bytes)
+  }
+
   /** A fence instruction: the order its qualifiers name, for the global memory this workgroup shares with the rest. */
   def fence(context: VMContext): Unit = context.groupRace match {
     case null                              => ()
@@ -123,7 +153,7 @@ private object VMObservation {
     (_, _) => (),
     raced(context, lane, kind, address, bytes),
     local => localRead(context, lane, kind, local, bytes),
-    globalRaced(context, lane, kind, address, bytes)
+    globalAccessed(context, lane, kind, address, bytes)
   )
 
   private def localRead(context: VMContext, lane: WorkgroupLane, kind: AccessKind, address: Long, bytes: Long): Unit = {
@@ -187,7 +217,7 @@ private object VMObservation {
     }
     if (context.tracked)
       if (shared) raced(context, lane, AccessKind.Atomic, address, bytes)
-      else globalRaced(context, lane, AccessKind.Atomic, address, bytes)
+      else globalAccessed(context, lane, AccessKind.Atomic, address, bytes)
   }
 
   /** An access to device memory. */
@@ -199,12 +229,12 @@ private object VMObservation {
       inline bytes: Long
   ): Unit = {
     context.observer.observed(observer => in(observer, lane, Space.Global, kind, address, bytes))
-    if (context.races != null) globalRaced(context, lane, kind, address, bytes)
+    if (context.globalTracked) globalAccessed(context, lane, kind, address, bytes)
   }
 
   /** A surface or texture access, which only the race shadow learns of. */
   def surface(context: VMContext, lane: WorkgroupLane, kind: AccessKind, address: Long, bytes: Long): Unit =
-    if (context.races != null) globalRaced(context, lane, kind, address, bytes)
+    if (context.globalTracked) globalAccessed(context, lane, kind, address, bytes)
 
   /** An asynchronous transfer that names no barrier. */
   inline def asynchronous(context: VMContext, inline lane: WorkgroupLane, inline bytes: Long): Unit =
@@ -255,8 +285,8 @@ private object VMObservation {
           TensorLayout.runBytes(transfer, run.toInt)
         )
     }
-    if (context.races != null && TensorLayout.runInside(transfer, run.toInt))
-      globalRaced(
+    if (context.globalTracked && TensorLayout.runInside(transfer, run.toInt))
+      globalAccessed(
         context,
         lane,
         kind,

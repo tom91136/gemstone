@@ -22,6 +22,10 @@ private object VMState {
     /** This workgroup's view of the dispatch's global memory race state. */
     var global: GlobalRaceShadow.GroupRace | Null = null
 
+    /** The check of global reads against the bytes the allocations have had written, when the launch checks strictly.
+      */
+    var globalInit: GlobalInitCheck | Null = null
+
     /** The written bytes of the workgroup's LDS, when the launch checks strictly. */
     var init: InitShadow | Null = null
 

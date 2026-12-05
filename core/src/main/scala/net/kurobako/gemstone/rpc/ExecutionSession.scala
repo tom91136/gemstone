@@ -198,7 +198,7 @@ class ExecutionSession(
               ExecutionFailure.OutOfResources(s"session exhausted its $SyntheticAllocationCapacity allocation windows")
             )
           case Some((id, reserved)) =>
-            val allocation = StoredAllocation(StoredAllocation.Storage(size), syntheticAddress(id))
+            val allocation = StoredAllocation(StoredAllocation.Storage(size, checks.strict), syntheticAddress(id))
             state.set(reserved.withAllocation(id, allocation))
             Right(id)
         }
@@ -228,6 +228,7 @@ class ExecutionSession(
           )
         ) Left(ExecutionFailure.InvalidRequest("allocation address aliases overlap"))
         else {
+          if (hostBacked) allocation.storage.markWritten()
           val aliased = allocation.copy(base = address, aliased = true, hostBacked = hostBacked, devices = devices)
           state.set(current.withAllocation(id, aliased))
           Right(())
@@ -443,6 +444,7 @@ class ExecutionSession(
   private object Storage extends CompletionMemory.Storage {
     override def lock: ReentrantLock           = stateLock
     override def index: AllocationAddressIndex = state.get().addresses
+    override def tracksWrites: Boolean         = checks.strict
 
     override protected def unregistered(id: AllocationId): Fault                   = memoryFault(notRegistered(id))
     override protected def outside(range: AllocationRange, limit: Long > 0): Fault =

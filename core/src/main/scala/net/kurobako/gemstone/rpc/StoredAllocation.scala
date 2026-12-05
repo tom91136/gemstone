@@ -8,6 +8,7 @@ import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
+import net.kurobako.gemstone.vm.GlobalInitShadow
 
 // tests observe resident bytes to check allocation lifetimes
 @SuppressWarnings(Array("bonsai:test-only-member"))
@@ -38,7 +39,9 @@ private object StoredAllocation {
     * Bytes live in segments of at most `SegmentBytes`, each created on its first write. A segment never changes once
     * published, and an untouched one reads as zeros, so memory use follows what the program writes.
     */
-  class Storage(val size: Long > 0) {
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  class Storage(val size: Long > 0, tracked: Boolean = false) {
+    private val written: GlobalInitShadow | Null = if (tracked) GlobalInitShadow(size) else null
     private val segments = AtomicReferenceArray[Array[Byte]](((size - 1L) >>> SegmentShift).toInt + 1)
     for (index <- 0 until segments.length) segments.set(index, Untouched)
     private val creation = ReentrantLock()
@@ -49,6 +52,23 @@ private object StoredAllocation {
     private var live = true
 
     private val holders = AtomicInteger(1)
+
+    /** The first byte in `[offset, offset + length)` no write has reached, or -1 when all are written or untracked. */
+    def firstUnwritten(offset: Long, length: Int): Long = {
+      val shadow = written
+      if (shadow == null) -1L else shadow.firstUnwritten(offset, length.toLong)
+    }
+
+    /** Treat every byte as written, for storage whose bytes arrive by paths the session cannot observe. */
+    def markWritten(): Unit = {
+      val shadow = written
+      if (shadow != null) shadow.writeAll()
+    }
+
+    private def mark(offset: Long, length: Long): Unit = {
+      val shadow = written
+      if (shadow != null) shadow.write(offset, length)
+    }
 
     def retain(): Unit = { val _ = holders.incrementAndGet() }
 
@@ -95,6 +115,7 @@ private object StoredAllocation {
     /** Copy `length` bytes of `source` to `offset`; call within `write` over the range. */
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     def copyFrom(offset: Long, source: Array[Byte], at: Int, length: Int): Unit = {
+      mark(offset, length.toLong)
       var done = 0
       while (done < length) {
         val position = offset + done
@@ -108,6 +129,7 @@ private object StoredAllocation {
     /** Copy every byte of `source` to `offset`; call within `write` over the range. */
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     def copyFrom(offset: Long, source: Vec[Byte]): Unit = {
+      mark(offset, source.length.toLong)
       var done = 0
       while (done < source.length) {
         val position = offset + done
@@ -134,6 +156,7 @@ private object StoredAllocation {
 
     /** Store the low `width` bytes of `value` at `offset`; call within `write` over the range. */
     def encode(offset: Long, value: Long, width: Int in 0 ~ 8): Unit = {
+      mark(offset, width.toLong)
       val inner = (offset & SegmentMask).toInt
       if (inner + width <= SegmentBytes)
         LittleEndian.write(value, segment((offset >>> SegmentShift).toInt), inner, width)

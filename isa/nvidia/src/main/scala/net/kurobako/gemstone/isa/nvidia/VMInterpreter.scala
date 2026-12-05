@@ -883,6 +883,8 @@ private[isa] object VMInterpreter {
           SparseInitShadow(monitor, kernel.name.raw, group, "local", VMAddressSpace.LocalLimit)
         )
     }
+    private val globalInit: GlobalInitCheck | Null =
+      GlobalInitCheck(device.control.strict, device.memory, kernel.name.raw, group)
     private val observing = device.observer != null
     private val root      = VMFrame(
       kernel.entry.routine,
@@ -906,7 +908,8 @@ private[isa] object VMInterpreter {
       races,
       groupRace,
       init,
-      device.control.strict.orNull
+      device.control.strict.orNull,
+      globalInit
     )
     context.spin = SpinWatch((workgroup.laneCount + 31) >> 5, pace)
     private val schedule     = device.schedule.forWorkgroup(group)

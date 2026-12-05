@@ -434,6 +434,7 @@ private object VMInterpreter {
     barriers.races =
       control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize, waveCount * waveSize)).orNull
     barriers.global = globalGroup(slices.globalRaces, dispatch, group)
+    barriers.globalInit = GlobalInitCheck(control.strict, slices.origin.memory.memory, kernel.name.raw, group)
     barriers.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "LDS", lds.length)).orNull
     ring.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "private", ring.bytes)).orNull
     private val waves = Array.tabulate(waveCount) { waveIndex =>
@@ -562,6 +563,7 @@ private object VMInterpreter {
     barriers.races =
       control.races.map(SharedRaceShadow(_, kernel.name.raw, group, lds.length, waveSize, waveCount * waveSize)).orNull
     barriers.global = globalGroup(slices.globalRaces, dispatch, group)
+    barriers.globalInit = GlobalInitCheck(control.strict, slices.origin.memory.memory, kernel.name.raw, group)
     barriers.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "LDS", lds.length)).orNull
     ring.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "private", ring.bytes)).orNull
     // A wave can end before others reach a barrier in divergent control flow; it must not restart next round.
@@ -4916,6 +4918,10 @@ private object VMInterpreter {
       if (kind != LaunchObserver.AccessKind.Read) init.write(offset, bytes)
     }
 
+    private def globalRead(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit =
+      if (kind != LaunchObserver.AccessKind.Write)
+        barriers.globalInit.nn.read(workgroupLane(lane), None, instructionOffsets(instructionIndex).toLong, at, bytes)
+
     private def privateRead(lane: Lane, kind: LaunchObserver.AccessKind, offset: Long, bytes: Int): Unit =
       if (kind != LaunchObserver.AccessKind.Write) {
         val init  = ring.init.nn
@@ -4935,6 +4941,7 @@ private object VMInterpreter {
       if (ring.init != null && located == Location.Private) privateRead(lane, kind, at, bytes)
       if (barriers.races != null && located == Location.Local) raced(lane, kind, ldsOffset(at), bytes)
       if (barriers.global != null && located == Location.Global) racedGlobal(lane, kind, at, bytes)
+      if (barriers.globalInit != null && located == Location.Global) globalRead(lane, kind, at, bytes)
       if (barriers.init != null && located == Location.Local) written(lane, kind, ldsOffset(at), bytes)
       strongLoad = false
       observed(lane, kind, at, bytes)
@@ -5008,6 +5015,7 @@ private object VMInterpreter {
     /** A scalar access has no lane of its own, so it is reported from the wave's first. */
     private def seenScalar(kind: LaunchObserver.AccessKind, at: Long, bytes: Long): Unit = {
       if (barriers.global != null) racedGlobal(0, kind, at, bytes.toInt)
+      if (barriers.globalInit != null) globalRead(0, kind, at, bytes.toInt)
       observer.observed(emit(_, 0, Space.Global, kind, at, bytes.toInt))
     }
 

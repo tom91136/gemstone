@@ -37,7 +37,8 @@ private class VMContext(
     val races: SharedRaceShadow | Null = null,
     val groupRace: GlobalRaceShadow.GroupRace | Null = null,
     val init: InitShadow | Null = null,
-    val strict: StrictMonitor | Null = null
+    val strict: StrictMonitor | Null = null,
+    val globalInit: GlobalInitCheck | Null = null
 ) {
   var spin: SpinWatch    = SpinWatch.Off
   var pc: Pc             = Pc.Entry
@@ -49,7 +50,11 @@ private class VMContext(
 
   val observer: LaunchObserver | Null = device.observer
 
-  val tracked: Boolean = races != null || groupRace != null || init != null || workgroup.localInit.length != 0
+  val tracked: Boolean =
+    races != null || groupRace != null || init != null || globalInit != null || workgroup.localInit.length != 0
+
+  /** Whether a global access needs the shadows' attention. */
+  val globalTracked: Boolean = races != null || globalInit != null
 
   /** The ISA instruction address of `pc` within `frame`'s routine, as race and strict reports name it. */
   def offsetOf(frame: VMFrame, pc: Pc): Long = frame.routine.program.source(pc).fold(pc.toInt.toLong)(_.raw)

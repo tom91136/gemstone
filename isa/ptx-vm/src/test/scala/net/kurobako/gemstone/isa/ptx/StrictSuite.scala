@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.ptx
 
 import execution.*
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.memory.*
@@ -247,5 +248,127 @@ class StrictSuite extends Suite {
     val before = InitShadow.created
     assertEquals(run(uninitialisedLocal, None), Right(()))
     assertEquals(InitShadow.created, before)
+  }
+
+  private val globalRead = Vector(
+    ".version 8.0",
+    ".target sm_80",
+    ".address_size 64",
+    ".visible .entry gread(.param .u64 src, .param .u64 out) {",
+    ".reg .u64 %src,%out;",
+    ".reg .u32 %value;",
+    "ld.param.u64 %src,[src];",
+    "ld.param.u64 %out,[out];",
+    "ld.global.u32 %value,[%src];",
+    "st.global.u32 [%out],%value;",
+    "ret;",
+    "}"
+  )
+
+  private val globalAtomic = Vector(
+    ".version 8.0",
+    ".target sm_80",
+    ".address_size 64",
+    ".visible .entry gatomic(.param .u64 src, .param .u64 out) {",
+    ".reg .u64 %src,%out;",
+    ".reg .u32 %value,%one;",
+    "ld.param.u64 %src,[src];",
+    "ld.param.u64 %out,[out];",
+    "mov.u32 %one,1;",
+    "atom.global.add.u32 %value,[%src],%one;",
+    "st.global.u32 [%out],%value;",
+    "ret;",
+    "}"
+  )
+
+  private val globalWrite = Vector(
+    ".version 8.0",
+    ".target sm_80",
+    ".address_size 64",
+    ".visible .entry gwrite(.param .u64 src, .param .u64 out) {",
+    ".reg .u64 %src;",
+    ".reg .u32 %value;",
+    "ld.param.u64 %src,[src];",
+    "mov.u32 %value,7;",
+    "st.global.u32 [%src],%value;",
+    "ret;",
+    "}"
+  )
+
+  private class Buffers {
+    val memory: RegionMemory = RegionMemory()
+    memory.trackWrites()
+    val source: AllocationId = memory.allocate(64L)
+    val out: AllocationId    = memory.allocate(64L)
+
+    def launch(lines: Vector[String], strict: Option[StrictMonitor]): Either[Fault, Unit] =
+      execute(
+        compileKernel(lines.mkString("\n")),
+        1,
+        1,
+        Map(
+          ("src": NonEmpty[String]) -> Argument.fromLong(memory.address(source, 0L).toOption.get.raw),
+          ("out": NonEmpty[String]) -> Argument.fromLong(memory.address(out, 0L).toOption.get.raw)
+        ),
+        memory,
+        TaskControl(strict = strict)
+      )
+  }
+
+  test("a load of a global allocation that nothing wrote reports the load and the allocation") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.launch(globalRead, Some(checked)), Right(()))
+    val load = ordinal(globalRead, "ld.global")
+    assertEquals(
+      checked.reports.map(finding => (finding.kind, finding.instruction)),
+      Vector((StrictMonitor.Kind.Uninitialised, load))
+    )
+    assert(checked.reports.head.detail.contains(s"allocation ${buffers.source.raw}"), checked.reports.head.detail)
+  }
+
+  test("an atomic on a global allocation that nothing wrote reports the atomic") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.launch(globalAtomic, Some(checked)), Right(()))
+    val atomic = ordinal(globalAtomic, "atom.global")
+    assertEquals(
+      checked.reports.map(finding => (finding.kind, finding.instruction)),
+      Vector((StrictMonitor.Kind.Uninitialised, atomic))
+    )
+  }
+
+  test("a global allocation filled by a host copy-in reports nothing") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.memory.write(buffers.source, 0L, Vec[Byte](1, 2, 3, 4)), Right(()))
+    assertEquals(buffers.launch(globalRead, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a global allocation filled by a host scalar write reports nothing") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.memory.writeValue(buffers.source, 0L, 0L, 4), Right(()))
+    assertEquals(buffers.launch(globalRead, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a global allocation written by an earlier kernel reports nothing in the next") {
+    val buffers = Buffers()
+    val checked = monitor()
+    assertEquals(buffers.launch(globalWrite, Some(checked)), Right(()))
+    assertEquals(buffers.launch(globalRead, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("with strict off a global load builds no global initialisation check") {
+    val buffers      = Buffers()
+    val strictBefore = GlobalInitCheck.created
+    assertEquals(buffers.launch(globalRead, Some(monitor())), Right(()))
+    assert(GlobalInitCheck.created > strictBefore, "a strict launch built no check on the calling thread")
+    val before = GlobalInitCheck.created
+    assertEquals(buffers.launch(globalRead, None), Right(()))
+    assertEquals(GlobalInitCheck.created, before)
   }
 }

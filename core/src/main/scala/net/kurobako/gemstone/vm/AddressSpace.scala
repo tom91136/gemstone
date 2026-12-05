@@ -136,6 +136,16 @@ trait AddressSpace derives CanEqual {
     */
   def nvidiaWindows: Int = NvidiaLowWindow | NvidiaSharedWindow
 
+  /** Whether this memory records which bytes of its allocations have been written, which strict mode needs to report a
+    * read of a byte that nothing wrote. A memory that does not record them reports every byte as written.
+    */
+  def tracksWrites: Boolean = false
+
+  /** The offset within `region` of the first of the `size` bytes at `offset` that no write has reached, or -1 when
+    * every one has or this memory does not [[tracksWrites]].
+    */
+  def firstUnwritten(@unused region: AllocationId, @unused offset: Long >= 0, @unused size: Int >= 0): Long = -1L
+
   def readDeferred(region: AllocationId, offset: Long >= 0, size: Int >= 0, @unused since: Long)
       : ReadResult[Vec[Byte]] = read(region, offset, size)
 

@@ -22,6 +22,7 @@ private object CompletionMemory {
   trait Storage {
     def lock: ReentrantLock
     def index: AllocationAddressIndex
+    def tracksWrites: Boolean
     protected def unregistered(id: AllocationId): Fault
     protected def outside(range: AllocationRange, limit: Long > 0): Fault
 
@@ -90,6 +91,14 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   import CompletionMemory.*
 
   override def nvidiaWindows: Int = storage.index.nvidiaWindows
+
+  override def tracksWrites: Boolean = storage.tracksWrites
+
+  override def firstUnwritten(region: AllocationId, offset: Long >= 0, size: Int >= 0): Long = {
+    val entry = storage.index.entry(region)
+    if (entry == null || entry.allocation.hostBacked || !ByteRange.contains(entry.size, offset, size.toLong)) -1L
+    else entry.allocation.storage.firstUnwritten(offset, size)
+  }
 
   // the last span of one entry (or of none) an access fell in, so a scan resolves without searching
   @volatile private var cached: (AllocationAddressIndex, AllocationAddressIndex.Run) | Null = null

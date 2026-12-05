@@ -209,6 +209,7 @@ private object VMMemory {
     var races: SharedRaceShadow | Null            = null
     var global: GlobalRaceShadow.GroupRace | Null = null
     var init: InitShadow | Null                   = null
+    var globalInit: GlobalInitCheck | Null        = null
     var strict: StrictMonitor | Null              = null
     var kernel: String                            = ""
     var group: LaunchGeometry.Coordinates         = LaunchGeometry.Coordinates.origin
@@ -310,6 +311,10 @@ private object VMMemory {
       orderRelease = false
     }
 
+    private def globalRead(pointer: Pointer, size: Int): Unit =
+      if (globalInit != null && storage(pointer.address) == null && !outsideBounds(pointer, size.toLong))
+        globalInit.nn.read(lane, None, pc.toLong, pointer.address, size)
+
     private def written(pointer: Pointer, size: Int, kind: LaunchObserver.AccessKind): Unit =
       if (!outsideBounds(pointer, size.toLong)) aperture(pointer.address) match {
         case WorkgroupAperture =>
@@ -333,6 +338,7 @@ private object VMMemory {
         if (races != null) raced(pointer, size, kind)
         if (global != null) racedGlobal(pointer, size, kind)
         if (init != null) written(pointer, size, kind)
+        if (kind == LaunchObserver.AccessKind.Read) globalRead(pointer, size)
       }
       result
     }
@@ -620,8 +626,10 @@ private object VMMemory {
         found.result()
       }
 
-    def atomicReadScalar(pointer: Pointer, size: Int in 1 ~ 8): Either[Fault, Long] =
+    def atomicReadScalar(pointer: Pointer, size: Int in 1 ~ 8): Either[Fault, Long] = {
+      globalRead(pointer, size.raw)
       seen(pointer, size.raw, LaunchObserver.AccessKind.Atomic)(atomicRead(pointer, size))
+    }
 
     private def atomicRead(pointer: Pointer, size: Int in 1 ~ 8): Either[Fault, Long] =
       if (outsideBounds(pointer, size.raw)) Right(0L)
@@ -654,8 +662,10 @@ private object VMMemory {
 
     def atomicModifyScalar(pointer: Pointer, size: Int in 1 ~ 8, dispatchLocal: Boolean = false)(
         update: Long => Long
-    ): Either[Fault, Long] =
+    ): Either[Fault, Long] = {
+      globalRead(pointer, size.raw)
       seen(pointer, size.raw, LaunchObserver.AccessKind.Atomic)(atomicModify(pointer, size, dispatchLocal)(update))
+    }
 
     private def atomicModify(pointer: Pointer, size: Int in 1 ~ 8, dispatchLocal: Boolean)(
         update: Long => Long

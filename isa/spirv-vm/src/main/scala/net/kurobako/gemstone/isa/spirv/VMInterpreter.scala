@@ -518,6 +518,7 @@ private object VMInterpreter {
         workgroupInitialised.foreach((at, length) => shadow.write(at.toLong, length))
         shadow
       }.orNull
+      groupState.globalInit = GlobalInitCheck(control.strict, memory, dispatch.kernelName, group)
       groupState.strict = control.strict.orNull
       groupState.kernel = dispatch.kernelName
       groupState.group = group
@@ -785,7 +786,7 @@ private object VMInterpreter {
       }
     while (execution.pc < execution.currentFunction.end) {
       val at = execution.pc
-      if (memory.races != null || memory.init != null) memory.pc = at
+      if (memory.races != null || memory.init != null || memory.globalInit != null) memory.pc = at
       val result = ops(at).run(execution, memory)
       executed += 1
       execution.issued += 1L
