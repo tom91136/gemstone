@@ -460,6 +460,7 @@ elseif(CONFORMANCE_BACKEND MATCHES "^(hip|hsa)$")
   conformance_runtime_plugins(
     /opt/rocm/llvm/lib/libomptarget.so*
     /opt/rocm/lib/libhsa-amd-aqlprofile64.so*
+    /opt/rocm/lib/libamd_comgr.so*
     /opt/rocm/lib/librocprofiler*.so*
     /opt/rocm/lib/libroctx*.so*)
   install(FILES /usr/share/libdrm/amdgpu.ids
