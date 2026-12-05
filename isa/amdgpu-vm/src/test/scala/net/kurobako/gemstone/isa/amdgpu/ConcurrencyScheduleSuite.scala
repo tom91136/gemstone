@@ -219,6 +219,36 @@ class ConcurrencyScheduleSuite extends Suite {
     )
   }
 
+  private val chain = Vec[Instruction](
+    Instruction.VMove64(2, InstructionSource.Constant(plantedFlag)),
+    Instruction.VMove(4, InstructionSource.Constant(1L)),
+    Instruction.Store(4, MemoryAddress.Global(2, None, 8), 4, false),
+    Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Vm, 0, None))),
+    Instruction.Atomic(AtomicOperation.Add, 5, MemoryAddress.Global(2, None, 0), 4, 4, true),
+    Instruction.CacheInvalidate,
+    Instruction.End
+  )
+
+  test("a seeded chain of release and acquire atomics frees each retired workgroup's clocks") {
+    val races  = RaceMonitor(_ => Right(()))
+    val memory = RegionMemory()
+    memory.allocate(AllocationId(1), 0x2000, GuestAddress(plantedData))
+    val kernel  = irKernel(chain, codeKernel(groupSegmentSize = 64, target = Target("gfx900")))
+    val task    = KernelTask.validated("chain", Dimensions.One, Dimensions(2048, 1, 1), Vec.empty).value
+    val context = TaskContext(
+      memory,
+      TaskControl(races = Some(races)),
+      _ => Right(()),
+      schedule = ConcurrencySchedule.Random(3L)
+    )
+    assertEquals(
+      VMInterpreter.execute(kernel, KernelLaunch(task, context, Workgroups.Sequential), Vec.empty),
+      Right(())
+    )
+    assert(races.globalBytes > 32L * 2048L, s"${races.globalBytes}")
+    assert(races.globalBytes < 16L * 1024L * 1024L, s"${races.globalBytes}")
+  }
+
   test("hostcall, which the host answers by writing device memory, is a switch point like other memory accesses") {
     assert(MemoryPoints.of(Instruction.Hostcall))
     assert(MemoryPoints.of(Instruction.Load(0, MemoryAddress.Global(3, None, 0), 4, false, LoadPlacement.Full)))

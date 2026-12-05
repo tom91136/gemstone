@@ -1897,10 +1897,16 @@ private[isa] object VMInterpreter {
         if ((ready.isEmpty && asleep.isEmpty) || stuck) deadlock()
         next()
       }
+      retireRace()
       Right(())
     }
 
     def begin(): Unit = start()
+
+    private def retireRace(): Unit = groupRace match {
+      case null                             => ()
+      case race: GlobalRaceShadow.GroupRace => race.retire()
+    }
 
     /** Runs at most a cluster slice of steps after releasing barrier phases other members completed. */
     def slice(): Either[Fault, Unit] = boundary {
@@ -1911,6 +1917,7 @@ private[isa] object VMInterpreter {
         steps += 1
       }
       releasePhases()
+      if (live.isEmpty) retireRace()
       Right(())
     }
 

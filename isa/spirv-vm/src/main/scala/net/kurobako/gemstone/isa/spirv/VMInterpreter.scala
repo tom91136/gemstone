@@ -442,6 +442,11 @@ private object VMInterpreter {
     val timeline             = VMTimeline(dispatch.kernelName, control)
     val ops                  = instrumented(programOps, timeline)
 
+    def retire(groupState: MemoryState): Unit = groupState.global match {
+      case null                             => ()
+      case race: GlobalRaceShadow.GroupRace => race.retire()
+    }
+
     // A seeded workgroup's invocations and state persist between slices so launches can interleave groups.
     class GroupRun(group: Coordinates, groupState: MemoryState, reuse: Reuse) {
       private var executions               = mutable.ArrayBuffer.empty[InvocationState]
@@ -457,7 +462,10 @@ private object VMInterpreter {
           prepareGroup(group, groupState, reuse, deferExecution = true).map { prepared =>
             executions = prepared
             if (!(schedule eq ConcurrencySchedule.Fixed)) order = Array.ofDim[Int](executions.size)
-            if (!executions.exists(!_.completed)) complete = true
+            if (!executions.exists(!_.completed)) {
+              complete = true
+              retire(groupState)
+            }
           }
         }
 
@@ -478,7 +486,10 @@ private object VMInterpreter {
             order,
             program.memoryPoints
           ).map { progressed =>
-            if (!executions.exists(!_.completed)) complete = true
+            if (!executions.exists(!_.completed)) {
+              complete = true
+              retire(groupState)
+            }
             progressed
           }
     }
@@ -626,17 +637,20 @@ private object VMInterpreter {
 
     def runGroup(group: Coordinates, groupState: MemoryState, reuse: Reuse): Either[Fault, Unit] =
       prepareGroup(group, groupState, reuse, deferExecution = false).flatMap { executions =>
-        if (hasCollectives || executions.nonEmpty)
-          runWorkgroup(
-            program,
-            timeline,
-            ops,
-            executions,
-            groupState,
-            control,
-            context.schedule.forWorkgroup(group)
-          )
-        else Right(())
+        val result =
+          if (hasCollectives || executions.nonEmpty)
+            runWorkgroup(
+              program,
+              timeline,
+              ops,
+              executions,
+              groupState,
+              control,
+              context.schedule.forWorkgroup(group)
+            )
+          else Right(())
+        retire(groupState)
+        result
       }
 
     def runSeeded(): Either[Fault, Unit] =

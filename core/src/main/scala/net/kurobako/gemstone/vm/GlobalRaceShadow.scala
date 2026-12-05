@@ -46,29 +46,72 @@ object GlobalRaceShadow {
 
   private[vm] final class Located(val allocation: Long, val offset: Long)
 
-  /** A vector clock: the latest time of each workgroup that the owner is ordered after. */
-  private[vm] final class Clock {
-    private val times = mutable.LongMap.empty[Long]
+  /** Where a clock's bytes are counted. */
+  private[vm] trait Budget {
+    def take(bytes: Long): Boolean
+    def give(bytes: Long): Unit
+  }
 
-    def get(group: Int): Long = times.getOrElse(group.toLong, 0L)
+  private[vm] object Unbudgeted extends Budget {
+    override def take(bytes: Long): Boolean = true
+    override def give(bytes: Long): Unit    = ()
+  }
 
-    def set(group: Int, time: Long): Unit = times.update(group.toLong, time)
+  /** The bytes counted for each entry of a clock. */
+  private val ClockEntryBytes = 32L
+
+  /** A vector clock: the latest time of each workgroup that the owner is ordered after. Each entry is counted by the
+    * clock's budget. When the budget refuses an entry the clock becomes the top clock, which is ordered after every
+    * time of every workgroup and holds no entries, so it can only hide a race. Joining the top clock gives the top
+    * clock, so the loss of an entry spreads to everything ordered after it and never to a clock that stays exact.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private[vm] final class Clock(budget: Budget = Unbudgeted) {
+    private var times = mutable.LongMap.empty[Long]
+    private var top   = false
+
+    def saturated: Boolean = top
+
+    def get(group: Int): Long = if (top) Long.MaxValue else times.getOrElse(group.toLong, 0L)
+
+    def set(group: Int, time: Long): Unit = put(group.toLong, time)
+
+    private def put(group: Long, time: Long): Unit =
+      if (!top) {
+        if (times.contains(group)) times.update(group, time)
+        else if (budget.take(ClockEntryBytes)) times.update(group, time)
+        else saturate()
+      }
 
     def join(other: Clock): Unit =
-      if (other ne this)
-        other.times.foreachEntry((group, time) => if (time > times.getOrElse(group, 0L)) times.update(group, time))
+      if ((other ne this) && !top) {
+        if (other.top) saturate()
+        else
+          other.times.foreachEntry((group, time) => if (!top && time > times.getOrElse(group, 0L)) put(group, time))
+      }
 
-    def copy(): Clock = { val result = Clock(); result.join(this); result }
+    def copy(): Clock = { val result = Clock(budget); result.join(this); result }
+
+    def saturate(): Unit = {
+      release()
+      top = true
+    }
+
+    /** Gives back every counted entry; a clock that is released holds nothing and is not used again. */
+    def release(): Unit = {
+      budget.give(times.size.toLong * ClockEntryBytes)
+      times = mutable.LongMap.empty[Long]
+    }
   }
 
   /** What releases at one address published. A publication at cluster scope is visible only within its cluster. */
-  private[vm] final class SyncVar {
-    private val device   = Clock()
+  private[vm] final class SyncVar(budget: Budget) {
+    private val device   = Clock(budget)
     private val clusters = mutable.LongMap.empty[Clock]
 
     def publish(from: Clock, scope: Int, cluster: Int): Unit = synchronized {
       if (scope >= Device) device.join(from)
-      if (scope >= Cluster && cluster >= 0) clusters.getOrElseUpdate(cluster.toLong, Clock()).join(from)
+      if (scope >= Cluster && cluster >= 0) clusters.getOrElseUpdate(cluster.toLong, Clock(budget)).join(from)
     }
 
     def visibleTo(into: Clock, scope: Int, cluster: Int): Unit = synchronized {
@@ -116,13 +159,16 @@ object GlobalRaceShadow {
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   final class GroupRace private[GlobalRaceShadow] (shadow: GlobalRaceShadow, val index: Int, val cluster: Int)
       derives CanEqual {
-    private val clock                 = Clock()
+    private val clock                 = Clock(shadow.ClockBudget)
+    private var own                   = 1L
     private var epoch                 = 0
     private var fenced: Clock | Null  = null
     private var fencedScope           = Workgroup
     private var pending: Clock | Null = null
 
-    clock.set(index, 1L)
+    private var started = false
+
+    private def begin(): Unit = if (!started) { started = true; clock.set(index, own) }
 
     /** The number that names `routine` in the sites of this launch's accesses. */
     def function(routine: String): Long = shadow.function(routine)
@@ -130,15 +176,15 @@ object GlobalRaceShadow {
     private[GlobalRaceShadow] def ordered(group: Int, time: Long, recorded: Int): Boolean =
       recorded < epoch || time <= clock.get(group)
 
-    private[GlobalRaceShadow] def now: Long = clock.get(index)
+    private[GlobalRaceShadow] def now: Long = own
 
     private[GlobalRaceShadow] def epochNow: Int = epoch
 
-    private[GlobalRaceShadow] def clockOf: Clock = clock
+    private[GlobalRaceShadow] def clockOf: Clock = { begin(); clock }
 
     private[GlobalRaceShadow] def take(all: Clock): Unit = clock.join(all)
 
-    private def tick(): Unit = clock.set(index, clock.get(index) + 1L)
+    private def tick(): Unit = { begin(); own += 1L; clock.set(index, own) }
 
     /** Checks and records `thread`'s access of `bytes` bytes at the guest `address`, reporting at most one race. A
       * `strong` access is an atomic, or a load or store the ISA orders, which races with other strong accesses only
@@ -158,6 +204,7 @@ object GlobalRaceShadow {
     ): Unit = if (bytes > 0 && !shadow.isClosed) shadow.resolve(address, bytes) match {
       case null             => ()
       case located: Located =>
+        begin()
         val reaches = strong && scope > Workgroup
         if (reaches) {
           if (acquire) shadow.sync(address).foreach(_.visibleTo(clock, scope, cluster))
@@ -178,7 +225,7 @@ object GlobalRaceShadow {
     }
 
     private def laterAcquire(): Clock = pending match {
-      case null        => val made = Clock(); pending = made; made
+      case null        => val made = Clock(shadow.ClockBudget); pending = made; made
       case have: Clock => have
     }
 
@@ -186,6 +233,7 @@ object GlobalRaceShadow {
       * fence takes what the atomic loads before it read. Sequential fences are ordered by the order they ran in.
       */
     def fence(acquire: Boolean, release: Boolean, sequential: Boolean, scope: Int): Unit = if (scope > Workgroup) {
+      begin()
       if (sequential) shadow.sequential.visibleTo(clock, scope, cluster)
       if (acquire || sequential)
         pending match {
@@ -193,6 +241,7 @@ object GlobalRaceShadow {
           case seen: Clock => clock.join(seen)
         }
       if (release || sequential) {
+        releaseFenced()
         fenced = clock.copy()
         fencedScope = scope
         if (sequential) shadow.sequential.publish(clock, scope, cluster)
@@ -205,7 +254,22 @@ object GlobalRaceShadow {
 
     private[GlobalRaceShadow] def advance(): Unit = tick()
 
-    private[vm] def skip(ticks: Long): Unit = clock.set(index, clock.get(index) + ticks)
+    private[vm] def skip(ticks: Long): Unit = { begin(); own += ticks; clock.set(index, own) }
+
+    /** This workgroup has finished: its clocks give their bytes back, and it makes no further access. */
+    def retire(): Unit = {
+      clock.release()
+      releaseFenced()
+      pending match {
+        case null        => ()
+        case held: Clock => held.release()
+      }
+    }
+
+    private def releaseFenced(): Unit = fenced match {
+      case null        => ()
+      case held: Clock => held.release()
+    }
   }
 
   /** Orders every access the `members` made so far before every access they make next, as a cluster barrier does for
@@ -252,7 +316,7 @@ class GlobalRaceShadow(
   private val peak             = AtomicLong(0L)
   private val pageCount        = AtomicInteger(0)
   private val clustered        = AtomicBoolean(false)
-  private[vm] val sequential   = SyncVar()
+  private[vm] val sequential   = SyncVar(ClockBudget)
   @volatile private var closed = false
 
   /** How many pages and shadow bytes this launch held at most. */
@@ -268,6 +332,14 @@ class GlobalRaceShadow(
     allocated.clear()
     syncs.clear()
     monitor.release(held.getAndSet(0L))
+  }
+
+  /** Counts clock entries against the same limit as the pages. */
+  private[vm] object ClockBudget extends Budget {
+    override def take(bytes: Long): Boolean = if (closed) false else charge(bytes) || { limitReached(); false }
+
+    override def give(bytes: Long): Unit =
+      if (bytes > 0L && !closed) { val _ = held.addAndGet(-bytes); monitor.release(bytes) }
   }
 
   private def charge(delta: Long): Boolean =
@@ -302,7 +374,7 @@ class GlobalRaceShadow(
 
   private[vm] def sync(address: Long): Option[SyncVar] = Option(syncs.get(address))
 
-  private[vm] def syncFor(address: Long): SyncVar = syncs.computeIfAbsent(address, _ => SyncVar())
+  private[vm] def syncFor(address: Long): SyncVar = syncs.computeIfAbsent(address, _ => SyncVar(ClockBudget))
 
   private def includes(scope: Int, a: Int, b: Int): Boolean =
     scope >= Device ||

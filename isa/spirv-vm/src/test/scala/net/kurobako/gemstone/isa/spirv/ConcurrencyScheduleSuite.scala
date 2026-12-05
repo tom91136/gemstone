@@ -385,6 +385,26 @@ class ConcurrencyScheduleSuite extends Suite {
     )
   }
 
+  test("a seeded chain of release and acquire atomics frees each retired workgroup's clocks") {
+    val races   = RaceMonitor(_ => Right(()))
+    val memory  = RegionMemory()
+    val region  = memory.allocate(8L)
+    val program = load(chainModule).value
+    assertEquals(
+      execute(
+        program,
+        task("chain", Vec(buffer(region, 0L, Some(8L))), local = testDimensions(1), groups = testDimensions(2048)),
+        memory,
+        control = TaskControl(races = Some(races)),
+        schedule = ConcurrencySchedule.Random(3L)
+      ),
+      Right(())
+    )
+    assertEquals(races.reports.map(_.describe), Vector.empty)
+    assert(races.globalBytes > 32L * 2048L, s"${races.globalBytes}")
+    assert(races.globalBytes < 16L * 1024L * 1024L, s"${races.globalBytes}")
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private class FirstSetter extends LaunchObserver {
     private var setterSeen       = false

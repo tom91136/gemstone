@@ -116,4 +116,22 @@ object ConcurrencyScheduleKernels {
     OpReturn
     OpFunctionEnd
   """
+
+  val chainModule: Module = spv"""
+    $openCL
+    OpEntryPoint Kernel %main "chain"
+    OpExecutionMode %main LocalSize 1 1 1
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %fn = OpTypeFunction %void %uint_ptr
+    %one = OpConstant %uint 1
+    %acquire_release = OpConstant %uint 8
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    %old = OpAtomicIAdd %uint %out %one %acquire_release %one
+    OpReturn
+    OpFunctionEnd
+  """
 }

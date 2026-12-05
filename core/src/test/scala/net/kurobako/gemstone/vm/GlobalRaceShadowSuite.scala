@@ -328,7 +328,8 @@ class GlobalRaceShadowSuite extends Suite {
     val tiny = GlobalRaceShadow(RaceMonitor(_ => Right(())), "k", f.memory, 1, 100L)
     tiny.group(0, Coordinates(0, 0, 0), -1)
       .access(0, 1L, f.at(first, 0L), 4, write = true, strong = false, Workgroup, acquire = false, release = false)
-    assertEquals((tiny.pages, tiny.bytes), (0L, 0L))
+    assertEquals(tiny.pages, 0L)
+    assertEquals(tiny.bytes, 32L)
   }
 
   test("a clock that ticks past the int range still orders a release before an acquire") {
@@ -375,5 +376,104 @@ class GlobalRaceShadowSuite extends Suite {
     val f = Fixture()
     f.plain(f.a, 0, 1L, 0L, write = true)
     assert(f.shadow.bytes > 16L * 4L * 28L, s"${f.shadow.bytes}")
+  }
+
+  private class Chain(limit: Long, groups: Int) {
+    val printed: ArrayBuffer[Event] = ArrayBuffer.empty[Event]
+    val monitor: RaceMonitor        = RaceMonitor { event => printed += event; Right(()) }
+    val memory: ArrayMemory         = ArrayMemory(first -> 4096)
+    val shadow: GlobalRaceShadow    = GlobalRaceShadow(monitor, "k", memory, groups, limit)
+    private val data                = memory.address(first, 0L.unsafe[Long >= 0]).toOption.get.raw
+    private val flag                = memory.address(first, 64L.unsafe[Long >= 0]).toOption.get.raw
+
+    def notices: Int = printed.count(_.toString.contains("shadow limit"))
+
+    /** Each group takes the flag with an acquire unless `unordered` names it, reads and rewrites the data the previous
+      * group wrote, and publishes the flag with a release, as a decoupled look-back does.
+      */
+    def run(until: Int, unordered: Set[Int] = Set.empty): Unit = (0 until until).foreach { i =>
+      val group = shadow.group(i, Coordinates(i.unsafe[Int >= 0], 0, 0), -1)
+      if (!unordered(i))
+        group.access(0, 1L, flag, 4, write = false, strong = true, Device, acquire = true, release = false)
+      group.access(0, 2L, data, 4, write = false, strong = false, Workgroup, acquire = false, release = false)
+      group.access(0, 3L, data, 4, write = true, strong = false, Workgroup, acquire = false, release = false)
+      group.access(0, 4L, flag, 4, write = true, strong = true, Device, acquire = false, release = true)
+      group.retire()
+    }
+  }
+
+  test("a look-back chain under the limit reports nothing and its clocks count against the shadow bytes") {
+    val chain = Chain(1L << 30, 200)
+    chain.run(200)
+    assertEquals(chain.monitor.reports.map(_.describe), Vector.empty)
+    assertEquals(chain.notices, 0)
+    assert(chain.shadow.bytes > 8192L, s"${chain.shadow.bytes}")
+  }
+
+  test("a look-back chain under the limit still reports a group that skipped its acquire") {
+    val chain = Chain(1L << 30, 40)
+    chain.run(40, unordered = Set(20))
+    assert(
+      chain.monitor.reports.exists(race => race.first.instruction == 3L && race.second.instruction == 2L),
+      chain.monitor.reports.map(_.describe).toString
+    )
+    assertEquals(chain.notices, 0)
+  }
+
+  test("retired groups give their clocks back, so a long chain holds only the flag's clock") {
+    val chain = Chain(1L << 30, 2000)
+    chain.run(2000)
+    assertEquals(chain.monitor.reports.map(_.describe), Vector.empty)
+    assert(chain.shadow.bytes < 200000L, s"${chain.shadow.bytes}")
+  }
+
+  test("a chain longer than the limit stays inside it, prints one notice, and reports nothing false") {
+    val limit = 16L * 1024L
+    val chain = Chain(limit, 2000)
+    chain.run(2000)
+    assert(chain.shadow.bytes <= limit, s"${chain.shadow.bytes}")
+    assertEquals(chain.notices, 1)
+    assertEquals(chain.monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  test(
+    "a clock the limit refused orders its group after everything, so no access races that did not with full clocks"
+  ) {
+    val operations                                        = 400
+    def script(seed: Long): Seq[(Int, Int, Int, Boolean)] = {
+      val random = scala.util.Random(seed)
+      Seq.tabulate(operations)(_ => (random.nextInt(6), random.nextInt(7), random.nextInt(4), random.nextBoolean()))
+    }
+    def racing(seed: Long, limit: Long): Set[Int] = {
+      val monitor                = RaceMonitor(_ => Right(()))
+      val memory                 = ArrayMemory(first -> 4096)
+      val shadow                 = GlobalRaceShadow(monitor, "k", memory, 6, limit)
+      val groups                 = Vector.tabulate(6)(i => shadow.group(i, Coordinates(i.unsafe[Int >= 0], 0, 0), -1))
+      def at(offset: Long): Long = memory.address(first, offset.unsafe[Long >= 0]).toOption.get.raw
+      script(seed).zipWithIndex.flatMap { case ((who, kind, cell, write), site) =>
+        val group  = groups(who)
+        val before = monitor.detected
+        kind match {
+          case 0 | 1 | 2 | 3 =>
+            group.access(0, site.toLong, at(cell * 8L), 4, write, strong = false, Workgroup, false, false)
+          case 4 =>
+            group.access(0, site.toLong, at(256L + cell * 8L), 4, write = true, strong = true, Device, false, true)
+          case 5 =>
+            group.access(0, site.toLong, at(256L + cell * 8L), 4, write = false, strong = true, Device, true, false)
+          case _ => group.fence(acquire = write, release = !write, sequential = false, Device)
+        }
+        Option.when(monitor.detected > before)(site)
+      }.toSet
+    }
+    val degraded = for {
+      seed  <- 0L until 24L
+      limit <- Seq(900L, 1200L, 1600L, 2400L, 4000L)
+    } yield {
+      val full  = racing(seed, 1L << 30)
+      val small = racing(seed, limit)
+      assert(small.subsetOf(full), s"seed $seed limit $limit reported ${small -- full} that the full clocks did not")
+      small != full
+    }
+    assert(degraded.contains(true), "no limit changed any finding, so the property was not exercised")
   }
 }

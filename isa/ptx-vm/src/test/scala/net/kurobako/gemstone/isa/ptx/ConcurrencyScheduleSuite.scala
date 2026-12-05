@@ -344,6 +344,37 @@ class ConcurrencyScheduleSuite extends Suite with ConcurrencyScheduleKernels {
     )
   }
 
+  private val chainSource = """.version 8.0
+    |.target sm_80
+    |.address_size 64
+    |.visible .entry chain(.param .u64 flag) {
+    |  .reg .u64 %f;
+    |  .reg .u32 %old;
+    |  ld.param.u64 %f, [flag];
+    |  atom.add.acq_rel.gpu.u32 %old, [%f], 1;
+    |  ret;
+    |}""".stripMargin
+
+  test("a seeded chain of release and acquire atomics frees each retired workgroup's clocks") {
+    val races  = RaceMonitor(_ => Right(()))
+    val memory = DeviceMemory(64)
+    assertEquals(
+      execute(
+        compileKernel(chainSource),
+        2048,
+        1,
+        Map(("flag": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
+        memory,
+        TaskControl(races = Some(races)),
+        schedule = ConcurrencySchedule.Random(3L)
+      ),
+      Right(())
+    )
+    assertEquals(races.reports.map(_.describe), Vector.empty)
+    assert(races.globalBytes > 32L * 2048L, s"${races.globalBytes}")
+    assert(races.globalBytes < 16L * 1024L * 1024L, s"${races.globalBytes}")
+  }
+
   test("a seeded launch keeps explicit 1x1x1 cluster addressing") {
     val source = """.version 8.0
       |.target sm_90

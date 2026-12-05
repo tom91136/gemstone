@@ -195,6 +195,12 @@ private object VMInterpreter {
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def retireGroup(barriers: WorkgroupBarriers): Unit = barriers.global match {
+    case null                             => ()
+    case race: GlobalRaceShadow.GroupRace => race.retire()
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def runDispatch(
       program: Kernel,
       kernarg: Array[Byte],
@@ -475,6 +481,7 @@ private object VMInterpreter {
         val waiting = arrived.count(identity)
         if (live == 0) {
           done = true
+          retireGroup(barriers)
           Right(Residency.Complete)
         } else {
           if (waiting == live) {
@@ -635,6 +642,7 @@ private object VMInterpreter {
         else if (blocked == live)
           failure = Fault.Hang("every remaining wave waits on a GWS resource or barrier that no wave can release")
     }
+    retireGroup(barriers)
     if (failure == null) Right(()) else Left(failure)
   }
 
