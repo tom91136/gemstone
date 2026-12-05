@@ -126,4 +126,63 @@ class GenerateEnvironmentSuite extends Suite {
       check()
     }
   }
+
+  test("compile definitions are accepted as quoted names") {
+    inDirectory { root =>
+      val definition = "GEMSTONE_" + "FAULT_LABEL"
+      val _          = write(
+        root,
+        "native/cmake/BoundaryTest.cmake",
+        s"""target_compile_definitions(boundary PRIVATE "$definition=x")"""
+      )
+      val _ = write(root, "tools/codegen/NativeBoundary.scala", s""""$definition"""")
+      GenerateEnvironment.checkNames(root, entries, conformance)
+    }
+  }
+
+  test("undeclared names in CTest environment properties are rejected") {
+    inDirectory { root =>
+      val undeclared = "GEMSTONE_" + "UNKNOWN"
+      val _          = write(
+        root,
+        "native/CMakeLists.txt",
+        s"""set_tests_properties(smoke PROPERTIES ENVIRONMENT "$undeclared=1")"""
+      )
+      val error = intercept[IllegalArgumentException](GenerateEnvironment.checkNames(root, entries, conformance))
+      assert(error.getMessage.contains("native/CMakeLists.txt:1"), error.getMessage)
+    }
+  }
+
+  test("quoted names with no definition anywhere are still rejected") {
+    inDirectory { root =>
+      val definition = "GEMSTONE_" + "FAULT_LABEL"
+      val undeclared = "GEMSTONE_" + "UNKNOWN"
+      val _          = write(
+        root,
+        "native/cmake/BoundaryTest.cmake",
+        s"""target_compile_definitions(boundary PRIVATE "$definition=x")"""
+      )
+      val _     = write(root, "tools/codegen/NativeBoundary.scala", s""""$undeclared"""")
+      val error = intercept[IllegalArgumentException](GenerateEnvironment.checkNames(root, entries, conformance))
+      assert(error.getMessage.contains("NativeBoundary.scala:1"), error.getMessage)
+    }
+  }
+
+  test("a compile definition does not exempt its name from CTest environment properties") {
+    inDirectory { root =>
+      val definition = "GEMSTONE_" + "FAULT_LABEL"
+      val _          = write(
+        root,
+        "native/cmake/BoundaryTest.cmake",
+        s"""target_compile_definitions(boundary PRIVATE "$definition=x")"""
+      )
+      val _ = write(
+        root,
+        "native/CMakeLists.txt",
+        s"""set_tests_properties(smoke PROPERTIES ENVIRONMENT "$definition=1")"""
+      )
+      val error = intercept[IllegalArgumentException](GenerateEnvironment.checkNames(root, entries, conformance))
+      assert(error.getMessage.contains("native/CMakeLists.txt:1"), error.getMessage)
+    }
+  }
 }

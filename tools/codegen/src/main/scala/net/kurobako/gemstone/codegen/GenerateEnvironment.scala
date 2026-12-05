@@ -191,10 +191,38 @@ object GenerateEnvironment {
   private val ExcludedDirectories = Set("target", ".git", ".sbt", ".cache", "generated", "intellij_report2")
   private val SourceExtensions    = Set("scala", "sbt", "cpp", "hpp", "h", "cmake", "toml", "txt")
 
+  private val CMakeDefinitions =
+    """\b(?:target_compile_definitions|add_compile_definitions|COMPILE_DEFINITIONS)\b([^)]*)""".r
+  private val CMakeEnvironment = """\bENVIRONMENT(?:_MODIFICATION)?\b([^)]*)""".r
+
   private case class Audit(names: String, known: Set[String]) {
-    val access: Regex  = s"(?:\\$$ENV\\{|\\$$(?!\\{))((?:$names)_[A-Z0-9_]+)".r
-    val quoted: Regex  = s"\"((?:$names)_[A-Z0-9_]+)\"".r
-    val tomlKey: Regex = s"\\b((?:$names)_[A-Z0-9_]+)\\s*=".r
+    val access: Regex     = s"(?:\\$$ENV\\{|\\$$(?!\\{))((?:$names)_[A-Z0-9_]+)".r
+    val quoted: Regex     = s"\"((?:$names)_[A-Z0-9_]+)\"".r
+    val assignment: Regex = s"\\b((?:$names)_[A-Z0-9_]+)\\s*=".r
+    val definition: Regex = s"[\\s(;\"]((?:$names)_[A-Z0-9_]+)(?=[\\s;)\"=]|$$)".r
+  }
+
+  private def isCMake(path: Path): Boolean = {
+    val name = path.getFileName.toString
+    name == "CMakeLists.txt" || name.endsWith(".cmake")
+  }
+
+  private def definitions(audit: Audit, text: String): Iterator[String] =
+    CMakeDefinitions.findAllMatchIn(text).flatMap { span =>
+      audit.definition.findAllMatchIn(span.group(1)).map(_.group(1))
+    }
+
+  private def hits(regex: Regex, text: String, offset: Int = 0): Iterator[(Int, String)] =
+    regex.findAllMatchIn(text).map(m => (offset + m.start(1), m.group(1)))
+
+  private def accesses(path: Path, text: String, audit: Audit, defined: Set[String]): Iterator[(Int, String)] = {
+    val quoted   = hits(audit.quoted, text).filterNot((_, name) => defined(name))
+    val assigned =
+      if (path.toString.endsWith(".toml")) hits(audit.assignment, text)
+      else if (isCMake(path))
+        CMakeEnvironment.findAllMatchIn(text).flatMap(span => hits(audit.assignment, span.group(1), span.start(1)))
+      else Iterator.empty
+    (quoted ++ hits(audit.access, text) ++ assigned).filterNot((_, name) => audit.known(name))
   }
 
   /** Reject stray owned names at actual environment accesses, without mistaking CMake/compiler definitions for them.
@@ -215,16 +243,16 @@ object GenerateEnvironment {
       }
     }
     val _       = Files.walkFileTree(root, Visitor())
-    val invalid = paths.result().filter { path =>
+    val sources = paths.result().filter { path =>
       SourceExtensions(path.getFileName.toString.split('.').last)
-    }.flatMap { path =>
-      val audit = if (path.startsWith(standalone)) owned else all
-      Files.readString(path).linesIterator.zipWithIndex.flatMap { (line, index) =>
-        (audit.quoted.findAllMatchIn(line) ++ audit.access.findAllMatchIn(line) ++
-          (if (path.toString.endsWith(".toml")) audit.tomlKey.findAllMatchIn(line) else Iterator.empty))
-          .map(_.group(1)).filterNot(audit.known).map { name =>
-            s"${root.relativize(path)}:${index + 1}: undeclared environment variable $name"
-          }
+    }.map(path => path -> Files.readString(path))
+    val defined = sources.filter((path, _) => isCMake(path)).flatMap((_, text) => definitions(all, text)).toSet
+    val invalid = sources.flatMap { (path, text) =>
+      val audit    = if (path.startsWith(standalone)) owned else all
+      val newlines = text.indices.filter(text(_) == '\n')
+      accesses(path, text, audit, defined).map { (offset, name) =>
+        val line = newlines.search(offset).insertionPoint + 1
+        s"${root.relativize(path)}:$line: undeclared environment variable $name"
       }
     }
     require(invalid.isEmpty, invalid.distinct.mkString("\n"))
