@@ -15,8 +15,8 @@ if [[ ${1:-} == --container ]]; then
   export work
   mkdir -p "$work/logs"
   run_case() {
-    local index=$1 name=$2 dir=$3 limit=$4 skip=$5
-    shift 5
+    local index=$1 name=$2 dir=$3 limit=$4 skip=$5 willfail=$6
+    shift 6
     local environment=()
     while [[ $1 != -- ]]; do
       if [[ $1 == @prepend:* ]]; then
@@ -31,9 +31,17 @@ if [[ ${1:-} == --container ]]; then
     done
     shift
     local code=0
-    (cd "$dir" && timeout "$limit" env "${environment[@]}" "$@" < /dev/null > "$work/logs/$index.log" 2>&1) || code=$?
+    (cd "$dir" && timeout --verbose "$limit" env "${environment[@]}" "$@" < /dev/null > "$work/logs/$index.log" 2>&1) || code=$?
     local status=fail
-    if ((code == 0)); then status=pass; elif [[ -n $skip && $code == "$skip" ]]; then status=skip; fi
+    if grep -q '^timeout: sending signal' "$work/logs/$index.log"; then
+      status=fail
+    elif [[ -n $skip && $code == "$skip" ]]; then
+      status=skip
+    elif [[ -n $willfail ]]; then
+      if ((code > 0 && code < 128)); then status=pass; fi
+    elif ((code == 0)); then
+      status=pass
+    fi
     printf '%s\t%s\t%s\t%s\n' "$status" "$code" "$index" "$name" >> "$work/results.tsv"
   }
   export -f run_case
@@ -63,11 +71,12 @@ trap 'if ((pulled)); then "$container" image rm "$image"; fi' EXIT
   | (values($t; "WORKING_DIRECTORY") | .[0] // $build) as $dir
   | (values($t; "TIMEOUT") | .[0] // 1500) as $limit
   | (values($t; "SKIP_RETURN_CODE") | .[0] // "") as $skip
+  | (if any(values($t; "WILL_FAIL")[]; tostring | ascii_upcase | IN("TRUE", "ON", "YES", "Y", "1")) then "1" else "" end) as $willfail
   | (values($t; "ENVIRONMENT") + [values($t; "ENVIRONMENT_MODIFICATION")[] |
       if test("=set:") then sub("=set:"; "=")
       elif test("=path_list_prepend:") then "@prepend:" + sub("=path_list_prepend:"; "=")
       else error("unsupported \(.)") end]) as $environment
-  | ["run_case", $index, $t.name, $dir, $limit, $skip] + $environment + ["--"] + $t.command
+  | ["run_case", $index, $t.name, $dir, $limit, $skip, $willfail] + $environment + ["--"] + $t.command
   | @sh' > "$work/cases.sh"
 
 cases=$(wc -l < "$work/cases.sh")
