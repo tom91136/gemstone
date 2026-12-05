@@ -147,4 +147,57 @@ class WarpRaceSuite extends Suite {
         run(source, None, ConcurrencySchedule.Pct(seed, 2))
       )
   }
+
+  /** The low half-warp stores and syncs at one `bar.warp.sync`, and the high half-warp syncs at another and loads. */
+  private def twoSites(target: String): String =
+    (prologue(target) ++ Vector(
+      "@%q bra HIGH;",
+      "st.shared.u32 [%addr],%value;",
+      "bar.warp.sync 0xffffffff;",
+      "bra DONE;",
+      "HIGH:",
+      "bar.warp.sync 0xffffffff;",
+      "ld.shared.u32 %other,[%peer];"
+    ) ++ epilogue).mkString("\n")
+
+  private val twoSitesResult = Vector.tabulate(32)(lane => if (lane < 16) 0 else lane - 15)
+
+  private val schedules: Vector[(String, ConcurrencySchedule)] = (0L until 200L).map(seed =>
+    s"random:$seed" -> ConcurrencySchedule.Random(seed)
+  ).toVector ++
+    (0L until 50L).map(seed => s"pct:$seed:2" -> ConcurrencySchedule.Pct(seed, 2)).toVector
+
+  test(
+    "two bar.warp.sync sites with one mask meet on sm_70 and newer, and the high half reads what the low half stored"
+  ) {
+    for (target <- Seq("sm_70", "sm_80", "sm_90"))
+      assertEquals(run(twoSites(target), None), twoSitesResult, target)
+  }
+
+  test("two bar.warp.sync sites with one mask meet under 200 random and 50 pct schedules") {
+    val failed = schedules.flatMap { (name, schedule) =>
+      val result = run(twoSites("sm_80"), None, schedule)
+      Option.when(result != twoSitesResult)(s"$name: $result")
+    }
+    assertEquals(failed.size, 0, s"${failed.size} of ${schedules.size} schedules failed, first: ${failed.take(3)}")
+  }
+
+  test("two bar.warp.sync sites with one mask report no race on the exchange") {
+    val checked = RaceMonitor(_ => Right(()))
+    assertEquals(run(twoSites("sm_80"), Some(checked)), twoSitesResult)
+    assertEquals(checked.reports.map(_.describe).toVector, Vector.empty[String])
+  }
+
+  test("two bar.warp.sync sites do not meet on sm_60, where all threads must execute the same instruction") {
+    val memory  = DeviceMemory(256)
+    val outcome = execute(
+      compileKernel(twoSites("sm_60")),
+      1,
+      32,
+      Map(("out": NonEmpty[String]) -> Argument.fromLong(memory.start.raw)),
+      memory,
+      TaskControl()
+    )
+    assert(outcome.isLeft, "the two sites met")
+  }
 }

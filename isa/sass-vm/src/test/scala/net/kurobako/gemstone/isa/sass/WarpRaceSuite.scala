@@ -112,4 +112,58 @@ class WarpRaceSuite extends Suite {
     val found = failing("MOV R6, 1")
     assertEquals(found.size, 0, s"${found.size} of ${schedules.size} schedules failed, first: ${found.take(3)}")
   }
+
+  private val twoSites: String = Vector(
+    "S2R R0, SR_TID.X",
+    "IMAD R1, R0, 0x4, RZ",
+    "IADD3 R6, R0, 0x1, RZ",
+    "IADD3 R5, R1, -0x40, RZ",
+    "ISETP.GE.U32.AND P0, PT, R0, 16, PT",
+    "MOV R4, RZ",
+    "MOV R9, -1",
+    "@P0 BRA 0xb0",
+    "STS [R1], R6",
+    "WARPSYNC R9",
+    "BRA 0xd0",
+    "WARPSYNC R9",
+    "LDS R4, [R5]",
+    "LDC.64 R2, c[0x0][0x160]",
+    "IMAD.WIDE.U32 R2, R0, 0x4, R2",
+    "STG.E [R2.64], R4",
+    "EXIT"
+  ).mkString("; ")
+
+  private val twoSitesResult = Vector.tabulate(32)(lane => if (lane < 16) 0L else lane - 15L)
+
+  test("two WARPSYNC sites with one mask meet on sm_70 and newer, and the high half reads what the low half stored") {
+    for (sm <- Seq(70, 80, 86, 90))
+      assertEquals(
+        program(sm, twoSites, shared = 256).launch(32)(Arg.zeros(128)).words(0).take(32).toVector,
+        twoSitesResult,
+        s"sm_$sm"
+      )
+  }
+
+  test("two WARPSYNC sites with one mask meet under 200 random and 50 pct schedules") {
+    val failed = schedules.flatMap { (name, schedule) =>
+      val words = program(86, twoSites, shared = 256).run(32, schedule = schedule)(Arg.zeros(128))
+        .map(_.words(0).take(32).toVector)
+      Option.when(words != Right(twoSitesResult))(s"$name: $words")
+    }
+    assertEquals(failed.size, 0, s"${failed.size} of ${schedules.size} schedules failed, first: ${failed.take(3)}")
+  }
+
+  test("two WARPSYNC sites with one mask report no race on the exchange") {
+    val checked = RaceMonitor(_ => Right(()))
+    val result  = program(86, twoSites, shared = 256).launch(32, control = TaskControl(races = Some(checked)))(
+      Arg.zeros(128)
+    )
+    assertEquals(result.words(0).take(32).toVector, twoSitesResult)
+    assertEquals(checked.reports.map(_.describe).toVector, Vector.empty[String])
+  }
+
+  test("two WARPSYNC sites do not meet on sm_60, where all threads must execute the same instruction") {
+    val outcome = program(60, twoSites, shared = 256).run(32)(Arg.zeros(128))
+    assert(outcome.isLeft, "the two sites met")
+  }
 }

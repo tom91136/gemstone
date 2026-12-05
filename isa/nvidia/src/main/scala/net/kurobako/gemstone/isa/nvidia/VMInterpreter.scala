@@ -67,12 +67,13 @@ private[isa] object VMInterpreter {
   // Frames compare by identity, so warp-scoped keys never match across activations.
   private enum BarrierKey derives CanEqual {
     case Workgroup(id: BarrierId)
-    case Warp(base: WorkgroupLane.WarpBase, pc: Pc, frame: VMFrame, members: Long)
+    case Warp(base: WorkgroupLane.WarpBase, site: Option[Pc], frame: VMFrame, members: Long)
     case Convergence(base: WorkgroupLane.WarpBase, token: Long, frame: VMFrame)
 
     def describe: String = this match {
-      case Workgroup(id)                   => s"barrier $id"
-      case Warp(base, pc, frame, _)        => s"warp $base synchronisation at ${frame.routine.name} pc $pc"
+      case Workgroup(id)              => s"barrier $id"
+      case Warp(base, site, frame, _) =>
+        s"warp $base synchronisation ${site.fold(s"in ${frame.routine.name}")(pc => s"at ${frame.routine.name} pc $pc")}"
       case Convergence(base, token, frame) => s"warp $base convergence $token in ${frame.routine.name}"
     }
   }
@@ -1436,6 +1437,7 @@ private[isa] object VMInterpreter {
     private def checkWarpMask(
         cohort: Cohort,
         base: WorkgroupLane.WarpBase,
+        site: Option[Pc],
         members: Long,
         lanes: VMLaneMask,
         groups: Vec[((WorkgroupLane.WarpBase, Long), VMLaneMask)]
@@ -1445,7 +1447,7 @@ private[isa] object VMInterpreter {
       def clashes(names: Long): Boolean =
         ((names ^ members) & 0xffffffffL) != 0L && (names & members & 0xffffffffL) != 0L
       val other = barrierMasks.keys.collectFirst {
-        case BarrierKey.Warp(`base`, pc, parked, names) if pc == cohort.pc && (parked eq frame) && clashes(names) =>
+        case BarrierKey.Warp(`base`, at, parked, names) if at == site && (parked eq frame) && clashes(names) =>
           names
       }.orElse(groups.collectFirst { case ((`base`, names), _) if clashes(names) => names })
       outside.headOption.foreach(lane =>
@@ -1722,10 +1724,11 @@ private[isa] object VMInterpreter {
         case Right(Step.WarpSync(memberMask, exclusive)) =>
           advance(cohort, skipped)
           val groups = byWarp(active)(context.read(_, memberMask))
+          val site   = Option.when(!kernel.independentThreads)(cohort.pc)
           groups.foreach { case ((base, members), lanes) =>
-            if (context.strict != null) checkWarpMask(cohort, base, members, lanes, groups)
+            if (context.strict != null) checkWarpMask(cohort, base, site, members, lanes, groups)
             val arrival = if (exclusive) cohort.copy(partition = memberLanes(base, members, frame)) else cohort
-            arriveWarp(arrival, lanes, BarrierKey.Warp(base, cohort.pc, frame, members))
+            arriveWarp(arrival, lanes, BarrierKey.Warp(base, site, frame, members))
           }
         case Right(Step.ConvergenceSync(token)) =>
           advance(cohort, skipped)

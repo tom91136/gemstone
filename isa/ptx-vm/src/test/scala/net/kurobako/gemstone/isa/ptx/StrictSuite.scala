@@ -218,6 +218,21 @@ class StrictSuite extends Suite {
     assertEquals(findings(divergent(Vector("bar.warp.sync -1;")), 32)._2, Vector.empty)
   }
 
+  private def sites(low: String, high: String): Vector[String] = divergent(
+    Vector("setp.lt.u32 %p,%t,16;", "@%p bra LOW;", high, "bra DONE;", "LOW:", low, "DONE:")
+  )
+
+  test("two warp barrier sites with one mask that diverged lanes reach separately report nothing") {
+    val (result, found) = findings(sites("bar.warp.sync -1;", "bar.warp.sync -1;"), 32)
+    assertEquals(result, Right(()))
+    assertEquals(found, Vector.empty)
+  }
+
+  test("two warp barrier sites whose masks overlap without being equal report the barrier") {
+    val (_, found) = findings(sites("bar.warp.sync -1;", "bar.warp.sync 0xffff0000;"), 32)
+    assert(found.exists(_.kind == StrictMonitor.Kind.MaskMismatch), found.map(_.describe).toString)
+  }
+
   private val uninitialisedLocal = kernelOf(Vector("ld.local.u32 %value,[8];"))
 
   private val initialisedLocal = kernelOf(Vector("st.local.u32 [8],%tid;", "ld.local.u32 %value,[8];"))
