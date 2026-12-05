@@ -16,3 +16,7 @@ gemstone_require_abi_implementations(
   TARGET gemstone_rocm_smi
   PLATFORM rocm_smi
   EXPORT "rsmi_*")
+
+if(BUILD_TESTING)
+  gemstone_boundary_test(PLATFORM rocm_smi CASES rocm_smiCases INCLUDE_DIRECTORIES "${ROCM_SMI_INCLUDE_DIR}")
+endif()

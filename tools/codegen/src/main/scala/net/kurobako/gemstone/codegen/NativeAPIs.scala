@@ -669,7 +669,8 @@ rsmi_shut_down
 rsmi_status_string
 rsmi_version_get
 rsmi_version_str_get""")
-      )
+      ),
+      Some(Boundary(Vector(Failure("rsmi_status_t", "RSMI_STATUS_OUT_OF_RESOURCES", "RSMI_STATUS_UNKNOWN_ERROR"))))
     ),
     Platform(
       "amd_smi",
