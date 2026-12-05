@@ -18,6 +18,10 @@ Ocelot licence text and is installed into CUDA and HIP artifacts.
   so the GPL part is a whole file.
 - CloverLeaf and TeaLeaf artifacts install the upstream licence text and a
   source pointer generated from the pins in `dependencies.cmake`.
+- HIP artifacts bundle rocBLAS, rocSOLVER, rocSPARSE, rocFFT, rocRAND, and hipRAND
+  built from the `rocm-libraries` commit pinned in `cmake/RocmLibraries.cmake`.
+  Each library installs its licence under `share/doc` of the ROCm tree, which
+  the `rocm` component notices copy.
 - Artifacts install runtime component licences and notices by copying the files
   that the toolchain image already carries. The check derives components from
   the libraries actually bundled; it does not test a fixed list of libraries.
@@ -41,6 +45,7 @@ Ocelot licence text and is installed into CUDA and HIP artifacts.
 | `vendor/cuda/patches/UnifiedMemoryStreams.cmake` | cuda-samples `v11.8` and `v13.3`; UnifiedMemoryStreams changes | BSD-3-Clause | No copyright line in the file |
 | `vendor/cuda/cccl.cmake` | CCCL `v2.8.2` and `v3.4.3`; Thrust examples and libcudacxx tests | Apache-2.0 with LLVM exception | No copyright line in the file |
 | `vendor/cuda/libraries.cmake` | CUDALibrarySamples `72f16ae`; cuSPARSE examples | Apache-2.0 | No copyright line in the file |
+| `vendor/hip/libraries.cmake` | rocm-libraries `therock-7.13` (`f664f44`); rocPRIM, hipCUB, and rocThrust test sources | MIT | No copyright line in the file |
 | `vendor/hip.cmake` | rocm-examples `rocm-7.1.1`; HIP-Basic, Applications, and Libraries examples | MIT | No copyright line in the file |
 | `vendor/sycl.cmake` | oneAPI-samples `2025.3.0`; DirectProgramming and oneMKL samples | MIT | No copyright line in the file |
 | `cts/opencl/CMakeLists.txt` | OpenCL-CTS `726a6d9`; CMake common file | Apache-2.0 | No copyright line in the file |

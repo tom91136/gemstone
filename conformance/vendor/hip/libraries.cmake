@@ -1,4 +1,7 @@
-FetchContent_MakeAvailable(googletest rocprim hipcub rocthrust)
+FetchContent_MakeAvailable(googletest rocm_libraries)
+set(rocprim_SOURCE_DIR "${rocm_libraries_SOURCE_DIR}/projects/rocprim")
+set(hipcub_SOURCE_DIR "${rocm_libraries_SOURCE_DIR}/projects/hipcub")
+set(rocthrust_SOURCE_DIR "${rocm_libraries_SOURCE_DIR}/projects/rocthrust")
 
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)

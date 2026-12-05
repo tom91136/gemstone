@@ -89,15 +89,10 @@ pinned_dependency(vulkan_jsoncpp SOURCE_ONLY
 pinned_dependency(rocm_examples SOURCE_ONLY
   URL https://codeload.github.com/ROCm/rocm-examples/tar.gz/refs/tags/rocm-7.1.1
   URL_HASH SHA256=7475c4eaca103395ecae93cc5fa51b77884d06ebe990e71383c53a91bc1b089f)
-pinned_dependency(rocprim SOURCE_ONLY
-  URL https://codeload.github.com/ROCm/rocPRIM/tar.gz/refs/tags/rocm-7.1.1
-  URL_HASH SHA256=a96a1e7113f8bdd82475d7d44e1827264850865920884521f20081fecdf1972c)
-pinned_dependency(hipcub SOURCE_ONLY
-  URL https://codeload.github.com/ROCm/hipCUB/tar.gz/refs/tags/rocm-7.1.1
-  URL_HASH SHA256=2a7dc48ba7feb0f21d62844df7e1ef075249e9d2a491b76c8eb8f60335eb24b1)
-pinned_dependency(rocthrust SOURCE_ONLY
-  URL https://codeload.github.com/ROCm/rocThrust/tar.gz/refs/tags/rocm-7.1.1
-  URL_HASH SHA256=995f9498402f207d04aac1edeb845abea295f6f132151ae1e04a6f0d0dc5edf5)
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/RocmLibraries.cmake")
+pinned_dependency(rocm_libraries SOURCE_ONLY
+  URL "${conformance_rocm_libraries_url}"
+  URL_HASH SHA256=${conformance_rocm_libraries_sha256})
 pinned_dependency(cuda_samples_11_8 SOURCE_ONLY
   URL https://github.com/NVIDIA/cuda-samples/archive/refs/tags/v11.8.tar.gz
   URL_HASH SHA256=1bc02c0ca42a323f3c7a05b5682eae703681a91e95b135bfe81f848b2d6a2c51)

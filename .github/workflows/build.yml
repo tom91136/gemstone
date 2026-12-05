@@ -139,9 +139,9 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .cache/conformance
-          key: conformance-dependencies-${{ hashFiles('conformance/dependencies.cmake') }}
+          key: conformance-dependencies-${{ hashFiles('conformance/dependencies.cmake', 'conformance/cmake/RocmLibraries.cmake') }}
           restore-keys: |
-            conformance-dependencies-${{ hashFiles('conformance/dependencies.cmake') }}-
+            conformance-dependencies-${{ hashFiles('conformance/dependencies.cmake', 'conformance/cmake/RocmLibraries.cmake') }}-
             conformance-dependencies-
       - name: Generated sources
         run: |
