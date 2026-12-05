@@ -711,7 +711,11 @@ amdsmi_get_temp_metric
 amdsmi_init
 amdsmi_shut_down
 amdsmi_status_code_to_string""")
-      )
+      ),
+      Some(Boundary(
+        Vector(Failure("amdsmi_status_t", "AMDSMI_STATUS_OUT_OF_RESOURCES", "AMDSMI_STATUS_UNKNOWN_ERROR")),
+        extras = Vector(Extra.of("void amdsmi_free_name_value_pairs(void *)"))
+      ))
     ),
     Platform(
       "vulkan",

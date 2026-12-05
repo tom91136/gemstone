@@ -16,3 +16,7 @@ gemstone_require_abi_implementations(
   TARGET gemstone_amd_smi
   PLATFORM amd_smi
   EXPORT "amdsmi_*")
+
+if(BUILD_TESTING)
+  gemstone_boundary_test(PLATFORM amd_smi CASES amd_smiCases INCLUDE_DIRECTORIES "${AMD_SMI_INCLUDE_DIR}")
+endif()

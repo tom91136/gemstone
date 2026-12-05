@@ -302,6 +302,6 @@ amdsmi_status_t amdsmi_get_temp_metric(amdsmi_processor_handle processorHandle, 
   return AMDSMI_STATUS_NOT_SUPPORTED;
 }
 
-GEMSTONE_PUBLIC_API void amdsmi_free_name_value_pairs(void * /*ptr*/) noexcept {}
+GEMSTONE_PUBLIC_API void amdsmi_free_name_value_pairs(void * /*ptr*/) {}
 
 } // extern "C"

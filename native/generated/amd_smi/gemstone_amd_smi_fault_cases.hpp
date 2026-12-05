@@ -1,0 +1,42 @@
+/* Generated from the official API manifest format 6. Regenerate with: sbt codegen */
+#pragma once
+
+#include <string_view>
+
+#include <boundary_faults.hpp>
+#include <gemstone/boundary.hpp>
+
+#include "gemstone_amd_smi_boundaries.h"
+
+namespace gemstone::fault {
+inline const std::vector<Case> amd_smiCases{
+  Case{.name = "amdsmi_free_name_value_pairs", .kind = Kind::Terminating, .check = [](bool) { gemstone_boundary_amdsmi_free_name_value_pairs(zero<void *>()); return false; }},
+  Case{.name = "amdsmi_get_clock_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_clock_info(zero<amdsmi_processor_handle>(), zero<amdsmi_clk_type_t>(), zero<amdsmi_clk_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_asic_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_asic_info(zero<amdsmi_processor_handle>(), zero<amdsmi_asic_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_bdf_id", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_bdf_id(zero<amdsmi_processor_handle>(), zero<uint64_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_board_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_board_info(zero<amdsmi_processor_handle>(), zero<amdsmi_board_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_busy_percent", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_busy_percent(zero<amdsmi_processor_handle>(), zero<uint32_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_compute_process_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_compute_process_info(zero<amdsmi_process_info_t *>(), zero<uint32_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_device_bdf", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_device_bdf(zero<amdsmi_processor_handle>(), zero<amdsmi_bdf_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_device_uuid", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_device_uuid(zero<amdsmi_processor_handle>(), zero<unsigned int *>(), zero<char *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_driver_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_driver_info(zero<amdsmi_processor_handle>(), zero<amdsmi_driver_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_kfd_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_kfd_info(zero<amdsmi_processor_handle>(), zero<amdsmi_kfd_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_memory_total", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_memory_total(zero<amdsmi_processor_handle>(), zero<amdsmi_memory_type_t>(), zero<uint64_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_memory_usage", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_memory_usage(zero<amdsmi_processor_handle>(), zero<amdsmi_memory_type_t>(), zero<uint64_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_process_list", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_process_list(zero<amdsmi_processor_handle>(), zero<uint32_t *>(), zero<amdsmi_proc_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_vbios_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_vbios_info(zero<amdsmi_processor_handle>(), zero<amdsmi_vbios_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_vram_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_vram_info(zero<amdsmi_processor_handle>(), zero<amdsmi_vram_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_gpu_vram_usage", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_gpu_vram_usage(zero<amdsmi_processor_handle>(), zero<amdsmi_vram_usage_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_lib_version", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_lib_version(zero<amdsmi_version_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_power_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_power_info(zero<amdsmi_processor_handle>(), zero<amdsmi_power_info_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_processor_handle_from_bdf", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_processor_handle_from_bdf(zero<amdsmi_bdf_t>(), zero<amdsmi_processor_handle *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_processor_handles", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_processor_handles(zero<amdsmi_socket_handle>(), zero<uint32_t *>(), zero<amdsmi_processor_handle *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_processor_type", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_processor_type(zero<amdsmi_processor_handle>(), zero<processor_type_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_socket_handles", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_socket_handles(zero<uint32_t *>(), zero<amdsmi_socket_handle *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_socket_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_socket_info(zero<amdsmi_socket_handle>(), zero<size_t>(), zero<char *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_get_temp_metric", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_get_temp_metric(zero<amdsmi_processor_handle>(), zero<amdsmi_temperature_type_t>(), zero<amdsmi_temperature_metric_t>(), zero<int64_t *>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_init", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_init(zero<uint64_t>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_shut_down", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_shut_down() == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+  Case{.name = "amdsmi_status_code_to_string", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_amdsmi_status_code_to_string(zero<amdsmi_status_t>(), zero<const char **>()) == (outOfMemory ? AMDSMI_STATUS_OUT_OF_RESOURCES : AMDSMI_STATUS_UNKNOWN_ERROR); }},
+};
+} // namespace gemstone::fault
