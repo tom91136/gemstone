@@ -1902,15 +1902,17 @@ bool pageableHost(const void *pointer, size_t size) {
   return !state().hostRegistrations.find(reinterpret_cast<uintptr_t>(pointer), size);
 }
 
-bool deviceToPageable(hipMemcpyKind kind, const void *destination, const void *source, size_t size) {
+bool synchronousCopy(hipMemcpyKind kind, const void *destination, const void *source, size_t size) {
+  if (kind == hipMemcpyHostToHost) return true;
+  if (kind == hipMemcpyDefault && !deviceMemory(source) && !deviceMemory(destination)) return true;
   const auto fromDevice = kind == hipMemcpyDeviceToHost || (kind == hipMemcpyDefault && deviceMemory(source));
   return fromDevice && pageableHost(destination, size);
 }
 
 bool streamDeferred(hipStream_t stream) { return gemstone::graph::recordSink || captures.capturing(stream); }
 
-hipError_t awaitPageableCopy(hipStream_t stream, hipError_t queued, bool pageable) {
-  if (queued != hipSuccess || !pageable || streamDeferred(stream)) return remember(queued);
+hipError_t awaitHostCopy(hipStream_t stream, hipError_t queued, bool synchronous) {
+  if (queued != hipSuccess || !synchronous || streamDeferred(stream)) return remember(queued);
   return hipStreamSynchronize(stream);
 }
 
@@ -1920,13 +1922,13 @@ extern "C" hipError_t hipMemcpyFromSymbolAsync(void *destination, const void *sy
                                                hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   const auto queued = enqueueCommand(stream, [=] { return hipMemcpyFromSymbol(destination, symbol, size, offset, kind); });
-  return awaitPageableCopy(stream, queued, pageableHost(destination, size));
+  return awaitHostCopy(stream, queued, pageableHost(destination, size));
 }
 
 extern "C" hipError_t hipMemcpyAsync(void *destination, const void *source, size_t size, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   const auto queued = enqueueCommand(stream, [=] { return hipMemcpy(destination, source, size, kind); });
-  return awaitPageableCopy(stream, queued, deviceToPageable(kind, destination, source, size));
+  return awaitHostCopy(stream, queued, synchronousCopy(kind, destination, source, size));
 }
 namespace {
 
@@ -1961,7 +1963,7 @@ extern "C" hipError_t hipMemcpy2DAsync(void *destination, size_t destinationPitc
   const auto queued =
       enqueueCommand(stream, [=] { return hipMemcpy2D(destination, destinationPitch, source, sourcePitch, width, height, kind); });
   const auto span = height == 0 ? 0 : destinationPitch * (height - 1) + width;
-  return awaitPageableCopy(stream, queued, deviceToPageable(kind, destination, source, span));
+  return awaitHostCopy(stream, queued, synchronousCopy(kind, destination, source, span));
 }
 extern "C" hipError_t hipMemcpyWithStream(void *destination, const void *source, size_t size, hipMemcpyKind kind, hipStream_t stream) {
   return validStream(stream) ? hipMemcpy(destination, source, size, kind) : remember(hipErrorInvalidResourceHandle);
@@ -3156,7 +3158,9 @@ extern "C" hipError_t hipMemcpy2DFromArray(void *dst, size_t dpitch, hipArray_co
 extern "C" hipError_t hipMemcpy2DFromArrayAsync(void *dst, size_t dpitch, hipArray_const_t src, size_t wOffset, size_t hOffset,
                                                 size_t width, size_t height, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return hipMemcpy2DFromArray(dst, dpitch, src, wOffset, hOffset, width, height, kind); }));
+  const auto queued = enqueueCommand(stream, [=] { return hipMemcpy2DFromArray(dst, dpitch, src, wOffset, hOffset, width, height, kind); });
+  const auto span = height == 0 ? 0 : dpitch * (height - 1) + width;
+  return awaitHostCopy(stream, queued, synchronousCopy(kind, dst, src ? src->data : nullptr, span));
 }
 
 extern "C" hipError_t hipMemcpyToArray(hipArray_t dst, size_t wOffset, size_t hOffset, const void *src, size_t count, hipMemcpyKind kind) {
@@ -3204,24 +3208,46 @@ std::optional<CopySide> copySide(hipArray_t array, const hipPos &position, const
                   .element = 1};
 }
 
+struct Copy3D {
+  CopySide source, destination;
+  size_t width, rows, slices;
+};
+
+std::optional<Copy3D> layout3D(const hipMemcpy3DParms &p) {
+  const auto source = copySide(p.srcArray, p.srcPos, p.srcPtr);
+  const auto destination = copySide(p.dstArray, p.dstPos, p.dstPtr);
+  if (!source || !destination) return std::nullopt;
+  // an array participating counts the width in its elements
+  const size_t width = p.extent.width * (p.srcArray ? source->element : destination->element);
+  return Copy3D{.source = *source,
+                .destination = *destination,
+                .width = width,
+                .rows = std::max<size_t>(p.extent.height, 1),
+                .slices = std::max<size_t>(p.extent.depth, 1)};
+}
+
+size_t destinationSpan(const Copy3D &copy) {
+  return copy.destination.slice * (copy.slices - 1) + copy.destination.pitch * (copy.rows - 1) + copy.width;
+}
+
 } // namespace
 
 extern "C" hipError_t hipMemcpy3D(const struct hipMemcpy3DParms *p) {
   if (!p) return remember(hipErrorInvalidValue);
-  const auto source = copySide(p->srcArray, p->srcPos, p->srcPtr);
-  const auto destination = copySide(p->dstArray, p->dstPos, p->dstPtr);
-  if (!source || !destination) return remember(hipErrorInvalidValue);
-  // an array participating counts the width in its elements
-  const size_t width = p->extent.width * (p->srcArray ? source->element : destination->element);
-  return remember(copyPitched(destination->base, destination->pitch, destination->slice, source->base, source->pitch, source->slice, width,
-                              std::max<size_t>(p->extent.height, 1), std::max<size_t>(p->extent.depth, 1), p->kind));
+  const auto copy = layout3D(*p);
+  if (!copy) return remember(hipErrorInvalidValue);
+  return remember(copyPitched(copy->destination.base, copy->destination.pitch, copy->destination.slice, copy->source.base,
+                              copy->source.pitch, copy->source.slice, copy->width, copy->rows, copy->slices, p->kind));
 }
 
 extern "C" hipError_t hipMemcpy3DAsync(const struct hipMemcpy3DParms *p, hipStream_t stream) {
   if (!p) return remember(hipErrorInvalidValue);
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   const hipMemcpy3DParms copied = *p;
-  return remember(enqueueCommand(stream, [=] { return hipMemcpy3D(&copied); }));
+  const auto queued = enqueueCommand(stream, [=] { return hipMemcpy3D(&copied); });
+  const auto copy = layout3D(copied);
+  const bool synchronous = copy && synchronousCopy(copied.kind, copy->destination.base, copy->source.base, destinationSpan(*copy));
+  return awaitHostCopy(stream, queued, synchronous);
 }
 
 extern "C" hipError_t hipCreateSurfaceObject(hipSurfaceObject_t *pSurfObject, const hipResourceDesc *pResDesc) {

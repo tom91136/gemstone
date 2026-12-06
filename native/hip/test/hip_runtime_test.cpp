@@ -309,6 +309,80 @@ TEST_CASE("HIP 2D device-to-host asynchronous copies into pageable memory comple
   REQUIRE((hipFree(device) == hipSuccess));
 }
 
+namespace {
+
+void hipDelayCallback(hipStream_t, hipError_t, void *flag) {
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  static_cast<std::atomic<bool> *>(flag)->store(true);
+}
+
+} // namespace
+
+TEST_CASE("HIP 3D device-to-host asynchronous copies into pageable memory complete before returning", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, 8 * sizeof(uint32_t)) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  const std::array<uint32_t, 8> input{1, 2, 3, 4, 5, 6, 7, 8};
+  REQUIRE((hipMemcpy(device, input.data(), sizeof(input), hipMemcpyHostToDevice) == hipSuccess));
+  std::atomic<bool> delayed{false};
+  REQUIRE((hipStreamAddCallback(stream, hipDelayCallback, &delayed, 0) == hipSuccess));
+  std::array<uint32_t, 8> pageable{};
+  hipMemcpy3DParms copy{};
+  copy.srcPtr = {device, 2 * sizeof(uint32_t), 2 * sizeof(uint32_t), 2};
+  copy.dstPtr = {pageable.data(), 2 * sizeof(uint32_t), 2 * sizeof(uint32_t), 2};
+  copy.extent = {2 * sizeof(uint32_t), 2, 2};
+  copy.kind = hipMemcpyDeviceToHost;
+  REQUIRE((hipMemcpy3DAsync(&copy, stream) == hipSuccess));
+  CHECK(delayed.load());
+  CHECK(pageable == input);
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
+TEST_CASE("HIP array-to-host 2D asynchronous copies into pageable memory complete before returning", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const hipChannelFormatDesc channels = hipCreateChannelDesc(32, 0, 0, 0, hipChannelFormatKindUnsigned);
+  hipArray_t array = nullptr;
+  REQUIRE((hipMallocArray(&array, &channels, 2, 2, 0) == hipSuccess));
+  const std::array<uint32_t, 4> input{1, 2, 3, 4};
+  REQUIRE(
+      (hipMemcpy2DToArray(array, 0, 0, input.data(), 2 * sizeof(uint32_t), 2 * sizeof(uint32_t), 2, hipMemcpyHostToDevice) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  std::atomic<bool> delayed{false};
+  REQUIRE((hipStreamAddCallback(stream, hipDelayCallback, &delayed, 0) == hipSuccess));
+  std::array<uint32_t, 6> pageable{};
+  REQUIRE(
+      (hipMemcpy2DFromArrayAsync(pageable.data(), 4 * sizeof(uint32_t), array, 0, 0, 2 * sizeof(uint32_t), 2, hipMemcpyDeviceToHost, stream)
+       == hipSuccess));
+  CHECK(delayed.load());
+  CHECK(pageable == std::array<uint32_t, 6>{1, 2, 0, 0, 3, 4});
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  REQUIRE((hipFreeArray(array) == hipSuccess));
+}
+
+TEST_CASE("HIP host-to-host asynchronous copies complete before returning", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  std::atomic<bool> delayed{false};
+  REQUIRE((hipStreamAddCallback(stream, hipDelayCallback, &delayed, 0) == hipSuccess));
+  const uint32_t input = 42;
+  uint32_t pageable = 0;
+  REQUIRE((hipMemcpyAsync(&pageable, &input, sizeof(input), hipMemcpyHostToHost, stream) == hipSuccess));
+  CHECK(delayed.load());
+  CHECK(pageable == input);
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
 TEST_CASE("HIP texture objects hold the image descriptor, its format words, and a sampler from the texture description", "[hip]") {
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1030");
   gemstone_test::RpcFixture const fixture;

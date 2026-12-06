@@ -566,6 +566,127 @@ TEST_CASE("async copy from pageable memory is staged before returning", "[cuda][
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("2D async copy into pageable memory completes before returning", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(device, 0x3C, 64) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+
+  std::atomic<bool> delayed{false};
+  REQUIRE(cuLaunchHostFunc(stream, delayStream, &delayed) == CUDA_SUCCESS);
+  std::vector<uint8_t> pageable(64, 0);
+  CUDA_MEMCPY2D copy{};
+  copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+  copy.srcDevice = device;
+  copy.srcPitch = 16;
+  copy.dstMemoryType = CU_MEMORYTYPE_HOST;
+  copy.dstHost = pageable.data();
+  copy.dstPitch = 32;
+  copy.WidthInBytes = 16;
+  copy.Height = 2;
+  REQUIRE(cuMemcpy2DAsync_v2(&copy, stream) == CUDA_SUCCESS);
+  CHECK(delayed.load());
+  std::vector<uint8_t> expected(64, 0);
+  std::fill_n(expected.data(), 16, uint8_t{0x3C});
+  std::fill_n(expected.data() + 32, 16, uint8_t{0x3C});
+  CHECK(pageable == expected);
+
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(device) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("3D async copy into pageable memory completes before returning", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr device = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 16) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(device, 0x3C, 16) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+
+  std::atomic<bool> delayed{false};
+  REQUIRE(cuLaunchHostFunc(stream, delayStream, &delayed) == CUDA_SUCCESS);
+  std::vector<uint8_t> pageable(32, 0);
+  CUDA_MEMCPY3D copy{};
+  copy.srcMemoryType = CU_MEMORYTYPE_DEVICE;
+  copy.srcDevice = device;
+  copy.srcPitch = 4;
+  copy.srcHeight = 2;
+  copy.dstMemoryType = CU_MEMORYTYPE_HOST;
+  copy.dstHost = pageable.data();
+  copy.dstPitch = 8;
+  copy.dstHeight = 2;
+  copy.WidthInBytes = 4;
+  copy.Height = 2;
+  copy.Depth = 2;
+  REQUIRE(cuMemcpy3DAsync_v2(&copy, stream) == CUDA_SUCCESS);
+  CHECK(delayed.load());
+  std::vector<uint8_t> expected(32, 0);
+  for (const size_t offset : std::array<size_t, 4>{0, 8, 16, 24})
+    std::fill_n(expected.data() + offset, 4, uint8_t{0x3C});
+  CHECK(pageable == expected);
+
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(device) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("host-to-host async copy completes before returning", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+
+  std::atomic<bool> delayed{false};
+  REQUIRE(cuLaunchHostFunc(stream, delayStream, &delayed) == CUDA_SUCCESS);
+  const std::vector<uint8_t> source(64, 0x5A);
+  std::vector<uint8_t> pageable(64, 0);
+  REQUIRE(cudaMemcpyAsync(pageable.data(), source.data(), source.size(), cudaMemcpyHostToHost, stream) == cudaSuccess);
+  CHECK(delayed.load());
+  CHECK(pageable == source);
+
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("device-to-device async copy returns before the stream completes", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUdeviceptr source = 0;
+  CUdeviceptr destination = 0;
+  REQUIRE(cuMemAlloc_v2(&source, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemAlloc_v2(&destination, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(source, 0x3C, 64) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(destination, 0, 64) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, 0) == CUDA_SUCCESS);
+
+  std::atomic<bool> delayed{false};
+  REQUIRE(cuLaunchHostFunc(stream, delayStream, &delayed) == CUDA_SUCCESS);
+  REQUIRE(cuMemcpyAsync(destination, source, 64, stream) == CUDA_SUCCESS);
+  CHECK(!delayed.load());
+
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readDevice(destination, 64) == std::vector<uint8_t>(64, 0x3C));
+
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(source) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(destination) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("synchronous host-to-host copy succeeds", "[cuda][memory]") {
+  auto *const context = createContext();
+  const std::vector<uint8_t> source(64, 0x5A);
+  std::vector<uint8_t> destination(64, 0);
+  REQUIRE(cudaMemcpy(destination.data(), source.data(), source.size(), cudaMemcpyHostToHost) == cudaSuccess);
+  CHECK(destination == source);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 namespace {
 
 struct Observation {

@@ -1123,6 +1123,11 @@ bool pageableHost(const void *pointer, size_t size) {
 
 bool streamDeferred(CUstream stream) { return gemstone::graph::recordSink || captures.capturing(stream); }
 
+CUresult awaitHostCopy(CUstream stream, CUresult queued, bool synchronous) {
+  if (queued != CUDA_SUCCESS || !synchronous || streamDeferred(stream)) return queued;
+  return cuStreamSynchronize(stream);
+}
+
 // Host-backed bytes are the allocation itself; false when `pointer` is not inside one registration.
 bool copyMirrored(void *destination, const void *source, uintptr_t pointer, size_t size) {
   std::scoped_lock const lock{mirrorMutex};
@@ -1415,20 +1420,26 @@ std::optional<CopySide> copySide(CUmemorytype type, const CudaArray *array, size
   return side;
 }
 
-std::optional<RemoteVolume> remoteVolume(CUdeviceptr device, const CopySide &side, const CUDA_MEMCPY3D &copy) {
+std::optional<size_t> volumeSpan(const CUDA_MEMCPY3D &copy, const CopySide &side) {
   size_t rows = 0;
   size_t slices = 0;
   size_t span = 0;
   if (!sizeMul(copy.Height - 1, side.rowPitch, &rows) || !sizeMul(copy.Depth - 1, side.slicePitch, &slices)
       || !sizeAdd(copy.WidthInBytes, rows, &span) || !sizeAdd(span, slices, &span))
     return std::nullopt;
+  return span;
+}
+
+std::optional<RemoteVolume> remoteVolume(CUdeviceptr device, const CopySide &side, const CUDA_MEMCPY3D &copy) {
+  const auto span = volumeSpan(copy, side);
+  if (!span) return std::nullopt;
   const auto start = device + side.base;
   const auto binding = pointerBinding(start);
-  if (!binding || binding->remaining < span) return std::nullopt;
+  if (!binding || binding->remaining < *span) return std::nullopt;
   {
     std::scoped_lock const lock{mirrorMutex};
     // host-backed mirrors are copied locally by copyMirrored, never over RPC
-    if (mirrors.find(start, span)) return std::nullopt;
+    if (mirrors.find(start, *span)) return std::nullopt;
   }
   return RemoteVolume{.allocation = AllocationId{static_cast<int64_t>(binding->allocation)},
                       .rectangle = {.offset = binding->offset,
@@ -1513,9 +1524,20 @@ CUresult copyVolume(const CUDA_MEMCPY3D &copy) {
 
 template <class Copy> CUresult copyNow(const Copy *copy) { return copy ? copyVolume(volumeCopy(*copy)) : CUDA_ERROR_INVALID_VALUE; }
 
+bool awaitsHost(const CUDA_MEMCPY3D &copy) {
+  if (copy.dstMemoryType != CU_MEMORYTYPE_HOST || copy.WidthInBytes == 0 || copy.Height == 0 || copy.Depth == 0) return false;
+  if (copy.srcMemoryType == CU_MEMORYTYPE_HOST) return true;
+  const auto destination =
+      copySide(CU_MEMORYTYPE_HOST, nullptr, copy.dstXInBytes, copy.dstY, copy.dstZ, copy.dstPitch, copy.dstHeight, copy);
+  if (!destination || !copy.dstHost) return false;
+  const auto span = volumeSpan(copy, *destination);
+  return span && pageableHost(static_cast<const unsigned char *>(copy.dstHost) + destination->base, *span);
+}
+
 template <class Copy> CUresult copyAsync(const Copy *copy, CUstream stream) {
   if (!copy) return CUDA_ERROR_INVALID_VALUE;
-  return enqueueCommand(stream, Kind::Memcpy, [volume = volumeCopy(*copy)] { return copyVolume(volume); });
+  const auto volume = volumeCopy(*copy);
+  return awaitHostCopy(stream, enqueueCommand(stream, Kind::Memcpy, [volume] { return copyVolume(volume); }), awaitsHost(volume));
 }
 
 template <class T> CUresult memsetNow(CUdeviceptr destination, T value, size_t count) {
@@ -5155,7 +5177,8 @@ CUresult cuMemcpyAsync(CUdeviceptr destination, CUdeviceptr source, size_t size,
   const bool fromDevice = devicePointer(source);
   if (toDevice && !fromDevice) return cuMemcpyHtoDAsync_v2(destination, reinterpret_cast<const void *>(source), size, stream);
   if (!toDevice && fromDevice) return cuMemcpyDtoHAsync_v2(reinterpret_cast<void *>(destination), source, size, stream);
-  return enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpy(destination, source, size); });
+  const auto queued = enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpy(destination, source, size); });
+  return awaitHostCopy(stream, queued, !toDevice && !fromDevice);
 }
 
 // Pageable sources are staged before returning, as the driver does, so callers may reuse them immediately.
@@ -5175,8 +5198,7 @@ CUresult cuMemcpyHtoDAsync_v2(CUdeviceptr destination, const void *source, size_
 // Copies into pageable memory complete before returning, as the driver does.
 CUresult cuMemcpyDtoHAsync_v2(void *destination, CUdeviceptr source, size_t size, CUstream stream) {
   const auto queued = enqueueCommand(stream, Kind::Memcpy, [=] { return cuMemcpyDtoH_v2(destination, source, size); });
-  if (queued != CUDA_SUCCESS || !destination || size == 0 || !pageableHost(destination, size) || streamDeferred(stream)) return queued;
-  return cuStreamSynchronize(stream);
+  return awaitHostCopy(stream, queued, destination != nullptr && size != 0 && pageableHost(destination, size));
 }
 
 CUresult cuMemcpyHtoA_v2(CUarray destination, size_t offset, const void *source, size_t count) {
@@ -7740,6 +7762,11 @@ CUresult copyMemory(void *destination, const void *source, size_t size, cudaMemc
     case cudaMemcpyDeviceToHost: return cuMemcpyDtoH_v2(destination, reinterpret_cast<uintptr_t>(source), size);
     case cudaMemcpyDeviceToDevice:
       return cuMemcpyDtoD_v2(reinterpret_cast<uintptr_t>(destination), reinterpret_cast<uintptr_t>(source), size);
+    case cudaMemcpyHostToHost:
+      if (size == 0) return CUDA_SUCCESS;
+      if (!destination || !source) return CUDA_ERROR_INVALID_VALUE;
+      std::memcpy(destination, source, size);
+      return CUDA_SUCCESS;
     case cudaMemcpyDefault: return cuMemcpy(reinterpret_cast<uintptr_t>(destination), reinterpret_cast<uintptr_t>(source), size);
     default: return CUDA_ERROR_INVALID_VALUE;
   }
@@ -7778,6 +7805,10 @@ cudaError_t cudaMemcpyAsync(void *destination, const void *source, size_t size, 
     case cudaMemcpyDeviceToHost: return runtimeStatus(cuMemcpyDtoHAsync_v2(destination, reinterpret_cast<uintptr_t>(source), size, stream));
     case cudaMemcpyDefault:
       return runtimeStatus(cuMemcpyAsync(reinterpret_cast<uintptr_t>(destination), reinterpret_cast<uintptr_t>(source), size, stream));
+    case cudaMemcpyHostToHost: {
+      const auto queued = enqueueCommand(stream, Kind::Memcpy, [=] { return copyMemory(destination, source, size, kind); });
+      return runtimeStatus(awaitHostCopy(stream, queued, true));
+    }
     default: return runtimeStatus(enqueueCommand(stream, Kind::Memcpy, [=] { return cudaMemcpy(destination, source, size, kind); }));
   }
 }
