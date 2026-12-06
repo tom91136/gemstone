@@ -3,6 +3,14 @@ set(rocprim_SOURCE_DIR "${rocm_libraries_SOURCE_DIR}/projects/rocprim")
 set(hipcub_SOURCE_DIR "${rocm_libraries_SOURCE_DIR}/projects/hipcub")
 set(rocthrust_SOURCE_DIR "${rocm_libraries_SOURCE_DIR}/projects/rocthrust")
 
+set(rocprim_staged "${CMAKE_CURRENT_BINARY_DIR}/rocprim-src")
+stage_source("${rocprim_SOURCE_DIR}/test" "${rocprim_staged}.staging/test")
+stage_source("${rocprim_SOURCE_DIR}/common" "${rocprim_staged}.staging/common")
+patch_exact("${rocprim_staged}.staging/test/rocprim/test_utils_memory_check.hpp"
+  "total_system_memory = value;" "total_system_memory = value * 1024;")
+commit_staged_source("${rocprim_staged}.staging" "${rocprim_staged}")
+set(rocprim_test_directory "${rocprim_staged}/test")
+
 set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
 add_subdirectory("${googletest_SOURCE_DIR}" googletest EXCLUDE_FROM_ALL)
@@ -33,12 +41,12 @@ endfunction()
 set(conformance_vendor_rocprim_tests
   test_intrinsics test_block_reduce test_device_select
   test_device_histogram test_device_merge_sort test_device_transform)
-list(TRANSFORM conformance_vendor_rocprim_tests PREPEND "${rocprim_SOURCE_DIR}/test/rocprim/")
+list(TRANSFORM conformance_vendor_rocprim_tests PREPEND "${rocprim_test_directory}/rocprim/")
 list(TRANSFORM conformance_vendor_rocprim_tests APPEND ".cpp")
 conformance_vendor_gtest_program(vendor_hip_rocprim_tests NAME vendor_hip_rocprim_tests
   SOURCES ${conformance_vendor_rocprim_tests}
   FILTER "RocprimIntrinsicsTests/0.ShuffleXor:RocprimIntrinsicsTests/0.WarpPermute:RocprimBlockReduceSingleValueTestsIntegral/0.Reduce:RocprimBlockReduceSingleValueTestsFloating/0.Reduce:RocprimDeviceSelectTests/0.Flagged:RocprimDeviceSelectTests/0.Unique:RocprimDeviceHistogramEven/0.*:RocprimDeviceHistogramMultiRange/0.*:RocprimDeviceSortTests/0.*:RocprimDeviceTransformTests/0.Transform:RocprimDeviceTransformTests/0.TernaryTransform"
-  INCLUDES "${rocprim_SOURCE_DIR}/test" "${rocprim_SOURCE_DIR}/test/rocprim"
+  INCLUDES "${rocprim_test_directory}" "${rocprim_test_directory}/rocprim"
   LIBRARIES roc::rocprim)
 
 set(conformance_vendor_hipcub_tests
