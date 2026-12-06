@@ -31,15 +31,15 @@ file(CHMOD "${directory}/base/julia-1.13.4/bin/julia" PERMISSIONS OWNER_READ OWN
 function(configure_shim manifest)
   gemstone_library_manifest_read("${manifest}")
   string(JOIN " " HIP_ROCSPARSE_CODE_OBJECTS ${gemstone_manifest_rocsparse})
-  string(JOIN " " HIP_ROCBLAS_TENSILE ${gemstone_manifest_tensile})
+  string(JOIN " " HIP_ROCBLAS_CODE_OBJECTS ${gemstone_manifest_rocblas})
   configure_file("${interpreters}/shim-julia.sh.in" "${directory}/shim" @ONLY)
   file(CHMOD "${directory}/shim" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 endfunction()
 
-function(write_manifest path rocsparse tensile)
+function(write_manifest path rocsparse rocblas)
   gemstone_library_manifest_write(PATH "${path}" ARCHITECTURE gfx1151
-    ROCBLAS gfx1151 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151
-    ROCSPARSE ${rocsparse} TENSILE ${tensile})
+    ROCBLAS ${rocblas} ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151
+    ROCSPARSE ${rocsparse})
 endfunction()
 
 function(shim_arguments preload output)
@@ -174,5 +174,10 @@ expect_shim("${directory}/manifests/gfx1030.json" gfx1036 "${rocsparse_entry}" O
 
 write_manifest("${directory}/manifests/multi-bundle.json" "gfx950;gfx1030" "gfx1151")
 expect_shim("${directory}/manifests/multi-bundle.json" gfx1036 "${rocsparse_entry}" ON)
+
+write_manifest("${directory}/manifests/rocblas-bundle.json" "gfx1151" "gfx1010;gfx1013;gfx1030")
+expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1013 "${rocblas_entry}" ON)
+expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1036 "${rocblas_entry}" ON)
+expect_shim("${directory}/manifests/rocblas-bundle.json" gfx1011 "${rocblas_entry}" OFF)
 
 file(REMOVE_RECURSE "${directory}")

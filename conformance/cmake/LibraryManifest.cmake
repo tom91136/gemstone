@@ -3,8 +3,7 @@ cmake_minimum_required(VERSION 3.25)
 # Per-architecture manifest of the ROCm libraries, written by the hip-libs stage to
 # share/gemstone/libraries.json. Format:
 #   {"schema": 1, "architecture": "gfx1151",
-#    "code_objects": {"rocblas": [...], "rocfft": [...], "rocrand": [...], "rocsolver": [...], "rocsparse": [...]},
-#    "tensile": [...]}
+#    "code_objects": {"rocblas": [...], "rocfft": [...], "rocrand": [...], "rocsolver": [...], "rocsparse": [...]}}
 
 set(gemstone_library_manifest_schema 1)
 set(gemstone_library_manifest_libraries rocblas rocfft rocrand rocsolver rocsparse)
@@ -81,7 +80,7 @@ function(gemstone_library_manifest_json_array values output)
 endfunction()
 
 function(gemstone_library_manifest_write)
-  cmake_parse_arguments(PARSE_ARGV 0 ARG "" "PATH;ARCHITECTURE" "ROCBLAS;ROCFFT;ROCRAND;ROCSOLVER;ROCSPARSE;TENSILE")
+  cmake_parse_arguments(PARSE_ARGV 0 ARG "" "PATH;ARCHITECTURE" "ROCBLAS;ROCFFT;ROCRAND;ROCSOLVER;ROCSPARSE")
   set(objects "")
   set(separator "")
   foreach(library IN LISTS gemstone_library_manifest_libraries)
@@ -90,9 +89,8 @@ function(gemstone_library_manifest_write)
     string(APPEND objects "${separator}\"${library}\": ${array}")
     set(separator ", ")
   endforeach()
-  gemstone_library_manifest_json_array("${ARG_TENSILE}" tensile)
   file(WRITE "${ARG_PATH}"
-    "{\"schema\": ${gemstone_library_manifest_schema}, \"architecture\": \"${ARG_ARCHITECTURE}\", \"code_objects\": {${objects}}, \"tensile\": ${tensile}}\n")
+    "{\"schema\": ${gemstone_library_manifest_schema}, \"architecture\": \"${ARG_ARCHITECTURE}\", \"code_objects\": {${objects}}}\n")
 endfunction()
 
 function(gemstone_library_manifest_collect)
@@ -121,9 +119,7 @@ function(gemstone_library_manifest_collect)
     string(TOUPPER "${library}" key)
     list(APPEND arguments "${key}" ${targets})
   endforeach()
-  gemstone_library_manifest_targets_from_directory("${rocblas_directory}/rocblas/library"
-    "TensileLibrary_lazy_(gfx[0-9a-f]+)\\.dat$" tensile)
-  gemstone_library_manifest_write(PATH "${ARG_PATH}" ARCHITECTURE "${ARG_ARCHITECTURE}" ${arguments} TENSILE ${tensile})
+  gemstone_library_manifest_write(PATH "${ARG_PATH}" ARCHITECTURE "${ARG_ARCHITECTURE}" ${arguments})
 endfunction()
 
 function(gemstone_library_manifest_json_list path json output)
@@ -163,8 +159,6 @@ function(gemstone_library_manifest_read path)
     gemstone_library_manifest_json_list("${path}" "${json}" targets code_objects ${library})
     set(gemstone_manifest_${library} "${targets}" PARENT_SCOPE)
   endforeach()
-  gemstone_library_manifest_json_list("${path}" "${json}" targets tensile)
-  set(gemstone_manifest_tensile "${targets}" PARENT_SCOPE)
 endfunction()
 
 function(gemstone_library_manifest_check path architecture)
@@ -174,6 +168,18 @@ function(gemstone_library_manifest_check path architecture)
       message(FATAL_ERROR "${library} ships no code object for ${architecture} (${path})")
     endif()
   endforeach()
+endfunction()
+
+function(gemstone_library_manifest_without_gemm path architectures output)
+  gemstone_library_manifest_read("${path}")
+  set(missing)
+  foreach(architecture IN LISTS architectures)
+    string(REGEX REPLACE ":.*$" "" base "${architecture}")
+    if(NOT base IN_LIST gemstone_manifest_rocblas)
+      list(APPEND missing "${base}")
+    endif()
+  endforeach()
+  set(${output} "${missing}" PARENT_SCOPE)
 endfunction()
 
 function(gemstone_library_manifest_location root output)

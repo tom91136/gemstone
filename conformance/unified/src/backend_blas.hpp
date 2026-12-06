@@ -286,7 +286,7 @@ public:
 
   [[nodiscard]] bool supports(std::string_view operation) const {
     if (operation == "gemm" || operation == "gemm_strided_batched") {
-  #ifdef CONFORMANCE_HIP_HAS_TENSILE
+  #ifdef CONFORMANCE_HIP_HAS_ROCBLAS_GEMM
       return true;
   #else
       return false;

@@ -16,8 +16,8 @@ file(WRITE "${directory}/deps/babelstream/LICENSE" "")
 include("${conformance}/cmake/LibraryManifest.cmake")
 set(manifest "${directory}/libraries.json")
 gemstone_library_manifest_write(PATH "${manifest}" ARCHITECTURE gfx1151
-  ROCBLAS gfx1151 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151
-  ROCSPARSE gfx950 gfx1030 TENSILE gfx1100)
+  ROCBLAS gfx1013 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151
+  ROCSPARSE gfx950 gfx1030)
 
 set(driver [=[
 cmake_minimum_required(VERSION 3.25)
@@ -46,8 +46,8 @@ string(REPLACE "," " " expected "${CONFORMANCE_HIP_BUNDLE_FAMILIES}")
 file(READ "${directory}/build/shim/julia_tests_amdgpu" shim)
 set(expectations
   "case \" ${expected} \" in"
-  "architecture_listed \"gfx950 gfx1030\""
-  "case \" gfx1100 \" in")
+  "target_listed \"gfx1013\""
+  "target_listed \"gfx950 gfx1030\"")
 foreach(needle IN LISTS expectations)
   string(FIND "${shim}" "${needle}" position)
   if(position LESS 0)

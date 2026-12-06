@@ -50,10 +50,10 @@ endforeach()
 
 set(path "${directory}/libraries.json")
 gemstone_library_manifest_write(PATH "${path}" ARCHITECTURE gfx1151
-  ROCBLAS gfx1151 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151 ROCSPARSE gfx1030 gfx1151 TENSILE gfx1151)
+  ROCBLAS gfx1151 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151 ROCSPARSE gfx1030 gfx1151)
 gemstone_library_manifest_read("${path}")
 if(NOT gemstone_manifest_architecture STREQUAL "gfx1151" OR NOT gemstone_manifest_rocsparse STREQUAL "gfx1030;gfx1151"
-    OR NOT gemstone_manifest_tensile STREQUAL "gfx1151" OR NOT gemstone_manifest_rocblas STREQUAL "gfx1151")
+    OR NOT gemstone_manifest_rocblas STREQUAL "gfx1151")
   fail("a written manifest must read back unchanged:\n${gemstone_manifest_architecture} ${gemstone_manifest_rocsparse}")
 endif()
 gemstone_library_manifest_check("${path}" gfx1151)
@@ -72,7 +72,7 @@ endfunction()
 
 set(absent "${directory}/absent.json")
 gemstone_library_manifest_write(PATH "${absent}" ARCHITECTURE gfx1151
-  ROCBLAS gfx1151 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151 ROCSPARSE gfx1030 TENSILE gfx1151)
+  ROCBLAS gfx1151 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151 ROCSPARSE gfx1030)
 check_driver(without_architecture "${absent}" gfx1151)
 if(NOT check_error MATCHES "rocsparse")
   fail("the build error must name the library without the architecture:\n${check_error}")
@@ -86,7 +86,7 @@ if(NOT check_error MATCHES "malformed")
 endif()
 
 set(wrong_schema "${directory}/wrong-schema.json")
-file(WRITE "${wrong_schema}" "{\"schema\": 2, \"architecture\": \"gfx1151\", \"code_objects\": {}, \"tensile\": []}")
+file(WRITE "${wrong_schema}" "{\"schema\": 2, \"architecture\": \"gfx1151\", \"code_objects\": {}}")
 check_driver(wrong_schema "${wrong_schema}" gfx1151)
 
 gemstone_library_manifest_location(/opt/rocm location)
@@ -105,7 +105,7 @@ gemstone_library_manifest_collect(ROCM_ROOT "${collect_root}" ARCHITECTURE gfx10
   OBJCOPY "${objcopy}" BUNDLER "${bundler}" SCRATCH "${directory}/collect-scratch" PATH "${collected}")
 gemstone_library_manifest_read("${collected}")
 if(NOT gemstone_manifest_architecture STREQUAL "gfx1030" OR NOT gemstone_manifest_rocfft STREQUAL ""
-    OR NOT gemstone_manifest_rocsparse STREQUAL "" OR NOT gemstone_manifest_tensile STREQUAL "")
+    OR NOT gemstone_manifest_rocsparse STREQUAL "")
   fail("a library absent from the image must record no code objects:\n${gemstone_manifest_architecture}")
 endif()
 if(NOT gemstone_manifest_rocblas STREQUAL "gfx1030;gfx950")
@@ -113,11 +113,10 @@ if(NOT gemstone_manifest_rocblas STREQUAL "gfx1030;gfx950")
 endif()
 
 file(WRITE "${collect_root}/lib/rocblas/library/gfx950/TensileLibrary_gfx950.co" "")
-file(WRITE "${collect_root}/lib/rocblas/library/gfx950/TensileLibrary_lazy_gfx950.dat" "")
 gemstone_library_manifest_collect(ROCM_ROOT "${collect_root}" ARCHITECTURE gfx1030
   OBJCOPY "${objcopy}" BUNDLER "${bundler}" SCRATCH "${directory}/collect-scratch" PATH "${collected}")
 gemstone_library_manifest_read("${collected}")
-if(NOT gemstone_manifest_rocblas STREQUAL "gfx950" OR NOT gemstone_manifest_tensile STREQUAL "gfx950")
+if(NOT gemstone_manifest_rocblas STREQUAL "gfx950")
   fail("rocBLAS built with Tensile must record only the architectures with kernels:\n${gemstone_manifest_rocblas}")
 endif()
 

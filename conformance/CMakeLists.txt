@@ -293,6 +293,8 @@ if(BUILD_TESTING)
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ContainerImageTagTest.cmake")
     add_test(NAME conformance_offload_key
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/OffloadKeyTest.cmake")
+    add_test(NAME conformance_rocblas_gemm
+      COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/RocblasGemmTest.cmake")
     add_test(NAME conformance_rocblas_tensile
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/RocblasTensileTest.cmake")
     add_test(NAME conformance_sysroot

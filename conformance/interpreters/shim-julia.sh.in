@@ -37,13 +37,9 @@ architecture_listed() (
   return 1
 )
 
-rocblas_hidden=0
-if [ -n "${CONFORMANCE_TARGET_ARCH-}" ]; then
-  case " @HIP_ROCBLAS_TENSILE@ " in
-    *" $CONFORMANCE_TARGET_ARCH "*) ;;
-    *) rocblas_hidden=1 ;;
-  esac
-fi
+target_listed() {
+  [ -z "${CONFORMANCE_TARGET_ARCH-}" ] || architecture_listed "$1" "$CONFORMANCE_TARGET_ARCH"
+}
 
 rocm_overlay=
 if [ -n "${ROCM_PATH-}" ]; then
@@ -53,15 +49,8 @@ if [ -n "${ROCM_PATH-}" ]; then
     for library in "$directory"/lib*; do
       [ -e "$library" ] || continue
       case "$(basename "$library")" in
-        librocblas*)
-          [ "$rocblas_hidden" -eq 0 ] || continue
-          ;;
-        librocsparse*)
-          if [ -n "${CONFORMANCE_TARGET_ARCH-}" ] \
-              && ! architecture_listed "@HIP_ROCSPARSE_CODE_OBJECTS@" "$CONFORMANCE_TARGET_ARCH"; then
-            continue
-          fi
-          ;;
+        librocblas*) target_listed "@HIP_ROCBLAS_CODE_OBJECTS@" || continue ;;
+        librocsparse*) target_listed "@HIP_ROCSPARSE_CODE_OBJECTS@" || continue ;;
       esac
       ln -s "$library" "$rocm_overlay/" 2>/dev/null || true
     done
