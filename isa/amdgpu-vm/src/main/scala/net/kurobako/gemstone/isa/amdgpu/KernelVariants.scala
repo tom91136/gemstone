@@ -52,25 +52,31 @@ private object KernelVariants {
   }
 
   /** Maps every name to the body it dispatches to. Some ROCm bundles carry four-byte `s_endpgm` placeholders for the
-    * target aliases and the real body in a generic one; `usable` rejects placeholders. rocPRIM 4.4 also names a kernel
-    * per GPU generation, so a module carries groups for other generations that hold no body for the target. Those keep
-    * a deterministic fallback, so loading succeeds and only a dispatch of one runs a body built for another target.
+    * target aliases and the real body in a generic one; `usable` rejects placeholders. rocPRIM 4.4 launches only the
+    * variant its own target table names for the GPU, which need not be a candidate name (gfx900 runs the gfx906 body),
+    * so a usable body of any name beats a placeholder. A usable name outside the candidates keeps its own body, as it
+    * does on hardware. A group with no usable body keeps a deterministic fallback, so loading succeeds.
     */
   def select(names: Set[String], targetName: String, usable: String => Boolean): Map[String, String] = {
-    val targets  = archCandidates(targetName)
-    val resolved = names.groupBy(logicalName(_)).view.map { case (logical, group) =>
+    val targets = archCandidates(targetName)
+    names.groupBy(logicalName(_)).values.flatMap { group =>
       val entries  = group.toVector.sorted
       val variants = entries.view.filter(name => archSuffix(name).nonEmpty).toVec
-      val body     =
-        if (variants.isEmpty) entries.min
-        else {
-          val targetVariants = targets.flatMap(target => variants.filter(name => archSuffix(name).contains(target)))
-          lazy val generic   = entries.find(name => archSuffix(name).isEmpty && usable(name))
-          targetVariants.find(usable).orElse(generic).orElse(targetVariants.headOption)
-            .orElse(entries.find(name => archSuffix(name).isEmpty)).getOrElse(entries.min)
+      if (variants.isEmpty) entries.map(_ -> entries.min)
+      else {
+        val targetVariants = targets.flatMap(target => variants.filter(name => archSuffix(name).contains(target)))
+        lazy val generic   = entries.find(name => archSuffix(name).isEmpty && usable(name))
+        targetVariants.find(usable).orElse(generic) match {
+          case Some(body) => entries.map(_ -> body)
+          case None       =>
+            val bodies = entries.filter(usable)
+            if (bodies.nonEmpty) entries.map(name => name -> (if (usable(name)) name else bodies.head))
+            else {
+              val stub = targetVariants.headOption.orElse(entries.find(name => archSuffix(name).isEmpty))
+              entries.map(_ -> stub.getOrElse(entries.min))
+            }
         }
-      logical -> body
+      }
     }.toMap
-    names.view.map(name => name -> resolved(logicalName(name))).toMap
   }
 }

@@ -72,12 +72,34 @@ class KernelVariantsSuite extends Suite {
     assertEquals(aliases, Map("first" -> "first", "second" -> "second"))
   }
 
-  test("a group of another GPU generation loads and keeps its first variant") {
+  test("a group of another GPU generation loads and each usable variant keeps its own body") {
     val rdna4   = "wrapped_target_archE1200E"
     val rdna4b  = "wrapped_target_archE1201E"
     val aliases = KernelVariants.select(Set(rdna4, rdna4b), "gfx1151", _ => true)
     assertEquals(aliases(rdna4), rdna4)
-    assertEquals(aliases(rdna4b), rdna4)
+    assertEquals(aliases(rdna4b), rdna4b)
+  }
+
+  test("gfx900 runs rocPRIM's gfx906 named body instead of a generic stub") {
+    val exact   = "wrapped_target_archE900E"
+    val body    = "wrapped_target_archE906E"
+    val generic = "wrapped_target_archE4294967295E"
+    val aliases = KernelVariants.select(Set(exact, body, generic), "gfx900", _ == body)
+    assertEquals(aliases.values.toSet, Set(body))
+  }
+
+  test("gfx1200 runs the only usable body even when it is named for gfx1201") {
+    val body    = "wrapped_target_archE1201E"
+    val generic = "wrapped_target_archE4294967295E"
+    val aliases = KernelVariants.select(Set(body, generic), "gfx1200", _ == body)
+    assertEquals(aliases.values.toSet, Set(body))
+  }
+
+  test("a usable body outside the candidate names wins over placeholders of the candidate names") {
+    val exact   = "wrapped_target_archE1200E"
+    val body    = "wrapped_target_archE1201E"
+    val aliases = KernelVariants.select(Set(exact, body), "gfx1200", _ == body)
+    assertEquals(aliases.values.toSet, Set(body))
   }
 
   test("AMDGPU kernel aliases fall back to a stub, then to the first variant of a group without a target body") {
