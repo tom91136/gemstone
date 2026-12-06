@@ -8,7 +8,6 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <vector>
 
 #include <hip/hip_runtime_api.h>
 
@@ -93,7 +92,8 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
   }
   hipEvent_t submittedEvent{};
   void *submittedOutput{};
-  std::vector<uint8_t> copiedOutput;
+  void *copiedOutput{};
+  size_t copiedBytes{};
   void submit(void *input, uint32_t *output, uint32_t *indices, unsigned mode, unsigned count) {
     enqueue(input, output, indices, mode, count, nullptr);
     check(hipEventCreate(&submittedEvent));
@@ -101,15 +101,18 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
     require(hipEventQuery(submittedEvent) == hipErrorNotReady, "HIP pending event reported complete");
     require(hipStreamQuery(nullptr) == hipErrorNotReady, "HIP pending stream reported complete");
     submittedOutput = output;
-    copiedOutput.resize(size_t{32} * (mode == 5 ? 4 : 8));
-    check(hipMemcpyAsync(copiedOutput.data(), output, copiedOutput.size(), hipMemcpyDeviceToHost, nullptr));
+    copiedBytes = size_t{32} * (mode == 5 ? 4 : 8);
+    check(hipHostMalloc(&copiedOutput, copiedBytes, hipHostMallocDefault));
+    check(hipMemcpyAsync(copiedOutput, output, copiedBytes, hipMemcpyDeviceToHost, nullptr));
     check(hipEventRecord(submittedEvent, nullptr));
   }
   void finish() {
     check(hipEventSynchronize(submittedEvent));
     check(hipEventQuery(submittedEvent));
     check(hipStreamQuery(nullptr));
-    require(std::memcmp(copiedOutput.data(), submittedOutput, copiedOutput.size()) == 0, "HIP async copy preceded kernel writes");
+    require(std::memcmp(copiedOutput, submittedOutput, copiedBytes) == 0, "HIP async copy preceded kernel writes");
+    check(hipHostFree(copiedOutput));
+    copiedOutput = nullptr;
     check(hipEventDestroy(submittedEvent));
   }
   static bool concurrentCapabilities() {
