@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.25)
+
+include("${CONFORMANCE_TENSILE_SOURCE}/Tensile/Source/cmake/TensileSupportedArchitectures.cmake")
+tensile_get_supported_architectures(supported)
+set(tensile ON)
+foreach(architecture IN LISTS GPU_TARGETS)
+  if(NOT architecture IN_LIST supported)
+    set(tensile OFF)
+  endif()
+endforeach()
+set(BUILD_WITH_TENSILE ${tensile} CACHE BOOL "" FORCE)

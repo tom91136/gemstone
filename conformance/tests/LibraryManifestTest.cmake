@@ -108,5 +108,17 @@ if(NOT gemstone_manifest_architecture STREQUAL "gfx1030" OR NOT gemstone_manifes
     OR NOT gemstone_manifest_rocsparse STREQUAL "" OR NOT gemstone_manifest_tensile STREQUAL "")
   fail("a library absent from the image must record no code objects:\n${gemstone_manifest_architecture}")
 endif()
+if(NOT gemstone_manifest_rocblas STREQUAL "gfx1030;gfx950")
+  fail("rocBLAS built without Tensile must record its fatbin code objects:\n${gemstone_manifest_rocblas}")
+endif()
+
+file(WRITE "${collect_root}/lib/rocblas/library/gfx950/TensileLibrary_gfx950.co" "")
+file(WRITE "${collect_root}/lib/rocblas/library/gfx950/TensileLibrary_lazy_gfx950.dat" "")
+gemstone_library_manifest_collect(ROCM_ROOT "${collect_root}" ARCHITECTURE gfx1030
+  OBJCOPY "${objcopy}" BUNDLER "${bundler}" SCRATCH "${directory}/collect-scratch" PATH "${collected}")
+gemstone_library_manifest_read("${collected}")
+if(NOT gemstone_manifest_rocblas STREQUAL "gfx950" OR NOT gemstone_manifest_tensile STREQUAL "gfx950")
+  fail("rocBLAS built with Tensile must record only the architectures with kernels:\n${gemstone_manifest_rocblas}")
+endif()
 
 file(REMOVE_RECURSE "${directory}")

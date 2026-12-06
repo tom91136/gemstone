@@ -388,6 +388,7 @@ RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/
 
 FROM hip-library-headers AS hip-libs
 ARG ROCM_LIBRARIES_ARCHITECTURES
+COPY cmake/RocblasTensileInitialCache.cmake /opt/conformance-cmake/
 RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries \
     architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
     && for library in rocrand hiprand; do \
@@ -407,6 +408,8 @@ RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/
     && cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/rocblas -B /tmp/build-rocblas \
          -DCMAKE_TOOLCHAIN_FILE=/rocm-libraries/projects/rocblas/toolchain-linux.cmake \
          -DGPU_TARGETS="${architectures}" -DTensile_ARCHITECTURE="${architectures}" \
+         -DCONFORMANCE_TENSILE_SOURCE=/rocm-libraries/shared/tensile \
+         -C /opt/conformance-cmake/RocblasTensileInitialCache.cmake \
          -DTensile_CODE_OBJECT_VERSION=default -DTensile_LOGIC=asm_full \
          -DTensile_LIBRARY_FORMAT=msgpack -DTensile_SEPARATE_ARCHITECTURES=ON \
          -DTensile_LAZY_LIBRARY_LOADING=ON -DBUILD_WITH_HIPBLASLT=OFF \

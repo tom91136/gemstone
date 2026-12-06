@@ -7,3 +7,6 @@
 !cmake/
 !cmake/Sysroot.cmake
 !cmake/SysrootInitialCache.cmake
+!cmake/LibraryManifest.cmake
+!cmake/WriteLibraryManifest.cmake
+!cmake/RocblasTensileInitialCache.cmake

@@ -107,7 +107,7 @@ function(gemstone_library_manifest_collect)
     if(EXISTS "${path}")
       gemstone_library_manifest_fatbin_targets("${path}" "${ARG_SCRATCH}" "${ARG_OBJCOPY}" "${ARG_BUNDLER}" targets)
     endif()
-    if(library STREQUAL "rocblas")
+    if(library STREQUAL "rocblas" AND IS_DIRECTORY "${rocblas_directory}/rocblas/library")
       gemstone_library_manifest_targets_from_directory("${rocblas_directory}/rocblas/library"
         "(gfx[0-9a-f]+)\\.(co|hsaco)$" kernels)
       set(filtered)
