@@ -363,7 +363,7 @@ RUN curl -fsSL "${ROCM_LIBRARIES_URL}" -o /tmp/rocm-libraries.tar.gz \
 # installed, so no image mixes the two. With --sysroot CMake has no library architecture and no longer searches
 # lib/x86_64-linux-gnu/cmake, and the Ubuntu msgpack-cxx and fmt configs name /usr/include, so both packages are copied
 # to a prefix the configs resolve to relative to themselves.
-FROM hip-base AS hip-libs
+FROM hip-base AS hip-library-headers
 COPY --from=sysroot /opt/sysroot /opt/sysroot
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
@@ -374,14 +374,22 @@ RUN mkdir -p /opt/extra/include /opt/extra/a/lib/cmake /opt/extra/lib/x86_64-lin
     && cp -a /usr/include/msgpack.hpp /usr/include/msgpack /usr/include/boost /usr/include/fmt /opt/extra/include/ \
     && cp -a /usr/lib/x86_64-linux-gnu/cmake/msgpack-cxx /usr/lib/x86_64-linux-gnu/cmake/fmt /opt/extra/a/lib/cmake/ \
     && cp -a /usr/lib/x86_64-linux-gnu/libfmt.* /opt/extra/lib/x86_64-linux-gnu/
-ARG ROCM_LIBRARIES_ARCHITECTURES
 ENV ROCM_LIBRARIES_CMAKE="-C /opt/conformance-cmake/SysrootInitialCache.cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
  -DCMAKE_PREFIX_PATH=/opt/rocm;/opt/extra/a -DCMAKE_INSTALL_PREFIX=/opt/rocm -DROCM_PATH=/opt/rocm -DROCM_DIR=/opt/rocm \
  -DROCM_DISABLE_LDCONFIG=ON -DBUILD_TEST=OFF -DBUILD_BENCHMARK=OFF -DBUILD_EXAMPLE=OFF -DBUILD_CLIENTS_TESTS=OFF \
  -DBUILD_CLIENTS_BENCHMARKS=OFF -DBUILD_CLIENTS_SAMPLES=OFF"
 RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries \
+    for library in rocprim hipcub rocthrust; do \
+      cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/${library} -B /tmp/build-${library} \
+      && ninja -C /tmp/build-${library} -j "$(nproc)" install \
+      && rm -rf /tmp/build-${library} || exit 1; \
+    done
+
+FROM hip-library-headers AS hip-libs
+ARG ROCM_LIBRARIES_ARCHITECTURES
+RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries \
     architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
-    && for library in rocprim hipcub rocthrust rocrand hiprand; do \
+    && for library in rocrand hiprand; do \
          cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/${library} -B /tmp/build-${library} \
            -DGPU_TARGETS="${architectures}" -DAMDGPU_TARGETS="${architectures}" \
          && ninja -C /tmp/build-${library} -j "$(nproc)" install \
@@ -416,8 +424,20 @@ RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/
 
 FROM hip-libs AS toolchain-hip
 
+# The lint parses the unified sources against the library headers and links nothing, so it takes the header-only
+# libraries and the rocBLAS headers, and skips the device code of the libraries that carry any.
+FROM hip-library-headers AS lint-hip-libs
+ARG ROCM_LIBRARIES_ARCHITECTURES
+RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/rocm-libraries,rw \
+    architectures=$(printf '%s' "${ROCM_LIBRARIES_ARCHITECTURES}" | tr ',' ';') \
+    && cmake ${ROCM_LIBRARIES_CMAKE} -S /rocm-libraries/projects/rocblas -B /tmp/build-rocblas \
+         -DCMAKE_TOOLCHAIN_FILE=/rocm-libraries/projects/rocblas/toolchain-linux.cmake \
+         -DGPU_TARGETS="${architectures}" -DBUILD_WITH_TENSILE=OFF -DBUILD_WITH_HIPBLASLT=OFF \
+    && ninja -C /tmp/build-rocblas -j "$(nproc)" install \
+    && rm -rf /tmp/build-rocblas
+
 # ROCm's LLVM ships no clang-tidy; upstream parses HIP against the same ROCm tree.
-FROM hip-libs AS lint-hip
+FROM lint-hip-libs AS lint-hip
 # ROCm 7.1.1 omits its device library declarations whenever Clang's HIP wrapper is included, and Clang 23 no longer
 # declares them all there.
 COPY patches/hip-device-lib-decls.patch /tmp/hip-device-lib-decls.patch
