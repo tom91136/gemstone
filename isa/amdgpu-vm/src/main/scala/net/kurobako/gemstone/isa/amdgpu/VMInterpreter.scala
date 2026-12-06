@@ -534,6 +534,7 @@ private object VMInterpreter {
       var blocked   = 0
       var live      = 0
       var atBarrier = 0
+      var polled    = 0
       if (order eq null) {
         var waveIndex = 0
         while (waveIndex < waveCount && failure == null) {
@@ -556,7 +557,8 @@ private object VMInterpreter {
                   control,
                   observer,
                   null,
-                  pace
+                  pace,
+                  peers = waveCount > 1
                 )
               case started => started
             }
@@ -570,6 +572,7 @@ private object VMInterpreter {
                 waves(waveIndex) = wave
                 waiting += 1
                 if (wave.stalled) blocked += 1
+                if (wave.polled) polled += 1
               case Right(WaveBoundary.End) =>
                 waves(waveIndex) = null
                 finished(waveIndex) = true
@@ -614,7 +617,8 @@ private object VMInterpreter {
                 control,
                 observer,
                 null,
-                pace
+                pace,
+                peers = waveCount > 1
               )
             case started => started
           }
@@ -628,6 +632,7 @@ private object VMInterpreter {
               waves(waveIndex) = wave
               waiting += 1
               if (wave.stalled) blocked += 1
+              if (wave.polled) polled += 1
             case Right(WaveBoundary.End) =>
               waves(waveIndex) = null
               finished(waveIndex) = true
@@ -636,6 +641,8 @@ private object VMInterpreter {
           step += 1
         }
       }
+      if (failure == null && polled > 0 && polled + atBarrier == live && !pace.engaged)
+        PlatformConcurrency.parkNanos(PollBackoffNanos)
       if (failure == null && live > 0 && atBarrier == live && barriers.races != null) barriers.races.nn.barrier()
       if (failure == null)
         if (live == 0 || waiting == 0) complete = true
@@ -669,7 +676,9 @@ private object VMInterpreter {
       // whether a backward branch ends the wave's slice so another workgroup can run
       sliced: Boolean = false,
       // whether a memory instruction ends the wave's slice so another wave can run
-      switching: Boolean = false
+      switching: Boolean = false,
+      // whether the workgroup has other waves, which a wave polling coherent memory yields to
+      peers: Boolean = false
   ) extends AMDGPUSinks[Long, Either[Fault, Int]] with PendingMachineOps {
     private val program = slices.origin.program
     private val kernel  = program.source
@@ -725,6 +734,9 @@ private object VMInterpreter {
     // whether the last run only found its wait still unreleased
     private var stalledRun = false
     def stalled: Boolean   = stalledRun
+    // whether the last run ended by yielding a poll to the workgroup's other waves
+    private var polledRun = false
+    def polled: Boolean   = polledRun
 
     locally {
       var nextUserSgpr: Int >= 0                       = 0
@@ -1390,6 +1402,12 @@ private object VMInterpreter {
       control.checkpoint(PollBackoffCharge).flatMap(_ => next)
     }
 
+    private def yieldPolling(): Either[Fault, Int] =
+      control.checkpoint(PollBackoffCharge).flatMap { _ =>
+        polledRun = true
+        YieldStep
+      }
+
     /** The ring byte lane's private byte `offset` reaches in this wave's slot. */
     private def privateAt(lane: Lane, offset: Long): Long =
       scratchOffset.toLong + (offset & ~3L) * waveSize.toLong + lane.toLong * 4L + (offset & 3L)
@@ -1829,7 +1847,9 @@ private object VMInterpreter {
           pollDigest = 0L
           val result = foreachActiveUntilFault(loadLane(load, registers, _))
           trackPolls()
-          if (!resident && !pace.engaged && pollScore >= PollThreshold && result.isRight) backOff(result) else result
+          if (!resident && pollScore >= PollThreshold && result.isRight)
+            if (peers) yieldPolling() else if (!pace.engaged) backOff(result) else result
+          else result
         } else
           prepareReads(load) match {
             case Left(fault) => Left(fault)
@@ -5091,6 +5111,7 @@ private object VMInterpreter {
 
     def run(): Either[Fault, WaveBoundary] = {
       stalledRun = false
+      polledRun = false
       // A wave the machine released runs again; the timeline records the change before the wave's next issue.
       if (blockReason != null) resume()
       var boundary: WaveBoundary | Null = null

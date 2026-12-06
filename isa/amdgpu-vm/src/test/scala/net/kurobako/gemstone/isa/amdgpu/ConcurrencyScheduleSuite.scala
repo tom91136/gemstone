@@ -451,6 +451,54 @@ class ConcurrencyScheduleSuite extends Suite {
     }
   }
 
+  private val siblingSpin: String = """s_get_waveid_in_workgroup s0
+                                      |s_cmp_eq_u32 s0, 0
+                                      |s_cbranch_scc0 set
+                                      |spin:
+                                      |global_load_dword v2, v0, s[2:3] glc
+                                      |s_waitcnt vmcnt(0)
+                                      |v_cmp_eq_u32 vcc, 0, v2
+                                      |s_cbranch_vccnz spin
+                                      |v_mov_b32 v2, 2
+                                      |global_store_dword v0, v2, s[2:3] offset:4
+                                      |s_endpgm
+                                      |set:
+                                      |s_mov_b32 s4, 200
+                                      |work:
+                                      |s_sub_u32 s4, s4, 1
+                                      |s_cmp_eq_u32 s4, 0
+                                      |s_cbranch_scc0 work
+                                      |v_mov_b32 v2, 1
+                                      |global_store_dword v0, v2, s[2:3]
+                                      |s_endpgm
+                                      |""".stripMargin
+
+  test("a wave spinning on a flag its workgroup sibling sets completes under every schedule") {
+    val schedules = Seq[() => ConcurrencySchedule](() => ConcurrencySchedule.Fixed) ++
+      (0L to 3L).flatMap(seed =>
+        Seq[() => ConcurrencySchedule](() => ConcurrencySchedule.Random(seed), () => ConcurrencySchedule.Pct(seed, 3))
+      )
+    val failures = for {
+      schedule <- schedules
+      target  = Target("gfx1010")
+      made    = schedule()
+      memory  = RegionMemory()
+      out     = AllocationId(1L)
+      _       = memory.allocate(out, 64)
+      outcome = CooperativeDispatchSuite.launch(
+        siblingSpin,
+        groups = 1,
+        cooperative = false,
+        memory = memory,
+        schedule = made,
+        groupSize = 64,
+        target = target
+      )
+      if outcome != Right(()) || memory.getInt(out, 4) != 2
+    } yield s"$target $made: $outcome"
+    assertEquals(failures, Seq.empty[String])
+  }
+
   private class CountingRandom(seed: Long) extends ConcurrencySchedule.Random(seed) {
     val launchSchedules: AtomicInteger          = AtomicInteger()
     override def forLaunch: ConcurrencySchedule = {
