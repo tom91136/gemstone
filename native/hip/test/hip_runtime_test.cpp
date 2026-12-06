@@ -252,6 +252,63 @@ TEST_CASE("HIP driver-style asynchronous copies use the stream", "[hip]") {
   REQUIRE((hipFree(first) == hipSuccess));
 }
 
+TEST_CASE("HIP device-to-host asynchronous copies into pageable memory complete before returning", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, sizeof(uint32_t)) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  const uint32_t input = 42;
+  REQUIRE((hipMemcpy(device, &input, sizeof(input), hipMemcpyHostToDevice) == hipSuccess));
+  uint32_t pageable = 0;
+  REQUIRE((hipMemcpyAsync(&pageable, device, sizeof(pageable), hipMemcpyDeviceToHost, stream) == hipSuccess));
+  REQUIRE((pageable == input));
+  uint32_t *pinned = nullptr;
+  REQUIRE((hipHostMalloc(reinterpret_cast<void **>(&pinned), sizeof(uint32_t), 0) == hipSuccess));
+  *pinned = 0;
+  REQUIRE((hipMemcpyAsync(pinned, device, sizeof(uint32_t), hipMemcpyDeviceToHost, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((*pinned == input));
+  REQUIRE((hipHostFree(pinned) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
+TEST_CASE("HIP default-kind asynchronous copies from device into pageable memory complete before returning", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, sizeof(uint32_t)) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  const uint32_t input = 42;
+  REQUIRE((hipMemcpy(device, &input, sizeof(input), hipMemcpyHostToDevice) == hipSuccess));
+  uint32_t pageable = 0;
+  REQUIRE((hipMemcpyAsync(&pageable, device, sizeof(pageable), hipMemcpyDefault, stream) == hipSuccess));
+  REQUIRE((pageable == input));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
+TEST_CASE("HIP 2D device-to-host asynchronous copies into pageable memory complete before returning", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *device = nullptr;
+  REQUIRE((hipMalloc(&device, 4 * sizeof(uint32_t)) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  const std::array<uint32_t, 4> input{1, 2, 3, 4};
+  REQUIRE((hipMemcpy(device, input.data(), sizeof(input), hipMemcpyHostToDevice) == hipSuccess));
+  std::array<uint32_t, 6> pageable{};
+  REQUIRE((hipMemcpy2DAsync(pageable.data(), 4 * sizeof(uint32_t), device, 2 * sizeof(uint32_t), 2 * sizeof(uint32_t), 2,
+                            hipMemcpyDeviceToHost, stream)
+           == hipSuccess));
+  REQUIRE((pageable == std::array<uint32_t, 6>{1, 2, 0, 0, 3, 4}));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  REQUIRE((hipFree(device) == hipSuccess));
+}
+
 TEST_CASE("HIP texture objects hold the image descriptor, its format words, and a sampler from the texture description", "[hip]") {
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1030");
   gemstone_test::RpcFixture const fixture;

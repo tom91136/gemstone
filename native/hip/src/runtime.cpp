@@ -1885,15 +1885,48 @@ extern "C" hipError_t hipMemcpyFromSymbol(void *destination, const void *symbol,
   return hipMemcpy(destination, source, size, kind);
 }
 
+namespace {
+
+bool deviceMemory(const void *pointer) {
+  hsa_amd_pointer_info_t info{};
+  info.size = sizeof(info);
+  if (hsa_amd_pointer_info(pointer, &info, nullptr, nullptr, nullptr) != HSA_STATUS_SUCCESS) return false;
+  if (info.type == HSA_EXT_POINTER_TYPE_UNKNOWN) return false;
+  hsa_device_type_t owner{};
+  return hsa_agent_get_info(info.agentOwner, HSA_AGENT_INFO_DEVICE, &owner) == HSA_STATUS_SUCCESS && owner != HSA_DEVICE_TYPE_CPU;
+}
+
+bool pageableHost(const void *pointer, size_t size) {
+  if (deviceMemory(pointer)) return false;
+  std::scoped_lock const guard(state().lock);
+  return !state().hostRegistrations.find(reinterpret_cast<uintptr_t>(pointer), size);
+}
+
+bool deviceToPageable(hipMemcpyKind kind, const void *destination, const void *source, size_t size) {
+  const auto fromDevice = kind == hipMemcpyDeviceToHost || (kind == hipMemcpyDefault && deviceMemory(source));
+  return fromDevice && pageableHost(destination, size);
+}
+
+bool streamDeferred(hipStream_t stream) { return gemstone::graph::recordSink || captures.capturing(stream); }
+
+hipError_t awaitPageableCopy(hipStream_t stream, hipError_t queued, bool pageable) {
+  if (queued != hipSuccess || !pageable || streamDeferred(stream)) return remember(queued);
+  return hipStreamSynchronize(stream);
+}
+
+} // namespace
+
 extern "C" hipError_t hipMemcpyFromSymbolAsync(void *destination, const void *symbol, size_t size, size_t offset, hipMemcpyKind kind,
                                                hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return hipMemcpyFromSymbol(destination, symbol, size, offset, kind); }));
+  const auto queued = enqueueCommand(stream, [=] { return hipMemcpyFromSymbol(destination, symbol, size, offset, kind); });
+  return awaitPageableCopy(stream, queued, pageableHost(destination, size));
 }
 
 extern "C" hipError_t hipMemcpyAsync(void *destination, const void *source, size_t size, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(enqueueCommand(stream, [=] { return hipMemcpy(destination, source, size, kind); }));
+  const auto queued = enqueueCommand(stream, [=] { return hipMemcpy(destination, source, size, kind); });
+  return awaitPageableCopy(stream, queued, deviceToPageable(kind, destination, source, size));
 }
 namespace {
 
@@ -1925,8 +1958,10 @@ extern "C" hipError_t hipMemcpy2D(void *destination, size_t destinationPitch, co
 extern "C" hipError_t hipMemcpy2DAsync(void *destination, size_t destinationPitch, const void *source, size_t sourcePitch, size_t width,
                                        size_t height, hipMemcpyKind kind, hipStream_t stream) {
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  return remember(
-      enqueueCommand(stream, [=] { return hipMemcpy2D(destination, destinationPitch, source, sourcePitch, width, height, kind); }));
+  const auto queued =
+      enqueueCommand(stream, [=] { return hipMemcpy2D(destination, destinationPitch, source, sourcePitch, width, height, kind); });
+  const auto span = height == 0 ? 0 : destinationPitch * (height - 1) + width;
+  return awaitPageableCopy(stream, queued, deviceToPageable(kind, destination, source, span));
 }
 extern "C" hipError_t hipMemcpyWithStream(void *destination, const void *source, size_t size, hipMemcpyKind kind, hipStream_t stream) {
   return validStream(stream) ? hipMemcpy(destination, source, size, kind) : remember(hipErrorInvalidResourceHandle);
