@@ -440,6 +440,10 @@ RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/
          -DGPU_TARGETS="${architectures}" -DBUILD_WITH_TENSILE=OFF -DBUILD_WITH_HIPBLASLT=OFF \
     && ninja -C /tmp/build-rocblas -j "$(nproc)" install \
     && rm -rf /tmp/build-rocblas
+RUN cmake -DROCM_ROOT=/opt/rocm -DARCHITECTURE="${ROCM_LIBRARIES_ARCHITECTURES}" \
+      -DOUTPUT=/opt/rocm/share/gemstone/libraries.json -DSCRATCH=/tmp/library-manifest \
+      -P /opt/conformance-cmake/WriteLibraryManifest.cmake \
+    && rm -rf /tmp/library-manifest
 
 # ROCm's LLVM ships no clang-tidy; upstream parses HIP against the same ROCm tree.
 FROM lint-hip-libs AS lint-hip

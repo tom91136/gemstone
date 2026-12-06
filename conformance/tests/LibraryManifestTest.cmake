@@ -94,4 +94,19 @@ if(NOT location STREQUAL "/opt/rocm/share/gemstone/libraries.json")
   fail("the manifest must live under share/gemstone of the ROCm root:\n${location}")
 endif()
 
+set(collect_root "${directory}/collect-root")
+file(MAKE_DIRECTORY "${collect_root}/lib")
+execute_process(COMMAND "${CMAKE_COMMAND}" -E copy "${host_binary}" "${collect_root}/lib/librocblas.so"
+  COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${objcopy}" "--add-section=.hip_fatbin=${directory}/plain.bundle"
+  "${collect_root}/lib/librocblas.so" COMMAND_ERROR_IS_FATAL ANY)
+set(collected "${directory}/collected.json")
+gemstone_library_manifest_collect(ROCM_ROOT "${collect_root}" ARCHITECTURE gfx1030
+  OBJCOPY "${objcopy}" BUNDLER "${bundler}" SCRATCH "${directory}/collect-scratch" PATH "${collected}")
+gemstone_library_manifest_read("${collected}")
+if(NOT gemstone_manifest_architecture STREQUAL "gfx1030" OR NOT gemstone_manifest_rocfft STREQUAL ""
+    OR NOT gemstone_manifest_rocsparse STREQUAL "" OR NOT gemstone_manifest_tensile STREQUAL "")
+  fail("a library absent from the image must record no code objects:\n${gemstone_manifest_architecture}")
+endif()
+
 file(REMOVE_RECURSE "${directory}")
