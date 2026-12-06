@@ -14,10 +14,7 @@ list(APPEND CMAKE_PREFIX_PATH /opt/rocm)
 list(GET CMAKE_HIP_ARCHITECTURES 0 conformance_vendor_architecture)
 string(REGEX REPLACE ":.*$" "" conformance_vendor_architecture "${conformance_vendor_architecture}")
 
-include("${CMAKE_CURRENT_LIST_DIR}/hip/offload_targets.cmake")
-foreach(library IN ITEMS rocblas rocfft rocrand rocsolver rocsparse)
-  conformance_vendor_offload_targets(${library} conformance_vendor_${library}_targets)
-endforeach()
+gemstone_library_manifest_check("${CONFORMANCE_LIBRARY_MANIFEST}" "${conformance_vendor_architecture}")
 
 set(conformance_vendor_example_directories
   HIP-Basic/bandwidth

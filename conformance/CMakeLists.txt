@@ -180,6 +180,10 @@ set(CONFORMANCE_INTERPRETER_PACKAGES "" CACHE STRING "Interpreter packages whose
 string(REPLACE "," ";" CONFORMANCE_INTERPRETER_PACKAGES "${CONFORMANCE_INTERPRETER_PACKAGES}")
 set(CONFORMANCE_HIP_BUNDLE_FAMILIES "" CACHE STRING
     "HIP ISA families whose first image serves later ASICs, supplied by the host build")
+include(cmake/LibraryManifest.cmake)
+gemstone_library_manifest_location(/opt/rocm conformance_library_manifest_default)
+set(CONFORMANCE_LIBRARY_MANIFEST "${conformance_library_manifest_default}" CACHE FILEPATH
+    "Per-architecture manifest of the ROCm libraries the HIP interpreter shims read")
 set(CONFORMANCE_TIMEOUT_INTERPRETER 900)
 include(dependencies.cmake)
 if(CONFORMANCE_BACKEND MATCHES "^(cuda|openacc)$")

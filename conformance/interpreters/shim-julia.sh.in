@@ -24,24 +24,25 @@ for directory in ${LD_LIBRARY_PATH-}; do
   fi
 done
 
-library_has_code_object() {
-  grep -aqm1 CCOB "$1" 2>/dev/null && return 0
-  matched=$(grep -aoE 'amdgcn-amd-amdhsa--gfx[0-9a-f]+' "$1" 2>/dev/null | sed 's/.*--//' | sort -u |
-    while IFS= read -r architecture; do
-      if [ "$architecture" = "$2" ]; then echo matched; break; fi
-      case " @HIP_BUNDLE_FAMILIES@ " in
-        *" $architecture "*)
-          if [ "${architecture%?}" = "${2%?}" ]; then echo matched; break; fi
-          ;;
-      esac
-    done)
-  [ -n "$matched" ]
-}
+architecture_listed() (
+  IFS=' '
+  for listed in $1; do
+    [ "$listed" = "$2" ] && return 0
+    case " @HIP_BUNDLE_FAMILIES@ " in
+      *" $listed "*)
+        [ "${listed%?}" = "${2%?}" ] && return 0
+        ;;
+    esac
+  done
+  return 1
+)
 
-rocblas_missing=0
-if [ -n "${ROCBLAS_TENSILE_LIBPATH-}" ] && [ -n "${CONFORMANCE_TARGET_ARCH-}" ] \
-    && [ -z "$(find "$ROCBLAS_TENSILE_LIBPATH" -name "TensileLibrary_lazy_${CONFORMANCE_TARGET_ARCH}.dat" -print -quit)" ]; then
-  rocblas_missing=1
+rocblas_hidden=0
+if [ -n "${CONFORMANCE_TARGET_ARCH-}" ]; then
+  case " @HIP_ROCBLAS_TENSILE@ " in
+    *" $CONFORMANCE_TARGET_ARCH "*) ;;
+    *) rocblas_hidden=1 ;;
+  esac
 fi
 
 rocm_overlay=
@@ -53,11 +54,11 @@ if [ -n "${ROCM_PATH-}" ]; then
       [ -e "$library" ] || continue
       case "$(basename "$library")" in
         librocblas*)
-          [ "$rocblas_missing" -eq 0 ] || continue
+          [ "$rocblas_hidden" -eq 0 ] || continue
           ;;
         librocsparse*)
           if [ -n "${CONFORMANCE_TARGET_ARCH-}" ] \
-              && ! library_has_code_object "$library" "$CONFORMANCE_TARGET_ARCH"; then
+              && ! architecture_listed "@HIP_ROCSPARSE_CODE_OBJECTS@" "$CONFORMANCE_TARGET_ARCH"; then
             continue
           fi
           ;;

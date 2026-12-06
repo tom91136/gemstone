@@ -1,5 +1,7 @@
 cmake_minimum_required(VERSION 3.25)
 get_filename_component(interpreters "${CMAKE_CURRENT_LIST_DIR}/../interpreters" ABSOLUTE)
+get_filename_component(library_manifest "${CMAKE_CURRENT_LIST_DIR}/../cmake/LibraryManifest.cmake" ABSOLUTE)
+include("${library_manifest}")
 if(NOT DEFINED CONFORMANCE_HIP_BUNDLE_FAMILIES OR CONFORMANCE_HIP_BUNDLE_FAMILIES STREQUAL "")
   set(CONFORMANCE_HIP_BUNDLE_FAMILIES gfx1030,gfx1100)
 endif()
@@ -20,12 +22,25 @@ set(SCRIPT julia/babelstream.jl)
 set(ARGUMENTS amdgpu)
 set(PROJECT babelstream)
 set(JULIA 1.13.4)
-configure_file("${interpreters}/shim-julia.sh.in" "${directory}/shim" @ONLY)
-file(CHMOD "${directory}/shim" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
-file(MAKE_DIRECTORY "${directory}/base/julia-1.13.4/bin" "${directory}/native" "${directory}/other" "${directory}/vendor")
+file(MAKE_DIRECTORY "${directory}/base/julia-1.13.4/bin" "${directory}/native" "${directory}/other" "${directory}/vendor"
+  "${directory}/manifests")
 file(WRITE "${directory}/base/julia-1.13.4/bin/julia"
   "#!/bin/sh\necho \"LD_LIBRARY_PATH=\${LD_LIBRARY_PATH-}\"\nif [ -n \"\${ROCM_PATH-}\" ]; then echo \"ROCM_PATH=\$ROCM_PATH\"; for entry in \"\$ROCM_PATH\"/*; do echo \"ROCM_ENTRY=\$(basename \"\$entry\")->\$(readlink \"\$entry\")\"; done; fi\nprintf '%s\\n' \"$@\"\n")
 file(CHMOD "${directory}/base/julia-1.13.4/bin/julia" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+
+function(configure_shim manifest)
+  gemstone_library_manifest_read("${manifest}")
+  string(JOIN " " HIP_ROCSPARSE_CODE_OBJECTS ${gemstone_manifest_rocsparse})
+  string(JOIN " " HIP_ROCBLAS_TENSILE ${gemstone_manifest_tensile})
+  configure_file("${interpreters}/shim-julia.sh.in" "${directory}/shim" @ONLY)
+  file(CHMOD "${directory}/shim" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
+endfunction()
+
+function(write_manifest path rocsparse tensile)
+  gemstone_library_manifest_write(PATH "${path}" ARCHITECTURE gfx1151
+    ROCBLAS gfx1151 ROCFFT gfx1151 ROCRAND gfx1151 ROCSOLVER gfx1151
+    ROCSPARSE ${rocsparse} TENSILE ${tensile})
+endfunction()
 
 function(shim_arguments preload output)
   set(library_path "")
@@ -35,9 +50,6 @@ function(shim_arguments preload output)
   set(extra)
   if(ARGC GREATER 3)
     list(APPEND extra "CONFORMANCE_TARGET_ARCH=${ARGV3}")
-  endif()
-  if(ARGC GREATER 4)
-    list(APPEND extra "ROCBLAS_TENSILE_LIBPATH=${ARGV4}")
   endif()
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -E env
@@ -58,7 +70,7 @@ file(WRITE "${directory}/native/libamdhip64.so.7" "")
 file(WRITE "${directory}/native/libhsa-runtime64.so.1" "")
 file(WRITE "${directory}/vendor/libamdhip64.so.7" "")
 file(WRITE "${directory}/vendor/librocblas.so.5" "")
-file(WRITE "${directory}/vendor/librocsparse.so.1" "hipv4-amdgcn-amd-amdhsa--gfx1030\n")
+file(WRITE "${directory}/vendor/librocsparse.so.1" "")
 
 function(require_entries arguments context)
   foreach(entry IN ITEMS "libamdhip64.so.7->${directory}/native/libamdhip64.so.7" "libhsa-runtime64.so.1->${directory}/native/libhsa-runtime64.so.1"
@@ -73,6 +85,26 @@ function(require_entries arguments context)
     endif()
   endforeach()
 endfunction()
+
+function(expect_shim manifest architecture entry expected)
+  configure_shim("${manifest}")
+  shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
+    arguments "${directory}/vendor" "${architecture}")
+  set(present OFF)
+  if("${entry}" IN_LIST arguments)
+    set(present ON)
+  endif()
+  if(NOT present STREQUAL expected)
+    fail("${architecture} with ${manifest} must make ${entry} ${expected}:\n${arguments}")
+  endif()
+endfunction()
+
+set(hip_entry "ROCM_ENTRY=libamdhip64.so.7->${directory}/native/libamdhip64.so.7")
+set(rocblas_entry "ROCM_ENTRY=librocblas.so.5->${directory}/vendor/librocblas.so.5")
+set(rocsparse_entry "ROCM_ENTRY=librocsparse.so.1->${directory}/vendor/librocsparse.so.1")
+
+write_manifest("${directory}/manifests/with-architecture.json" "gfx1030;gfx1151" "gfx908;gfx1151")
+configure_shim("${directory}/manifests/with-architecture.json")
 
 shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1" arguments "${directory}/vendor")
 require_entries("${arguments}" "a HIP preload")
@@ -105,72 +137,42 @@ foreach(argument IN LISTS arguments)
   endif()
 endforeach()
 
-set(tensile "${directory}/tensile")
-file(MAKE_DIRECTORY "${tensile}")
-file(WRITE "${tensile}/TensileLibrary_lazy_gfx908.dat" "")
-set(rocblas_entry "ROCM_ENTRY=librocblas.so.5->${directory}/vendor/librocblas.so.5")
+expect_shim("${directory}/manifests/with-architecture.json" gfx1151 "${rocsparse_entry}" ON)
+expect_shim("${directory}/manifests/with-architecture.json" gfx1151 "${rocblas_entry}" ON)
+expect_shim("${directory}/manifests/with-architecture.json" gfx908 "${rocblas_entry}" ON)
+expect_shim("${directory}/manifests/with-architecture.json" gfx803 "${rocblas_entry}" OFF)
+expect_shim("${directory}/manifests/with-architecture.json" gfx803 "${hip_entry}" ON)
 
-shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-  arguments "${directory}/vendor" gfx803 "${tensile}")
-if("${rocblas_entry}" IN_LIST arguments)
-  fail("rocBLAS without a Tensile payload for gfx803 must stay hidden:\n${arguments}")
+write_manifest("${directory}/manifests/without-architecture.json" "gfx1030" "gfx908")
+expect_shim("${directory}/manifests/without-architecture.json" gfx1151 "${rocsparse_entry}" OFF)
+expect_shim("${directory}/manifests/without-architecture.json" gfx1151 "${rocblas_entry}" OFF)
+expect_shim("${directory}/manifests/without-architecture.json" gfx1151 "${hip_entry}" ON)
+
+set(malformed "${directory}/manifests/malformed.json")
+file(WRITE "${malformed}" "{\"schema\": 1, \"architecture\": \"gfx1151\", \"code_objects\": {")
+set(driver "${directory}/manifests/malformed.cmake")
+file(WRITE "${driver}" "include(\"${library_manifest}\")\ngemstone_library_manifest_read(\"${malformed}\")\n")
+execute_process(COMMAND "${CMAKE_COMMAND}" -P "${driver}"
+  RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+if(result EQUAL 0)
+  fail("a malformed manifest must stop the shim configuration:\n${output}")
 endif()
-if(NOT "ROCM_ENTRY=libamdhip64.so.7->${directory}/native/libamdhip64.so.7" IN_LIST arguments)
-  fail("hiding rocBLAS must keep the HIP runtime visible:\n${arguments}")
-endif()
-
-shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-  arguments "${directory}/vendor" gfx908 "${tensile}")
-if(NOT "${rocblas_entry}" IN_LIST arguments)
-  fail("an architecture with a Tensile payload must expose rocBLAS:\n${arguments}")
-endif()
-
-set(rocsparse_entry "ROCM_ENTRY=librocsparse.so.1->${directory}/vendor/librocsparse.so.1")
-
-file(WRITE "${directory}/vendor/librocsparse.so.1" "hipv4-amdgcn-amd-amdhsa--gfx1010\n")
-shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-  arguments "${directory}/vendor" gfx1011)
-if("${rocsparse_entry}" IN_LIST arguments)
-  fail("a gfx1010 bundle must not serve gfx1011:\n${arguments}")
+if(NOT error MATCHES "malformed")
+  fail("a malformed manifest must be reported as malformed:\n${error}")
 endif()
 
-file(WRITE "${directory}/vendor/librocsparse.so.1" "hipv4-amdgcn-amd-amdhsa--gfx1101\n")
-shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-  arguments "${directory}/vendor" gfx1102)
-if("${rocsparse_entry}" IN_LIST arguments)
-  fail("a gfx1101 bundle must not serve gfx1102:\n${arguments}")
-endif()
+write_manifest("${directory}/manifests/gfx1010.json" "gfx1010" "gfx1151")
+expect_shim("${directory}/manifests/gfx1010.json" gfx1011 "${rocsparse_entry}" OFF)
 
-file(WRITE "${directory}/vendor/librocsparse.so.1" "hipv4-amdgcn-amd-amdhsa--gfx1030\n")
-shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-  arguments "${directory}/vendor" gfx1011)
-if("${rocsparse_entry}" IN_LIST arguments)
-  fail("rocSPARSE without a code object for gfx1011 must stay hidden:\n${arguments}")
-endif()
-if(NOT "ROCM_ENTRY=libamdhip64.so.7->${directory}/native/libamdhip64.so.7" IN_LIST arguments)
-  fail("hiding rocSPARSE must keep the HIP runtime visible:\n${arguments}")
-endif()
+write_manifest("${directory}/manifests/gfx1101.json" "gfx1101" "gfx1151")
+expect_shim("${directory}/manifests/gfx1101.json" gfx1102 "${rocsparse_entry}" OFF)
 
-foreach(architecture IN ITEMS gfx1030 gfx1036)
-  shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-    arguments "${directory}/vendor" "${architecture}")
-  if(NOT "${rocsparse_entry}" IN_LIST arguments)
-    fail("an architecture whose family has a rocSPARSE code object must expose it:\n${arguments}")
-  endif()
-endforeach()
+write_manifest("${directory}/manifests/gfx1030.json" "gfx1030" "gfx1151")
+expect_shim("${directory}/manifests/gfx1030.json" gfx1011 "${rocsparse_entry}" OFF)
+expect_shim("${directory}/manifests/gfx1030.json" gfx1030 "${rocsparse_entry}" ON)
+expect_shim("${directory}/manifests/gfx1030.json" gfx1036 "${rocsparse_entry}" ON)
 
-file(WRITE "${directory}/vendor/librocsparse.so.1" "hipv4-amdgcn-amd-amdhsa--gfx950\nhipv4-amdgcn-amd-amdhsa--gfx1030\n")
-shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-  arguments "${directory}/vendor" gfx1036)
-if(NOT "${rocsparse_entry}" IN_LIST arguments)
-  fail("several bundles in one library must keep the canonical family image visible:\n${arguments}")
-endif()
-
-file(WRITE "${directory}/vendor/librocsparse.so.1" "CCOB\n")
-shim_arguments("${directory}/native/libamdhip64.so.7:${directory}/native/libhsa-runtime64.so.1"
-  arguments "${directory}/vendor" gfx1151)
-if(NOT "${rocsparse_entry}" IN_LIST arguments)
-  fail("a compressed bundle carries no readable target list and must stay visible:\n${arguments}")
-endif()
+write_manifest("${directory}/manifests/multi-bundle.json" "gfx950;gfx1030" "gfx1151")
+expect_shim("${directory}/manifests/multi-bundle.json" gfx1036 "${rocsparse_entry}" ON)
 
 file(REMOVE_RECURSE "${directory}")

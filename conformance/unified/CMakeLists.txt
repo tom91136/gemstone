@@ -157,14 +157,11 @@ elseif(CONFORMANCE_BACKEND STREQUAL "hip")
     get_filename_component(ROCBLAS_LIBRARY_DIR "${ROCBLAS_LIBRARY}" DIRECTORY)
     conformance_runtime_plugins("${ROCBLAS_LIBRARY}")
     set(ROCBLAS_TENSILE_LIBRARY_DIR "${ROCBLAS_LIBRARY_DIR}/rocblas/library")
+    gemstone_library_manifest_read("${CONFORMANCE_LIBRARY_MANIFEST}")
     set(ROCBLAS_TENSILE_AVAILABLE YES)
     foreach(hip_architecture IN LISTS CMAKE_HIP_ARCHITECTURES)
       string(REGEX REPLACE ":.*$" "" hip_architecture_base "${hip_architecture}")
-      file(GLOB_RECURSE rocblas_tensile_code_objects
-        "${ROCBLAS_TENSILE_LIBRARY_DIR}/Kernels.so-*-${hip_architecture_base}*.hsaco")
-      file(GLOB_RECURSE rocblas_tensile_libraries
-        "${ROCBLAS_TENSILE_LIBRARY_DIR}/TensileLibrary_lazy_${hip_architecture_base}.dat")
-      if(NOT rocblas_tensile_libraries OR NOT rocblas_tensile_code_objects)
+      if(NOT hip_architecture_base IN_LIST gemstone_manifest_tensile)
         set(ROCBLAS_TENSILE_AVAILABLE NO)
         message(STATUS
           "rocBLAS has no Tensile kernels for ${hip_architecture_base}; HIP GEMM cases will skip")

@@ -368,6 +368,7 @@ COPY --from=sysroot /opt/sysroot /opt/sysroot
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
 COPY cmake/Sysroot.cmake cmake/SysrootInitialCache.cmake /opt/conformance-cmake/
+COPY cmake/LibraryManifest.cmake cmake/WriteLibraryManifest.cmake /opt/conformance-cmake/
 ENV CONFORMANCE_SYSROOT=/opt/sysroot
 RUN apt-install git rocm-cmake libmsgpack-cxx-dev libfmt-dev python3-venv python3-pip
 RUN mkdir -p /opt/extra/include /opt/extra/a/lib/cmake /opt/extra/lib/x86_64-linux-gnu \
@@ -421,6 +422,10 @@ RUN --mount=type=bind,from=rocm-libraries-source,source=/rocm-libraries,target=/
          && ninja -C /tmp/build-${library} -j "$(nproc)" install \
          && rm -rf /tmp/build-${library} || exit 1; \
        done
+RUN cmake -DROCM_ROOT=/opt/rocm -DARCHITECTURE="${ROCM_LIBRARIES_ARCHITECTURES}" \
+      -DOUTPUT=/opt/rocm/share/gemstone/libraries.json -DSCRATCH=/tmp/library-manifest \
+      -P /opt/conformance-cmake/WriteLibraryManifest.cmake \
+    && rm -rf /tmp/library-manifest
 
 FROM hip-libs AS toolchain-hip
 
