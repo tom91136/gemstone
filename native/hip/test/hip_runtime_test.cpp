@@ -331,9 +331,9 @@ TEST_CASE("HIP 3D device-to-host asynchronous copies into pageable memory comple
   REQUIRE((hipStreamAddCallback(stream, hipDelayCallback, &delayed, 0) == hipSuccess));
   std::array<uint32_t, 8> pageable{};
   hipMemcpy3DParms copy{};
-  copy.srcPtr = {device, 2 * sizeof(uint32_t), 2 * sizeof(uint32_t), 2};
-  copy.dstPtr = {pageable.data(), 2 * sizeof(uint32_t), 2 * sizeof(uint32_t), 2};
-  copy.extent = {2 * sizeof(uint32_t), 2, 2};
+  copy.srcPtr = hipPitchedPtr{.ptr = device, .pitch = 2 * sizeof(uint32_t), .xsize = 2 * sizeof(uint32_t), .ysize = 2};
+  copy.dstPtr = hipPitchedPtr{.ptr = pageable.data(), .pitch = 2 * sizeof(uint32_t), .xsize = 2 * sizeof(uint32_t), .ysize = 2};
+  copy.extent = hipExtent{.width = 2 * sizeof(uint32_t), .height = 2, .depth = 2};
   copy.kind = hipMemcpyDeviceToHost;
   REQUIRE((hipMemcpy3DAsync(&copy, stream) == hipSuccess));
   CHECK(delayed.load());
