@@ -785,6 +785,34 @@ TEST_CASE("native shards select exact names including Catch metacharacters", "[d
   CHECK_THROWS(catchShardArguments({}, 0, 0));
 }
 
+TEST_CASE("case filters keep each Catch shard on the case it reports", "[driver]") {
+  TemporaryDirectory const directory;
+  const auto artifact = fixtureArtifact(directory.path / "artifact");
+  const auto names = listFixture();
+  Workload workload;
+  workload.specs = {"[fixture]"};
+  SECTION("exclusion") { workload.excludeCases = {"a comma*"}; }
+  SECTION("inclusion") { workload.includeCases = {names[1]}; }
+  const auto tests = discoverCases(RunOptions{}, workload, artifact, baseEnvironment(), "fixture", directory.path / "reports");
+  REQUIRE(tests.size() == 1);
+  CHECK(tests[0].identity == names[1]);
+  ExecutionConfig const config{.directory = artifact.string(),
+                               .reportDirectory = directory.path.string(),
+                               .device = {},
+                               .environment = baseEnvironment(),
+                               .launcher = {},
+                               .skips = {},
+                               .specs = workload.specs,
+                               .deviceLock = false,
+                               .jitPrograms = {},
+                               .jitFailures = {},
+                               .programArguments = {},
+                               .programDirectories = {}};
+  const auto result = executeCase(config, tests[0]);
+  CHECK(result.status == SkipReturnCode);
+  CHECK(result.message == "native skip fixture");
+}
+
 TEST_CASE("workload case patterns load and append across tiers", "[driver]") {
   WorkloadFields fields;
   REQUIRE(!glz::read_toml(fields, std::string("include_cases = ['python_numba::*']\nadd_include_cases = ['julia/*']\n")));
@@ -1776,8 +1804,8 @@ TEST_CASE("case exclusions drop matching identities after discovery", "[driver][
   REQUIRE(tests.size() + 1 == names.size());
   for (size_t index = 0; index < tests.size(); ++index) {
     CHECK(tests[index].identity != "z skipped");
-    CHECK(tests[index].index == index);
-    CHECK(tests[index].count == tests.size());
+    CHECK(names[tests[index].index] == tests[index].identity);
+    CHECK(tests[index].count == names.size());
   }
 }
 

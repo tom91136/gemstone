@@ -743,11 +743,11 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
     }
     if (gtest)
       std::erase_if(names, [&](const std::string &name) { return !gtestCaseSelected(program.name, name, workload.levelzeroCases); });
-    std::erase_if(names, [&](const std::string &name) {
+    const auto filtered = [&](const std::string &name) {
       return (!workload.includeCases.empty()
               && workload.includeCases ^ none_match([&](const std::string &pattern) { return globMatches(pattern, name); }))
              || workload.excludeCases ^ exists([&](const std::string &pattern) { return globMatches(pattern, name); });
-    });
+    };
     if (names.size() > UINT32_MAX) throw std::runtime_error("test inventory is too large");
     const auto count = static_cast<uint32_t>(names.size());
     // Physical device throughput does not depend on host cores.
@@ -761,6 +761,7 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
         ^ map([&](const std::string &configured) { return budget(parseTimeout(configured, artifact / "test-programs.txt")); })
         ^ get_or_else(budget(suiteTimeout(program.name, program.timeoutSeconds, configuration.isolatedLauncher)));
     for (uint32_t index = 0; index < count; ++index) {
+      if (filtered(names[index])) continue;
       auto group = groups ^ get_maybe(names[index]);
       tests.push_back({.identity = std::move(names[index]),
                        .program = program.name,
