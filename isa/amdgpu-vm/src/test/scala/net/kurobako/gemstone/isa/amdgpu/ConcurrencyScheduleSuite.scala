@@ -529,6 +529,39 @@ class ConcurrencyScheduleSuite extends Suite {
     assertEquals(siblingFailures(pollBeforeBarrier, expected = 7), Seq.empty[String])
   }
 
+  private def ldsSpin(pause: String): String = s"""s_get_waveid_in_workgroup s0
+                                                   |s_cmp_eq_u32 s0, 0
+                                                   |s_cbranch_scc0 set
+                                                   |v_mov_b32 v1, 0
+                                                   |spin:
+                                                   |ds_read_b32 v2, v1
+                                                   |s_waitcnt lgkmcnt(0)
+                                                   |$pause
+                                                   |v_cmp_eq_u32 vcc, 0, v2
+                                                   |s_cbranch_vccnz spin
+                                                   |v_mov_b32 v2, 2
+                                                   |global_store_dword v0, v2, s[2:3] offset:4
+                                                   |s_endpgm
+                                                   |set:
+                                                   |s_mov_b32 s4, 200
+                                                   |v_mov_b32 v1, 0
+                                                   |work:
+                                                   |s_sub_u32 s4, s4, 1
+                                                   |s_cmp_eq_u32 s4, 0
+                                                   |s_cbranch_scc0 work
+                                                   |v_mov_b32 v2, 1
+                                                   |ds_write_b32 v1, v2
+                                                   |s_endpgm
+                                                   |""".stripMargin
+
+  test("a wave spinning on an LDS flag its workgroup sibling sets completes under every schedule") {
+    assertEquals(siblingFailures(ldsSpin("s_nop 0"), expected = 2), Seq.empty[String])
+  }
+
+  test("a wave sleeping between polls of an LDS flag its workgroup sibling sets completes under every schedule") {
+    assertEquals(siblingFailures(ldsSpin("s_sleep 1"), expected = 2), Seq.empty[String])
+  }
+
   private class CountingRandom(seed: Long) extends ConcurrencySchedule.Random(seed) {
     val launchSchedules: AtomicInteger          = AtomicInteger()
     override def forLaunch: ConcurrencySchedule = {

@@ -1675,6 +1675,10 @@ private object VMIR {
     lazy val memoryPoints: Array[Boolean] =
       Array.tabulate(instructions.size)(index => MemoryPoints.of(instructions(index)))
 
+    /** How many instructions before each index write memory or leave the code. */
+    lazy val mutations: Array[Int] =
+      Array.tabulate(instructions.size)(i => if (MemoryPoints.mutates(instructions(i))) 1 else 0).scanLeft(0)(_ + _)
+
     /** The registers and state each instruction reads and writes, as a launch records them. */
     lazy val uses: Vec[RegisterUse] = {
       val stream = CodeStream(textBytes, source.mode)

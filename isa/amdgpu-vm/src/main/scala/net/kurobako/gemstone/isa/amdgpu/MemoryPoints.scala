@@ -16,4 +16,15 @@ private object MemoryPoints {
           Instruction.Image | Instruction.WithStatus) => true
     case _ => false
   }
+
+  /** The instructions that write memory, hand control to other code, or wait for other waves. */
+  def mutates(instruction: Instruction): Boolean = instruction match {
+    case Instruction.Hostcall | Instruction.Barrier | Instruction.End => true
+    case _: (Instruction.Store | Instruction.Atomic | Instruction.LocalSource2 | Instruction.CompareSwap |
+          Instruction.AtomicExtended | Instruction.LocalCounter | Instruction.ExchangePair | Instruction.StorePair |
+          Instruction.FormatStore | Instruction.StoreLocal | Instruction.SStore | Instruction.SAtomic |
+          Instruction.SCompareSwap | Instruction.Image | Instruction.WithStatus | Instruction.GlobalWaveSync |
+          Instruction.Call | Instruction.CallRelative | Instruction.SSetPc | Instruction.SSwapPc) => true
+    case _ => false
+  }
 }

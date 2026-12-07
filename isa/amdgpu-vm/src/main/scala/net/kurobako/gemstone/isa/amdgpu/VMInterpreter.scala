@@ -54,6 +54,9 @@ private object VMInterpreter {
   private inline val PollBackoffNanos  = 50000L
   private inline val PollBackoffCharge = 1000
 
+  // a wave whose loop only re-reads the same LDS values this many times in a row yields to its workgroup peers
+  private inline val LdsSpinThreshold = 16
+
   // a resident wave yields after this many backward branches, so a spin on another workgroup lets that one run
   private inline val BackwardBranchesPerSlice = 64
 
@@ -1403,6 +1406,41 @@ private object VMInterpreter {
       }
     }
 
+    // reads are hashed only after a backward branch of a loop that stores nothing, to keep the LDS path cheap
+    private val recentLdsReads = Array.ofDim[Long](PollWindow)
+    private var ldsDigest      = 0L
+    private var ldsNext        = 0
+    private var ldsSpin        = 0
+    private var watchingLds    = false
+
+    private def spinningOnLds(target: Int): Boolean = {
+      val mutations = slice.program.mutations
+      if (mutations(instructionIndex + 1) != mutations(target)) {
+        watchingLds = false
+        false
+      } else {
+        watchingLds = true
+        val digest = ldsDigest
+        ldsDigest = 0L
+        if (digest != 0L) {
+          var repeated = false
+          var index    = 0
+          while (index < PollWindow) {
+            if (recentLdsReads(index) == digest) repeated = true
+            index += 1
+          }
+          if (repeated) {
+            if (ldsSpin < LdsSpinThreshold) ldsSpin += 1
+          } else {
+            ldsSpin = 0
+            recentLdsReads(ldsNext) = digest
+            ldsNext = (ldsNext + 1) % PollWindow
+          }
+        }
+        ldsSpin >= LdsSpinThreshold
+      }
+    }
+
     private def backOff(next: Either[Fault, Int]): Either[Fault, Int] = {
       PlatformConcurrency.parkNanos(PollBackoffNanos)
       control.checkpoint(PollBackoffCharge).flatMap(_ => next)
@@ -1548,6 +1586,7 @@ private object VMInterpreter {
           loaded.elem =
             if (offset == InvalidLdsOffset) LittleEndian.decode(ldsBytes(lds, at, bytes), 0, bytes)
             else LittleEndian.decode(lds, offset, bytes)
+          if (watchingLds) ldsDigest = (ldsDigest + at + 1L) * -7046029254386353131L + loaded.elem
           null
         case Location.Discarded =>
           loaded.elem = 0L
@@ -5161,13 +5200,18 @@ private object VMInterpreter {
                     instructionIndex += 1
                     boundary = WaveBoundary.Suspended
                   case target =>
-                    if (resident && target <= instructionIndex) {
-                      backwardBranches += 1
-                      if (backwardBranches == BackwardBranchesPerSlice) {
-                        backwardBranches = 0
-                        boundary = WaveBoundary.Suspended
-                      }
-                    }
+                    if (target <= instructionIndex)
+                      if (resident) {
+                        backwardBranches += 1
+                        if (backwardBranches == BackwardBranchesPerSlice) {
+                          backwardBranches = 0
+                          boundary = WaveBoundary.Suspended
+                        }
+                      } else if (peers && spinningOnLds(target))
+                        control.checkpoint(PollBackoffCharge) match {
+                          case Left(fault) => failure = fault.at(location)
+                          case _           => boundary = WaveBoundary.Suspended
+                        }
                     instructionIndex = target
                 }
             }
