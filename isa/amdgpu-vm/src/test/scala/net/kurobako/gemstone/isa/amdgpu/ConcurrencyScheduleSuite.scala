@@ -473,12 +473,12 @@ class ConcurrencyScheduleSuite extends Suite {
                                       |s_endpgm
                                       |""".stripMargin
 
-  test("a wave spinning on a flag its workgroup sibling sets completes under every schedule") {
+  private def siblingFailures(program: String, expected: Int): Seq[String] = {
     val schedules = Seq[() => ConcurrencySchedule](() => ConcurrencySchedule.Fixed) ++
       (0L to 3L).flatMap(seed =>
         Seq[() => ConcurrencySchedule](() => ConcurrencySchedule.Random(seed), () => ConcurrencySchedule.Pct(seed, 3))
       )
-    val failures = for {
+    for {
       schedule <- schedules
       target  = Target("gfx1010")
       made    = schedule()
@@ -486,17 +486,47 @@ class ConcurrencyScheduleSuite extends Suite {
       out     = AllocationId(1L)
       _       = memory.allocate(out, 64)
       outcome = CooperativeDispatchSuite.launch(
-        siblingSpin,
+        program,
         groups = 1,
         cooperative = false,
         memory = memory,
         schedule = made,
         groupSize = 64,
-        target = target
+        target = target,
+        groupSegmentBytes = 4
       )
-      if outcome != Right(()) || memory.getInt(out, 4) != 2
-    } yield s"$target $made: $outcome"
-    assertEquals(failures, Seq.empty[String])
+      if outcome != Right(()) || memory.getInt(out, 4) != expected
+    } yield s"$target $made: $outcome ${memory.getInt(out, 4)}"
+  }
+
+  test("a wave spinning on a flag its workgroup sibling sets completes under every schedule") {
+    assertEquals(siblingFailures(siblingSpin, expected = 2), Seq.empty[String])
+  }
+
+  private val pollBeforeBarrier: String = """s_get_waveid_in_workgroup s0
+                                            |s_cmp_eq_u32 s0, 0
+                                            |s_cbranch_scc0 follow
+                                            |s_mov_b32 s4, 100
+                                            |poll:
+                                            |global_load_dword v2, v0, s[2:3] glc
+                                            |s_waitcnt vmcnt(0)
+                                            |s_sub_u32 s4, s4, 1
+                                            |s_cmp_eq_u32 s4, 0
+                                            |s_cbranch_scc0 poll
+                                            |v_mov_b32 v2, 7
+                                            |ds_write_b32 v0, v2
+                                            |s_barrier
+                                            |s_endpgm
+                                            |follow:
+                                            |s_barrier
+                                            |ds_read_b32 v2, v0
+                                            |s_waitcnt lgkmcnt(0)
+                                            |global_store_dword v0, v2, s[2:3] offset:4
+                                            |s_endpgm
+                                            |""".stripMargin
+
+  test("a barrier holds its waves while a polling sibling has yet to arrive") {
+    assertEquals(siblingFailures(pollBeforeBarrier, expected = 7), Seq.empty[String])
   }
 
   private class CountingRandom(seed: Long) extends ConcurrencySchedule.Random(seed) {

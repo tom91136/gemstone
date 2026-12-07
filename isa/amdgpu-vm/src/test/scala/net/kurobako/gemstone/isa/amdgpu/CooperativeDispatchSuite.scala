@@ -42,7 +42,8 @@ object CooperativeDispatchSuite {
       limits: TaskControl.Limits = Limits,
       schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
       groupSize: Int = 1,
-      target: Target = gfx906
+      target: Target = gfx906,
+      groupSegmentBytes: Int = 0
   )(using
       munit.Location
   ): Either[Fault, Unit] = {
@@ -66,7 +67,8 @@ object CooperativeDispatchSuite {
       testDimensions(groupSize.unsafe[Int > 0]),
       testDimensions(groups.unsafe[Int > 0]),
       Vec.empty,
-      cooperative = cooperative
+      cooperative = cooperative,
+      groupSegmentBytes = groupSegmentBytes.unsafe[Int >= 0]
     ).value
     executeKernel(compileKernel(source), task, memory, TaskControl(limits), schedule = schedule)
   }

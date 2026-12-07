@@ -526,11 +526,13 @@ private object VMInterpreter {
     ring.init = control.strict.map(InitShadow(_, kernel.name.raw, group, "private", ring.bytes)).orNull
     // A wave can end before others reach a barrier in divergent control flow; it must not restart next round.
     val finished              = Array.ofDim[Boolean](waveCount)
+    val arrived               = Array.ofDim[Boolean](waveCount)
+    var running               = waveCount
+    var parked                = 0
     val order                 = if (schedule eq ConcurrencySchedule.Fixed) null else Array.ofDim[Int](waveCount)
     var complete              = false
     var failure: Fault | Null = null
     while (!complete && failure == null) {
-      var waiting   = 0
       var blocked   = 0
       var live      = 0
       var atBarrier = 0
@@ -538,7 +540,7 @@ private object VMInterpreter {
       if (order eq null) {
         var waveIndex = 0
         while (waveIndex < waveCount && failure == null) {
-          if (!finished(waveIndex)) {
+          if (!finished(waveIndex) && !arrived(waveIndex)) {
             live += 1
             val wave = waves(waveIndex) match {
               case null =>
@@ -566,16 +568,16 @@ private object VMInterpreter {
               case Left(error)                 => failure = error
               case Right(WaveBoundary.Barrier) =>
                 waves(waveIndex) = wave
-                waiting += 1
+                arrived(waveIndex) = true
                 atBarrier += 1
               case Right(WaveBoundary.Suspended | WaveBoundary.Switched) =>
                 waves(waveIndex) = wave
-                waiting += 1
                 if (wave.stalled) blocked += 1
                 if (wave.polled) polled += 1
               case Right(WaveBoundary.End) =>
                 waves(waveIndex) = null
                 finished(waveIndex) = true
+                running -= 1
                 barriers.drop(waveIndex)
             }
           }
@@ -586,7 +588,7 @@ private object VMInterpreter {
         var count    = 0
         var w        = 0
         while (w < waveCount) {
-          if (!finished(w)) { live += 1; ordering(count) = w; count += 1 }
+          if (!finished(w) && !arrived(w)) { live += 1; ordering(count) = w; count += 1 }
           w += 1
         }
         var i = count - 1
@@ -626,16 +628,16 @@ private object VMInterpreter {
             case Left(error)                 => failure = error
             case Right(WaveBoundary.Barrier) =>
               waves(waveIndex) = wave
-              waiting += 1
+              arrived(waveIndex) = true
               atBarrier += 1
             case Right(WaveBoundary.Suspended | WaveBoundary.Switched) =>
               waves(waveIndex) = wave
-              waiting += 1
               if (wave.stalled) blocked += 1
               if (wave.polled) polled += 1
             case Right(WaveBoundary.End) =>
               waves(waveIndex) = null
               finished(waveIndex) = true
+              running -= 1
               barriers.drop(waveIndex)
           }
           step += 1
@@ -643,10 +645,14 @@ private object VMInterpreter {
       }
       if (failure == null && polled > 0 && polled + atBarrier == live && !pace.engaged)
         PlatformConcurrency.parkNanos(PollBackoffNanos)
-      if (failure == null && live > 0 && atBarrier == live && barriers.races != null) barriers.races.nn.barrier()
+      parked += atBarrier
       if (failure == null)
-        if (live == 0 || waiting == 0) complete = true
-        else if (blocked == live)
+        if (running == 0) complete = true
+        else if (parked == running) {
+          java.util.Arrays.fill(arrived, false)
+          parked = 0
+          if (barriers.races != null) barriers.races.nn.barrier()
+        } else if (blocked == live)
           failure = Fault.Hang("every remaining wave waits on a GWS resource or barrier that no wave can release")
     }
     retireGroup(barriers)
