@@ -98,6 +98,15 @@ std::vector<uint8_t> metadataFatbin(const std::vector<uint8_t> &cubin) {
   return fatbin;
 }
 
+std::vector<uint8_t> cubinFatbin(int32_t target, const std::vector<uint8_t> &cubin) {
+  std::vector<uint8_t> fatbin(16);
+  store32(fatbin, 0, 0xba55ed50);
+  store16(fatbin, 6, 16);
+  appendFatbinEntry(fatbin, 2, target, cubin.data(), cubin.size());
+  store64(fatbin, 8, fatbin.size() - 16);
+  return fatbin;
+}
+
 std::vector<uint8_t> ptxFatbin() {
   std::vector<uint8_t> fatbin(16);
   store32(fatbin, 0, 0xba55ed50);
@@ -312,6 +321,19 @@ TEST_CASE("CUDA SASS routes map nvJitLink compile failures to driver errors", "[
   CHECK(session.load(".version 99.0\n.target sm_89\n.address_size 64\n.visible .entry probe() { ret; }\n")
         == CUDA_ERROR_UNSUPPORTED_PTX_VERSION);
   CHECK(session.load(".version 8.0\n.target sm_89\n.address_size 64\n.visible .func probe() { ret; }\n") == CUDA_ERROR_INVALID_PTX);
+}
+
+TEST_CASE("CUDA functions from a cubin report the architecture of that cubin", "[cuda][code-mode]") {
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, GENERATE("ptx", "sass"));
+  FailureSession session;
+  const gemstone_test::Environment device(gemstone::environment::TargetArch, "sm_87");
+  const auto fatbin = cubinFatbin(86, executableCubin());
+  session.loadKernel(fatbin.data());
+  int version = 0;
+  REQUIRE(cuFuncGetAttribute(&version, CU_FUNC_ATTRIBUTE_BINARY_VERSION, session.function) == CUDA_SUCCESS);
+  CHECK(version == 86);
+  REQUIRE(cuFuncGetAttribute(&version, CU_FUNC_ATTRIBUTE_PTX_VERSION, session.function) == CUDA_SUCCESS);
+  CHECK(version == 86);
 }
 
 TEST_CASE("CUDA SASS routes without nvJitLink report a missing JIT compiler", "[cuda][code-mode]") {

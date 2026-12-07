@@ -549,6 +549,12 @@ std::optional<std::string_view> findPtxText(std::string_view payload) {
   return text.substr(0, text.find('\0'));
 }
 
+int cubinArchitecture(std::string_view content) {
+  if (content.size() < sizeof(Elf64_Ehdr) || content.substr(0, 6) != std::string_view("\177ELF\2\1", 6)) return 0;
+  const auto header = readNative<Elf64_Ehdr>(content.data());
+  return static_cast<int>(header.e_ident[EI_ABIVERSION] >= 8 ? (header.e_flags >> 8) & 0xffU : header.e_flags & 0xffU);
+}
+
 // Libraries also contain metadata-only CUDA ELF images. They have no device storage or instructions to execute,
 // and can be loaded as empty modules. Never treat an executable cubin as an empty PTX module.
 bool metadataOnlyCubin(std::string_view content) {
@@ -1575,6 +1581,7 @@ struct Module {
   ProgramEncoding encoding = ProgramEncoding::PTXText;
   const void *deferredImage = nullptr;
   std::vector<uint8_t> cubin;
+  int binaryVersion = 0;
   std::recursive_mutex loadMutex;
   std::mutex mutex;
   std::vector<std::unique_ptr<Global>> globals;
@@ -1847,6 +1854,11 @@ CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOn
   }
 
   entry.encoding = encoding;
+  if (encoding == ProgramEncoding::CUDACubin) {
+    const int architecture = cubinArchitecture({imageText, size});
+    if (architecture >= 35) entry.binaryVersion = architecture;
+    else if (fatbin && !compileText) entry.binaryVersion = fatbin->cubinTarget;
+  }
   const auto *imageBytes = reinterpret_cast<const uint8_t *>(imageText);
   LoadProgram request{.encoding = encoding, .image = std::vector<uint8_t>(imageBytes, imageBytes + size), .source = source};
   auto loaded = client->call(request);
@@ -2129,6 +2141,15 @@ CUresult functionField(const void *function, int Function::*field, int *value) {
   if (!entry) return CUDA_ERROR_INVALID_HANDLE;
   *value = entry->*field;
   return CUDA_SUCCESS;
+}
+
+std::optional<int> functionVersion(const void *function) {
+  CUfunction kernel = nullptr;
+  const auto status = registeredKernel(function, &kernel);
+  if (status && *status != CUDA_SUCCESS) return std::nullopt;
+  const auto *const entry = findFunction(status ? kernel : function);
+  if (entry && entry->module && entry->module->binaryVersion > 0) return entry->module->binaryVersion;
+  return registeredPtxVersion(function);
 }
 
 gemstone::TargetLimits activeTargetLimits() {
@@ -6237,7 +6258,7 @@ CUresult cuFuncGetAttribute(int *value, CUfunction_attribute attribute, CUfuncti
     case CU_FUNC_ATTRIBUTE_MAX_THREADS_PER_BLOCK: return functionMaxThreads(function, value);
     case CU_FUNC_ATTRIBUTE_PTX_VERSION:
     case CU_FUNC_ATTRIBUTE_BINARY_VERSION: {
-      const auto version = registeredPtxVersion(function);
+      const auto version = functionVersion(function);
       if (!version) return CUDA_ERROR_NOT_FOUND;
       *value = *version;
       return CUDA_SUCCESS;
@@ -7614,7 +7635,7 @@ cudaError_t cudaFuncGetAttributes(cudaFuncAttributes *attributes, const void *fu
     return runtimeStatus(status);
   if (const auto status = functionField(function, &Function::registerCount, &attributes->numRegs); status != CUDA_SUCCESS)
     return runtimeStatus(status);
-  const auto version = registeredPtxVersion(function);
+  const auto version = functionVersion(function);
   if (!version) return cudaErrorSymbolNotFound;
   attributes->ptxVersion = *version;
   attributes->binaryVersion = *version;
