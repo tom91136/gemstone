@@ -1802,10 +1802,10 @@ TEST_CASE("case exclusions drop matching identities after discovery", "[driver][
   const auto tests = discoverCases(options, workload, directory.path, baseEnvironment(), "fixture", directory.path / "reports");
   const auto names = listFixture();
   REQUIRE(tests.size() + 1 == names.size());
-  for (size_t index = 0; index < tests.size(); ++index) {
-    CHECK(tests[index].identity != "z skipped");
-    CHECK(names[tests[index].index] == tests[index].identity);
-    CHECK(tests[index].count == names.size());
+  for (const auto &test : tests) {
+    CHECK(test.identity != "z skipped");
+    CHECK(names[test.index] == test.identity);
+    CHECK(test.count == names.size());
   }
 }
 
