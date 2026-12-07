@@ -1997,3 +1997,22 @@ TEST_CASE("HIP IPC handles identify device allocations", "[hip]") {
   REQUIRE((hipFree(second) == hipSuccess));
   REQUIRE((hipFree(first) == hipSuccess));
 }
+
+TEST_CASE("HIP zero-length memsets succeed without a destination", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  CHECK((hipMemset(nullptr, 0, 0) == hipSuccess));
+  CHECK((hipMemsetD8(nullptr, 0, 0) == hipSuccess));
+  CHECK((hipMemsetD32(nullptr, 0, 0) == hipSuccess));
+  CHECK((hipMemset(nullptr, 0, 4) == hipErrorInvalidValue));
+
+  void *info = nullptr;
+  REQUIRE((hipMalloc(&info, sizeof(int32_t)) == hipSuccess));
+  REQUIRE((hipMemsetAsync(nullptr, 0, 0, stream) == hipSuccess));
+  int32_t host = -1;
+  CHECK((hipMemcpyWithStream(&host, info, sizeof(host), hipMemcpyDeviceToHost, stream) == hipSuccess));
+  REQUIRE((hipFree(info) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}

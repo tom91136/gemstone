@@ -2119,7 +2119,8 @@ extern "C" hipError_t hipPointerGetAttributes(hipPointerAttribute_t *attributes,
 
 extern "C" hipError_t hipMemset(void *destination, int value, size_t size) {
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
-  if (!destination && size != 0) return remember(hipErrorInvalidValue);
+  if (size == 0) return remember(hipSuccess);
+  if (!destination) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   const unsigned char byte = static_cast<unsigned char>(value);
   if (size % 4U == 0) return remember(mapHsa(hsa_amd_memory_fill(destination, uint32_t(byte) * 0x01010101U, size / 4U)));
@@ -2130,6 +2131,7 @@ extern "C" hipError_t hipMemsetD8(hipDeviceptr_t destination, unsigned char valu
   return hipMemset(reinterpret_cast<void *>(destination), value, count);
 }
 extern "C" hipError_t hipMemsetD32(hipDeviceptr_t destination, int value, size_t count) {
+  if (count == 0) return remember(hipSuccess);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   return remember(mapHsa(hsa_amd_memory_fill(reinterpret_cast<void *>(destination), static_cast<uint32_t>(value), count)));
 }
