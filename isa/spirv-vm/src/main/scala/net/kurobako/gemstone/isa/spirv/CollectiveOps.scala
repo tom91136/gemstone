@@ -243,18 +243,33 @@ private object CollectiveOps {
     while (index < subgroups.length) {
       val participants = Vec.from(executions.view.filter(_.invocation.subgroupIndex == subgroups(index)))
       // A preempted lane has not reached its next convergence point, so the active set is unknown.
-      val settled = !participants.exists(_.preempted)
-      if (settled) resolved += resolveReconvergence(mutable.ArrayBuffer.from(participants))
+      val settled     = !participants.exists(_.preempted)
+      val reconverged = if (settled) resolveReconvergence(mutable.ArrayBuffer.from(participants)) else 0
+      resolved += reconverged
       val requests   = participants.flatMap(_.suspended)
       val nonUniform =
-        if (settled) requests.filter(request => request.scope == Scope.Subgroup && request.nonUniform)
+        if (settled && reconverged == 0)
+          requests.filter(request => request.scope == Scope.Subgroup && request.nonUniform)
         else Vec.empty[CollectiveRequest]
       val sites = nonUniform.foldLeft(Vector.empty[CollectiveRequest]) { (sites, request) =>
         if (sites.exists(same(_, request))) sites else sites :+ request
       }
+      val readySites =
+        if (sites.size <= 1) sites
+        else {
+          val depths = sites.map { site =>
+            participants.iterator
+              .filter(_.suspended.exists(same(_, site)))
+              .foldLeft(0) { (best, execution) =>
+                math.max(best, execution.calls.size + execution.reconvergenceRegions.size)
+              }
+          }
+          val deepest = depths.foldLeft(0)(math.max)
+          sites.zip(depths).collect { case (site, depth) if depth == deepest => site }
+        }
       var siteIndex = 0
-      while (siteIndex < sites.size) {
-        val site = sites(siteIndex)
+      while (siteIndex < readySites.size) {
+        val site = readySites(siteIndex)
         combine(program, participants.filter(_.suspended.exists(same(_, site))), site, memory) match {
           case Left(error) => return Left(error)
           case Right(())   => resolved += 1

@@ -155,6 +155,115 @@ class NonUniformSuite extends Suite {
     }
   }
 
+  test("OpGroupNonUniformShuffle scan waits for lanes released from an asymmetric OpLoopMerge") {
+    val module = spv"""
+      $openCL
+      OpEntryPoint Kernel %main "scan" %lid
+      OpDecorate %lid BuiltIn LocalInvocationIndex
+      %void = OpTypeVoid
+      %bool = OpTypeBool
+      %uint = OpTypeInt 32 0
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %lid_ptr = OpTypePointer Input %uint
+      %lid = OpVariable %lid_ptr Input
+      %fn = OpTypeFunction %void %uint_ptr
+      %zero = OpConstant %uint 0
+      %one = OpConstant %uint 1
+      %three = OpConstant %uint 3
+      %sixteen = OpConstant %uint 16
+      %thirty_two = OpConstant %uint 32
+      %subgroup = OpConstant %uint 3
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      %lane = OpLoad %uint %lid
+      %fast = OpULessThan %bool %lane %three
+      OpBranchConditional %fast %fast_path %slow_loop
+      %fast_path = OpLabel
+      OpBranch %after
+      %slow_loop = OpLabel
+      OpLoopMerge %slow_exit %slow_cont DontUnroll
+      OpBranch %slow_cont
+      %slow_cont = OpLabel
+      OpBranch %slow_exit
+      %slow_exit = OpLabel
+      OpBranch %after
+      %after = OpLabel
+      %init = OpPhi %uint %sixteen %fast_path %zero %slow_exit
+      OpBranch %scan_loop
+      %scan_loop = OpLabel
+      %acc = OpPhi %uint %init %after %next_acc %scan_loop
+      %delta = OpPhi %uint %one %after %next_delta %scan_loop
+      %has_peer = OpUGreaterThanEqual %bool %lane %delta
+      %peer_lane = OpISub %uint %lane %delta
+      %src_lane = OpSelect %uint %has_peer %peer_lane %lane
+      %shuffled = OpGroupNonUniformShuffle %uint %subgroup %acc %src_lane
+      %addend = OpSelect %uint %has_peer %shuffled %zero
+      %next_acc = OpIAdd %uint %acc %addend
+      %next_delta = OpShiftLeftLogical %uint %delta %one
+      %more = OpULessThan %bool %next_delta %thirty_two
+      OpBranchConditional %more %scan_loop %done
+      %done = OpLabel
+      %slot = OpPtrAccessChain %uint_ptr %out %lane
+      OpStore %slot %next_acc
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(128L)
+    assertEquals(run(module, "scan", memory, Vec(buffer(out)), local = testDimensions(32)), Right(()))
+    val expected = Seq(16L, 32L) ++ Seq.fill(30)(48L)
+    assertEquals((0 until 32).map(lane => word(memory, out, lane * 4)), expected)
+  }
+
+  test("OpGroupNonUniformIAdd waits for peer lanes inside an asymmetric OpLoopMerge") {
+    val module = spv"""
+      $openCL
+      OpEntryPoint Kernel %main "nested" %lid
+      OpDecorate %lid BuiltIn LocalInvocationIndex
+      %void = OpTypeVoid
+      %bool = OpTypeBool
+      %uint = OpTypeInt 32 0
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %lid_ptr = OpTypePointer Input %uint
+      %lid = OpVariable %lid_ptr Input
+      %fn = OpTypeFunction %void %uint_ptr
+      %one = OpConstant %uint 1
+      %three = OpConstant %uint 3
+      %sixteen = OpConstant %uint 16
+      %subgroup = OpConstant %uint 3
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      %lane = OpLoad %uint %lid
+      %fast = OpULessThan %bool %lane %three
+      OpBranchConditional %fast %after %slow_loop
+      %slow_loop = OpLabel
+      %inner_branch = OpULessThan %bool %lane %sixteen
+      OpLoopMerge %slow_exit %slow_cont DontUnroll
+      OpBranchConditional %inner_branch %slow_inner %slow_cont
+      %slow_inner = OpLabel
+      %inner_sum = OpGroupNonUniformIAdd %uint %subgroup Reduce %one
+      OpBranch %slow_cont
+      %slow_cont = OpLabel
+      %loop_val = OpPhi %uint %inner_sum %slow_inner %one %slow_loop
+      OpBranch %slow_exit
+      %slow_exit = OpLabel
+      OpBranch %after
+      %after = OpLabel
+      %val = OpPhi %uint %one %entry %loop_val %slow_exit
+      %total = OpGroupNonUniformIAdd %uint %subgroup Reduce %one
+      %slot = OpPtrAccessChain %uint_ptr %out %lane
+      OpStore %slot %total
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(128L)
+    assertEquals(run(module, "nested", memory, Vec(buffer(out)), local = testDimensions(32)), Right(()))
+    assertEquals((0 until 32).map(lane => word(memory, out, lane * 4)), Seq.fill(32)(32L))
+  }
+
   /** Applies `collective` to `%x` twice: inside a branch that only invocations of parity `active` take, then after the
     * merge, storing the results to the first and second halves of the output.
     */
