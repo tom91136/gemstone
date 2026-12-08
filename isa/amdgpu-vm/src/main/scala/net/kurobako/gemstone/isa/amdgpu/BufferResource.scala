@@ -17,8 +17,8 @@ import net.kurobako.gemstone.semantics.prelude.*
   * `offset + size` against the stride, 1 the index alone, 2 only that NUM_RECORDS is non-zero, and 3 `offset + soffset
   * + size` against NUM_RECORDS in bytes, or, swizzled with a stride, as 0 does. GFX9 checks the index for an indexed
   * access with a stride and otherwise `offset` before `soffset` in bytes, and GFX8 the index of a swizzled access with
-  * a stride and otherwise the buffer offset in bytes; an ADD_TID access without an index, the private segment, is not
-  * checked. Multi-dword accesses check each dword, so the bytes in range lead.
+  * a stride and otherwise the buffer offset with the scalar offset in bytes; an ADD_TID access without an index, the
+  * private segment, is not checked. Multi-dword accesses check each dword, so the bytes in range lead.
   *
   * The functions over prelude types are what definitions call and execution runs.
   */
@@ -172,7 +172,7 @@ private[isa] object BufferResource {
       case GFX8 =>
         if (addThread(word3) && !indexed) bytes
         else if (element != 0 && stride != 0L) if (index >= records) 0 else bytes
-        else starting(index * stride + offset, records)
+        else starting(index * stride + offset + scalarOffset, records)
       case GFX9 =>
         if (addThread(word3) && !indexed) bytes
         else if (indexed && stride != 0L) if (index >= records) 0 else bytes

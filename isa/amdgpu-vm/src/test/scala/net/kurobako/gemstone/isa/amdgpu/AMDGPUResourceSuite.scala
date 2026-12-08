@@ -211,6 +211,22 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals((0 until 5).map(lane(raw, _, 1).head), Seq(0x1002, 0x1003, 0, 0, 0))
   }
 
+  test("GFX8 buffers check a raw offset with the scalar offset") {
+    val gfx803   = Target("gfx803")
+    val word3    = Identity | (4L << 15) | (4L << 12)
+    val (_, raw) = run(
+      gfx803,
+      5,
+      ascending,
+      program(
+        gfx803,
+        descriptor(0, 16, word3) + clear + "s_mov_b32 s12, 8\nv_lshlrev_b32 v1, 2, v0\n",
+        bytes(0x00, 0x10, 0x50, 0xe0, 0x01, 0x02, 0x02, 0x0c)
+      )
+    )
+    assertEquals((0 until 5).map(lane(raw, _, 1).head), Seq(0x1002, 0x1003, 0, 0, 0))
+  }
+
   test("RDNA2 format loads convert channels, apply selects, repeat missing channels and read SEL_1 outside") {
     val gfx1030 = Target("gfx1030")
     // buffer_load_format_xyzw v[2:5], v0, s[8:11], 0 idxen
