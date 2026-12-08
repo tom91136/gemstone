@@ -5173,8 +5173,6 @@ private object VMInterpreter {
             val stopped = if (observer == null) null else observe(issue)
             if (stopped != null) failure = stopped.at(location)
             else {
-              // A call into another program changes the slice during the step, so instructionIndex then belongs
-              // to the program the wave left and cannot index the one it entered.
               val issued = slice
               stepOrSkip(instructionIndex) match {
                 case Left(Fault.Memory(message)) =>
@@ -5205,18 +5203,23 @@ private object VMInterpreter {
                       instructionIndex += 1
                       boundary = WaveBoundary.Suspended
                     case target =>
-                      if (target <= instructionIndex)
-                        if (resident) {
-                          backwardBranches += 1
-                          if (backwardBranches == BackwardBranchesPerSlice) {
-                            backwardBranches = 0
-                            boundary = WaveBoundary.Suspended
-                          }
-                        } else if (peers && (issued eq slice) && spinningOnLds(target))
-                          control.checkpoint(PollBackoffCharge) match {
-                            case Left(fault) => failure = fault.at(location)
-                            case _           => boundary = WaveBoundary.Suspended
-                          }
+                      if (issued eq slice) {
+                        if (target <= instructionIndex)
+                          if (resident) {
+                            backwardBranches += 1
+                            if (backwardBranches == BackwardBranchesPerSlice) {
+                              backwardBranches = 0
+                              boundary = WaveBoundary.Suspended
+                            }
+                          } else if (peers && spinningOnLds(target))
+                            control.checkpoint(PollBackoffCharge) match {
+                              case Left(fault) => failure = fault.at(location)
+                              case _           => boundary = WaveBoundary.Suspended
+                            }
+                      } else {
+                        watchingLds = false
+                        ldsDigest = 0L
+                      }
                       instructionIndex = target
                   }
               }

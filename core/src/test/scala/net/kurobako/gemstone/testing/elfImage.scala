@@ -96,9 +96,9 @@ object elfImage {
     buffer.array()
   }
 
-  /** A gfx900 HSA code object: `.text` (section 4) holds `kernel`, `.rodata` (5) its descriptor, `.bss` (6) the 16-byte
-    * `device_global` (symbol 3). With `globalPointer`, `.got` (7) at 0x4000 receives `device_global`'s address through
-    * an `R_AMDGPU_ABS64` in `.rela.dyn` (8).
+  /** An HSA code object for `architecture`: `.text` (section 4) holds `kernel`, `.rodata` (5) its descriptor, `.bss`
+    * (6) the 16-byte `device_global` (symbol 3). With `globalPointer`, `.got` (7) at 0x4000 receives `device_global`'s
+    * address through an `R_AMDGPU_ABS64` in `.rela.dyn` (8).
     */
   def amdgpu(
       code: Array[Byte],
