@@ -7,9 +7,11 @@
 #
 # core/codegen.jl's "Hardware FP atomics" test treats every gfx9 part from gfx908 as CDNA,
 # but LLVM enables FeatureAtomicFaddNoRtnInsts only on gfx908, gfx90a, gfx94x, gfx95x and
-# gfx11+, so gfx90c (GFX9 consumer) expands the atomic to a CAS loop.
+# gfx11+, so gfx90c (GFX9 consumer) expands the atomic to a CAS loop. Its CAS-loop branch
+# also expects global_atomic_cmpswap, but gfx8 has no global_* instructions at all
+# (FeatureFlatGlobalInsts starts at gfx9), so gfx803 emits flat_atomic_cmpswap.
 #
-# Both selections are small functions asserted on the relevant gfx values, so they are tested
+# All selections are small functions asserted on the relevant gfx values, so they are tested
 # without hardware.
 --- a/test/wmma_rdna3_tests.jl
 +++ b/test/wmma_rdna3_tests.jl
@@ -40,7 +42,7 @@
      _a_tile(ptr, ::Type{WMMA_RDNA3.ColMajor}, tile_row, k, M, K, ::Type{T}) where T =
 --- a/test/core/codegen.jl
 +++ b/test/core/codegen.jl
-@@ -97,14 +97,23 @@
+@@ -97,17 +97,36 @@
      # the atomic to a CAS loop there.
      arch = first(split(AMDGPU.HIP.gcn_arch(AMDGPU.device()), ':'))
      gen = parse(Int, match(r"^gfx([0-9a-f]+)", arch).captures[1]; base=16)
@@ -55,6 +57,12 @@
 +    @test !has_hw_fadd(0x906)
 +    @test !has_hw_fadd(0x90c)
 +    @test !has_hw_fadd(0x1030)
++    has_global_insts(gfx) = gfx >= 0x900
++    @test has_global_insts(0x900)
++    @test has_global_insts(0x90c)
++    @test has_global_insts(0x1100)
++    @test !has_global_insts(0x803)
++    @test !has_global_insts(0x700)
  
      for (T, fp) in ((Float32, "f32"),)
          iob = IOBuffer()
@@ -65,4 +73,12 @@
 +        if has_hw_fadd(gen)
              @test occursin("global_atomic_add_$fp", gcn)
          else
-             @test occursin("global_atomic_cmpswap", gcn)
+-            @test occursin("global_atomic_cmpswap", gcn)
++            if has_global_insts(gen)
++                @test occursin("global_atomic_cmpswap", gcn)
++            else
++                @test occursin("flat_atomic_cmpswap", gcn)
++            end
+             @test !occursin("global_atomic_add_$fp", gcn)
+         end
+     end
