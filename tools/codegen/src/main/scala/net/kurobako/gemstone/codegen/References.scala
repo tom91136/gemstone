@@ -63,6 +63,7 @@ object References {
   private val CudaPTXVersion      = "13.3.0"
   private val CudaAPIPackage      = "13.3.29-1"
   private val CudaCRTPackage      = "13.3.33-1"
+  private val CudaCUPTIPackage    = "13.3.35-1"
   private val HipVersionPatch     = "52802"
   private val AmdXMLVersion       = "2026_08_06"
   private val SpirvHeadersVersion = "vulkan-sdk-1.4.357.0"
@@ -296,6 +297,25 @@ object References {
     expect = Vector(Expect("CMakeLists.txt"))
   )
 
+  val CUPTIHeaders: Bundle = Bundle(
+    "cupti",
+    Vector(
+      Source(
+        Artifact(
+          "nvidia-cupti-dev",
+          s"cuda-cupti-dev-${CudaAPIVersion.replace('.', '-')}_$CudaCUPTIPackage" + "_amd64.deb",
+          s"$CudaRepository/ubuntu2604/x86_64/cuda-cupti-dev-${CudaAPIVersion.replace('.', '-')}_$CudaCUPTIPackage" +
+            "_amd64.deb",
+          "a7539cf73ee90ec8bdf00fb5f8295029cba6f383f18beb23657dafa4531fbb49"
+        ),
+        "nvidia/cupti",
+        CudaTarget,
+        Vector("include/cupti*.h", "include/generated_cuda_meta.h", "include/generated_cuda_runtime_api_meta.h")
+      )
+    ),
+    expect = Vector(Expect("nvidia/cupti/include/cupti.h"), Expect("nvidia/cupti/include/cupti_driver_cbid.h"))
+  )
+
   val PTX: Bundle = Bundle(
     "ptx",
     Vector(
@@ -405,7 +425,7 @@ object References {
     )
   )
 
-  val Bundles: Vector[Bundle] = Vector(API, LevelZeroSource, PTX, SASSTools, Tablegen, AMDGPU, SPIRV)
+  val Bundles: Vector[Bundle] = Vector(API, CUPTIHeaders, LevelZeroSource, PTX, SASSTools, Tablegen, AMDGPU, SPIRV)
 
   private val Client = HttpClient.newBuilder()
     .followRedirects(HttpClient.Redirect.NORMAL)

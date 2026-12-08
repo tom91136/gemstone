@@ -160,5 +160,9 @@ object Codegen {
       path("isa/spirv-asm/src/generated/main/scala"),
       path("native/generated/spirv")
     ))
+
+    val cupti = prepare(root, References.CUPTIHeaders)
+    announce(GenerateCuptiCallbacks)
+    GenerateCuptiCallbacks.main(Array(s"$cupti/nvidia/cupti/include", path("native/generated/cuda")))
   }
 }

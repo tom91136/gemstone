@@ -55,6 +55,7 @@
 
 #include "gemstone_cuda_entry_points.hpp"
 #include "gemstone_cuda_guards.hpp"
+#include "gemstone_cupti_callbacks.hpp"
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_target_limits.hpp"
@@ -82,6 +83,7 @@ extern "C" GEMSTONE_INTERNAL_API CUresult gemstone_cuda_unsupported_driver();
 
 using namespace aspartame;
 using namespace gemstone::execution;
+namespace cupti = gemstone::cuda::cupti;
 using gemstone::readNative;
 
 struct CUlogsCallbackEntry_st {
@@ -1680,6 +1682,27 @@ struct ToolsLaunchEndParams {
 };
 static_assert(sizeof(ToolsLaunchEndParams) == 0x40);
 
+constexpr uint32_t ToolsDriverDomain = 6;
+
+struct ToolsDriverApiParams {
+  uint32_t size = sizeof(ToolsDriverApiParams);
+  uint32_t reserved0{};
+  uint32_t contextUid{};
+  uint32_t reserved1{};
+  uint64_t reserved2{};
+  uint64_t reserved3{};
+  uint64_t correlationData{};
+  void *functionReturnValue{};
+  const char *functionName{};
+  const void *functionParams{};
+  CUcontext context{};
+  uint64_t reserved9{};
+  uint64_t phaseCallbackId{};
+  uint64_t reserved11{};
+  uint64_t reserved12{};
+};
+static_assert(sizeof(ToolsDriverApiParams) == 0x68);
+
 std::atomic<uint64_t> toolsLaunches{0};
 
 template <class Params> void toolsNotify(uint32_t domain, uint32_t callback, const Params &params) {
@@ -1693,6 +1716,40 @@ template <class Params> void toolsNotify(uint32_t domain, uint32_t callback, con
   }
   deliver(argument, domain, callback, &params);
 }
+
+bool toolsCallbackEnabled(uint32_t domain, uint32_t callback) {
+  const std::scoped_lock lock(toolsSubscriberMutex);
+  return toolsSubscriber && toolsSubscriber->enabled.contains({domain, callback});
+}
+
+void toolsNotifyDriverPhase(uint32_t callback, uint32_t phase, const void *params, void *returnValue) {
+  if (!toolsCallbackEnabled(ToolsDriverDomain, callback)) return;
+  auto *const context = activeContext();
+  toolsNotify(ToolsDriverDomain, callback,
+              ToolsDriverApiParams{.contextUid = context ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(context)) : 0,
+                                   .functionReturnValue = returnValue,
+                                   .functionName = cupti::DriverCallbackNames[callback],
+                                   .functionParams = params,
+                                   .context = context,
+                                   .phaseCallbackId = (uint64_t{phase} << 32) | callback});
+}
+
+class ToolsDriverCall {
+public:
+  explicit ToolsDriverCall(cupti::DriverCallback callback, const void *params = nullptr)
+      : callback(static_cast<uint32_t>(callback)), params(params) {
+    toolsNotifyDriverPhase(this->callback, 0, params, &result);
+  }
+  ToolsDriverCall(const ToolsDriverCall &) = delete;
+  ToolsDriverCall &operator=(const ToolsDriverCall &) = delete;
+  ~ToolsDriverCall() { toolsNotifyDriverPhase(callback, 1, params, &result); }
+  void returned(CUresult status) { result = status; }
+
+private:
+  uint32_t callback;
+  const void *params;
+  CUresult result = CUDA_SUCCESS;
+};
 
 void toolsNotifyModuleLoaded(CUmodule handle, const Module &entry) {
   if (entry.cubin.empty()) return;
@@ -4417,7 +4474,12 @@ CUresult cuCtxDestroy_v2(CUcontext context) {
   return CUDA_SUCCESS;
 }
 
-CUresult cuCtxSynchronize() { return contextIsLive(activeContext()) ? waitCommands() : CUDA_ERROR_INVALID_CONTEXT; }
+CUresult cuCtxSynchronize() {
+  ToolsDriverCall call{cupti::DriverCallback::cuCtxSynchronize};
+  const CUresult status = contextIsLive(activeContext()) ? waitCommands() : CUDA_ERROR_INVALID_CONTEXT;
+  call.returned(status);
+  return status;
+}
 
 CUresult cuCtxSynchronize_v2(CUcontext) { return cuCtxSynchronize(); }
 
@@ -6660,8 +6722,22 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
 
 CUresult cuLaunchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
                         unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream, void **kernelParams, void **extra) {
-  return driverLaunchStatus(
+  const cupti::cuLaunchKernel_params params{.f = function,
+                                            .gridDimX = gridX,
+                                            .gridDimY = gridY,
+                                            .gridDimZ = gridZ,
+                                            .blockDimX = blockX,
+                                            .blockDimY = blockY,
+                                            .blockDimZ = blockZ,
+                                            .sharedMemBytes = sharedMemoryBytes,
+                                            .hStream = stream,
+                                            .kernelParams = kernelParams,
+                                            .extra = extra};
+  ToolsDriverCall call{cupti::DriverCallback::cuLaunchKernel, &params};
+  const CUresult status = driverLaunchStatus(
       launchKernel(function, gridX, gridY, gridZ, blockX, blockY, blockZ, sharedMemoryBytes, stream, kernelParams, extra, std::nullopt));
+  call.returned(status);
+  return status;
 }
 
 CUresult cuLaunchKernelEx(const CUlaunchConfig *config, CUfunction function, void **kernelParams, void **extra) {
