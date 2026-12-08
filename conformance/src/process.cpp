@@ -1,13 +1,17 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cctype>
 #include <cerrno>
+#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -17,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <syncstream>
+#include <system_error>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -24,6 +29,11 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <unistd.h>
+
+#ifdef __linux__
+  #include <linux/prctl.h>
+  #include <sys/prctl.h>
+#endif
 
 #include <aspartame/all.hpp>
 
@@ -138,6 +148,183 @@ int waitForExit(int32_t pid, std::chrono::steady_clock::time_point deadline, boo
   }
 }
 
+// A timed-out case is killed immediately after this capture, so it only has to be bounded and
+// non-destructive: every tool detaches, and Julia's SIGQUIT handler prints and exits by design.
+constexpr std::chrono::milliseconds StackToolTimeout{10000};
+constexpr std::chrono::milliseconds StackCaptureBudget{30000};
+constexpr std::chrono::milliseconds JuliaBacktraceGrace{5000};
+constexpr size_t StackOutputLimit = size_t{64} * 1024;
+constexpr size_t StackProcessLimit = 32;
+
+std::optional<std::string> findExecutable(std::string_view name) {
+  const char *value = std::getenv("PATH");
+  if (!value) return std::nullopt;
+  const std::string_view path(value);
+  for (size_t begin = 0; begin <= path.size();) {
+    const auto end = path.find(':', begin);
+    const auto directory = path.substr(begin, end == std::string_view::npos ? path.size() - begin : end - begin);
+    auto candidate = (directory.empty() ? std::string(".") : std::string(directory)) + "/" + std::string(name);
+    if (::access(candidate.c_str(), X_OK) == 0) return candidate;
+    if (end == std::string_view::npos) break;
+    begin = end + 1;
+  }
+  return std::nullopt;
+}
+
+std::string_view stackTool() {
+  if (findExecutable("eu-stack")) return "eu-stack";
+  if (findExecutable("gdb")) return "gdb";
+  return {};
+}
+
+std::map<int32_t, int32_t> processParents() {
+  std::map<int32_t, int32_t> parents;
+  std::error_code error;
+  for (const auto &entry : std::filesystem::directory_iterator("/proc", error)) {
+    const auto name = entry.path().filename().string();
+    if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char character) { return std::isdigit(character); })) continue;
+    std::ifstream stat(entry.path() / "stat");
+    std::string line;
+    std::getline(stat, line);
+    const auto end = line.rfind(')');
+    if (end == std::string::npos) continue;
+    const std::string_view tail(line.c_str() + end + 1);
+    const auto digits = tail.find_first_of("0123456789");
+    if (digits == std::string_view::npos) continue;
+    int32_t parent = 0;
+    if (std::from_chars(tail.data() + digits, tail.data() + tail.size(), parent).ec != std::errc{}) continue;
+    parents[std::stoi(name)] = parent;
+  }
+  return parents;
+}
+
+std::vector<int32_t> processTree(int32_t root) {
+  const auto parents = processParents();
+  std::vector<int32_t> tree{root};
+  for (size_t position = 0; position < tree.size() && tree.size() < StackProcessLimit; ++position)
+    for (const auto &[pid, parent] : parents)
+      if (parent == tree[position] && std::find(tree.begin(), tree.end(), pid) == tree.end()) tree.push_back(pid);
+  return tree;
+}
+
+std::string processName(int32_t pid) {
+  std::ifstream comm("/proc/" + std::to_string(pid) + "/comm");
+  std::string name;
+  std::getline(comm, name);
+  return name;
+}
+
+std::string runBounded(const std::vector<std::string> &command, std::chrono::milliseconds timeout) {
+  int pipeDescriptors[2];
+  if (::pipe(pipeDescriptors) != 0) return {};
+  std::vector<std::string> storage(command);
+  auto arguments = cStrings(storage);
+  const pid_t child = ::fork();
+  if (child < 0) {
+    ::close(pipeDescriptors[0]);
+    ::close(pipeDescriptors[1]);
+    return {};
+  }
+  if (child == 0) {
+    ::setpgid(0, 0);
+    const int devnull = ::open("/dev/null", O_RDONLY);
+    if (devnull >= 0) {
+      ::dup2(devnull, 0);
+      if (devnull > 2) ::close(devnull);
+    }
+    ::dup2(pipeDescriptors[1], 1);
+    ::dup2(pipeDescriptors[1], 2);
+    ::close(pipeDescriptors[0]);
+    ::close(pipeDescriptors[1]);
+    ::execvp(arguments.front(), arguments.data());
+    std::_Exit(127);
+  }
+  ::close(pipeDescriptors[1]);
+  std::string output;
+  const auto deadline = std::chrono::steady_clock::now() + timeout;
+  std::array<char, 4096> buffer{};
+  bool killed = false;
+  for (;;) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline) {
+      killed = true;
+      break;
+    }
+    struct pollfd descriptor = {.fd = pipeDescriptors[0], .events = POLLIN, .revents = 0};
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+    const auto ready = ::poll(&descriptor, 1, static_cast<int>(std::min<int64_t>(remaining, 100)));
+    if (ready < 0) {
+      if (errno == EINTR) continue;
+      killed = true;
+      break;
+    }
+    if (ready == 0) continue;
+    const auto count = ::read(pipeDescriptors[0], buffer.data(), buffer.size());
+    if (count > 0) {
+      if (output.size() < StackOutputLimit)
+        output.append(buffer.data(), std::min(static_cast<size_t>(count), StackOutputLimit - output.size()));
+    } else if (count == 0 || (errno != EINTR && errno != EAGAIN)) {
+      break;
+    }
+  }
+  ::close(pipeDescriptors[0]);
+  if (killed) {
+    ::kill(-child, SIGKILL);
+    ::kill(child, SIGKILL);
+    while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR) {
+    }
+  } else {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    pid_t result = 0;
+    while ((result = ::waitpid(child, nullptr, WNOHANG)) == 0 && std::chrono::steady_clock::now() < until)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (result == 0) {
+      ::kill(-child, SIGKILL);
+      ::kill(child, SIGKILL);
+      while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR) {
+      }
+    }
+  }
+  return output;
+}
+
+// Returns the number of Julia processes signalled for a task backtrace.
+size_t captureTimeoutStacks(int32_t leader, std::string_view tool, std::ostream *outputLog, const std::string &prefix) {
+  const auto write = [&](const std::string &text) {
+    if (outputLog) *outputLog << text << std::flush;
+    else std::cerr << prefix << text;
+  };
+  const auto tree = processTree(leader);
+  auto budget = StackCaptureBudget;
+  if (!tool.empty()) {
+    write(fmt::format("conformance: stack dump of the timed-out process tree ({} processes, {})\n", tree.size(), tool));
+    for (const auto pid : tree) {
+      write(fmt::format("== process {} ({}) ==\n", pid, processName(pid)));
+      if (budget <= std::chrono::milliseconds::zero()) {
+        write("conformance: stack dump time budget exhausted\n");
+        break;
+      }
+      const auto timeout = std::min(StackToolTimeout, budget);
+      const auto started = std::chrono::steady_clock::now();
+      const auto output =
+          runBounded(tool == "eu-stack" ? std::vector<std::string>{"eu-stack", "-n", "64", "--pid", std::to_string(pid)}
+                                        : std::vector<std::string>{"gdb", "-batch", "-nx", "-iex", "set debuginfod enabled off", "-p",
+                                                                   std::to_string(pid), "-ex", "thread apply all bt", "-ex", "detach"},
+                     timeout);
+      budget -= std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+      if (output.empty()) write(fmt::format("conformance: no stack from {} for process {}\n", tool, pid));
+      else write(output.ends_with('\n') ? output : output + '\n');
+    }
+  }
+  size_t signalled = 0;
+  for (const auto pid : tree) {
+    if (!processName(pid).starts_with("julia")) continue;
+    write(fmt::format("conformance: sending SIGQUIT to julia process {} for a task backtrace\n", pid));
+    if (::kill(pid, SIGQUIT) == 0) ++signalled;
+  }
+  return signalled;
+}
+
 } // namespace
 
 Interruption::Interruption(std::optional<std::chrono::steady_clock::time_point> deadline) {
@@ -208,6 +395,7 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
   };
 
   ProcessGroup group;
+  const auto stackToolName = stackTool();
   int outputPipe[2];
   int errorPipe[2];
   const auto closePipes = [&] {
@@ -238,6 +426,10 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
     if (pid == 0) {
       // Join a fresh process group so timeout cleanup reaches every descendant.
       ::setpgid(0, 0);
+#ifdef __linux__
+      // Yama only lets ancestors trace a process; the timeout stack tools are siblings.
+      if (!stackToolName.empty()) ::prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
+#endif
       const int devnull = ::open("/dev/null", O_RDONLY);
       if (devnull >= 0) {
         ::dup2(devnull, 0);
@@ -277,12 +469,7 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
         ::close(descriptors[stream].fd);
       }
   };
-  while (open[0] || open[1]) {
-    const auto now = std::chrono::steady_clock::now();
-    if (now >= deadline || Interruption::stopRequested()) {
-      expired = true;
-      break;
-    }
+  const auto consume = [&](int timeoutMilliseconds) {
     struct pollfd active[2];
     int indices[2];
     int count = 0;
@@ -292,14 +479,14 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
       indices[count] = stream;
       ++count;
     }
-    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
-    const auto ready = ::poll(active, static_cast<nfds_t>(count), static_cast<int>(std::min<int64_t>(remaining, 100)));
+    if (count == 0) return;
+    const auto ready = ::poll(active, static_cast<nfds_t>(count), timeoutMilliseconds);
     if (ready < 0) {
-      if (errno == EINTR) continue;
+      if (errno == EINTR) return;
       closeStreams();
       throw std::runtime_error("cannot read " + command.front() + ": " + std::strerror(errno));
     }
-    if (ready == 0) continue;
+    if (ready == 0) return;
     for (int slot = 0; slot < count; ++slot) {
       if ((active[slot].revents & (POLLIN | POLLHUP | POLLERR)) == 0) continue;
       const int stream = indices[slot];
@@ -310,6 +497,22 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
         open[stream] = false;
         ::close(descriptors[stream].fd);
       }
+    }
+  };
+  while (open[0] || open[1]) {
+    const auto now = std::chrono::steady_clock::now();
+    if (now >= deadline || Interruption::stopRequested()) {
+      expired = true;
+      break;
+    }
+    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+    consume(static_cast<int>(std::min<int64_t>(remaining, 100)));
+  }
+  if (expired && !Interruption::stopRequested() && captureTimeoutStacks(pid, stackToolName, outputLog, prefix) > 0) {
+    const auto until = std::chrono::steady_clock::now() + JuliaBacktraceGrace;
+    while ((open[0] || open[1]) && std::chrono::steady_clock::now() < until) {
+      const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
+      consume(static_cast<int>(std::min<int64_t>(remaining, 100)));
     }
   }
   stdoutSink.finish();

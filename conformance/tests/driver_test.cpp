@@ -22,11 +22,14 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
+
+#include <unistd.h>
 
 #include <aspartame/all.hpp>
 #include <catch2/catch_test_case_info.hpp>
@@ -68,6 +71,19 @@ const fs::path Driver = CONFORMANCE_DRIVER;
 std::string read(const fs::path &path) {
   std::ifstream file(path);
   return {std::istreambuf_iterator<char>(file), {}};
+}
+bool executableOnPath(const char *name) {
+  const char *value = std::getenv("PATH");
+  if (!value) return false;
+  const std::string_view path(value);
+  for (size_t begin = 0; begin <= path.size();) {
+    const auto end = path.find(':', begin);
+    const auto directory = std::string(path.substr(begin, end == std::string_view::npos ? path.size() - begin : end - begin));
+    if (::access((directory + "/" + name).c_str(), X_OK) == 0) return true;
+    if (end == std::string_view::npos) break;
+    begin = end + 1;
+  }
+  return false;
 }
 fs::path fixtureArtifact(const fs::path &directory) {
   fs::create_directories(directory);
@@ -1033,9 +1049,19 @@ TEST_CASE("a hung case is killed with its process tree on timeout or interruptio
       CHECK(junit.contains("<failure message=\"timed out after 1 s (exit status 124)\"/>"));
       CHECK(junit.contains("failures=\"1\""));
       bool recorded = false;
+      std::string output;
       for (const auto &entry : fs::recursive_directory_iterator(report.path()))
-        if (entry.path().filename() == "output.log" && read(entry.path()).contains("process tree timed out after 1 s")) recorded = true;
+        if (entry.path().filename() == "output.log") {
+          const auto text = read(entry.path());
+          if (text.contains("process tree timed out after 1 s")) {
+            recorded = true;
+            output = text;
+          }
+        }
+      INFO(output);
       CHECK(recorded);
+      if (executableOnPath("eu-stack") || executableOnPath("gdb")) CHECK(output.contains("stackProbe"));
+      else CHECK_FALSE(output.contains("stack dump"));
     }
   }
   SECTION("SIGTERM") {
@@ -1472,6 +1498,12 @@ TEST_CASE("timeout kills a TERM-resistant process tree within a fixed bound", "[
   CHECK(result.status == 124);
   CHECK(std::chrono::steady_clock::now() - start < 5s);
   CHECK(exited(static_cast<int32_t>(std::stoi(result.output))));
+}
+
+TEST_CASE("a timed-out Julia process is asked for a task backtrace", "[driver][process]") {
+  const auto result = runProcess({Fixture.string(), "--julia-like"}, Fixture.parent_path(), baseEnvironment(), 250ms, {}, true);
+  CHECK(result.timedOut);
+  CHECK(result.error.contains("julia task backtrace marker"));
 }
 
 TEST_CASE("a concurrent timeout leaves another child's output and exit status intact", "[driver][process]") {

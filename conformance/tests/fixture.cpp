@@ -10,6 +10,11 @@
 
 #include <unistd.h>
 
+#ifdef __linux__
+  #include <linux/prctl.h>
+  #include <sys/prctl.h>
+#endif
+
 #include <catch2/catch_session.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,6 +22,11 @@
 
 namespace {
 std::string executableName;
+}
+
+extern "C" [[gnu::noinline]] void stackProbe() {
+  for (;;)
+    pause();
 }
 
 TEST_CASE("a comma, bracket[quoted] star* backslash\\ semi; quote\" unicode-π", "[fixture][pass]") {
@@ -53,8 +63,7 @@ TEST_CASE("hung case", "[hang]") {
   const auto child = fork();
   if (child == 0) {
     std::signal(SIGTERM, SIG_IGN);
-    for (;;)
-      pause();
+    stackProbe();
   }
   REQUIRE(child > 0);
   std::signal(SIGTERM, SIG_IGN);
@@ -63,8 +72,7 @@ TEST_CASE("hung case", "[hang]") {
   const auto pids = std::filesystem::path(report) / "hang.pids";
   std::ofstream(pids.string() + ".partial") << getppid() << ' ' << getpid() << ' ' << child;
   std::filesystem::rename(pids.string() + ".partial", pids);
-  for (;;)
-    pause();
+  stackProbe();
 }
 
 int main(int argc, char **argv) {
@@ -84,6 +92,18 @@ int main(int argc, char **argv) {
       std::cout << group;
     std::cout << "TEST: dEQP-VK.last.case\n";
     return 0;
+  }
+  if (argc > 1 && std::string_view(argv[1]) == "--julia-like") {
+#ifdef __linux__
+    ::prctl(PR_SET_NAME, "julia", 0, 0, 0);
+#endif
+    std::signal(SIGQUIT, [](int) {
+      constexpr std::string_view message = "julia task backtrace marker\n";
+      (void)!::write(2, message.data(), message.size());
+      ::_exit(0);
+    });
+    for (;;)
+      pause();
   }
   if (argc > 1 && std::string_view(argv[1]) == "--process-tree") {
     std::signal(SIGTERM, SIG_IGN);
