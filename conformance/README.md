@@ -39,8 +39,8 @@ Whatever the profile, every program is built for the selected architectures; the
 Select a profile with `-DCONFORMANCE_BUILD_PROFILE=<name>` (empty names the profile of the local short hostname), or
 override parts of it with `-DCONFORMANCE_BACKENDS`, `-DCUDA_ARCHITECTURES`, `-DAMDGPU_ARCHITECTURES`, and
 `-DCONFORMANCE_COMPILERS` (comma-separated). `cmake -DCONFORMANCE_BUILD_PROFILE=complete -P artifacts/Targets.cmake`
-prints the execution routes. A rocBLAS gap on one architecture, such as `gfx803`, disables rocBLAS for that architecture's
-route only.
+prints the execution routes. Every HIP support closure carries rocBLAS: an architecture whose rocBLAS has no code object
+fails the library manifest check instead of dropping rocBLAS from its route.
 
 | Compiler | Backends | Coverage |
 | --- | --- | --- |
