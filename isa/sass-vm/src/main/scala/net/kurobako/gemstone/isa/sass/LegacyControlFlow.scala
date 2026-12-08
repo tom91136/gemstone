@@ -90,7 +90,8 @@ private object LegacyControlFlow {
       stacks: Map[Int, List[Int]],
       bypassed: Map[Int, Set[Int]],
       routines: Map[Int, Int],
-      calls: Vec[(Int, Int)]
+      calls: Vec[(Int, Int)],
+      callees: Map[Int, Vec[Int]]
   )
 }
 
@@ -128,7 +129,17 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
   private val indirectCalls: Vec[Int] = instructions.indices.toVec.filter(isIndirectCall(instructions, _))
   private val entries: Vec[Int]       = functionEntries(instructions)
 
-  private def analyse(inherited: Map[Int, Set[Int]]): Analysis = {
+  private final case class Flow(
+      tokens: Map[Int, (Kind, Int >= 0)],
+      stacks: Map[Int, List[Int]],
+      bypassed: Map[Int, Set[Int]],
+      routines: Map[Int, Int],
+      calls: Vec[(Int, Int)],
+      callees: Map[Int, Vec[Int]],
+      enclosing: Map[Int, Set[Int]]
+  )
+
+  private def dataflow(): Flow = {
     val tokens   = mutable.HashMap.empty[Int, (Kind, Int >= 0)]
     val stacks   = mutable.HashMap.empty[Int, List[Int]]
     val bypassed = mutable.HashMap.empty[Int, Set[Int]]
@@ -225,33 +236,59 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
       }
     }
     // tokens that may be live together, including tokens only some joined paths hold, take distinct slots
-    val slots = mutable.HashMap.empty[Int, Int in 0 ~ 15]
-    tokens.keys.toVec.sorted.foreach { index =>
-      val overlapping = stacks(index).filter(_ != Divergent) ++ bypassed(index) ++
-        tokens.keys.filter(other => stacks(other).contains(index) || bypassed(other)(index))
-      val occupied = overlapping.view.flatMap(slots.get).map(_.raw).toSet ++
-        inherited.getOrElse(routines(index), Set.empty)
-      slots(index) = Vec.range[0, 16].find(slot => !occupied(slot))
-        .getOrElse(throw IllegalArgumentException("legacy convergence nesting exceeds 16 tokens"))
+    val allCalls  = calls ++ indirectCalls.flatMap(site => indirect.map(site -> _))
+    val enclosing = mutable.HashMap.empty[Int, mutable.Set[Int]]
+    tokens.keys.foreach { other =>
+      stacks(other).foreach { token =>
+        if (token != Divergent) enclosing.getOrElseUpdate(token, mutable.Set.empty) += other
+      }
+      bypassed(other).foreach(token => enclosing.getOrElseUpdate(token, mutable.Set.empty) += other)
     }
-    Analysis(
-      tokens.map { case (index, (kind, target)) => index -> Setup(instructions(index), kind, slots(index), target) }
-        .toMap,
+    Flow(
+      tokens.toMap,
       stacks.toMap,
       bypassed.toMap,
       routines.toMap,
-      calls ++ indirectCalls.flatMap(site => indirect.map(site -> _))
+      allCalls,
+      allCalls.groupMap((caller, _) => routines(caller))(_._2),
+      enclosing.view.mapValues(_.toSet).toMap
+    )
+  }
+
+  private def assign(flow: Flow, inherited: Map[Int, Set[Int]]): Map[Int, Int in 0 ~ 15] = {
+    val slots = mutable.HashMap.empty[Int, Int in 0 ~ 15]
+    flow.tokens.keys.toVec.sorted.foreach { index =>
+      val overlapping =
+        flow.stacks(index).filter(_ != Divergent) ++ flow.bypassed(index) ++ flow.enclosing.getOrElse(index, Set.empty)
+      val occupied = overlapping.view.flatMap(slots.get).map(_.raw).toSet ++
+        inherited.getOrElse(flow.routines(index), Set.empty)
+      slots(index) = Vec.range[0, 16].find(slot => !occupied(slot))
+        .getOrElse(throw IllegalArgumentException("legacy convergence nesting exceeds 16 tokens"))
+    }
+    slots.toMap
+  }
+
+  private def analyse(flow: Flow, inherited: Map[Int, Set[Int]]): Analysis = {
+    val slots = assign(flow, inherited)
+    Analysis(
+      flow.tokens.map { case (index, (kind, target)) =>
+        index -> Setup(instructions(index), kind, slots(index), target)
+      }.toMap,
+      flow.stacks,
+      flow.bypassed,
+      flow.routines,
+      flow.calls,
+      flow.callees
     )
   }
 
   /** Whether the routine making the call at `site` can be reached again from the routine it calls. */
   private def recursive(result: Analysis, site: Int, entry: Int): Boolean = {
-    val callees = result.calls.groupMap((caller, _) => result.routines(caller))(_._2)
     @tailrec def reach(pending: List[Int], seen: Set[Int]): Boolean = pending match {
       case Nil                                        => false
       case head :: _ if head == result.routines(site) => true
       case head :: rest                               =>
-        val next = callees.getOrElse(head, Vec.empty[Int]).filterNot(seen)
+        val next = result.callees.getOrElse(head, Vec.empty[Int]).filterNot(seen)
         reach(next.toList ++ rest, seen ++ next)
     }
     reach(List(entry), Set(entry))
@@ -264,17 +301,20 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
   private val analysis: Option[Analysis] = Option.when(
     instructions.exists(instruction => setupKind(instruction).nonEmpty || transferKind(instruction).nonEmpty)
   ) {
+    val flow = dataflow()
     // a callee's tokens share the warp's stack with every token live at its call sites, so they take other slots;
     // a recursive call cannot avoid its own routine's slots and saves them instead
     @tailrec def settle(inherited: Map[Int, Set[Int]]): Analysis = {
-      val result  = analyse(inherited)
-      val widened = result.calls.foldLeft(inherited) { case (slots, (site, entry)) =>
-        slots.updated(
-          entry,
-          slots.getOrElse(entry, Set.empty) ++
-            (if (recursive(result, site, entry)) Set.empty[Int] else live(result, site).map(result.setups(_).slot.raw))
-              .toSet ++ slots.getOrElse(result.routines(site), Set.empty)
-        )
+      val result  = analyse(flow, inherited)
+      val widened = {
+        val slots = mutable.HashMap.from(inherited)
+        result.calls.foreach { (site, entry) =>
+          val live_ =
+            if (recursive(result, site, entry)) Set.empty[Int]
+            else live(result, site).map(result.setups(_).slot.raw).toSet
+          slots(entry) = slots.getOrElse(entry, Set.empty) ++ live_ ++ slots.getOrElse(result.routines(site), Set.empty)
+        }
+        slots.toMap
       }
       if (widened == inherited) result else settle(widened)
     }

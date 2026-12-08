@@ -131,7 +131,10 @@ private object VMCompiler {
       Compiled(
         ir,
         function.instructions.map(_.address.raw.toLong),
-        Option.when(functions.size == 1)(() => SASSControlFlowGraph.of(module.sm, function)),
+        Option.when(functions.size == 1) {
+          lazy val graph = SASSControlFlowGraph.of(module.sm, function)
+          () => graph
+        },
         function,
         layout
       )

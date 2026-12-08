@@ -4,6 +4,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.sass.Harness.*
 import net.kurobako.gemstone.isa.sass.fixtures.*
 import net.kurobako.gemstone.testing.*
+import net.kurobako.gemstone.testing.either.*
 
 class ControlFlowGraphSuite extends Suite {
   test("modern spin loop is a self-looping block between its entry and exit") {
@@ -18,5 +19,13 @@ class ControlFlowGraphSuite extends Suite {
     assert(flow.reducible)
     assert(flow.dominates(dominator = 0, block = 2))
     assertEquals(flow.immediateDominator(2), Some(1))
+  }
+
+  test("a compiled kernel computes its control flow graph once") {
+    val kernel   = program(60, "PBK 0x30; MOV R4, 1; BRK; EXIT")
+    val image    = kernel.module(Vec.empty[Int])
+    val compiled = VMCompiler.compile(image, image.kernels.head, kernel.functions, text = text).value
+    val graph    = compiled.controlFlow.get
+    assert(graph() eq graph())
   }
 }

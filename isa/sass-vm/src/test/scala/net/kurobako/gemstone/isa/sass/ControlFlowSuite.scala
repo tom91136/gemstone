@@ -320,6 +320,16 @@ class ControlFlowSuite extends Suite {
     )
   }
 
+  test("legacy control flow over many call sites is not quadratic") {
+    val calls        = 96000
+    val blocks       = (0 until calls).map(index => s"PBK `(return$index)\nBRK\nreturn$index: NOP").mkString("\n")
+    val instructions = program(60, s"$blocks\nEXIT", base = 0).function.instructions
+    val started      = System.nanoTime()
+    LegacyControlFlow(instructions)
+    val elapsed = (System.nanoTime() - started) / 1e9
+    assert(elapsed < 5.0, f"took $elapsed%.2f s")
+  }
+
   for ((sm, bundle) <- Vec(35 -> 64, 50 -> 32, 60 -> 32))
     test(s"sm_$sm branches can target the control word preceding an instruction") {
       def branch(target: Int) = program(sm, s"BRA 0x${target.toHexString}; EXIT", base = 0)
