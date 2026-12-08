@@ -37,6 +37,7 @@ for name in babelstream tests; do
   fi
   "$julia" --startup-file=no --project="$target/environment/$name" -e 'using Pkg; Pkg.instantiate(); Pkg.precompile()'
 done
+sh "$(dirname "$0")/julia/apply-patches.sh" "$target" "$project/tests/patches"
 "$julia" --startup-file=no --project="$target/environment/babelstream" "$warmup"
 
 printf '%s\n' "$key" >"$target/.key"

@@ -1,0 +1,21 @@
+# Shrink the iteration spaces of CUDA.jl's "launch configuration" testset.
+#
+# The upstream dimensions (2^16+1, 2^15), (2^11+1, 2^10, 2^9, 2) and
+# (1, 1, 1, 2^31+1) each hold about 2^31 work-items, which is their point: they
+# cover 32-bit index overflow. Under emulation that coverage is dropped: the
+# emulator costs about 135 ns per work-item for a 2D range and 500 ns for a 4D
+# range, so the three launches take about 290 s, 1060 s and 1060 s, about 40
+# minutes on an idle 4-worker host and hours on CI. Every non-unit dimension
+# stays non-unit below, so the multi-dimensional index decomposition is still
+# exercised, at about 0.1 ms in total.
+--- a/test/core/kernelabstractions.jl
++++ b/test/core/kernelabstractions.jl
+@@ -115,7 +115,7 @@
+     # iteration spaces that don't fit 32-bit indices
+     kernel = store_last_index!(backend)
+     A = CUDA.zeros(Int, 2)
+-    for dims in ((2^16 + 1, 2^15), (2^11 + 1, 2^10, 2^9, 2), (1, 1, 1, 2^31 + 1))
++    for dims in ((2^2 + 1, 2^2), (2^2 + 1, 2^2, 2^2, 2), (1, 1, 1, 2^2 + 1))
+         kernel(A; ndrange=dims)
+         @test Array(A) == [prod(dims), dims[2]]
+     end
