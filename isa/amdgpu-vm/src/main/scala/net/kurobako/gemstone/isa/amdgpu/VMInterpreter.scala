@@ -5172,48 +5172,54 @@ private object VMInterpreter {
             val issue   = if (observer == null) 0L else control.nextIssue()
             val stopped = if (observer == null) null else observe(issue)
             if (stopped != null) failure = stopped.at(location)
-            else stepOrSkip(instructionIndex) match {
-              case Left(Fault.Memory(message)) =>
-                failure = Fault.Memory(f"AMDGPU memory access at pc 0x${programCounter(instructionIndex)}%X: $message")
-                  .at(location)
-              case Left(error)  => failure = error.at(location)
-              case Right(value) =>
-                // Matching the unboxed Int avoids boxed equality per instruction.
-                val next: Int = value
-                next match {
-                  case Step.Next =>
-                    if ((memoryPoints ne null) && memoryPoints.nn(instructionIndex)) boundary = WaveBoundary.Switched
-                    instructionIndex += 1
-                  case Step.Exit =>
-                    transition(MachineEvent.Kind.Retired, location)
-                    boundary = WaveBoundary.End
-                  case Step.Arrive =>
-                    park(MachineUnit.Reason.Barrier("workgroup barrier"))
-                    instructionIndex += 1
-                    boundary = WaveBoundary.Barrier
-                  case Step.Blocked =>
-                    park(blockReason.nn)
-                    stalledRun = steps == 1
-                    boundary = WaveBoundary.Suspended
-                  case Step.Yield =>
-                    park(MachineUnit.Reason.Members)
-                    instructionIndex += 1
-                    boundary = WaveBoundary.Suspended
-                  case target =>
-                    if (target <= instructionIndex)
-                      if (resident) {
-                        backwardBranches += 1
-                        if (backwardBranches == BackwardBranchesPerSlice) {
-                          backwardBranches = 0
-                          boundary = WaveBoundary.Suspended
-                        }
-                      } else if (peers && spinningOnLds(target))
-                        control.checkpoint(PollBackoffCharge) match {
-                          case Left(fault) => failure = fault.at(location)
-                          case _           => boundary = WaveBoundary.Suspended
-                        }
-                    instructionIndex = target
-                }
+            else {
+              // A call into another program changes the slice during the step, so instructionIndex then belongs
+              // to the program the wave left and cannot index the one it entered.
+              val issued = slice
+              stepOrSkip(instructionIndex) match {
+                case Left(Fault.Memory(message)) =>
+                  failure =
+                    Fault.Memory(f"AMDGPU memory access at pc 0x${programCounter(instructionIndex)}%X: $message")
+                      .at(location)
+                case Left(error)  => failure = error.at(location)
+                case Right(value) =>
+                  // Matching the unboxed Int avoids boxed equality per instruction.
+                  val next: Int = value
+                  next match {
+                    case Step.Next =>
+                      if ((memoryPoints ne null) && memoryPoints.nn(instructionIndex)) boundary = WaveBoundary.Switched
+                      instructionIndex += 1
+                    case Step.Exit =>
+                      transition(MachineEvent.Kind.Retired, location)
+                      boundary = WaveBoundary.End
+                    case Step.Arrive =>
+                      park(MachineUnit.Reason.Barrier("workgroup barrier"))
+                      instructionIndex += 1
+                      boundary = WaveBoundary.Barrier
+                    case Step.Blocked =>
+                      park(blockReason.nn)
+                      stalledRun = steps == 1
+                      boundary = WaveBoundary.Suspended
+                    case Step.Yield =>
+                      park(MachineUnit.Reason.Members)
+                      instructionIndex += 1
+                      boundary = WaveBoundary.Suspended
+                    case target =>
+                      if (target <= instructionIndex)
+                        if (resident) {
+                          backwardBranches += 1
+                          if (backwardBranches == BackwardBranchesPerSlice) {
+                            backwardBranches = 0
+                            boundary = WaveBoundary.Suspended
+                          }
+                        } else if (peers && (issued eq slice) && spinningOnLds(target))
+                          control.checkpoint(PollBackoffCharge) match {
+                            case Left(fault) => failure = fault.at(location)
+                            case _           => boundary = WaveBoundary.Suspended
+                          }
+                      instructionIndex = target
+                  }
+              }
             }
         }
       if (failure == null) Right(boundary.nn) else Left(failure)

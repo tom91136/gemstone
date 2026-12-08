@@ -105,9 +105,10 @@ object elfImage {
       kernargSize: Int,
       kernelCodeProperties: Int,
       globalPointer: Boolean = false,
-      extraSymbols: Seq[Symbol] = Seq.empty
+      extraSymbols: Seq[Symbol] = Seq.empty,
+      architecture: String = "gfx900"
   ): Array[Byte] = {
-    val target     = "amdgcn-amd-amdhsa--gfx900\u0000".getBytes(StandardCharsets.US_ASCII)
+    val target     = s"amdgcn-amd-amdhsa--$architecture\u0000".getBytes(StandardCharsets.US_ASCII)
     val descriptor = ByteBuffer.allocate(64 + target.length).order(ByteOrder.LITTLE_ENDIAN)
       .putInt(0, 16).putInt(4, 8).putInt(8, kernargSize).putInt(52, 0x80).putShort(56, kernelCodeProperties.toShort)
       .array()

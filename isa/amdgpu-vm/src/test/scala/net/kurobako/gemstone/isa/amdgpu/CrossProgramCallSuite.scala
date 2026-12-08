@@ -7,6 +7,7 @@ import net.kurobako.gemstone.profile.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchGeometry.*
 import scala.collection.mutable
 
 class CrossProgramCallSuite extends Suite {
@@ -36,6 +37,40 @@ class CrossProgramCallSuite extends Suite {
   )
 
   private val returns = 0xbe841e02 // s_swappc_b64 s[4:5], s[2:3]
+
+  private val wave32Target = Target("gfx1101")
+
+  private def assembled(text: String): Vec[Byte] =
+    asm.Assembler.encode(asm.Parser.parse(text).value, TargetMode(wave32Target, 32)).value
+
+  // A gfx1101 code object whose descriptor enables wave32, so a 64-lane workgroup holds two waves.
+  private def wave32Program(code: Vec[Byte]): LoadedProgram =
+    LoadedProgram.load(CodeObject.decode(Vec.unsafeWrapArray(
+      elfImage.amdgpu(
+        Vec.toArray(code),
+        kernargSize = 0,
+        kernelCodeProperties = 0x0a | EncodingConstants.KernelCodeProperty.ENABLE_WAVEFRONT_SIZE32,
+        architecture = "gfx1101"
+      )
+    )).value)
+
+  // nops; s_mov_b32 s4, lo; s_mov_b32 s5, hi; s_swappc_b64 s[2:3], s[4:5]; s_trap 2; s_endpgm
+  private def wave32Caller(nops: Int, target: Long): LoadedProgram =
+    wave32Program(assembled(
+      (Seq.fill(nops)("s_nop 0") ++ Seq(
+        f"s_mov_b32 s4, 0x${target & 0xffffffffL}%x",
+        f"s_mov_b32 s5, 0x${target >>> 32}%x",
+        "s_swappc_b64 s[2:3], s[4:5]",
+        "s_trap 2",
+        "s_endpgm"
+      )).mkString("\n")
+    ))
+
+  private def wave32Callee(nops: Int, trap: Int): LoadedProgram =
+    wave32Program(assembled((Seq.fill(nops)("s_nop 0") :+ s"s_trap $trap").mkString("\n")))
+
+  private val twoWaves: KernelTask =
+    KernelTask.validated("kernel", Dimensions(64, 1, 1), Dimensions(64, 1, 1), Vec.empty).value
 
   private def session(programs: LoadedProgram*): TaskContext = session(TaskControl(), programs*)
 
@@ -94,6 +129,16 @@ class CrossProgramCallSuite extends Suite {
     val first   = caller(window(2) + TextOffset)
     val context = session(first, program(returns))
     assertEquals(run(first, context), trapAt(2, window(1) + TextOffset + 20))
+  }
+
+  test(
+    "a call into a shorter program from a two-wave workgroup does not index the callee's mutations with the caller's index"
+  ) {
+    // the call is the caller's instruction 49 and the callee holds 18 instructions, whose mutation prefix has 19 entries
+    val first   = wave32Caller(47, window(2) + TextOffset)
+    val callee  = wave32Callee(17, 1)
+    val context = session(first, callee)
+    assertEquals(first.execute(twoWaves, context).left.map(_.message), trapAt(1, window(2) + TextOffset + 68))
   }
 
   test("a callee reads its own program's globals") {
