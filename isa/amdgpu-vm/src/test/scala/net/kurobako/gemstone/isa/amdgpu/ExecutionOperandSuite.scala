@@ -2930,7 +2930,7 @@ class ExecutionOperandSuite extends Suite {
     )
     assertEquals(runIR(operations, memory, source), Right(()))
     assertEquals(memory.getInt(allocation, 0), PrivateSegment.Base.toInt)
-    assertEquals(memory.getInt(allocation, 4), 0x80000000)
+    assertEquals(memory.getInt(allocation, 4), ((PrivateSegment.Base >>> 32) | 0x80000000L).toInt)
     assertEquals(memory.getInt(allocation, 8), 64 * 4096)
     assertEquals(memory.getInt(allocation, 12), 0x00ea4688)
   }
@@ -3082,6 +3082,34 @@ class ExecutionOperandSuite extends Suite {
     assertEquals(runIR(operations, memory, source, task), Right(()))
     val read = Vec.from((0 until 64).map(lane => memory.getInt(allocation, (lane * 4).unsafe[Int >= 0])))
     assertEquals(read, Vec.fill(64)(0))
+  }
+
+  private val ClientWindow: Long = 0x40000000L
+
+  private def assertClientWindowStore(kernelCodeProperties: Int)(using munit.Location): Unit = {
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 16, GuestAddress(ClientWindow))
+    val operations = Vec(
+      Instruction.VMove(0, InstructionSource.Constant(0x1234L)),
+      Instruction.SMove(0, InstructionSource.Constant(ClientWindow)),
+      Instruction.SMove(1, InstructionSource.Constant(0x80000000L)),
+      Instruction.SMove(2, InstructionSource.Constant(0x80000000L)),
+      Instruction.SMove(3, InstructionSource.Constant(0x20ea4688L)),
+      Instruction.Store(0, MemoryAddress.Buffer(None, 0, None, 0), 4, false),
+      Instruction.End
+    )
+    val source = codeKernel(target = Target("gfx1030"), kernelCodeProperties = kernelCodeProperties)
+    assertEquals(runIR(operations, memory, source), Right(()))
+    assertEquals(memory.getInt(allocation, 0), 0x1234)
+  }
+
+  test("a global buffer descriptor in the client window stores to its allocation") {
+    assertClientWindowStore(kernelCodeProperties = 0)
+  }
+
+  test("a kernel with a private segment buffer still stores a global descriptor in the client window") {
+    assertClientWindowStore(kernelCodeProperties = KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER)
   }
 
   test("rounding, binary16 and integer conversions, as HIP's ceilf, half math and casts emit them (CDNA3 ISA 12.8)") {

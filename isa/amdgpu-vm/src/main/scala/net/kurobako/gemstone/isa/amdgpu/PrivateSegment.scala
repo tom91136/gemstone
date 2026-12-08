@@ -2,6 +2,7 @@ package net.kurobako.gemstone.isa.amdgpu
 
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.semantics.prelude.*
 
@@ -16,7 +17,7 @@ private[isa] object PrivateSegment {
   /** The guest byte address a dispatch's scratch ring starts at. Nothing routes this address through guest memory; the
     * executor resolves accesses the descriptor places here to the workgroup's ring.
     */
-  inline val Base = 0x40000000L
+  inline val Base = AddressLayout.AmdgpuScratch
 
   /** The smallest per-lane allocation, which keeps every ring slot positive. */
   inline val Floor = 4096

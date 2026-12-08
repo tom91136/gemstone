@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.testing.*
 
 class PrivateSegmentSuite extends Suite {
@@ -62,10 +63,14 @@ class PrivateSegmentSuite extends Suite {
     assert(!PrivateSegment.wavefrontOffset(Target("gfx1100").isa))
   }
 
+  test("the scratch window covers every representable ring") {
+    assert(PrivateSegment.Base + Int.MaxValue.toLong <= AddressLayout.AmdgpuScratchLimit)
+  }
+
   test("the descriptor names the ring and each access is checked against its records") {
     val descriptor = PrivateSegment.descriptor(Target("gfx803").isa, ringBytes = 64 * 4096, waveSize = 64)
     assertEquals(descriptor(0), PrivateSegment.Base & 0xffffffffL)
-    assertEquals(descriptor(1), 0x80000000L)
+    assertEquals(descriptor(1), (PrivateSegment.Base >>> 32) | 0x80000000L)
     assertEquals(descriptor(2), 64L * 4096L)
     // ADD_TID, ELEMENT_SIZE 1 and INDEX_STRIDE 3 (64 elements)
     assert((descriptor(3) & (1L << 23)) != 0L)

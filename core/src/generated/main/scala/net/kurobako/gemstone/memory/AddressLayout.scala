@@ -43,7 +43,13 @@ object AddressLayout {
   inline val AmdgpuQueue = 0xb00000000000L
 
   /** End of the AMDGPU dispatch windows. */
-  inline val AmdgpuDispatchLimit = 0xc00000000000L
+  inline val AmdgpuDispatchLimit = 0xbf0000000000L
+
+  /** AMDGPU private segment window. */
+  inline val AmdgpuScratch = 0xbf0000000000L
+
+  /** End of the AMDGPU private segment window. */
+  inline val AmdgpuScratchLimit = 0xbf0080000000L
 
   /** Device texture and surface descriptor table. */
   inline val TextureTableBase = 0x3800000000000000L
@@ -104,6 +110,7 @@ object AddressLayout {
     ("Allocation", AllocationBase, AllocationLimit),
     ("Program", ProgramBase, ProgramLimit),
     ("AmdgpuDispatch", AmdgpuKernarg, AmdgpuDispatchLimit),
+    ("AmdgpuScratch", AmdgpuScratch, AmdgpuScratchLimit),
     ("TextureTable", TextureTableBase, TextureTableLimit),
     ("NvidiaSharedWindow", NvidiaSharedWindowBase, NvidiaSharedWindowLimit),
     ("NvidiaParameter", NvidiaParameterBase, NvidiaParameterLimit),

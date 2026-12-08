@@ -29,7 +29,11 @@ inline constexpr uint64_t AmdgpuDispatch = 0xa00000000000ull;
 // AMDGPU queue window
 inline constexpr uint64_t AmdgpuQueue = 0xb00000000000ull;
 // End of the AMDGPU dispatch windows
-inline constexpr uint64_t AmdgpuDispatchLimit = 0xc00000000000ull;
+inline constexpr uint64_t AmdgpuDispatchLimit = 0xbf0000000000ull;
+// AMDGPU private segment window
+inline constexpr uint64_t AmdgpuScratch = 0xbf0000000000ull;
+// End of the AMDGPU private segment window
+inline constexpr uint64_t AmdgpuScratchLimit = 0xbf0080000000ull;
 // Device texture and surface descriptor table
 inline constexpr uint64_t TextureTableBase = 0x3800000000000000ull;
 // End of the descriptor table
@@ -70,6 +74,7 @@ inline constexpr uint64_t AmdgpuPrivateLimit = 0xfffe000100000000ull;
 static_assert((AllocationBase >= ReservedBase && AllocationLimit <= ReservedLimit) || AllocationBase >= HostUserLimit);
 static_assert((ProgramBase >= ReservedBase && ProgramLimit <= ReservedLimit) || ProgramBase >= HostUserLimit);
 static_assert((AmdgpuKernarg >= ReservedBase && AmdgpuDispatchLimit <= ReservedLimit) || AmdgpuKernarg >= HostUserLimit);
+static_assert((AmdgpuScratch >= ReservedBase && AmdgpuScratchLimit <= ReservedLimit) || AmdgpuScratch >= HostUserLimit);
 static_assert((TextureTableBase >= ReservedBase && TextureTableLimit <= ReservedLimit) || TextureTableBase >= HostUserLimit);
 static_assert((NvidiaSharedWindowBase >= ReservedBase && NvidiaSharedWindowLimit <= ReservedLimit) || NvidiaSharedWindowBase >= HostUserLimit);
 static_assert((NvidiaParameterBase >= ReservedBase && NvidiaParameterLimit <= ReservedLimit) || NvidiaParameterBase >= HostUserLimit);
