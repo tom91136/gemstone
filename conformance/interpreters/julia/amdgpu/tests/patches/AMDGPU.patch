@@ -1,0 +1,68 @@
+# The pinned AMDGPU.jl test suite asserts hardware properties that not every part has, so it
+# fails on real hardware as well as under emulation.
+#
+# wmma_rdna3_tests.jl runs the RDNA3 WMMA interface on RDNA4, but LLVM's gfx12 backend cannot
+# select llvm.amdgcn.wmma.f32.16x16x16.f16: RDNA4 WMMA operands are 128-bit (WMMA128bInsts)
+# rather than RDNA3's 256-bit layout, and RDNA4 has its own tests in wmma_rdna4_tests.jl.
+#
+# core/codegen.jl's "Hardware FP atomics" test treats every gfx9 part from gfx908 as CDNA,
+# but LLVM enables FeatureAtomicFaddNoRtnInsts only on gfx908, gfx90a, gfx94x, gfx95x and
+# gfx11+, so gfx90c (GFX9 consumer) expands the atomic to a CAS loop.
+#
+# Both selections are small functions asserted on the relevant gfx values, so they are tested
+# without hardware.
+--- a/test/wmma_rdna3_tests.jl
++++ b/test/wmma_rdna3_tests.jl
+@@ -6,13 +6,19 @@
+ 
+ AMDGPU.allowscalar(false)
+ 
+-# Only run WMMA_RDNA3 tests on RDNA3+ (gfx1100+)
++# Only run WMMA_RDNA3 tests on RDNA3 (gfx11); WMMA_RDNA4 covers gfx12
+ _arch_str = first(split(AMDGPU.HIP.gcn_arch(AMDGPU.device()), ':'))
+ gfx = parse(Int, _arch_str[4:end]; base=16)  # hex: gfx90a
+-is_rdna3 = 0x1100 ≤ gfx < 0x1200
+-is_rdna4 = 0x1200 ≤ gfx < 0x1300
+-if !is_rdna3 && !is_rdna4
+-    @info "Skipping WMMA_RDNA3 tests (requires RDNA3+)"
++wmma_rdna3_supported(gfx) = 0x1100 <= gfx < 0x1200
++@testset "WMMA_RDNA3 architecture selection" begin
++    @test wmma_rdna3_supported(0x1100)
++    @test wmma_rdna3_supported(0x1151)
++    @test !wmma_rdna3_supported(0x1200)
++    @test !wmma_rdna3_supported(0x1201)
++    @test !wmma_rdna3_supported(0x1030)
++end
++if !wmma_rdna3_supported(gfx)
++    @info "Skipping WMMA_RDNA3 tests (requires RDNA3)"
+ else
+     # Tile base pointer + stride for A (M×K) by layout.
+     _a_tile(ptr, ::Type{WMMA_RDNA3.ColMajor}, tile_row, k, M, K, ::Type{T}) where T =
+--- a/test/core/codegen.jl
++++ b/test/core/codegen.jl
+@@ -97,14 +97,23 @@
+     # the atomic to a CAS loop there.
+     arch = first(split(AMDGPU.HIP.gcn_arch(AMDGPU.device()), ':'))
+     gen = parse(Int, match(r"^gfx([0-9a-f]+)", arch).captures[1]; base=16)
+-    has_hw_fadd = 0x908 <= gen < 0x1000 || gen >= 0x1100
++    has_hw_fadd(gfx) = gfx in (0x908, 0x90a) || 0x940 <= gfx <= 0x95f || gfx >= 0x1100
++    @test has_hw_fadd(0x908)
++    @test has_hw_fadd(0x90a)
++    @test has_hw_fadd(0x942)
++    @test has_hw_fadd(0x950)
++    @test has_hw_fadd(0x1100)
++    @test has_hw_fadd(0x1200)
++    @test !has_hw_fadd(0x906)
++    @test !has_hw_fadd(0x90c)
++    @test !has_hw_fadd(0x1030)
+ 
+     for (T, fp) in ((Float32, "f32"),)
+         iob = IOBuffer()
+         tt = Tuple{AMDGPU.Device.ROCDeviceVector{T, AMDGPU.Device.AS.Global}}
+         AMDGPU.code_gcn(iob, atomic_fp_ker!, tt; kernel=true)
+         gcn = String(take!(iob))
+-        if has_hw_fadd
++        if has_hw_fadd(gen)
+             @test occursin("global_atomic_add_$fp", gcn)
+         else
+             @test occursin("global_atomic_cmpswap", gcn)
