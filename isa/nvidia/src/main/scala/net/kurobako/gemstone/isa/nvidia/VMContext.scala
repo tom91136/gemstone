@@ -93,6 +93,12 @@ private class VMContext(
     case other                      => readOther(lane, other)
   }
 
+  def read(storage: VMLane, lane: WorkgroupLane, value: Value): Long = value match {
+    case Value.Register(register)   => storage.register(register)
+    case Value.Immediate(immediate) => immediate
+    case other                      => readOther(lane, other)
+  }
+
   private def readOther(lane: WorkgroupLane, value: Value): Long = (value: @unchecked) match {
     case Value.Predicate(predicate)  => if (frame.lanes(lane).predicate(predicate).getOrElse(false)) 1L else 0L
     case Value.Address(base, offset) => (if (base eq Value.SharedWindow) sharedWindow else read(lane, base)) + offset

@@ -23,9 +23,10 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
   import LaneFaults.*
 
   inline def unary(destination: Register, source: Value)(inline kernel: Long => Long): Either[Fault, Unit] = {
-    def lanes(context: VMContext, destination: Register, source: Value): Unit = context.active.foreachLane(lane =>
-      context.lane(lane).setRegister(destination, kernel(context.read(lane, source)))
-    )
+    def lanes(context: VMContext, destination: Register, source: Value): Unit = context.active.foreachLane { lane =>
+      val storage = context.lane(lane)
+      storage.setRegister(destination, kernel(context.read(storage, lane, source)))
+    }
     lanes(context, destination, source)
     Completed
   }
@@ -33,9 +34,13 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
   inline def binary(destination: Register, left: Value, right: Value)(inline kernel: (Long, Long) => Long)
       : Either[Fault, Unit] = {
     def lanes(context: VMContext, destination: Register, left: Value, right: Value): Unit =
-      context.active.foreachLane(lane =>
-        context.lane(lane).setRegister(destination, kernel(context.read(lane, left), context.read(lane, right)))
-      )
+      context.active.foreachLane { lane =>
+        val storage = context.lane(lane)
+        storage.setRegister(
+          destination,
+          kernel(context.read(storage, lane, left), context.read(storage, lane, right))
+        )
+      }
     lanes(context, destination, left, right)
     Completed
   }
@@ -44,12 +49,17 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
       inline kernel: (Long, Long, Long) => Long
   ): Either[Fault, Unit] = {
     def lanes(context: VMContext, destination: Register, first: Value, second: Value, third: Value): Unit =
-      context.active.foreachLane(lane =>
-        context.lane(lane).setRegister(
+      context.active.foreachLane { lane =>
+        val storage = context.lane(lane)
+        storage.setRegister(
           destination,
-          kernel(context.read(lane, first), context.read(lane, second), context.read(lane, third))
+          kernel(
+            context.read(storage, lane, first),
+            context.read(storage, lane, second),
+            context.read(storage, lane, third)
+          )
         )
-      )
+      }
     lanes(context, destination, first, second, third)
     Completed
   }
@@ -64,17 +74,18 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         second: Value,
         third: Value,
         fourth: Value
-    ): Unit = context.active.foreachLane(lane =>
-      context.lane(lane).setRegister(
+    ): Unit = context.active.foreachLane { lane =>
+      val storage = context.lane(lane)
+      storage.setRegister(
         destination,
         kernel(
-          context.read(lane, first),
-          context.read(lane, second),
-          context.read(lane, third),
-          context.read(lane, fourth)
+          context.read(storage, lane, first),
+          context.read(storage, lane, second),
+          context.read(storage, lane, third),
+          context.read(storage, lane, fourth)
         )
       )
-    )
+    }
     lanes(context, destination, first, second, third, fourth)
     Completed
   }
@@ -86,7 +97,7 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         val storage = context.lane(lane)
         storage.setRegister(
           destination,
-          result(context.read(lane, left), context.read(lane, right), if (storage.carry) 1L else 0L)
+          result(context.read(storage, lane, left), context.read(storage, lane, right), if (storage.carry) 1L else 0L)
         )
       }
     lanes(context, destination, left, right)
@@ -102,9 +113,9 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         storage.setRegister(
           destination,
           result(
-            context.read(lane, first),
-            context.read(lane, second),
-            context.read(lane, third),
+            context.read(storage, lane, first),
+            context.read(storage, lane, second),
+            context.read(storage, lane, third),
             if (storage.carry) 1L else 0L
           )
         )
@@ -120,8 +131,8 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
     def lanes(context: VMContext, destination: Register, left: Value, right: Value): Unit =
       context.active.foreachLane { lane =>
         val storage  = context.lane(lane)
-        val a        = context.read(lane, left)
-        val b        = context.read(lane, right)
+        val a        = context.read(storage, lane, left)
+        val b        = context.read(storage, lane, right)
         val incoming = if (storage.carry) 1L else 0L
         val value    = result(a, b, incoming)
         storage.setRegister(destination, value)
@@ -138,9 +149,9 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
     def lanes(context: VMContext, destination: Register, first: Value, second: Value, third: Value): Unit =
       context.active.foreachLane { lane =>
         val storage  = context.lane(lane)
-        val a        = context.read(lane, first)
-        val b        = context.read(lane, second)
-        val c        = context.read(lane, third)
+        val a        = context.read(storage, lane, first)
+        val b        = context.read(storage, lane, second)
+        val c        = context.read(storage, lane, third)
         val incoming = if (storage.carry) 1L else 0L
         val value    = result(a, b, c, incoming)
         storage.setRegister(destination, value)
@@ -157,9 +168,9 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
     def lanes(context: VMContext, destination: Register, first: Value, second: Value, third: Value): Unit =
       context.active.foreachLane { lane =>
         val storage = context.lane(lane)
-        val a       = context.read(lane, first)
-        val b       = context.read(lane, second)
-        val c       = context.read(lane, third)
+        val a       = context.read(storage, lane, first)
+        val b       = context.read(storage, lane, second)
+        val c       = context.read(storage, lane, third)
         storage.setRegister(destination, result(a, b, c))
         storage.conditionCodes.setThreeInputCarry(carries(a, b, c).toInt)
       }
@@ -179,7 +190,12 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
       else {
         storage.setRegister(
           destination,
-          result(context.read(lane, first), context.read(lane, second), context.read(lane, third), carry.toLong)
+          result(
+            context.read(storage, lane, first),
+            context.read(storage, lane, second),
+            context.read(storage, lane, third),
+            carry.toLong
+          )
         )
         codes.invalidateThreeInputCarry()
         Completed
@@ -189,9 +205,10 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
   }
 
   inline def test(destination: Predicate, source: Value)(inline kernel: Long => Long): Either[Fault, Unit] = {
-    def lanes(context: VMContext, destination: Predicate, source: Value): Unit = context.active.foreachLane(lane =>
-      context.lane(lane).setPredicate(destination, kernel(context.read(lane, source)) != 0L)
-    )
+    def lanes(context: VMContext, destination: Predicate, source: Value): Unit = context.active.foreachLane { lane =>
+      val storage = context.lane(lane)
+      storage.setPredicate(destination, kernel(context.read(storage, lane, source)) != 0L)
+    }
     lanes(context, destination, source)
     Completed
   }
@@ -199,9 +216,13 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
   inline def compare(destination: Predicate, left: Value, right: Value)(inline kernel: (Long, Long) => Long)
       : Either[Fault, Unit] = {
     def lanes(context: VMContext, destination: Predicate, left: Value, right: Value): Unit =
-      context.active.foreachLane(lane =>
-        context.lane(lane).setPredicate(destination, kernel(context.read(lane, left), context.read(lane, right)) != 0L)
-      )
+      context.active.foreachLane { lane =>
+        val storage = context.lane(lane)
+        storage.setPredicate(
+          destination,
+          kernel(context.read(storage, lane, left), context.read(storage, lane, right)) != 0L
+        )
+      }
     lanes(context, destination, left, right)
     Completed
   }
@@ -214,7 +235,11 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         val storage = context.lane(lane)
         storage.setPredicate(
           destination,
-          kernel(context.read(lane, left), context.read(lane, right), storage.predicateBit(other)) != 0L
+          kernel(
+            context.read(storage, lane, left),
+            context.read(storage, lane, right),
+            storage.predicateBit(other)
+          ) != 0L
         )
       }
     lanes(context, destination, left, right, other)
@@ -251,7 +276,11 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
         val storage = context.lane(lane)
         storage.setRegister(
           destination,
-          kernel(storage.predicateBit(guard), context.read(lane, whenTrue), context.read(lane, whenFalse))
+          kernel(
+            storage.predicateBit(guard),
+            context.read(storage, lane, whenTrue),
+            context.read(storage, lane, whenFalse)
+          )
         )
       }
     lanes(context, destination, guard, whenTrue, whenFalse)
@@ -263,12 +292,12 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
     def lanes(context: VMContext, destinations: Vec[Register], sources: Vec[Value]): Unit = {
       val values = context.values(sources.size)
       context.active.foreachLane { lane =>
-        var index = 0
+        val storage = context.lane(lane)
+        var index   = 0
         while (index < sources.size) {
-          values(index) = context.read(lane, sources(index))
+          values(index) = context.read(storage, lane, sources(index))
           index += 1
         }
-        val storage = context.lane(lane)
         index = 0
         while (index < destinations.size) {
           storage.setRegister(destinations(index), kernel(values(index)))
@@ -286,8 +315,8 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
   ): Either[Fault, Unit] = {
     def both(context: VMContext, low: Register, high: Register, source: Value): Unit =
       context.active.foreachLane { lane =>
-        val value   = context.read(lane, source)
         val storage = context.lane(lane)
+        val value   = context.read(storage, lane, source)
         storage.setRegister(low, lowHalf(value))
         storage.setRegister(high, highHalf(value))
       }
@@ -330,9 +359,10 @@ private class LaneLoop(val context: VMContext) extends AnyVal with NvidiaSinks[L
 
   inline def writeFlag(flag: VMConditionCodes.Flag, source: Value)(inline kernel: Long => Long): Either[Fault, Unit] = {
     def lanes(context: VMContext, flag: VMConditionCodes.Flag, source: Value): Unit =
-      context.active.foreachLane(lane =>
-        context.lane(lane).conditionCodes.set(flag, kernel(context.read(lane, source)) != 0L)
-      )
+      context.active.foreachLane { lane =>
+        val storage = context.lane(lane)
+        storage.conditionCodes.set(flag, kernel(context.read(storage, lane, source)) != 0L)
+      }
     lanes(context, flag, source)
     Completed
   }
