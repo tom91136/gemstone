@@ -528,6 +528,10 @@ CUresult gemstone_boundary_cuLaunchKernelEx(const CUlaunchConfig * p0, CUfunctio
   try { return cuLaunchKernelEx(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN); }
 }
 
+CUresult gemstone_boundary_cuLaunchKernel_ptsz(CUfunction p0, unsigned int p1, unsigned int p2, unsigned int p3, unsigned int p4, unsigned int p5, unsigned int p6, unsigned int p7, CUstream p8, void ** p9, void ** p10) noexcept {
+  try { return cuLaunchKernel_ptsz(p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10); } catch (...) { return gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN); }
+}
+
 CUresult gemstone_boundary_cuLibraryGetGlobal(CUdeviceptr * p0, size_t * p1, CUlibrary p2, const char * p3) noexcept {
   try { return cuLibraryGetGlobal(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN); }
 }
@@ -1477,7 +1481,6 @@ decltype(gemstone_boundary_cuMemcpy2D) gemstone_boundary_cuMemcpy2DUnaligned __a
 decltype(gemstone_boundary_cuLinkCreate_v2) gemstone_boundary_cuLinkCreate __attribute__((alias("cuLinkCreate_v2")));
 decltype(gemstone_boundary_cuLinkAddData_v2) gemstone_boundary_cuLinkAddData __attribute__((alias("cuLinkAddData_v2")));
 decltype(gemstone_boundary_cuLinkAddFile_v2) gemstone_boundary_cuLinkAddFile __attribute__((alias("cuLinkAddFile_v2")));
-decltype(gemstone_boundary_cuLaunchKernel) gemstone_boundary_cuLaunchKernel_ptsz __attribute__((alias("cuLaunchKernel")));
 decltype(gemstone_boundary_cuStreamDestroy_v2) gemstone_boundary_cuStreamDestroy __attribute__((alias("cuStreamDestroy_v2")));
 decltype(gemstone_boundary_cuEventElapsedTime_v2) gemstone_boundary_cuEventElapsedTime __attribute__((alias("cuEventElapsedTime_v2")));
 decltype(gemstone_boundary_cuEventDestroy_v2) gemstone_boundary_cuEventDestroy __attribute__((alias("cuEventDestroy_v2")));

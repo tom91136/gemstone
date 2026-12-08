@@ -138,6 +138,7 @@ CUresult gemstone_boundary_cuLaunchHostFunc(CUstream, CUhostFn, void *) noexcept
 CUresult gemstone_boundary_cuLaunchHostFunc_v2(CUstream, CUhostFn, void *, unsigned int) noexcept __asm__("cuLaunchHostFunc_v2") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuLaunchKernel(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **) noexcept __asm__("cuLaunchKernel") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuLaunchKernelEx(const CUlaunchConfig *, CUfunction, void **, void **) noexcept __asm__("cuLaunchKernelEx") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuLaunchKernel_ptsz(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **) noexcept __asm__("cuLaunchKernel_ptsz") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuLibraryGetGlobal(CUdeviceptr *, size_t *, CUlibrary, const char *) noexcept __asm__("cuLibraryGetGlobal") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuLibraryGetKernel(CUkernel *, CUlibrary, const char *) noexcept __asm__("cuLibraryGetKernel") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuLibraryGetManaged(CUdeviceptr *, size_t *, CUlibrary, const char *) noexcept __asm__("cuLibraryGetManaged") GEMSTONE_PUBLIC_API;
@@ -406,7 +407,6 @@ decltype(gemstone_boundary_cuMemcpy2D) gemstone_boundary_cuMemcpy2DUnaligned __a
 decltype(gemstone_boundary_cuLinkCreate_v2) gemstone_boundary_cuLinkCreate __asm__("cuLinkCreate") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuLinkAddData_v2) gemstone_boundary_cuLinkAddData __asm__("cuLinkAddData") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuLinkAddFile_v2) gemstone_boundary_cuLinkAddFile __asm__("cuLinkAddFile") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuLaunchKernel) gemstone_boundary_cuLaunchKernel_ptsz __asm__("cuLaunchKernel_ptsz") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuStreamDestroy_v2) gemstone_boundary_cuStreamDestroy __asm__("cuStreamDestroy") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuEventElapsedTime_v2) gemstone_boundary_cuEventElapsedTime __asm__("cuEventElapsedTime") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuEventDestroy_v2) gemstone_boundary_cuEventDestroy __asm__("cuEventDestroy") GEMSTONE_PUBLIC_API;

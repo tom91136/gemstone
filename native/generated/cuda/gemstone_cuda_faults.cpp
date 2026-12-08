@@ -272,6 +272,8 @@ CUresult gemstone_fault_cuLaunchKernel(CUfunction, unsigned int, unsigned int, u
 CUresult gemstone_fault_cuLaunchKernel(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuLaunchKernelEx(const CUlaunchConfig *, CUfunction, void **, void **) __asm__(GEMSTONE_FAULT_LABEL "cuLaunchKernelEx");
 CUresult gemstone_fault_cuLaunchKernelEx(const CUlaunchConfig *, CUfunction, void **, void **) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuLaunchKernel_ptsz(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **) __asm__(GEMSTONE_FAULT_LABEL "cuLaunchKernel_ptsz");
+CUresult gemstone_fault_cuLaunchKernel_ptsz(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuLibraryGetGlobal(CUdeviceptr *, size_t *, CUlibrary, const char *) __asm__(GEMSTONE_FAULT_LABEL "cuLibraryGetGlobal");
 CUresult gemstone_fault_cuLibraryGetGlobal(CUdeviceptr *, size_t *, CUlibrary, const char *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuLibraryGetKernel(CUkernel *, CUlibrary, const char *) __asm__(GEMSTONE_FAULT_LABEL "cuLibraryGetKernel");

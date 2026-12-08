@@ -55,7 +55,6 @@
 
 #include "gemstone_cuda_entry_points.hpp"
 #include "gemstone_cuda_guards.hpp"
-#include "gemstone_cupti_callbacks.hpp"
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_target_limits.hpp"
@@ -75,6 +74,7 @@
 
 #include "client.hpp"
 #include "completion.hpp"
+#include "cupti/gemstone_cupti_callbacks.hpp"
 #include "transfer.hpp"
 #include <environment_keys.hpp>
 #include <sys/mman.h>
@@ -714,6 +714,8 @@ ContextLimits defaultContextLimits() {
 }
 std::mutex contextMutex;
 std::map<CUcontext, int> contexts;
+std::map<CUcontext, uint32_t> contextUids;
+std::atomic<uint32_t> nextContextUid{1};
 std::set<CUcontext> retiredContexts;
 std::map<CUcontext, CUfunc_cache> cacheConfigs;
 std::map<CUcontext, ContextLimits> contextLimits;
@@ -830,11 +832,19 @@ CUresult trackContext(CUcontext context, int device) {
   if (contexts.contains(context)) return CUDA_ERROR_INVALID_VALUE;
   try {
     contexts.emplace(context, device);
+    contextUids.emplace(context, nextContextUid.fetch_add(1));
   } catch (const std::exception &) {
     return CUDA_ERROR_UNKNOWN;
   }
   retiredContexts.erase(context);
   return CUDA_SUCCESS;
+}
+
+uint32_t contextUidOf(CUcontext context) {
+  if (!context) return 0;
+  std::scoped_lock const lock{contextMutex};
+  const auto found = contextUids.find(context);
+  return found == contextUids.end() ? 0 : found->second;
 }
 
 // Allocation metadata is populated by successful driver RPC lifecycle hooks and
@@ -904,6 +914,7 @@ void untrackContext(CUcontext context) {
   {
     std::scoped_lock const lock{contextMutex};
     contexts.erase(context);
+    contextUids.erase(context);
     retiredContexts.insert(context);
     cacheConfigs.erase(context);
     contextLimits.erase(context);
@@ -1683,6 +1694,7 @@ struct ToolsLaunchEndParams {
 static_assert(sizeof(ToolsLaunchEndParams) == 0x40);
 
 constexpr uint32_t ToolsDriverDomain = 6;
+static_assert(cupti::DriverCallbackCount <= ToolsDomainCallbackCounts[ToolsDriverDomain]);
 
 struct ToolsDriverApiParams {
   uint32_t size = sizeof(ToolsDriverApiParams);
@@ -1726,9 +1738,9 @@ void toolsNotifyDriverPhase(uint32_t callback, uint32_t phase, const void *param
   if (!toolsCallbackEnabled(ToolsDriverDomain, callback)) return;
   auto *const context = activeContext();
   toolsNotify(ToolsDriverDomain, callback,
-              ToolsDriverApiParams{.contextUid = context ? static_cast<uint32_t>(reinterpret_cast<uintptr_t>(context)) : 0,
+              ToolsDriverApiParams{.contextUid = contextUidOf(context),
                                    .functionReturnValue = returnValue,
-                                   .functionName = cupti::DriverCallbackNames[callback],
+                                   .functionName = cupti::driverCallbackName(callback),
                                    .functionParams = params,
                                    .context = context,
                                    .phaseCallbackId = (uint64_t{phase} << 32) | callback});
@@ -3040,6 +3052,8 @@ CUresult toolsCallbackSlot(void **callback, void **callbacks, unsigned index, un
   return present ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
 }
 
+CUresult toolsProfilingTeardown(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t) { return CUDA_SUCCESS; }
+
 constexpr CUresult ToolsSubscriberLimitReached = static_cast<CUresult>(210);
 constexpr uint32_t ToolsSubscriberFeatureCount = 23;
 constexpr uint32_t ToolsSubscriberFirstId = 1;
@@ -3744,7 +3758,7 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {3, slotFunction(toolsDriverState)},
       {4, slotFunction(toolsDriverRun)},
       {7, slotFunction(toolsArchitectureFlag)}}},
-    {"7cb63f9b9ca48e42a484beb66e6aed7f", {{67, slotFunction(toolsCallbackSlot)}}},
+    {"7cb63f9b9ca48e42a484beb66e6aed7f", {{67, slotFunction(toolsCallbackSlot)}, {68, slotFunction(toolsProfilingTeardown)}}},
     {"6e163fbeb958444d835ce182aff1991e",
      {{5, slotFunction(toolsFunctionName)},
       {6, slotFunction(toolsModuleFunction)},
@@ -3803,6 +3817,7 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
 
 template <size_t Table, size_t Slot> CUresult refusedToolsSlot() {
   const std::string where = "tools table " + std::string{ToolsTableSpecs[Table].name()} + " slot " + std::to_string(Slot);
+  std::fprintf(stderr, "REFUSED %s\n", where.c_str());
   return reportFailure(CUDA_ERROR_NOT_SUPPORTED, where.c_str());
 }
 
@@ -4474,14 +4489,23 @@ CUresult cuCtxDestroy_v2(CUcontext context) {
   return CUDA_SUCCESS;
 }
 
+namespace {
+CUresult synchronizeDriver() { return contextIsLive(activeContext()) ? waitCommands() : CUDA_ERROR_INVALID_CONTEXT; }
+} // namespace
+
 CUresult cuCtxSynchronize() {
-  ToolsDriverCall call{cupti::DriverCallback::cuCtxSynchronize};
-  const CUresult status = contextIsLive(activeContext()) ? waitCommands() : CUDA_ERROR_INVALID_CONTEXT;
+  ToolsDriverCall call{cupti::DriverCallback::Callback_cuCtxSynchronize};
+  const CUresult status = synchronizeDriver();
   call.returned(status);
   return status;
 }
 
-CUresult cuCtxSynchronize_v2(CUcontext) { return cuCtxSynchronize(); }
+CUresult cuCtxSynchronize_v2(CUcontext) {
+  ToolsDriverCall call{cupti::DriverCallback::Callback_cuCtxSynchronize_v2};
+  const CUresult status = synchronizeDriver();
+  call.returned(status);
+  return status;
+}
 
 CUresult cuCtxRecordEvent(CUcontext context, CUevent event) {
   if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
@@ -6720,8 +6744,10 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
 
 } // namespace
 
-CUresult cuLaunchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
-                        unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream, void **kernelParams, void **extra) {
+namespace {
+CUresult launchKernelDriver(cupti::DriverCallback callback, CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ,
+                            unsigned blockX, unsigned blockY, unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream,
+                            void **kernelParams, void **extra) {
   const cupti::cuLaunchKernel_params params{.f = function,
                                             .gridDimX = gridX,
                                             .gridDimY = gridY,
@@ -6733,11 +6759,24 @@ CUresult cuLaunchKernel(CUfunction function, unsigned gridX, unsigned gridY, uns
                                             .hStream = stream,
                                             .kernelParams = kernelParams,
                                             .extra = extra};
-  ToolsDriverCall call{cupti::DriverCallback::cuLaunchKernel, &params};
+  ToolsDriverCall call{callback, &params};
   const CUresult status = driverLaunchStatus(
       launchKernel(function, gridX, gridY, gridZ, blockX, blockY, blockZ, sharedMemoryBytes, stream, kernelParams, extra, std::nullopt));
   call.returned(status);
   return status;
+}
+} // namespace
+
+CUresult cuLaunchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
+                        unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream, void **kernelParams, void **extra) {
+  return launchKernelDriver(cupti::DriverCallback::Callback_cuLaunchKernel, function, gridX, gridY, gridZ, blockX, blockY, blockZ,
+                            sharedMemoryBytes, stream, kernelParams, extra);
+}
+
+CUresult cuLaunchKernel_ptsz(CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
+                             unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream, void **kernelParams, void **extra) {
+  return launchKernelDriver(cupti::DriverCallback::Callback_cuLaunchKernel_ptsz, function, gridX, gridY, gridZ, blockX, blockY, blockZ,
+                            sharedMemoryBytes, stream, kernelParams, extra);
 }
 
 CUresult cuLaunchKernelEx(const CUlaunchConfig *config, CUfunction function, void **kernelParams, void **extra) {

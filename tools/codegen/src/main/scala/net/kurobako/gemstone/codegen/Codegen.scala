@@ -163,6 +163,6 @@ object Codegen {
 
     val cupti = prepare(root, References.CUPTIHeaders)
     announce(GenerateCuptiCallbacks)
-    GenerateCuptiCallbacks.main(Array(s"$cupti/nvidia/cupti/include", path("native/generated/cuda")))
+    GenerateCuptiCallbacks.main(Array(s"$cupti/nvidia/cupti/include", path("native/generated/cupti")))
   }
 }

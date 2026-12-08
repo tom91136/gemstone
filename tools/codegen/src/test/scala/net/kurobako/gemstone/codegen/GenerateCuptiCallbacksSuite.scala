@@ -34,10 +34,16 @@ class GenerateCuptiCallbacksSuite extends Suite {
   test("the name table is indexed by callback id") {
     val rendered = GenerateCuptiCallbacks.render(driverHeader, metaHeader)
     assert(rendered.contains("inline constexpr uint32_t DriverCallbackCount = 308;"))
-    assert(rendered.contains("  cuLaunchKernel = 307,"))
+    assert(rendered.contains("  Callback_cuLaunchKernel = 307,"))
     assert(rendered.contains("inline constexpr std::array<const char *, DriverCallbackCount> DriverCallbackNames{"))
     assert(rendered.contains("\"cuFirst\","))
     assert(rendered.contains("\"cuSecond\","))
+  }
+
+  test("the callback name lookup is bounded by the table") {
+    val rendered = GenerateCuptiCallbacks.render(driverHeader, metaHeader)
+    assert(rendered.contains("inline constexpr const char *driverCallbackName(uint32_t callback) {"))
+    assert(rendered.contains("return callback < DriverCallbackCount ? DriverCallbackNames[callback] : \"\";"))
   }
 
   test("only the wrapped entry points get a parameter structure") {

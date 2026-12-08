@@ -301,11 +301,10 @@ object References {
     "cupti",
     Vector(
       Source(
-        Artifact(
+        cuda(
           "nvidia-cupti-dev",
-          s"cuda-cupti-dev-${CudaAPIVersion.replace('.', '-')}_$CudaCUPTIPackage" + "_amd64.deb",
-          s"$CudaRepository/ubuntu2604/x86_64/cuda-cupti-dev-${CudaAPIVersion.replace('.', '-')}_$CudaCUPTIPackage" +
-            "_amd64.deb",
+          "cuda-cupti-dev",
+          CudaCUPTIPackage,
           "a7539cf73ee90ec8bdf00fb5f8295029cba6f383f18beb23657dafa4531fbb49"
         ),
         "nvidia/cupti",
@@ -313,7 +312,11 @@ object References {
         Vector("include/cupti*.h", "include/generated_cuda_meta.h", "include/generated_cuda_runtime_api_meta.h")
       )
     ),
-    expect = Vector(Expect("nvidia/cupti/include/cupti.h"), Expect("nvidia/cupti/include/cupti_driver_cbid.h"))
+    expect = Vector(
+      Expect("nvidia/cupti/include/cupti.h"),
+      Expect("nvidia/cupti/include/cupti_driver_cbid.h"),
+      Expect("nvidia/cupti/include/generated_cuda_meta.h")
+    )
   )
 
   val PTX: Bundle = Bundle(

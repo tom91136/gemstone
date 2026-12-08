@@ -137,6 +137,7 @@ CUresult cuLaunchHostFunc(CUstream, CUhostFn, void *) __asm__("gemstone_impl_cuL
 CUresult cuLaunchHostFunc_v2(CUstream, CUhostFn, void *, unsigned int) __asm__("gemstone_impl_cuLaunchHostFunc_v2");
 CUresult cuLaunchKernel(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **) __asm__("gemstone_impl_cuLaunchKernel");
 CUresult cuLaunchKernelEx(const CUlaunchConfig *, CUfunction, void **, void **) __asm__("gemstone_impl_cuLaunchKernelEx");
+CUresult cuLaunchKernel_ptsz(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **) __asm__("gemstone_impl_cuLaunchKernel_ptsz");
 CUresult cuLibraryGetGlobal(CUdeviceptr *, size_t *, CUlibrary, const char *) __asm__("gemstone_impl_cuLibraryGetGlobal");
 CUresult cuLibraryGetKernel(CUkernel *, CUlibrary, const char *) __asm__("gemstone_impl_cuLibraryGetKernel");
 CUresult cuLibraryGetManaged(CUdeviceptr *, size_t *, CUlibrary, const char *) __asm__("gemstone_impl_cuLibraryGetManaged");

@@ -1,0 +1,9 @@
+# RTX 4060 Ti (AD106, sm_89), NVIDIA driver 620.85.02, CUPTI 2026.2.1.
+# Driver API callback header words recorded from the real driver (probe onecall2-cb.log).
+# The rows assume the first two contexts of the process, whose uids are 1 and 2.
+# ? is not asserted (a pointer or an unidentified word); <context> is the delivery's context.
+call	phase	w0	w1	w2	w3	w4	w5	w6	w7	w8	w9	w10	w11	w12
+cuCtxSynchronize	enter	68	2	0	0	?	?	cuCtxSynchronize	0	<context>	0	11	?	?
+cuCtxSynchronize	exit	68	2	0	0	?	?	cuCtxSynchronize	0	<context>	0	100000011	?	?
+cuLaunchKernel	enter	68	2	0	?	?	?	cuLaunchKernel	?	<context>	0	133	?	?
+cuLaunchKernel	exit	68	2	0	?	?	?	cuLaunchKernel	?	<context>	0	100000133	?	?

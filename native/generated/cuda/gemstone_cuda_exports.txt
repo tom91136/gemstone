@@ -269,7 +269,7 @@ cuLaunchHostFunc	boundary
 cuLaunchHostFunc_v2	boundary
 cuLaunchKernel	boundary
 cuLaunchKernelEx	boundary
-cuLaunchKernel_ptsz	alias
+cuLaunchKernel_ptsz	boundary
 cuLibraryEnumerateKernels	stub
 cuLibraryGetGlobal	boundary
 cuLibraryGetKernel	boundary

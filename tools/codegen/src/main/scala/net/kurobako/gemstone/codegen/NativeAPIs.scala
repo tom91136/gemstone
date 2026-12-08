@@ -255,13 +255,15 @@ cudaStreamAttachMemAsync cudaStreamBeginCapture cudaStreamEndCapture"""),
           "cuLinkCreate"                   -> "cuLinkCreate_v2",
           "cuLinkAddData"                  -> "cuLinkAddData_v2",
           "cuLinkAddFile"                  -> "cuLinkAddFile_v2",
-          "cuLaunchKernel_ptsz"            -> "cuLaunchKernel",
           "cuStreamDestroy"                -> "cuStreamDestroy_v2",
           "cuEventElapsedTime"             -> "cuEventElapsedTime_v2",
           "cuEventDestroy"                 -> "cuEventDestroy_v2",
           "cuStreamBeginCapture"           -> "cuStreamBeginCapture_v2"
         ),
         extras = Vector(
+          Extra.of(
+            "CUresult cuLaunchKernel_ptsz(CUfunction, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, CUstream, void **, void **)"
+          ),
           Extra.of("CUresult cuArray3DCreate(CUarray *, const CUDA_ARRAY3D_DESCRIPTOR_v1 *)"),
           Extra.of("CUresult cuArray3DGetDescriptor(CUDA_ARRAY3D_DESCRIPTOR_v1 *, CUarray)"),
           Extra.of("CUresult cuArrayCreate(CUarray *, const CUDA_ARRAY_DESCRIPTOR_v1 *)"),

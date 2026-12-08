@@ -43,7 +43,7 @@ object GenerateCuptiCallbacks {
          |namespace gemstone::cuda::cupti {
          |
          |enum class DriverCallback : uint32_t {
-         |${callbacks.map((name, id) => s"  $name = $id,").mkString("\n")}
+         |${callbacks.map((name, id) => s"  Callback_$name = $id,").mkString("\n")}
          |};
          |
          |inline constexpr uint32_t DriverCallbackCount = $count;
@@ -51,6 +51,10 @@ object GenerateCuptiCallbacks {
          |inline constexpr std::array<const char *, DriverCallbackCount> DriverCallbackNames{
          |${names.map(name => s"""  "$name",""").mkString("\n")}
          |};
+         |
+         |inline constexpr const char *driverCallbackName(uint32_t callback) {
+         |  return callback < DriverCallbackCount ? DriverCallbackNames[callback] : "";
+         |}
          |
          |${wrapped.mkString("\n\n")}
          |
