@@ -39,11 +39,12 @@ foreach(name IN ITEMS babelstream tests)
   endif()
 endforeach()
 
+file(COPY "${project}/" DESTINATION "${directory}/project" PATTERN "patches" EXCLUDE)
 file(WRITE "${directory}/cache/julia-1.13.4/bin/julia" "#!/bin/sh\nexit 0\n")
 file(CHMOD "${directory}/cache/julia-1.13.4/bin/julia" PERMISSIONS OWNER_READ OWNER_WRITE OWNER_EXECUTE)
 execute_process(
   COMMAND sh "${interpreters}/install-julia.sh" "${directory}/cache" julia-cuda 0123456789abcdef
-    "${project}" julia-1.13.4 0 "${interpreters}/julia/warmup-julia-cuda.jl"
+    "${directory}/project" julia-1.13.4 0 "${interpreters}/julia/warmup-julia-cuda.jl"
   OUTPUT_QUIET ERROR_VARIABLE error RESULT_VARIABLE result)
 if(NOT result EQUAL 0)
   fail("install-julia.sh failed: ${error}")
