@@ -1500,11 +1500,21 @@ TEST_CASE("timeout kills a TERM-resistant process tree within a fixed bound", "[
   CHECK(exited(static_cast<int32_t>(std::stoi(result.output))));
 }
 
+#ifdef __linux__
 TEST_CASE("a timed-out Julia process is asked for a task backtrace", "[driver][process]") {
   const auto result = runProcess({Fixture.string(), "--julia-like"}, Fixture.parent_path(), baseEnvironment(), 250ms, {}, true);
   CHECK(result.timedOut);
   CHECK(result.error.contains("julia task backtrace marker"));
 }
+
+TEST_CASE("a timeout capture stops when the run is interrupted", "[driver][process]") {
+  const Interruption interruption(std::chrono::steady_clock::now() + std::chrono::milliseconds(800));
+  const auto start = std::chrono::steady_clock::now();
+  const auto result = runProcess({Fixture.string(), "--julia-stubborn"}, Fixture.parent_path(), baseEnvironment(), 300ms, {}, true);
+  CHECK(result.status == 124);
+  CHECK(std::chrono::steady_clock::now() - start < 4s);
+}
+#endif
 
 TEST_CASE("a concurrent timeout leaves another child's output and exit status intact", "[driver][process]") {
   auto stalled = std::async(std::launch::async, [&] {

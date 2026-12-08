@@ -3,11 +3,9 @@
 #include <atomic>
 #include <cctype>
 #include <cerrno>
-#include <charconv>
 #include <chrono>
 #include <csignal>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -17,6 +15,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -148,14 +147,13 @@ int waitForExit(int32_t pid, std::chrono::steady_clock::time_point deadline, boo
   }
 }
 
-// A timed-out case is killed immediately after this capture, so it only has to be bounded and
-// non-destructive: every tool detaches, and Julia's SIGQUIT handler prints and exits by design.
 constexpr std::chrono::milliseconds StackToolTimeout{10000};
 constexpr std::chrono::milliseconds StackCaptureBudget{30000};
 constexpr std::chrono::milliseconds JuliaBacktraceGrace{5000};
 constexpr size_t StackOutputLimit = size_t{64} * 1024;
 constexpr size_t StackProcessLimit = 32;
 
+#ifdef __linux__
 std::optional<std::string> findExecutable(std::string_view name) {
   const char *value = std::getenv("PATH");
   if (!value) return std::nullopt;
@@ -170,42 +168,26 @@ std::optional<std::string> findExecutable(std::string_view name) {
   }
   return std::nullopt;
 }
+#endif
 
 std::string_view stackTool() {
+#ifdef __linux__
   if (findExecutable("eu-stack")) return "eu-stack";
   if (findExecutable("gdb")) return "gdb";
+#endif
   return {};
 }
 
-std::map<int32_t, int32_t> processParents() {
-  std::map<int32_t, int32_t> parents;
-  std::error_code error;
-  for (const auto &entry : std::filesystem::directory_iterator("/proc", error)) {
-    const auto name = entry.path().filename().string();
-    if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char character) { return std::isdigit(character); })) continue;
-    std::ifstream stat(entry.path() / "stat");
-    std::string line;
-    std::getline(stat, line);
-    const auto end = line.rfind(')');
-    if (end == std::string::npos) continue;
-    const std::string_view tail(line.c_str() + end + 1);
-    const auto digits = tail.find_first_of("0123456789");
-    if (digits == std::string_view::npos) continue;
-    int32_t parent = 0;
-    if (std::from_chars(tail.data() + digits, tail.data() + tail.size(), parent).ec != std::errc{}) continue;
-    parents[std::stoi(name)] = parent;
-  }
-  return parents;
-}
+#ifdef __linux__
+struct ProcessEntry {
+  int32_t pid = 0;
+  uint64_t start = 0;
+};
 
-std::vector<int32_t> processTree(int32_t root) {
-  const auto parents = processParents();
-  std::vector<int32_t> tree{root};
-  for (size_t position = 0; position < tree.size() && tree.size() < StackProcessLimit; ++position)
-    for (const auto &[pid, parent] : parents)
-      if (parent == tree[position] && std::find(tree.begin(), tree.end(), pid) == tree.end()) tree.push_back(pid);
-  return tree;
-}
+struct ProcessSnapshot {
+  std::vector<ProcessEntry> entries;
+  bool truncated = false;
+};
 
 std::string processName(int32_t pid) {
   std::ifstream comm("/proc/" + std::to_string(pid) + "/comm");
@@ -214,16 +196,69 @@ std::string processName(int32_t pid) {
   return name;
 }
 
-std::string runBounded(const std::vector<std::string> &command, std::chrono::milliseconds timeout) {
+std::optional<std::pair<uint64_t, int32_t>> processIdentity(int32_t pid) {
+  std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+  std::string line;
+  std::getline(stat, line);
+  const auto end = line.rfind(')');
+  if (end == std::string::npos) return std::nullopt;
+  std::istringstream fields(line.substr(end + 1));
+  char state = 0;
+  int32_t parent = 0;
+  int32_t group = 0;
+  if (!(fields >> state >> parent >> group)) return std::nullopt;
+  std::string ignored;
+  for (int field = 6; field <= 21; ++field)
+    if (!(fields >> ignored)) return std::nullopt;
+  uint64_t start = 0;
+  if (!(fields >> start)) return std::nullopt;
+  return std::pair{start, group};
+}
+
+ProcessSnapshot processGroup(int32_t leader) {
+  std::vector<ProcessEntry> found;
+  std::error_code error;
+  for (const auto &entry : std::filesystem::directory_iterator("/proc", error)) {
+    const auto name = entry.path().filename().string();
+    if (name.empty() || !std::all_of(name.begin(), name.end(), [](unsigned char character) { return std::isdigit(character); })) continue;
+    const auto pid = std::stoi(name);
+    const auto identity = processIdentity(pid);
+    if (!identity || identity->second != leader) continue;
+    found.push_back({.pid = pid, .start = identity->first});
+  }
+  std::sort(found.begin(), found.end(), [&](const ProcessEntry &left, const ProcessEntry &right) {
+    if ((left.pid == leader) != (right.pid == leader)) return left.pid == leader;
+    return left.pid < right.pid;
+  });
+  ProcessSnapshot snapshot;
+  snapshot.truncated = found.size() > StackProcessLimit;
+  found.resize(std::min(found.size(), StackProcessLimit));
+  snapshot.entries = std::move(found);
+  return snapshot;
+}
+
+bool processAlive(const ProcessEntry &process) {
+  const auto identity = processIdentity(process.pid);
+  return identity && identity->first == process.start;
+}
+#endif
+
+struct ToolOutput {
+  std::string text;
+  bool truncated = false;
+};
+
+ToolOutput runBounded(const std::vector<std::string> &command, std::chrono::milliseconds timeout) {
+  ToolOutput result;
   int pipeDescriptors[2];
-  if (::pipe(pipeDescriptors) != 0) return {};
+  if (::pipe(pipeDescriptors) != 0) return result;
   std::vector<std::string> storage(command);
   auto arguments = cStrings(storage);
   const pid_t child = ::fork();
   if (child < 0) {
     ::close(pipeDescriptors[0]);
     ::close(pipeDescriptors[1]);
-    return {};
+    return result;
   }
   if (child == 0) {
     ::setpgid(0, 0);
@@ -240,13 +275,12 @@ std::string runBounded(const std::vector<std::string> &command, std::chrono::mil
     std::_Exit(127);
   }
   ::close(pipeDescriptors[1]);
-  std::string output;
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   std::array<char, 4096> buffer{};
   bool killed = false;
   for (;;) {
     const auto now = std::chrono::steady_clock::now();
-    if (now >= deadline) {
+    if (now >= deadline || Interruption::stopRequested()) {
       killed = true;
       break;
     }
@@ -261,69 +295,77 @@ std::string runBounded(const std::vector<std::string> &command, std::chrono::mil
     if (ready == 0) continue;
     const auto count = ::read(pipeDescriptors[0], buffer.data(), buffer.size());
     if (count > 0) {
-      if (output.size() < StackOutputLimit)
-        output.append(buffer.data(), std::min(static_cast<size_t>(count), StackOutputLimit - output.size()));
+      const auto room = StackOutputLimit - result.text.size();
+      if (std::cmp_greater(count, room)) result.truncated = true;
+      result.text.append(buffer.data(), std::min(static_cast<size_t>(count), room));
     } else if (count == 0 || (errno != EINTR && errno != EAGAIN)) {
       break;
     }
   }
   ::close(pipeDescriptors[0]);
-  if (killed) {
-    ::kill(-child, SIGKILL);
-    ::kill(child, SIGKILL);
-    while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR) {
-    }
-  } else {
-    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    pid_t result = 0;
-    while ((result = ::waitpid(child, nullptr, WNOHANG)) == 0 && std::chrono::steady_clock::now() < until)
+  const auto reap = [&](pid_t process) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while (::waitpid(process, nullptr, WNOHANG) == 0 && std::chrono::steady_clock::now() < until)
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    if (result == 0) {
-      ::kill(-child, SIGKILL);
-      ::kill(child, SIGKILL);
-      while (::waitpid(child, nullptr, 0) < 0 && errno == EINTR) {
-      }
-    }
+  };
+  if (!killed) {
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    pid_t outcome = 0;
+    while ((outcome = ::waitpid(child, nullptr, WNOHANG)) == 0 && std::chrono::steady_clock::now() < until)
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    if (outcome != 0) return result;
   }
-  return output;
+  ::kill(-child, SIGKILL);
+  ::kill(child, SIGKILL);
+  reap(child);
+  return result;
 }
 
-// Returns the number of Julia processes signalled for a task backtrace.
+#ifdef __linux__
 size_t captureTimeoutStacks(int32_t leader, std::string_view tool, std::ostream *outputLog, const std::string &prefix) {
   const auto write = [&](const std::string &text) {
     if (outputLog) *outputLog << text << std::flush;
     else std::cerr << prefix << text;
   };
-  const auto tree = processTree(leader);
-  auto budget = StackCaptureBudget;
+  const auto snapshot = processGroup(leader);
   if (!tool.empty()) {
-    write(fmt::format("conformance: stack dump of the timed-out process tree ({} processes, {})\n", tree.size(), tool));
-    for (const auto pid : tree) {
-      write(fmt::format("== process {} ({}) ==\n", pid, processName(pid)));
-      if (budget <= std::chrono::milliseconds::zero()) {
-        write("conformance: stack dump time budget exhausted\n");
-        break;
-      }
-      const auto timeout = std::min(StackToolTimeout, budget);
-      const auto started = std::chrono::steady_clock::now();
-      const auto output =
-          runBounded(tool == "eu-stack" ? std::vector<std::string>{"eu-stack", "-n", "64", "--pid", std::to_string(pid)}
-                                        : std::vector<std::string>{"gdb", "-batch", "-nx", "-iex", "set debuginfod enabled off", "-p",
-                                                                   std::to_string(pid), "-ex", "thread apply all bt", "-ex", "detach"},
-                     timeout);
-      budget -= std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
-      if (output.empty()) write(fmt::format("conformance: no stack from {} for process {}\n", tool, pid));
-      else write(output.ends_with('\n') ? output : output + '\n');
-    }
+    write(fmt::format("conformance: stack dump of the timed-out process tree ({} processes, {})\n", snapshot.entries.size(), tool));
+    if (snapshot.truncated) write(fmt::format("conformance: stack dump truncated at {} processes\n", StackProcessLimit));
   }
   size_t signalled = 0;
-  for (const auto pid : tree) {
-    if (!processName(pid).starts_with("julia")) continue;
-    write(fmt::format("conformance: sending SIGQUIT to julia process {} for a task backtrace\n", pid));
-    if (::kill(pid, SIGQUIT) == 0) ++signalled;
+  for (const auto &process : snapshot.entries) {
+    if (Interruption::stopRequested()) return signalled;
+    if (!processAlive(process) || !processName(process.pid).starts_with("julia")) continue;
+    write(fmt::format("conformance: sending SIGQUIT to julia process {} for a task backtrace\n", process.pid));
+    if (::kill(process.pid, SIGQUIT) == 0) ++signalled;
+  }
+  auto budget = StackCaptureBudget;
+  for (const auto &process : snapshot.entries) {
+    if (tool.empty() || Interruption::stopRequested()) break;
+    if (budget <= std::chrono::milliseconds::zero()) {
+      write("conformance: stack dump time budget exhausted\n");
+      break;
+    }
+    if (!processAlive(process)) continue;
+    write(fmt::format("== process {} ({}) ==\n", process.pid, processName(process.pid)));
+    const auto timeout = std::min(StackToolTimeout, budget);
+    const auto started = std::chrono::steady_clock::now();
+    const auto output = runBounded(
+        tool == "eu-stack" ? std::vector<std::string>{"eu-stack", "-n", "64", "--pid", std::to_string(process.pid)}
+                           : std::vector<std::string>{"gdb", "-batch", "-nx", "-iex", "set debuginfod enabled off", "-p",
+                                                      std::to_string(process.pid), "-ex", "thread apply all bt", "-ex", "detach"},
+        timeout);
+    budget -= std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - started);
+    if (output.truncated)
+      write(fmt::format("conformance: stack output truncated at {} bytes for process {}\n", StackOutputLimit, process.pid));
+    if (output.text.empty()) write(fmt::format("conformance: no stack from {} for process {}\n", tool, process.pid));
+    else write(output.text.ends_with('\n') ? output.text : output.text + '\n');
   }
   return signalled;
 }
+#else
+size_t captureTimeoutStacks(int32_t, std::string_view, std::ostream *, const std::string &) { return 0; }
+#endif
 
 } // namespace
 
@@ -427,7 +469,6 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
       // Join a fresh process group so timeout cleanup reaches every descendant.
       ::setpgid(0, 0);
 #ifdef __linux__
-      // Yama only lets ancestors trace a process; the timeout stack tools are siblings.
       if (!stackToolName.empty()) ::prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY, 0, 0, 0);
 #endif
       const int devnull = ::open("/dev/null", O_RDONLY);
@@ -510,7 +551,7 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
   }
   if (expired && !Interruption::stopRequested() && captureTimeoutStacks(pid, stackToolName, outputLog, prefix) > 0) {
     const auto until = std::chrono::steady_clock::now() + JuliaBacktraceGrace;
-    while ((open[0] || open[1]) && std::chrono::steady_clock::now() < until) {
+    while ((open[0] || open[1]) && !Interruption::stopRequested() && std::chrono::steady_clock::now() < until) {
       const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
       consume(static_cast<int>(std::min<int64_t>(remaining, 100)));
     }

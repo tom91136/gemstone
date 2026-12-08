@@ -105,6 +105,14 @@ int main(int argc, char **argv) {
     for (;;)
       pause();
   }
+  if (argc > 1 && std::string_view(argv[1]) == "--julia-stubborn") {
+#ifdef __linux__
+    ::prctl(PR_SET_NAME, "julia", 0, 0, 0);
+#endif
+    std::signal(SIGQUIT, SIG_IGN);
+    for (;;)
+      pause();
+  }
   if (argc > 1 && std::string_view(argv[1]) == "--process-tree") {
     std::signal(SIGTERM, SIG_IGN);
     const auto child = fork();
