@@ -227,6 +227,39 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals((0 until 5).map(lane(raw, _, 1).head), Seq(0x1002, 0x1003, 0, 0, 0))
   }
 
+  test("GFX8 swizzled buffers check the offset against the stride") {
+    val gfx803        = Target("gfx803")
+    val word1         = (16L << 16) | (1L << 31)
+    val word3         = Identity | (4L << 15) | (4L << 12) | (1L << 19)
+    val (_, swizzled) = run(
+      gfx803,
+      5,
+      ascending,
+      program(
+        gfx803,
+        descriptor(word1, 8, word3) + clear + "v_mov_b32 v0, 0\nv_mov_b32 v1, 32\n",
+        bytes(0x00, 0x30, 0x50, 0xe0, 0x00, 0x02, 0x02, 0x0c)
+      )
+    )
+    assertEquals((0 until 5).map(lane(swizzled, _, 1).head), Seq(0, 0, 0, 0, 0))
+  }
+
+  test("GFX8 structured buffers check the scalar offset against NUM_RECORDS") {
+    val gfx803   = Target("gfx803")
+    val word3    = Identity | (4L << 15) | (4L << 12)
+    val (_, raw) = run(
+      gfx803,
+      5,
+      ascending,
+      program(
+        gfx803,
+        descriptor(16L << 16, 32, word3) + clear + "s_mov_b32 s12, 8\nv_mov_b32 v1, 28\n",
+        bytes(0x00, 0x10, 0x50, 0xe0, 0x01, 0x02, 0x02, 0x0c)
+      )
+    )
+    assertEquals((0 until 5).map(lane(raw, _, 1).head), Seq(0, 0, 0, 0, 0))
+  }
+
   test("RDNA2 format loads convert channels, apply selects, repeat missing channels and read SEL_1 outside") {
     val gfx1030 = Target("gfx1030")
     // buffer_load_format_xyzw v[2:5], v0, s[8:11], 0 idxen
