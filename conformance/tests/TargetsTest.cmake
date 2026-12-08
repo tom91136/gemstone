@@ -29,6 +29,12 @@ foreach(target_set IN LISTS build_profiles)
     message(FATAL_ERROR "Matrix configuration failed: ${output}\n${error}")
   endif()
   file(READ "${build}/build.ninja" graph)
+  # The support closure carries rocBLAS for every HIP route: the runtime exposes it to the vendor
+  # programs and interpreters, and rocBLAS cannot start without its Tensile library beside it.
+  string(REGEX MATCHALL "-DAMDGPU_ARCHITECTURES=[^ ]+ -DHIP_ENABLE_ROCBLAS=OFF" rocblas_disabled "${graph}")
+  if(rocblas_disabled)
+    message(FATAL_ERROR "A HIP route builds its support closure without rocBLAS: ${rocblas_disabled}")
+  endif()
   foreach(route IN LISTS routes)
     # SASS execution loads the fatbin artifact; PTX execution has its own PTX-only artifact.
     string(REGEX REPLACE "^cuda-sass/" "cuda/" artifact_route "${route}")
