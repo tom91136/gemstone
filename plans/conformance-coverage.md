@@ -12,11 +12,11 @@ Status: open. Items deferred from the vendor-suite and coverage expansion of the
 
 CI runs the `xlong` tier on the complete profile. Locally the merged tree passed conformance host ctest, native ctest, the Scala suites of every module, `conformance/codestyleLint`, `bonsaiAnalyse`, `lintSources` apart from 10 findings of bonsai rules that wait on bonsai tuning (CI does not load bonsai), and container builds of `hip/gfx1150`, `cuda/sm_120` and `openacc/sm_120`. Still owed:
 
-- The remaining complete-profile container builds and the package size check (last measured 4.69 GiB with `zstd -12 --long=30`; the PTX-only artifacts add an estimated 0.17 to 0.68 GiB; limit 10G).
+- The remaining complete-profile container builds (still owed locally) and the package size check: the complete-profile package of CI run 48251395005 (`e7800eee`, 40G unpacked) is 5.85 GiB packed with `zstd -12 --long=31` (`Package.cmake`), and 6.13 GiB re-packed from the same tree with `--long=30`; the 10G limit holds with room to spare. The last recorded figure was 4.69 GiB at `--long=30`, before the PTX-only artifacts and the newer routes.
 - The release tier `all` on emulated targets: the Level Zero CTS from about case 8896 (the earlier families are fixed, see item 1), the remaining 1 GB SVM variants (item 2), all `[release]` CUDA samples on `cuda-sass/sm_70`, `cuda-sass/sm_50` and metal `cuda-sass`.
 - `cuda-ptx/sm_70` emulated.
 - A wide emulated pass over SASS programs after the warp partition changes (item 13) and the legacy address rewrite (item 8).
-- One report mentioned a `hip/gfx908` complete-profile failure at `conformance/artifacts/Assemble.cmake:263` (`artifacts/hip/gfx908/artifact.toml`) without a log. The earlier full build passed gfx908; check the CI build.
+- One report mentioned a `hip/gfx908` complete-profile failure at `conformance/artifacts/Assemble.cmake:263` (`artifacts/hip/gfx908/artifact.toml`) without a log. Checked: hip/gfx908 builds in shard `amd-4` (`Shards.cmake`), and in CI run 48251395005 that job succeeded, as did all 27 amd build shards; the failure is not reproducible in the current CI build.
 
 ## Items
 
