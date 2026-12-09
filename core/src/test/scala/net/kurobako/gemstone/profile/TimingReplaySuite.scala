@@ -25,8 +25,9 @@ class TimingReplaySuite extends Suite {
     def eachLane(each: (Int >= 0) => Unit): Unit = lanes.foreach(each)
   }
 
-  private val warp: Vec[Int >= 0] = Vec.tabulate(32)(_.unsafe[Int >= 0])
-  private val hold                = Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = false))
+  private val warp: Vec[Int >= 0]  = Vec.tabulate(32)(_.unsafe[Int >= 0])
+  private val warp1: Vec[Int >= 0] = Vec.tabulate(32)(index => (index + 32).unsafe[Int >= 0])
+  private val hold                 = Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = false))
 
   private def at(address: Long): Fault.Location =
     Fault.Location(
@@ -78,17 +79,17 @@ class TimingReplaySuite extends Suite {
     val recorder = ProfileRecorder()
     val first    = MachineUnit(Coordinates(0, 0, 0), 0, 32.unsafe[Int >= 0], MachineUnit.State.Running)
     val second   = first.copy(ordinal = 1.unsafe[Int >= 0])
-    def record(unit: MachineUnit, address: Long, ordinal: Long): Unit = {
+    def record(unit: MachineUnit, lanes: Vec[Int >= 0], address: Long, ordinal: Long): Unit = {
       val owner = unit
-      val state = new State(ordinal, owner.ordinal, warp, "IADD3 R1, R1, R1, R1") {
+      val state = new State(ordinal, owner.ordinal, lanes, "IADD3 R1, R1, R1, R1") {
         override def unit: MachineUnit = owner
       }
       assertEquals(recorder.instruction(at(address), state), Right(()))
     }
-    record(first, 0x10L, 0L)
-    record(second, 0x18L, 1L)
-    record(first, 0x20L, 2L)
-    record(second, 0x28L, 3L)
+    record(first, warp, 0x10L, 0L)
+    record(second, warp1, 0x18L, 1L)
+    record(first, warp, 0x20L, 2L)
+    record(second, warp1, 0x28L, 3L)
     val result = replay(recorder, Some(PipelineSimulator.Placement(Vec(2, 0, 0, 0))))
     assertEquals(result.entries.map(entry => entry.warp -> entry.begin), Vec(0 -> 0L, 1 -> 1L, 0 -> 2L, 1 -> 3L))
     assertEquals(result.counters.stalls.get(TimingReplay.Stall.IssueSlot), Some(3L))
@@ -180,15 +181,21 @@ class TimingReplaySuite extends Suite {
     val recorder = ProfileRecorder()
     val first    = MachineUnit(Coordinates(0, 0, 0), 0, 32.unsafe[Int >= 0], MachineUnit.State.Running)
     val second   = first.copy(ordinal = 1.unsafe[Int >= 0])
-    def record(unit: MachineUnit, address: Long, ordinal: Long, text: String, schedule: Option[Schedule]): Long = {
+    def record(
+        unit: MachineUnit,
+        lanes: Vec[Int >= 0],
+        address: Long,
+        ordinal: Long,
+        text: String,
+        schedule: Option[Schedule]
+    ): Unit = {
       val owner = unit
-      val state = new State(ordinal, owner.ordinal, warp, text, schedule) {
+      val state = new State(ordinal, owner.ordinal, lanes, text, schedule) {
         override def unit: MachineUnit = owner
       }
       assertEquals(recorder.instruction(at(address), state), Right(()))
-      ordinal
     }
-    record(first, 0x10L, 0L, "bar.sync 0;", hold)
+    record(first, warp, 0x10L, 0L, "bar.sync 0;", hold)
     recorder.transition(MachineEvent(
       first,
       MachineEvent.Kind.Blocked(MachineUnit.Reason.Barrier("0")),
@@ -197,20 +204,21 @@ class TimingReplaySuite extends Suite {
     ))
     record(
       second,
+      warp1,
       0x18L,
       1L,
       "IADD3 R1, R1, R1, R1",
       Some(Schedule.Encoded(4.unsafe[Int in 0 ~ 15], writeBarrier = false))
     )
-    record(second, 0x20L, 2L, "bar.sync 0;", hold)
+    record(second, warp1, 0x20L, 2L, "bar.sync 0;", hold)
     recorder.transition(MachineEvent(
       second,
       MachineEvent.Kind.Blocked(MachineUnit.Reason.Barrier("0")),
       2L,
       Some(at(0x20L))
     ))
-    record(first, 0x28L, 3L, "IADD3 R1, R1, R1, R1", hold)
-    record(second, 0x30L, 4L, "IADD3 R1, R1, R1, R1", hold)
+    record(first, warp, 0x28L, 3L, "IADD3 R1, R1, R1, R1", hold)
+    record(second, warp1, 0x30L, 4L, "IADD3 R1, R1, R1, R1", hold)
     val result = replay(recorder, Some(PipelineSimulator.Placement(Vec(1, 1, 0, 0))))
     assertEquals(result.entries.map(_.begin), Vec(0L, 0L, 4L, 5L, 5L))
     assertEquals(result.counters.stalls.get(TimingReplay.Stall.Barrier), Some(4L))

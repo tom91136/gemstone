@@ -144,6 +144,7 @@ object TimingReplay {
 
   private val PipeCount = Pipe.values.length
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class Warp(val index: Int, val partition: Int, val workgroup: Coordinates, val steps: Vec[Step]) {
     var position: Int                    = 0
     var next: Long                       = 0L
@@ -160,6 +161,7 @@ object TimingReplay {
   private case class WaitGroups(count: Long)                extends Block
   private case class Parked(target: Long)                   extends Block
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class BarrierState {
     var arrivals: Long         = 0L
     var expected: Long         = 0L
@@ -265,7 +267,8 @@ object TimingReplay {
 
     override def issue(issue: ProfileStream.Issue): Unit = {
       flush()
-      current = Some((issue.workgroup, issue.unit.raw))
+      val subgroup = issue.lanes.headOption.fold(issue.unit.raw)(lane => lane.raw / issue.subgroupSize.raw)
+      current = Some((issue.workgroup, subgroup))
       instruction = issue.instruction.raw
       lanes = issue.lanes.size
       issued = issue.issued
@@ -379,6 +382,7 @@ object TimingReplay {
     run(architecture, warps, stream.instructions, limit)
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def choose(
       units: Vector[((Coordinates, Int), Vec[Step])],
       resident: Int
@@ -405,7 +409,7 @@ object TimingReplay {
     if (kept.isEmpty) units.take(math.max(1, resident)) else kept.toVector
   }
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def run(
       architecture: Architecture,
       warps: Vec[Warp],
@@ -454,7 +458,8 @@ object TimingReplay {
       if (resource < PipeCount) architecture.pipeQueue.get(Pipe.values(resource)).fold(0)(_.value) else 0
 
     def resourceKey(warp: Warp, resource: Int): Int =
-      if (resource < PipeCount) resource * partitions + warp.partition else resource
+      if (resource < PipeCount) resource * partitions + warp.partition
+      else PipeCount * partitions + (resource - PipeCount)
 
     def accepts(key: Int, resource: Int, t: Long): Boolean =
       busy.getOrElse(key, 0L) <= t || queued.get(key).fold(0)(_.count(_ > t)) < depth(resource)
@@ -468,23 +473,26 @@ object TimingReplay {
         val per  = if (shared) 1 else partitions
         demands += Demand(pipe.ordinal, math.ceil(step.lanes.toDouble * per / rate.value).toLong, rate.source)
       }
-      val sectorCount = step.accesses.map(sectors(_, architecture)).sum
-      if (sectorCount > 0L)
-        demands += Demand(
-          PipeCount,
-          math.ceil(sectorCount / rates.loadStore.value).toLong,
-          ProfileReport.sectorSourceOf(architecture)
-        )
-      val waveCount = step.accesses.map(wavefronts(_, architecture)).sum
-      if (waveCount > 0L)
-        demands += Demand(
-          PipeCount + 1,
-          math.ceil(waveCount / rates.shared.value).toLong,
-          ProfileReport.conflictSourceOf(architecture)
-        )
-      rates.loads.foreach { rate =>
-        if (step.accesses.exists(_.kind == AccessKind.Read))
-          demands += Demand(PipeCount + 2, math.ceil(1.0 / rate.value).toLong, rate.source)
+      // an asynchronous transfer's traffic is served by its own service time, not again by the synchronous pipes
+      if (!step.async.exists(_.kind == AsyncKind.Transfer)) {
+        val sectorCount = step.accesses.map(sectors(_, architecture)).sum
+        if (sectorCount > 0L)
+          demands += Demand(
+            PipeCount,
+            math.ceil(sectorCount / rates.loadStore.value).toLong,
+            ProfileReport.sectorSourceOf(architecture)
+          )
+        val waveCount = step.accesses.map(wavefronts(_, architecture)).sum
+        if (waveCount > 0L)
+          demands += Demand(
+            PipeCount + 1,
+            math.ceil(waveCount / rates.shared.value).toLong,
+            ProfileReport.conflictSourceOf(architecture)
+          )
+        rates.loads.foreach { rate =>
+          if (step.accesses.exists(_.kind == AccessKind.Read))
+            demands += Demand(PipeCount + 2, math.ceil(1.0 / rate.value).toLong, rate.source)
+        }
       }
       Vec.from(demands)
     }
@@ -531,10 +539,12 @@ object TimingReplay {
     }
 
     def transfer(warp: Warp, target: Long, bytes: Long, t: Long): Long = {
-      val read   = math.ceil(bytes.toDouble / rates.loadStore.value).toLong
-      val write  = math.ceil(bytes.toDouble / rates.shared.value).toLong
-      val cycles = math.max(read, write).max(1L)
-      val start  = math.max(t, asyncBusy)
+      val sectorBytes = architecture.global.sectorBytes.value
+      val bankBytes   = architecture.shared.count.value * architecture.shared.bankBytes.value
+      val read        = math.ceil(bytes.toDouble / (rates.loadStore.value * sectorBytes)).toLong
+      val write       = math.ceil(bytes.toDouble / bankBytes.toDouble / rates.shared.value).toLong
+      val cycles      = math.max(read, write).max(1L)
+      val start       = math.max(t, asyncBusy)
       asyncBusy = start + cycles
       val latency = math.round(architecture.latency.global._1.value)
       val done    = start + cycles + latency

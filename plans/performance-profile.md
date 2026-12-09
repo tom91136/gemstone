@@ -1,6 +1,6 @@
 # Performance Profile Model
 
-Status: F0, F1 and F2 done, as recorded in `performance-profile-resume.md`. F3 and F4 are not scheduled. Everything this work needs to know about the repository is in this file; "What already exists" summarises the machine semantics it builds on.
+Status: F0, F1 and F2 are done as recorded in `performance-profile-resume.md`, F3 is done in `cost-model.md`, and F4 is done as an offline timing replay (`core/.../profile/TimingReplay.scala`, `TimingReport.scala`), validated by timing pipelined cp.async kernels on the RTX 4060 Ti. Nsight Compute warp-state sampling is not available in this environment (ncu 2022.1.1 predates sm_89), so that half of the F4 validation stays open. F5 is not started. Everything this work needs to know about the repository is in this file; "What already exists" summarises the machine semantics it builds on.
 
 ## Goal
 
@@ -60,7 +60,7 @@ Hardware and probes:
 
 Missing:
 - per-architecture instruction cost tables (F3);
-- any notion of time: async work completes at issue, so overlap cannot be seen (F4);
+- any notion of time in the VM: async work still completes at issue, so overlap is only visible to the offline replay (F4);
 - user-named probe points.
 
 ## Architecture
@@ -145,9 +145,11 @@ This runs as a replay over the recorded event stream, offline from VM execution,
 
 ### F4: timing model and pipelining
 
-- The event-driven replay: scoreboard, scheduler slots, async completion events, memory service time.
-- Overlap analysis for `cp.async`, TMA and bulk pipelines, `mbarrier` waits and double buffering.
-- Validate the ranking of stall reasons and the overlap ratio against Nsight Compute warp-state sampling on sm_89 for a set of pipelined kernels (CUTLASS-style GEMM, stencil, reduction).
+Done: the event-driven replay (`TimingReplay`) runs offline over a recorded launch, so no execute path changed. Each subgroup is a unit with its recorded issue sequence; a partition issues at most its share of `Throughput.issues` per cycle, round robin; a register read waits for the write that produces it, at the latency of `NvidiaLatency`, `Architecture.pipeLatency` or the memory tier; memory requests take the load-store, shared and loads rates and the space's latency; a `Transfer` completes on its barrier or group after a bandwidth-limited service time plus the latency floor; `Commit`, `WaitGroups`, mbarrier `Expect`/`Arrive`/`Complete`/`Wait` and workgroup barrier parks block the unit until their event fires.
+
+Overlap analysis is reported by `TimingReport`: the async overlap ratio (cycles with a transfer in flight and an issue, over cycles with a transfer in flight), transfers in flight, distinct shared buffers written (a double buffer shows two), waits and blocked cycles, and stall cycles by reason and by instruction. `benchmarks timing <case> --architecture <target>` prints the summary and `--json` the schema.
+
+Validated by timing rather than Nsight Compute: ncu 2022.1.1 on this host does not support sm_89 (`--list-chips` has no AD106, and profiling fails with "Profiling is not supported on device 0"), and no newer ncu is installed. `TimingValidationSuite` runs two one-warp cp.async pipelines in the VM (512 bytes into shared plus 32 FFMAs on the copied value per round) and compares the replay with `clock64` rows measured on the RTX 4060 Ti: 134.08 cycles per round serial and 95.04 overlapped. The replay reproduces their ranking and ranks the double buffer's overlap ratio above the serial pipeline's; absolute cycles and the exact serial-over-overlapped ratio are outside the 25 percent tolerance, because the asynchronous copy engine is modelled with the L1 latency floor and the compute block issues one instruction per cycle. That gap is recorded here rather than fitted.
 
 ### F5: more architectures and polish
 
