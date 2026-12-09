@@ -133,10 +133,14 @@ struct LaunchEnter {
   CUstream stream;
   CUmodule module;
   CUfunction function;
-  uint32_t grid[3];
-  uint32_t block[3];
+  uint64_t gridXY;
+  uint64_t blockXY;
+  uint64_t depths;
   uint64_t launch;
-  uint64_t reserved[4];
+  uint64_t descriptorA;
+  uint64_t reserved10;
+  uint64_t descriptorB;
+  uint64_t reserved12;
   uint64_t reportable;
 };
 
@@ -531,8 +535,9 @@ TEST_CASE("CUDA driver tools subscriber hears each launch begin and end", "[cuda
     CHECK(enter.context == context);
     CHECK(enter.module == module);
     CHECK(enter.function == function);
-    CHECK(std::vector<uint32_t>(enter.grid, enter.grid + 3) == std::vector<uint32_t>{2, 3, 4});
-    CHECK(std::vector<uint32_t>(enter.block, enter.block + 3) == std::vector<uint32_t>{5, 6, 7});
+    CHECK(enter.gridXY == ((uint64_t{3} << 32) | 2));
+    CHECK(enter.blockXY == ((uint64_t{6} << 32) | 5));
+    CHECK(enter.depths == ((uint64_t{4} << 32) | 7));
     const auto exit = subscriber.deliveries[first + 1].as<LaunchExit>();
     CHECK(exit.size == 0x40);
     CHECK(exit.context == context);

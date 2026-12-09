@@ -1667,31 +1667,59 @@ struct ToolsModuleUnloadingParams {
 };
 static_assert(sizeof(ToolsModuleUnloadingParams) == 0x28);
 
+struct ToolsLaunchRecord {
+  std::array<uint64_t, 128> words{};
+};
+
+struct ToolsLaunchTail {
+  uint64_t reportable = 1;
+  std::array<uint64_t, 3> reserved{};
+  uint64_t flag = uint64_t{1} << 32;
+  std::array<uint64_t, 9> reserved2{};
+  uint64_t gridXHigh{};
+  uint64_t gridYZ{};
+  uint64_t reserved3{};
+  uint64_t gridXHighAgain{};
+  uint64_t gridYZAgain{};
+};
+
 struct ToolsLaunchBeginParams {
-  uint32_t size = sizeof(ToolsLaunchBeginParams);
+  uint32_t size = 0x100;
+  uint32_t reserved0{};
   CUcontext context{};
   CUstream stream{};
   CUmodule module{};
   CUfunction function{};
-  std::array<uint32_t, 3> grid{};
-  std::array<uint32_t, 3> block{};
+  uint64_t grid{};
+  uint64_t block{};
+  uint64_t depths{};
   uint64_t launch{};
-  std::array<uint64_t, 4> reserved{};
-  uint64_t reportable = 1;
-  std::array<uint64_t, 18> trailing{};
+  uint64_t descriptorA{};
+  uint64_t reserved10{};
+  uint64_t descriptorB{};
+  uint64_t reserved12{};
+  ToolsLaunchTail tail{};
 };
 static_assert(sizeof(ToolsLaunchBeginParams) == 0x100);
 
 struct ToolsLaunchEndParams {
-  uint32_t size = sizeof(ToolsLaunchEndParams);
+  uint32_t size = 0x40;
+  uint32_t reserved0{};
   CUcontext context{};
   CUstream stream{};
   CUmodule module{};
   CUfunction function{};
   uint64_t launch{};
-  std::array<uint64_t, 2> reserved{};
+  uint64_t descriptorB{};
+  uint64_t launchAgain{};
+  uint64_t descriptorBAgain{};
+  uint64_t descriptorA{};
+  uint64_t reserved10{};
+  uint64_t descriptorBAgain2{};
+  uint64_t reserved12{};
+  ToolsLaunchTail tail{};
 };
-static_assert(sizeof(ToolsLaunchEndParams) == 0x40);
+static_assert(sizeof(ToolsLaunchEndParams) == 0x100);
 
 constexpr uint32_t ToolsDriverDomain = 6;
 static_assert(cupti::DriverCallbackCount <= ToolsDomainCallbackCounts[ToolsDriverDomain]);
@@ -1716,6 +1744,29 @@ struct ToolsDriverApiParams {
 static_assert(sizeof(ToolsDriverApiParams) == 0x68);
 
 std::atomic<uint64_t> toolsLaunches{0};
+
+void fillLaunchRecord(ToolsLaunchRecord &record, uint64_t launch, std::array<unsigned, 3> grid, std::array<unsigned, 3> block,
+                      unsigned shared) {
+  auto &words = record.words;
+  words[4] = launch;
+  words[18] = (uint64_t{grid[1]} << 32) | grid[0];
+  words[19] = (uint64_t{grid[0]} << 32) | grid[2];
+  words[20] = (uint64_t{grid[2]} << 32) | grid[1];
+  words[21] = (uint64_t{block[1]} << 32) | block[0];
+  words[22] = block[2];
+  words[40] = uint64_t{shared} << 32;
+  words[72] = grid[1];
+  words[73] = grid[2];
+  words[74] = block[0];
+  words[78] = block[2];
+  words[79] = shared;
+  words[86] = grid[0];
+  words[88] = block[2];
+  words[89] = shared;
+  words[102] = block[1];
+  words[103] = block[2];
+  words[104] = shared;
+}
 
 template <class Params> void toolsNotify(uint32_t domain, uint32_t callback, const Params &params) {
   ToolsCallback deliver = nullptr;
@@ -6713,15 +6764,32 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
     const auto number = ++toolsLaunches;
     auto *const context = entry->module->context;
     auto *const module = reinterpret_cast<CUmodule>(entry->module);
-    if (observed)
+    CUstream reported = stream ? stream : reinterpret_cast<CUstream>(&commands());
+    const std::array<unsigned, 3> grid{gridX, gridY, gridZ};
+    const std::array<unsigned, 3> block{blockX, blockY, blockZ};
+    const ToolsLaunchTail tail{.gridXHigh = uint64_t{gridX} << 32,
+                               .gridYZ = (uint64_t{gridZ} << 32) | gridY,
+                               .gridXHighAgain = uint64_t{gridX} << 32,
+                               .gridYZAgain = (uint64_t{gridZ} << 32) | gridY};
+    ToolsLaunchRecord record{};
+    std::array<uint64_t, 2> descriptorA{};
+    uint64_t descriptorB = 0;
+    if (observed) {
+      fillLaunchRecord(record, number, grid, block, sharedMemoryBytes);
+      descriptorB = reinterpret_cast<uint64_t>(&record);
       toolsNotify(ToolsLaunchDomain, ToolsLaunchBegin,
                   ToolsLaunchBeginParams{.context = context,
-                                         .stream = stream,
+                                         .stream = reported,
                                          .module = module,
                                          .function = function,
-                                         .grid = {gridX, gridY, gridZ},
-                                         .block = {blockX, blockY, blockZ},
-                                         .launch = number});
+                                         .grid = (uint64_t{gridY} << 32) | gridX,
+                                         .block = (uint64_t{blockY} << 32) | blockX,
+                                         .depths = (uint64_t{gridZ} << 32) | blockZ,
+                                         .launch = number,
+                                         .descriptorA = reinterpret_cast<uint64_t>(&descriptorA),
+                                         .descriptorB = descriptorB,
+                                         .tail = tail});
+    }
     const auto queued = enqueueCommand(
         stream, Kind::Kernel,
         [launch = std::move(launch), encoding = entry->module->encoding] -> int32_t {
@@ -6735,7 +6803,18 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
         std::move(kept));
     if (observed)
       toolsNotify(ToolsLaunchDomain, ToolsLaunchEnd,
-                  ToolsLaunchEndParams{.context = context, .stream = stream, .module = module, .function = function, .launch = number});
+                  ToolsLaunchEndParams{.context = context,
+                                       .stream = reported,
+                                       .module = module,
+                                       .function = function,
+                                       .launch = number,
+                                       .descriptorB = descriptorB,
+                                       .launchAgain = number,
+                                       .descriptorBAgain = descriptorB,
+                                       .descriptorA = reinterpret_cast<uint64_t>(&descriptorA),
+                                       .reserved10 = stream ? uint64_t{1} : uint64_t{0},
+                                       .descriptorBAgain2 = descriptorB,
+                                       .tail = tail});
     return queued;
   } catch (...) {
     return CUDA_ERROR_UNKNOWN;

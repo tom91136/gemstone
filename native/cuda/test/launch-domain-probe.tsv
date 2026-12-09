@@ -1,0 +1,59 @@
+# RTX 4060 Ti (AD106, sm_89), NVIDIA driver 620.85.02, CUPTI 2026.2.1.
+# Launch-domain (subscriber domain 3) deliveries recorded from the real driver for an
+# identity kernel (probe /var/tmp/gs/t337/probe/descriptors3.log). The words are the callback
+# parameter structure: 0x100 bytes at launch begin (callback 1), 0x70 at launch end
+# (callback 9) although end w0 says 0x40.
+# ? is not asserted (a pointer or an unidentified word); <context>, <module> and <function>
+# are the delivery's handles; <stream> is the created stream the launch used;
+# <default-stream> is any non-zero object for a launch on the default stream;
+# <launch> is the launch serial, the same value in begin w8, end w5 and end w7 and never
+# zero; <descriptorA> and <descriptorB> are the pointers in begin w9/w11, and end w9 must
+# repeat <descriptorA> while end w6/w8/w11 repeat <descriptorB>.
+# The end rows stop at w13: the driver's end structure is 0x70 bytes (CUPTI reads w0..w13)
+# even though its w0 field says 0x40, and w14..w31 are leftover begin words.
+launch	callback	w0	w1	w2	w3	w4	w5	w6	w7	w8	w9	w10	w11	w12	w13	w14	w15	w16	w17	w18	w19	w20	w21	w22	w23	w24	w25	w26	w27	w28	w29	w30	w31
+identity	begin	100	<context>	<default-stream>	<module>	<function>	100000001	100000001	100000001	<launch>	<descriptorA>	0	<descriptorB>	0	1	0	0	0	100000000	0	0	0	0	0	0	0	0	0	100000000	100000001	0	100000000	100000001
+identity	end	40	<context>	<default-stream>	<module>	<function>	<launch>	<descriptorB>	<launch>	<descriptorB>	<descriptorA>	0	<descriptorB>	0	1
+geometry	begin	100	<context>	<stream>	<module>	<function>	300000002	600000005	400000007	<launch>	<descriptorA>	0	<descriptorB>	0	1	0	0	0	100000000	0	0	0	0	0	0	0	0	0	200000000	400000003	0	200000000	400000003
+geometry	end	40	<context>	<stream>	<module>	<function>	<launch>	<descriptorB>	<launch>	<descriptorB>	<descriptorA>	1	<descriptorB>	0	1
+
+# Launch record B (begin w11, repeated by end w6/w8/w11), words identified by varying one
+# launch dimension at a time. ? is not asserted. gridX/gridY/gridZ are the launch grid,
+# blockX/blockY/blockZ the block, shared the dynamic shared memory bytes.
+launch	record	index	value
+identity	B	4	<launch>
+identity	B	18	100000001
+identity	B	19	100000001
+identity	B	20	100000001
+identity	B	21	100000001
+identity	B	22	1
+identity	B	40	0
+identity	B	72	1
+identity	B	73	1
+identity	B	74	1
+identity	B	78	1
+identity	B	79	0
+identity	B	86	1
+identity	B	88	1
+identity	B	89	0
+identity	B	102	1
+identity	B	103	1
+identity	B	104	0
+geometry	B	4	<launch>
+geometry	B	18	300000002
+geometry	B	19	200000004
+geometry	B	20	400000003
+geometry	B	21	600000005
+geometry	B	22	7
+geometry	B	40	8000000000
+geometry	B	72	3
+geometry	B	73	4
+geometry	B	74	5
+geometry	B	78	7
+geometry	B	79	80
+geometry	B	86	2
+geometry	B	88	7
+geometry	B	89	80
+geometry	B	102	6
+geometry	B	103	7
+geometry	B	104	80
