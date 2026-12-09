@@ -59,7 +59,7 @@ object SASSBlockCost {
           resources <- stream.resources.toRight("the recording holds no launch")
         } yield resources
     }
-  } yield new SASSBlockCost(module, name, target, architecture, table, launch, original, resources)
+  } yield new SASSBlockCost(image, module, name, target, architecture, table, launch, original, resources)
 
   private def staticResources(
       module: Cubin.Module,
@@ -93,6 +93,7 @@ object SASSBlockCost {
 }
 
 final class SASSBlockCost private (
+    image: Vec[Byte],
     module: Cubin.Module,
     name: NonEmpty[String],
     target: Target,
@@ -184,10 +185,9 @@ final class SASSBlockCost private (
       replacement: Vec[DecodedInstruction]
   ): Either[String, Vec[DecodedInstruction]] = relaid(window, replacement)
 
-  /** `instructions` with the control words of every path regenerated, and the static view that gives. */
-  private def scheduled(instructions: Vec[DecodedInstruction]): Either[String, Static] = {
-    val function = Map(name -> Vec(DecodedFunction(name.raw, instructions)))
-    load(module, name, function).flatMap { laid =>
+  /** `instructions` with the control words of every path regenerated. */
+  private def regenerate(instructions: Vec[DecodedInstruction]): Either[String, Vec[DecodedInstruction]] =
+    load(module, name, Map(name -> Vec(DecodedFunction(name.raw, instructions)))).flatMap { laid =>
       val schedule = mutable.HashMap.empty[Int, Scheduling]
       val failures = Vec.newBuilder[String]
       ControlWords.paths(laid.graph, laid.uses, laid.instructions).foreach { path =>
@@ -196,14 +196,53 @@ final class SASSBlockCost private (
           case Right(words) => words.zipWithIndex.foreach((word, index) => schedule(path.first + index) = word)
         }
       }
-      failures.result().headOption.toLeft(()).flatMap { _ =>
-        val regenerated = laid.instructions.zipWithIndex.map((instruction, index) =>
+      failures.result().headOption.toLeft(()).map { _ =>
+        laid.instructions.zipWithIndex.map((instruction, index) =>
           instruction.copy(scheduling = schedule.get(index).orElse(instruction.scheduling))
         )
-        load(module, name, Map(name -> Vec(DecodedFunction(name.raw, regenerated))))
       }
     }
+
+  /** `instructions` with the control words of every path regenerated, and the static view that gives. */
+  private def scheduled(instructions: Vec[DecodedInstruction]): Either[String, Static] =
+    regenerate(instructions).flatMap(regenerated =>
+      load(module, name, Map(name -> Vec(DecodedFunction(name.raw, regenerated))))
+    )
+
+  private def encode(instructions: Vec[DecodedInstruction]): Either[String, Vec[Byte]] = {
+    val size  = instructions.lastOption.fold(0)(_.address.raw + 16)
+    val bytes = new Array[Byte](size)
+    instructions.foldLeft[Either[String, Unit]](Right(()))((found, instruction) =>
+      found.flatMap { _ =>
+        def missing(what: String): String = s"${text(instruction)} at ${instruction.address} has no $what"
+        for {
+          word       <- instruction.encodingWord.toRight(missing("encoding"))
+          scheduling <- instruction.scheduling.toRight(missing("schedule"))
+        } yield {
+          val patched = ControlWords.encode(word, scheduling)
+          (0 until 16).foreach(index =>
+            bytes(instruction.address.raw + index) = ((patched >> (8 * index)) & 0xff).toByte
+          )
+        }
+      }
+    ).map(_ => Vec.unsafeWrapArray(bytes))
   }
+
+  /** The cubin with `window` replaced by `replacement` and the control words of every path of the kernel regenerated.
+    * The kernel must be the whole of its text section, starting at its first instruction, and its text relocations (if
+    * any) must be resolvable from the new layout, which [[Cubin.replaceKernel]] decides.
+    */
+  def rewritten(window: Window, replacement: Vec[DecodedInstruction]): Either[String, Vec[Byte]] = for {
+    laid <- relaid(window, replacement)
+    _    <- Either.cond(
+      laid.headOption.exists(_.address.raw == 0),
+      (),
+      s"kernel $name does not start at the first instruction of its text section"
+    )
+    regenerated <- regenerate(laid)
+    bytes       <- encode(regenerated)
+    replaced    <- Cubin.replaceKernel(image, name, bytes).left.map(_.raw)
+  } yield replaced
 
   private def costed(
       laid: Static,

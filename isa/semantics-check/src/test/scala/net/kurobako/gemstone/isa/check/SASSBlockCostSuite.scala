@@ -285,6 +285,32 @@ class SASSBlockCostSuite extends Suite {
     }
   }
 
+  test("a rewrite is emitted with the control words the table requires of every path") {
+    val cost                        = SASSBlockCost.of(loops, sum, targetName, launch).fold(fail(_), identity)
+    val original                    = body(loops, tail)
+    val emitted                     = cost.rewritten(tail, original.take(original.size - 1)).fold(fail(_), identity)
+    val (graph, uses, instructions) = SASSModel.staticCode(emitted, sum).fold(fail(_), identity)
+    assertEquals(instructions.size, SASSModel.staticCode(loops, sum).fold(fail(_), _._3.size) - 1)
+    val table = ControlWords.tables("sm_89")
+    ControlWords.paths(graph, uses, instructions).foreach { path =>
+      val schedule = instructions.slice(path.first, path.first + path.steps.size).flatMap(_.scheduling)
+      assertEquals(schedule.size, path.steps.size)
+      assertEquals(ControlWords.violations(table, path, schedule), Vec.empty[(Int, String)])
+    }
+  }
+
+  test("a rewrite the anchors refuse is not emitted") {
+    val image = laidOver(
+      """IADD3 R2, R2, 0x1, RZ ;
+        |IADD3 R4, R2, 0x2, RZ ;
+        |LEPC R0 ;
+        |EXIT ;
+        |""".stripMargin
+    )
+    val window = Window(0, 0, 1, Set.empty, Set.empty)
+    assert(costOf(image).rewritten(window, decoded(image).take(1)).isLeft)
+  }
+
   test("a rewrite whose memory instructions the recorded launch does not cover is refused with the reason") {
     val window = Window(tail.block, 108, 111, Set.empty, Set.empty)
     val code   = body(loops, window)
