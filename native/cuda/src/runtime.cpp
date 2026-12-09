@@ -2915,6 +2915,50 @@ CUresult toolsFunctionSymbol(CUfunction function, uint64_t *index) {
   return CUDA_SUCCESS;
 }
 
+constexpr uint64_t ToolsLaunchRecordFlag = 0x80000;
+
+CUresult toolsLaunchAccept(CUfunction function, uint64_t *out, uint32_t, uint32_t, uint32_t, uint64_t) {
+  if (!findFunction(function)) return CUDA_ERROR_INVALID_HANDLE;
+  if (!out) return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsLaunchRecordBegin(uint64_t *record, CUfunction function, CUstream, uint32_t, uint32_t, uint32_t) {
+  if (!findFunction(function)) return CUDA_ERROR_INVALID_HANDLE;
+  if (!record) return CUDA_ERROR_INVALID_VALUE;
+  record[59] = ToolsLaunchRecordFlag;
+  record[60] = reinterpret_cast<uintptr_t>(record);
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsLaunchRecordInfo(uint64_t *record, CUfunction function, uint64_t *info, uint32_t, uint32_t, uint32_t) {
+  if (!findFunction(function)) return CUDA_ERROR_INVALID_HANDLE;
+  if (!record || !info) return CUDA_ERROR_INVALID_VALUE;
+  const uint64_t gridX = record[18] & 0xffffffff;
+  const uint64_t gridY = record[18] >> 32;
+  const uint64_t gridZ = record[19] & 0xffffffff;
+  const uint64_t blockX = record[21] & 0xffffffff;
+  const uint64_t blockY = record[21] >> 32;
+  const uint64_t blockZ = record[22];
+  info[7] = blockX | (blockY << 32);
+  info[8] = blockZ | (gridX << 32);
+  info[9] = gridY | (gridZ << 32);
+  info[20] = info[7];
+  info[21] = info[8];
+  info[22] = info[9];
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsStreamContext(CUstream stream, uint64_t *out, uint64_t, uint64_t, uint64_t, uint64_t) {
+  if (!out) return CUDA_ERROR_INVALID_VALUE;
+  CUcontext context = nullptr;
+  if (const auto owner = toolsStreamOwner(stream)) context = *owner;
+  else context = activeContext();
+  if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
+  *out = reinterpret_cast<uintptr_t>(context);
+  return CUDA_SUCCESS;
+}
+
 struct ToolsModuleInfo {
   uint32_t size;
   uint32_t version;
@@ -3818,13 +3862,18 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {27, slotFunction(toolsModuleFlavour)},
       {28, slotFunction(toolsModuleLoad)},
       {39, slotFunction(toolsFunctionAddress)},
+      {54, slotFunction(toolsLaunchAccept)},
       {55, slotFunction(toolsFunctionSymbol)},
       {62, slotFunction(toolsModuleImage)},
-      {65, slotFunction(toolsModuleOrigin)}}},
+      {65, slotFunction(toolsModuleOrigin)},
+      {67, slotFunction(toolsLaunchRecordInfo)},
+      {68, slotFunction(toolsLaunchRecordBegin)},
+      {85, slotFunction(toolsLaunchAccept)}}},
     {"21318c60971432488ca641ff7324c8f2",
      {{3, slotFunction(toolsContextDevice)},
       {4, slotFunction(driverMetadataQuery)},
       {8, slotFunction(toolsContextLevel)},
+      {20, slotFunction(toolsStreamContext)},
       {30, slotFunction(toolsContextProfilingObject)},
       {35, slotFunction(toolsContextModules)},
       {1, slotFunction(toolsStreamWait)},

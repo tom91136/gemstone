@@ -1,0 +1,256 @@
+#include <array>
+#include <cstdint>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include <elf.h>
+
+#include <catch2/catch_test_macros.hpp>
+#include <cuda.h>
+
+#include <gemstone/test_support.hpp>
+
+#include "../../rpc/test/rpc_fixture.hpp"
+#include <environment_keys.hpp>
+
+extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
+
+namespace {
+
+gemstone_test::RpcFixture fixture;
+const std::string Endpoint = fixture.endpoint();
+const gemstone_test::Environment RpcEndpoint(gemstone::environment::RpcEndpoint, Endpoint.c_str());
+const gemstone_test::Environment RpcClient(gemstone::environment::RpcClientId, "42");
+const gemstone_test::Environment Target(gemstone::environment::TargetArch, "sm_89");
+
+using ExportId = std::array<unsigned char, 16>;
+
+constexpr ExportId SubscriberId{0x2c, 0x8e, 0x0a, 0xd8, 0x07, 0x10, 0xab, 0x4e, 0x90, 0xdd, 0x54, 0x71, 0x9f, 0xe5, 0xf7, 0x4b};
+
+constexpr size_t SubscriberRegisterSlot = 11;
+constexpr size_t SubscriberReleaseSlot = 4;
+constexpr size_t SubscriberEnableSlot = 6;
+constexpr uint32_t LaunchDomain = 3;
+constexpr uint32_t LaunchBeginCallback = 1;
+constexpr uint32_t LaunchEndCallback = 9;
+
+using DriverCallback = void (*)(void *, uint32_t, uint32_t, const void *);
+using SubscriberRegister = CUresult (*)(uint32_t *, DriverCallback, void *);
+using SubscriberRelease = CUresult (*)(uint32_t);
+using SubscriberEnable = CUresult (*)(int, uint32_t, uint32_t, uint32_t);
+using DriverSlot = CUresult (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+
+const void *table(const ExportId &id) {
+  const void *table = nullptr;
+  REQUIRE(cuGetExportTable(&table, reinterpret_cast<const CUuuid *>(id.data())) == CUDA_SUCCESS);
+  return table;
+}
+
+template <class Function> Function slot(const ExportId &id, size_t index) {
+  return reinterpret_cast<Function>(reinterpret_cast<uintptr_t>(static_cast<const void *const *>(table(id))[index]));
+}
+
+CUcontext createContext() {
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+  return context;
+}
+
+std::vector<unsigned char> cubinOf(const std::string &function) {
+  const std::string strings = std::string(1, '\0') + function + std::string(1, '\0');
+  const Elf64_Sym symbols[2]{
+      {}, {.st_name = 1, .st_info = ELF64_ST_INFO(STB_LOCAL, STT_FUNC), .st_other = 0, .st_shndx = 0, .st_value = 0, .st_size = 0}};
+  const auto stringsOffset = sizeof(Elf64_Ehdr);
+  const auto symbolsOffset = (stringsOffset + strings.size() + 7) & ~size_t{7};
+  const auto sectionsOffset = symbolsOffset + sizeof(symbols);
+  Elf64_Shdr sections[3]{};
+  Elf64_Shdr &symbolTable = sections[1];
+  symbolTable.sh_type = SHT_SYMTAB;
+  symbolTable.sh_offset = symbolsOffset;
+  symbolTable.sh_size = sizeof(symbols);
+  symbolTable.sh_link = 2;
+  symbolTable.sh_entsize = sizeof(Elf64_Sym);
+  Elf64_Shdr &stringTable = sections[2];
+  stringTable.sh_type = SHT_STRTAB;
+  stringTable.sh_offset = stringsOffset;
+  stringTable.sh_size = strings.size();
+  Elf64_Ehdr header{};
+  std::memcpy(header.e_ident, ELFMAG, SELFMAG);
+  header.e_ident[EI_CLASS] = ELFCLASS64;
+  header.e_ident[EI_DATA] = ELFDATA2LSB;
+  header.e_ident[EI_VERSION] = EV_CURRENT;
+  header.e_type = ET_REL;
+  header.e_machine = EM_CUDA;
+  header.e_version = EV_CURRENT;
+  header.e_shoff = sectionsOffset;
+  header.e_ehsize = sizeof(Elf64_Ehdr);
+  header.e_shentsize = sizeof(Elf64_Shdr);
+  header.e_shnum = 3;
+  std::vector<unsigned char> image(sectionsOffset + sizeof(sections));
+  std::memcpy(image.data(), &header, sizeof(header));
+  std::memcpy(image.data() + stringsOffset, strings.data(), strings.size());
+  std::memcpy(image.data() + symbolsOffset, symbols, sizeof(symbols));
+  std::memcpy(image.data() + sectionsOffset, sections, sizeof(sections));
+  return image;
+}
+
+ExportId exportId(const std::string &hex) {
+  ExportId id{};
+  for (size_t index = 0; index < id.size(); ++index)
+    id[index] = static_cast<unsigned char>(std::stoul(hex.substr(2 * index, 2), nullptr, 16));
+  return id;
+}
+
+struct Row {
+  std::string phase;
+  ExportId table;
+  size_t slot;
+  std::array<std::string, 6> arguments;
+  CUresult result;
+};
+
+std::vector<Row> goldenRows() {
+  std::ifstream input(LAUNCH_DRIVER_GOLDEN);
+  REQUIRE(input.good());
+  std::vector<Row> rows;
+  std::string line;
+  while (std::getline(input, line)) {
+    if (line.empty() || line[0] == '#') continue;
+    std::vector<std::string> fields;
+    for (size_t begin = 0, at = 0; at <= line.size(); ++at) {
+      if (at == line.size() || line[at] == '\t') {
+        fields.push_back(line.substr(begin, at - begin));
+        begin = at + 1;
+      }
+    }
+    REQUIRE(fields.size() == 10);
+    Row row{.phase = fields[0], .table = exportId(fields[1]), .slot = std::stoull(fields[2]), .arguments = {}, .result = {}};
+    for (size_t index = 0; index < row.arguments.size(); ++index)
+      row.arguments[index] = fields[3 + index];
+    row.result = static_cast<CUresult>(std::stoul(fields[9]));
+    rows.push_back(row);
+  }
+  return rows;
+}
+
+struct Launch {
+  CUcontext context = nullptr;
+  CUmodule module = nullptr;
+  CUfunction function = nullptr;
+  CUstream stream = nullptr;
+  uint64_t record[128]{};
+  uint64_t out54[4]{};
+  uint64_t out85[4]{};
+  uint64_t out20[4]{};
+  uint64_t info[0xb8 / 8]{};
+  uint32_t word = 0;
+  std::vector<Row> rows;
+  size_t next = 0;
+
+  uint64_t resolve(const std::string &token, const uint64_t *params) {
+    if (token == "<context>") return reinterpret_cast<uint64_t>(context);
+    if (token == "<module>") return reinterpret_cast<uint64_t>(module);
+    if (token == "<function>") return reinterpret_cast<uint64_t>(function);
+    if (token == "<stream>") return reinterpret_cast<uint64_t>(stream);
+    if (token == "<record>") return params[11];
+    if (token == "<out54>") return reinterpret_cast<uint64_t>(out54);
+    if (token == "<out85>") return reinterpret_cast<uint64_t>(out85);
+    if (token == "<out20>") return reinterpret_cast<uint64_t>(out20);
+    if (token == "<info>") return reinterpret_cast<uint64_t>(info);
+    if (token == "<word>") return reinterpret_cast<uint64_t>(&word);
+    return 0;
+  }
+
+  void replay(bool begin, const uint64_t *params) {
+    while (next < rows.size()) {
+      const Row &row = rows[next];
+      if (row.phase == "end-unserved") {
+        ++next;
+        continue;
+      }
+      if ((row.phase == "begin") != begin) break;
+      CAPTURE(row.phase, row.slot);
+      const DriverSlot entry = slot<DriverSlot>(row.table, row.slot);
+      std::array<uint64_t, 6> arguments{};
+      for (size_t index = 0; index < arguments.size(); ++index)
+        arguments[index] = resolve(row.arguments[index], params);
+      CHECK(entry(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4], arguments[5]) == row.result);
+      ++next;
+    }
+  }
+};
+
+Launch launch;
+
+void observe(void *argument, uint32_t domain, uint32_t callback, const void *params) {
+  if (domain != LaunchDomain || (callback != LaunchBeginCallback && callback != LaunchEndCallback)) return;
+  const auto *const words = static_cast<const uint64_t *>(params);
+  static_cast<Launch *>(argument)->replay(callback == LaunchBeginCallback, words);
+  if (callback == LaunchBeginCallback) std::memcpy(launch.record, reinterpret_cast<const void *>(words[11]), sizeof launch.record);
+}
+
+class Subscriber {
+  uint32_t id = 0;
+
+public:
+  Subscriber() { REQUIRE(slot<SubscriberRegister>(SubscriberId, SubscriberRegisterSlot)(&id, observe, &launch) == CUDA_SUCCESS); }
+  Subscriber(const Subscriber &) = delete;
+  Subscriber &operator=(const Subscriber &) = delete;
+  ~Subscriber() {
+    if (id != 0) CHECK(slot<SubscriberRelease>(SubscriberId, SubscriberReleaseSlot)(id) == CUDA_SUCCESS);
+  }
+  void enable(uint32_t domain, uint32_t callback) const {
+    REQUIRE(slot<SubscriberEnable>(SubscriberId, SubscriberEnableSlot)(1, id, domain, callback) == CUDA_SUCCESS);
+  }
+};
+
+} // namespace
+
+TEST_CASE("CUDA launch driver slots report the record the real driver recorded", "[cuda][tools-launch-driver]") {
+  launch.rows = goldenRows();
+  launch.context = createContext();
+  const auto cubin = cubinOf("kernel");
+  REQUIRE(cuModuleLoadData(&launch.module, cubin.data()) == CUDA_SUCCESS);
+  REQUIRE(cuModuleGetFunction(&launch.function, launch.module, "kernel") == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&launch.stream, 0) == CUDA_SUCCESS);
+  const Subscriber subscriber;
+  subscriber.enable(LaunchDomain, LaunchBeginCallback);
+  subscriber.enable(LaunchDomain, LaunchEndCallback);
+
+  CUdeviceptr allocation = 0;
+  REQUIRE(cuMemAlloc_v2(&allocation, 1024) == CUDA_SUCCESS);
+  uint32_t seed = 0;
+  void *arguments[]{&allocation, &seed};
+  fixture.expect({.local = 5,
+                  .groups = 2,
+                  .global = 10,
+                  .offset = 0,
+                  .seed = 0,
+                  .localYz = {6, 7},
+                  .groupsYz = {3, 4},
+                  .globalYz = {18, 28},
+                  .geometryOnly = true});
+  REQUIRE(cuLaunchKernel(launch.function, 2, 3, 4, 5, 6, 7, 128, launch.stream, arguments, nullptr) == CUDA_SUCCESS);
+  CHECK(cuStreamSynchronize(launch.stream) == CUDA_SUCCESS);
+
+  CHECK(launch.next == launch.rows.size());
+  CHECK(launch.record[59] == 0x80000);
+  CHECK(launch.record[60] != 0);
+  CHECK(launch.out20[0] == reinterpret_cast<uint64_t>(launch.context));
+  const uint64_t blockXY = uint64_t{5} | (uint64_t{6} << 32);
+  const uint64_t blockZGridX = uint64_t{7} | (uint64_t{2} << 32);
+  const uint64_t gridYZ = uint64_t{3} | (uint64_t{4} << 32);
+  CHECK(launch.info[7] == blockXY);
+  CHECK(launch.info[8] == blockZGridX);
+  CHECK(launch.info[9] == gridYZ);
+  CHECK(launch.info[20] == blockXY);
+  CHECK(launch.info[21] == blockZGridX);
+  CHECK(launch.info[22] == gridYZ);
+
+  CHECK(cuStreamDestroy(launch.stream) == CUDA_SUCCESS);
+  CHECK(cuModuleUnload(launch.module) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(launch.context) == CUDA_SUCCESS);
+}
