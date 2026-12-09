@@ -176,6 +176,12 @@ int main(int argc, char **argv) {
   check(cuModuleGetFunction(&function, module, kernel), "function");
   CUstream stream;
   check(cuStreamCreate(&stream, CU_STREAM_DEFAULT), "stream");
+  const bool timed = std::getenv("LAUNCH_TIME") != nullptr;
+  CUevent start = nullptr, stop = nullptr;
+  if (timed) {
+    check(cuEventCreate(&start, CU_EVENT_DEFAULT), "event");
+    check(cuEventCreate(&stop, CU_EVENT_DEFAULT), "event");
+  }
   std::vector<CUdeviceptr> device_buffers(args.size(), 0);
   for (size_t i = 0; i < args.size(); i++)
     if (args[i].buffer) check(cuMemAlloc(&device_buffers[i], args[i].count * width(args[i].type)), "alloc");
@@ -198,7 +204,9 @@ int main(int argc, char **argv) {
         } else params[i] = initial[i].data();
       }
       check(cuCtxSynchronize(), "upload");
+      if (timed) check(cuEventRecord(start, stream), "record");
       check(cuLaunchKernel(function, grid, 1, 1, block, 1, 1, 0, stream, params.data(), nullptr), "launch");
+      if (timed) check(cuEventRecord(stop, stream), "record");
       auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
       CUresult q;
       while ((q = cuStreamQuery(stream)) == CUDA_ERROR_NOT_READY) {
@@ -210,6 +218,12 @@ int main(int argc, char **argv) {
         std::this_thread::sleep_for(std::chrono::microseconds(50));
       }
       check(q, "run");
+      if (timed) {
+        check(cuEventSynchronize(stop), "sync");
+        float ms = 0;
+        check(cuEventElapsedTime(&ms, start, stop), "elapsed");
+        std::printf("time %d %d %.6f\n", set, r, ms);
+      }
       std::string out;
       for (size_t i = 0; i < args.size(); i++)
         if (args[i].buffer) {
