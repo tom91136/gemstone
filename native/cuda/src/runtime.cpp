@@ -1596,6 +1596,7 @@ struct Module {
   uint64_t program{};
   ProgramEncoding encoding = ProgramEncoding::PTXText;
   const void *deferredImage = nullptr;
+  std::vector<uint8_t> ptxImage;
   std::vector<uint8_t> cubin;
   int binaryVersion = 0;
   std::recursive_mutex loadMutex;
@@ -1635,6 +1636,16 @@ struct ToolsSubscriber {
 
 std::mutex toolsSubscriberMutex;
 std::optional<ToolsSubscriber> toolsSubscriber;
+std::array<std::atomic<bool>, ToolsDomainCallbackCounts.size()> toolsDomainEnabled{};
+
+void toolsPublishEnabled() {
+  std::array<bool, ToolsDomainCallbackCounts.size()> enabled{};
+  if (toolsSubscriber)
+    for (const auto &entry : toolsSubscriber->enabled)
+      enabled[entry.first] = true;
+  for (size_t domain = 0; domain < enabled.size(); ++domain)
+    toolsDomainEnabled[domain].store(enabled[domain], std::memory_order_release);
+}
 
 constexpr uint32_t ToolsModuleDomain = 2;
 constexpr uint32_t ToolsModuleLoaded = 17;
@@ -1784,6 +1795,7 @@ template <class Params> void toolsNotify(uint32_t domain, uint32_t callback, con
 }
 
 bool toolsCallbackEnabled(uint32_t domain, uint32_t callback) {
+  if (!toolsDomainEnabled[domain].load(std::memory_order_acquire)) return false;
   const std::scoped_lock lock(toolsSubscriberMutex);
   return toolsSubscriber && toolsSubscriber->enabled.contains({domain, callback});
 }
@@ -1800,30 +1812,24 @@ void toolsNotifyDriverPhase(uint32_t callback, uint32_t phase, const void *param
                                    .phaseCallbackId = (uint64_t{phase} << 32) | callback});
 }
 
-class ToolsDriverCall {
-public:
-  explicit ToolsDriverCall(cupti::DriverCallback callback, const void *params = nullptr)
-      : callback(static_cast<uint32_t>(callback)), params(params) {
-    toolsNotifyDriverPhase(this->callback, 0, params, &result);
+const void *moduleImage(const Module &entry, size_t &size) {
+  if (!entry.cubin.empty()) {
+    size = entry.cubin.size();
+    return entry.cubin.data();
   }
-  ToolsDriverCall(const ToolsDriverCall &) = delete;
-  ToolsDriverCall &operator=(const ToolsDriverCall &) = delete;
-  ~ToolsDriverCall() { toolsNotifyDriverPhase(callback, 1, params, &result); }
-  void returned(CUresult status) { result = status; }
-
-private:
-  uint32_t callback;
-  const void *params;
-  CUresult result = CUDA_SUCCESS;
-};
+  size = entry.ptxImage.size();
+  return entry.ptxImage.empty() ? nullptr : entry.ptxImage.data();
+}
 
 void toolsNotifyModuleLoaded(CUmodule handle, const Module &entry) {
-  if (entry.cubin.empty()) return;
+  size_t size = 0;
+  const void *image = moduleImage(entry, size);
+  if (!image) return;
   toolsNotify(ToolsModuleDomain, ToolsModuleLoaded,
               ToolsModuleLoadedParams{.context = entry.context,
                                       .module = handle,
-                                      .image = entry.cubin.data(),
-                                      .imageBytes = entry.cubin.size(),
+                                      .image = image,
+                                      .imageBytes = size,
                                       .origin = entry.loadedByTools ? ToolsModuleOriginTools : ToolsModuleOriginDriver});
 }
 
@@ -1990,8 +1996,12 @@ CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOn
     return failureStatus(loaded.error().kind, encoding, CUDA_ERROR_UNKNOWN);
   }
   entry.program = static_cast<uint64_t>(loaded.value().value);
-  if (encoding == ProgramEncoding::CUDACubin) entry.cubin = std::move(request.image);
-  else if (fatbin) entry.cubin = deviceCubin(*fatbin);
+  if (encoding == ProgramEncoding::CUDACubin) {
+    entry.cubin = std::move(request.image);
+  } else {
+    entry.ptxImage.assign(imageBytes, imageBytes + size);
+    if (fatbin) entry.cubin = deviceCubin(*fatbin);
+  }
   return CUDA_SUCCESS;
 }
 
@@ -2895,9 +2905,11 @@ CUresult toolsModuleImage(CUmodule module, const void **image, size_t *size) {
   auto *const found = findModule(module);
   if (!found || !image || !size) return CUDA_ERROR_INVALID_VALUE;
   if (const auto status = materialiseModule(module, *found); status != CUDA_SUCCESS) return status;
-  if (found->cubin.empty()) return CUDA_ERROR_NOT_SUPPORTED;
-  *image = found->cubin.data();
-  *size = found->cubin.size();
+  size_t bytes = 0;
+  const void *content = moduleImage(*found, bytes);
+  if (!content) return CUDA_ERROR_NOT_SUPPORTED;
+  *image = content;
+  *size = bytes;
   return CUDA_SUCCESS;
 }
 
@@ -3041,11 +3053,13 @@ CUresult toolsContextModules(ToolsModuleVisit *visit) {
     for (auto *const module : owned) {
       const auto *const found = findModule(module);
       if (!found) continue;
+      size_t imageBytes = 0;
+      const void *image = moduleImage(*found, imageBytes);
       const ToolsModuleInfo info{.size = ToolsModuleInfoSize,
                                  .version = ToolsModuleInfoVersion,
                                  .module = module,
-                                 .image = found->cubin.empty() ? nullptr : found->cubin.data(),
-                                 .imageBytes = found->cubin.size(),
+                                 .image = image,
+                                 .imageBytes = imageBytes,
                                  .reserved = 0};
       visit->callback(visit->argument, &info);
     }
@@ -3230,6 +3244,7 @@ CUresult toolsSubscriberRegister(uint32_t *id, void *callback, void *argument) {
   std::scoped_lock const lock{toolsSubscriberMutex};
   if (toolsSubscriber) return ToolsSubscriberLimitReached;
   toolsSubscriber.emplace(ToolsSubscriber{.callback = reinterpret_cast<ToolsCallback>(callback), .argument = argument, .enabled = {}});
+  toolsPublishEnabled();
   *id = ToolsSubscriberFirstId;
   return CUDA_SUCCESS;
 }
@@ -3238,6 +3253,7 @@ CUresult toolsSubscriberRelease(uint32_t id) {
   std::scoped_lock const lock{toolsSubscriberMutex};
   if (!toolsSubscriber || id != ToolsSubscriberFirstId) return CUDA_ERROR_UNKNOWN;
   toolsSubscriber.reset();
+  toolsPublishEnabled();
   return CUDA_SUCCESS;
 }
 
@@ -3257,6 +3273,7 @@ CUresult toolsSubscriberEnableAll(int enable, uint32_t id) {
   std::scoped_lock const lock{toolsSubscriberMutex};
   for (uint32_t domain = 1; domain < ToolsDomainCallbackCounts.size(); ++domain)
     toolsSubscriberSelectDomain(enable != 0, domain);
+  toolsPublishEnabled();
   return CUDA_SUCCESS;
 }
 
@@ -3264,6 +3281,7 @@ CUresult toolsSubscriberEnableDomain(int enable, uint32_t id, uint32_t domain) {
   if (id != ToolsSubscriberFirstId || domain >= ToolsDomainCallbackCounts.size()) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{toolsSubscriberMutex};
   toolsSubscriberSelectDomain(enable != 0, domain);
+  toolsPublishEnabled();
   return CUDA_SUCCESS;
 }
 
@@ -3272,6 +3290,7 @@ CUresult toolsSubscriberEnableCallback(int enable, uint32_t id, uint32_t domain,
   if (id != ToolsSubscriberFirstId || !known) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{toolsSubscriberMutex};
   toolsSubscriberSelect(enable != 0, domain, callback);
+  toolsPublishEnabled();
   return CUDA_SUCCESS;
 }
 
@@ -4647,19 +4666,9 @@ namespace {
 CUresult synchronizeDriver() { return contextIsLive(activeContext()) ? waitCommands() : CUDA_ERROR_INVALID_CONTEXT; }
 } // namespace
 
-CUresult cuCtxSynchronize() {
-  ToolsDriverCall call{cupti::DriverCallback::Callback_cuCtxSynchronize};
-  const CUresult status = synchronizeDriver();
-  call.returned(status);
-  return status;
-}
+CUresult cuCtxSynchronize() { return synchronizeDriver(); }
 
-CUresult cuCtxSynchronize_v2(CUcontext) {
-  ToolsDriverCall call{cupti::DriverCallback::Callback_cuCtxSynchronize_v2};
-  const CUresult status = synchronizeDriver();
-  call.returned(status);
-  return status;
-}
+CUresult cuCtxSynchronize_v2(CUcontext) { return synchronizeDriver(); }
 
 CUresult cuCtxRecordEvent(CUcontext context, CUevent event) {
   if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
@@ -6317,7 +6326,8 @@ CUresult cuModuleUnload(CUmodule module) {
   try {
     Module *owner = findModule(module);
     if (!owner) return CUDA_ERROR_INVALID_VALUE;
-    if (!owner->cubin.empty())
+    size_t imageBytes = 0;
+    if (moduleImage(*owner, imageBytes))
       toolsNotify(ToolsModuleDomain, ToolsModuleUnloading, ToolsModuleUnloadingParams{.context = owner->context, .module = module});
     if (!owner->deferredImage && !client->call(UnloadProgram{ProgramId{static_cast<int64_t>(owner->program)}})) return CUDA_ERROR_UNKNOWN;
 
@@ -6863,7 +6873,7 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
     }
     if (const auto status = deviceHeapFor(launch.deviceHeap); status != CUDA_SUCCESS) return status;
     if (const auto status = buildFunction(*entry); status != CUDA_SUCCESS) return status;
-    const bool observed = !entry->module->cubin.empty();
+    const bool observed = !entry->module->cubin.empty() || !entry->module->ptxImage.empty();
     const bool instrumented = observed && toolsCallbackEnabled(ToolsLaunchDomain, ToolsLaunchBegin);
     const auto number = ++toolsLaunches;
     auto *const context = entry->module->context;
@@ -6931,39 +6941,16 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
 
 } // namespace
 
-namespace {
-CUresult launchKernelDriver(cupti::DriverCallback callback, CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ,
-                            unsigned blockX, unsigned blockY, unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream,
-                            void **kernelParams, void **extra) {
-  const cupti::cuLaunchKernel_params params{.f = function,
-                                            .gridDimX = gridX,
-                                            .gridDimY = gridY,
-                                            .gridDimZ = gridZ,
-                                            .blockDimX = blockX,
-                                            .blockDimY = blockY,
-                                            .blockDimZ = blockZ,
-                                            .sharedMemBytes = sharedMemoryBytes,
-                                            .hStream = stream,
-                                            .kernelParams = kernelParams,
-                                            .extra = extra};
-  ToolsDriverCall call{callback, &params};
-  const CUresult status = driverLaunchStatus(
-      launchKernel(function, gridX, gridY, gridZ, blockX, blockY, blockZ, sharedMemoryBytes, stream, kernelParams, extra, std::nullopt));
-  call.returned(status);
-  return status;
-}
-} // namespace
-
 CUresult cuLaunchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
                         unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream, void **kernelParams, void **extra) {
-  return launchKernelDriver(cupti::DriverCallback::Callback_cuLaunchKernel, function, gridX, gridY, gridZ, blockX, blockY, blockZ,
-                            sharedMemoryBytes, stream, kernelParams, extra);
+  return driverLaunchStatus(
+      launchKernel(function, gridX, gridY, gridZ, blockX, blockY, blockZ, sharedMemoryBytes, stream, kernelParams, extra, std::nullopt));
 }
 
 CUresult cuLaunchKernel_ptsz(CUfunction function, unsigned gridX, unsigned gridY, unsigned gridZ, unsigned blockX, unsigned blockY,
                              unsigned blockZ, unsigned sharedMemoryBytes, CUstream stream, void **kernelParams, void **extra) {
-  return launchKernelDriver(cupti::DriverCallback::Callback_cuLaunchKernel_ptsz, function, gridX, gridY, gridZ, blockX, blockY, blockZ,
-                            sharedMemoryBytes, stream, kernelParams, extra);
+  return driverLaunchStatus(
+      launchKernel(function, gridX, gridY, gridZ, blockX, blockY, blockZ, sharedMemoryBytes, stream, kernelParams, extra, std::nullopt));
 }
 
 CUresult cuLaunchKernelEx(const CUlaunchConfig *config, CUfunction function, void **kernelParams, void **extra) {
@@ -8458,6 +8445,10 @@ cudaError_t cudaLaunchKernelExC(const cudaLaunchConfig_t *config, const void *fu
                               .attrs = reinterpret_cast<CUlaunchAttribute *>(config->attrs),
                               .numAttrs = config->numAttrs};
   return lastError = runtimeStatus(cuLaunchKernelEx(&driver, reinterpret_cast<CUfunction>(kernel), arguments, nullptr));
+}
+
+GEMSTONE_INTERNAL_API void gemstone_cupti_driver_phase(uint32_t callback, uint32_t phase, const void *params, void *returnValue) {
+  toolsNotifyDriverPhase(callback, phase, params, returnValue);
 }
 
 } // extern "C"

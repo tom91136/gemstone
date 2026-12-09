@@ -2,6 +2,10 @@
 #pragma once
 #include <array>
 #include <cstdint>
+
+#if !defined(__cuda_cuda_h__) && !defined(__CUDA_API_VERSION_INTERNAL)
+#define __CUDA_API_VERSION_INTERNAL 1
+#endif
 #include <cuda.h>
 
 namespace gemstone::cuda::cupti {
@@ -1714,6 +1718,723 @@ inline constexpr const char *driverCallbackName(uint32_t callback) {
   return callback < DriverCallbackCount ? DriverCallbackNames[callback] : "";
 }
 
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuArray3DCreate_params {
+  CUarray *pHandle;
+  const CUDA_ARRAY3D_DESCRIPTOR_v1 *pAllocateArray;
+};
+#endif
+
+struct cuArray3DCreate_v2_params {
+  CUarray *pHandle;
+  const CUDA_ARRAY3D_DESCRIPTOR *pAllocateArray;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuArray3DGetDescriptor_params {
+  CUDA_ARRAY3D_DESCRIPTOR_v1 *pArrayDescriptor;
+  CUarray hArray;
+};
+#endif
+
+struct cuArray3DGetDescriptor_v2_params {
+  CUDA_ARRAY3D_DESCRIPTOR *pArrayDescriptor;
+  CUarray hArray;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuArrayCreate_params {
+  CUarray *pHandle;
+  const CUDA_ARRAY_DESCRIPTOR_v1 *pAllocateArray;
+};
+#endif
+
+struct cuArrayCreate_v2_params {
+  CUarray *pHandle;
+  const CUDA_ARRAY_DESCRIPTOR *pAllocateArray;
+};
+
+struct cuArrayDestroy_params {
+  CUarray hArray;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuArrayGetDescriptor_params {
+  CUDA_ARRAY_DESCRIPTOR_v1 *pArrayDescriptor;
+  CUarray hArray;
+};
+#endif
+
+struct cuArrayGetDescriptor_v2_params {
+  CUDA_ARRAY_DESCRIPTOR *pArrayDescriptor;
+  CUarray hArray;
+};
+
+struct cuCtxCreate_params {
+  CUcontext *pctx;
+  unsigned int flags;
+  CUdevice dev;
+};
+
+struct cuCtxCreate_v2_params {
+  CUcontext *pctx;
+  unsigned int flags;
+  CUdevice dev;
+};
+
+struct cuCtxCreate_v3_params {
+  CUcontext *pctx;
+  CUexecAffinityParam *paramsArray;
+  int numParams;
+  unsigned int flags;
+  CUdevice dev;
+};
+
+struct cuCtxCreate_v4_params {
+  CUcontext *pctx;
+  CUctxCreateParams *ctxCreateParams;
+  unsigned int flags;
+  CUdevice dev;
+};
+
+struct cuCtxDestroy_v2_params {
+  CUcontext ctx;
+};
+
+struct cuCtxDetach_params {
+  CUcontext ctx;
+};
+
+struct cuCtxDisablePeerAccess_params {
+  CUcontext peerContext;
+};
+
+struct cuCtxEnablePeerAccess_params {
+  CUcontext peerContext;
+  unsigned int Flags;
+};
+
+struct cuCtxGetApiVersion_params {
+  CUcontext ctx;
+  unsigned int *version;
+};
+
+struct cuCtxGetCacheConfig_params {
+  CUfunc_cache *pconfig;
+};
+
+struct cuCtxGetCurrent_params {
+  CUcontext *pctx;
+};
+
+struct cuCtxGetDevice_params {
+  CUdevice *device;
+};
+
+struct cuCtxGetDevice_v2_params {
+  CUdevice *device;
+  CUcontext ctx;
+};
+
+struct cuCtxGetFlags_params {
+  unsigned int *flags;
+};
+
+struct cuCtxGetId_params {
+  CUcontext ctx;
+  unsigned long long *ctxId;
+};
+
+struct cuCtxGetLimit_params {
+  size_t *pvalue;
+  CUlimit limit;
+};
+
+struct cuCtxGetSharedMemConfig_params {
+  CUsharedconfig *pConfig;
+};
+
+struct cuCtxGetStreamPriorityRange_params {
+  int *leastPriority;
+  int *greatestPriority;
+};
+
+struct cuCtxPopCurrent_params {
+  CUcontext *pctx;
+};
+
+struct cuCtxPopCurrent_v2_params {
+  CUcontext *pctx;
+};
+
+struct cuCtxPushCurrent_params {
+  CUcontext ctx;
+};
+
+struct cuCtxPushCurrent_v2_params {
+  CUcontext ctx;
+};
+
+struct cuCtxRecordEvent_params {
+  CUcontext hCtx;
+  CUevent hEvent;
+};
+
+struct cuCtxSetCacheConfig_params {
+  CUfunc_cache config;
+};
+
+struct cuCtxSetCurrent_params {
+  CUcontext ctx;
+};
+
+struct cuCtxSetLimit_params {
+  CUlimit limit;
+  size_t value;
+};
+
+struct cuCtxSetSharedMemConfig_params {
+  CUsharedconfig config;
+};
+
+struct cuCtxSynchronize_v2_params {
+  CUcontext ctx;
+};
+
+struct cuCtxWaitEvent_params {
+  CUcontext hCtx;
+  CUevent hEvent;
+};
+
+struct cuDeviceCanAccessPeer_params {
+  int *canAccessPeer;
+  CUdevice dev;
+  CUdevice peerDev;
+};
+
+struct cuDeviceComputeCapability_params {
+  int *major;
+  int *minor;
+  CUdevice dev;
+};
+
+struct cuDeviceGetAttribute_params {
+  int *pi;
+  CUdevice_attribute attrib;
+  CUdevice dev;
+};
+
+struct cuDeviceGetByPCIBusId_params {
+  CUdevice *dev;
+  const char *pciBusId;
+};
+
+struct cuDeviceGetCount_params {
+  int *count;
+};
+
+struct cuDeviceGetDefaultMemPool_params {
+  CUmemoryPool *pool_out;
+  CUdevice dev;
+};
+
+struct cuDeviceGetGraphMemAttribute_params {
+  CUdevice device;
+  CUgraphMem_attribute attr;
+  void *value;
+};
+
+struct cuDeviceGetHostAtomicCapabilities_params {
+  unsigned int *capabilities;
+  const CUatomicOperation *operations;
+  unsigned int count;
+  CUdevice dev;
+};
+
+struct cuDeviceGetMemPool_params {
+  CUmemoryPool *pool;
+  CUdevice dev;
+};
+
+struct cuDeviceGetName_params {
+  char *name;
+  int len;
+  CUdevice dev;
+};
+
+struct cuDeviceGetP2PAtomicCapabilities_params {
+  unsigned int *capabilities;
+  const CUatomicOperation *operations;
+  unsigned int count;
+  CUdevice srcDevice;
+  CUdevice dstDevice;
+};
+
+struct cuDeviceGetP2PAttribute_params {
+  int *value;
+  CUdevice_P2PAttribute attrib;
+  CUdevice srcDevice;
+  CUdevice dstDevice;
+};
+
+struct cuDeviceGetPCIBusId_params {
+  char *pciBusId;
+  int len;
+  CUdevice dev;
+};
+
+struct cuDeviceGetProperties_params {
+  CUdevprop *prop;
+  CUdevice dev;
+};
+
+struct cuDeviceGetTexture1DLinearMaxWidth_params {
+  size_t *maxWidthInElements;
+  CUarray_format format;
+  unsigned numChannels;
+  CUdevice dev;
+};
+
+struct cuDeviceGetUuid_params {
+  CUuuid *uuid;
+  CUdevice dev;
+};
+
+struct cuDeviceGetUuid_v2_params {
+  CUuuid *uuid;
+  CUdevice dev;
+};
+
+struct cuDeviceGet_params {
+  CUdevice *device;
+  int ordinal;
+};
+
+struct cuDeviceGraphMemTrim_params {
+  CUdevice device;
+};
+
+struct cuDevicePrimaryCtxGetState_params {
+  CUdevice dev;
+  unsigned int *flags;
+  int *active;
+};
+
+struct cuDevicePrimaryCtxRelease_params {
+  CUdevice dev;
+};
+
+struct cuDevicePrimaryCtxRelease_v2_params {
+  CUdevice dev;
+};
+
+struct cuDevicePrimaryCtxReset_params {
+  CUdevice dev;
+};
+
+struct cuDevicePrimaryCtxReset_v2_params {
+  CUdevice dev;
+};
+
+struct cuDevicePrimaryCtxRetain_params {
+  CUcontext *pctx;
+  CUdevice dev;
+};
+
+struct cuDevicePrimaryCtxSetFlags_params {
+  CUdevice dev;
+  unsigned int flags;
+};
+
+struct cuDevicePrimaryCtxSetFlags_v2_params {
+  CUdevice dev;
+  unsigned int flags;
+};
+
+struct cuDeviceSetMemPool_params {
+  CUdevice dev;
+  CUmemoryPool pool;
+};
+
+struct cuDeviceTotalMem_params {
+  unsigned int *bytes;
+  CUdevice dev;
+};
+
+struct cuDeviceTotalMem_v2_params {
+  size_t *bytes;
+  CUdevice dev;
+};
+
+struct cuDriverGetVersion_params {
+  int *driverVersion;
+};
+
+struct cuEventCreate_params {
+  CUevent *phEvent;
+  unsigned int Flags;
+};
+
+struct cuEventDestroy_params {
+  CUevent hEvent;
+};
+
+struct cuEventDestroy_v2_params {
+  CUevent hEvent;
+};
+
+struct cuEventElapsedTime_params {
+  float *pMilliseconds;
+  CUevent hStart;
+  CUevent hEnd;
+};
+
+struct cuEventElapsedTime_v2_params {
+  float *pMilliseconds;
+  CUevent hStart;
+  CUevent hEnd;
+};
+
+struct cuEventQuery_params {
+  CUevent hEvent;
+};
+
+struct cuEventRecordWithFlags_params {
+  CUevent hEvent;
+  CUstream hStream;
+  unsigned int flags;
+};
+
+struct cuEventRecord_params {
+  CUevent hEvent;
+  CUstream hStream;
+};
+
+struct cuEventSynchronize_params {
+  CUevent hEvent;
+};
+
+struct cuFlushGPUDirectRDMAWrites_params {
+  CUflushGPUDirectRDMAWritesTarget target;
+  CUflushGPUDirectRDMAWritesScope scope;
+};
+
+struct cuFuncGetAttribute_params {
+  int *pi;
+  CUfunction_attribute attrib;
+  CUfunction hfunc;
+};
+
+struct cuFuncGetParamCount_params {
+  CUfunction func;
+  size_t *paramCount;
+};
+
+struct cuFuncGetParamInfo_params {
+  CUfunction func;
+  size_t paramIndex;
+  size_t *paramOffset;
+  size_t *paramSize;
+};
+
+struct cuFuncSetAttribute_params {
+  CUfunction hfunc;
+  CUfunction_attribute attrib;
+  int value;
+};
+
+struct cuFuncSetCacheConfig_params {
+  CUfunction hfunc;
+  CUfunc_cache config;
+};
+
+struct cuFuncSetSharedMemConfig_params {
+  CUfunction hfunc;
+  CUsharedconfig config;
+};
+
+struct cuGetErrorName_params {
+  CUresult error;
+  const char **pStr;
+};
+
+struct cuGetErrorString_params {
+  CUresult error;
+  const char **pStr;
+};
+
+struct cuGetExportTable_params {
+  const void **ppExportTable;
+  const CUuuid *pExportTableId;
+};
+
+struct cuGetProcAddress_params {
+  const char *symbol;
+  void **pfn;
+  int cudaVersion;
+  cuuint64_t flags;
+};
+
+struct cuGetProcAddress_v2_params {
+  const char *symbol;
+  void **pfn;
+  int cudaVersion;
+  cuuint64_t flags;
+  CUdriverProcAddressQueryResult *symbolStatus;
+};
+
+struct cuGraphAddDependencies_v2_params {
+  CUgraph hGraph;
+  const CUgraphNode *from;
+  const CUgraphNode *to;
+  const CUgraphEdgeData *edgeData;
+  size_t numDependencies;
+};
+
+struct cuGraphAddEmptyNode_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+};
+
+struct cuGraphAddHostNode_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+  const CUDA_HOST_NODE_PARAMS *nodeParams;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuGraphAddKernelNode_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+  const CUDA_KERNEL_NODE_PARAMS_v1 *nodeParams;
+};
+#endif
+
+struct cuGraphAddKernelNode_v2_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+  const CUDA_KERNEL_NODE_PARAMS *nodeParams;
+};
+
+struct cuGraphAddMemcpyNode_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+  const CUDA_MEMCPY3D *copyParams;
+  CUcontext ctx;
+};
+
+struct cuGraphAddMemsetNode_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+  const CUDA_MEMSET_NODE_PARAMS *memsetParams;
+  CUcontext ctx;
+};
+
+struct cuGraphClone_params {
+  CUgraph *phGraphClone;
+  CUgraph originalGraph;
+};
+
+struct cuGraphCreate_params {
+  CUgraph *phGraph;
+  unsigned int flags;
+};
+
+struct cuGraphDebugDotPrint_params {
+  CUgraph hGraph;
+  const char *path;
+  unsigned int flags;
+};
+
+struct cuGraphDestroy_params {
+  CUgraph hGraph;
+};
+
+struct cuGraphExecDestroy_params {
+  CUgraphExec hGraphExec;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuGraphExecKernelNodeSetParams_params {
+  CUgraphExec hGraphExec;
+  CUgraphNode hNode;
+  const CUDA_KERNEL_NODE_PARAMS_v1 *nodeParams;
+};
+#endif
+
+struct cuGraphExecKernelNodeSetParams_v2_params {
+  CUgraphExec hGraphExec;
+  CUgraphNode hNode;
+  const CUDA_KERNEL_NODE_PARAMS *nodeParams;
+};
+
+struct cuGraphExecUpdate_params {
+  CUgraphExec hGraphExec;
+  CUgraph hGraph;
+  CUgraphNode *hErrorNode_out;
+  CUgraphExecUpdateResult *updateResult_out;
+};
+
+struct cuGraphExecUpdate_v2_params {
+  CUgraphExec hGraphExec;
+  CUgraph hGraph;
+  CUgraphExecUpdateResultInfo *resultInfo;
+};
+
+struct cuGraphGetNodes_params {
+  CUgraph hGraph;
+  CUgraphNode *nodes;
+  size_t *numNodes;
+};
+
+struct cuGraphGetRootNodes_params {
+  CUgraph hGraph;
+  CUgraphNode *rootNodes;
+  size_t *numRootNodes;
+};
+
+struct cuGraphInstantiateWithFlags_params {
+  CUgraphExec *phGraphExec;
+  CUgraph hGraph;
+  unsigned long long flags;
+};
+
+struct cuGraphInstantiateWithParams_params {
+  CUgraphExec *phGraphExec;
+  CUgraph hGraph;
+  CUDA_GRAPH_INSTANTIATE_PARAMS *instantiateParams;
+};
+
+struct cuGraphInstantiate_params {
+  CUgraphExec *phGraphExec;
+  CUgraph hGraph;
+  CUgraphNode *phErrorNode;
+  char *logBuffer;
+  size_t bufferSize;
+};
+
+struct cuGraphInstantiate_v2_params {
+  CUgraphExec *phGraphExec;
+  CUgraph hGraph;
+  CUgraphNode *phErrorNode;
+  char *logBuffer;
+  size_t bufferSize;
+};
+
+struct cuGraphKernelNodeGetParams_v2_params {
+  CUgraphNode hNode;
+  CUDA_KERNEL_NODE_PARAMS *nodeParams;
+};
+
+struct cuGraphLaunch_params {
+  CUgraphExec hGraph;
+  CUstream hStream;
+};
+
+struct cuGraphMemAllocNodeGetParams_params {
+  CUgraphNode hNode;
+  CUDA_MEM_ALLOC_NODE_PARAMS *params_out;
+};
+
+struct cuGraphNodeGetType_params {
+  CUgraphNode hNode;
+  CUgraphNodeType *type;
+};
+
+struct cuGraphUpload_params {
+  CUgraphExec hGraph;
+  CUstream hStream;
+};
+
+struct cuInit_params {
+  unsigned int Flags;
+};
+
+struct cuIpcCloseMemHandle_params {
+  CUdeviceptr dptr;
+};
+
+struct cuIpcGetMemHandle_params {
+  CUipcMemHandle *pHandle;
+  CUdeviceptr dptr;
+};
+
+struct cuIpcOpenMemHandle_v2_params {
+  CUdeviceptr *pdptr;
+  CUipcMemHandle handle;
+  unsigned int Flags;
+};
+
+struct cuKernelGetAttribute_params {
+  int *pi;
+  CUfunction_attribute attrib;
+  CUkernel kernel;
+  CUdevice dev;
+};
+
+struct cuKernelGetFunction_params {
+  CUfunction *pFunc;
+  CUkernel kernel;
+};
+
+struct cuKernelSetAttribute_params {
+  CUfunction_attribute attrib;
+  int val;
+  CUkernel kernel;
+  CUdevice dev;
+};
+
+struct cuKernelSetCacheConfig_params {
+  CUkernel kernel;
+  CUfunc_cache config;
+  CUdevice dev;
+};
+
+struct cuLaunchCooperativeKernel_params {
+  CUfunction f;
+  unsigned int gridDimX;
+  unsigned int gridDimY;
+  unsigned int gridDimZ;
+  unsigned int blockDimX;
+  unsigned int blockDimY;
+  unsigned int blockDimZ;
+  unsigned int sharedMemBytes;
+  CUstream hStream;
+  void **kernelParams;
+};
+
+struct cuLaunchHostFunc_params {
+  CUstream hStream;
+  CUhostFn fn;
+  void *userData;
+};
+
+struct cuLaunchHostFunc_v2_params {
+  CUstream hStream;
+  CUhostFn fn;
+  void *userData;
+  unsigned int syncMode;
+};
+
+struct cuLaunchKernelEx_params {
+  const CUlaunchConfig *config;
+  CUfunction f;
+  void **kernelParams;
+  void **extra;
+};
+
 struct cuLaunchKernel_params {
   CUfunction f;
   unsigned int gridDimX;
@@ -1726,6 +2447,1074 @@ struct cuLaunchKernel_params {
   CUstream hStream;
   void **kernelParams;
   void **extra;
+};
+
+struct cuLaunchKernel_ptsz_params {
+  CUfunction f;
+  unsigned int gridDimX;
+  unsigned int gridDimY;
+  unsigned int gridDimZ;
+  unsigned int blockDimX;
+  unsigned int blockDimY;
+  unsigned int blockDimZ;
+  unsigned int sharedMemBytes;
+  CUstream hStream;
+  void **kernelParams;
+  void **extra;
+};
+
+struct cuLibraryGetGlobal_params {
+  CUdeviceptr *dptr;
+  size_t *bytes;
+  CUlibrary library;
+  const char *name;
+};
+
+struct cuLibraryGetKernel_params {
+  CUkernel *pKernel;
+  CUlibrary library;
+  const char *name;
+};
+
+struct cuLibraryGetManaged_params {
+  CUdeviceptr *dptr;
+  size_t *bytes;
+  CUlibrary library;
+  const char *name;
+};
+
+struct cuLibraryGetModule_params {
+  CUmodule *pMod;
+  CUlibrary library;
+};
+
+struct cuLibraryLoadData_params {
+  CUlibrary *library;
+  const void *code;
+  CUjit_option *jitOptions;
+  void **jitOptionsValues;
+  unsigned int numJitOptions;
+  CUlibraryOption *libraryOptions;
+  void **libraryOptionValues;
+  unsigned int numLibraryOptions;
+};
+
+struct cuLibraryUnload_params {
+  CUlibrary library;
+};
+
+struct cuLinkAddData_params {
+  CUlinkState state;
+  CUjitInputType type;
+  void *data;
+  size_t size;
+  const char *name;
+  unsigned int numOptions;
+  CUjit_option *options;
+  void **optionValues;
+};
+
+struct cuLinkAddData_v2_params {
+  CUlinkState state;
+  CUjitInputType type;
+  void *data;
+  size_t size;
+  const char *name;
+  unsigned int numOptions;
+  CUjit_option *options;
+  void **optionValues;
+};
+
+struct cuLinkAddFile_params {
+  CUlinkState state;
+  CUjitInputType type;
+  const char *path;
+  unsigned int numOptions;
+  CUjit_option *options;
+  void **optionValues;
+};
+
+struct cuLinkAddFile_v2_params {
+  CUlinkState state;
+  CUjitInputType type;
+  const char *path;
+  unsigned int numOptions;
+  CUjit_option *options;
+  void **optionValues;
+};
+
+struct cuLinkComplete_params {
+  CUlinkState state;
+  void **cubinOut;
+  size_t *sizeOut;
+};
+
+struct cuLinkCreate_params {
+  unsigned int numOptions;
+  CUjit_option *options;
+  void **optionValues;
+  CUlinkState *stateOut;
+};
+
+struct cuLinkCreate_v2_params {
+  unsigned int numOptions;
+  CUjit_option *options;
+  void **optionValues;
+  CUlinkState *stateOut;
+};
+
+struct cuLinkDestroy_params {
+  CUlinkState state;
+};
+
+struct cuLogsCurrent_params {
+  CUlogIterator *iterator_out;
+  unsigned int flags;
+};
+
+struct cuLogsDumpToMemory_params {
+  CUlogIterator *iterator;
+  char *buffer;
+  size_t *size;
+  unsigned int flags;
+};
+
+struct cuLogsRegisterCallback_params {
+  CUlogsCallback callbackFunc;
+  void *userData;
+  CUlogsCallbackHandle *callback_out;
+};
+
+struct cuLogsUnregisterCallback_params {
+  CUlogsCallbackHandle callback;
+};
+
+struct cuMemAdvise_params {
+  CUdeviceptr devPtr;
+  size_t count;
+  CUmem_advise advice;
+  CUdevice device;
+};
+
+struct cuMemAllocAsync_params {
+  CUdeviceptr *dptr;
+  size_t bytesize;
+  CUstream hStream;
+};
+
+struct cuMemAllocFromPoolAsync_params {
+  CUdeviceptr *dptr;
+  size_t bytesize;
+  CUmemoryPool pool;
+  CUstream hStream;
+};
+
+struct cuMemAllocHost_params {
+  void **pp;
+  unsigned int bytesize;
+};
+
+struct cuMemAllocHost_v2_params {
+  void **pp;
+  size_t bytesize;
+};
+
+struct cuMemAllocManaged_params {
+  CUdeviceptr *dptr;
+  size_t bytesize;
+  unsigned int flags;
+};
+
+struct cuMemAllocPitch_v2_params {
+  CUdeviceptr *dptr;
+  size_t *pPitch;
+  size_t WidthInBytes;
+  size_t Height;
+  unsigned int ElementSizeBytes;
+};
+
+struct cuMemAlloc_v2_params {
+  CUdeviceptr *dptr;
+  size_t bytesize;
+};
+
+struct cuMemFreeAsync_params {
+  CUdeviceptr dptr;
+  CUstream hStream;
+};
+
+struct cuMemFreeHost_params {
+  void *p;
+};
+
+struct cuMemFree_v2_params {
+  CUdeviceptr dptr;
+};
+
+struct cuMemGetAddressRange_v2_params {
+  CUdeviceptr *pbase;
+  size_t *psize;
+  CUdeviceptr dptr;
+};
+
+struct cuMemGetAllocationGranularity_params {
+  size_t *granularity;
+  const CUmemAllocationProp *prop;
+  CUmemAllocationGranularity_flags option;
+};
+
+struct cuMemGetDefaultMemPool_params {
+  CUmemoryPool *pool_out;
+  CUmemLocation *location;
+  CUmemAllocationType type;
+};
+
+struct cuMemGetInfo_params {
+  unsigned int *free;
+  unsigned int *total;
+};
+
+struct cuMemGetInfo_v2_params {
+  size_t *free;
+  size_t *total;
+};
+
+struct cuMemGetMemPool_params {
+  CUmemoryPool *pool;
+  CUmemLocation *location;
+  CUmemAllocationType type;
+};
+
+struct cuMemHostAlloc_params {
+  void **pp;
+  size_t bytesize;
+  unsigned int Flags;
+};
+
+struct cuMemHostGetDevicePointer_v2_params {
+  CUdeviceptr *pdptr;
+  void *p;
+  unsigned int Flags;
+};
+
+struct cuMemHostGetFlags_params {
+  unsigned int *pFlags;
+  void *p;
+};
+
+struct cuMemHostRegister_params {
+  void *p;
+  size_t bytesize;
+  unsigned int Flags;
+};
+
+struct cuMemHostRegister_v2_params {
+  void *p;
+  size_t bytesize;
+  unsigned int Flags;
+};
+
+struct cuMemHostUnregister_params {
+  void *p;
+};
+
+struct cuMemPoolCreate_params {
+  CUmemoryPool *pool;
+  const CUmemPoolProps *poolProps;
+};
+
+struct cuMemPoolDestroy_params {
+  CUmemoryPool pool;
+};
+
+struct cuMemPoolGetAttribute_params {
+  CUmemoryPool pool;
+  CUmemPool_attribute attr;
+  void *value;
+};
+
+struct cuMemPoolSetAttribute_params {
+  CUmemoryPool pool;
+  CUmemPool_attribute attr;
+  void *value;
+};
+
+struct cuMemPoolTrimTo_params {
+  CUmemoryPool pool;
+  size_t minBytesToKeep;
+};
+
+struct cuMemPrefetchAsync_params {
+  CUdeviceptr devPtr;
+  size_t count;
+  CUdevice dstDevice;
+  CUstream hStream;
+};
+
+struct cuMemSetMemPool_params {
+  CUmemLocation *location;
+  CUmemAllocationType type;
+  CUmemoryPool pool;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuMemcpy2DAsync_params {
+  const CUDA_MEMCPY2D_v1 *pCopy;
+  CUstream hStream;
+};
+#endif
+
+struct cuMemcpy2DAsync_v2_params {
+  const CUDA_MEMCPY2D *pCopy;
+  CUstream hStream;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuMemcpy2DUnaligned_params {
+  const CUDA_MEMCPY2D_v1 *pCopy;
+};
+#endif
+
+struct cuMemcpy2DUnaligned_v2_params {
+  const CUDA_MEMCPY2D *pCopy;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuMemcpy2D_params {
+  const CUDA_MEMCPY2D_v1 *pCopy;
+};
+#endif
+
+struct cuMemcpy2D_v2_params {
+  const CUDA_MEMCPY2D *pCopy;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuMemcpy3DAsync_params {
+  const CUDA_MEMCPY3D_v1 *pCopy;
+  CUstream hStream;
+};
+#endif
+
+struct cuMemcpy3DAsync_v2_params {
+  const CUDA_MEMCPY3D *pCopy;
+  CUstream hStream;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuMemcpy3D_params {
+  const CUDA_MEMCPY3D_v1 *pCopy;
+};
+#endif
+
+struct cuMemcpy3D_v2_params {
+  const CUDA_MEMCPY3D *pCopy;
+};
+
+struct cuMemcpyAsync_params {
+  CUdeviceptr dst;
+  CUdeviceptr src;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyAsync_ptsz_params {
+  CUdeviceptr dst;
+  CUdeviceptr src;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyAtoHAsync_v2_params {
+  void *dstHost;
+  CUarray srcArray;
+  size_t srcOffset;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyAtoH_v2_params {
+  void *dstHost;
+  CUarray srcArray;
+  size_t srcOffset;
+  size_t ByteCount;
+};
+
+struct cuMemcpyDtoDAsync_v2_params {
+  CUdeviceptr dstDevice;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyDtoDAsync_v2_ptsz_params {
+  CUdeviceptr dstDevice;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyDtoD_v2_params {
+  CUdeviceptr dstDevice;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+};
+
+struct cuMemcpyDtoD_v2_ptds_params {
+  CUdeviceptr dstDevice;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+};
+
+struct cuMemcpyDtoHAsync_v2_params {
+  void *dstHost;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyDtoHAsync_v2_ptsz_params {
+  void *dstHost;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyDtoH_v2_params {
+  void *dstHost;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+};
+
+struct cuMemcpyDtoH_v2_ptds_params {
+  void *dstHost;
+  CUdeviceptr srcDevice;
+  size_t ByteCount;
+};
+
+struct cuMemcpyHtoAAsync_v2_params {
+  CUarray dstArray;
+  size_t dstOffset;
+  const void *srcHost;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyHtoA_v2_params {
+  CUarray dstArray;
+  size_t dstOffset;
+  const void *srcHost;
+  size_t ByteCount;
+};
+
+struct cuMemcpyHtoDAsync_v2_params {
+  CUdeviceptr dstDevice;
+  const void *srcHost;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyHtoDAsync_v2_ptsz_params {
+  CUdeviceptr dstDevice;
+  const void *srcHost;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyHtoD_v2_params {
+  CUdeviceptr dstDevice;
+  const void *srcHost;
+  size_t ByteCount;
+};
+
+struct cuMemcpyHtoD_v2_ptds_params {
+  CUdeviceptr dstDevice;
+  const void *srcHost;
+  size_t ByteCount;
+};
+
+struct cuMemcpyPeerAsync_params {
+  CUdeviceptr dstDevice;
+  CUcontext dstContext;
+  CUdeviceptr srcDevice;
+  CUcontext srcContext;
+  size_t ByteCount;
+  CUstream hStream;
+};
+
+struct cuMemcpyPeer_params {
+  CUdeviceptr dstDevice;
+  CUcontext dstContext;
+  CUdeviceptr srcDevice;
+  CUcontext srcContext;
+  size_t ByteCount;
+};
+
+struct cuMemcpy_params {
+  CUdeviceptr dst;
+  CUdeviceptr src;
+  size_t ByteCount;
+};
+
+struct cuMemcpy_ptds_params {
+  CUdeviceptr dst;
+  CUdeviceptr src;
+  size_t ByteCount;
+};
+
+struct cuMemsetD16Async_params {
+  CUdeviceptr dstDevice;
+  unsigned short us;
+  size_t N;
+  CUstream hStream;
+};
+
+struct cuMemsetD16Async_ptsz_params {
+  CUdeviceptr dstDevice;
+  unsigned short us;
+  size_t N;
+  CUstream hStream;
+};
+
+struct cuMemsetD16_v2_params {
+  CUdeviceptr dstDevice;
+  unsigned short us;
+  size_t N;
+};
+
+struct cuMemsetD16_v2_ptds_params {
+  CUdeviceptr dstDevice;
+  unsigned short us;
+  size_t N;
+};
+
+struct cuMemsetD2D16Async_params {
+  CUdeviceptr dstDevice;
+  size_t dstPitch;
+  unsigned short us;
+  size_t Width;
+  size_t Height;
+  CUstream hStream;
+};
+
+struct cuMemsetD2D16_v2_params {
+  CUdeviceptr dstDevice;
+  size_t dstPitch;
+  unsigned short us;
+  size_t Width;
+  size_t Height;
+};
+
+struct cuMemsetD2D32Async_params {
+  CUdeviceptr dstDevice;
+  size_t dstPitch;
+  unsigned int ui;
+  size_t Width;
+  size_t Height;
+  CUstream hStream;
+};
+
+struct cuMemsetD2D32_v2_params {
+  CUdeviceptr dstDevice;
+  size_t dstPitch;
+  unsigned int ui;
+  size_t Width;
+  size_t Height;
+};
+
+struct cuMemsetD2D8Async_params {
+  CUdeviceptr dstDevice;
+  size_t dstPitch;
+  unsigned char uc;
+  size_t Width;
+  size_t Height;
+  CUstream hStream;
+};
+
+struct cuMemsetD2D8_v2_params {
+  CUdeviceptr dstDevice;
+  size_t dstPitch;
+  unsigned char uc;
+  size_t Width;
+  size_t Height;
+};
+
+struct cuMemsetD32Async_params {
+  CUdeviceptr dstDevice;
+  unsigned int ui;
+  size_t N;
+  CUstream hStream;
+};
+
+struct cuMemsetD32Async_ptsz_params {
+  CUdeviceptr dstDevice;
+  unsigned int ui;
+  size_t N;
+  CUstream hStream;
+};
+
+struct cuMemsetD32_v2_params {
+  CUdeviceptr dstDevice;
+  unsigned int ui;
+  size_t N;
+};
+
+struct cuMemsetD32_v2_ptds_params {
+  CUdeviceptr dstDevice;
+  unsigned int ui;
+  size_t N;
+};
+
+struct cuMemsetD8Async_params {
+  CUdeviceptr dstDevice;
+  unsigned char uc;
+  size_t N;
+  CUstream hStream;
+};
+
+struct cuMemsetD8Async_ptsz_params {
+  CUdeviceptr dstDevice;
+  unsigned char uc;
+  size_t N;
+  CUstream hStream;
+};
+
+struct cuMemsetD8_v2_params {
+  CUdeviceptr dstDevice;
+  unsigned char uc;
+  size_t N;
+};
+
+struct cuMemsetD8_v2_ptds_params {
+  CUdeviceptr dstDevice;
+  unsigned char uc;
+  size_t N;
+};
+
+struct cuMipmappedArrayCreate_params {
+  CUmipmappedArray *pHandle;
+  const CUDA_ARRAY3D_DESCRIPTOR *pMipmappedArrayDesc;
+  unsigned int numMipmapLevels;
+};
+
+struct cuMipmappedArrayDestroy_params {
+  CUmipmappedArray hMipmappedArray;
+};
+
+struct cuMipmappedArrayGetLevel_params {
+  CUarray *pLevelArray;
+  CUmipmappedArray hMipmappedArray;
+  unsigned int level;
+};
+
+struct cuModuleGetFunction_params {
+  CUfunction *hfunc;
+  CUmodule hmod;
+  const char *name;
+};
+
+#if defined(__CUDA_API_VERSION_INTERNAL)
+struct cuModuleGetGlobal_params {
+  CUdeviceptr_v1 *dptr;
+  unsigned int *bytes;
+  CUmodule hmod;
+  const char *name;
+};
+#endif
+
+struct cuModuleGetGlobal_v2_params {
+  CUdeviceptr *dptr;
+  size_t *bytes;
+  CUmodule hmod;
+  const char *name;
+};
+
+struct cuModuleGetLoadingMode_params {
+  CUmoduleLoadingMode *mode;
+};
+
+struct cuModuleGetSurfRef_params {
+  CUsurfref *pSurfRef;
+  CUmodule hmod;
+  const char *name;
+};
+
+struct cuModuleGetTexRef_params {
+  CUtexref *pTexRef;
+  CUmodule hmod;
+  const char *name;
+};
+
+struct cuModuleLoadDataEx_params {
+  CUmodule *module;
+  const void *image;
+  unsigned int numOptions;
+  CUjit_option *options;
+  void **optionValues;
+};
+
+struct cuModuleLoadData_params {
+  CUmodule *module;
+  const void *image;
+};
+
+struct cuModuleLoadFatBinary_params {
+  CUmodule *module;
+  const void *fatCubin;
+};
+
+struct cuModuleUnload_params {
+  CUmodule hmod;
+};
+
+struct cuOccupancyAvailableDynamicSMemPerBlock_params {
+  size_t *dynamicSmemSize;
+  CUfunction func;
+  int numBlocks;
+  int blockSize;
+};
+
+struct cuOccupancyMaxActiveBlocksPerMultiprocessorWithFlags_params {
+  int *numBlocks;
+  CUfunction func;
+  int blockSize;
+  size_t dynamicSMemSize;
+  unsigned int flags;
+};
+
+struct cuOccupancyMaxActiveBlocksPerMultiprocessor_params {
+  int *numBlocks;
+  CUfunction func;
+  int blockSize;
+  size_t dynamicSMemSize;
+};
+
+struct cuOccupancyMaxActiveClusters_params {
+  int *numClusters;
+  CUfunction func;
+  const CUlaunchConfig *config;
+};
+
+struct cuOccupancyMaxPotentialBlockSizeWithFlags_params {
+  int *minGridSize;
+  int *blockSize;
+  CUfunction func;
+  CUoccupancyB2DSize blockSizeToDynamicSMemSize;
+  size_t dynamicSMemSize;
+  int blockSizeLimit;
+  unsigned int flags;
+};
+
+struct cuOccupancyMaxPotentialBlockSize_params {
+  int *minGridSize;
+  int *blockSize;
+  CUfunction func;
+  CUoccupancyB2DSize blockSizeToDynamicSMemSize;
+  size_t dynamicSMemSize;
+  int blockSizeLimit;
+};
+
+struct cuOccupancyMaxPotentialClusterSize_params {
+  int *clusterSize;
+  CUfunction func;
+  const CUlaunchConfig *config;
+};
+
+struct cuPointerGetAttribute_params {
+  void *data;
+  CUpointer_attribute attribute;
+  CUdeviceptr ptr;
+};
+
+struct cuPointerGetAttributes_params {
+  unsigned int numAttributes;
+  CUpointer_attribute *attributes;
+  void **data;
+  CUdeviceptr ptr;
+};
+
+struct cuPointerSetAttribute_params {
+  const void *value;
+  CUpointer_attribute attribute;
+  CUdeviceptr ptr;
+};
+
+struct cuStreamAddCallback_params {
+  CUstream hStream;
+  CUstreamCallback callback;
+  void *userData;
+  unsigned int flags;
+};
+
+struct cuStreamAttachMemAsync_params {
+  CUstream hStream;
+  CUdeviceptr dptr;
+  size_t length;
+  unsigned int flags;
+};
+
+struct cuStreamBeginCaptureToGraph_params {
+  CUstream hStream;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  const CUgraphEdgeData *dependencyData;
+  size_t numDependencies;
+  CUstreamCaptureMode mode;
+};
+
+struct cuStreamBeginCapture_params {
+  CUstream hStream;
+};
+
+struct cuStreamBeginCapture_v2_params {
+  CUstream hStream;
+  CUstreamCaptureMode mode;
+};
+
+struct cuStreamBeginCapture_v2_ptsz_params {
+  CUstream hStream;
+  CUstreamCaptureMode mode;
+};
+
+struct cuStreamCreateWithPriority_params {
+  CUstream *phStream;
+  unsigned int flags;
+  int priority;
+};
+
+struct cuStreamCreate_params {
+  CUstream *phStream;
+  unsigned int Flags;
+};
+
+struct cuStreamDestroy_params {
+  CUstream hStream;
+};
+
+struct cuStreamDestroy_v2_params {
+  CUstream hStream;
+};
+
+struct cuStreamEndCapture_params {
+  CUstream hStream;
+  CUgraph *phGraph;
+};
+
+struct cuStreamGetCaptureInfo_params {
+  CUstream hStream;
+  CUstreamCaptureStatus *captureStatus_out;
+  cuuint64_t *id_out;
+};
+
+struct cuStreamGetCaptureInfo_v2_params {
+  CUstream hStream;
+  CUstreamCaptureStatus *captureStatus_out;
+  cuuint64_t *id_out;
+  CUgraph *graph_out;
+  const CUgraphNode **dependencies_out;
+  size_t *numDependencies_out;
+};
+
+struct cuStreamGetCaptureInfo_v2_ptsz_params {
+  CUstream hStream;
+  CUstreamCaptureStatus *captureStatus_out;
+  cuuint64_t *id_out;
+  CUgraph *graph_out;
+  const CUgraphNode **dependencies_out;
+  size_t *numDependencies_out;
+};
+
+struct cuStreamGetCaptureInfo_v3_params {
+  CUstream hStream;
+  CUstreamCaptureStatus *captureStatus_out;
+  cuuint64_t *id_out;
+  CUgraph *graph_out;
+  const CUgraphNode **dependencies_out;
+  const CUgraphEdgeData **edgeData_out;
+  size_t *numDependencies_out;
+};
+
+struct cuStreamGetCaptureInfo_v3_ptsz_params {
+  CUstream hStream;
+  CUstreamCaptureStatus *captureStatus_out;
+  cuuint64_t *id_out;
+  CUgraph *graph_out;
+  const CUgraphNode **dependencies_out;
+  const CUgraphEdgeData **edgeData_out;
+  size_t *numDependencies_out;
+};
+
+struct cuStreamGetCtx_params {
+  CUstream hStream;
+  CUcontext *pctx;
+};
+
+struct cuStreamGetCtx_v2_params {
+  CUstream hStream;
+  CUcontext *pCtx;
+  CUgreenCtx *pGreenCtx;
+};
+
+struct cuStreamGetFlags_params {
+  CUstream hStream;
+  unsigned int *flags;
+};
+
+struct cuStreamGetGreenCtx_params {
+  CUstream hStream;
+  CUgreenCtx *phCtx;
+};
+
+struct cuStreamGetId_params {
+  CUstream hStream;
+  unsigned long long *streamId;
+};
+
+struct cuStreamGetPriority_params {
+  CUstream hStream;
+  int *priority;
+};
+
+struct cuStreamIsCapturing_params {
+  CUstream hStream;
+  CUstreamCaptureStatus *captureStatus;
+};
+
+struct cuStreamQuery_params {
+  CUstream hStream;
+};
+
+struct cuStreamSynchronize_params {
+  CUstream hStream;
+};
+
+struct cuStreamWaitEvent_params {
+  CUstream hStream;
+  CUevent hEvent;
+  unsigned int Flags;
+};
+
+struct cuSurfObjectCreate_params {
+  CUsurfObject *pSurfObject;
+  const CUDA_RESOURCE_DESC *pResDesc;
+};
+
+struct cuSurfObjectDestroy_params {
+  CUsurfObject surfObject;
+};
+
+struct cuSurfObjectGetResourceDesc_params {
+  CUDA_RESOURCE_DESC *pResDesc;
+  CUsurfObject surfObject;
+};
+
+struct cuTensorMapEncodeIm2colWide_params {
+  CUtensorMap *tensorMap;
+  CUtensorMapDataType tensorDataType;
+  cuuint32_t tensorRank;
+  void *globalAddress;
+  const cuuint64_t *globalDim;
+  const cuuint64_t *globalStrides;
+  int pixelBoxLowerCornerWidth;
+  int pixelBoxUpperCornerWidth;
+  cuuint32_t channelsPerPixel;
+  cuuint32_t pixelsPerColumn;
+  const cuuint32_t *elementStrides;
+  CUtensorMapInterleave interleave;
+  CUtensorMapIm2ColWideMode mode;
+  CUtensorMapSwizzle swizzle;
+  CUtensorMapL2promotion l2Promotion;
+  CUtensorMapFloatOOBfill oobFill;
+};
+
+struct cuTensorMapEncodeIm2col_params {
+  CUtensorMap *tensorMap;
+  CUtensorMapDataType tensorDataType;
+  cuuint32_t tensorRank;
+  void *globalAddress;
+  const cuuint64_t *globalDim;
+  const cuuint64_t *globalStrides;
+  const int *pixelBoxLowerCorner;
+  const int *pixelBoxUpperCorner;
+  cuuint32_t channelsPerPixel;
+  cuuint32_t pixelsPerColumn;
+  const cuuint32_t *elementStrides;
+  CUtensorMapInterleave interleave;
+  CUtensorMapSwizzle swizzle;
+  CUtensorMapL2promotion l2Promotion;
+  CUtensorMapFloatOOBfill oobFill;
+};
+
+struct cuTensorMapEncodeTiled_params {
+  CUtensorMap *tensorMap;
+  CUtensorMapDataType tensorDataType;
+  cuuint32_t tensorRank;
+  void *globalAddress;
+  const cuuint64_t *globalDim;
+  const cuuint64_t *globalStrides;
+  const cuuint32_t *boxDim;
+  const cuuint32_t *elementStrides;
+  CUtensorMapInterleave interleave;
+  CUtensorMapSwizzle swizzle;
+  CUtensorMapL2promotion l2Promotion;
+  CUtensorMapFloatOOBfill oobFill;
+};
+
+struct cuTensorMapReplaceAddress_params {
+  CUtensorMap *tensorMap;
+  void *globalAddress;
+};
+
+struct cuTexObjectCreate_params {
+  CUtexObject *pTexObject;
+  const CUDA_RESOURCE_DESC *pResDesc;
+  const CUDA_TEXTURE_DESC *pTexDesc;
+  const CUDA_RESOURCE_VIEW_DESC *pResViewDesc;
+};
+
+struct cuTexObjectDestroy_params {
+  CUtexObject texObject;
+};
+
+struct cuTexObjectGetResourceDesc_params {
+  CUDA_RESOURCE_DESC *pResDesc;
+  CUtexObject texObject;
+};
+
+struct cuTexObjectGetResourceViewDesc_params {
+  CUDA_RESOURCE_VIEW_DESC *pResViewDesc;
+  CUtexObject texObject;
+};
+
+struct cuTexObjectGetTextureDesc_params {
+  CUDA_TEXTURE_DESC *pTexDesc;
+  CUtexObject texObject;
+};
+
+struct cuThreadExchangeStreamCaptureMode_params {
+  CUstreamCaptureMode *mode;
+};
+
+extern "C" void gemstone_cupti_driver_phase(uint32_t callback, uint32_t phase, const void *params, void *returnValue)
+    __attribute__((weak));
+
+class ToolsDriverCall {
+public:
+  explicit ToolsDriverCall(DriverCallback callback, const void *params = nullptr)
+      : callback(static_cast<uint32_t>(callback)), params(params) {
+    if (gemstone_cupti_driver_phase) gemstone_cupti_driver_phase(this->callback, 0, params, &result);
+  }
+  ToolsDriverCall(const ToolsDriverCall &) = delete;
+  ToolsDriverCall &operator=(const ToolsDriverCall &) = delete;
+  ~ToolsDriverCall() {
+    if (gemstone_cupti_driver_phase) gemstone_cupti_driver_phase(callback, 1, params, &result);
+  }
+  void returned(CUresult status) { result = status; }
+
+private:
+  uint32_t callback;
+  const void *params;
+  CUresult result = CUDA_SUCCESS;
 };
 
 } // namespace gemstone::cuda::cupti

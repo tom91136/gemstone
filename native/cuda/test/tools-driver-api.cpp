@@ -21,6 +21,7 @@
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
 extern "C" CUresult cuLaunchKernel_ptsz(CUfunction, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, unsigned, CUstream, void **,
                                         void **);
+extern "C" CUresult cuMemcpyHtoDAsync_v2_ptsz(CUdeviceptr, const void *, size_t, CUstream);
 
 namespace {
 
@@ -44,6 +45,9 @@ constexpr uint32_t CuCtxSynchronizeCallback = 17;
 constexpr uint32_t CuLaunchKernelCallback = 307;
 constexpr uint32_t CuCtxSynchronizeV2Callback = 800;
 constexpr uint32_t CuLaunchKernelPtszCallback = 442;
+constexpr uint32_t CuCtxGetCurrentCallback = 304;
+constexpr uint32_t CuTensorMapEncodeIm2colWideCallback = 781;
+constexpr uint32_t CuMemcpyHtoDAsyncV2PtszCallback = 421;
 
 struct DriverApi {
   uint32_t size;
@@ -109,6 +113,14 @@ struct Delivery {
   [[nodiscard]] uint32_t phase() const { return static_cast<uint32_t>(word(10) >> 32); }
 };
 
+size_t paramsSize(uint32_t callback) {
+  if (callback == CuLaunchKernelCallback) return sizeof(LaunchKernel);
+  if (callback == CuCtxGetCurrentCallback) return sizeof(gemstone::cuda::cupti::cuCtxGetCurrent_params);
+  if (callback == CuTensorMapEncodeIm2colWideCallback) return sizeof(gemstone::cuda::cupti::cuTensorMapEncodeIm2colWide_params);
+  if (callback == CuMemcpyHtoDAsyncV2PtszCallback) return sizeof(gemstone::cuda::cupti::cuMemcpyHtoDAsync_v2_ptsz_params);
+  return 0;
+}
+
 void record(void *argument, uint32_t domain, uint32_t callback, const void *params) {
   uint32_t size = 0;
   std::memcpy(&size, params, sizeof(size));
@@ -119,9 +131,11 @@ void record(void *argument, uint32_t domain, uint32_t callback, const void *para
     const auto header = *static_cast<const DriverApi *>(params);
     delivery.name = header.functionName ? header.functionName : "";
     if (header.functionReturnValue) delivery.returnValue = *static_cast<const CUresult *>(header.functionReturnValue);
-    if (callback == CuLaunchKernelCallback && header.functionParams)
+    if (header.functionParams) {
+      const auto size = paramsSize(callback);
       delivery.params.assign(static_cast<const unsigned char *>(header.functionParams),
-                             static_cast<const unsigned char *>(header.functionParams) + sizeof(LaunchKernel));
+                             static_cast<const unsigned char *>(header.functionParams) + size);
+    }
   }
   static_cast<std::vector<Delivery> *>(argument)->push_back(std::move(delivery));
 }
@@ -427,6 +441,92 @@ TEST_CASE("CUDA driver tools subscriber hears aliased entry points under their o
 
   CHECK(cuMemFree_v2(allocation) == CUDA_SUCCESS);
   CHECK(cuModuleUnload(module) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA driver tools subscriber hears the generated wrappers of driver entry points", "[cuda][tools-driver-api]") {
+  auto *const context = createContext();
+  Subscriber subscriber;
+
+  subscriber.enable(DriverApiDomain, CuCtxGetCurrentCallback);
+  CUcontext current = nullptr;
+  REQUIRE(cuCtxGetCurrent(&current) == CUDA_SUCCESS);
+  REQUIRE(subscriber.deliveries.size() == 2);
+  {
+    const auto enter = subscriber.deliveries[0].as<DriverApi>();
+    CHECK(enter.phaseCallbackId == CuCtxGetCurrentCallback);
+    CHECK(std::string(enter.functionName) == "cuCtxGetCurrent");
+    const auto arguments = subscriber.deliveries[0].arguments<gemstone::cuda::cupti::cuCtxGetCurrent_params>();
+    CHECK(arguments.pctx == &current);
+    const auto exit = subscriber.deliveries[1].as<DriverApi>();
+    CHECK(exit.phaseCallbackId == (uint64_t{1} << 32 | CuCtxGetCurrentCallback));
+    CHECK(subscriber.deliveries[1].returnValue == CUDA_SUCCESS);
+  }
+
+  subscriber.enable(DriverApiDomain, CuCtxGetCurrentCallback, false);
+  CUdeviceptr allocation = 0;
+  REQUIRE(cuMemAlloc_v2(&allocation, 1024) == CUDA_SUCCESS);
+  CHECK(subscriber.deliveries.size() == 2);
+  CHECK(cuMemFree_v2(allocation) == CUDA_SUCCESS);
+
+  subscriber.enable(DriverApiDomain, CuTensorMapEncodeIm2colWideCallback);
+  CUtensorMap map{};
+  const cuuint64_t dimensions[1]{8};
+  const cuuint64_t strides[1]{8};
+  const cuuint32_t elementStrides[1]{1};
+  const auto status =
+      cuTensorMapEncodeIm2colWide(&map, CU_TENSOR_MAP_DATA_TYPE_UINT8, 1, &map, dimensions, strides, 0, 0, 1, 1, elementStrides,
+                                  CU_TENSOR_MAP_INTERLEAVE_NONE, static_cast<CUtensorMapIm2ColWideMode>(99), CU_TENSOR_MAP_SWIZZLE_NONE,
+                                  CU_TENSOR_MAP_L2_PROMOTION_NONE, CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);
+  CHECK(status == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(subscriber.deliveries.size() == 4);
+  {
+    const auto arguments = subscriber.deliveries[2].arguments<gemstone::cuda::cupti::cuTensorMapEncodeIm2colWide_params>();
+    CHECK(arguments.tensorMap == &map);
+    CHECK(arguments.tensorDataType == CU_TENSOR_MAP_DATA_TYPE_UINT8);
+    CHECK(arguments.tensorRank == 1);
+    CHECK(arguments.globalAddress == &map);
+    CHECK(arguments.globalDim == dimensions);
+    CHECK(arguments.globalStrides == strides);
+    CHECK(arguments.pixelBoxLowerCornerWidth == 0);
+    CHECK(arguments.pixelBoxUpperCornerWidth == 0);
+    CHECK(arguments.channelsPerPixel == 1);
+    CHECK(arguments.pixelsPerColumn == 1);
+    CHECK(arguments.elementStrides == elementStrides);
+    CHECK(arguments.interleave == CU_TENSOR_MAP_INTERLEAVE_NONE);
+    CHECK(arguments.mode == static_cast<CUtensorMapIm2ColWideMode>(99));
+    CHECK(arguments.swizzle == CU_TENSOR_MAP_SWIZZLE_NONE);
+    CHECK(arguments.l2Promotion == CU_TENSOR_MAP_L2_PROMOTION_NONE);
+    CHECK(arguments.oobFill == CU_TENSOR_MAP_FLOAT_OOB_FILL_NONE);
+    CHECK(subscriber.deliveries[3].returnValue == CUDA_ERROR_INVALID_VALUE);
+  }
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA driver tools subscriber hears an aliased entry point under its own generated id", "[cuda][tools-driver-api]") {
+  auto *const context = createContext();
+  Subscriber subscriber;
+  subscriber.enable(DriverApiDomain, CuMemcpyHtoDAsyncV2PtszCallback);
+
+  CUdeviceptr allocation = 0;
+  REQUIRE(cuMemAlloc_v2(&allocation, 64) == CUDA_SUCCESS);
+  uint32_t value = 7;
+  REQUIRE(cuMemcpyHtoDAsync_v2_ptsz(allocation, &value, sizeof(value), nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+
+  REQUIRE(subscriber.deliveries.size() == 2);
+  CHECK(subscriber.deliveries[0].callback == CuMemcpyHtoDAsyncV2PtszCallback);
+  CHECK(subscriber.deliveries[0].phase() == 0);
+  const auto arguments = subscriber.deliveries[0].arguments<gemstone::cuda::cupti::cuMemcpyHtoDAsync_v2_ptsz_params>();
+  CHECK(arguments.dstDevice == allocation);
+  CHECK(arguments.srcHost == &value);
+  CHECK(arguments.ByteCount == sizeof(value));
+  CHECK(arguments.hStream == nullptr);
+  CHECK(subscriber.deliveries[1].callback == CuMemcpyHtoDAsyncV2PtszCallback);
+  CHECK(subscriber.deliveries[1].phase() == 1);
+  CHECK(subscriber.deliveries[1].returnValue == CUDA_SUCCESS);
+
+  CHECK(cuMemFree_v2(allocation) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 

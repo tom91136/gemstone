@@ -100,7 +100,7 @@ constexpr std::array Lookups{
     Lookup{.symbol = "cuLinkCreate", .version = 13030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuLinkCreate_v2"},
     Lookup{.symbol = "cuLinkAddData", .version = 13030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuLinkAddData_v2"},
     Lookup{.symbol = "cuCtxCreate_v2", .version = 13030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuCtxCreate_v2"},
-    Lookup{.symbol = "cuCtxCreate", .version = 11030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuCtxCreate"},
+    Lookup{.symbol = "cuCtxCreate", .version = 11030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuCtxCreate_v2"},
     Lookup{.symbol = "cuCtxCreate", .version = 11040, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuCtxCreate_v3"},
     Lookup{.symbol = "cuCtxCreate", .version = 13030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuCtxCreate_v4"},
     Lookup{.symbol = "cuGetProcAddress", .version = 11030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuGetProcAddress"},
@@ -138,7 +138,7 @@ constexpr std::array Lookups{
     Lookup{.symbol = "cuStreamGetCaptureInfo_v2_ptsz",
            .version = 13030,
            .status = CU_GET_PROC_ADDRESS_SUCCESS,
-           .expected = "cuStreamGetCaptureInfo_v2"},
+           .expected = "cuStreamGetCaptureInfo_v2_ptsz"},
     Lookup{
         .symbol = "cuStreamIsCapturing_ptsz", .version = 13030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuStreamIsCapturing"},
     Lookup{.symbol = "cuMemAllocAsync", .version = 13030, .status = CU_GET_PROC_ADDRESS_SUCCESS, .expected = "cuMemAllocAsync"},

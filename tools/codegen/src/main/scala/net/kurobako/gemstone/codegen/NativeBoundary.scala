@@ -92,11 +92,34 @@ object NativeBoundary {
     s"""$read  try { return ${signature.name}($arguments); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }"""
   }
 
-  private def body(signature: Signature, kind: Kind): String = {
+  private def body(
+      signature: Signature,
+      kind: Kind,
+      instrumentation: Option[GenerateCuptiCallbacks.Instrumentation]
+  ): String = {
     val call = s"${signature.name}(${signature.arguments})"
     kind match {
       case Kind.Libc            => libcBody(signature)
-      case Kind.Status(failure) => s"  try { return $call; } catch (...) { return ${code(failure)}; }"
+      case Kind.Status(failure) =>
+        instrumentation match {
+          case Some(reported) =>
+            val parameter = reported.params.fold("") { name =>
+              val initialisers = reported.fields.zipWithIndex.map((field, index) => s".$field = p$index").mkString(", ")
+              s"  gemstone::cuda::cupti::$name params{$initialisers};\n"
+            }
+            val argument = reported.params.fold("nullptr")(_ => "&params")
+            s"""$parameter  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::${reported.callback}, $argument};
+               |  try {
+               |    const CUresult status = $call;
+               |    call.returned(status);
+               |    return status;
+               |  } catch (...) {
+               |    const CUresult error = ${code(failure)};
+               |    call.returned(error);
+               |    return error;
+               |  }""".stripMargin
+          case None => s"  try { return $call; } catch (...) { return ${code(failure)}; }"
+        }
       case Kind.Handle(failure) =>
         val last = s"p${signature.parameters.size - 1}"
         s"""  try { return $call; } catch (...) {
@@ -167,7 +190,8 @@ object NativeBoundary {
       implemented: Set[String],
       stubs: Set[String],
       tables: Vector[GenerateOfficialAPIManifest.DispatchTable],
-      policy: Boundary
+      policy: Boundary,
+      driverCalls: Map[String, GenerateCuptiCallbacks.Instrumentation] = Map.empty
   ): Vector[(String, String)] = {
     val prefix      = s"gemstone_${platform.name}"
     val definitions = this.definitions(functions, implemented, policy)
@@ -183,9 +207,11 @@ object NativeBoundary {
       require(defined(target), s"${platform.name}: alias $alias targets $target, which has no hand-written definition")
       require(!defined(alias) && !stubs(alias), s"${platform.name}: alias $alias is also defined or unsupported")
     }
-    val kinds   = definitions.map(signature => signature -> classify(policy, signature))
-    val exports = definitions.map(signature => signature.exported -> (if (signature.libc) "libc" else "boundary")) ++
-      policy.aliases.map(_._1 -> "alias") ++
+    val kinds      = definitions.map(signature => signature -> classify(policy, signature))
+    val reports    = definitions.map(signature => signature.exported -> driverCalls.get(signature.exported)).toMap
+    val signatures = definitions.map(signature => signature.exported -> signature).toMap
+    val exports    = definitions.map(signature => signature.exported -> (if (signature.libc) "libc" else "boundary")) ++
+      policy.aliases.map((alias, _) => alias -> (if (driverCalls.contains(alias)) "boundary" else "alias")) ++
       stubs.toVector.map(_ -> "stub")
     val macros   = policy.renamed.map(name => s"#define $name ${implName(name)}")
     val includes = (macros ++ policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
@@ -210,9 +236,11 @@ object NativeBoundary {
         " noexcept __asm__(" + (if (signature.libc) "GEMSTONE_LIBC_PREFIX " else "") + "\"" + signature.exported +
           "\") GEMSTONE_PUBLIC_API;"
       )
-    ) ++ policy.aliases.map((alias, target) =>
-      s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(\"$alias\") GEMSTONE_PUBLIC_API;"
-    )
+    ) ++ policy.aliases.map { (alias, target) =>
+      if (driverCalls.contains(alias))
+        signatures(target).declaration(boundaryName(alias), " noexcept __asm__(\"" + alias + "\") GEMSTONE_PUBLIC_API;")
+      else s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(\"$alias\") GEMSTONE_PUBLIC_API;"
+    }
     val libcPrefix =
       if (libcs) "\n\n#ifndef GEMSTONE_LIBC_PREFIX\n#define GEMSTONE_LIBC_PREFIX \"\"\n#endif" else ""
     val guarded =
@@ -221,12 +249,13 @@ object NativeBoundary {
       )
     val guards       = guarded.nonEmpty || policy.handedOut.nonEmpty
     val guardInclude = if (!guards) "" else s"\n#include \"${prefix}_guards.hpp\""
+    val cuptiInclude = if (driverCalls.isEmpty) "" else "\n#include \"cupti/gemstone_cupti_callbacks.hpp\""
     val boundaries   =
       s"""#pragma once
          |
          |#include <gemstone/export.h>
          |
-         |#include "${prefix}_impl_names.h"$guardInclude$libcPrefix
+         |#include "${prefix}_impl_names.h"$guardInclude$cuptiInclude$libcPrefix
          |
          |extern "C" {
          |${declarations.mkString("\n")}
@@ -235,11 +264,18 @@ object NativeBoundary {
 
     val definitionsSource =
       kinds.map((signature, kind) =>
-        s"${signature.definition(boundaryName(signature.exported), " noexcept")} {\n${body(signature, kind)}\n}"
+        s"${signature.definition(boundaryName(signature.exported), " noexcept")} {\n${body(signature, kind, reports(signature.exported))}\n}"
       ).mkString("\n\n")
-    val aliasSource = policy.aliases.map((alias, target) =>
-      s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __attribute__((alias(\"$target\")));"
-    ).mkString("\n")
+    val aliasDefinitions = policy.aliases.flatMap { (alias, target) =>
+      Option.when(driverCalls.contains(alias)) {
+        val signature = signatures(target)
+        s"${signature.definition(boundaryName(alias), " noexcept")} {\n${body(signature, classify(policy, signature), driverCalls.get(alias))}\n}"
+      }
+    }.mkString("\n\n")
+    val aliasSource = policy.aliases.collect {
+      case (alias, target) if !driverCalls.contains(alias) =>
+        s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __attribute__((alias(\"$target\")));"
+    }.mkString("\n")
     val libcIncludes =
       if (libcs) "#include <cerrno>\n#include <cstdarg>\n\n#include <fcntl.h>\n\n" else ""
     val boundarySource =
@@ -249,6 +285,8 @@ object NativeBoundary {
          |
          |extern "C" {
          |$definitionsSource
+         |
+         |$aliasDefinitions
          |
          |$aliasSource
          |}

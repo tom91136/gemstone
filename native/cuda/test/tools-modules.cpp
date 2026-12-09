@@ -428,22 +428,59 @@ TEST_CASE("CUDA driver tools subscriber enables a domain or every callback at on
   CHECK(subscriber.deliveries.size() == 2);
   subscriber.enableAll(true);
   cycle();
-  CHECK(subscriber.deliveries.size() == 4);
+  CHECK(subscriber.deliveries.size() == 8);
   subscriber.enableAll(false);
+  const auto afterDisable = subscriber.deliveries.size();
   cycle();
-  CHECK(subscriber.deliveries.size() == 4);
+  CHECK(subscriber.deliveries.size() == afterDisable);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
-TEST_CASE("CUDA driver tools subscriber keeps PTX modules, which have no cubin, to itself", "[cuda][tools-modules]") {
+TEST_CASE("CUDA driver tools subscriber is shown the PTX image of a PTX module and hears its launches", "[cuda][tools-modules]") {
   auto *const context = createContext();
   const Subscriber subscriber;
   subscriber.enable(DriverDomain, ModuleLoadedEvent);
   subscriber.enable(DriverDomain, ModuleUnloadingEvent);
   subscriber.enable(LaunchDomain, LaunchEnterEvent);
+  subscriber.enable(LaunchDomain, LaunchExitEvent);
   auto *const module = loadThroughDriver();
   CUfunction function = nullptr;
   REQUIRE(cuModuleGetFunction(&function, module, "first") == CUDA_SUCCESS);
+
+  REQUIRE(subscriber.deliveries.size() == 1);
+  CHECK(subscriber.deliveries[0].callback == ModuleLoadedEvent);
+  const auto loaded = subscriber.deliveries[0].as<ModuleEvent>();
+  CHECK(loaded.module == module);
+  REQUIRE(loaded.image != nullptr);
+  REQUIRE(loaded.imageSize == std::strlen(Image));
+  CHECK(std::memcmp(loaded.image, Image, loaded.imageSize) == 0);
+
+  const auto query = slot<ModuleImage>(ModulesId, ModuleImageSlot);
+  const void *image = nullptr;
+  size_t size = 0;
+  CHECK(query(module, &image, &size) == CUDA_SUCCESS);
+  CHECK(image == loaded.image);
+  CHECK(size == loaded.imageSize);
+
+  struct Visited {
+    CUmodule module = nullptr;
+    const void *image = nullptr;
+    uint64_t imageSize = 0;
+  } visited{.module = module};
+  ModuleVisit request{.reserved = 0,
+                      .context = context,
+                      .callback =
+                          [](void *argument, const ModuleInfo *info) {
+                            auto &seen = *static_cast<Visited *>(argument);
+                            if (info->module != seen.module) return;
+                            seen.image = info->image;
+                            seen.imageSize = info->imageSize;
+                          },
+                      .argument = &visited};
+  CHECK(slot<ContextModules>(ContextId, ContextModulesSlot)(&request) == CUDA_SUCCESS);
+  CHECK(visited.image == loaded.image);
+  CHECK(visited.imageSize == loaded.imageSize);
+
   CUdeviceptr allocation = 0;
   REQUIRE(cuMemAlloc_v2(&allocation, 1024) == CUDA_SUCCESS);
   uint32_t seed = 0;
@@ -452,11 +489,13 @@ TEST_CASE("CUDA driver tools subscriber keeps PTX modules, which have no cubin, 
   CHECK(cuLaunchKernel(function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == CUDA_SUCCESS);
   CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
 
-  const void *image = nullptr;
-  size_t size = 0;
-  CHECK(slot<ModuleImage>(ModulesId, ModuleImageSlot)(module, &image, &size) == CUDA_ERROR_NOT_SUPPORTED);
+  REQUIRE(subscriber.deliveries.size() == 3);
+  CHECK(subscriber.deliveries[1].callback == LaunchEnterEvent);
+  CHECK(subscriber.deliveries[2].callback == LaunchExitEvent);
+
   CHECK(cuModuleUnload(module) == CUDA_SUCCESS);
-  CHECK(subscriber.deliveries.empty());
+  REQUIRE(subscriber.deliveries.size() == 4);
+  CHECK(subscriber.deliveries[3].callback == ModuleUnloadingEvent);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
@@ -487,10 +526,15 @@ TEST_CASE("CUDA driver tools subscriber is shown the cubin a fatbin offers the d
     CHECK(cuModuleUnload(module) == CUDA_SUCCESS);
   }
 
+  size_t expected = loads.size();
   for (const auto *const unusable : {&newer, &stub}) {
     CUmodule module = nullptr;
     REQUIRE(cuModuleLoadData(&module, unusable->data()) == CUDA_SUCCESS);
-    CHECK(subscriber.deliveries.size() == loads.size());
+    REQUIRE(subscriber.deliveries.size() == ++expected);
+    const auto loaded = subscriber.deliveries.back().as<ModuleEvent>();
+    CHECK(loaded.module == module);
+    REQUIRE(loaded.imageSize == std::strlen(Image));
+    CHECK(std::memcmp(loaded.image, Image, loaded.imageSize) == 0);
     CHECK(cuModuleUnload(module) == CUDA_SUCCESS);
   }
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);

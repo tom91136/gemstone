@@ -17,23 +17,38 @@ object GenerateNativeBindings {
   private val command =
     Command("GenerateNativeBindings", "Generate native ABI declarations and implementation checks")((
       CodegenCommand.path("output-directory"),
-      CodegenCommand.path("official-header-manifest")
+      CodegenCommand.path("official-header-manifest"),
+      CodegenCommand.path("cupti-include-directory").map(Some(_)).orElse(Opts(None))
     ).tupled)
 
-  def main(arguments: Array[String]): Unit = CodegenCommand.run(command, arguments) { (output, manifest) =>
-    generate(output, manifest, NativeAPIs.platforms)
+  def main(arguments: Array[String]): Unit = CodegenCommand.run(command, arguments) { (output, manifest, cupti) =>
+    generate(output, manifest, NativeAPIs.platforms, cupti)
   }
-
-  def generate(output: Path, manifestPath: Path, platforms: Vector[Platform]): Unit = {
+  def generate(
+      output: Path,
+      manifestPath: Path,
+      platforms: Vector[Platform],
+      cuptiInclude: Option[Path] = None
+  ): Unit = {
     val manifest = read[Manifest](Files.readString(manifestPath, StandardCharsets.UTF_8))
-    val files    = platforms.flatMap(platformFiles(output, manifest, _))
+    val cupti    = cuptiInclude.map { include =>
+      val driver = Files.readString(include.resolve("cupti_driver_cbid.h"))
+      val meta   = Files.readString(include.resolve("generated_cuda_meta.h"))
+      (GenerateCuptiCallbacks.driverCallbacks(driver).toMap, GenerateCuptiCallbacks.metaStructs(meta))
+    }
+    val files = platforms.flatMap(platformFiles(output, manifest, _, cupti))
     files.foreach(file => GeneratedFiles.write(file.path, file.content))
     val owned = files.map(_.path.toAbsolutePath.normalize.getParent).toSet
     GeneratedFiles.removeUnexpected(output, files.map(_.path).toSet, path => owned(path.getParent))
     Console.out.println(s"generated ${files.size} native binding files under $output")
   }
 
-  private def platformFiles(output: Path, manifest: Manifest, platform: Platform): Vector[GeneratedFile] = {
+  private def platformFiles(
+      output: Path,
+      manifest: Manifest,
+      platform: Platform,
+      cupti: Option[(Map[String, Int], Map[String, String])]
+  ): Vector[GeneratedFile] = {
     val byName   = manifest.surfaces.map(surface => surface.name.raw -> surface).toMap
     val surfaces = platform.surfaces.map { surface =>
       val found = byName.getOrElse(
@@ -70,8 +85,13 @@ object GenerateNativeBindings {
     val entryPoints = surfaces.flatMap(_.entryPoints).sortBy(_.name.raw)
     val history     =
       Option.when(entryPoints.nonEmpty)(s"${prefix}_entry_points.hpp" -> entryPointHistory(platform, entryPoints))
+    val driverCalls =
+      if (platform.name != "cuda") Map.empty[String, GenerateCuptiCallbacks.Instrumentation]
+      else cupti.fold(Map.empty[String, GenerateCuptiCallbacks.Instrumentation]) { (ids, structs) =>
+        GenerateCuptiCallbacks.instrumented(platform, functions, ids, structs)
+      }
     val boundary = platform.boundary.toVector.flatMap(
-      NativeBoundary.render(platform, functions, implemented, stubs, surfaces.flatMap(_.dispatchTables), _)
+      NativeBoundary.render(platform, functions, implemented, stubs, surfaces.flatMap(_.dispatchTables), _, driverCalls)
     )
     val sources = Vector(
       s"${prefix}_api.h"    -> publicHeader(platform, functions),

@@ -5,6 +5,7 @@
 
 #include "gemstone_cuda_impl_names.h"
 #include "gemstone_cuda_guards.hpp"
+#include "cupti/gemstone_cupti_callbacks.hpp"
 
 extern "C" {
 cudaError_t gemstone_boundary___cudaGetKernel(cudaKernel_t *, const void *) noexcept __asm__("__cudaGetKernel") GEMSTONE_PUBLIC_API;
@@ -366,49 +367,49 @@ cudaError_t gemstone_boundary_cudaStreamIsCapturing(cudaStream_t, enum cudaStrea
 cudaError_t gemstone_boundary_cudaStreamQuery(cudaStream_t) noexcept __asm__("cudaStreamQuery") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaStreamSynchronize(cudaStream_t) noexcept __asm__("cudaStreamSynchronize") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaStreamWaitEvent(cudaStream_t, cudaEvent_t, unsigned int) noexcept __asm__("cudaStreamWaitEvent") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuDeviceGetUuid_v2) gemstone_boundary_cuDeviceGetUuid __asm__("cuDeviceGetUuid") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuCtxCreate_v2) gemstone_boundary_cuCtxCreate __asm__("cuCtxCreate") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuCtxDestroy_v2) gemstone_boundary_cuCtxDetach __asm__("cuCtxDetach") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuCtxPushCurrent_v2) gemstone_boundary_cuCtxPushCurrent __asm__("cuCtxPushCurrent") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuCtxPopCurrent_v2) gemstone_boundary_cuCtxPopCurrent __asm__("cuCtxPopCurrent") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuDevicePrimaryCtxRelease_v2) gemstone_boundary_cuDevicePrimaryCtxRelease __asm__("cuDevicePrimaryCtxRelease") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuDevicePrimaryCtxReset_v2) gemstone_boundary_cuDevicePrimaryCtxReset __asm__("cuDevicePrimaryCtxReset") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuDevicePrimaryCtxSetFlags_v2) gemstone_boundary_cuDevicePrimaryCtxSetFlags __asm__("cuDevicePrimaryCtxSetFlags") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemHostRegister_v2) gemstone_boundary_cuMemHostRegister __asm__("cuMemHostRegister") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemGetDefaultMemPool) gemstone_boundary_cuMemGetMemPool __asm__("cuMemGetMemPool") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuDeviceGetUuid(CUuuid *, CUdevice) noexcept __asm__("cuDeviceGetUuid") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuCtxCreate(CUcontext *, unsigned, CUdevice) noexcept __asm__("cuCtxCreate") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuCtxDetach(CUcontext) noexcept __asm__("cuCtxDetach") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuCtxPushCurrent(CUcontext) noexcept __asm__("cuCtxPushCurrent") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuCtxPopCurrent(CUcontext *) noexcept __asm__("cuCtxPopCurrent") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuDevicePrimaryCtxRelease(CUdevice) noexcept __asm__("cuDevicePrimaryCtxRelease") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuDevicePrimaryCtxReset(CUdevice) noexcept __asm__("cuDevicePrimaryCtxReset") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuDevicePrimaryCtxSetFlags(CUdevice, unsigned int) noexcept __asm__("cuDevicePrimaryCtxSetFlags") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemHostRegister(void *, size_t, unsigned int) noexcept __asm__("cuMemHostRegister") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemGetMemPool(CUmemoryPool *, CUmemLocation *, CUmemAllocationType) noexcept __asm__("cuMemGetMemPool") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemcpyHtoD_v2) gemstone_boundary_cuMemcpyHtoD_ptds __asm__("cuMemcpyHtoD_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpyHtoD_v2) gemstone_boundary_cuMemcpyHtoD_v2_ptds __asm__("cuMemcpyHtoD_v2_ptds") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpyHtoD_v2_ptds(CUdeviceptr, const void *, size_t) noexcept __asm__("cuMemcpyHtoD_v2_ptds") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemcpyDtoH_v2) gemstone_boundary_cuMemcpyDtoH_ptds __asm__("cuMemcpyDtoH_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpyDtoH_v2) gemstone_boundary_cuMemcpyDtoH_v2_ptds __asm__("cuMemcpyDtoH_v2_ptds") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpyDtoH_v2_ptds(void *, CUdeviceptr, size_t) noexcept __asm__("cuMemcpyDtoH_v2_ptds") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemcpyDtoD_v2) gemstone_boundary_cuMemcpyDtoD_ptds __asm__("cuMemcpyDtoD_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpyDtoD_v2) gemstone_boundary_cuMemcpyDtoD_v2_ptds __asm__("cuMemcpyDtoD_v2_ptds") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpyDtoD_v2_ptds(CUdeviceptr, CUdeviceptr, size_t) noexcept __asm__("cuMemcpyDtoD_v2_ptds") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemsetD8_v2) gemstone_boundary_cuMemsetD8_ptds __asm__("cuMemsetD8_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemsetD8_v2) gemstone_boundary_cuMemsetD8_v2_ptds __asm__("cuMemsetD8_v2_ptds") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemsetD8_v2_ptds(CUdeviceptr, unsigned char, size_t) noexcept __asm__("cuMemsetD8_v2_ptds") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemsetD16_v2) gemstone_boundary_cuMemsetD16_ptds __asm__("cuMemsetD16_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemsetD16_v2) gemstone_boundary_cuMemsetD16_v2_ptds __asm__("cuMemsetD16_v2_ptds") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemsetD16_v2_ptds(CUdeviceptr, unsigned short, size_t) noexcept __asm__("cuMemsetD16_v2_ptds") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemsetD32_v2) gemstone_boundary_cuMemsetD32_ptds __asm__("cuMemsetD32_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemsetD32_v2) gemstone_boundary_cuMemsetD32_v2_ptds __asm__("cuMemsetD32_v2_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpy) gemstone_boundary_cuMemcpy_ptds __asm__("cuMemcpy_ptds") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpyAsync) gemstone_boundary_cuMemcpyAsync_ptsz __asm__("cuMemcpyAsync_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuStreamBeginCapture_v2) gemstone_boundary_cuStreamBeginCapture_v2_ptsz __asm__("cuStreamBeginCapture_v2_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuStreamGetCaptureInfo_v2) gemstone_boundary_cuStreamGetCaptureInfo_v2_ptsz __asm__("cuStreamGetCaptureInfo_v2_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuStreamGetCaptureInfo_v3) gemstone_boundary_cuStreamGetCaptureInfo_v3_ptsz __asm__("cuStreamGetCaptureInfo_v3_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemsetD32_v2_ptds(CUdeviceptr, unsigned int, size_t) noexcept __asm__("cuMemsetD32_v2_ptds") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpy_ptds(CUdeviceptr, CUdeviceptr, size_t) noexcept __asm__("cuMemcpy_ptds") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpyAsync_ptsz(CUdeviceptr, CUdeviceptr, size_t, CUstream) noexcept __asm__("cuMemcpyAsync_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuStreamBeginCapture_v2_ptsz(CUstream, CUstreamCaptureMode) noexcept __asm__("cuStreamBeginCapture_v2_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuStreamGetCaptureInfo_v2_ptsz(CUstream, CUstreamCaptureStatus *, cuuint64_t *, CUgraph *, const CUgraphNode **, size_t *) noexcept __asm__("cuStreamGetCaptureInfo_v2_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuStreamGetCaptureInfo_v3_ptsz(CUstream, CUstreamCaptureStatus *, cuuint64_t *, CUgraph *, const CUgraphNode **, const CUgraphEdgeData **, size_t *) noexcept __asm__("cuStreamGetCaptureInfo_v3_ptsz") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemcpyHtoDAsync_v2) gemstone_boundary_cuMemcpyHtoDAsync_ptsz __asm__("cuMemcpyHtoDAsync_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpyHtoDAsync_v2) gemstone_boundary_cuMemcpyHtoDAsync_v2_ptsz __asm__("cuMemcpyHtoDAsync_v2_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpyHtoDAsync_v2_ptsz(CUdeviceptr, const void *, size_t, CUstream) noexcept __asm__("cuMemcpyHtoDAsync_v2_ptsz") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemcpyDtoHAsync_v2) gemstone_boundary_cuMemcpyDtoHAsync_ptsz __asm__("cuMemcpyDtoHAsync_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpyDtoHAsync_v2) gemstone_boundary_cuMemcpyDtoHAsync_v2_ptsz __asm__("cuMemcpyDtoHAsync_v2_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpyDtoHAsync_v2_ptsz(void *, CUdeviceptr, size_t, CUstream) noexcept __asm__("cuMemcpyDtoHAsync_v2_ptsz") GEMSTONE_PUBLIC_API;
 decltype(gemstone_boundary_cuMemcpyDtoDAsync_v2) gemstone_boundary_cuMemcpyDtoDAsync_ptsz __asm__("cuMemcpyDtoDAsync_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpyDtoDAsync_v2) gemstone_boundary_cuMemcpyDtoDAsync_v2_ptsz __asm__("cuMemcpyDtoDAsync_v2_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemsetD8Async) gemstone_boundary_cuMemsetD8Async_ptsz __asm__("cuMemsetD8Async_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemsetD16Async) gemstone_boundary_cuMemsetD16Async_ptsz __asm__("cuMemsetD16Async_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemsetD32Async) gemstone_boundary_cuMemsetD32Async_ptsz __asm__("cuMemsetD32Async_ptsz") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpy2D_v2) gemstone_boundary_cuMemcpy2DUnaligned_v2 __asm__("cuMemcpy2DUnaligned_v2") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuMemcpy2D) gemstone_boundary_cuMemcpy2DUnaligned __asm__("cuMemcpy2DUnaligned") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuLinkCreate_v2) gemstone_boundary_cuLinkCreate __asm__("cuLinkCreate") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuLinkAddData_v2) gemstone_boundary_cuLinkAddData __asm__("cuLinkAddData") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuLinkAddFile_v2) gemstone_boundary_cuLinkAddFile __asm__("cuLinkAddFile") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuStreamDestroy_v2) gemstone_boundary_cuStreamDestroy __asm__("cuStreamDestroy") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuEventElapsedTime_v2) gemstone_boundary_cuEventElapsedTime __asm__("cuEventElapsedTime") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuEventDestroy_v2) gemstone_boundary_cuEventDestroy __asm__("cuEventDestroy") GEMSTONE_PUBLIC_API;
-decltype(gemstone_boundary_cuStreamBeginCapture_v2) gemstone_boundary_cuStreamBeginCapture __asm__("cuStreamBeginCapture") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpyDtoDAsync_v2_ptsz(CUdeviceptr, CUdeviceptr, size_t, CUstream) noexcept __asm__("cuMemcpyDtoDAsync_v2_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemsetD8Async_ptsz(CUdeviceptr, unsigned char, size_t, CUstream) noexcept __asm__("cuMemsetD8Async_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemsetD16Async_ptsz(CUdeviceptr, unsigned short, size_t, CUstream) noexcept __asm__("cuMemsetD16Async_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemsetD32Async_ptsz(CUdeviceptr, unsigned int, size_t, CUstream) noexcept __asm__("cuMemsetD32Async_ptsz") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpy2DUnaligned_v2(const CUDA_MEMCPY2D *) noexcept __asm__("cuMemcpy2DUnaligned_v2") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemcpy2DUnaligned(const CUDA_MEMCPY2D_v1 *) noexcept __asm__("cuMemcpy2DUnaligned") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuLinkCreate(unsigned int, CUjit_option *, void **, CUlinkState *) noexcept __asm__("cuLinkCreate") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuLinkAddData(CUlinkState, CUjitInputType, void *, size_t, const char *, unsigned int, CUjit_option *, void **) noexcept __asm__("cuLinkAddData") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuLinkAddFile(CUlinkState, CUjitInputType, const char *, unsigned int, CUjit_option *, void **) noexcept __asm__("cuLinkAddFile") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuStreamDestroy(CUstream) noexcept __asm__("cuStreamDestroy") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuEventElapsedTime(float *, CUevent, CUevent) noexcept __asm__("cuEventElapsedTime") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuEventDestroy(CUevent) noexcept __asm__("cuEventDestroy") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuStreamBeginCapture(CUstream, CUstreamCaptureMode) noexcept __asm__("cuStreamBeginCapture") GEMSTONE_PUBLIC_API;
 }

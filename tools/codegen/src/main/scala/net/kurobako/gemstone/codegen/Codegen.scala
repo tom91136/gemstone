@@ -71,8 +71,9 @@ object Codegen {
     val manifest = s"${references.resolve("official-api-headers.json")}"
     announce(GenerateOfficialAPIManifest)
     GenerateOfficialAPIManifest.main(Array("--clang", "clang", s"$api", manifest))
+    val cupti = prepare(root, References.CUPTIHeaders)
     announce(GenerateNativeBindings)
-    GenerateNativeBindings.main(Array(path("native/generated"), manifest))
+    GenerateNativeBindings.main(Array(path("native/generated"), manifest, s"$cupti/nvidia/cupti/include"))
     announce(GenerateExecutionRPC)
     GenerateExecutionRPC.main(Array(path("native/generated/rpc")))
     announce(GenerateTargetMemory)
@@ -161,8 +162,7 @@ object Codegen {
       path("native/generated/spirv")
     ))
 
-    val cupti = prepare(root, References.CUPTIHeaders)
     announce(GenerateCuptiCallbacks)
-    GenerateCuptiCallbacks.main(Array(s"$cupti/nvidia/cupti/include", path("native/generated/cupti")))
+    GenerateCuptiCallbacks.main(Array(s"$cupti/nvidia/cupti/include", manifest, path("native/generated/cupti")))
   }
 }
