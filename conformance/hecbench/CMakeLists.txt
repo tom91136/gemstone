@@ -1,7 +1,27 @@
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/Hecbench.cmake")
 
+hecbench_route_model("${CONFORMANCE_BACKEND}" "${CONFORMANCE_COMPILER}" route_model)
+set(CONFORMANCE_HECBENCH_MODEL "${route_model}" CACHE STRING
+  "HeCBench model this artifact builds (cuda, hip, sycl or omp)")
+set_property(CACHE CONFORMANCE_HECBENCH_MODEL PROPERTY STRINGS ${hecbench_models})
+if(NOT CONFORMANCE_HECBENCH_MODEL IN_LIST hecbench_models)
+  message(FATAL_ERROR
+    "HeCBench has no model for this route (backend ${CONFORMANCE_BACKEND}, compiler ${CONFORMANCE_COMPILER});"
+    " set CONFORMANCE_HECBENCH_MODEL to one of ${hecbench_models}")
+endif()
+set(hecbench_model "${CONFORMANCE_HECBENCH_MODEL}")
+if(hecbench_model STREQUAL "cuda")
+  set(hecbench_architecture "${conformance_cuda_architecture}")
+elseif(hecbench_model STREQUAL "hip")
+  list(GET CMAKE_HIP_ARCHITECTURES 0 hecbench_architecture)
+else()
+  set(hecbench_architecture "host")
+endif()
+
 # CMake only exposes the CUDA compiler's feature table in the directory that enabled CUDA.
-enable_language(CUDA)
+if(hecbench_model STREQUAL "cuda")
+  enable_language(CUDA)
+endif()
 
 FetchContent_MakeAvailable(hecbench)
 set(source "${hecbench_SOURCE_DIR}")
@@ -32,7 +52,7 @@ patch_exact("${staging}/src/fsm-cuda/parameters.h"
   "#define REPEAT  10"
   "#define REPEAT  1")
 
-hecbench_dvc_entries("${source}" dvc_entries)
+hecbench_dvc_entries("${source}" dvc_entries ${hecbench_model})
 hecbench_licence_classification("${source}" licence_rows)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/hecbench-licences.csv" "benchmark,licence,class,files\n")
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/hecbench-excluded.txt" "benchmark,licence,class\n")
@@ -48,7 +68,7 @@ foreach(row IN LISTS licence_rows)
     file(APPEND "${CMAKE_CURRENT_BINARY_DIR}/hecbench-excluded.txt" "${name},${licence},${class}\n")
     continue()
   endif()
-  if(EXISTS "${staging}/src/${name}-cuda/CMakeLists.txt")
+  if(EXISTS "${staging}/src/${name}-${hecbench_model}/CMakeLists.txt")
     list(APPEND candidates "${name}")
   endif()
 endforeach()
@@ -57,16 +77,20 @@ find_program(CONFORMANCE_HECBENCH_FORTRAN NAMES gfortran flang nvfortran)
 set(selected)
 set(prerequisite_failures)
 foreach(name IN LISTS candidates)
-  file(READ "${staging}/src/${name}-cuda/CMakeLists.txt" project)
-  hecbench_unsupported_cuda_features("${project}" unsupported_features)
-  if(unsupported_features)
-    list(JOIN unsupported_features ", " feature_list)
-    list(APPEND prerequisite_failures
-      "${name}|requires ${feature_list}, which CUDA ${CMAKE_CUDA_COMPILER_VERSION} does not provide")
-    # HeCBench adds every *-cuda directory it finds, so hide it from the nested configure.
-    file(REMOVE "${staging}/src/${name}-cuda/CMakeLists.txt")
-  elseif(project MATCHES "enable_language\\(Fortran\\)" AND NOT CONFORMANCE_HECBENCH_FORTRAN)
-    list(APPEND prerequisite_failures "${name}|no Fortran compiler in the CUDA 13.3 image")
+  file(READ "${staging}/src/${name}-${hecbench_model}/CMakeLists.txt" project)
+  if(hecbench_model STREQUAL "cuda")
+    hecbench_unsupported_cuda_features("${project}" unsupported_features)
+    if(unsupported_features)
+      list(JOIN unsupported_features ", " feature_list)
+      list(APPEND prerequisite_failures
+        "${name}|requires ${feature_list}, which CUDA ${CMAKE_CUDA_COMPILER_VERSION} does not provide")
+      # HeCBench adds every *-cuda directory it finds, so hide it from the nested configure.
+      file(REMOVE "${staging}/src/${name}-cuda/CMakeLists.txt")
+      continue()
+    endif()
+  endif()
+  if(project MATCHES "enable_language\\(Fortran\\)" AND NOT CONFORMANCE_HECBENCH_FORTRAN)
+    list(APPEND prerequisite_failures "${name}|no Fortran compiler in the ${hecbench_model} toolchain")
   else()
     list(APPEND selected "${name}")
   endif()
@@ -74,13 +98,13 @@ endforeach()
 
 set(referenced)
 foreach(name IN LISTS selected)
-  file(GLOB_RECURSE pointers "${source}/src/${name}-cuda/*.dvc")
+  file(GLOB_RECURSE pointers "${source}/src/${name}-${hecbench_model}/*.dvc")
   foreach(pointer IN LISTS pointers)
     string(REGEX REPLACE "\\.dvc$" "" archive "${pointer}")
     file(RELATIVE_PATH relative "${source}" "${archive}")
     list(APPEND referenced "${relative}")
   endforeach()
-  file(READ "${source}/src/${name}-cuda/CMakeLists.txt" project)
+  file(READ "${source}/src/${name}-${hecbench_model}/CMakeLists.txt" project)
   string(REGEX MATCHALL "UNZIPFILE\\([^)]*\\)" calls "${project}")
   foreach(call IN LISTS calls)
     string(REGEX REPLACE "^UNZIPFILE\\(\"?([^\")]*)\"?\\)$" "\\1" path "${call}")
@@ -104,8 +128,8 @@ endforeach()
 
 set(target_lines)
 foreach(name IN LISTS selected)
-  string(REGEX REPLACE "[^A-Za-z0-9._-]" "_" program "${name}")
-  list(APPEND target_lines "${name}|${name}-cuda|hecbench_${program}")
+  hecbench_program_name("${hecbench_model}" "${name}" program_name)
+  list(APPEND target_lines "${name}|${name}-${hecbench_model}|${program_name}|${hecbench_model}")
 endforeach()
 list(JOIN target_lines "\n" target_text)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/targets.txt" "${target_text}\n")
@@ -125,11 +149,12 @@ add_custom_target(conformance_hecbench_artifact
     "-DFAILURES=${CMAKE_CURRENT_BINARY_DIR}/hecbench-build-failures.txt"
     "-DCXXOPTS=${DEPENDENCY_CACHE}/cxxopts"
     "-DFMT=${DEPENDENCY_CACHE}/hecbench_fmt"
-    "-DCUDA_ARCH=${conformance_cuda_architecture}"
+    "-DMODEL=${hecbench_model}"
+    "-DARCH=${hecbench_architecture}"
     "-DJOBS=${CONFORMANCE_HECBENCH_JOBS}"
     "-DTIMEOUT=${CONFORMANCE_TIMEOUT_HECBENCH}"
     -P "${CMAKE_CURRENT_LIST_DIR}/Build.cmake"
-  COMMENT "Building HeCBench CUDA benchmarks"
+  COMMENT "Building HeCBench ${hecbench_model} benchmarks"
   VERBATIM)
 
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/hecbench-data/tree")

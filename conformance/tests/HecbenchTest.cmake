@@ -29,6 +29,9 @@ write("${directory}/src/beta-cuda/CMakeLists.txt"
   [=[set(SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/../aux-omp")
 UNZIPFILE("${CMAKE_CURRENT_LIST_DIR}/data.tar.gz")
 UNZIPFILE("${SRC_DIR}/refdata.tar.gz")]=])
+write("${directory}/src/beta-hip/CMakeLists.txt"
+  [=[set(SRC_DIR "${CMAKE_CURRENT_LIST_DIR}/../aux-omp")
+UNZIPFILE("${SRC_DIR}/refdata.tar.gz")]=])
 write("${directory}/src/beta-cuda/data.tar.gz.dvc" "outs:\n- md5: 00112233445566778899aabbccddeeff\n  size: 1234\n  hash: md5\n  path: data.tar.gz\n")
 write("${directory}/src/aux-omp/refdata.tar.gz.dvc" "outs:\n- md5: 33333333333333333333333333333333\n  size: 77\n  hash: md5\n  path: refdata.tar.gz\n")
 write("${directory}/src/gamma-cuda/CMakeLists.txt" "")
@@ -53,13 +56,37 @@ hecbench_dvc_entries("${directory}" entries)
 set(expected
   "00112233445566778899aabbccddeeff|1234|src/beta-cuda/data.tar.gz"
   "11111111111111111111111111111111|1|src/unused-cuda/skip.tar.gz"
+  "22222222222222222222222222222222|2|src/orphan-omp/orphan.tar.gz"
   "33333333333333333333333333333333|77|src/aux-omp/refdata.tar.gz"
   "ffeeddccbbaa99887766554433221100|987|src/data/shared/input.tar.bz")
 list(SORT expected)
 if(NOT entries STREQUAL expected)
   message(FATAL_ERROR "DVC derivation changed: ${entries}")
 endif()
+hecbench_dvc_entries("${directory}" hip_entries hip)
+if(hip_entries MATCHES "11111111111111111111111111111111")
+  message(FATAL_ERROR "DVC derivation ignored the model filter: ${hip_entries}")
+endif()
+if(NOT hip_entries MATCHES "33333333333333333333333333333333")
+  message(FATAL_ERROR "DVC derivation dropped an archive a run target references: ${hip_entries}")
+endif()
 hecbench_dvc_url("00112233445566778899aabbccddeeff" url)
+hecbench_route_model(cuda vendor cuda_model)
+hecbench_route_model(hip vendor hip_model)
+hecbench_route_model(sycl vendor sycl_model)
+hecbench_route_model(openacc vendor omp_model)
+hecbench_route_model(cuda gcc gcc_model)
+hecbench_route_model(vulkan vendor no_model)
+if(NOT cuda_model STREQUAL "cuda" OR NOT hip_model STREQUAL "hip" OR NOT sycl_model STREQUAL "sycl"
+    OR NOT omp_model STREQUAL "omp" OR NOT gcc_model STREQUAL "omp" OR NOT no_model STREQUAL "")
+  message(FATAL_ERROR
+    "route model mapping changed: ${cuda_model} ${hip_model} ${sycl_model} ${omp_model} ${gcc_model} [${no_model}]")
+endif()
+hecbench_program_name(cuda abacus cuda_program)
+hecbench_program_name(hip abacus hip_program)
+if(NOT cuda_program STREQUAL "hecbench_abacus" OR NOT hip_program STREQUAL "hecbench_abacus_hip")
+  message(FATAL_ERROR "program naming changed: ${cuda_program} ${hip_program}")
+endif()
 if(NOT url STREQUAL "https://hecbench-geekdude.s3.amazonaws.com/files/md5/00/112233445566778899aabbccddeeff")
   message(FATAL_ERROR "DVC URL derivation changed: ${url}")
 endif()
@@ -139,7 +166,7 @@ if(NOT rows STREQUAL expected)
   message(FATAL_ERROR "licence classification changed: ${rows}")
 endif()
 
-hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" 89
+hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" cuda 89
   "${directory}/cxxopts" "${directory}/fmt" configure_arguments)
 string(JOIN " " configure_text ${configure_arguments})
 if(configure_text MATCHES "NDEBUG|CMAKE_BUILD_TYPE=(Release|RelWithDebInfo|MinSizeRel)")
@@ -148,7 +175,7 @@ endif()
 
 file(MAKE_DIRECTORY "${directory}/sysroot/opt/rh/gcc-toolset-15/root/usr")
 set(ENV{CONFORMANCE_SYSROOT} "${directory}/sysroot")
-hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" 89
+hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" cuda 89
   "${directory}/cxxopts" "${directory}/fmt" configure_arguments)
 string(JOIN " " configure_text ${configure_arguments})
 if(NOT configure_text MATCHES "-DCMAKE_C_FLAGS=-O3 --sysroot=${directory}/sysroot")
@@ -161,6 +188,24 @@ if(NOT configure_text MATCHES "-DCMAKE_CUDA_FLAGS=-Wno-deprecated-gpu-targets -O
   message(FATAL_ERROR "nested HeCBench CUDA flags lost the sysroot: ${configure_text}")
 endif()
 unset(ENV{CONFORMANCE_SYSROOT})
+
+hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" hip gfx1030
+  "${directory}/cxxopts" "${directory}/fmt" hip_configure_arguments)
+string(JOIN " " hip_configure_text ${hip_configure_arguments})
+if(NOT hip_configure_text MATCHES "-DHECBENCH_ENABLE_HIP=ON")
+  message(FATAL_ERROR "nested HeCBench HIP configure does not enable HIP: ${hip_configure_text}")
+endif()
+if(NOT hip_configure_text MATCHES "-DHECBENCH_ENABLE_CUDA=OFF"
+    OR NOT hip_configure_text MATCHES "-DHECBENCH_ENABLE_SYCL=OFF"
+    OR NOT hip_configure_text MATCHES "-DHECBENCH_ENABLE_OPENMP=OFF")
+  message(FATAL_ERROR "nested HeCBench HIP configure enables another model: ${hip_configure_text}")
+endif()
+if(NOT hip_configure_text MATCHES "-DHECBENCH_HIP_ARCH=gfx1030")
+  message(FATAL_ERROR "nested HeCBench HIP configure lost the architecture: ${hip_configure_text}")
+endif()
+if(hip_configure_text MATCHES "CMAKE_CUDA_FLAGS")
+  message(FATAL_ERROR "nested HeCBench HIP configure sets CUDA flags: ${hip_configure_text}")
+endif()
 
 write("${directory}/benchmarks.yaml" [=[
 accuracy:
@@ -200,6 +245,8 @@ gamma:
 foreach(name IN ITEMS alpha beta gamma delta epsilon zeta)
   write("${directory}/runs/src/${name}-cuda/CMakeLists.txt" "")
 endforeach()
+write("${directory}/runs/src/beta-hip/CMakeLists.txt" "")
+write("${directory}/runs/src/beta-hip/Makefile" "SIZE=32\nREPEAT=4\nrun:\n\t./main \$(SIZE) \$(REPEAT)\n")
 write("${directory}/runs/src/alpha-cuda/Makefile" "run:\n\t./main 10 20\n")
 write("${directory}/runs/src/beta-cuda/Makefile" "SIZE=32\nREPEAT=4\nrun:\n\t./main \$(SIZE) \$(REPEAT)\n")
 write("${directory}/runs/src/gamma-cuda/Makefile" "run:\n\t./main\n")
@@ -210,9 +257,11 @@ write("${directory}/runs/src/zeta-cuda/Makefile" "run:\n\tfor x in a b; do ./mai
 set(target_lines)
 set(built_lines)
 foreach(name IN ITEMS alpha beta gamma delta epsilon zeta)
-  list(APPEND target_lines "${name}|${name}-cuda|hecbench_${name}")
+  list(APPEND target_lines "${name}|${name}-cuda|hecbench_${name}|cuda")
   list(APPEND built_lines "hecbench_${name}|/nonexistent/hecbench_${name}")
 endforeach()
+list(APPEND target_lines "beta|beta-hip|hecbench_beta_hip|hip")
+list(APPEND built_lines "hecbench_beta_hip|/nonexistent/hecbench_beta_hip")
 list(JOIN target_lines "\n" target_text)
 list(JOIN built_lines "\n" built_text)
 file(WRITE "${directory}/runs/targets.txt" "${target_text}\n")
@@ -244,6 +293,9 @@ if(NOT runs MATCHES "\"hecbench_alpha\": \\[\"1\", \"2\"\\]")
 endif()
 if(NOT runs MATCHES "\"hecbench_beta\": \\[\"32\", \"4\"\\]")
   message(FATAL_ERROR "run target variables were not expanded: ${runs}")
+endif()
+if(NOT runs MATCHES "\"hecbench_beta_hip\": \\[\"32\", \"4\"\\]")
+  message(FATAL_ERROR "the HIP model's run target was not expanded: ${runs}")
 endif()
 if(NOT runs MATCHES "\"hecbench_gamma\": \\[\\]")
   message(FATAL_ERROR "a run target without arguments gained some: ${runs}")
