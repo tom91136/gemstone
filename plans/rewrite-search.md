@@ -1,6 +1,6 @@
 # Rewrite search
 
-Status: proposed, not started. It depends on `static-pipeline.md` for its cost and on `rewrite-equivalence.md` for correctness.
+Status: step 1 is done for AMDGPU and SASS. Step 2 regenerates AMDGPU control words for straight-line blocks and SASS control words along every path of a function, and the SASS cost path lays a rewrite out and schedules it, but no production emitter writes a rewritten cubin yet. Steps 3 and 4 have not started. It depends on `static-pipeline.md` for its cost and on `rewrite-equivalence.md` for correctness, both done.
 
 ## Goal
 
