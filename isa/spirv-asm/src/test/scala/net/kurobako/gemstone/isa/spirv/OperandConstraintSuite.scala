@@ -41,7 +41,9 @@ class OperandConstraintSuite extends Suite {
 
   /** The (opcode, operand) pairs of the operands that break the table, in module order. */
   private def broken(module: Module): Vec[(String, String)] =
-    OperandConstraintCheck.violations(module).map(violation => violation.opcode -> violation.operand)
+    RuleCheck
+      .violations(module, Validation.Environment.OpenCLLibrary)
+      .map(violation => violation.opcode -> violation.operand)
 
   test("well-formed uses of declared values break no constraint") {
     val module = inFunction(
@@ -193,10 +195,10 @@ class OperandConstraintSuite extends Suite {
 
   test("the table names the constraint on an operand by its position or kind") {
     assertEquals(
-      OperandConstraintCheck.of("OpTypeVector", 2, OperandKind.LiteralInteger),
-      Some(OperandConstraint.OneOf(Vec(2L, 3L, 4L, 8L, 16L)))
+      RuleCheck.of("OpTypeVector", 2, OperandKind.LiteralInteger).map(_.predicate),
+      Some(Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)))
     )
-    assertEquals(OperandConstraintCheck.of("OpIAdd", 0, OperandKind.IdResultType), Some(OperandConstraint.Type))
-    assertEquals(OperandConstraintCheck.of("OpIAdd", 2, OperandKind.IdRef), None)
+    assertEquals(RuleCheck.of("OpIAdd", 0, OperandKind.IdResultType).map(_.predicate), Some(Predicate.IsType))
+    assertEquals(RuleCheck.of("OpIAdd", 2, OperandKind.IdRef), None)
   }
 }

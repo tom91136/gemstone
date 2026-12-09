@@ -135,7 +135,7 @@ object GenerateSPIRVISA {
           base.resolve("InstructionRequirements.scala") -> renderRequirements(grammar),
           base.resolve("InstructionLayout.scala")       -> renderLayout(grammar),
           base.resolve("ForwardReferences.scala")       -> renderForwardReferences(grammar),
-          base.resolve("OperandConstraintTable.scala")  -> renderOperandConstraints(grammar),
+          base.resolve("RuleTable.scala")               -> renderRuleTable(grammar),
           base.resolve("Instruction.scala")             -> renderInstructions(grammar)
         ) ++ enumerants
       )
@@ -793,43 +793,45 @@ object GenerateSPIRVISA {
           |""".stripMargin
   }
 
-  private def renderOperandConstraints(grammar: Grammar): String = {
+  private def renderRuleTable(grammar: Grammar): String = {
     val entries         = grammar.entries.toVector.map(entry => entry.name.raw -> entry).toMap
     val kindNames       = grammar.kinds.toVector.map(_.kind.raw).toSet
     val parametricKinds = grammar.kinds.collect {
       case value if value.enumerants.exists(_.parameters.nonEmpty) => value.kind.raw
     }.toSet
-    val kinds = SPIRVOperandConstraints.kinds.collect {
-      case (kind, constraint, source) if kindNames(kind) =>
-        s"KindRule(OperandKind.$kind, ${renderConstraint(constraint)}, ${Emission.literal(source)})"
+    val kinds = SPIRVRules.kinds.collect {
+      case (kind, predicate, source) if kindNames(kind) =>
+        renderRule(s"$kind", s"Rule.Target.Kind(OperandKind.$kind)", predicate, source)
     }
-    val families = SPIRVOperandConstraints.families.map { (family, rules) =>
+    val families = SPIRVRules.families.map { (family, rules) =>
       val rows =
         rules.flatMap(rule => entries.get(rule.opcode).map(entry => renderOperandRule(parametricKinds, entry, rule)))
-      if (rows.isEmpty) s"  private def $family: Vec[OperandRule] = Vec.empty[OperandRule]"
-      else s"  private def $family: Vec[OperandRule] = Vec(\n${rows.map(row => s"    $row").mkString(",\n")}\n  )"
+      if (rows.isEmpty) s"  private def $family: Vec[Rule] = Vec.empty[Rule]"
+      else s"  private def $family: Vec[Rule] = Vec(\n${rows.map(row => s"    $row").mkString(",\n")}\n  )"
     }
-    val rules = SPIRVOperandConstraints.families.map(_._1).mkString(" ++ ")
+    val rules = SPIRVRules.families.map(_._1).mkString("kinds ++ ", " ++ ", "")
     GeneratedHeader.scala("from the pinned Khronos SPIR-V core grammar") +
       s"""|package net.kurobako.gemstone.isa.spirv
         |
         |import net.kurobako.gemstone.collection.*
         |
-        |${GeneratedHeader.annotation()}object OperandConstraintTable {
-        |  val kinds: Vec[KindRule] = ${Emission.collection("Vec", kinds)}
+        |${GeneratedHeader.annotation()}object RuleTable {
+        |  val rules: Vec[Rule] = $rules
         |
-        |  val rules: Vec[OperandRule] = $rules
+        |  private def kinds: Vec[Rule] = Vec(
+        |${kinds.map(row => s"    $row").mkString(",\n")}
+        |  )
         |
         |${families.mkString("\n\n")}
         |}
         |""".stripMargin
   }
 
-  /** The row `OperandConstraintTable` holds for `rule`. */
+  /** The row `RuleTable` holds for `rule`. */
   private def renderOperandRule(
       parametricKinds: Set[String],
       entry: Entry,
-      rule: SPIRVOperandConstraints.Rule
+      rule: SPIRVRules.Rule
   ): String = {
     val positions = entry.operands.zipWithIndex.collect {
       case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == rule.operand => index
@@ -844,22 +846,34 @@ object GenerateSPIRVISA {
       s"${rule.opcode} ${rule.operand} follows an optional, repeated or parametric operand"
     )
     val quantifier = if (operand.quantifier.isDefined) "Repeated" else "One"
-    s"OperandRule(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
-      s"OperandQuantifier.$quantifier, ${renderConstraint(rule.constraint)}, ${Emission.literal(rule.source)})"
+    renderRule(
+      ruleId(rule.opcode, rule.operand),
+      s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
+        s"OperandQuantifier.$quantifier)",
+      rule.predicate,
+      rule.source
+    )
   }
 
-  private def renderConstraint(constraint: SPIRVOperandConstraints.Constraint): String = constraint match {
-    case SPIRVOperandConstraints.Constraint.Type              => "OperandConstraint.Type"
-    case SPIRVOperandConstraints.Constraint.Declares(opcodes) =>
-      s"OperandConstraint.Declares(${Emission.collection("Vec", opcodes.map(Emission.literal))})"
-    case SPIRVOperandConstraints.Constraint.Value(kind) =>
-      s"OperandConstraint.Value(OperandConstraint.ValueClass.$kind)"
-    case SPIRVOperandConstraints.Constraint.ScopeId           => "OperandConstraint.ScopeId"
-    case SPIRVOperandConstraints.Constraint.MemorySemanticsId => "OperandConstraint.MemorySemanticsId"
-    case SPIRVOperandConstraints.Constraint.ScalarComponent   => "OperandConstraint.ScalarComponent"
-    case SPIRVOperandConstraints.Constraint.ByteWidth         => "OperandConstraint.ByteWidth"
-    case SPIRVOperandConstraints.Constraint.OneOf(values)     =>
-      s"OperandConstraint.OneOf(Vec(${values.map(value => s"${value}L").mkString(", ")}))"
+  private def ruleId(opcode: String, operand: String): String = s"$opcode.${operand.filterNot(_.isWhitespace)}"
+
+  private def renderRule(id: String, target: String, predicate: SPIRVRules.Predicate, source: String): String =
+    s"Rule(${Emission.literal(id)}, $target, ${renderPredicate(predicate)}, Environments.All, ${Emission.literal(source)})"
+
+  private def renderPredicate(predicate: SPIRVRules.Predicate): String = predicate match {
+    case SPIRVRules.Predicate.IsType            => "Predicate.IsType"
+    case SPIRVRules.Predicate.Declares(opcodes) =>
+      s"Predicate.Declares(${Emission.collection("Vec", opcodes.map(Emission.literal))})"
+    case SPIRVRules.Predicate.ValueOf(classes) =>
+      s"Predicate.ValueOf(${Emission.collection("Vec", classes.map(value => s"TypeClass.$value"))})"
+    case SPIRVRules.Predicate.TypeOf(classes) =>
+      s"Predicate.TypeOf(${Emission.collection("Vec", classes.map(value => s"TypeClass.$value"))})"
+    case SPIRVRules.Predicate.Scope           => "Predicate.Scope"
+    case SPIRVRules.Predicate.MemorySemantics => "Predicate.MemorySemantics"
+    case SPIRVRules.Predicate.ScalarComponent => "Predicate.ScalarComponent"
+    case SPIRVRules.Predicate.WholeBytes      => "Predicate.WholeBytes"
+    case SPIRVRules.Predicate.OneOf(values)   =>
+      s"Predicate.OneOf(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
   }
 
   private def renderLayout(grammar: Grammar): String = {

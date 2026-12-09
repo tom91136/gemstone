@@ -138,7 +138,7 @@ private[spirv] object StructureCheck {
         !extendedInstructionOperand(instruction, position)
       ) {
         val id = words(offset).raw
-        if (!facts.definitions.contains(id))
+        if (!facts.isDefined(id))
           result += RuleViolation(
             index,
             "L0.id.defined",

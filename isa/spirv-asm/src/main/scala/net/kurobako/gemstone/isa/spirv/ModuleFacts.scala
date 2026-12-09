@@ -47,23 +47,55 @@ private[spirv] object CapabilitySet {
 }
 
 /** What the checks of one module consult, built once: its version, declared capabilities and extensions, the
-  * instruction that defines each id, the ids declared by `OpTypeForwardPointer`, and the integer widths the decoder
-  * needs to split operands.
+  * instruction that defines each id, the ids declared by `OpTypeForwardPointer`, the integer widths the decoder needs
+  * to split operands, and the resolved type of each id.
   */
 private[spirv] final class ModuleFacts private (
     val version: Int,
     val capabilities: CapabilitySet,
     val extensions: Set[String],
-    val definitions: scala.collection.Map[Int, Int],
+    val definitions: Array[Int],
     val forwardPointers: Map[Int, Int],
-    val widths: Map[Word, Int]
+    val widths: Map[Word, Int],
+    val instructions: Vec[Instruction],
+    private val types: Array[SPIRVType]
 ) {
   def hasAnyExtension(names: Vec[String]): Boolean = names.exists(extensions.contains)
 
   def hasExtension(name: String): Boolean = extensions.contains(name)
+
+  def hasCapability(capability: Long): Boolean =
+    capability >= 0 && capability <= Int.MaxValue && capabilities.contains(capability.toInt)
+
+  def isDefined(id: Int): Boolean = id >= 0 && id < definitions.length && definitions(id) >= 0
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  def definition(id: Int): Instruction = {
+    val at = if (id >= 0 && id < definitions.length) definitions(id) else -1
+    if (at < 0) null else instructions(at)
+  }
+
+  def typeOf(id: Int): SPIRVType =
+    if (id >= 0 && id < types.length) types(id) else SPIRVType.Unknown
+
+  def isType(id: Int): Boolean = typeOf(id) != SPIRVType.Unknown
 }
 
 private[spirv] object ModuleFacts {
+
+  private lazy val scopes: Long = mask(
+    Instruction.operandKinds.get(OperandKind.Scope).fold(Vec.empty[Long])(_.enumerants.map(_.value))
+  )
+
+  private lazy val memorySemanticsBits: Long =
+    Instruction.operandKinds.get(OperandKind.MemorySemantics).fold(0L)(info =>
+      ExtensionEnumerants.of(info).foldLeft(0L)(_ | _.value)
+    )
+
+  private def mask(values: IterableOnce[Long]): Long = values.iterator.foldLeft(0L) { (bits, value) =>
+    require(value >= 0 && value < 64, s"enumerant value $value does not fit a 64-bit mask")
+    bits | (1L << value)
+  }
 
   def version(module: Module): Int = module.header.version.major * 256 + module.header.version.minor
 
@@ -71,7 +103,9 @@ private[spirv] object ModuleFacts {
   def of(module: Module): ModuleFacts = {
     val declaredCapabilities   = mutable.ArrayBuffer.empty[Int]
     val extensions             = mutable.HashSet.empty[String]
-    val definitions            = mutable.HashMap.empty[Int, Int]
+    val bound                  = module.header.bound.raw
+    val size                   = if (bound > 0) bound else 0
+    val definitions            = Array.fill(size)(-1)
     val forwardPointers        = mutable.HashMap.empty[Int, Int]
     var widths: Map[Word, Int] = Map.empty
     var index                  = 0
@@ -87,7 +121,8 @@ private[spirv] object ModuleFacts {
       while (position < operands.length) {
         val operand = operands(position)
         if (operand.kind == OperandKind.IdResult) {
-          val _ = definitions.getOrElseUpdate(Operand.id(operand), index)
+          val id = Operand.id(operand)
+          if (id >= 0 && id < size && definitions(id) < 0) definitions(id) = index
         }
         if (
           operand.kind.category == OperandKind.Category.Id && instruction.definition ==
@@ -100,13 +135,58 @@ private[spirv] object ModuleFacts {
       widths = ISA.recordWidths(widths, instruction)
       index += 1
     }
+
+    val types = new Array[SPIRVType](size)
+    var id    = 0
+    while (id < size) {
+      types(id) = if (definitions(id) < 0) SPIRVType.Unknown else resolve(module.instructions(definitions(id)))
+      id += 1
+    }
+
     ModuleFacts(
       version(module),
       CapabilitySet.of(declaredCapabilities),
       extensions.toSet,
       definitions,
       forwardPointers.toMap,
-      widths
+      widths,
+      module.instructions,
+      types
     )
+  }
+
+  private def resolve(instruction: Instruction): SPIRVType = instruction match {
+    case Instruction.TypeVoid(_) => SPIRVType.Void
+    case Instruction.TypeBool(_) => SPIRVType.Bool
+    case Instruction.TypeInt(_, width, signedness) =>
+      SPIRVType.Integer(Operand.unsigned(width), Operand.unsigned(signedness))
+    case Instruction.TypeFloat(_, width, _) => SPIRVType.Floating(Operand.unsigned(width))
+    case Instruction.TypeVector(_, component, count) =>
+      SPIRVType.Vector(Operand.id(component), Operand.unsigned(count))
+    case Instruction.TypeMatrix(_, column, count) => SPIRVType.Matrix(Operand.id(column), Operand.unsigned(count))
+    case Instruction.TypePointer(_, storage, pointee) =>
+      SPIRVType.Pointer(Operand.unsigned(storage), Operand.id(pointee))
+    case Instruction.TypeUntypedPointerKHR(_, storage) => SPIRVType.UntypedPointer(Operand.unsigned(storage))
+    case Instruction.TypeArray(_, element, length)     => SPIRVType.Array(Operand.id(element), Operand.id(length))
+    case Instruction.TypeRuntimeArray(_, element)      => SPIRVType.RuntimeArray(Operand.id(element))
+    case Instruction.TypeStruct(_, members)            => SPIRVType.Struct(members.map(Operand.id))
+    case Instruction.TypeImage(_, sampled, dim, depth, arrayed, ms, sampledFlag, format, _) =>
+      SPIRVType.Image(
+        Operand.id(sampled),
+        Operand.unsigned(dim),
+        Operand.unsigned(depth),
+        Operand.unsigned(arrayed),
+        Operand.unsigned(ms),
+        Operand.unsigned(sampledFlag),
+        Operand.unsigned(format)
+      )
+    case Instruction.TypeSampledImage(_, image)          => SPIRVType.SampledImage(Operand.id(image))
+    case Instruction.TypeSampler(_)                      => SPIRVType.Sampler
+    case Instruction.TypeFunction(_, result, parameters) =>
+      SPIRVType.Function(Operand.id(result), parameters.map(Operand.id))
+    case other =>
+      val declares =
+        InstructionRequirements.all.get(other.definition.opcodeNumber.toInt).exists(_.grammarClass == "Type-Declaration")
+      if (declares) SPIRVType.Opaque(other.definition.opcode.raw) else SPIRVType.Unknown
   }
 }

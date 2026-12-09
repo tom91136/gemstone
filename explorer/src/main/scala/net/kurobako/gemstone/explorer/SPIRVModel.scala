@@ -44,15 +44,14 @@ object SPIRVModel extends Model {
     definition.decoder(RawInstruction(definition.opcodeNumber, words), Map.empty).toOption
   }
 
-  private def operandDetail(shape: OperandShape, constraint: Option[OperandConstraint]): String =
-    constraint.fold(shape.kind.category.toString)(value => s"${shape.kind.category}, must be ${value.describe}")
+  private def operandDetail(shape: OperandShape, rule: Option[Rule]): String =
+    rule.fold(shape.kind.category.toString)(value => s"${shape.kind.category}, must be ${value.describe}")
 
-  /** The values a Scope or MemorySemantics operand takes, listed under its constraint. */
-  private def domainOf(constraint: OperandConstraint): Option[View.Domain] = constraint match {
-    case OperandConstraint.ScopeId           => Some(View.Domain("Scope", valuesOf(OperandKind.Scope)))
-    case OperandConstraint.MemorySemanticsId =>
-      Some(View.Domain("MemorySemantics", valuesOf(OperandKind.MemorySemantics)))
-    case _ => None
+  /** The values a Scope or MemorySemantics operand takes, listed under its predicate. */
+  private def domainOf(predicate: Predicate): Option[View.Domain] = predicate match {
+    case Predicate.Scope           => Some(View.Domain("Scope", valuesOf(OperandKind.Scope)))
+    case Predicate.MemorySemantics => Some(View.Domain("MemorySemantics", valuesOf(OperandKind.MemorySemantics)))
+    case _                         => None
   }
 
   private def valuesOf(kind: OperandKind): Vec[(String, String)] =
@@ -64,14 +63,18 @@ object SPIRVModel extends Model {
     val number   = definition.opcodeNumber.toInt
     val names    = instance(definition).map(SPIRVInstances.operandNames(_))
     val operands = definition.shapes.zipWithIndex.map { (shape, index) =>
-      val constraint = OperandConstraintCheck.of(definition.opcode.raw, index, shape.kind)
+      val rule = RuleCheck.of(definition.opcode.raw, index, shape.kind)
       View.OperandSlot(
         names.flatMap(_.lift(index)).getOrElse(s"word ${index + 1}"),
         quantified(shape),
-        operandDetail(shape, constraint),
-        constraint.flatMap(domainOf(_))
+        operandDetail(shape, rule),
+        rule.map(_.predicate).flatMap(domainOf(_))
       )
     }
+    val constraints =
+      (RuleCheck.rulesFor(definition.opcode.raw) ++ definition.shapes.flatMap(shape =>
+        RuleCheck.rulesFor(shape.kind)
+      )).map(rule => s"${rule.id}: ${rule.citation}").distinct
     View.Form(
       definition.opcode.raw,
       Vec[View.Token](View.Token.Text(definition.opcode.raw)) ++ definition.shapes.flatMap(shape =>
@@ -82,6 +85,7 @@ object SPIRVModel extends Model {
         Option.when(enumerants(kind).nonEmpty)(View.Choice(kind.toString, enumerants(kind)))
       ),
       Vec("Opcode" -> s"$number (0x${number.toHexString})", "Grammar" -> s"SPIR-V ${ISA.version}"),
+      constraints = constraints,
       encoding = Some(wordLayout.copy(fixed = View.deposit(Vec.tabulate(16)(identity), BigInt(number))))
     )
   }

@@ -95,12 +95,17 @@ object Validation {
     }
 
   def validate(module: Module, environment: Environment): ValidationOutcome[Issue] = environment match {
-    case Environment.OpenCLCompute => validateEnvironment(module, openCL)
-    case Environment.OpenCLLibrary => validateEnvironment(module, openCL.withoutEntryPoint)
+    case Environment.OpenCLCompute => validateEnvironment(module, environment, openCL)
+    case Environment.OpenCLLibrary => validateEnvironment(module, environment, openCL.withoutEntryPoint)
     case Environment.VulkanCompute =>
-      validateEnvironment(module, vulkan(Set(ExecutionModel.GLCompute), Issue.MissingGLComputeEntryPoint))
+      validateEnvironment(
+        module,
+        environment,
+        vulkan(Set(ExecutionModel.GLCompute), Issue.MissingGLComputeEntryPoint)
+      )
     case Environment.VulkanGraphics => validateEnvironment(
         module,
+        environment,
         vulkan(Set(ExecutionModel.Vertex, ExecutionModel.Fragment), Issue.MissingGraphicsEntryPoint)
       )
   }
@@ -128,7 +133,11 @@ object Validation {
     requireEntryPoint = true
   )
 
-  private def validateEnvironment(module: Module, requirements: Requirements): ValidationOutcome[Issue] = {
+  private def validateEnvironment(
+      module: Module,
+      environment: Environment,
+      requirements: Requirements
+  ): ValidationOutcome[Issue] = {
     val facts        = ModuleFacts.of(module)
     val headerIssues =
       issueWhen(module.header.bound.toUnsigned.toLong == 0L)(Issue.InvalidHeader("id bound must be non-zero")) ++
@@ -161,7 +170,7 @@ object Validation {
         issueWhen(!hasCapability)(requirements.missingCapability) ++
         issueWhen(requirements.requireEntryPoint && !hasEntryPoint)(requirements.missingEntryPoint) ++
         issueWhen(!hasMemoryModel)(requirements.missingMemoryModel)).toVector.view ++
-        OperandConstraintCheck.violations(module).view.map(Issue.InvalidOperand(_)) ++
+        RuleCheck.violations(module, environment).view.map(Issue.InvalidOperand(_)) ++
         StructureCheck.violations(module, facts).view.map(Issue.InvalidRule(_)) ++
         RequirementCheck.violations(module, facts).view.map(Issue.InvalidRule(_))
     )
