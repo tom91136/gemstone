@@ -1,6 +1,6 @@
 # Ecosystem conformance
 
-Status: in progress. Step 1 is done. Step 2 (Numba) passes on the real RTX 4060 Ti: in Run I, 1999 cases pass, 63 skip, and none fail, of 2062 (direct route). On the emulated `cuda-ptx/sm_89` route, Run J passes 1916, skips 63, and fails 83, and each of those 83 passes on the real device. Step 3 (Julia) has partial results: BabelStream passes on the emulated `cuda-ptx` routes, the four CUDA.jl `core` cases get past CUPTI and fail on other emulator gaps (Run H), the `hip/gfx1030` route runs `device/array` and `device/execution_control` and passes both, and on `levelzero` the oneAPI.jl `array`, `execution` and `device/intrinsics` cases pass (Run K) while `fft` still fails inside oneMKL. Step 7 has started: its NVML half is done, and AMD SMI remains. Steps 4 to 6 have not started. It depends on `concurrency-checking.md` steps 1 and 2 to classify failures, which are done (its steps 3 to 7 are not marked done). Step 7 depends on `machine-identity.md`, whose steps 1 to 5 are marked done.
+Status: in progress. Step 1 is done. Step 2 (Numba) passes on the real RTX 4060 Ti: in Run I, 1999 cases pass, 63 skip, and none fail, of 2062 (direct route). On the emulated `cuda-ptx/sm_89` route, Run J passes 1916, skips 63, and fails 83, and each of those 83 passes on the real device. Step 3 (Julia) has partial results: BabelStream passes on the emulated `cuda-ptx` routes, the four CUDA.jl `core` cases get past CUPTI and fail on other emulator gaps (Run H), the `hip/gfx1030` route runs `device/array` and `device/execution_control` and passes both, and on `levelzero` the oneAPI.jl `array`, `execution` and `device/intrinsics` cases pass (Run K) while `fft` still fails inside oneMKL. Step 7 has started: its NVML half is done, and AMD SMI remains. Step 5 (Triton) passes on the real RTX 4060 Ti and on the emulated `cuda-sass/sm_89` route (Runs L and M); no AMD target ran. Steps 4 and 6 have not started. It depends on `concurrency-checking.md` steps 1 and 2 to classify failures, which are done (its steps 3 to 7 are not marked done). Step 7 depends on `machine-identity.md`, whose steps 1 to 5 are marked done.
 
 Each result below names the route or real device it ran on and identifies its run; run logs are not kept in the repository, so the run IDs below are the stable references. Runs A to D lived under the worktree's `target/conformance/emulated/direct/`. Paths that begin with a route name, such as `cuda-ptx-sm_89/`, are relative to the run directory:
 
@@ -20,7 +20,7 @@ Run GPU packages from Python and Julia unchanged under gemstone, with their vend
 ## Current state
 
 - Conformance builds C, C++, CUDA, HIP, SYCL, and OpenMP programs in containers, runs them under gemstone, and groups them into workloads such as `short`, `miniapps`, and the bounded vendor conformance test suites.
-- The `interpreters-bounded` workload runs Numba and Julia cases on the emulated `cuda-ptx` and `levelzero` routes (Runs A to D). No `cuda-sass` case has run. No interpreter case has run on the `hip` route, which stops at discovery (Step 3).
+- The `interpreters-bounded` workload runs Numba, Triton, and Julia cases on the emulated `cuda-ptx` and `levelzero` routes (Runs A to D) and Triton on the emulated `cuda-sass/sm_89` route (Run L). No Numba or Julia case has run on a `cuda-sass` route. No interpreter case has run on the `hip` route, which stops at discovery (Step 3).
 
 ## Packages
 
@@ -159,6 +159,14 @@ Measured with `du` in the t47 lane:
 ### 5. Triton
 
 - The tutorial kernels (vector add, softmax, matrix multiply) and a bounded subset of the unit tests, on NVIDIA and AMD targets.
+- Completed:
+  - The `triton` interpreter package, environment pinned by `requirements-triton.txt` (Triton 3.9.0, numpy 2.4.6, pytest 9.0.1), cases in `conformance/interpreters/python/triton_cases.py`: a driver entry-point inventory, the three tutorial kernels written without a tensor framework (device memory through libcuda with ctypes), and the bounded unit subset. The Triton source for the tests is pinned in `conformance/dependencies.cmake`. The environment is 1.1 GB.
+  - The bounded unit subset is the Triton v3.9.0 test modules that need no third-party tensor framework: `language/test_compile_only.py`, `language/test_frontend.py`, `language/test_module.py`, `runtime/test_interpreter.py`, `test_filecheck.py`, `test_utils.py`, `tools/test_linear_layout.py`, and `tools/test_stable_toposort.py`, 924 cases. The rest of Triton's suite imports torch, so it is out of this subset. On Python 3.12 the wheel declares no runtime dependency of its own.
+  - Inventory on the RTX 4060 Ti: driver API 13050, 22 entry points called by Triton, 0 missing. The expected set is derived from the dlsym list in the wheel's `backends/nvidia/driver.c` and the undefined `cu*` symbols of the compiled launcher.
+  - Run L, direct route on the real RTX 4060 Ti (`cuda-sass/sm_89`, `run-1796835717688764844-0`): `928 passed (0 completion only), 0 skipped, 0 failed (0 time limit), 0 not run of 928 cases in 3.3 s`. The tutorial cases pass in 2.52 s (matmul), 2.85 s (softmax) and 2.90 s (vector add); the inventory in 1.46 s.
+  - Run M, emulated `cuda-sass/sm_89` (`run-1796838543220310637-0`): `928 passed (0 completion only), 0 skipped, 0 failed (0 time limit), 0 not run of 928 cases in 5.7 s`. The inventory reports driver API 13030 with the same 22 entry points and 0 missing. No case fails, so no failure needs a classification and no emulator defect is recorded.
+  - The package attaches to every vendor CUDA route. A cubin-only image has a load path on PTX routes too (`native/cuda/src/runtime.cpp`, `cudartLoadModuleImage` and `__cudaRegisterFatBinary` fall back to the cubin when the code mode does not execute PTX), but only the SASS route has run.
+- AMD: no target ran. Triton's AMD driver subclasses a torch-based `GPUDriver` (`triton/backends/driver.py:163`), and only reports itself active under a ROCm PyTorch build (`triton/backends/amd/driver.py:361-366`), so an AMD target needs a ROCm torch, a multi-GB wheel outside this round. Blocked on that.
 
 ### 6. PyTorch
 
