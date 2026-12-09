@@ -12,7 +12,7 @@ Status: open. Items deferred from the vendor-suite and coverage expansion of the
 
 CI runs the `xlong` tier on the complete profile. Locally the merged tree passed conformance host ctest, native ctest, the Scala suites of every module, `conformance/codestyleLint`, `bonsaiAnalyse`, `lintSources` apart from 10 findings of bonsai rules that wait on bonsai tuning (CI does not load bonsai), and container builds of `hip/gfx1150`, `cuda/sm_120` and `openacc/sm_120`. Still owed:
 
-- The remaining complete-profile container builds (still owed locally) and the package size check: the complete-profile package of CI run 48251395005 (`e7800eee`, 40G unpacked) is 5.85 GiB packed with `zstd -12 --long=31` (`Package.cmake`), and 6.13 GiB re-packed from the same tree with `--long=30`; the 10G limit holds with room to spare. The last recorded figure was 4.69 GiB at `--long=30`, before the PTX-only artifacts and the newer routes.
+- The remaining complete-profile container builds (still owed locally) and the package size check: the complete-profile package of CI run 48251395005 (`e7800eee`, 40G unpacked) is 5.85 GiB packed with `zstd -12 --long=31` (`Package.cmake`), and 6.13 GiB re-packed from the same tree with `--long=30`; the 10G limit holds with room to spare. The last recorded figure was 4.69 GiB at `--long=30`.
 - The release tier `all` on emulated targets: the Level Zero CTS from about case 8896 (the earlier families are fixed, see item 1), the remaining 1 GB SVM variants (item 2), all `[release]` CUDA samples on `cuda-sass/sm_70`, `cuda-sass/sm_50` and metal `cuda-sass`.
 - `cuda-ptx/sm_70` emulated.
 - A wide emulated pass over SASS programs after the warp partition changes (item 13) and the legacy address rewrite (item 8).
@@ -48,6 +48,8 @@ The `all` tier runs all 21323 Level Zero CTS cases (`short`, `long` and `xlong` 
 - `zeCommandListAppendMemoryCopyTests.GivenZeroRegionParams*` (4 cases): an empty copy region is a no-op that succeeds, as in Intel's compute-runtime; the shim rejected it.
 
 Resume the run from about case 8896 with `CONFORMANCE_JOB_COUNT=2` and a 12G scope; root-cause each new failure family.
+
+2026-12-09: the `all` tier ran as `CONFORMANCE_CASE_SHARD=0/2` on the 3900x with two jobs and a 4 GB sbt heap: 10041 passed, 457 skipped, 4 failed, 161 not run of 10663 cases in 12330.8 s, ending on the script's 3.5 h cap (the driver marked the outstanding cases not run and returned 124). The four failures are `levelzero_cts_test_module` cases 37, 195, 197 and 199. Triage is parked: the reports are on the 3900x's local disk, and the node is drained for a hardware test. Shard 1/2 and the 161 not-run cases remain.
 
 ## 2. Level Zero 1 GB SVM case cost
 
