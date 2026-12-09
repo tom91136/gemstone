@@ -31,6 +31,7 @@
 #include <aspartame/vector.hpp>
 #include <aspartame/view.hpp>
 
+#include "gemstone/amd_device.hpp"
 #include "gemstone/devices.hpp"
 #include "gemstone/environment.hpp"
 #include "gemstone/hsa/aql.hpp"
@@ -1228,9 +1229,8 @@ extern "C" hsa_status_t hsa_agent_get_info(hsa_agent_t agent, hsa_agent_info_t a
         copyName(value, "Gemstone CPU");
         return HSA_STATUS_SUCCESS;
       }
-      const auto target = gemstone::hsa::targetArch();
-      const auto preset = gemstone::hsa::targetPreset(target);
-      copyName(value, preset ? preset->name.data() : target.c_str());
+      const auto name = gemstone::amd_device::name();
+      copyName(value, name.c_str());
       return HSA_STATUS_SUCCESS;
     }
     case HSA_AMD_AGENT_INFO_TIMESTAMP_FREQUENCY: return copyStatus(value, gemstone::hsa::TimestampHz);

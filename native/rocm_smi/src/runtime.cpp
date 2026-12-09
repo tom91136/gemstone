@@ -5,8 +5,8 @@
 #include <string_view>
 
 #include "gemstone_rocm_smi_api.h"
+#include <gemstone/amd_device.hpp>
 #include <gemstone/devices.hpp>
-#include <gemstone/environment.hpp>
 #include <gemstone_device_presets.hpp>
 
 #include <rocm_smi/rocm_smi.h>
@@ -14,11 +14,6 @@
 namespace {
 
 bool validOrdinal(uint32_t ordinal) noexcept { return ordinal < gemstone::deviceCount(); }
-
-gemstone::DevicePreset activePreset() noexcept {
-  if (const auto preset = gemstone::environment::selectedDevicePreset()) return *preset;
-  return gemstone::devicePresets[0];
-}
 
 rsmi_status_t copyString(char *destination, size_t length, std::string_view source) noexcept {
   if (!destination || length == 0) return RSMI_STATUS_INVALID_ARGS;
@@ -89,7 +84,7 @@ rsmi_status_t rsmi_dev_subsystem_name_get(uint32_t dvInd, char *name, size_t len
 
 rsmi_status_t rsmi_dev_name_get(uint32_t dvInd, char *name, size_t len) {
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  return copyString(name, len, activePreset().name);
+  return copyString(name, len, gemstone::amd_device::name());
 }
 
 rsmi_status_t rsmi_dev_brand_get(uint32_t dvInd, char *brand, uint32_t len) {
@@ -99,7 +94,7 @@ rsmi_status_t rsmi_dev_brand_get(uint32_t dvInd, char *brand, uint32_t len) {
 
 rsmi_status_t rsmi_dev_market_name_get(uint32_t dvInd, char *name, uint32_t len) {
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  return copyString(name, len, activePreset().name);
+  return copyString(name, len, gemstone::amd_device::name());
 }
 
 rsmi_status_t rsmi_dev_pci_id_get(uint32_t dvInd, uint64_t *bdfid) {
@@ -150,7 +145,7 @@ rsmi_status_t rsmi_dev_partition_id_get(uint32_t dvInd, uint32_t *partitionId) {
 rsmi_status_t rsmi_dev_target_graphics_version_get(uint32_t dvInd, uint64_t *targetVersion) {
   if (!targetVersion) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *targetVersion = gemstone::graphicsVersion(activePreset().target);
+  *targetVersion = gemstone::graphicsVersion(gemstone::amd_device::targetArch());
   return RSMI_STATUS_SUCCESS;
 }
 
@@ -171,17 +166,17 @@ rsmi_status_t rsmi_dev_revision_get(uint32_t dvInd, uint16_t *revision) {
 rsmi_status_t rsmi_dev_memory_total_get(uint32_t dvInd, rsmi_memory_type_t memType, uint64_t *total) {
   if (!total) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  const auto preset = activePreset();
+  const auto model = gemstone::amd_device::model();
   if (memType == RSMI_MEM_TYPE_VRAM) {
-    *total = static_cast<uint64_t>(preset.memoryBytes);
+    *total = static_cast<uint64_t>(model.globalMemoryBytes);
     return RSMI_STATUS_SUCCESS;
   }
   if (memType == RSMI_MEM_TYPE_VIS_VRAM) {
-    *total = std::min<uint64_t>(preset.memoryBytes, 256ULL * 1024ULL * 1024ULL);
+    *total = std::min<uint64_t>(model.globalMemoryBytes, 256ULL * 1024ULL * 1024ULL);
     return RSMI_STATUS_SUCCESS;
   }
   if (memType == RSMI_MEM_TYPE_GTT) {
-    *total = static_cast<uint64_t>(preset.memoryBytes);
+    *total = static_cast<uint64_t>(model.globalMemoryBytes);
     return RSMI_STATUS_SUCCESS;
   }
   return RSMI_STATUS_NOT_SUPPORTED;
@@ -214,15 +209,15 @@ rsmi_status_t rsmi_dev_busy_percent_get(uint32_t dvInd, uint32_t *busyPercent) {
 rsmi_status_t rsmi_dev_gpu_clk_freq_get(uint32_t dvInd, rsmi_clk_type_t clkType, rsmi_frequencies_t *f) {
   if (!f) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  const auto preset = activePreset();
+  const auto model = gemstone::amd_device::model();
   f->num_supported = 1;
   f->current = 0;
   if (clkType == RSMI_CLK_TYPE_SYS) {
-    f->frequency[0] = static_cast<uint64_t>(preset.boostMhz) * 1000000ULL;
+    f->frequency[0] = static_cast<uint64_t>(model.clockMHz) * 1000000ULL;
     return RSMI_STATUS_SUCCESS;
   }
   if (clkType == RSMI_CLK_TYPE_MEM) {
-    f->frequency[0] = static_cast<uint64_t>(preset.memoryMTps / 2) * 1000000ULL;
+    f->frequency[0] = static_cast<uint64_t>(model.memoryClockMHz) * 1000000ULL;
     return RSMI_STATUS_SUCCESS;
   }
   return RSMI_STATUS_NOT_SUPPORTED;

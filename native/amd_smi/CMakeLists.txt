@@ -11,6 +11,7 @@ set_target_properties(gemstone_amd_smi PROPERTIES
   C_VISIBILITY_PRESET default
   CXX_VISIBILITY_PRESET default)
 target_include_directories(gemstone_amd_smi SYSTEM PRIVATE "${AMD_SMI_INCLUDE_DIR}")
+target_include_directories(gemstone_amd_smi PRIVATE ../generated/amdgpu)
 gemstone_project_target(gemstone_amd_smi)
 gemstone_require_abi_implementations(
   TARGET gemstone_amd_smi

@@ -41,6 +41,7 @@ const gemstone_test::Environment DeviceCount(gemstone::environment::DeviceCount,
 
 struct RuntimeReport {
   std::string name;
+  std::string target;
   uint64_t memoryBytes = 0;
   int32_t multiprocessors = 0;
   uint32_t cudaCores = 0;
@@ -48,6 +49,7 @@ struct RuntimeReport {
   int32_t memoryClockMhz = 0;
   int32_t busWidthBits = 0;
   int32_t l2Bytes = 0;
+  uint32_t targetVersion = 0;
   uint64_t uniqueId = 0;
   uint64_t serial = 0;
   std::array<uint8_t, 16> uuid{};
@@ -94,6 +96,7 @@ RuntimeReport queryHip(int ordinal) {
   hipDeviceProp_tR0600 props{};
   REQUIRE(hipGetDevicePropertiesR0600(&props, ordinal) == hipSuccess);
   report.name = props.name;
+  report.target = props.gcnArchName;
   report.memoryBytes = props.totalGlobalMem;
   report.multiprocessors = props.multiProcessorCount;
   report.boostMhz = props.clockRate / 1000;
@@ -252,6 +255,9 @@ RuntimeReport queryRocmSmi(uint32_t ordinal) {
                 .function = static_cast<uint32_t>(bdfid & 0x7U)};
   report.pciBusId = gemstone::devicePciBusId(ordinal);
   REQUIRE(rsmi_dev_unique_id_get(ordinal, &report.uniqueId) == RSMI_STATUS_SUCCESS);
+  uint64_t targetVersion = 0;
+  REQUIRE(rsmi_dev_target_graphics_version_get(ordinal, &targetVersion) == RSMI_STATUS_SUCCESS);
+  report.targetVersion = static_cast<uint32_t>(targetVersion);
   return report;
 }
 
@@ -262,6 +268,7 @@ RuntimeReport queryAmdSmi(uint32_t ordinal) {
   REQUIRE(amdsmi_get_gpu_asic_info(handle, &asic) == AMDSMI_STATUS_SUCCESS);
   report.name = asic.market_name;
   report.multiprocessors = static_cast<int32_t>(asic.num_of_compute_units);
+  report.targetVersion = asic.target_graphics_version;
   const std::string_view serialText(asic.asic_serial);
   const auto serialDigits = serialText.starts_with("0x") ? serialText.substr(2) : serialText;
   const auto serialParse = std::from_chars(serialDigits.data(), serialDigits.data() + serialDigits.size(), report.serial, 16);
@@ -308,6 +315,20 @@ RuntimeReport queryAmdSmi(uint32_t ordinal) {
 bool isNvidia(const gemstone::DevicePreset &preset) { return preset.target.starts_with("sm_"); }
 
 bool isAmd(const gemstone::DevicePreset &preset) { return preset.target.starts_with("gfx"); }
+
+std::vector<hsa_agent_t> hsaGpuAgents() {
+  std::vector<hsa_agent_t> agents;
+  REQUIRE(hsa_iterate_agents(
+              [](hsa_agent_t agent, void *data) {
+                hsa_device_type_t type{};
+                if (hsa_agent_get_info(agent, HSA_AGENT_INFO_DEVICE, &type) == HSA_STATUS_SUCCESS && type == HSA_DEVICE_TYPE_GPU)
+                  static_cast<std::vector<hsa_agent_t> *>(data)->push_back(agent);
+                return HSA_STATUS_SUCCESS;
+              },
+              &agents)
+          == HSA_STATUS_SUCCESS);
+  return agents;
+}
 
 uint32_t publishedCudaCores(std::string_view name) {
   static constexpr std::pair<std::string_view, uint32_t> cores[] = {{"GeForce GTX 980", 2048},  {"GeForce GTX 1080", 2560},
@@ -364,15 +385,7 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
   }
   std::vector<hsa_agent_t> hsaGpus;
   if (amd) {
-    REQUIRE(hsa_iterate_agents(
-                [](hsa_agent_t agent, void *data) {
-                  hsa_device_type_t type{};
-                  if (hsa_agent_get_info(agent, HSA_AGENT_INFO_DEVICE, &type) == HSA_STATUS_SUCCESS && type == HSA_DEVICE_TYPE_GPU)
-                    static_cast<std::vector<hsa_agent_t> *>(data)->push_back(agent);
-                  return HSA_STATUS_SUCCESS;
-                },
-                &hsaGpus)
-            == HSA_STATUS_SUCCESS);
+    hsaGpus = hsaGpuAgents();
     REQUIRE(hsaGpus.size() == 2);
   }
 
@@ -523,6 +536,8 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
       CHECK(amdSmi.pci.bus == ref.pci.bus);
       CHECK(amdSmi.pci.device == ref.pci.device);
       CHECK(amdSmi.pciBusId == ref.pciBusId);
+      CHECK(rocmSmi.targetVersion == gemstone::graphicsVersion(expectedPreset.target));
+      CHECK(amdSmi.targetVersion == rocmSmi.targetVersion);
     }
   }
 
@@ -565,6 +580,61 @@ TEST_CASE("NVML and CUDA report the same device without a preset", "[preset][ide
   CHECK(nvmlMinor == cudaMinor);
 
   REQUIRE(nvmlShutdown() == NVML_SUCCESS);
+}
+
+TEST_CASE("HIP, HSA, ROCm SMI, and AMD SMI report the same device without a preset", "[preset][identity][amd]") {
+  const gemstone_test::Environment targetArch(gemstone::environment::TargetArch, "gfx1030");
+  REQUIRE(hsa_init() == HSA_STATUS_SUCCESS);
+  REQUIRE(rsmi_init(0) == RSMI_STATUS_SUCCESS);
+  REQUIRE(amdsmi_init(0) == AMDSMI_STATUS_SUCCESS);
+
+  const auto hsaGpus = hsaGpuAgents();
+  REQUIRE(hsaGpus.size() == 2);
+  char hsaProductName[64]{};
+  uint64_t hsaMemoryAvail = 0;
+  uint32_t hsaClockMhz = 0;
+  uint32_t hsaMemoryClockMhz = 0;
+  uint32_t hsaBusWidth = 0;
+  REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_PRODUCT_NAME), hsaProductName)
+          == HSA_STATUS_SUCCESS);
+  REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_MEMORY_AVAIL), &hsaMemoryAvail)
+          == HSA_STATUS_SUCCESS);
+  REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_MAX_CLOCK_FREQUENCY), &hsaClockMhz)
+          == HSA_STATUS_SUCCESS);
+  REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_MEMORY_MAX_FREQUENCY), &hsaMemoryClockMhz)
+          == HSA_STATUS_SUCCESS);
+  REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_MEMORY_WIDTH), &hsaBusWidth)
+          == HSA_STATUS_SUCCESS);
+
+  const auto hip = queryHip(0);
+  const auto rocmSmi = queryRocmSmi(0);
+  const auto amdSmi = queryAmdSmi(0);
+
+  CHECK(std::string_view(hsaProductName) == hip.name);
+  CHECK(rocmSmi.name == hip.name);
+  CHECK(amdSmi.name == hip.name);
+
+  CHECK(std::cmp_equal(hsaMemoryAvail, hip.memoryBytes));
+  CHECK(rocmSmi.memoryBytes == hip.memoryBytes);
+  CHECK(amdSmi.memoryBytes == hip.memoryBytes);
+
+  CHECK(std::cmp_equal(hsaClockMhz, hip.boostMhz));
+  CHECK(rocmSmi.boostMhz == hip.boostMhz);
+  CHECK(amdSmi.boostMhz == hip.boostMhz);
+
+  CHECK(std::cmp_equal(hsaMemoryClockMhz, hip.memoryClockMhz));
+  CHECK(rocmSmi.memoryClockMhz == hip.memoryClockMhz);
+  CHECK(amdSmi.memoryClockMhz == hip.memoryClockMhz);
+
+  CHECK(std::cmp_equal(hsaBusWidth, hip.busWidthBits));
+  CHECK(amdSmi.busWidthBits == hip.busWidthBits);
+
+  CHECK(rocmSmi.targetVersion == gemstone::graphicsVersion(hip.target));
+  CHECK(amdSmi.targetVersion == rocmSmi.targetVersion);
+
+  REQUIRE(amdsmi_shut_down() == AMDSMI_STATUS_SUCCESS);
+  REQUIRE(rsmi_shut_down() == RSMI_STATUS_SUCCESS);
+  REQUIRE(hsa_shut_down() == HSA_STATUS_SUCCESS);
 }
 
 TEST_CASE("AMD device control is not supported", "[preset][control]") {

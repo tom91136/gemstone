@@ -1,0 +1,133 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include <gemstone/environment.hpp>
+#include <gemstone_amdgpu_target.hpp>
+#include <gemstone_device_presets.hpp>
+#include <gemstone_target_memory.hpp>
+
+namespace gemstone::amd_device {
+
+inline constexpr char DefaultTarget[] = "gfx900";
+
+/** The target presented by the virtual AMD providers. */
+inline std::string targetArch() {
+  if (const auto value = gemstone::environment::value(gemstone::environment::TargetArch)) return *value;
+  if (const auto device = gemstone::environment::selectedDevicePreset()) return std::string(device->target);
+  return DefaultTarget;
+}
+
+/** The selected device preset when it is the card of `target`. */
+inline std::optional<DevicePreset> targetPreset(std::string_view target) {
+  const auto device = gemstone::environment::selectedDevicePreset();
+  if (device && device->target == target) return device;
+  return std::nullopt;
+}
+
+struct TargetVersion {
+  unsigned major = 0;
+  unsigned minor = 0;
+};
+
+/**
+ * Return the display version used by HIP's major/minor fields and hsakmt's
+ * engine version. This is intentionally a small presentation helper; code
+ * object compatibility is determined by the ELF target and the ISA decoder.
+ */
+inline TargetVersion targetVersion(std::string_view target) noexcept {
+  if (target.size() < 4 || target[0] != 'g' || target[1] != 'f' || target[2] != 'x' || target[3] < '0' || target[3] > '9') return {};
+
+  const unsigned first = static_cast<unsigned>(target[3] - '0');
+  if ((first == 1U || first == 2U) && target.size() > 4 && target[4] >= '0' && target[4] <= '9') {
+    return TargetVersion{.major = (first * 10U) + static_cast<unsigned>(target[4] - '0'),
+                         .minor = target.size() > 5 && target[5] >= '0' && target[5] <= '9' ? static_cast<unsigned>(target[5] - '0') : 0U};
+  }
+  return TargetVersion{.major = first,
+                       .minor = target.size() > 4 && target[4] >= '0' && target[4] <= '9' ? static_cast<unsigned>(target[4] - '0') : 0U};
+}
+
+inline TargetVersion targetVersion() { return targetVersion(targetArch()); }
+
+inline unsigned waveSize() { return gemstone::amdgpu::defaultWaveSize(targetArch()); }
+
+inline constexpr size_t GroupMemoryBytes = size_t{64} * 1024;
+inline constexpr size_t GlobalMemoryBytes = size_t{1} << 30U;
+inline constexpr uint64_t TimestampHz = 1'000'000'000;
+inline constexpr uint32_t EmulatedProcessors = 4;
+
+struct Model {
+  uint32_t waveSize;
+  uint32_t simdsPerComputeUnit;
+  uint32_t wavesPerSimd;
+  uint32_t registersPerSimd;
+  uint32_t computeUnitsPerProcessor;
+  uint32_t computeUnits;
+  uint32_t clockMHz;
+  uint32_t memoryClockMHz;
+  int32_t busWidthBits;
+  int32_t l2Bytes;
+  size_t globalMemoryBytes;
+  bool imageInstructions;
+  bool imageGatherLod;
+
+  [[nodiscard]] uint32_t wavesPerComputeUnit() const { return simdsPerComputeUnit * wavesPerSimd; }
+  [[nodiscard]] uint32_t processors() const { return computeUnits / computeUnitsPerProcessor; }
+  [[nodiscard]] uint32_t threadsPerProcessor() const { return computeUnitsPerProcessor * wavesPerComputeUnit() * waveSize; }
+  [[nodiscard]] uint32_t registersPerProcessor() const { return computeUnitsPerProcessor * simdsPerComputeUnit * registersPerSimd; }
+  [[nodiscard]] size_t groupMemoryPerProcessor() const { return computeUnitsPerProcessor * GroupMemoryBytes; }
+};
+
+// RDNA workgroups run on a pair of compute units (WGP mode).
+inline Model model(std::string_view target) {
+  const unsigned wave = gemstone::amdgpu::defaultWaveSize(target);
+  const bool rdna = wave == 32;
+  const bool unifiedRegisters = target.starts_with("gfx90a") || target.starts_with("gfx94") || target.starts_with("gfx95");
+  const bool rdna1 = target.starts_with("gfx101") || target.starts_with("gfx10-1");
+  const uint32_t simds = rdna ? 2U : 4U;
+  const uint32_t waves = [&] {
+    if (unifiedRegisters) return 8U;
+    if (!rdna) return 10U;
+    if (rdna1) return 20U;
+    return 16U;
+  }();
+  const uint32_t registers = [&] {
+    if (rdna) return 1024U;
+    if (unifiedRegisters) return 512U;
+    return 256U;
+  }();
+  const auto device = targetPreset(target);
+  const auto memory = gemstone::targetMemory(target).value_or(gemstone::TargetMemory{});
+  // a preset counts compute units, so each one is a processor
+  const uint32_t perProcessor = rdna && !device ? 2U : 1U;
+  return Model{
+      .waveSize = wave,
+      .simdsPerComputeUnit = simds,
+      .wavesPerSimd = waves,
+      .registersPerSimd = registers * wave,
+      .computeUnitsPerProcessor = perProcessor,
+      .computeUnits = device ? static_cast<uint32_t>(device->multiprocessors) : EmulatedProcessors * perProcessor,
+      .clockMHz = device ? static_cast<uint32_t>(device->boostMhz) : static_cast<uint32_t>(TimestampHz / 1'000'000),
+      .memoryClockMHz = device ? static_cast<uint32_t>(device->memoryMTps / 2) : 0U,
+      .busWidthBits = device ? device->busWidthBits : memory.busWidthBits,
+      .l2Bytes = device ? device->l2Bytes : memory.l2Bytes,
+      .globalMemoryBytes = device ? static_cast<size_t>(device->memoryBytes) : GlobalMemoryBytes,
+      .imageInstructions = !target.starts_with("gfx94") && !target.starts_with("gfx95"),
+      .imageGatherLod = !target.starts_with("gfx90a") && !target.starts_with("gfx94") && !target.starts_with("gfx95"),
+  };
+}
+
+inline Model model() { return model(targetArch()); }
+
+inline std::string name(std::string_view target) {
+  if (const auto device = targetPreset(target)) return std::string(device->name);
+  return std::string("Gemstone ").append(target);
+}
+
+inline std::string name() { return name(targetArch()); }
+
+} // namespace gemstone::amd_device

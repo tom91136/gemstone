@@ -2,11 +2,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
-#include <string_view>
 
 #include "gemstone_amd_smi_api.h"
+#include <gemstone/amd_device.hpp>
 #include <gemstone/devices.hpp>
-#include <gemstone/environment.hpp>
 #include <gemstone/export.h>
 #include <gemstone_device_presets.hpp>
 
@@ -25,11 +24,6 @@ bool validHandle(amdsmi_processor_handle handle) noexcept {
 }
 
 uint32_t toOrdinal(amdsmi_processor_handle handle) noexcept { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(handle) - 1); }
-
-gemstone::DevicePreset activePreset() noexcept {
-  if (const auto preset = gemstone::environment::selectedDevicePreset()) return *preset;
-  return gemstone::devicePresets[0];
-}
 
 } // namespace
 
@@ -141,10 +135,12 @@ amdsmi_status_t amdsmi_get_gpu_kfd_info(amdsmi_processor_handle processorHandle,
 
 amdsmi_status_t amdsmi_get_gpu_asic_info(amdsmi_processor_handle processorHandle, amdsmi_asic_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  const auto preset = activePreset();
+  const auto model = gemstone::amd_device::model();
+  const auto target = gemstone::amd_device::targetArch();
+  const auto name = gemstone::amd_device::name(target);
   const uint32_t ordinal = toOrdinal(processorHandle);
   std::memset(info, 0, sizeof(*info));
-  std::snprintf(info->market_name, sizeof(info->market_name), "%.*s", static_cast<int>(preset.name.size()), preset.name.data());
+  std::snprintf(info->market_name, sizeof(info->market_name), "%s", name.c_str());
   info->vendor_id = 0x1002U;
   std::snprintf(info->vendor_name, sizeof(info->vendor_name), "Advanced Micro Devices Inc. [AMD/ATI]");
   info->subvendor_id = 0x1002U;
@@ -153,55 +149,55 @@ amdsmi_status_t amdsmi_get_gpu_asic_info(amdsmi_processor_handle processorHandle
   std::snprintf(info->asic_serial, sizeof(info->asic_serial), "0x%016llx",
                 static_cast<unsigned long long>(gemstone::deviceUniqueId(ordinal)));
   info->oam_id = 0xFFFFFFFFU;
-  info->num_of_compute_units = static_cast<uint32_t>(preset.multiprocessors);
-  info->target_graphics_version = gemstone::graphicsVersion(preset.target);
+  info->num_of_compute_units = model.computeUnits;
+  info->target_graphics_version = gemstone::graphicsVersion(target);
   info->subsystem_id = 0x0b35U;
   return AMDSMI_STATUS_SUCCESS;
 }
 
 amdsmi_status_t amdsmi_get_gpu_board_info(amdsmi_processor_handle processorHandle, amdsmi_board_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  const auto preset = activePreset();
+  const auto name = gemstone::amd_device::name();
   std::memset(info, 0, sizeof(*info));
-  std::snprintf(info->product_name, sizeof(info->product_name), "%.*s", static_cast<int>(preset.name.size()), preset.name.data());
+  std::snprintf(info->product_name, sizeof(info->product_name), "%s", name.c_str());
   std::snprintf(info->manufacturer_name, sizeof(info->manufacturer_name), "Advanced Micro Devices, Inc. [AMD/ATI]");
   return AMDSMI_STATUS_SUCCESS;
 }
 
 amdsmi_status_t amdsmi_get_gpu_vram_info(amdsmi_processor_handle processorHandle, amdsmi_vram_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  const auto preset = activePreset();
+  const auto model = gemstone::amd_device::model();
   std::memset(info, 0, sizeof(*info));
   info->vram_type = AMDSMI_VRAM_TYPE_GDDR6;
   std::snprintf(info->vram_vendor, sizeof(info->vram_vendor), "UNKNOWN");
-  info->vram_size = static_cast<uint64_t>(preset.memoryBytes / (1024ULL * 1024ULL));
-  info->vram_bit_width = static_cast<uint32_t>(preset.busWidthBits);
+  info->vram_size = static_cast<uint64_t>(model.globalMemoryBytes / (1024ULL * 1024ULL));
+  info->vram_bit_width = static_cast<uint32_t>(model.busWidthBits);
   info->vram_max_bandwidth = 0;
   return AMDSMI_STATUS_SUCCESS;
 }
 
 amdsmi_status_t amdsmi_get_gpu_vram_usage(amdsmi_processor_handle processorHandle, amdsmi_vram_usage_t *vramUsage) {
   if (!vramUsage || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  const auto preset = activePreset();
+  const auto model = gemstone::amd_device::model();
   std::memset(vramUsage, 0, sizeof(*vramUsage));
-  vramUsage->vram_total = static_cast<uint32_t>(preset.memoryBytes / (1024ULL * 1024ULL));
+  vramUsage->vram_total = static_cast<uint32_t>(model.globalMemoryBytes / (1024ULL * 1024ULL));
   vramUsage->vram_used = 0;
   return AMDSMI_STATUS_SUCCESS;
 }
 
 amdsmi_status_t amdsmi_get_gpu_memory_total(amdsmi_processor_handle processorHandle, amdsmi_memory_type_t memType, uint64_t *total) {
   if (!total || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  const auto preset = activePreset();
+  const auto model = gemstone::amd_device::model();
   if (memType == AMDSMI_MEM_TYPE_VRAM) {
-    *total = static_cast<uint64_t>(preset.memoryBytes);
+    *total = static_cast<uint64_t>(model.globalMemoryBytes);
     return AMDSMI_STATUS_SUCCESS;
   }
   if (memType == AMDSMI_MEM_TYPE_VIS_VRAM) {
-    *total = std::min<uint64_t>(preset.memoryBytes, 256ULL * 1024ULL * 1024ULL);
+    *total = std::min<uint64_t>(model.globalMemoryBytes, 256ULL * 1024ULL * 1024ULL);
     return AMDSMI_STATUS_SUCCESS;
   }
   if (memType == AMDSMI_MEM_TYPE_GTT) {
-    *total = static_cast<uint64_t>(preset.memoryBytes);
+    *total = static_cast<uint64_t>(model.globalMemoryBytes);
     return AMDSMI_STATUS_SUCCESS;
   }
   return AMDSMI_STATUS_NOT_SUPPORTED;
@@ -224,18 +220,16 @@ amdsmi_status_t amdsmi_get_gpu_busy_percent(amdsmi_processor_handle processorHan
 
 amdsmi_status_t amdsmi_get_clock_info(amdsmi_processor_handle processorHandle, amdsmi_clk_type_t clkType, amdsmi_clk_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  const auto preset = activePreset();
+  const auto model = gemstone::amd_device::model();
   std::memset(info, 0, sizeof(*info));
   if (clkType == AMDSMI_CLK_TYPE_SYS) {
-    info->clk = static_cast<uint32_t>(preset.boostMhz);
-    info->min_clk = 600;
-    info->max_clk = static_cast<uint32_t>(preset.boostMhz);
+    info->clk = model.clockMHz;
+    info->max_clk = model.clockMHz;
     return AMDSMI_STATUS_SUCCESS;
   }
   if (clkType == AMDSMI_CLK_TYPE_MEM) {
-    info->clk = static_cast<uint32_t>(preset.memoryMTps / 2);
-    info->min_clk = 800;
-    info->max_clk = static_cast<uint32_t>(preset.memoryMTps / 2);
+    info->clk = model.memoryClockMHz;
+    info->max_clk = model.memoryClockMHz;
     return AMDSMI_STATUS_SUCCESS;
   }
   return AMDSMI_STATUS_NOT_SUPPORTED;

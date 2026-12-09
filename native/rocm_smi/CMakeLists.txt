@@ -11,6 +11,7 @@ set_target_properties(gemstone_rocm_smi PROPERTIES
   C_VISIBILITY_PRESET default
   CXX_VISIBILITY_PRESET default)
 target_include_directories(gemstone_rocm_smi SYSTEM PRIVATE "${ROCM_SMI_INCLUDE_DIR}")
+target_include_directories(gemstone_rocm_smi PRIVATE ../generated/amdgpu)
 gemstone_project_target(gemstone_rocm_smi)
 gemstone_require_abi_implementations(
   TARGET gemstone_rocm_smi
