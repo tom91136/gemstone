@@ -67,6 +67,8 @@ class BenchmarkProfileSuite extends Suite {
       val profile = Profiler.run(recorded, arch)
       assertEquals(Profiler.run(readBack, arch), profile)
       assert(profile.total.issues > 0)
+      val timing = TimingReplay.replay(readBack, arch)
+      assert(!timing.counters.truncated, s"timing did not settle for $name")
     }
   }
 
