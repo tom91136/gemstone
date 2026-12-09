@@ -33,7 +33,11 @@ object GenerateSPIRVISA {
       value: Long,
       name: NonEmpty[String],
       parameters: Vector[NonEmpty[String]],
-      aliases: Vector[NonEmpty[String]]
+      aliases: Vector[NonEmpty[String]],
+      version: String = "",
+      lastVersion: String = "",
+      capabilities: Vector[NonEmpty[String]] = Vector.empty,
+      extensions: Vector[NonEmpty[String]] = Vector.empty
   )
   private case class OperandKind(
       kind: NonEmpty[String],
@@ -48,6 +52,7 @@ object GenerateSPIRVISA {
       aliases: Vector[NonEmpty[String]],
       grammarClass: String = "",
       version: String = "",
+      lastVersion: String = "",
       capabilities: Vector[NonEmpty[String]] = Vector.empty,
       extensions: Vector[NonEmpty[String]] = Vector.empty
   )
@@ -57,7 +62,16 @@ object GenerateSPIRVISA {
       minor: Int in 0 ~ 255,
       entries: NonEmpty[Vec[Entry]],
       kinds: NonEmpty[Vec[OperandKind]]
-  )
+  ) {
+    private lazy val capabilityEnumerants: Vector[Enumerant] =
+      kinds.toVector.find(_.kind.raw == "Capability").toVector.flatMap(_.enumerants)
+
+    /** Every capability name and alias to its value, as the grammar names requirements. */
+    lazy val capabilityValues: Map[String, Long] =
+      capabilityEnumerants.flatMap(enumerant =>
+        (enumerant.name +: enumerant.aliases).map(_.raw -> enumerant.value)
+      ).toMap
+  }
   private case class Field(name: String, operand: Operand)
   private val PackageRoot = "net/kurobako/gemstone/isa/spirv"
 
@@ -119,6 +133,8 @@ object GenerateSPIRVISA {
           base.resolve("PipeLayout.scala")              -> PipeABI.scalaSource,
           base.resolve("ExtendedInstruction.scala")     -> renderExtendedInstructions(extended),
           base.resolve("InstructionRequirements.scala") -> renderRequirements(grammar),
+          base.resolve("InstructionLayout.scala")       -> renderLayout(grammar),
+          base.resolve("ForwardReferences.scala")       -> renderForwardReferences(grammar),
           base.resolve("OperandConstraintTable.scala")  -> renderOperandConstraints(grammar),
           base.resolve("Instruction.scala")             -> renderInstructions(grammar)
         ) ++ enumerants
@@ -172,6 +188,7 @@ object GenerateSPIRVISA {
           aliases = optionalStringArray(obj, "aliases"),
           grammarClass = optionalString(obj, "class").fold("")(_.raw),
           version = optionalString(obj, "version").fold("")(_.raw),
+          lastVersion = optionalString(obj, "lastVersion").fold("")(_.raw),
           capabilities = optionalStringArray(obj, "capabilities"),
           extensions = optionalStringArray(obj, "extensions")
         )
@@ -190,7 +207,11 @@ object GenerateSPIRVISA {
                 parseUnsigned(field(enumerant, "value")),
                 stringField(enumerant, "enumerant"),
                 optionalObjectArray(enumerant, "parameters").map(parameter => stringField(parameter, "kind")),
-                optionalStringArray(enumerant, "aliases")
+                optionalStringArray(enumerant, "aliases"),
+                version = optionalString(enumerant, "version").fold("")(_.raw),
+                lastVersion = optionalString(enumerant, "lastVersion").fold("")(_.raw),
+                capabilities = optionalStringArray(enumerant, "capabilities"),
+                extensions = optionalStringArray(enumerant, "extensions")
               )
             } ++ legacyEnumerants(stringField(obj, "kind"))).groupBy(_.value).values.map { values =>
               val first = values.head
@@ -223,7 +244,7 @@ object GenerateSPIRVISA {
       )
     )
     val kinds = grammar.kinds.toVector.filter(kind => kind.category == "ValueEnum" || kind.category == "BitEnum")
-      .map(renderKind(_))
+      .map(renderKind(grammar, _))
     val instruction = GeneratedHeader.scala("from the pinned Khronos SPIR-V core grammar") +
       s"""|package net.kurobako.gemstone.isa.spirv
         |
@@ -390,14 +411,20 @@ object GenerateSPIRVISA {
   }
 
   /** The table row `OperandKindInfo.parse` reads. */
-  private def renderKind(kind: OperandKind): String = {
-    def list(values: Vector[NonEmpty[String]]): String = values.map(_.raw).mkString(",")
-    val enumerants                                     = kind.enumerants.map { enumerant =>
+  private def renderKind(grammar: Grammar, kind: OperandKind): String = {
+    def list(values: Vector[NonEmpty[String]]): String           = values.map(_.raw).mkString(",")
+    def capabilityList(values: Vector[NonEmpty[String]]): String =
+      values.map(value =>
+        grammar.capabilityValues.getOrElse(value.raw, throw IllegalArgumentException(s"unknown capability $value"))
+      ).mkString(",")
+    val enumerants = kind.enumerants.map { enumerant =>
       require(
         (enumerant.name +: (enumerant.parameters ++ enumerant.aliases)).forall(_.forall(!" ,\t\n".contains(_))),
         s"${kind.kind} enumerant ${enumerant.name} does not fit the operand kind table"
       )
-      s"${enumerant.name} ${enumerant.value} ${list(enumerant.parameters)} ${list(enumerant.aliases)}"
+      s"${enumerant.name} ${enumerant.value} ${enumerant.version} ${enumerant.lastVersion} " +
+        s"${capabilityList(enumerant.capabilities)} ${list(enumerant.extensions)} " +
+        s"${list(enumerant.parameters)} ${list(enumerant.aliases)}"
     }
     (kind.kind.raw +: enumerants).mkString("\t")
   }
@@ -629,14 +656,34 @@ object GenerateSPIRVISA {
     s"Vec(${chunks.map(Emission.literal(_)).mkString(", ")}).flatMap(_.split('\\n').toVec)"
   }
 
+  /** A grammar version ("1.3", "None" or absent) as `major * 256 + minor`, `-1` for extension-only and `absent` when
+    * the grammar names none.
+    */
+  private def versionNumber(version: String, absent: Int): Int =
+    if (version.isEmpty) absent
+    else if (version == "None") -1
+    else {
+      val parts = version.split('.')
+      require(parts.length == 2 && parts.forall(_.forall(_.isDigit)), s"unexpected version $version")
+      parts(0).toInt * 256 + parts(1).toInt
+    }
+
   private def renderRequirements(grammar: Grammar): String = {
+    def capabilityValues(values: Vector[NonEmpty[String]]): String =
+      values.map(value =>
+        grammar.capabilityValues.getOrElse(value.raw, throw IllegalArgumentException(s"unknown capability $value"))
+      ).mkString(",")
     val rows = grammar.entries.toVector.map(entry =>
       Vector(
         entry.opcode.toString,
         entry.grammarClass,
         entry.version,
+        entry.lastVersion,
         entry.capabilities.map(_.raw).mkString(","),
-        entry.extensions.map(_.raw).mkString(",")
+        entry.extensions.map(_.raw).mkString(","),
+        capabilityValues(entry.capabilities),
+        versionNumber(entry.version, Int.MaxValue).toString,
+        versionNumber(entry.lastVersion, Int.MaxValue).toString
       ).mkString("\t")
     )
     GeneratedHeader.scala("from the pinned Khronos SPIR-V core grammar") +
@@ -647,23 +694,33 @@ object GenerateSPIRVISA {
           |
           |${GeneratedHeader.annotation()}object InstructionRequirements {
           |  private def names(field: String): Vec[String] = Vec.from(field.split(',')).filter(_.nonEmpty)
+          |  private def values(field: String): Vec[Int] = Vec.from(field.split(',')).filter(_.nonEmpty).map(_.toInt)
           |
           |  /** By opcode number. */
           |  lazy val all: Map[Int, InstructionRequirements] =
           |    ${table(rows)}.map { row =>
           |      val fields = row.split("\\t", -1)
-          |      fields(0).toInt -> InstructionRequirements(fields(1), fields(2), names(fields(3)), names(fields(4)))
+          |      fields(0).toInt -> InstructionRequirements(
+          |        fields(1), fields(2), fields(3), names(fields(4)), names(fields(5)), values(fields(6)),
+          |        fields(7).toInt, fields(8).toInt
+          |      )
           |    }.toMap
           |}
           |
           |/** What the grammar files an instruction under, the version that made it core ("None" for one only an extension
-          |  * adds), and the capabilities and extensions any one of which enables it.
+          |  * adds, "" for none) and the last version that has it, and the capabilities and extensions any one of which
+          |  * enables it. Versions are `major * 256 + minor`, `-1` for extension-only and `Int.MaxValue` when the grammar
+          |  * names none.
           |  */
           |case class InstructionRequirements(
           |    grammarClass: String,
           |    version: String,
+          |    lastVersion: String,
           |    capabilities: Vec[String],
-          |    extensions: Vec[String]
+          |    extensions: Vec[String],
+          |    capabilityValues: Vec[Int],
+          |    minVersion: Int,
+          |    lastVersionValue: Int
           |)
           |""".stripMargin
   }
@@ -803,6 +860,82 @@ object GenerateSPIRVISA {
     case SPIRVOperandConstraints.Constraint.ByteWidth         => "OperandConstraint.ByteWidth"
     case SPIRVOperandConstraints.Constraint.OneOf(values)     =>
       s"OperandConstraint.OneOf(Vec(${values.map(value => s"${value}L").mkString(", ")}))"
+  }
+
+  private def renderLayout(grammar: Grammar): String = {
+    val byName   = grammar.entries.toVector.flatMap(entry => (entry.name +: entry.aliases).map(_.raw -> entry)).toMap
+    val explicit = SPIRVLayout.sections.foldLeft(Map.empty[String, String]) { (placed, section) =>
+      section.opcodes.foldLeft(placed) { (placed, name) =>
+        val entry = byName.getOrElse(name, throw IllegalArgumentException(s"unknown layout opcode $name"))
+        placed.get(entry.name.raw).foreach(previous =>
+          throw IllegalArgumentException(s"${entry.name} is in both $previous and ${section.caseName}")
+        )
+        placed.updated(entry.name.raw, section.caseName)
+      }
+    }
+    val inFunction = Set("OpLine", "OpNoLine")
+    grammar.entries.toVector.foreach { entry =>
+      if ((entry.grammarClass == "Debug" || entry.grammarClass == "Mode-Setting") && !inFunction(entry.name.raw))
+        require(explicit.contains(entry.name.raw), s"${entry.name} is not classified in the layout")
+    }
+    val rows = grammar.entries.toVector.flatMap { entry =>
+      explicit.get(entry.name.raw).orElse(SPIRVLayout.sectionByClass.get(entry.grammarClass)).map { section =>
+        s"${entry.opcode} -> Section.$section"
+      }
+    }
+    val cases = SPIRVLayout.sections.map(section => s"    case ${section.caseName}").mkString("\n")
+    GeneratedHeader.scala("from the SPIR-V specification's logical layout, section 2.4") +
+      s"""|package net.kurobako.gemstone.isa.spirv
+          |
+          |${GeneratedHeader.annotation()}object InstructionLayout {
+          |  enum Section derives CanEqual {
+          |$cases
+          |  }
+          |
+          |  /** The module-scope section an instruction may appear in, by opcode number. Instructions absent here, and
+          |    * those the checker places by context, belong in a function body.
+          |    */
+          |  val sections: Map[Int, Section] = Map(
+          |${rows.map(row => s"    $row").mkString(",\n")}
+          |  )
+          |}
+          |""".stripMargin
+  }
+
+  private def renderForwardReferences(grammar: Grammar): String = {
+    val byName = grammar.entries.toVector.flatMap(entry => (entry.name +: entry.aliases).map(_.raw -> entry)).toMap
+    val rows   = SPIRVForwardReferences.byOpcode.map { (name, allowance) =>
+      val entry   = byName.getOrElse(name, throw IllegalArgumentException(s"unknown forward reference opcode $name"))
+      val written = allowance match {
+        case SPIRVForwardReferences.Allowance.AllIds          => "Allowance.AllIds"
+        case SPIRVForwardReferences.Allowance.IdsAfter(index) =>
+          require(index >= 0 && index < entry.operands.size, s"$name has no operand $index")
+          s"Allowance.IdsAfter($index)"
+        case SPIRVForwardReferences.Allowance.IdAt(index) =>
+          require(index >= 0 && index < entry.operands.size, s"$name has no operand $index")
+          s"Allowance.IdAt($index)"
+      }
+      s"${entry.opcode} -> $written"
+    }
+    GeneratedHeader.scala("from SPIR-V specification 2.4 and SPIRV-Tools source/operand.cpp") +
+      s"""|package net.kurobako.gemstone.isa.spirv
+          |
+          |${GeneratedHeader.annotation()}object ForwardReferences {
+          |  enum Allowance derives CanEqual {
+          |    case AllIds
+          |    case IdsAfter(index: Int)
+          |    case IdAt(index: Int)
+          |  }
+          |
+          |  /** Every id operand of a type-generating instruction may forward reference. */
+          |  val types: Allowance = Allowance.AllIds
+          |
+          |  /** By opcode number. An operand position is the grammar's operand index. */
+          |  val byOpcode: Map[Int, Allowance] = Map(
+          |${rows.map(row => s"    $row").mkString(",\n")}
+          |  )
+          |}
+          |""".stripMargin
   }
 
   private def syncRoot(root: Path, outputs: Map[Path, String]): Unit = {

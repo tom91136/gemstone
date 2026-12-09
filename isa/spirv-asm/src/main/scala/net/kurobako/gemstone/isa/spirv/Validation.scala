@@ -8,9 +8,18 @@ import net.kurobako.gemstone.isa.*
 object Validation {
   import Operand.*
 
+  /** A broken rule: the index of the instruction in its module, the rule's stable id, where the rule comes from, and
+    * what is wrong.
+    */
+  case class RuleViolation(instruction: Int, rule: String, source: String, detail: NonEmpty[String]) {
+    def message: NonEmpty[String] =
+      s"instruction $instruction: $detail ($rule from $source)".unsafe[NonEmpty[String]]
+  }
+
   enum Issue derives CanEqual {
     case InvalidHeader(detail: NonEmpty[String])
     case InvalidOperand(violation: OperandViolation)
+    case InvalidRule(violation: RuleViolation)
     case MissingKernelCapability
     case MissingKernelEntryPoint
     case MissingOpenCLMemoryModel
@@ -23,6 +32,7 @@ object Validation {
     def message: NonEmpty[String] = this match {
       case InvalidHeader(detail)       => detail
       case InvalidOperand(violation)   => violation.message
+      case InvalidRule(violation)      => violation.message
       case MissingKernelCapability     => "OpCapability Kernel is required"
       case MissingKernelEntryPoint     => "an OpEntryPoint Kernel is required"
       case MissingOpenCLMemoryModel    => "an OpenCL physical-addressing OpMemoryModel is required"
@@ -119,6 +129,7 @@ object Validation {
   )
 
   private def validateEnvironment(module: Module, requirements: Requirements): ValidationOutcome[Issue] = {
+    val facts        = ModuleFacts.of(module)
     val headerIssues =
       issueWhen(module.header.bound.toUnsigned.toLong == 0L)(Issue.InvalidHeader("id bound must be non-zero")) ++
         issueWhen(
@@ -150,7 +161,8 @@ object Validation {
         issueWhen(!hasCapability)(requirements.missingCapability) ++
         issueWhen(requirements.requireEntryPoint && !hasEntryPoint)(requirements.missingEntryPoint) ++
         issueWhen(!hasMemoryModel)(requirements.missingMemoryModel)).toVector.view ++
-        OperandConstraintCheck.violations(module).view.map(Issue.InvalidOperand(_))
+        OperandConstraintCheck.violations(module).view.map(Issue.InvalidOperand(_)) ++
+        StructureCheck.idViolations(module, facts).view.map(Issue.InvalidRule(_))
     )
     val unsupportedIssues = Vec.from(unsupported.toVector.view)
     if (invalidIssues.nonEmpty) ValidationOutcome.Rejected(invalidIssues.unsafe)

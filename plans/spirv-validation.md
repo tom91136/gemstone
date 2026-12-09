@@ -1,6 +1,6 @@
 # SPIR-V Validation
 
-Status: V0 done. The differential harness and its triage file are committed; V1 to V8 have not started. Everything this work needs to know about the repository is in this file.
+Status: V0 and V1 are done. The differential harness and its triage file are committed; L0 and L1 are generated from the grammar and enforced by `Validation`, and the SPIR-V test corpus is valid against them. V2 to V8 have not started. Everything this work needs to know about the repository is in this file.
 
 ## Goal
 
@@ -65,7 +65,7 @@ Task classes: **H** is transcription from a written source into tables and tests
 | Task | Class | Work |
 |---|---|---|
 | V0 (done) | S | Differential harness: run Gemstone's checker and spirv-val over the corpora, and over mutated modules that are one rule away from valid (a generator over Gemstone's own module model, with `spirv-reduce` to minimise). Triage file: one row per disagreement with verdict (Gemstone wrong, spirv-val misses, specification ambiguous) and citation. The triage file is `isa/spirv-asm/src/test/resources/spirv-validation/triage.tsv`, with reduced cases beside it. |
-| V1 | H | L0 and L1 generated from the grammar: layout order, operand shape, transitive requirements for instructions, operand kinds and enumerants, per SPIR-V version. |
+| V1 (done) | H | L0 and L1 generated from the grammar: layout order, operand shape, transitive requirements for instructions, operand kinds and enumerants, per SPIR-V version. `StructureCheck` checks the 2.4 layout and ids, `RequirementCheck` checks capability, extension and version requirements of instructions and operand enumerants with capability prerequisites followed transitively, `StructureSuite` and `RequirementSuite` test each rule both ways, `Validation` enforces them on load, and the test corpus declares what its modules use. Operand shape stays enforced by the decoder. L5 must still allow, per environment, the capabilities the grammar names but an environment does not. |
 | V2 | S | Type algebra and the rule engine; move the existing operand constraint rows onto it. |
 | V3a, V3b, V3c | H | L2 type rules transcribed with quotes, one task per instruction class (arithmetic and conversion; composite, memory and pointer; group, image and extended instruction sets). |
 | V4 | S | L3 control flow: CFG, dominance, structured control flow and `OpPhi`. |
