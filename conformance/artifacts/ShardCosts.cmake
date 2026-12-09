@@ -20,7 +20,7 @@ set(conformance_cost_programs
 set(conformance_cost_python_numba 10824)
 set(conformance_cost_python_nvml 60)
 set(conformance_cost_python_triton 18)
-set(conformance_cost_python_cupy 10824)
+set(conformance_cost_python_cupy 5627)
 set(conformance_cost_julia_babelstream_cuda 33)
 set(conformance_cost_julia_tests_cuda 30841)
 set(conformance_cost_julia_babelstream_amdgpu 109)
