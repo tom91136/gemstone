@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.amdgpu
 
 import net.kurobako.gemstone.memory.AddressLayout
+import net.kurobako.gemstone.semantics.prelude.*
 import net.kurobako.gemstone.testing.*
 
 class PrivateSegmentSuite extends Suite {
@@ -65,6 +66,24 @@ class PrivateSegmentSuite extends Suite {
 
   test("the scratch window covers every representable ring") {
     assert(PrivateSegment.Base + Int.MaxValue.toLong <= AddressLayout.AmdgpuScratchLimit)
+  }
+
+  test("a descriptor in the scratch window names the private segment") {
+    def selected(base: Long): Long =
+      toRaw[UInt[32]](
+        PrivateSegment.select(
+          fromRaw[UInt[64]](base),
+          global = fromRaw[UInt[32]](1L),
+          scratch = fromRaw[UInt[32]](2L)
+        )
+      )
+    assertEquals(selected(0L), 2L)
+    assertEquals(selected(PrivateSegment.Base), 2L)
+    assertEquals(selected(PrivateSegment.Base + 0x100000L), 2L)
+    assertEquals(selected(AddressLayout.AmdgpuScratchLimit - 1L), 2L)
+    assertEquals(selected(AddressLayout.AmdgpuScratchLimit), 1L)
+    assertEquals(selected(PrivateSegment.Base - 1L), 1L)
+    assertEquals(selected(0x40000000L), 1L)
   }
 
   test("the descriptor names the ring and each access is checked against its records") {

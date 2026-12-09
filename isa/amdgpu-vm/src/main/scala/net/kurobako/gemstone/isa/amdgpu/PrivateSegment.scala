@@ -19,6 +19,15 @@ private[isa] object PrivateSegment {
     */
   inline val Base = AddressLayout.AmdgpuScratch
 
+  /** Whether `base` lies in the scratch ring's reserved window. */
+  def inWindow(base: Long): Boolean =
+    java.lang.Long.compareUnsigned(base, AddressLayout.AmdgpuScratch) >= 0 &&
+      java.lang.Long.compareUnsigned(base, AddressLayout.AmdgpuScratchLimit) < 0
+
+  /** Whether a descriptor based at `base` names the private segment: the null descriptor, or one in the scratch window.
+    */
+  def isPrivate(base: Long): Boolean = base == 0L || inWindow(base)
+
   /** The smallest per-lane allocation, which keeps every ring slot positive. */
   inline val Floor = 4096
 
@@ -88,9 +97,15 @@ private[isa] object PrivateSegment {
       ).toLong
     )
 
-  /** Which range `base` selects: a null descriptor reads private memory, any other global memory. */
+  /** Which range `base` selects: a descriptor in the private segment reads private memory, any other global memory. */
   def select(base: UInt[64], global: UInt[32], scratch: UInt[32]): UInt[32] =
-    if (toRaw[UInt[64]](base) == 0L) scratch else global
+    if (selectsPrivate(base)) scratch else global
+
+  /** [[isPrivate]] over the prelude type a rendered definition carries. */
+  def selectsPrivate(base: UInt[64]): Bool = isPrivate(toRaw[UInt[64]](base))
+
+  /** The negation of [[selectsPrivate]]. */
+  def selectsGlobal(base: UInt[64]): Bool = !selectsPrivate(base)
 
   /** The four descriptor dwords of a dispatch's ring, in the order the private segment buffer SGPRs hold them. */
   def descriptor(isa: ISA, ringBytes: Int, waveSize: Int in (32, 64)): Array[Long] = {

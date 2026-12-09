@@ -251,8 +251,8 @@ private class ResourceRender(naming: RenderContext.Names, isa: ISA) {
     /** Where it lands, the bytes from an offset in range where `valid` holds of it. */
     def located(valid: IndexedTerm): Located = Located(
       Some((
-        Render.equal(base, Literal(0L)),
-        Render.notEqual(base, Literal(0L)),
+        steps.bind("privateDescriptor", Render.primitive(base)(PrivateSegment.selectsPrivate)),
+        steps.bind("globalDescriptor", Render.primitive(base)(PrivateSegment.selectsGlobal)),
         steps.bind(
           "private",
           Render.interleavedAddress(start, added, Literal(naming.waveSize.toLong))

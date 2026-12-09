@@ -1128,10 +1128,7 @@ private object VMInterpreter {
           fromRaw[UInt[64]](pair),
           fromRaw[UInt[32]](added)
         )) + address.offset.toLong
-      } else if (
-        descriptorBase == 0L ||
-        (descriptorBase >= PrivateSegment.Base && descriptorBase - PrivateSegment.Base < ring.bytes.toLong)
-      ) {
+      } else if (PrivateSegment.isPrivate(descriptorBase)) {
         // The scratch descriptor names the workgroup's ring; a wave's prologue adds its slot to the base. The scalar
         // offset spans the wave, as the compiler encodes a uniform private offset, and the lane's own offset follows.
         val at = Execute.interleavedAddress(start, added, waveSize.toLong)

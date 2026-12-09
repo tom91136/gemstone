@@ -3112,6 +3112,20 @@ class ExecutionOperandSuite extends Suite {
     assertClientWindowStore(kernelCodeProperties = KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER)
   }
 
+  test("a buffer descriptor in the scratch window addresses the private segment, not guest memory") {
+    val memory     = RegionMemory()
+    val operations = Vec(
+      Instruction.SMove(0, InstructionSource.Constant(0x00100000L)),
+      Instruction.SMove(1, InstructionSource.Constant(0xbf00L)),
+      Instruction.SMove(2, InstructionSource.Constant(0x10000L)),
+      Instruction.SMove(3, InstructionSource.Constant(0x20ea4688L)),
+      Instruction.Store(0, MemoryAddress.Buffer(None, 0, None, 0), 4, false),
+      Instruction.End
+    )
+    val source = codeKernel(target = Target("gfx803"), privateSegmentSize = 4096)
+    assertEquals(runIR(operations, memory, source), Right(()))
+  }
+
   test("rounding, binary16 and integer conversions, as HIP's ceilf, half math and casts emit them (CDNA3 ISA 12.8)") {
     val gfx900                                                              = Target("gfx900")
     def run(target: Target, operation: Vec[Int], inputs: (Int, Long)*): Int = runSequence(
