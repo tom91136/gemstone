@@ -20,7 +20,7 @@ expect_packages(cuda sm_75 vendor "numba;nvml;triton;cupy;julia-cuda")
 expect_packages(cuda sm_89 vendor "numba;nvml;triton;cupy;julia-cuda")
 expect_packages(cuda sm_90a vendor "")
 expect_packages(cuda sm_89 clang "")
-expect_packages(hip gfx1030 vendor "julia-amdgpu")
+expect_packages(hip gfx1030 vendor "amdsmi;julia-amdgpu")
 expect_packages(levelzero "" vendor "julia-oneapi")
 
 foreach(package IN LISTS conformance_interpreter_packages)

@@ -1,0 +1,3 @@
+# AMD SMI Python interface. It binds libamd_smi.so at import; the library is the route's (Gemstone's under the
+# emulator, the ROCm tree's on hardware). Installed with --require-hashes --only-binary=:all: into the environment cache.
+amdsmi==7.0.2 --hash=sha256:db5aa757f8ed82dfd799c4d39e2828542678dc4e485b0ab7fabe5f398fec5652
