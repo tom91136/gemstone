@@ -203,7 +203,7 @@ final class AMDGPUBlockCost private (
     } yield after - before
   }
 
-  private def rewritten(window: Window, replacement: Vec[String]): Either[String, (Static, Int)] = for {
+  private def relaid(window: Window, replacement: Vec[String]): Either[String, (Static, Int, Vec[Byte])] = for {
     boundary <- end(window.last)
     length = window.last - window.first + 1
     before <- bytes(original.text.slice(window.first, window.last + 1))
@@ -238,10 +238,14 @@ final class AMDGPUBlockCost private (
     )
     kept = laid.offsets.patch(window.first, Vec.empty[Int], replacement.size)
     _ <- Either.cond(kept == expected, (), "the rewritten kernel does not keep the layout its instruction sizes give")
-  } yield (laid, shift)
+  } yield (laid, shift, replaced.image)
 
   private[check] def laidOut(window: Window, replacement: Vec[String]): Either[String, (Vec[Int], Vec[String])] =
-    rewritten(window, replacement).map((laid, _) => (laid.offsets, laid.text))
+    relaid(window, replacement).map((laid, _, _) => (laid.offsets, laid.text))
+
+  /** The code object with `window` replaced by `replacement`, laid out again with its anchors kept. */
+  def rewritten(window: Window, replacement: Vec[String]): Either[String, Vec[Byte]] =
+    relaid(window, replacement).map(_._3)
 
   private def code(static: Static): RecordedIssues.Code =
     RecordedIssues.Code(static.text, static.offsets, static.uses, index => reaches(static.text(index)))
@@ -293,8 +297,8 @@ final class AMDGPUBlockCost private (
   /** The cost of the region holding `window` once `replacement` stands in the window's place. A region that the
     * replacement empties costs nothing.
     */
-  def cost(window: Window, replacement: Vec[String]): Either[String, Cost] = rewritten(window, replacement).flatMap {
-    (laid, shift) =>
+  def cost(window: Window, replacement: Vec[String]): Either[String, Cost] = relaid(window, replacement).flatMap {
+    (laid, shift, _) =>
       val graph   = original.graph
       val home    = graph.blocks(window.block)
       val members = BlockRegion.innermost(graph, window.block).fold(Vec(window.block))(_.body.sorted).flatMap(index =>

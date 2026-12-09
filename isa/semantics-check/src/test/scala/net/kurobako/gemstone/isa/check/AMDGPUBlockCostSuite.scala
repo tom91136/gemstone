@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.check
 
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.explorer.*
 import net.kurobako.gemstone.flow.Window
 import net.kurobako.gemstone.profile.Architecture
@@ -9,6 +10,8 @@ import net.kurobako.gemstone.profile.HardwareLoops
 import net.kurobako.gemstone.profile.PipelineSimulator
 import net.kurobako.gemstone.profile.ProfileStream
 import net.kurobako.gemstone.testing.*
+import net.kurobako.gemstone.vm.ArrayMemory
+import net.kurobako.gemstone.vm.KernelTask
 import net.kurobako.gemstone.vm.LaunchGeometry
 
 class AMDGPUBlockCostSuite extends Suite {
@@ -185,6 +188,40 @@ class AMDGPUBlockCostSuite extends Suite {
     val beyond   = costOf(resident, text :+ "v_mov_b32 v255, v5")
     assertEquals(within.shift, beyond.shift)
     assert(beyond.cycles > within.cycles, s"$within against $beyond")
+  }
+
+  test("a rewrite is emitted as a code object that runs to the same outputs") {
+    val image          = WindowFixtures.stream
+    val kernel         = WindowFixtures.streaming.raw
+    val arguments      = LaunchFixtures.arguments(s"buffer:4096,buffer:4096,i32:$trips")
+    val (window, code) = spanning(image, kernel, "v_fma_f32", "v_mov_b32 v7")
+    val cost           =
+      AMDGPUBlockCost.of(image, kernel, target, recorded(launched(image, kernel, arguments))).fold(fail(_), identity)
+    val replacement = code.take(1) ++ Vec("s_nop 0") ++ code.drop(1)
+    val emitted     = cost.rewritten(window, replacement).fold(fail(_), identity)
+    val text        = AMDGPUModel.staticCode(emitted, kernel).fold(fail(_), _._3)
+    assertEquals(text.slice(window.first, window.first + replacement.size), replacement)
+    assertEquals(outputs(emitted, kernel, arguments), outputs(image, kernel, arguments))
+  }
+
+  private def outputs(image: Vec[Byte], kernel: String, values: Vec[LaunchArgument]): Vec[Vec[Byte]] = {
+    val memory = ArrayMemory()
+    val bound  = LaunchRecording.bind(Language.AMDGPU, image, kernel, memory, values).fold(fail(_), identity)
+    val loaded = ProgramRun.load(ProgramListing.Image(Language.AMDGPU, image, None)).fold(fail(_), identity)
+    try {
+      val run = ProgramRun.runWithArguments(
+        loaded,
+        kernel.unsafe[NonEmpty[String]],
+        LaunchGeometry.Dimensions(32, 1, 1),
+        LaunchGeometry.Dimensions(1, 1, 1),
+        memory,
+        bound
+      ).fold(fail(_), identity)
+      assert(run.failure.isEmpty, run.failure)
+      bound.collect { case KernelTask.Argument.Memory(region, _, Some(size)) =>
+        memory.read(region, 0L, size.raw.toInt.unsafe[Int >= 0]).fold(error => fail(error.message.raw), identity)
+      }
+    } finally loaded.close()
   }
 
   test("an instruction that does nothing never costs a block less") {
