@@ -1,0 +1,5 @@
+# NVML Python bindings at the pinned CUDA 13.3 NVML header (driver 580), and the CUDA driver bindings the
+# identity case cross-checks against. Installed with --require-hashes --only-binary=:all: into the environment cache.
+cuda-bindings==13.1.0 --hash=sha256:6f63214291d316e18152e277edc1f159083a931f9936e2e3d854da8155a5f0f7
+cuda-pathfinder==1.5.0 --hash=sha256:498f90a9e9de36044a7924742aecce11c50c49f735f1bc53e05aa46de9ea4110
+nvidia-ml-py==13.580.82 --hash=sha256:4361db337b0c551e2d101936dae2e9a60f957af26818e8c0c3a1f32b8db8d0a7

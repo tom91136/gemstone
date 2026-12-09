@@ -1,0 +1,4 @@
+# Bounded management-query selection: the NVML Python bindings' inventory and device queries.
+extends = "interpreters"
+include_programs = ['python_nvml']
+include_cases = ['nvml/*']

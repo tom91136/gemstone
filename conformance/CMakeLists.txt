@@ -318,6 +318,8 @@ if(BUILD_TESTING)
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/VerifyCudadevrtTest.cmake")
     add_test(NAME conformance_numba_cases
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/NumbaCasesTest.cmake")
+    add_test(NAME conformance_management_cases
+      COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ManagementCasesTest.cmake")
     add_test(NAME conformance_package_tests
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/PackageTestsTest.cmake")
     add_test(NAME conformance_package_dedupe

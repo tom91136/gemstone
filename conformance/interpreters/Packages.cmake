@@ -1,6 +1,6 @@
 # Interpreter-hosted packages. An environment is keyed by its lock file and shared by every route with a matching
 # backend; a package contributes one `cases` test program per entry in its program list.
-set(conformance_interpreter_packages numba julia-cuda julia-amdgpu julia-oneapi)
+set(conformance_interpreter_packages numba nvml julia-cuda julia-amdgpu julia-oneapi)
 
 set(conformance_interpreter_package_numba_language python)
 set(conformance_interpreter_package_numba_backend cuda)
@@ -9,6 +9,12 @@ set(conformance_interpreter_package_numba_python_directory "cpython-${conformanc
 set(conformance_interpreter_package_numba_programs python_numba)
 set(conformance_interpreter_package_numba_minimum_capability 75)
 set(conformance_interpreter_package_numba_capability_script python/nvrtc_lowest_capability.py)
+
+set(conformance_interpreter_package_nvml_language python)
+set(conformance_interpreter_package_nvml_backend cuda)
+set(conformance_interpreter_package_nvml_environment python/requirements-nvml.txt)
+set(conformance_interpreter_package_nvml_python_directory "cpython-${conformance_python_release}")
+set(conformance_interpreter_package_nvml_programs python_nvml)
 
 set(conformance_interpreter_package_julia-cuda_language julia)
 set(conformance_interpreter_package_julia-cuda_backend cuda)
@@ -31,6 +37,9 @@ set(conformance_julia_tests_timeout 1200)
 
 set(conformance_interpreter_program_python_numba_script python/numba_cases.py)
 set(conformance_interpreter_program_python_numba_timeout 900)
+
+set(conformance_interpreter_program_python_nvml_script python/management_cases.py)
+set(conformance_interpreter_program_python_nvml_timeout 300)
 
 set(conformance_interpreter_program_julia_babelstream_cuda_script julia/babelstream.jl)
 set(conformance_interpreter_program_julia_babelstream_cuda_project babelstream)
@@ -61,7 +70,7 @@ set(conformance_interpreter_program_julia_tests_oneapi_timeout ${conformance_jul
 
 # Programs are listed in the order their cases run: an inventory first, then the benchmark, then package suites.
 set(conformance_interpreter_programs
-  python_numba
+  python_numba python_nvml
   julia_babelstream_cuda julia_tests_cuda
   julia_babelstream_amdgpu julia_tests_amdgpu
   julia_babelstream_oneapi julia_tests_oneapi)
