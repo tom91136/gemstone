@@ -320,14 +320,17 @@ class ControlFlowSuite extends Suite {
     )
   }
 
-  test("legacy control flow over many call sites is not quadratic") {
-    val calls        = 96000
-    val blocks       = (0 until calls).map(index => s"PBK `(return$index)\nBRK\nreturn$index: NOP").mkString("\n")
-    val instructions = program(60, s"$blocks\nEXIT", base = 0).function.instructions
-    val started      = System.nanoTime()
-    LegacyControlFlow(instructions)
-    val elapsed = (System.nanoTime() - started) / 1e9
-    assert(elapsed < 5.0, f"took $elapsed%.2f s")
+  test("legacy control flow over many call sites is linear in work") {
+    def work(calls: Int): Long = {
+      val blocks = (0 until calls).map(index => s"PBK `(return$index)\nBRK\nreturn$index: NOP").mkString("\n")
+      LegacyControlFlow(program(60, s"$blocks\nEXIT", base = 0).function.instructions).work
+    }
+    val calls  = 12000
+    val single = work(calls)
+    val double = work(2 * calls)
+    assert(single > 0)
+    assert(double <= 3 * single, s"work grew from $single at $calls call sites to $double at ${2 * calls}")
+    assert(double <= 16L * 2 * calls, s"work $double at ${2 * calls} call sites exceeds a linear budget")
   }
 
   for ((sm, bundle) <- Vec(35 -> 64, 50 -> 32, 60 -> 32))

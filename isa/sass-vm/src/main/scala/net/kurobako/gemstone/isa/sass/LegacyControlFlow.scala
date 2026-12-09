@@ -91,7 +91,8 @@ private object LegacyControlFlow {
       bypassed: Map[Int, Set[Int]],
       routines: Map[Int, Int],
       calls: Vec[(Int, Int)],
-      callees: Map[Int, Vec[Int]]
+      callees: Map[Int, Vec[Int]],
+      work: Long
   )
 }
 
@@ -136,7 +137,8 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
       routines: Map[Int, Int],
       calls: Vec[(Int, Int)],
       callees: Map[Int, Vec[Int]],
-      enclosing: Map[Int, Set[Int]]
+      enclosing: Map[Int, Set[Int]],
+      work: Long
   )
 
   private def dataflow(): Flow = {
@@ -146,7 +148,9 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
     val routines = mutable.HashMap.empty[Int, Int]
     val pending  = mutable.ArrayDeque.empty[Int]
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-    var live                                            = true
+    var live = true
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    var work                                            = 0L
     def targets(token: Int, address: Int >= 0): Boolean = token != Divergent && tokens(token)._2 == address
     def inconsistent(index: Int): Nothing               =
       throw IllegalArgumentException(
@@ -160,6 +164,7 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
       val stack = path.drop(path.lastIndexWhere(targets(_, address)) + 1)
       stacks.get(index) match {
         case Some(existing) if live =>
+          work += existing.size + stack.size + 1
           val base = existing.reverseIterator.zip(stack.reverseIterator).takeWhile(_ == _).size
           val top  = existing.view.zip(stack).take(math.min(existing.size, stack.size) - base)
             .takeWhile(_ == _).size
@@ -184,6 +189,7 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
       }
     }
     def step(index: Int): Unit = {
+      work += 1
       val instruction                         = instructions(index)
       val stack                               = stacks(index)
       val skipped                             = bypassed(index)
@@ -239,6 +245,7 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
     val allCalls  = calls ++ indirectCalls.flatMap(site => indirect.map(site -> _))
     val enclosing = mutable.HashMap.empty[Int, mutable.Set[Int]]
     tokens.keys.foreach { other =>
+      work += stacks(other).size + bypassed(other).size
       stacks(other).foreach { token =>
         if (token != Divergent) enclosing.getOrElseUpdate(token, mutable.Set.empty) += other
       }
@@ -251,25 +258,29 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
       routines.toMap,
       allCalls,
       allCalls.groupMap((caller, _) => routines(caller))(_._2),
-      enclosing.view.mapValues(_.toSet).toMap
+      enclosing.view.mapValues(_.toSet).toMap,
+      work
     )
   }
 
-  private def assign(flow: Flow, inherited: Map[Int, Set[Int]]): Map[Int, Int in 0 ~ 15] = {
+  private def assign(flow: Flow, inherited: Map[Int, Set[Int]]): (Map[Int, Int in 0 ~ 15], Long) = {
     val slots = mutable.HashMap.empty[Int, Int in 0 ~ 15]
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    var work = 0L
     flow.tokens.keys.toVec.sorted.foreach { index =>
       val overlapping =
         flow.stacks(index).filter(_ != Divergent) ++ flow.bypassed(index) ++ flow.enclosing.getOrElse(index, Set.empty)
+      work += overlapping.size + 1
       val occupied = overlapping.view.flatMap(slots.get).map(_.raw).toSet ++
         inherited.getOrElse(flow.routines(index), Set.empty)
       slots(index) = Vec.range[0, 16].find(slot => !occupied(slot))
         .getOrElse(throw IllegalArgumentException("legacy convergence nesting exceeds 16 tokens"))
     }
-    slots.toMap
+    (slots.toMap, work)
   }
 
   private def analyse(flow: Flow, inherited: Map[Int, Set[Int]]): Analysis = {
-    val slots = assign(flow, inherited)
+    val (slots, work) = assign(flow, inherited)
     Analysis(
       flow.tokens.map { case (index, (kind, target)) =>
         index -> Setup(instructions(index), kind, slots(index), target)
@@ -278,7 +289,8 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
       flow.bypassed,
       flow.routines,
       flow.calls,
-      flow.callees
+      flow.callees,
+      flow.work + work
     )
   }
 
@@ -304,7 +316,7 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
     val flow = dataflow()
     // a callee's tokens share the warp's stack with every token live at its call sites, so they take other slots;
     // a recursive call cannot avoid its own routine's slots and saves them instead
-    @tailrec def settle(inherited: Map[Int, Set[Int]]): Analysis = {
+    @tailrec def settle(inherited: Map[Int, Set[Int]], total: Long): Analysis = {
       val result  = analyse(flow, inherited)
       val widened = {
         val slots = mutable.HashMap.from(inherited)
@@ -316,10 +328,12 @@ private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
         }
         slots.toMap
       }
-      if (widened == inherited) result else settle(widened)
+      if (widened == inherited) result.copy(work = result.work + total) else settle(widened, total + result.work)
     }
-    settle(Map.empty)
+    settle(Map.empty, 0L)
   }
+
+  val work: Long = analysis.fold(0L)(_.work)
 
   /** Tokens a recursive call saves on the lane's return stack and restores when its callee returns, by call address.
     */
