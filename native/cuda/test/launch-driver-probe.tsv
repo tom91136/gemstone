@@ -4,6 +4,8 @@
 # wrapped every entry of every cuGetExportTable table (wraptables.c, wrap9.log).
 # ? is not asserted (an unidentified pointer or word); tokens are resolved by the test.
 # The end-unserved rows are calls the shim does not answer yet; the test does not replay them.
+# after rows run once the launch returned. Each four-word entry of 35770f1b slot 8 is
+# start, 0, 0, end on the card (the middle words stayed zero in every observed call).
 # phase	table	slot	a0	a1	a2	a3	a4	a5	result
 begin	6e163fbeb958444d835ce182aff1991e	54	<function>	<out54>	1	?	1	0	0
 begin	6e163fbeb958444d835ce182aff1991e	85	<function>	<out85>	0	?	1	0	0
@@ -14,3 +16,4 @@ end	21318c60971432488ca641ff7324c8f2	3	<context>	<word>	<module>	<stream>	<funct
 end	6e163fbeb958444d835ce182aff1991e	67	<record>	<function>	<info>	0	1	0	0
 end-unserved	6e163fbeb958444d835ce182aff1991e	53	<function>	?	?	0	?	20	0
 end-unserved	6e163fbeb958444d835ce182aff1991e	99	<record>	?	?	?	?	0	0
+after	35770f1b092e0348a48e056fc423968d	8	?	?	?	?	<out8>	40	0

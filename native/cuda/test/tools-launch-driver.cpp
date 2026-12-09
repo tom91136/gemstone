@@ -1,4 +1,5 @@
 #include <array>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -28,6 +29,8 @@ const gemstone_test::Environment Target(gemstone::environment::TargetArch, "sm_8
 using ExportId = std::array<unsigned char, 16>;
 
 constexpr ExportId SubscriberId{0x2c, 0x8e, 0x0a, 0xd8, 0x07, 0x10, 0xab, 0x4e, 0x90, 0xdd, 0x54, 0x71, 0x9f, 0xe5, 0xf7, 0x4b};
+constexpr ExportId TimestampDriverId{0x35, 0x77, 0x0f, 0x1b, 0x09, 0x2e, 0x03, 0x48, 0xa4, 0x8e, 0x05, 0x6f, 0xc4, 0x23, 0x96, 0x8d};
+constexpr ExportId DeviceDriverId{0x41, 0xae, 0x71, 0x7d, 0xa9, 0xeb, 0xa6, 0x4f, 0x99, 0x9b, 0xe3, 0xc2, 0x7f, 0x3c, 0x14, 0x0f};
 
 constexpr size_t SubscriberRegisterSlot = 11;
 constexpr size_t SubscriberReleaseSlot = 4;
@@ -145,10 +148,12 @@ struct Launch {
   uint64_t out54[4]{};
   uint64_t out85[4]{};
   uint64_t out20[4]{};
+  uint64_t out8[8]{};
   uint64_t info[0xb8 / 8]{};
   uint32_t word = 0;
   std::vector<Row> rows;
   size_t next = 0;
+  bool recordCaptured = false;
 
   uint64_t resolve(const std::string &token, const uint64_t *params) {
     if (token == "<context>") return reinterpret_cast<uint64_t>(context);
@@ -161,7 +166,9 @@ struct Launch {
     if (token == "<out20>") return reinterpret_cast<uint64_t>(out20);
     if (token == "<info>") return reinterpret_cast<uint64_t>(info);
     if (token == "<word>") return reinterpret_cast<uint64_t>(&word);
-    return 0;
+    if (token == "<out8>") return reinterpret_cast<uint64_t>(out8);
+    if (token == "?") return 0;
+    return std::stoull(token, nullptr, 16);
   }
 
   void replay(bool begin, const uint64_t *params) {
@@ -171,12 +178,27 @@ struct Launch {
         ++next;
         continue;
       }
+      if (row.phase == "after") break;
       if ((row.phase == "begin") != begin) break;
       CAPTURE(row.phase, row.slot);
       const DriverSlot entry = slot<DriverSlot>(row.table, row.slot);
       std::array<uint64_t, 6> arguments{};
       for (size_t index = 0; index < arguments.size(); ++index)
         arguments[index] = resolve(row.arguments[index], params);
+      CHECK(entry(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4], arguments[5]) == row.result);
+      ++next;
+    }
+  }
+
+  void replayAfter() {
+    while (next < rows.size()) {
+      const Row &row = rows[next];
+      if (row.phase != "after") break;
+      CAPTURE(row.phase, row.slot);
+      const DriverSlot entry = slot<DriverSlot>(row.table, row.slot);
+      std::array<uint64_t, 6> arguments{};
+      for (size_t index = 0; index < arguments.size(); ++index)
+        arguments[index] = resolve(row.arguments[index], nullptr);
       CHECK(entry(arguments[0], arguments[1], arguments[2], arguments[3], arguments[4], arguments[5]) == row.result);
       ++next;
     }
@@ -189,7 +211,10 @@ void observe(void *argument, uint32_t domain, uint32_t callback, const void *par
   if (domain != LaunchDomain || (callback != LaunchBeginCallback && callback != LaunchEndCallback)) return;
   const auto *const words = static_cast<const uint64_t *>(params);
   static_cast<Launch *>(argument)->replay(callback == LaunchBeginCallback, words);
-  if (callback == LaunchBeginCallback) std::memcpy(launch.record, reinterpret_cast<const void *>(words[11]), sizeof launch.record);
+  if (callback == LaunchBeginCallback && !launch.recordCaptured) {
+    std::memcpy(launch.record, reinterpret_cast<const void *>(words[11]), sizeof launch.record);
+    launch.recordCaptured = true;
+  }
 }
 
 class Subscriber {
@@ -216,14 +241,23 @@ TEST_CASE("CUDA launch driver slots report the record the real driver recorded",
   REQUIRE(cuModuleLoadData(&launch.module, cubin.data()) == CUDA_SUCCESS);
   REQUIRE(cuModuleGetFunction(&launch.function, launch.module, "kernel") == CUDA_SUCCESS);
   REQUIRE(cuStreamCreate(&launch.stream, 0) == CUDA_SUCCESS);
-  const Subscriber subscriber;
-  subscriber.enable(LaunchDomain, LaunchBeginCallback);
-  subscriber.enable(LaunchDomain, LaunchEndCallback);
 
   CUdeviceptr allocation = 0;
   REQUIRE(cuMemAlloc_v2(&allocation, 1024) == CUDA_SUCCESS);
   uint32_t seed = 0;
   void *arguments[]{&allocation, &seed};
+  const DriverSlot timestamps = slot<DriverSlot>(TimestampDriverId, 8);
+  uint64_t unobserved[8]{};
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
+  REQUIRE(cuLaunchKernel(launch.function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(timestamps(0, 0, 0, 0, reinterpret_cast<uint64_t>(unobserved), 0x40) == CUDA_SUCCESS);
+  for (const uint64_t word : unobserved)
+    CHECK(word == 0);
+
+  const Subscriber subscriber;
+  subscriber.enable(LaunchDomain, LaunchBeginCallback);
+  subscriber.enable(LaunchDomain, LaunchEndCallback);
   fixture.expect({.local = 5,
                   .groups = 2,
                   .global = 10,
@@ -233,10 +267,51 @@ TEST_CASE("CUDA launch driver slots report the record the real driver recorded",
                   .groupsYz = {3, 4},
                   .globalYz = {18, 28},
                   .geometryOnly = true});
+  const auto wallNow = [] {
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+  };
+  const uint64_t apiStart = wallNow();
   REQUIRE(cuLaunchKernel(launch.function, 2, 3, 4, 5, 6, 7, 128, launch.stream, arguments, nullptr) == CUDA_SUCCESS);
   CHECK(cuStreamSynchronize(launch.stream) == CUDA_SUCCESS);
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0, .geometryOnly = true});
+  REQUIRE(cuLaunchKernel(launch.function, 1, 1, 1, 1, 1, 1, 0, nullptr, arguments, nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  const uint64_t syncEnd = wallNow();
+  launch.replayAfter();
 
   CHECK(launch.next == launch.rows.size());
+  for (size_t pair = 0; pair < 2; ++pair) {
+    CHECK(launch.out8[4 * pair] >= apiStart);
+    CHECK(launch.out8[4 * pair] < launch.out8[(4 * pair) + 3]);
+    CHECK(launch.out8[(4 * pair) + 3] <= syncEnd);
+  }
+  using KindLookup = const void *const *(*)(int);
+  const auto kindLookup = slot<KindLookup>(DeviceDriverId, 1);
+  const void *const *const deviceTable = kindLookup(4);
+  REQUIRE(deviceTable != nullptr);
+  using ClockSlot = CUresult (*)(uint64_t *, uint64_t, uint64_t, uint64_t);
+  const auto clock = reinterpret_cast<ClockSlot>(reinterpret_cast<uintptr_t>(deviceTable[29]));
+  uint64_t times[2]{};
+  struct {
+    uint32_t size;
+    uint32_t kind;
+    uint64_t *times;
+    uint64_t count;
+    uint64_t handle;
+  } request{.size = sizeof request, .kind = 2, .times = times, .count = 1, .handle = 0x1234};
+  const uint64_t gpuTimestamp = 0x1234;
+  CHECK(clock(reinterpret_cast<uint64_t *>(&request), 1, 0x81, gpuTimestamp) == CUDA_SUCCESS);
+  CHECK(times[0] == gpuTimestamp);
+  CHECK(times[1] != 0);
+
+  uint64_t recent[4]{};
+  CHECK(timestamps(0, 0, 0, 0, reinterpret_cast<uint64_t>(recent), 0x20) == CUDA_SUCCESS);
+  CHECK(recent[0] == launch.out8[4]);
+  CHECK(recent[3] == launch.out8[7]);
+  uint64_t repeated[8]{};
+  CHECK(timestamps(0, 0, 0, 0, reinterpret_cast<uint64_t>(repeated), 0x40) == CUDA_SUCCESS);
+  CHECK(std::memcmp(repeated, launch.out8, sizeof repeated) == 0);
   CHECK(launch.record[59] == 0x80000);
   CHECK(launch.record[60] != 0);
   CHECK(launch.out20[0] == reinterpret_cast<uint64_t>(launch.context));

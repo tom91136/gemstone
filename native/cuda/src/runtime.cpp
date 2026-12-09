@@ -905,6 +905,8 @@ void untrackDevice(CUdeviceptr pointer) {
   untrackPointers([pointer](const PointerMetadata &p) { return p.base == pointer; });
 }
 
+void forgetLaunchTimings(CUcontext context);
+
 void untrackContext(CUcontext context) {
   {
     std::scoped_lock const lock{deviceHeapMutex};
@@ -919,6 +921,7 @@ void untrackContext(CUcontext context) {
     cacheConfigs.erase(context);
     contextLimits.erase(context);
   }
+  forgetLaunchTimings(context);
   size_t output = 0;
   for (size_t index = 0; index < contextStackSize; ++index)
     if (contextStack[index] != context) contextStack[output++] = contextStack[index];
@@ -2959,6 +2962,56 @@ CUresult toolsStreamContext(CUstream stream, uint64_t *out, uint64_t, uint64_t, 
   return CUDA_SUCCESS;
 }
 
+struct ToolsLaunchTiming {
+  uint64_t start;
+  uint64_t end;
+};
+
+std::mutex toolsLaunchTimingMutex;
+std::map<CUcontext, std::deque<ToolsLaunchTiming>> toolsLaunchTimings;
+std::optional<CUcontext> toolsLastLaunchContext;
+size_t toolsLaunchCapacity = 0;
+
+uint64_t hostNanoseconds() {
+  return static_cast<uint64_t>(
+      std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+}
+
+void recordLaunchTiming(CUcontext context, uint64_t start, uint64_t end) {
+  const std::scoped_lock lock(toolsLaunchTimingMutex);
+  auto &timings = toolsLaunchTimings[context];
+  timings.push_back(ToolsLaunchTiming{.start = start, .end = end});
+  toolsLastLaunchContext = context;
+  while (toolsLaunchCapacity > 0 && timings.size() > toolsLaunchCapacity)
+    timings.pop_front();
+}
+
+void forgetLaunchTimings(CUcontext context) {
+  const std::scoped_lock lock(toolsLaunchTimingMutex);
+  toolsLaunchTimings.erase(context);
+  if (toolsLastLaunchContext == context) toolsLastLaunchContext.reset();
+}
+
+CUresult toolsLaunchTimingsQuery(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t *out, size_t bytes) {
+  if (!out) return CUDA_ERROR_INVALID_VALUE;
+  const size_t capacity = bytes / (4 * sizeof(uint64_t));
+  const std::scoped_lock lock(toolsLaunchTimingMutex);
+  toolsLaunchCapacity = std::max(toolsLaunchCapacity, capacity);
+  if (!toolsLastLaunchContext) return CUDA_SUCCESS;
+  const auto found = toolsLaunchTimings.find(*toolsLastLaunchContext);
+  if (found == toolsLaunchTimings.end()) return CUDA_SUCCESS;
+  auto &timings = found->second;
+  while (timings.size() > toolsLaunchCapacity)
+    timings.pop_front();
+  const size_t count = std::min(capacity, timings.size());
+  const size_t first = timings.size() - count;
+  for (size_t index = 0; index < count; ++index) {
+    out[4 * index] = timings[first + index].start;
+    out[(4 * index) + 3] = timings[first + index].end;
+  }
+  return CUDA_SUCCESS;
+}
+
 struct ToolsModuleInfo {
   uint32_t size;
   uint32_t version;
@@ -3643,11 +3696,11 @@ template <class Clock> uint64_t nanoseconds() {
   return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now().time_since_epoch()).count());
 }
 
-CUresult toolsClock(ToolsClockRequest *request) {
+CUresult toolsClock(ToolsClockRequest *request, uint64_t, uint64_t, uint64_t gpuTimestamp) {
   if (!request || !request->times) return CUDA_ERROR_INVALID_VALUE;
   if (request->kind != ToolsClockKind) return reportFailure(CUDA_ERROR_NOT_SUPPORTED, "tools clock request of an unobserved kind");
-  request->times[0] = nanoseconds<std::chrono::steady_clock>();
-  request->times[1] = nanoseconds<std::chrono::system_clock>();
+  request->times[0] = gpuTimestamp;
+  request->times[1] = hostNanoseconds();
   return CUDA_SUCCESS;
 }
 
@@ -3895,7 +3948,8 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {8, slotFunction(toolsDevicePresent)},
       {16, slotFunction(toolsDeviceRecord)},
       {21, slotFunction(toolsClearFlag)}}},
-    {"35770f1b092e0348a48e056fc423968d", {{1, slotFunction(toolsCopyIn)}, {9, slotFunction(toolsFeatureEnable)}}},
+    {"35770f1b092e0348a48e056fc423968d",
+     {{1, slotFunction(toolsCopyIn)}, {8, slotFunction(toolsLaunchTimingsQuery)}, {9, slotFunction(toolsFeatureEnable)}}},
     {"f6d3f4d92de380409f0c058cf1b2906b", {{2, slotFunction(toolsDeviceModes)}}},
     {"41ae717d kind 4",
      {{4, slotFunction(toolsDeviceHandle)},
@@ -6810,6 +6864,7 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
     if (const auto status = deviceHeapFor(launch.deviceHeap); status != CUDA_SUCCESS) return status;
     if (const auto status = buildFunction(*entry); status != CUDA_SUCCESS) return status;
     const bool observed = !entry->module->cubin.empty();
+    const bool instrumented = observed && toolsCallbackEnabled(ToolsLaunchDomain, ToolsLaunchBegin);
     const auto number = ++toolsLaunches;
     auto *const context = entry->module->context;
     auto *const module = reinterpret_cast<CUmodule>(entry->module);
@@ -6841,16 +6896,19 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
     }
     const auto queued = enqueueCommand(
         stream, Kind::Kernel,
-        [launch = std::move(launch), encoding = entry->module->encoding] -> int32_t {
+        [launch = std::move(launch), encoding = entry->module->encoding, context, instrumented] -> int32_t {
           std::string error;
           CompletionResult result;
-          if (launchAndCollect(launch, result, error)) return CUDA_SUCCESS;
+          const uint64_t executionStart = hostNanoseconds();
+          const bool launched = launchAndCollect(launch, result, error);
+          if (instrumented) recordLaunchTiming(context, executionStart, hostNanoseconds());
+          if (launched) return CUDA_SUCCESS;
           if (result.failure == gemstone::execution::FailureKind::AssertionFailed) std::fprintf(stderr, "%s\n", error.c_str());
           if (gemstone::traceEnabled("cuda")) std::fprintf(stderr, "Gemstone CUDA launch failed: %s\n", error.c_str());
           return latchStatus(failureStatus(result.failure, encoding, CUDA_ERROR_LAUNCH_FAILED));
         },
         std::move(kept));
-    if (observed)
+    if (observed) {
       toolsNotify(ToolsLaunchDomain, ToolsLaunchEnd,
                   ToolsLaunchEndParams{.context = context,
                                        .stream = reported,
@@ -6864,6 +6922,7 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
                                        .reserved10 = stream ? uint64_t{1} : uint64_t{0},
                                        .descriptorBAgain2 = descriptorB,
                                        .tail = tail});
+    }
     return queued;
   } catch (...) {
     return CUDA_ERROR_UNKNOWN;
