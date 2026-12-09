@@ -80,6 +80,19 @@ def referenced_entry_points(module):
     return sorted(names)
 
 
+def loaded_libraries():
+    libraries = set()
+    with open("/proc/self/maps") as maps:
+        for line in maps:
+            fields = line.rstrip("\n").split(None, 5)
+            if len(fields) < 6 or not fields[5].startswith("/"):
+                continue
+            path = fields[5]
+            if any(part in path for part in ("nvidia", "cuda", "nvml")):
+                libraries.add(path)
+    return sorted(libraries)
+
+
 def inventory():
     import pynvml
 
@@ -92,6 +105,8 @@ def inventory():
         except AttributeError:
             missing.append(name)
     print(f"libnvidia-ml: {nvml.nvmlLib._name}")
+    for library in loaded_libraries():
+        print(f"loaded: {library}")
     print(f"driver API {nvml.nvmlSystemGetCudaDriverVersion()}")
     print(f"driver version {nvml.nvmlSystemGetDriverVersion()}")
     print(f"entry points called by pynvml: {len(names)}")
