@@ -1,6 +1,6 @@
 # Workload corpus
 
-Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, the hardware rerun classifies 478 of 535 programs as pass or completion, and the emulation rerun of those 478 is partial (shards 0 to 3). Step 3 has the HIP model built (486 of 554 selected benchmarks) with its hardware rerun in progress on gfx1036, and the SYCL model built (517 of 543); the OpenMP model and the emulated classification are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before.
+Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, the hardware rerun classifies 478 of 535 programs as pass or completion, and the emulation rerun of those 478 is partial (shards 0 to 3). Step 3 has the HIP model built (486 of 554 selected benchmarks) with a partial hardware classification on gfx1036 (79 programs), and the SYCL model built (517 of 543); the OpenMP model and the emulated classification are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before.
 
 ## Goal
 
@@ -101,7 +101,7 @@ HIP build on the `amd-hip` route (gfx1030, ROCm 7.1.1):
 - 554 HIP benchmark directories are selected after the same licence classification; 486 built with `ninja -k 0`. The manifest has 486 entries from the HIP model's own Makefile run targets.
 - 68 did not build. 51 need ROCm libraries the HIP conformance image does not carry (27 hipblas, 11 hipsparse, 6 hipblaslt, 3 rocwmma, 2 hipfft, 1 miopen, 1 hipsolver), 14 need MPI, Boost, GDAL or Eigen, diamond needs `zlib.h`, one benchmark needs `stb_image.h`, and openmp fails to link `-lhipblas`.
 - Hardware classification on gfx1036: the bounded workload's HIP counterparts ran on the iGPU (HSA_OVERRIDE_GFX_VERSION=10.3.0, 120 s probe limit). abacus, fsm, laplace, overlap and sdma pass; minimod and streamcluster complete without a pass or fail marker; bitpacking hits the time limit because the bounded source patches are CUDA-only.
-- The full hardware rerun of the 486 built programs through the conformance driver on the amd-hip target is running; 67 programs were classified in the first two hours (38 pass, 14 completion, 15 fail), and the run is serial per device, so it needs about half a day more.
+- The hardware rerun of the 486 built programs through the conformance driver on the amd-hip target classified 79 programs before it was stopped: 42 pass, 14 completion, 22 fail (several at the 600 s case limit), and che not run. The run is serial per device by design and was taking about 0.5 cases a minute, so a full 486 would take most of a day; the per-program results are kept in `/var/tmp/gs/t352/evidence/hip-hardware-classification.tsv` with the case logs.
 
 SYCL build on the `sycl` route (icpx 2026.1):
 
