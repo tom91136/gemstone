@@ -901,7 +901,6 @@ object Architecture {
   private def amdgpuTd(what: String)     = Source.Documented(s"LLVM 23.1.0 AMDGPU.td, $what")
   private def recalled(document: String) = Source.Estimate(s"recalled from $document; not read")
   private val rdna2Isa                   = "AMD RDNA2 Instruction Set Architecture reference guide, 2020"
-  private val rdna3Isa                   = "AMD RDNA3 Instruction Set Architecture reference guide, 2023"
   private val rdnaWhitepaper             = "AMD RDNA architecture whitepaper, 2019"
   private val gcnWhitepaper              = "AMD Graphics Core Next architecture whitepaper, 2012"
   private val gcnIsa                     = "AMD Graphics Core Next 3 Instruction Set Architecture reference guide, 2016"
@@ -1388,22 +1387,54 @@ object Architecture {
       "(recalled and not checked), 256 multiply-accumulates per CU per cycle, 512 per WGP"
   )
 
-  private val rdna3Fp64 = recalled(
-    "Wikipedia Radeon RX 7900 XTX row: FP64 of 0.960 TFLOPS at 2.5 GHz over 48 WGPs gives 4 per WGP"
-  )
-
   private def rdna3Limits(registers: Int, granule: Int, generation: String) =
     rdnaLimits(64, registers, granule, generation)
+
+  private val gfx1150Timing = Source.Probed(
+    "profile_timing.hip on one wave32: dependent LDS reads 49.03 cycles at stride 1 and 33, 80.02 at stride 32 " +
+      "(32 banks); one-lane pointer chase by working set (latency-tiers.hip, min of 3 launches, median of 3 runs, " +
+      "with L1 32 KiB and L2 2 MiB from the device): 112 cycles at 32 KiB (all of L1), 228 at 512 KiB (a quarter " +
+      "of L2), 263 at 2 MiB, 449 at 4 MiB and 773 at 32 MiB, where the curve plateaus (768 to 795 from 32 to " +
+      "512 MiB). A dependent global load on one line is 101.31 (profile_timing.hip)",
+    "AMD Radeon 890M (gfx1150) in the Ryzen AI 9 HX 370, sora-framework16, one WGP",
+    "Linux 7.3.8 amdgpu",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx1150Chain = Source.Probed(
+    "pipe_probe.hip dependent v_fma_f32 and v_fma_f64 chains at 16 and 32 operations, latency 2*c32 - c16 to cancel " +
+      "loop control: 5.05 cycles for f32 and 38.02 for f64 (best of 21 launches)",
+    "AMD Radeon 890M (gfx1150) in the Ryzen AI 9 HX 370, sora-framework16, one WGP",
+    "Linux 7.3.8 amdgpu",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx1150Rate = Source.Probed(
+    "pipe_probe.hip with eight independent chains per lane in 1024 threads on one CU, doubled for the WGP, median " +
+      "of 3 runs: 254.5 fma, 8.4 dfma and 65.2 mufu lane results per cycle",
+    "AMD Radeon 890M (gfx1150) in the Ryzen AI 9 HX 370, sora-framework16, one WGP",
+    "Linux 7.3.8 amdgpu",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
 
   val gfx1150: Architecture = gfx1030
     .derived("gfx1150", "RDNA3.5 keeps the RDNA2 WGP, L0 line, and LDS; dual-issue FP32 and WMMA are added")
     .copy(
+      shared = rdna2Base.shared.copy(count = Sourced(32, gfx1150Timing)),
       limits = rdna3Limits(registers = 32768, granule = 512, generation = "gfx11.5"),
       throughput = rdna2Base.throughput.copy(
-        fma = Sourced(256.0, recalled(rdna3Isa)),
-        fp64 = Sourced(4.0, rdna3Fp64),
+        fma = Sourced(254.5, gfx1150Rate),
+        mufu = Sourced(65.2, gfx1150Rate),
+        fp64 = Sourced(8.4, gfx1150Rate),
         tensor = Sourced(512.0, rdna3Tensor)
-      )
+      ),
+      latency = Latency(
+        Sourced(49.03, gfx1150Timing),
+        Some(Sourced(112.0, gfx1150Timing)),
+        Some(Sourced(228.0, gfx1150Timing)),
+        Sourced(773.0, gfx1150Timing)
+      ),
+      pipeLatency = Map(Pipe.Fma -> Sourced(5, gfx1150Chain), Pipe.Fp64 -> Sourced(38, gfx1150Chain))
     )
 
   private def rdna3(name: String, registers: Int, granule: Int, generation: String): Architecture =

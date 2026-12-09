@@ -254,6 +254,31 @@ class ArchitectureSuite extends Suite {
     assertMeasured(Architecture.gfx1036.latency.dram, 595.7363)
   }
 
+  test("gfx1150 memory latencies match the timing probe") {
+    val gfx = Architecture.gfx1150
+    assertMeasured(gfx.latency.shared, 49.03)
+    assertMeasured(gfx.latency.l1.getOrElse(fail("no l1 latency")), 112.0)
+    assertMeasured(gfx.latency.l2.getOrElse(fail("no l2 latency")), 228.0)
+    assertMeasured(gfx.latency.dram, 773.0)
+    assertEquals(gfx.shared.count.value, 32)
+    assertEquals(gfx.shared.count.source.kind, "probed")
+  }
+
+  test("gfx1150 pipe latencies are the chain probe") {
+    val gfx = Architecture.gfx1150
+    assertEquals(gfx.pipeLatency.view.mapValues(_.value).toMap, Map(Pipe.Fma -> 5, Pipe.Fp64 -> 38))
+    assert(gfx.pipeLatency.values.forall(_.source.kind == "probed"))
+    assertEquals(Architecture.gfx1100.pipeLatency(Pipe.Fma).source.kind, "inherited")
+  }
+
+  test("gfx1150 peak rates match the probe") {
+    val gfx = Architecture.gfx1150
+    assertMeasured(gfx.throughput.fma, 254.5)
+    assertMeasured(gfx.throughput.mufu, 65.2)
+    assertMeasured(gfx.throughput.fp64, 8.4)
+    assertEquals(gfx.throughput.tensor.source.kind, "estimate")
+  }
+
   test("gfx90a latency is the MI210 measurement") {
     val latency = Architecture.gfx90a.latency
     assertEquals(latency.shared.value, 55.0)
@@ -390,7 +415,7 @@ class ArchitectureSuite extends Suite {
     )
   }
 
-  test("rdna3 family fp64 is four multiply-adds per multiprocessor") {
+  test("rdna3 family fp64 is eight multiply-adds per multiprocessor") {
     assertEquals(
       Vec(
         Architecture.gfx1100,
@@ -419,16 +444,18 @@ class ArchitectureSuite extends Suite {
         "gfx1170",
         "gfx1171",
         "gfx1172"
-      ).map(_ -> 4.0)
+      ).map(_ -> 8.4)
     )
   }
 
-  test("fp64 rates of gfx1150, gfx1200 and gfx1250 are estimates") {
+  test("the gfx1150 fp64 rate is the probe that the rest of rdna3 inherits") {
+    assertMeasured(Architecture.gfx1150.throughput.fp64, 8.4)
+    assertEquals(Architecture.gfx1100.throughput.fp64.source.kind, "inherited")
     assertEquals(
-      Vec(Architecture.gfx1150, Architecture.gfx1200, Architecture.gfx1250).map(a =>
+      Vec(Architecture.gfx1200, Architecture.gfx1250).map(a =>
         a.name -> (a.throughput.fp64.value, a.throughput.fp64.source.kind)
       ),
-      Vec("gfx1150" -> (4.0, "estimate"), "gfx1200" -> (8.0, "estimate"), "gfx1250" -> (8.0, "estimate"))
+      Vec("gfx1200" -> (8.0, "estimate"), "gfx1250" -> (8.0, "estimate"))
     )
   }
 
@@ -528,7 +555,7 @@ class ArchitectureSuite extends Suite {
         Architecture.gfx906.throughput.loadStore,
         Architecture.gfx906.throughput.shared,
         Architecture.gfx1030.throughput.fma,
-        Architecture.gfx1150.throughput.fma
+        Architecture.gfx1150.throughput.alu
       ).map(_.source.kind),
       Vec("estimate", "estimate", "estimate", "estimate", "estimate", "estimate", "estimate")
     )

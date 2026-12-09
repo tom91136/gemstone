@@ -1,6 +1,6 @@
 # Cost model coverage
 
-Status: steps 1, 3, 4 and 6 landed in `e8b1f15c`; step 2 now reaches the cost through regenerated control words (`c612f1cf`, `cc249a04`, `fe00ae06`) and probed producer latencies (`ada650da`, `2cf2a8d3`, `7b46fa49`, `ef6bb864`, `3f41d428`), with the ptxas harvest kept out of the build; step 5 has sm_89 and gfx1036 anchors, but no framework16 or 3900X probe is recorded in the repository. The same model backs rewrite search's recorded-launch costing and its noise margin (`cdf3a2d6`, `90a505f4`, `f56a5097`, `d837f3ad`). This is F3 of `performance-profile.md`. F4, the timing replay, stays deferred and will reuse these tables. The profiling work it builds on is in commit `8e24c88a`, and `performance-profile-resume.md` records its state.
+Status: steps 1, 3, 4 and 6 landed in `e8b1f15c`; step 2 now reaches the cost through regenerated control words (`c612f1cf`, `cc249a04`, `fe00ae06`) and probed producer latencies (`ada650da`, `2cf2a8d3`, `7b46fa49`, `ef6bb864`, `3f41d428`), with the ptxas harvest kept out of the build; step 5 has sm_89, gfx1036 and gfx1150 anchors, and sm_120 waits on framework16's NVIDIA dGPU while no 3900X probe is recorded in the repository. The same model backs rewrite search's recorded-launch costing and its noise margin (`cdf3a2d6`, `90a505f4`, `f56a5097`, `d837f3ad`). This is F3 of `performance-profile.md`. F4, the timing replay, stays deferred and will reuse these tables. The profiling work it builds on is in commit `8e24c88a`, and `performance-profile-resume.md` records its state.
 
 ## Goal
 
@@ -80,10 +80,10 @@ Done in `e8b1f15c`: tables for sm_50 to sm_121 and GFX6 to GFX12, one rate per p
 
 ### 5. Anchors on hardware we own
 
-Done locally: sm_89 (RTX 4060 Ti) rows in `NvidiaLatency` and gfx1036 rows in `Architecture.scala` are `Source.Probed` (`3f24e5e6`, `99c250c2`, `2cf2a8d3`, `7b46fa49`, `ef6bb864`, `3f41d428`), and the card confirmed regenerated control words (`cc249a04`). Open: no framework16 (sm_120, gfx1150) or 3900X (gfx803, gfx906) probe is recorded in the repository; those targets rest on the other tiers.
+Done locally: sm_89 (RTX 4060 Ti) rows in `NvidiaLatency` and gfx1036 rows in `Architecture.scala` are `Source.Probed` (`3f24e5e6`, `99c250c2`, `2cf2a8d3`, `7b46fa49`, `ef6bb864`, `3f41d428`), and the card confirmed regenerated control words (`cc249a04`). Done on framework16: gfx1150 (Radeon 890M) rows are `Source.Probed` from `profile_timing.hip`, `latency-tiers.hip` and `pipe_probe.hip`: LDS 49.03 cycles with 32 banks, L1 112, L2 228 and DRAM 773, FMA latency 5 and FP64 latency 38, and peak rates of 254.5 FMA, 65.2 MUFU and 8.4 FP64 lane results per cycle. Open: sm_120 waits on framework16's NVIDIA dGPU, which is not visible, and no 3900X (gfx803, gfx906) probe is recorded in the repository; those targets rest on the other tiers.
 
 Published values come first. Hardware runs need the user's agreement each time, and a family gets a probe only where the probe would change a finding.
-- framework16: sm_120 and gfx1150. Run the existing `profile/` probes (`occupancy.cu`, `profile_memory.cu`, `profile_memory.hip`, `profile_timing.hip`, and `run.sh` with ncu metrics where ncu supports the card), plus latency chains for each pipe.
+- framework16: sm_120 waits on the NVIDIA dGPU, which is not visible right now; gfx1150 is done. Run the existing `profile/` probes (`occupancy.cu`, `profile_memory.cu`, `profile_memory.hip`, `profile_timing.hip`, and `run.sh` with ncu metrics where ncu supports the card), plus latency chains for each pipe.
 - 3900X box: gfx803 and gfx906, the same HIP probes. Check whether rocprofv3 exposes counters there; if not, use timing as on gfx1036.
 - Local: add per-pipe latency chains and peak rates on sm_89 and gfx1036.
 - Each run becomes committed golden rows. Results stay in the Nextcloud kit (`probes/profile-<host>-<target>-<what>.tar.gz`, with `NOTES.txt`).
