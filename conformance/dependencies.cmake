@@ -49,6 +49,9 @@ pinned_dependency(levelzero_headers SOURCE_ONLY
 pinned_dependency(babelstream SOURCE_ONLY
   URL https://codeload.github.com/UoB-HPC/BabelStream/tar.gz/a992a272c31505a3f5c190bc96a668afa54102b7
   URL_HASH SHA256=465eebed0068914919b61f6d5c2e3f7ea7783ce44aaceae0e430659498ebeb8d)
+pinned_dependency(triton SOURCE_ONLY
+  URL https://github.com/triton-lang/triton/archive/refs/tags/v3.9.0.tar.gz
+  URL_HASH SHA256=78fc9ff4403a856dce609c8529b6f341a7aaf331c2582ed7167949b40f864cd5)
 pinned_dependency(minibude SOURCE_ONLY
   URL https://codeload.github.com/UoB-HPC/miniBUDE/tar.gz/2b23c27e80792f48fdf12a3ed232620160979e4c
   URL_HASH SHA256=5a24663d101873a376fdae03126e7778f361cddd5b65b4bc124414a8839d8543)

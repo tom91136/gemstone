@@ -4,6 +4,8 @@ extends = "interpreters"
 include_cases = [
   "inventory",
   "smoke/vector_add",
+  "tutorial/*",
+  "unit/*",
   "cudadrv/test_cuda_driver.py::*",
   "cudadrv/test_cuda_memory.py::*",
   "cudadrv/test_context_stack.py::*",

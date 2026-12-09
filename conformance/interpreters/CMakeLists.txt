@@ -77,7 +77,26 @@ if("python" IN_LIST languages)
     "${CMAKE_CURRENT_LIST_DIR}/python/numba_cases.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/numba_cases_pytest.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/pytest.ini"
+    "${CMAKE_CURRENT_LIST_DIR}/python/triton_cases.py"
+    "${CMAKE_CURRENT_LIST_DIR}/python/pytest-triton.ini"
     DESTINATION data/interpreters/python COMPONENT architecture)
+endif()
+if("triton" IN_LIST CONFORMANCE_INTERPRETER_PACKAGES)
+  set(triton "${DEPENDENCY_CACHE}/triton")
+  if(NOT EXISTS "${triton}/python/test/unit")
+    message(FATAL_ERROR "The Triton source is missing from ${triton}")
+  endif()
+  install(FILES "${triton}/python/conftest.py"
+    DESTINATION data/interpreters/python/triton-tests COMPONENT architecture)
+  install(FILES "${triton}/python/test/conftest.py"
+    DESTINATION data/interpreters/python/triton-tests/unit COMPONENT architecture)
+  foreach(test IN LISTS conformance_interpreter_package_triton_tests)
+    get_filename_component(directory "${test}" DIRECTORY)
+    install(FILES "${triton}/python/test/unit/${test}"
+      DESTINATION "data/interpreters/python/triton-tests/unit/${directory}" COMPONENT architecture)
+  endforeach()
+  install(FILES "${triton}/LICENSE"
+    DESTINATION licences RENAME Triton.txt COMPONENT support)
 endif()
 if("julia" IN_LIST languages)
   install(FILES
