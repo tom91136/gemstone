@@ -6,7 +6,6 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.explorer.*
 import net.kurobako.gemstone.flow.Window
-import net.kurobako.gemstone.isa.amdgpu.*
 import net.kurobako.gemstone.isa.sass.*
 import net.kurobako.gemstone.isa.sass.asm.*
 import scala.annotation.tailrec
