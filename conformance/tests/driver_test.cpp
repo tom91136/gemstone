@@ -1261,6 +1261,7 @@ TEST_CASE("runtime environment reserves owned keys and excludes inherited SDK pa
   prepareRuntimeEnvironment(env, directory.path / "artifact", directory.path / "support", {}, "vulkan");
   applySuiteIsolatedEnvironment(env, "vulkan");
   CHECK(env.at(conformance::environment::VulkanCtsTimeoutSeconds) == "7200");
+  CHECK(env.at(conformance::environment::IsolatedLauncher) == "1");
   CHECK_FALSE(env.contains(conformance::environment::DevicePattern));
   CHECK_FALSE(env.contains("CUDA_HOME"));
   CHECK_FALSE(env.contains("ROCBLAS_TENSILE_LIBPATH"));

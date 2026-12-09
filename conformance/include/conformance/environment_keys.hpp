@@ -18,6 +18,7 @@ inline constexpr char ForwardedEnvironmentKeys[] = "CONFORMANCE_FORWARDED_ENVIRO
 inline constexpr char InterpreterArchiveDirectory[] = "CONFORMANCE_INTERPRETER_ARCHIVE_DIRECTORY";
 inline constexpr char InterpreterDirectory[] = "CONFORMANCE_INTERPRETER_DIRECTORY";
 inline constexpr char InterpreterOffline[] = "CONFORMANCE_INTERPRETER_OFFLINE";
+inline constexpr char IsolatedLauncher[] = "CONFORMANCE_ISOLATED_LAUNCHER";
 inline constexpr char JobCount[] = "CONFORMANCE_JOB_COUNT";
 inline constexpr char MemoryBudgetMegabytes[] = "CONFORMANCE_MEMORY_BUDGET_MEGABYTES";
 inline constexpr char OpenclCtsAtomicIterationCount[] = "CONFORMANCE_OPENCL_CTS_ATOMIC_ITERATION_COUNT";

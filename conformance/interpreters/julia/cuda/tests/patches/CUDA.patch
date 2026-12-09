@@ -4,14 +4,15 @@
 # The upstream dimensions (2^16+1, 2^15), (2^11+1, 2^10, 2^9, 2) and
 # (1, 1, 1, 2^31+1) each hold about 2^31 work-items, which is their point: they
 # cover 32-bit index overflow. They are kept unless
-# GEMSTONE_EXECUTION_MAX_INSTRUCTION_COUNT is set, which conformance/emulate
-# exports to cases and a native conformance run does not. That emulated case
-# drops the overflow coverage because the emulator costs about 135 ns per
-# work-item for a 2D range and 500 ns for a 4D range, so the three launches take
-# about 290 s, 1060 s and 1060 s, about 40 minutes on an idle 4-worker host and
-# hours on CI. Every non-unit dimension stays non-unit in the reduced ranges, so
-# the multi-dimensional index decomposition is still exercised, at about 0.1 ms
-# in total; a test asserts both selections without launching the large ranges.
+# CONFORMANCE_ISOLATED_LAUNCHER is set, which the conformance driver exports
+# when it runs cases through an isolated launcher, as conformance/emulate does,
+# and a native conformance run does not. That emulated case drops the overflow
+# coverage because the emulator costs about 135 ns per work-item for a 2D range
+# and 500 ns for a 4D range, so the three launches take about 290 s, 1060 s and
+# 1060 s, about 40 minutes on an idle 4-worker host and hours on CI. Every
+# non-unit dimension stays non-unit in the reduced ranges, so the
+# multi-dimensional index decomposition is still exercised, at about 0.1 ms in
+# total; a test asserts both selections without launching the large ranges.
 --- a/test/core/kernelabstractions.jl
 +++ b/test/core/kernelabstractions.jl
 @@ -115,7 +115,12 @@
@@ -21,9 +22,9 @@
 -    for dims in ((2^16 + 1, 2^15), (2^11 + 1, 2^10, 2^9, 2), (1, 1, 1, 2^31 + 1))
 +    overflow = ((2^16 + 1, 2^15), (2^11 + 1, 2^10, 2^9, 2), (1, 1, 1, 2^31 + 1))
 +    reduced = ((2^2 + 1, 2^2), (2^2 + 1, 2^2, 2^2, 2), (1, 1, 1, 2^2 + 1))
-+    launch_dims(env) = haskey(env, "GEMSTONE_EXECUTION_MAX_INSTRUCTION_COUNT") ? reduced : overflow
++    launch_dims(env) = haskey(env, "CONFORMANCE_ISOLATED_LAUNCHER") ? reduced : overflow
 +    @test launch_dims(Dict()) == overflow
-+    @test launch_dims(Dict("GEMSTONE_EXECUTION_MAX_INSTRUCTION_COUNT" => "1")) == reduced
++    @test launch_dims(Dict("CONFORMANCE_ISOLATED_LAUNCHER" => "1")) == reduced
 +    for dims in launch_dims(ENV)
          kernel(A; ndrange=dims)
          @test Array(A) == [prod(dims), dims[2]]

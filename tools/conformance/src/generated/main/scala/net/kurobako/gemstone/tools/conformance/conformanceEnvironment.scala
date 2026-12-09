@@ -13,6 +13,7 @@ object conformanceEnvironment {
   val InterpreterArchiveDirectory: String = "CONFORMANCE_INTERPRETER_ARCHIVE_DIRECTORY"
   val InterpreterDirectory: String = "CONFORMANCE_INTERPRETER_DIRECTORY"
   val InterpreterOffline: String = "CONFORMANCE_INTERPRETER_OFFLINE"
+  val IsolatedLauncher: String = "CONFORMANCE_ISOLATED_LAUNCHER"
   val JobCount: String = "CONFORMANCE_JOB_COUNT"
   val MemoryBudgetMegabytes: String = "CONFORMANCE_MEMORY_BUDGET_MEGABYTES"
   val OpenclCtsAtomicIterationCount: String = "CONFORMANCE_OPENCL_CTS_ATOMIC_ITERATION_COUNT"

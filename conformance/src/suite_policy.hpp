@@ -43,6 +43,7 @@ inline uint32_t suiteTimeout(std::string_view program, uint32_t seconds, bool is
 }
 
 inline void applySuiteIsolatedEnvironment(std::map<std::string, std::string> &environment, std::string_view backend) {
+  environment[environment::IsolatedLauncher] = "1";
   if (backend == "vulkan") {
     environment.try_emplace(environment::VulkanCtsTimeoutSeconds, "600");
     return;
