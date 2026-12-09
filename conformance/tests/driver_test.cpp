@@ -428,10 +428,20 @@ TEST_CASE("short runs only the image programs inside the case budget", "[driver]
   options.workload = "short";
   const auto workload = loadWorkload(options);
   const auto selected = [&](const std::string &program) { return conformance::driver::programSelected(workload, program); };
-  CHECK_FALSE(selected("opencl_cts_cl_copy_images"));
+  CHECK(selected("opencl_cts_cl_copy_images"));
   CHECK(selected("opencl_cts_cl_fill_images"));
   CHECK(selected("opencl_cts_cl_read_write_images"));
-  CHECK_FALSE(selected("opencl_cts_image_streams"));
+  CHECK(selected("opencl_cts_image_streams"));
+  Catch::TestSpecParser parser(Catch::getRegistryHub().getTagAliasRegistry());
+  for (const auto &spec : workload.specs)
+    parser.parse(spec);
+  const auto selection = parser.testSpec();
+  const auto caseSelected = [&](const std::string &name) {
+    return selection.matches(Catch::TestCaseInfo("", {name, "[opencl]"}, {__FILE__, __LINE__}));
+  };
+  CHECK(caseSelected("cts/opencl/image_streams/2D"));
+  CHECK_FALSE(caseSelected("cts/opencl/image_streams/2Darray"));
+  CHECK_FALSE(caseSelected("cts/opencl/image_streams/3D"));
 }
 
 TEST_CASE("xlong includes the same bounded CTS selections as standalone workloads", "[driver][workload-budget]") {

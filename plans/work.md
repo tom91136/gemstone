@@ -7,7 +7,7 @@ Small and medium items, in priority order. Larger efforts have their own plans, 
 | 1 | Render-cycle refactor benchmark | The nvidia and spirv-vm acyclic refactor moved declarations and the sampling dispatch; confirm it is neutral | `tools/benchmarks` | S | | done |
 | 2 | Copy geometry errors | Invalid copy geometry must return the API's invalid-value error, as the real runtimes do | `native/cuda/src/runtime.cpp` `copyVolume`, `native/hsa/src/runtime.cpp` `copyPitched`, `native/hip/src/runtime.cpp:324` `mapHsa` | S | | done |
 | 3 | Launch connection reuse | Every NDRange launch opens a new RPC connection (thread start, ~92 KB Hello); 150k to 570k per conformance shard | `native/rpc/completion.hpp` `launchAndCollect` | S | | done |
-| 4 | Image programs back in `short` | Copy, fill and read/write image programs were excluded from the short workload for per-row RPC cost, now gone | `conformance/workloads/short.toml` | XS | a full CI conformance run | open |
+| 4 | Image programs back in `short` | Copy, fill and read/write image programs were excluded from the short workload for per-row RPC cost, now gone | `conformance/workloads/short.toml` | XS | | done |
 | 5 | PTX register-declaration typing | Tables 26 to 28 of the PTX ISA are in `operand-domains.json` but not applied to register operands | `isa/ptx-asm/.../ptx/Validation.scala` | M | | done |
 | 6 | Parked SPIR-V and NV renders | Explorer renders for the SPIR-V image level and descriptor logic, device enqueue and event forms, and the NV tensor layouts and views | `isa/spirv-vm`, `isa/nvidia` render instances | M | VM semantics for the parked forms | audited, blocked |
 | 7 | nvidia barrier cohort queue | Waiters are already queued per barrier key; the remaining release and arrival scans cost about 2% of samples in a 1024-thread barrier loop (32 warps at most), so nothing is worth landing. The whole-build `bonsaiAnalyse` runs out of heap, so the two findings could not be re-checked | `isa/nvidia/.../VMInterpreter.scala` | M | | measured, no change |
@@ -41,13 +41,14 @@ Before, each launch opened a connection (thread start, ~92 KB Hello), about 70 t
 
 ## 4. Image programs back in `short`
 
-Done for the programs that fit. CI run `45857162844` (`d562e432`, 2026-11-26, `xlong`, `opencl` route, four case shards) reports these emulated per-case times in the `report-opencl-{0,1,2,3}` JUnit files:
+Done. CI run `48251395005` (`e7800eee`, `xlong`, with item 3 in place) reports these emulated per-case times in the `report-opencl-{0,1,2,3}` JUnit files:
 
-- `opencl_cts_cl_copy_images`: 1D 2.707, 1Dbuffer 3.045, 1DbufferTo1D 2.710, 1DTo1Dbuffer 3.086, 2D 49.184, 3D 34.994, 1Darray 75.546, 2Darray 71.396, 2Dto2Darray 286.459, 3Dto2Darray 267.772, 2Darrayto3D 277.050, 2Darrayto2D 341.370, 2Dto3D 609.954 s. Worst 609.954 s, total 2299.368 s over 14 cases.
-- `opencl_cts_cl_fill_images`: 1D 3.112, 1Dbuffer 1.374, 1Darray 17.834, 2D 19.728, 2Darray 367.867, 3D 179.612 s. Worst 367.867 s, total 589.527 s over 6 cases.
-- `opencl_cts_cl_read_write_images`: 1D 0.859, 1Dbuffer 0.468, 1Darray 1.750, 2D 2.126, 2Darray 66.406, 3D 32.690 s. Worst 66.406 s, total 104.299 s over 6 cases.
+- `opencl_cts_cl_copy_images`: 1D 4.333, 1Dbuffer 5.248, 1DbufferTo1D 4.499, 1DTo1Dbuffer 3.197, 1Darray 35.048, 2D 60.999, 2Darray 32.782, 2Darrayto2D 491.485, 2Darrayto3D 399.150, 2Dto2Darray 378.375, 2Dto3D 292.378, 3D 51.845, 3Dto2D 402.080, 3Dto2Darray 355.833 s. Worst 491.485 s.
+- `opencl_cts_cl_fill_images`: 1D 1.377, 1Dbuffer 2.287, 1Darray 27.181, 2D 25.385, 2Darray 170.144, 3D 265.252 s.
+- `opencl_cts_cl_read_write_images`: 1D 0.516, 1Dbuffer 0.686, 1Darray 3.092, 2D 2.442, 2Darray 31.361, 3D 48.059 s.
+- `opencl_cts_image_streams`: 1D 41.416, 1Darray 321.377, 2D 368.425 s, plus sub-second info cases.
 
-The short budget is the emulated OpenCL CTS per-case deadline of 600 s, set by `CONFORMANCE_OPENCL_CTS_TIMEOUT_SECONDS` in `tools/conformance/src/main/scala/net/kurobako/gemstone/tools/conformance/CLI.scala:305` and documented in `conformance/README.md:212`; `scaledTimeout` raises it on hosts with fewer than 32 cores, so the four-core CI runner gave these cases 2400 s. Against the 600 s budget, copy images stays excluded (`2Dto3D` at 609.954 s), while fill images and read/write images are back in `short`. `opencl_cts_image_streams` stays excluded until a CI run times it with item 3 in place.
+The 2Darray and 3D image streams stay excluded at case level in `short`, as `long` and `xlong` already do (they run about an hour each). The short budget is the emulated OpenCL CTS per-case deadline of 600 s, set by `CONFORMANCE_OPENCL_CTS_TIMEOUT_SECONDS` in `tools/conformance/src/main/scala/net/kurobako/gemstone/tools/conformance/CLI.scala:305` and documented in `conformance/README.md:212`; `scaledTimeout` raises it on hosts with fewer than 32 cores, so the four-core CI runner gave these cases 2400 s. Against the 600 s budget every image case `short` selects is now under it, worst 491.485 s (copy images, `2Darrayto2D`); the previous worst was `2Dto3D` at 609.954 s, which kept copy images out. Fill and read/write images were already back.
 
 ## 5. PTX register-declaration typing
 
