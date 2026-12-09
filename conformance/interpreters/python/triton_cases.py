@@ -309,7 +309,8 @@ def pytest_modules():
 
 
 def pytest_command(*arguments):
-    return [sys.executable, "-m", "pytest", "-c", PYTEST_CONFIG, "--rootdir", TESTS_DIRECTORY, *arguments]
+    return [sys.executable, "-m", "pytest", "-c", PYTEST_CONFIG, "--rootdir", TESTS_DIRECTORY, "-p", "no:cacheprovider",
+            *arguments]
 
 
 def pytest_environment():
