@@ -173,4 +173,13 @@ object Differential {
     val first = detail.linesIterator.map(normalise).find(_.nonEmpty).getOrElse("")
     first.replaceFirst("^error: line [0-9]+: ", "").trim
   }
+
+  def ruleClass(signature: String): String =
+    normalise(
+      signature
+        .replaceAll("\\[VUID-[^\\]]*\\]", " ")
+        .replaceAll("%[A-Za-z0-9_]+", " ")
+        .replaceAll("'[0-9]+'", "' '")
+        .replaceAll("[0-9]+", " ")
+    )
 }

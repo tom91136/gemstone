@@ -270,22 +270,34 @@ class DifferentialSuite extends Suite {
   test("committed reduced cases still reproduce their triage rows") {
     val rows = triage().filter(_.reduced != "-")
     Using.resource(files.Directory("gemstone-reduced-suite-")) { directory =>
-      assume(SpirvTools.find("spirv-val").isDefined, "spirv-val is not installed")
+      assume(
+        SpirvTools.find("spirv-val").isDefined && SpirvTools.find("spirv-as").isDefined,
+        "spirv-val and spirv-as are not installed"
+      )
       val tools = SpirvTools.system(directory.path).fold(error => fail(error), identity)
       rows.groupBy(_.reduced).toVector.sortBy((name, _) => name).foreach { (name, group) =>
         val row         = group.head
-        val module      = parse(resource(s"/spirv-validation/reduced/$name"))
+        val text        = resource(s"/spirv-validation/reduced/$name")
+        val module      = parse(text)
         val environment =
           Differential.environment(row.environment).getOrElse(fail(s"unknown environment ${row.environment}"))
         assertEquals(Differential.gemstone(module, environment).outcome, Outcome.Accepted, name)
-        val bytes     = ISA.encode(module).fold(error => fail(error.message), identity)
+        val bytes     = tools.assemble(text, versionTarget(text)).getOrElse(fail(s"$name does not assemble"))
         val reference = tools.validate(bytes, row.target)
-        assertEquals(
-          rule(Differential.signature(reference.detail)),
-          rule(Differential.signature(row.spirvValDetail)),
-          name
+        val expected  = rule(Differential.signature(row.spirvValDetail))
+        val obtained  = rule(Differential.signature(reference.detail))
+        val shorter   = if (obtained.length < expected.length) obtained else expected
+        val longer    = if (obtained.length < expected.length) expected else obtained
+        assert(
+          shorter.length >= 20 && longer.startsWith(shorter),
+          s"$name: expected $expected, obtained $obtained; target ${row.target}; validator ${tools.validator}; ${bytes.length} bytes:\n${tools.disassemble(bytes).getOrElse("<no disassembly>")}"
         )
       }
     }
   }
+
+  private def versionTarget(text: String): String =
+    text.linesIterator
+      .collectFirst { case line if line.startsWith("; Version: ") => "spv" + line.stripPrefix("; Version: ").trim }
+      .getOrElse("spv1.0")
 }

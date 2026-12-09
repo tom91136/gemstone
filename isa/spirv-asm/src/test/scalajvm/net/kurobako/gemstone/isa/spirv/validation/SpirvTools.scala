@@ -11,12 +11,30 @@ final class SpirvTools(
     val validator: Path,
     val reducer: Option[Path],
     val disassembler: Option[Path],
+    val assembler: Option[Path],
     directory: Path
 ) {
 
   def version: String = {
     val result = process.run(Seq(validator.toString, "--version"), directory, Map.empty, Set.empty, 60.seconds)
     if (result.exit == 0) result.stdout.linesIterator.nextOption().getOrElse("unknown") else "unknown"
+  }
+
+  def assemble(text: String, target: String): Option[Vec[Byte]] = assembler.flatMap { executable =>
+    val source = directory.resolve("assemble.spvasm")
+    val output = directory.resolve("assemble.spv")
+    val _      = Files.writeString(source, text)
+    val _      = Files.deleteIfExists(output)
+    val result = process.run(
+      Seq(executable.toString, "--target-env", target, source.toString, "-o", output.toString),
+      directory,
+      Map.empty,
+      Set.empty,
+      60.seconds
+    )
+    Option.when(result.exit == 0 && Files.isRegularFile(output))(()).map { _ =>
+      Vec.unsafeWrapArray(Files.readAllBytes(output))
+    }
   }
 
   def validate(bytes: Vec[Byte], target: String): Differential.Outcome =
@@ -128,6 +146,8 @@ object SpirvTools {
     validator.orElse(find("spirv-val")) match {
       case None             => Left("spirv-val was not found on PATH")
       case Some(executable) =>
-        Right(new SpirvTools(executable, find("spirv-reduce"), find("spirv-dis"), directory))
+        Right(
+          new SpirvTools(executable, find("spirv-reduce"), find("spirv-dis"), find("spirv-as"), directory)
+        )
     }
 }

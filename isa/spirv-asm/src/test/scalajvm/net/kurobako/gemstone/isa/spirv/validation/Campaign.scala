@@ -26,6 +26,8 @@ object Campaign {
 
   case class Result(metadata: Vec[String], rows: Vec[Row])
 
+  private val MaxReductionCandidates = 4
+
   private case class CorpusModule(source: String, relative: String, bytes: Vec[Byte], decoded: Either[String, Module])
 
   private case class Entry(
@@ -196,60 +198,62 @@ object Campaign {
       val _ = Files.createDirectories(reducedDirectory)
       observations
         .filter(observation => observation.verdict == Verdict.GemstoneWrong && observation.candidate.nonEmpty)
-        .groupBy(observation => Differential.signature(observation.reference.detail))
+        .groupBy(observation => Differential.ruleClass(Differential.signature(observation.reference.detail)))
         .toVector
-        .filter((signature, _) => signature.nonEmpty)
-        .sortBy((signature, _) => signature)
+        .filter((rule, _) => rule.nonEmpty)
+        .sortBy((rule, _) => rule)
         .iterator
-        .flatMap((signature, group) => reduceGroup(signature, group.head, tools, options.stepLimit))
+        .flatMap((rule, group) => reduceClass(rule, group, tools, options.stepLimit))
         .take(math.max(options.reduceLimit, 0))
         .zipWithIndex
         .map { (entry, index) =>
-          val (signature, text) = entry
-          val name              = f"R$index%03d.spvasm"
-          val _                 = Files.writeString(reducedDirectory.resolve(name), text)
-          signature -> name
+          val (rule, text) = entry
+          val name         = f"R$index%03d.spvasm"
+          val _            = Files.writeString(reducedDirectory.resolve(name), text)
+          rule -> name
         }
         .toMap
     }
 
-  private def reduceGroup(
-      signature: String,
-      observation: Observation,
+  private def reduceClass(
+      rule: String,
+      group: Vec[Observation],
       tools: SpirvTools,
       stepLimit: Int
   ): Option[(String, String)] =
-    observation.candidate
-      .flatMap(candidate => reduced(candidate, observation, signature, tools, stepLimit))
-      .flatMap(candidate => ISA.encode(candidate).toOption.flatMap(tools.disassemble))
-      .map(text => (signature, text))
+    group
+      .sortBy(observation => (observation.module, observation.mutation))
+      .iterator
+      .take(MaxReductionCandidates)
+      .flatMap(observation =>
+        observation.candidate
+          .flatMap(candidate => reduced(candidate, observation, rule, tools, stepLimit))
+          .flatMap(candidate => ISA.encode(candidate).toOption.flatMap(tools.disassemble))
+      )
+      .nextOption()
+      .map(text => (rule, text))
 
   private def reduced(
       module: Module,
       observation: Observation,
-      signature: String,
+      rule: String,
       tools: SpirvTools,
       stepLimit: Int
   ): Option[Module] =
     tools
-      .reduce(module, observation.target, signature, stepLimit)
+      .reduce(module, observation.target, Differential.signature(observation.reference.detail), stepLimit)
       .flatMap { candidate =>
-        verified(candidate, observation, signature, tools)
-          .orElse(verified(repair(candidate, module), observation, signature, tools))
+        verified(candidate, rule, tools).orElse(verified(repair(candidate, module), rule, tools))
       }
 
-  private def verified(
-      candidate: Module,
-      observation: Observation,
-      signature: String,
-      tools: SpirvTools
-  ): Option[Module] = {
-    val reference = ISA.encode(candidate).toOption.map(tools.validate(_, observation.target))
-    val gemstone  =
-      observation.environment.exists(environment => Differential.gemstone(candidate, environment).outcome.accepted)
-    Option.when(gemstone && reference.exists(result => Differential.signature(result.detail) == signature))(
-      candidate
-    )
+  private def verified(candidate: Module, rule: String, tools: SpirvTools): Option[Module] = {
+    val environment = Differential.environment(candidate)
+    val target      = Differential.target(candidate, environment)
+    val reference   = ISA.encode(candidate).toOption.map(tools.validate(_, target))
+    val gemstone    = Differential.gemstone(candidate, environment).outcome.accepted
+    Option.when(
+      gemstone && reference.exists(result => Differential.ruleClass(Differential.signature(result.detail)) == rule)
+    )(candidate)
   }
 
   private def repair(reduced: Module, original: Module): Module = {
@@ -297,7 +301,7 @@ object Campaign {
       verdict = observation.verdict,
       gemstoneDetail = observation.gemstone.detail,
       spirvValDetail = observation.reference.detail,
-      reduced = reduced.getOrElse(Differential.signature(observation.reference.detail), "-")
+      reduced = reduced.getOrElse(Differential.ruleClass(Differential.signature(observation.reference.detail)), "-")
     )
 
   private def describe(
