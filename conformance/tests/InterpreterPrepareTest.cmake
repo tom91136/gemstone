@@ -33,6 +33,7 @@ function(check_mapping programs expected)
 endfunction()
 
 check_mapping("python_numba" "numba")
+check_mapping("python_nvml" "nvml")
 check_mapping("julia_babelstream_cuda" "julia-cuda")
 check_mapping("julia_tests_cuda" "julia-cuda")
 check_mapping("python_numba;julia_babelstream_cuda" "numba;julia-cuda")
