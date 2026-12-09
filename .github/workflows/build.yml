@@ -79,7 +79,7 @@ jobs:
         # rather than apt.llvm.org, which drops out often enough to fail runs
         run: |
           sudo conformance/apt-install build-essential \
-            cmake gdb jq libgc-dev liblz4-dev libzstd-dev zlib1g-dev python3 unzip xz-utils zstd
+            cmake gdb jq libgc-dev liblz4-dev libzstd-dev zlib1g-dev python3 spirv-tools unzip xz-utils zstd
           tools=~/.local/tools
           if [ ! -x "$tools/bin/make" ] || [ ! -x "$tools/bin/ninja" ]; then
             curl -fsSL https://ftp.gnu.org/gnu/make/make-4.4.1.tar.gz | tar -xz -C "$RUNNER_TEMP"

@@ -1,10 +1,12 @@
 package net.kurobako.gemstone.isa.spirv.validation
 
 import java.nio.charset.StandardCharsets
+import java.nio.file.Files
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.isa.spirv.*
 import net.kurobako.gemstone.isa.spirv.asm.Parser
+import net.kurobako.gemstone.isa.spirv.validation.Differential.Gemstone
 import net.kurobako.gemstone.isa.spirv.validation.Differential.Outcome
 import net.kurobako.gemstone.isa.spirv.validation.Differential.Row
 import net.kurobako.gemstone.isa.spirv.validation.Differential.Verdict
@@ -12,6 +14,8 @@ import net.kurobako.gemstone.testing.*
 import scala.util.Using
 
 class DifferentialSuite extends Suite {
+
+  private def rejection(outcome: Outcome): Gemstone = Gemstone(outcome, Vec.empty[Validation.Issue])
 
   private def parse(source: String): Module = Parser.parse(source).fold(error => fail(error.toString), identity)
 
@@ -60,6 +64,12 @@ class DifferentialSuite extends Suite {
     assertEquals(Differential.vulkan(Version(1, 6)), "vulkan1.3")
   }
 
+  test("universal target clamps versions SPIRV-Tools does not know") {
+    assertEquals(Differential.universal(Version(1, 2)), "spv1.2")
+    assertEquals(Differential.universal(Version(1, 7)), "spv1.6")
+    assertEquals(Differential.universal(Version(2, 0)), "spv1.6")
+  }
+
   test("OpenCL target falls back to the universal environment past SPIR-V 1.2") {
     val parsed = parse(kernel)
     val old    = parsed.copy(header = parsed.header.copy(version = Version(1, 2)))
@@ -68,24 +78,91 @@ class DifferentialSuite extends Suite {
   }
 
   test("disagreements are classified and agreements are not rows") {
-    assertEquals(Differential.verdict(Outcome.Accepted, Outcome.Accepted), None)
-    assertEquals(Differential.verdict(Outcome.Rejected("bad"), Outcome.Rejected("other")), None)
+    val module = parse(compute)
+    assertEquals(Differential.verdict(module, rejection(Outcome.Accepted), Outcome.Accepted), None)
     assertEquals(
-      Differential.verdict(Outcome.Accepted, Outcome.Rejected("bad")),
+      Differential.verdict(module, rejection(Outcome.Rejected("bad")), Outcome.Rejected("other")),
+      None
+    )
+    assertEquals(
+      Differential.verdict(module, rejection(Outcome.Accepted), Outcome.Rejected("bad")),
       Some(Verdict.GemstoneWrong)
     )
     assertEquals(
-      Differential.verdict(Outcome.Rejected("bad"), Outcome.Accepted),
+      Differential.verdict(module, rejection(Outcome.Unsupported("old")), Outcome.Rejected("bad")),
       Some(Verdict.SpecificationAmbiguous)
     )
     assertEquals(
-      Differential.verdict(Outcome.Unsupported("old"), Outcome.Rejected("bad")),
-      Some(Verdict.SpecificationAmbiguous)
-    )
-    assertEquals(
-      Differential.verdict(Outcome.Undecodable("broken"), Outcome.Accepted),
+      Differential.verdict(module, rejection(Outcome.Undecodable("broken")), Outcome.Accepted),
       Some(Verdict.GemstoneWrong)
     )
+  }
+
+  test("a rejection backed by the grammar is a spirv-val miss") {
+    val module  = parse(kernel)
+    val without = module.copy(instructions = module.instructions.filterNot {
+      case Instruction.Capability(capability) => Operand.unsigned(capability) == Capability.Kernel
+      case _                                  => false
+    })
+    val check = Differential.gemstone(without, Validation.Environment.OpenCLCompute)
+    assertEquals(check.outcome.label, "rejected")
+    assertEquals(Differential.verdict(without, check, Outcome.Accepted), Some(Verdict.SpirvValMisses))
+  }
+
+  test("a rejection without grammar backing is Gemstone's") {
+    val library = parse("OpCapability Shader\nOpCapability Linkage\nOpMemoryModel Logical GLSL450")
+    val check   = Differential.gemstone(library, Validation.Environment.VulkanGraphics)
+    assertEquals(check.outcome.label, "rejected")
+    assertEquals(Differential.verdict(library, check, Outcome.Accepted), Some(Verdict.GemstoneWrong))
+  }
+
+  test("rejection evidence comes from the module and the grammar") {
+    val module = parse(compute)
+    assertEquals(
+      Differential.rejection(module, Vec(Validation.Issue.UnsupportedVersion(Version(1, 7)))),
+      Verdict.SpecificationAmbiguous
+    )
+    assertEquals(Differential.rejection(module, Vec(Validation.Issue.MissingKernelCapability)), Verdict.GemstoneWrong)
+  }
+
+  test("the mutation cap spreads across mutation kinds") {
+    val mutants = Mutations.of(parse(compute), 10, 2)
+    val kinds   = mutants.map(_.description.takeWhile(_ != ' ')).distinct
+    assert(kinds.size >= 4, kinds)
+  }
+
+  test("id alternatives are a parameter") {
+    val module                          = parse(compute)
+    def idEdits(alternatives: Int): Int =
+      Mutations.of(module, 200, alternatives).count(_.description.contains("(id "))
+    assert(idEdits(3) > idEdits(1))
+  }
+
+  test("mutants are judged in the environment they infer") {
+    Using.resource(files.Directory("gemstone-mutant-environment-")) { directory =>
+      assume(SpirvTools.find("spirv-val").isDefined, "spirv-val is not installed")
+      val tools  = SpirvTools.system(directory.path).fold(error => fail(error), identity)
+      val corpus = directory.path.resolve("corpus")
+      val _      = Files.createDirectories(corpus)
+      val module = parse("""OpCapability Addresses
+        |OpCapability Kernel
+        |OpCapability Linkage
+        |OpMemoryModel Physical64 OpenCL
+        |OpEntryPoint Kernel %main "main"
+        |%void = OpTypeVoid
+        |%fn = OpTypeFunction %void
+        |%main = OpFunction %void None %fn
+        |%label = OpLabel
+        |OpReturn
+        |OpFunctionEnd""".stripMargin)
+      val bytes  = ISA.encode(module).fold(error => fail(error.message), identity)
+      val _      = Files.write(corpus.resolve("library.spv"), bytes.toArray)
+      val result = Campaign.run(Campaign.Options(Vec(corpus), 1, 48, 2, 0, 50, None), tools)
+      assert(
+        !result.rows.exists(row => row.mutation == "drop OpEntryPoint" && row.environment == "OpenCLCompute"),
+        result.rows.mkString("\n")
+      )
+    }
   }
 
   test("triage rows round-trip through the tab-separated form") {
@@ -104,7 +181,15 @@ class DifferentialSuite extends Suite {
       reduced = "R000.spvasm"
     )
     assertEquals(Triage.parse(Triage.line(row)), Some(row))
-    assertEquals(Triage.rows(Triage.render(Vec("note"), Vec(row))), Vec(row))
+    assertEquals(Triage.rows(Triage.render(Vec("note"), Vec(row))).fold(fail(_), identity), Vec(row))
+  }
+
+  test("triage parsing rejects malformed rows") {
+    Triage.rows("garbage") match {
+      case Left(message) => assert(message.contains("garbage"))
+      case Right(rows)   => fail(s"expected a malformed row to fail, found $rows")
+    }
+    assert(Triage.rows("# only metadata\n").exists(_.isEmpty))
   }
 
   test("triage details stay inside one cell") {
@@ -114,9 +199,9 @@ class DifferentialSuite extends Suite {
 
   test("mutations are deterministic, bounded and one edit apart") {
     val module  = parse(compute)
-    val mutants = Mutations.of(module, 24)
+    val mutants = Mutations.of(module, 24, 2)
     assertEquals(mutants.size, 24)
-    assertEquals(Mutations.of(module, 24).map(_.description), mutants.map(_.description))
+    assertEquals(Mutations.of(module, 24, 2).map(_.description), mutants.map(_.description))
     assertEquals(mutants.head.module.instructions.size, module.instructions.size - 1)
     assert(mutants.forall(mutant => mutant.module.header.bound.raw >= 1))
   }
@@ -129,15 +214,16 @@ class DifferentialSuite extends Suite {
       val target      = Differential.target(module, Validation.Environment.VulkanCompute)
       val environment = Differential.environment(module)
       val encoded     = ISA.encode(module).fold(error => fail(error.message), identity)
-      assertEquals(Differential.gemstone(module, environment), Outcome.Accepted)
+      assertEquals(Differential.gemstone(module, environment).outcome, Outcome.Accepted)
       assertEquals(tools.validate(encoded, target), Outcome.Accepted)
 
       val broken      = parse(compute.replace("LocalSize 1 1 1", "LocalSize 0 1 1"))
       val brokenBytes = ISA.encode(broken).fold(error => fail(error.message), identity)
       val reference   = tools.validate(brokenBytes, target)
       assert(!reference.accepted)
-      assertEquals(Differential.gemstone(broken, environment), Outcome.Accepted)
-      assertEquals(Differential.verdict(Outcome.Accepted, reference), Some(Verdict.GemstoneWrong))
+      val check = Differential.gemstone(broken, environment)
+      assertEquals(check.outcome, Outcome.Accepted)
+      assertEquals(Differential.verdict(broken, check, reference), Some(Verdict.GemstoneWrong))
     }
   }
 
@@ -164,15 +250,25 @@ class DifferentialSuite extends Suite {
       Option(stream).fold(fail(s"no resource $name"))(input => String(input.readAllBytes(), StandardCharsets.UTF_8))
     }
 
+  private def triage(): Vec[Row] = Triage.rows(resource("/spirv-validation/triage.tsv")).fold(fail(_), identity)
+
+  private def rule(signature: String): String = {
+    val withoutVuid = signature.replaceAll("\\[VUID-[^\\]]*\\]", " ")
+    val sentence    = withoutVuid.split("\\. ").headOption.getOrElse(withoutVuid).stripSuffix(".")
+    Differential
+      .normalise(sentence.replaceAll("%[A-Za-z0-9_]+", " ").replaceAll("[0-9]+", " "))
+      .take(80)
+  }
+
   test("the committed triage parses and keeps unique ids") {
-    val rows = Triage.rows(resource("/spirv-validation/triage.tsv"))
+    val rows = triage()
     assert(rows.nonEmpty)
     assertEquals(rows.map(_.id).distinct.size, rows.size)
     assert(rows.forall(_.verdict.label.nonEmpty))
   }
 
   test("committed reduced cases still reproduce their triage rows") {
-    val rows = Triage.rows(resource("/spirv-validation/triage.tsv")).filter(_.reduced != "-")
+    val rows = triage().filter(_.reduced != "-")
     Using.resource(files.Directory("gemstone-reduced-suite-")) { directory =>
       assume(SpirvTools.find("spirv-val").isDefined, "spirv-val is not installed")
       val tools = SpirvTools.system(directory.path).fold(error => fail(error), identity)
@@ -181,10 +277,14 @@ class DifferentialSuite extends Suite {
         val module      = parse(resource(s"/spirv-validation/reduced/$name"))
         val environment =
           Differential.environment(row.environment).getOrElse(fail(s"unknown environment ${row.environment}"))
-        assertEquals(Differential.gemstone(module, environment), Outcome.Accepted, name)
+        assertEquals(Differential.gemstone(module, environment).outcome, Outcome.Accepted, name)
         val bytes     = ISA.encode(module).fold(error => fail(error.message), identity)
         val reference = tools.validate(bytes, row.target)
-        assert(!reference.accepted, s"$name: ${reference.detail}")
+        assertEquals(
+          rule(Differential.signature(reference.detail)),
+          rule(Differential.signature(row.spirvValDetail)),
+          name
+        )
       }
     }
   }

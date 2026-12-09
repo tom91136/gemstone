@@ -11,9 +11,10 @@ object DifferentialRunner {
 
   private val Usage: String =
     """usage: DifferentialRunner --corpus <dir> [--corpus <dir>...] --output <triage.tsv> [options]
-      |  --base-limit <n>       valid modules mutated per environment (default 3)
-      |  --mutation-limit <n>   mutants generated per base module (default 64)
-      |  --reduce-limit <n>     disagreement classes minimised with spirv-reduce (default 16)
+      |  --base-limit <n>      valid modules mutated per environment (default 3)
+      |  --mutation-limit <n>  mutants generated per base module (default 64)
+      |  --id-alternatives <n> alternative ids tried per id operand (default 2)
+      |  --reduce-limit <n>    disagreement classes minimised with spirv-reduce (default 16)
       |  --step-limit <n>      spirv-reduce step limit per reduction (default 500)
       |  --reduced-dir <dir>   write minimised cases here as assembly text
       |  --spirv-val <path>    validator executable (default: from PATH)
@@ -41,6 +42,7 @@ object DifferentialRunner {
       corpora = Vec.empty,
       baseLimit = 3,
       mutationLimit = 64,
+      idAlternatives = 2,
       reduceLimit = 16,
       stepLimit = 500,
       reducedDirectory = None
@@ -64,6 +66,8 @@ object DifferentialRunner {
       loop(tail, invocation.copy(options = invocation.options.copy(baseLimit = number(value))))
     case "--mutation-limit" :: value :: tail =>
       loop(tail, invocation.copy(options = invocation.options.copy(mutationLimit = number(value))))
+    case "--id-alternatives" :: value :: tail =>
+      loop(tail, invocation.copy(options = invocation.options.copy(idAlternatives = number(value))))
     case "--reduce-limit" :: value :: tail =>
       loop(tail, invocation.copy(options = invocation.options.copy(reduceLimit = number(value))))
     case "--step-limit" :: value :: tail =>

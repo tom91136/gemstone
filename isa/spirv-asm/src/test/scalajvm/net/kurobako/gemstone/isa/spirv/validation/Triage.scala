@@ -76,14 +76,18 @@ object Triage {
       Vec(Columns.mkString("\t")) ++
       rows.map(line)).mkString("", "\n", "\n")
 
-  def rows(text: String): Vec[Row] =
-    Vec.from(
-      text
-        .split("\n")
-        .iterator
-        .map(_.stripSuffix("\r"))
-        .filter(line => line.nonEmpty && !line.startsWith("#") && line != Columns.mkString("\t"))
-        .flatMap(parse)
-        .toVector
-    )
+  def rows(text: String): Either[String, Vec[Row]] = {
+    val header = Columns.mkString("\t")
+    text
+      .split("\n")
+      .iterator
+      .map(_.stripSuffix("\r"))
+      .filter(line => line.nonEmpty && !line.startsWith("#") && line != header)
+      .foldLeft[Either[String, Vector[Row]]](Right(Vector.empty)) {
+        case (Left(error), _)   => Left(error)
+        case (Right(acc), line) =>
+          parse(line).toRight(s"malformed triage row: $line").map(acc :+ _)
+      }
+      .map(rows => Vec.from(rows))
+  }
 }

@@ -65,6 +65,25 @@ object Validation {
   private def issueWhen(condition: Boolean)(issue: => Issue): Chain[Issue] =
     if (condition) Chain.one(issue) else Chain.empty
 
+  def environment(module: Module): Environment = {
+    val models = module.instructions.collect { case Instruction.EntryPoint(executionModel = model) =>
+      Operand.unsigned(model).toInt
+    }
+    if (models.contains(ExecutionModel.Kernel)) Environment.OpenCLCompute
+    else if (models.contains(ExecutionModel.GLCompute)) Environment.VulkanCompute
+    else if (models.contains(ExecutionModel.Vertex) || models.contains(ExecutionModel.Fragment))
+      Environment.VulkanGraphics
+    else if (isOpenCL(module)) Environment.OpenCLLibrary
+    else Environment.VulkanGraphics
+  }
+
+  private def isOpenCL(module: Module): Boolean =
+    module.instructions.exists {
+      case Instruction.Capability(capability) => Operand.unsigned(capability) == Capability.Kernel
+      case Instruction.MemoryModel(_, memory) => Operand.unsigned(memory) == MemoryModel.OpenCL
+      case _                                  => false
+    }
+
   def validate(module: Module, environment: Environment): ValidationOutcome[Issue] = environment match {
     case Environment.OpenCLCompute => validateEnvironment(module, openCL)
     case Environment.OpenCLLibrary => validateEnvironment(module, openCL.withoutEntryPoint)

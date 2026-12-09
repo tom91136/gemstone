@@ -12,12 +12,10 @@ import net.kurobako.gemstone.isa.sass.*
 import net.kurobako.gemstone.isa.sass.Target as SassTarget
 import net.kurobako.gemstone.isa.sass.asm as sassAsm
 import net.kurobako.gemstone.isa.spirv.*
-import net.kurobako.gemstone.isa.spirv.Capability as SpirvCapability
 import net.kurobako.gemstone.isa.spirv.ISA as SpirvISA
 import net.kurobako.gemstone.isa.spirv.Instruction as SpirvInstruction
 import net.kurobako.gemstone.isa.spirv.LiteralString as SpirvLiteralString
 import net.kurobako.gemstone.isa.spirv.Module as SpirvModule
-import net.kurobako.gemstone.isa.spirv.Operand as SpirvOperand
 import net.kurobako.gemstone.isa.spirv.Validation as SpirvValidation
 import net.kurobako.gemstone.isa.spirv.asm as spirvAsm
 import net.kurobako.gemstone.memory.*
@@ -173,7 +171,9 @@ object SandboxRunner {
         .toRight(SandboxFailure.Setup(Language.SPIRV, "the module declares no OpEntryPoint; name the entry point"))
   }
 
-  /** A target string selects the validation environment; without one the module's capability chooses it. */
+  /** A target string selects the validation environment; without one the module's entry points and capability choose
+    * it.
+    */
   private def spirvEnvironment(
       program: SandboxProgram,
       module: SpirvModule
@@ -193,12 +193,7 @@ object SandboxRunner {
           )
       }
     case None =>
-      val capabilities = module.instructions.collect {
-        case SpirvInstruction.Capability(capability) => SpirvOperand.unsigned(capability)
-      }.toSet
-      if (capabilities.contains(SpirvCapability.Kernel.toLong)) Right(SpirvValidation.Environment.OpenCLCompute)
-      else if (capabilities.contains(SpirvCapability.Shader.toLong)) Right(SpirvValidation.Environment.VulkanCompute)
-      else Right(SpirvValidation.Environment.OpenCLCompute)
+      Right(SpirvValidation.environment(module))
   }
 
   /** The W4 facade reports load faults and execution faults through the same `Fault`; loading once here keeps the

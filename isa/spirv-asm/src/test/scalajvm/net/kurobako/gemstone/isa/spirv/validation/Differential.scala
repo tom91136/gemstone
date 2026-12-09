@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.spirv.validation
 
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.isa.spirv.*
 
@@ -56,34 +57,21 @@ object Differential {
       reduced: String
   )
 
-  def gemstone(module: Module, environment: Validation.Environment): Outcome =
+  case class Gemstone(outcome: Outcome, issues: Vec[Validation.Issue])
+
+  def gemstone(module: Module, environment: Validation.Environment): Gemstone =
     Validation.validate(module, environment) match {
-      case ValidationOutcome.Accepted           => Outcome.Accepted
-      case ValidationOutcome.Rejected(issues)   => Outcome.Rejected(issues.map(_.message).mkString("; "))
-      case ValidationOutcome.Incomplete(issues) => Outcome.Unsupported(issues.map(_.message).mkString("; "))
+      case ValidationOutcome.Accepted         => Gemstone(Outcome.Accepted, Vec.empty)
+      case ValidationOutcome.Rejected(issues) =>
+        Gemstone(Outcome.Rejected(issues.map(_.message).mkString("; ")), issues)
+      case ValidationOutcome.Incomplete(issues) =>
+        Gemstone(Outcome.Unsupported(issues.map(_.message).mkString("; ")), issues)
     }
 
-  def environment(module: Module): Validation.Environment = {
-    val models = module.instructions.collect { case Instruction.EntryPoint(executionModel = model) =>
-      Operand.unsigned(model).toInt
-    }
-    if (models.contains(ExecutionModel.Kernel)) Validation.Environment.OpenCLCompute
-    else if (models.contains(ExecutionModel.GLCompute)) Validation.Environment.VulkanCompute
-    else if (models.contains(ExecutionModel.Vertex) || models.contains(ExecutionModel.Fragment))
-      Validation.Environment.VulkanGraphics
-    else if (openCL(module)) Validation.Environment.OpenCLLibrary
-    else Validation.Environment.VulkanGraphics
-  }
+  def environment(module: Module): Validation.Environment = Validation.environment(module)
 
   def environment(name: String): Option[Validation.Environment] =
     Validation.Environment.values.find(environment => environment.toString == name)
-
-  private def openCL(module: Module): Boolean =
-    module.instructions.exists {
-      case Instruction.Capability(capability) => Operand.unsigned(capability) == Capability.Kernel
-      case Instruction.MemoryModel(_, memory) => Operand.unsigned(memory) == MemoryModel.OpenCL
-      case _                                  => false
-    }
 
   def target(module: Module, environment: Validation.Environment): String = environment match {
     case Validation.Environment.OpenCLCompute | Validation.Environment.OpenCLLibrary =>
@@ -94,7 +82,7 @@ object Differential {
   }
 
   def universal(version: Version): String =
-    if (version.major == 1) s"spv1.${version.minor}" else "spv1.0"
+    if (version.major != 1) "spv1.6" else s"spv1.${math.min(version.minor, 6)}"
 
   def vulkan(version: Version): String =
     if (version.minor <= 0) "vulkan1.0"
@@ -103,16 +91,73 @@ object Differential {
     else if (version.minor == 5) "vulkan1.2"
     else "vulkan1.3"
 
-  def verdict(gemstone: Outcome, reference: Outcome): Option[Verdict] = (gemstone, reference) match {
-    case (Outcome.Accepted, Outcome.Rejected(_))    => Some(Verdict.GemstoneWrong)
-    case (Outcome.Undecodable(_), _)                => Some(Verdict.GemstoneWrong)
-    case (Outcome.Rejected(_), Outcome.Accepted)    => Some(Verdict.SpecificationAmbiguous)
-    case (Outcome.Unsupported(_), _)                => Some(Verdict.SpecificationAmbiguous)
-    case (_, Outcome.Unsupported(_))                => Some(Verdict.SpecificationAmbiguous)
-    case (_, Outcome.Undecodable(_))                => Some(Verdict.SpecificationAmbiguous)
-    case (Outcome.Accepted, Outcome.Accepted)       => None
-    case (Outcome.Rejected(_), Outcome.Rejected(_)) => None
+  def verdict(module: Module, gemstone: Gemstone, reference: Outcome): Option[Verdict] =
+    (gemstone.outcome, reference) match {
+      case (Outcome.Accepted, Outcome.Rejected(_))    => Some(Verdict.GemstoneWrong)
+      case (Outcome.Undecodable(_), _)                => Some(Verdict.GemstoneWrong)
+      case (Outcome.Rejected(_), Outcome.Accepted)    => Some(rejection(module, gemstone.issues))
+      case (Outcome.Unsupported(_), _)                => Some(Verdict.SpecificationAmbiguous)
+      case (_, Outcome.Unsupported(_))                => Some(Verdict.SpecificationAmbiguous)
+      case (_, Outcome.Undecodable(_))                => Some(Verdict.SpecificationAmbiguous)
+      case (Outcome.Accepted, Outcome.Accepted)       => None
+      case (Outcome.Rejected(_), Outcome.Rejected(_)) => None
+    }
+
+  def rejection(module: Module, issues: Vec[Validation.Issue]): Verdict = {
+    val evidence = issues.map(issue => evidenceFor(module, issue))
+    if (evidence.contains(Verdict.SpirvValMisses)) Verdict.SpirvValMisses
+    else if (evidence.contains(Verdict.SpecificationAmbiguous)) Verdict.SpecificationAmbiguous
+    else Verdict.GemstoneWrong
   }
+
+  private def evidenceFor(module: Module, issue: Validation.Issue): Verdict = issue match {
+    case Validation.Issue.MissingKernelCapability => capability(module, Capability.Kernel)
+    case Validation.Issue.MissingShaderCapability => capability(module, Capability.Shader)
+    case Validation.Issue.MissingKernelEntryPoint | Validation.Issue.MissingGraphicsEntryPoint |
+        Validation.Issue.MissingGLComputeEntryPoint =>
+      if (declares(module, Capability.Linkage)) Verdict.GemstoneWrong else Verdict.SpirvValMisses
+    case Validation.Issue.MissingOpenCLMemoryModel | Validation.Issue.MissingGLSL450MemoryModel =>
+      Verdict.SpirvValMisses
+    case Validation.Issue.InvalidHeader(_)      => Verdict.SpirvValMisses
+    case Validation.Issue.UnsupportedVersion(_) => Verdict.SpecificationAmbiguous
+    case Validation.Issue.InvalidOperand(_)     => Verdict.SpecificationAmbiguous
+  }
+
+  private def capability(module: Module, capability: Int): Verdict = {
+    val fromEntryPoint = entryPointCapability(module).contains(capability)
+    val fromGrammar    = module.instructions.exists { instruction =>
+      InstructionRequirements.all.get(instruction.opcodeNumber.toInt).exists(requirements =>
+        requirements.capabilities.exists(name => name == capabilityName(capability))
+      )
+    }
+    if (fromEntryPoint || fromGrammar) Verdict.SpirvValMisses else Verdict.GemstoneWrong
+  }
+
+  private def capabilityName(capability: Int): String = capability match {
+    case Capability.Kernel => "Kernel"
+    case Capability.Shader => "Shader"
+    case _                 => ""
+  }
+
+  private def entryPointCapability(module: Module): Option[Int] =
+    module.instructions.iterator
+      .flatMap {
+        case Instruction.EntryPoint(executionModel = model) =>
+          Operand.unsigned(model).toInt match {
+            case ExecutionModel.Kernel                                                      => Some(Capability.Kernel)
+            case ExecutionModel.GLCompute | ExecutionModel.Vertex | ExecutionModel.Fragment =>
+              Some(Capability.Shader)
+            case _ => None
+          }
+        case _ => None
+      }
+      .nextOption()
+
+  private def declares(module: Module, capability: Int): Boolean =
+    module.instructions.exists {
+      case Instruction.Capability(declared) => Operand.unsigned(declared) == capability
+      case _                                => false
+    }
 
   def citation(gemstone: Outcome, reference: Outcome): String = (gemstone, reference) match {
     case (_, Outcome.Rejected(detail))    => detail

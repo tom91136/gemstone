@@ -1,27 +1,15 @@
 ; SPIR-V
 ; Version: 1.0
-; Generator: Khronos SPIR-V Tools Assembler; 0
-; Bound: 63
+; Generator: Khronos Glslang Reference Front End; 11
+; Bound: 15
 ; Schema: 0
                OpCapability Shader
           %1 = OpExtInstImport "GLSL.std.450"
                OpMemoryModel Logical GLSL450
-               OpEntryPoint GLCompute %2 "main"
-               OpExecutionMode %2 LocalSize 64 1 1
-               OpDecorate %_struct_11 BufferBlock
-               OpMemberDecorate %_struct_11 0 NonWritable
-               OpMemberDecorate %_struct_11 0 Offset 0
-               OpDecorate %12 NonWritable
-               OpDecorate %12 Binding 1
-               OpDecorate %12 DescriptorSet 0
+               OpEntryPoint GLCompute %4 "main"
        %void = OpTypeVoid
-         %21 = OpTypeFunction %void
-        %int = OpTypeInt 32 1
-%_runtimearr_int = OpTypeRuntimeArray %int
- %_struct_11 = OpTypeStruct %_runtimearr_int
-%_ptr_Uniform__struct_11 = OpTypePointer Uniform %_struct_11
-         %12 = OpVariable %_ptr_Uniform__struct_11 Uniform
-          %2 = OpFunction %void None %21
-         %41 = OpLabel
+          %3 = OpTypeFunction %void
+          %4 = OpFunction %void None %3
+          %5 = OpLabel
                OpReturn
                OpFunctionEnd
