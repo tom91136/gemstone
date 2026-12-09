@@ -80,6 +80,19 @@ if("python" IN_LIST languages)
     "${CMAKE_CURRENT_LIST_DIR}/python/triton_cases.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/pytest-triton.ini"
     DESTINATION data/interpreters/python COMPONENT architecture)
+  if("cupy" IN_LIST CONFORMANCE_INTERPRETER_PACKAGES)
+    install(FILES
+      "${CMAKE_CURRENT_LIST_DIR}/python/cupy_cases.py"
+      "${CMAKE_CURRENT_LIST_DIR}/python/cupy_cases_pytest.py"
+      "${CMAKE_CURRENT_LIST_DIR}/python/cupy.ini"
+      DESTINATION data/interpreters/python COMPONENT architecture)
+    install(FILES "${DEPENDENCY_CACHE}/cupy_tests/tests/conftest.py"
+      DESTINATION data/interpreters/python/cupy-tests COMPONENT architecture)
+    install(DIRECTORY
+      "${DEPENDENCY_CACHE}/cupy_tests/tests/cupy_tests"
+      "${DEPENDENCY_CACHE}/cupy_tests/tests/cupyx_tests"
+      DESTINATION data/interpreters/python/cupy-tests COMPONENT architecture)
+  endif()
 endif()
 if("triton" IN_LIST CONFORMANCE_INTERPRETER_PACKAGES)
   set(triton "${DEPENDENCY_CACHE}/triton")

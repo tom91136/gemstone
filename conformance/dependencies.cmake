@@ -52,6 +52,9 @@ pinned_dependency(babelstream SOURCE_ONLY
 pinned_dependency(triton SOURCE_ONLY
   URL https://github.com/triton-lang/triton/archive/refs/tags/v3.9.0.tar.gz
   URL_HASH SHA256=78fc9ff4403a856dce609c8529b6f341a7aaf331c2582ed7167949b40f864cd5)
+pinned_dependency(cupy_tests SOURCE_ONLY
+  URL https://files.pythonhosted.org/packages/dc/10/059a92d40b161ea24607c9e41a75098812ca7021f2b565524f87beba15c9/cupy-14.2.0.tar.gz
+  URL_HASH SHA256=cfed725e612178cfbdbf62f4a3a598b60edecbbca718c0d4580c21a16ae4a62c)
 pinned_dependency(minibude SOURCE_ONLY
   URL https://codeload.github.com/UoB-HPC/miniBUDE/tar.gz/2b23c27e80792f48fdf12a3ed232620160979e4c
   URL_HASH SHA256=5a24663d101873a376fdae03126e7778f361cddd5b65b4bc124414a8839d8543)

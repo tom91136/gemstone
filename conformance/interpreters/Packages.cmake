@@ -1,6 +1,6 @@
 # Interpreter-hosted packages. An environment is keyed by its lock file and shared by every route with a matching
 # backend; a package contributes one `cases` test program per entry in its program list.
-set(conformance_interpreter_packages numba nvml triton julia-cuda julia-amdgpu julia-oneapi)
+set(conformance_interpreter_packages numba nvml triton cupy julia-cuda julia-amdgpu julia-oneapi)
 
 set(conformance_interpreter_package_numba_language python)
 set(conformance_interpreter_package_numba_backend cuda)
@@ -33,6 +33,13 @@ set(conformance_interpreter_package_triton_tests
   tools/test_linear_layout.py
   tools/test_stable_toposort.py)
 
+set(conformance_interpreter_package_cupy_language python)
+set(conformance_interpreter_package_cupy_backend cuda)
+set(conformance_interpreter_package_cupy_environment python/requirements-cupy.txt)
+set(conformance_interpreter_package_cupy_programs python_cupy)
+set(conformance_interpreter_package_cupy_minimum_capability 75)
+set(conformance_interpreter_package_cupy_capability_script python/cupy_lowest_capability.py)
+
 set(conformance_interpreter_package_julia-cuda_language julia)
 set(conformance_interpreter_package_julia-cuda_backend cuda)
 set(conformance_interpreter_package_julia-cuda_environment julia/cuda)
@@ -60,6 +67,9 @@ set(conformance_interpreter_program_python_nvml_timeout 300)
 
 set(conformance_interpreter_program_python_triton_script python/triton_cases.py)
 set(conformance_interpreter_program_python_triton_timeout 1800)
+
+set(conformance_interpreter_program_python_cupy_script python/cupy_cases.py)
+set(conformance_interpreter_program_python_cupy_timeout 900)
 
 set(conformance_interpreter_program_julia_babelstream_cuda_script julia/babelstream.jl)
 set(conformance_interpreter_program_julia_babelstream_cuda_project babelstream)
@@ -90,7 +100,7 @@ set(conformance_interpreter_program_julia_tests_oneapi_timeout ${conformance_jul
 
 # Programs are listed in the order their cases run: an inventory first, then the benchmark, then package suites.
 set(conformance_interpreter_programs
-  python_numba python_nvml python_triton
+  python_numba python_nvml python_triton python_cupy
   julia_babelstream_cuda julia_tests_cuda
   julia_babelstream_amdgpu julia_tests_amdgpu
   julia_babelstream_oneapi julia_tests_oneapi)

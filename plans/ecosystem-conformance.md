@@ -1,6 +1,6 @@
 # Ecosystem conformance
 
-Status: in progress. Step 1 is done. Step 2 (Numba) passes on the real RTX 4060 Ti: in Run I, 1999 cases pass, 63 skip, and none fail, of 2062 (direct route). On the emulated `cuda-ptx/sm_89` route, Run N passes 1999, skips 63, and fails none of 2062, matching Run I, so every Run J failure is repaired on the current main. Step 3 (Julia) has partial results: BabelStream passes on the emulated `cuda-ptx` routes, the four CUDA.jl `core` cases pass on emulated `cuda-ptx/sm_89` (Run P), the `hip/gfx1030` route runs `device/array` and `device/execution_control` and passes both, and on `levelzero` the oneAPI.jl `array`, `execution`, `device/intrinsics` (Run K) and `unions` (Run O) cases pass, while `fft` fails inside oneMKL's OpenCL-based GPU kernel generator, `kernelinterface` fails its partial-width sub-group barrier cases, and `onemkl` stops at an Intel sub-group shuffle that only part of a sub-group reaches (Run O). Step 7 has started: its NVML half is done, and AMD SMI remains. Step 5 (Triton) passes on the real RTX 4060 Ti and on the emulated `cuda-sass/sm_89` route (Runs L and M); no AMD target ran. Steps 4 and 6 have not started. It depends on `concurrency-checking.md` steps 1 and 2 to classify failures, which are done (its steps 3 to 7 are not marked done). Step 7 depends on `machine-identity.md`, whose steps 1 to 5 are marked done.
+Status: in progress. Step 1 is done. Step 2 (Numba) passes on the real RTX 4060 Ti: in Run I, 1999 cases pass, 63 skip, and none fail, of 2062 (direct route). On the emulated `cuda-ptx/sm_89` route, Run N passes 1999, skips 63, and fails none of 2062, matching Run I, so every Run J failure is repaired on the current main. Step 3 (Julia) has partial results: BabelStream passes on the emulated `cuda-ptx` routes, the four CUDA.jl `core` cases pass on emulated `cuda-ptx/sm_89` (Run P), the `hip/gfx1030` route runs `device/array` and `device/execution_control` and passes both, and on `levelzero` the oneAPI.jl `array`, `execution`, `device/intrinsics` (Run K) and `unions` (Run O) cases pass, while `fft` fails inside oneMKL's OpenCL-based GPU kernel generator, `kernelinterface` fails its partial-width sub-group barrier cases, and `onemkl` stops at an Intel sub-group shuffle that only part of a sub-group reaches (Run O). Step 7 has started: its NVML half is done, and AMD SMI remains. Step 5 (Triton) passes on the real RTX 4060 Ti and on the emulated `cuda-sass/sm_89` route (Runs L and M); no AMD target ran. Step 6 has not started. It depends on `concurrency-checking.md` steps 1 and 2 to classify failures, which are done (its steps 3 to 7 are not marked done). Step 7 depends on `machine-identity.md`, whose steps 1 to 5 are marked done.
 
 Each result below names the route or real device it ran on and identifies its run; run logs are not kept in the repository, so the run IDs below are the stable references. Runs A to D lived under the worktree's `target/conformance/emulated/direct/`. Paths that begin with a route name, such as `cuda-ptx-sm_89/`, are relative to the run directory:
 
@@ -156,12 +156,21 @@ Measured with `du` in the t47 lane:
 
 - Standalone CPython 3.12.16: 234 MB.
 - Numba environment: 551 MB. The wheels cache is a separate directory, 163 MB.
+- CuPy environment: 2.3 GB. The wheels cache is a separate directory, 1.3 GB. The CuPy test tree from the sdist is 4.6 MB.
 - Standalone Julia 1.13.4: 1.1 GB.
 - Julia depots: CUDA.jl 5.0 GB, AMDGPU.jl 1.2 GB, oneAPI.jl 3.3 GB.
 
 ### 4. CuPy
 
 - Array, kernel, and maths-library tests, on CUDA first.
+- Completed:
+  - The CuPy environment is pinned by `conformance/interpreters/python/requirements-cupy.txt` (hashed): CuPy 14.2.0 (`cupy-cuda13x`), the CUDA 13.3 toolkit wheels it loads (NVRTC and cuBLAS, cuFFT, cuRAND, cuSPARSE, cuSOLVER), nvcc 13.3.73 for the tests that gate on it, numpy 2.4.6, scipy 1.17.1, pytest 9.2.0, hypothesis 6.54.6, mpmath and packaging. numpy 2.5 changes the take out-type check the suite expects, so the pin stays at 2.4.6.
+  - The CuPy wheel ships no test suite, so the `cupy` sdist is pinned in `conformance/dependencies.cmake` (`cupy_tests`, sha256 cfed725e...) and its `tests/cupy_tests`, `tests/cupyx_tests` and `conftest.py` install beside the cases as `cupy-tests/`.
+  - `python_cupy` speaks the cases protocol: `inventory/cupy` records the driver libraries CuPy loads and the libcuda entry points it resolves (and fails when one is missing), `smoke/cupy_vector_add` runs a RawKernel, and every other case is one of the package's own pytest ids. CuPy's pytest options are shipped as `cupy.ini`.
+  - Some CuPy parameter ids embed an array repr with a newline, so the cases script backslash-escapes identities across the driver's line-oriented listing and unescapes them before pytest; a pytest plugin writes the raw ids as JSON lines during listing.
+  - Bounded selection (`interpreters-bounded.toml`): 314 pytest cases over array (`test_ndarray.py`, `test_ndarray_reduction.py`), kernel (`test_raw.py`, `test_userkernel.py`) and maths-library (`test_matmul.py`, `test_fft.py`, `test_distributions.py`, `test_solve.py`, `test_curand.py`) modules.
+  - Run K, real RTX 4060 Ti, direct `cuda-ptx/sm_89`: `conformance: 304 passed (0 completion only), 12 skipped, 0 failed (0 time limit), 0 not run of 316 cases in 27.7 s` (run `run-1796835405844395891-0`). The 12 skips are the cooperative `TestRawGridSync` cases. `inventory/cupy` reports driver API 13050, 25 libcuda entry points resolved and none missing; `smoke/cupy_vector_add` passes.
+- Remaining: the emulated `cuda-ptx/sm_89` run, the classification of its failures, and the cost and memory entries. The `python_cupy` entries in `ShardCosts.cmake` are provisional (the Numba bounded cost and memory) until that run measures them.
 
 ### 5. Triton
 
