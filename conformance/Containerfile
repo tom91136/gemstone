@@ -347,7 +347,8 @@ RUN printf '%s\n' /opt/rocm/lib /opt/rocm/llvm/lib \
 FROM ubuntu-build-base AS rocm-libraries-source
 ARG ROCM_LIBRARIES_URL
 ARG ROCM_LIBRARIES_SHA256
-RUN apt-install curl
+RUN apt-install curl patch
+COPY patches/rocblas-gfx1013-processor.patch /tmp/rocblas-gfx1013-processor.patch
 RUN curl -fsSL "${ROCM_LIBRARIES_URL}" -o /tmp/rocm-libraries.tar.gz \
     && echo "${ROCM_LIBRARIES_SHA256}  /tmp/rocm-libraries.tar.gz" | sha256sum --check --strict \
     && mkdir /rocm-libraries \
@@ -356,7 +357,8 @@ RUN curl -fsSL "${ROCM_LIBRARIES_URL}" -o /tmp/rocm-libraries.tar.gz \
        '*/projects/rocprim/*' '*/projects/hipcub/*' '*/projects/rocthrust/*' '*/projects/rocrand/*' \
        '*/projects/hiprand/*' '*/projects/rocfft/*' '*/projects/rocblas/*' '*/projects/rocsparse/*' \
        '*/projects/rocsolver/*' \
-    && rm /tmp/rocm-libraries.tar.gz
+    && rm /tmp/rocm-libraries.tar.gz \
+    && patch --batch --fuzz=0 -d /rocm-libraries/projects/rocblas -p1 < /tmp/rocblas-gfx1013-processor.patch
 
 # Every math library the conformance cases use is built from one rocm-libraries commit against the packaged HIP headers,
 # into /opt/rocm over hip-dev, for the architectures of the route being built. The packaged math libraries are not

@@ -3,6 +3,7 @@
 !patches/
 !patches/hip-device-lib-decls.patch
 !patches/libgomp-default-device.patch
+!patches/rocblas-gfx1013-processor.patch
 !apt-install
 !cmake/
 !cmake/Sysroot.cmake
