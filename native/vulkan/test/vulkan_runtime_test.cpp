@@ -1198,6 +1198,88 @@ TEST_CASE("Vulkan dispatch uses persistent memory and preserves descriptor alias
   vkDestroyDescriptorSetLayout(runtime.device, layout, nullptr);
 }
 
+TEST_CASE("Vulkan graphics submissions name the queue's device") {
+  const gemstone_test::Environment deviceCount(gemstone::environment::DeviceCount, "2");
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+
+  VkInstance instance = VK_NULL_HANDLE;
+  VkInstanceCreateInfo instanceInfo{};
+  instanceInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
+  REQUIRE(vkCreateInstance(&instanceInfo, nullptr, &instance) == VK_SUCCESS);
+  uint32_t count = 2;
+  std::array<VkPhysicalDevice, 2> physical{};
+  REQUIRE(vkEnumeratePhysicalDevices(instance, &count, physical.data()) == VK_SUCCESS);
+  REQUIRE(count == 2);
+
+  const float priority = 1.0F;
+  VkDeviceQueueCreateInfo queueInfo{};
+  queueInfo.sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO;
+  queueInfo.queueCount = 1;
+  queueInfo.pQueuePriorities = &priority;
+  VkDeviceCreateInfo deviceInfo{};
+  deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
+  deviceInfo.queueCreateInfoCount = 1;
+  deviceInfo.pQueueCreateInfos = &queueInfo;
+  VkDevice device = VK_NULL_HANDLE;
+  REQUIRE(vkCreateDevice(physical[1], &deviceInfo, nullptr, &device) == VK_SUCCESS);
+  VkQueue queue = VK_NULL_HANDLE;
+  vkGetDeviceQueue(device, 0, 0, &queue);
+  REQUIRE(queue != VK_NULL_HANDLE);
+
+  VkCommandPoolCreateInfo poolInfo{};
+  poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+  VkCommandPool pool = VK_NULL_HANDLE;
+  REQUIRE(vkCreateCommandPool(device, &poolInfo, nullptr, &pool) == VK_SUCCESS);
+  VkCommandBufferAllocateInfo bufferAllocate{};
+  bufferAllocate.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+  bufferAllocate.commandPool = pool;
+  bufferAllocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+  bufferAllocate.commandBufferCount = 1;
+  VkCommandBuffer command = VK_NULL_HANDLE;
+  REQUIRE(vkAllocateCommandBuffers(device, &bufferAllocate, &command) == VK_SUCCESS);
+  VkCommandBufferBeginInfo begin{};
+  begin.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+  REQUIRE(vkBeginCommandBuffer(command, &begin) == VK_SUCCESS);
+
+  VkImageCreateInfo imageInfo{};
+  imageInfo.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  imageInfo.imageType = VK_IMAGE_TYPE_2D;
+  imageInfo.format = VK_FORMAT_R32_UINT;
+  imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
+  imageInfo.extent = {.width = 4, .height = 4, .depth = 1};
+  imageInfo.mipLevels = 1;
+  imageInfo.arrayLayers = 1;
+  imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
+  imageInfo.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  VkImage image = VK_NULL_HANDLE;
+  REQUIRE(vkCreateImage(device, &imageInfo, nullptr, &image) == VK_SUCCESS);
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(device, image, &requirements);
+  VkMemoryAllocateInfo memoryInfo{};
+  memoryInfo.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+  memoryInfo.allocationSize = requirements.size;
+  VkDeviceMemory memory = VK_NULL_HANDLE;
+  REQUIRE(vkAllocateMemory(device, &memoryInfo, nullptr, &memory) == VK_SUCCESS);
+  REQUIRE(vkBindImageMemory(device, image, memory, 0) == VK_SUCCESS);
+
+  VkClearColorValue clear{};
+  const VkImageSubresourceRange range{
+      .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1};
+  vkCmdClearColorImage(command, image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
+  REQUIRE(vkEndCommandBuffer(command) == VK_SUCCESS);
+  const VkSubmitInfo submit{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &command};
+  REQUIRE(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS);
+  REQUIRE(vkQueueWaitIdle(queue) == VK_SUCCESS);
+  CHECK(fixture.lastGraphicsDevice() == 1);
+
+  vkDestroyImage(device, image, nullptr);
+  vkFreeMemory(device, memory, nullptr);
+  vkDestroyCommandPool(device, pool, nullptr);
+  vkDestroyDevice(device, nullptr);
+  vkDestroyInstance(instance, nullptr);
+}
+
 TEST_CASE("Vulkan descriptor pool capacity is restored by reset") {
   VkDescriptorPoolCreateInfo poolInfo{};
   poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;

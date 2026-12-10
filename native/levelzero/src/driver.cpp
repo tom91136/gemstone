@@ -329,13 +329,7 @@ template <class T, class H> T *cast(H handle) {
 
 uint32_t deviceOrdinal(const Device *device) { return device ? static_cast<uint32_t>(device - globalDevices.data()) : 0; }
 
-// Level Zero memory is allocated from a context and is accessible by every device in it.
-uint32_t contextDevices(const Context *context) {
-  uint32_t devices = 0;
-  for (const auto *device : context->devices)
-    devices |= uint32_t{1} << deviceOrdinal(device);
-  return devices;
-}
+uint32_t contextDevices(const Context *context) { return gemstone::deviceMask(context->devices, deviceOrdinal); }
 
 ze_result_t checkVersion(ze_api_version_t version, const void *table) {
   if (!table) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;

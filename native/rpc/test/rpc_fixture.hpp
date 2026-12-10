@@ -308,7 +308,6 @@ public:
     GEMSTONE_RPC_REQUIRE(found != allocationAddresses.end());
     GEMSTONE_RPC_REQUIRE(hostBacked.at(found->first));
   }
-  /** The device set registered for the allocation containing `pointer`, if one is registered. */
   std::optional<uint32_t> allocationDevicesOf(const void *pointer) {
     std::scoped_lock const lock(stateMutex);
     const auto found = allocationAt(pointer);
@@ -316,7 +315,6 @@ public:
     const auto devices = allocationDevices.find(found->first);
     return devices == allocationDevices.end() ? std::nullopt : std::optional<uint32_t>(devices->second);
   }
-  /** The device set of every RegisterAllocationAddress request so far, in order. */
   std::vector<uint32_t> registeredDeviceSets() {
     std::scoped_lock const lock(stateMutex);
     return registrationDevices;
@@ -383,6 +381,10 @@ public:
   uint32_t grants() {
     std::scoped_lock const lock(stateMutex);
     return deviceGrants;
+  }
+  uint32_t lastGraphicsDevice() {
+    std::scoped_lock const lock(stateMutex);
+    return graphicsDevice;
   }
   void failNextCompletion(FailureKind kind = FailureKind::Failed) {
     completionKind = kind;
@@ -807,6 +809,17 @@ private:
       } else if (operationTag == operation::Launch) {
         launch(payload);
         encodePayload(result, CompletionId{static_cast<int64_t>(completionId)});
+      } else if (operationTag == operation::SubmitGraphics) {
+        GEMSTONE_RPC_REQUIRE(!active);
+        const auto request = decodePayload<SubmitGraphics>(payload);
+        graphicsDevice = static_cast<uint32_t>(request.device.value);
+        outputId = 0;
+        ranges.clear();
+        ++completionId;
+        polls = 0;
+        active = true;
+        completed = false;
+        encodePayload(result, CompletionId{static_cast<int64_t>(completionId)});
       } else if (operationTag == operation::QueryCompletion) {
         const auto request = decodePayload<QueryCompletion>(payload);
         GEMSTONE_RPC_REQUIRE(std::cmp_equal(request.completion.value, completionId));
@@ -1182,6 +1195,7 @@ private:
   std::map<uint64_t, uint32_t> allocationDevices;
   std::vector<uint32_t> registrationDevices;
   uint32_t launchDevice = 0;
+  uint32_t graphicsDevice = 0;
   uint32_t deviceGrants = 0;
   bool accessDenied = false;
   std::map<std::string, std::pair<uint64_t, std::vector<uint8_t>>> expectedGlobals;

@@ -665,13 +665,7 @@ bool validDevice(cl_device_id value) { return checked(value) != nullptr; }
 
 uint32_t deviceOrdinal(cl_device_id value) { return value->ordinal; }
 
-// A context's memory objects are accessible by every device in the context.
-uint32_t contextDevices(const _cl_context *value) {
-  uint32_t devices = 0;
-  for (const auto *device : value->devices)
-    devices |= uint32_t{1} << device->ordinal;
-  return devices;
-}
+uint32_t contextDevices(const _cl_context *value) { return gemstone::deviceMask(value->devices, deviceOrdinal); }
 
 bool coveredBy(const _cl_device_id *device, cl_uint count, const cl_device_id *devices) {
   if (count == 0) return true;

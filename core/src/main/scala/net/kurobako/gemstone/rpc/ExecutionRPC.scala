@@ -270,9 +270,9 @@ object ExecutionRPC {
         entry: NonEmpty[String],
         stage: ShaderStageKind,
         constants: Vec[SpecializationConstant]
-    )                                                     extends Operation[PreparedShader]
-    case SubmitGraphics(submission: GraphicsSubmission)   extends Operation[CompletionId]
-    case ReadGraphicsStatistics(completion: CompletionId) extends Operation[GraphicsStatistics]
+    )                                                                          extends Operation[PreparedShader]
+    case SubmitGraphics(submission: GraphicsSubmission, device: Int in 0 ~ 15) extends Operation[CompletionId]
+    case ReadGraphicsStatistics(completion: CompletionId)                      extends Operation[GraphicsStatistics]
     case UnloadProgram(program: ProgramId)
         extends Operation[Unit]
     case DescribeProgram(program: ProgramId)

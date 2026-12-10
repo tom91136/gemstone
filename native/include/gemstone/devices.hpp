@@ -48,6 +48,13 @@ private:
   std::array<uint64_t, MaximumDeviceCount> usedBytes{};
 };
 
+template <typename Handles, typename Ordinal> uint32_t deviceMask(const Handles &devices, Ordinal ordinal) {
+  uint32_t mask = 0;
+  for (const auto *device : devices)
+    mask |= uint32_t{1} << ordinal(device);
+  return mask;
+}
+
 /** Directed peer access: `from` may access memory of `to`. */
 class PeerAccess {
 public:
@@ -70,7 +77,6 @@ public:
     for (uint32_t other = 0; other < MaximumDeviceCount; ++other)
       granted[device][other] = granted[other][device] = false;
   }
-  /** The devices that may access memory of `device`: itself, and every device granted access to it. */
   uint32_t mask(uint32_t device) const {
     std::scoped_lock const lock(mutex);
     uint32_t result = uint32_t{1} << device;

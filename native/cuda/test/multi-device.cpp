@@ -179,12 +179,73 @@ TEST_CASE("CUDA allocations carry their device and peer grants", "[cuda][multi-d
   REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
   REQUIRE(cuCtxEnablePeerAccess(second, 0) == CUDA_SUCCESS);
   CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(device)) == std::optional<uint32_t>((1U << 0) | (1U << 1)));
+  REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
+  CUdeviceptr later = 0;
+  REQUIRE(cuMemAlloc_v2(&later, 4096) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(later)) == std::optional<uint32_t>((1U << 0) | (1U << 1)));
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
   REQUIRE(cuCtxDisablePeerAccess(second) == CUDA_SUCCESS);
   CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(device)) == std::optional<uint32_t>(1U << 1));
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(later)) == std::optional<uint32_t>(1U << 1));
 
+  REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(later) == CUDA_SUCCESS);
   REQUIRE(cuMemFreeHost(host) == CUDA_SUCCESS);
   REQUIRE(cuMemFree_v2(managed) == CUDA_SUCCESS);
   REQUIRE(cuMemFree_v2(device) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA driver peer grants are per context pair", "[cuda][multi-device]") {
+  auto *const first = createContext(0);
+  auto *const sibling = createContext(0);
+  auto *const peer = createContext(1);
+
+  REQUIRE(cuCtxSetCurrent(peer) == CUDA_SUCCESS);
+  CUdeviceptr buffer = 0;
+  REQUIRE(cuMemAlloc_v2(&buffer, 4096) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(buffer)) == std::optional<uint32_t>(1U << 1));
+
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  REQUIRE(cuCtxEnablePeerAccess(peer, 0) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(buffer)) == std::optional<uint32_t>((1U << 0) | (1U << 1)));
+
+  REQUIRE(cuCtxSetCurrent(sibling) == CUDA_SUCCESS);
+  REQUIRE(cuCtxEnablePeerAccess(peer, 0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDisablePeerAccess(peer) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(buffer)) == std::optional<uint32_t>((1U << 0) | (1U << 1)));
+
+  REQUIRE(cuCtxDestroy_v2(sibling) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(buffer)) == std::optional<uint32_t>(1U << 1));
+
+  REQUIRE(cuCtxSetCurrent(peer) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(buffer) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(peer) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA pool reuse rebinds a block to the allocating device", "[cuda][multi-device]") {
+  auto *const first = createContext(0);
+  auto *const second = createContext(1);
+  constexpr size_t Size = 0x4321;
+
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  CUdeviceptr block = 0;
+  REQUIRE(cuMemAllocAsync(&block, Size, nullptr) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(block)) == std::optional<uint32_t>(1U << 0));
+  REQUIRE(cuMemFreeAsync(block, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+
+  REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
+  CUdeviceptr reused = 0;
+  REQUIRE(cuMemAllocAsync(&reused, Size, nullptr) == CUDA_SUCCESS);
+  CHECK(reused == block);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(reused)) == std::optional<uint32_t>(1U << 1));
+  REQUIRE(cuMemFreeAsync(reused, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+
   CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
 }

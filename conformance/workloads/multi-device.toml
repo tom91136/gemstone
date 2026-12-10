@@ -1,0 +1,14 @@
+# Multi-device verification: the cases the conformance driver runs with two emulated devices.
+include_programs = ["levelzero_cts_test_device", "levelzero_cts_test_copy", "vendor_hip_examples"]
+include_cases = [
+  "TestAffinity.*",
+  "TestDeviceHierarchy.*",
+  "zeP2PContextCopyTests.*",
+  "vendor/hip/rocm-examples/HIP-Basic/multi_gpu_data_transfer",
+  "vendor/hip/rocm-examples/Libraries/rocFFT/multi_gpu",
+]
+levelzero_cases = [
+  "TestAffinity.*",
+  "TestDeviceHierarchy.*",
+  "zeP2PContextCopyTests.*",
+]

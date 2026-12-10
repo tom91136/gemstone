@@ -44,15 +44,18 @@ class GraphicsSubmissionSuite extends Suite {
         GraphicsOffset(0, 0, 0),
         image.extent
       )
-      val completion = right(service.submitGraphics(GraphicsSubmission(Vec(
-        GraphicsCommand.ClearColour(image, area, Vec(0x3f800000, 0, 0, 0x3f800000)),
-        GraphicsCommand.CopyBufferImage(
-          GraphicsRange(id, 16L, 8L),
-          image,
-          Vec(copy),
-          false
-        )
-      ))))
+      val completion = right(service.submitGraphics(
+        GraphicsSubmission(Vec(
+          GraphicsCommand.ClearColour(image, area, Vec(0x3f800000, 0, 0, 0x3f800000)),
+          GraphicsCommand.CopyBufferImage(
+            GraphicsRange(id, 16L, 8L),
+            image,
+            Vec(copy),
+            false
+          )
+        )),
+        0
+      ))
       right(service.awaitCompletion(completion))
       right(service.releaseAllocation(unrelated))
       assertEquals(right(service.readGraphicsStatistics(completion)).occlusionSamples.raw, 0L)
@@ -106,15 +109,18 @@ class GraphicsSubmissionSuite extends Suite {
         offset = GraphicsOffset(0, 0, 0),
         extent = GraphicsExtent(1, 1, 1)
       )
-      val completion = right(service.submitGraphics(GraphicsSubmission(Vec(
-        GraphicsCommand.ClearColour(image, GraphicsRect(0, 0, 2, 2), Vec(0x3f800000, 0, 0, 0x3f800000)),
-        GraphicsCommand.CopyBufferImage(
-          buffer = GraphicsRange(id, 96L, 8L),
-          image = image,
-          regions = Vec(copy),
-          toImage = false
-        )
-      ))))
+      val completion = right(service.submitGraphics(
+        GraphicsSubmission(Vec(
+          GraphicsCommand.ClearColour(image, GraphicsRect(0, 0, 2, 2), Vec(0x3f800000, 0, 0, 0x3f800000)),
+          GraphicsCommand.CopyBufferImage(
+            buffer = GraphicsRange(id, 96L, 8L),
+            image = image,
+            regions = Vec(copy),
+            toImage = false
+          )
+        )),
+        0
+      ))
       right(service.awaitCompletion(completion))
       val texel = Vec[Byte](-1, 0, 0, -1)
       for (offset <- Seq(0, 4, 16, 20, 40, 44, 56, 60)) {
@@ -133,11 +139,14 @@ class GraphicsSubmissionSuite extends Suite {
           image.copy(levels = Vec.nonEmpty(base, mip.copy(layerPitch = Long.MaxValue)))
         )
       )
-        assert(service.submitGraphics(GraphicsSubmission(Vec(GraphicsCommand.ClearColour(
-          invalid,
-          area,
-          Vec(0, 0, 0, 0)
-        )))).isLeft)
+        assert(service.submitGraphics(
+          GraphicsSubmission(Vec(GraphicsCommand.ClearColour(
+            invalid,
+            area,
+            Vec(0, 0, 0, 0)
+          ))),
+          0
+        ).isLeft)
       assertEquals(right(service.read(AllocationRange(id, 0L, 128))), Vec.from(expected))
       right(service.releaseAllocation(id))
     }
@@ -154,11 +163,14 @@ class GraphicsSubmissionSuite extends Suite {
         format = format,
         volume = false
       )
-      assert(service.submitGraphics(GraphicsSubmission(Vec(GraphicsCommand.ClearColour(
-        image,
-        area,
-        Vec(0, 0, 0, 0)
-      )))).isLeft)
+      assert(service.submitGraphics(
+        GraphicsSubmission(Vec(GraphicsCommand.ClearColour(
+          image,
+          area,
+          Vec(0, 0, 0, 0)
+        ))),
+        0
+      ).isLeft)
       assertEquals(right(service.read(AllocationRange(id, 0L, 8))).toVector, Vector.fill(8)(0.toByte))
       right(service.releaseAllocation(id))
     }

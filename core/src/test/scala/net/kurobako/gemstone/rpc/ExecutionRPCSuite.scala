@@ -138,7 +138,7 @@ class ExecutionRPCSuite extends Suite {
       ShaderStageKind.Fragment,
       Vec(SpecializationConstant(Binary32(101L), Vec[Byte](1, 2, 3, 4)))
     ),
-    Operation.SubmitGraphics(GraphicsSubmission(Vec.empty)),
+    Operation.SubmitGraphics(GraphicsSubmission(Vec.empty), 0),
     Operation.ReadGraphicsStatistics(completion),
     Operation.UnloadProgram(program),
     Operation.DescribeProgram(program),

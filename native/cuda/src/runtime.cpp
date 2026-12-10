@@ -816,10 +816,14 @@ bool contextRetired(CUcontext context) {
   return retiredContexts.contains(context);
 }
 
-int contextDevice(CUcontext context) {
-  std::scoped_lock const lock{contextMutex};
+int contextDeviceLocked(CUcontext context) {
   const auto found = contexts.find(context);
   return found == contexts.end() ? -1 : found->second;
+}
+
+int contextDevice(CUcontext context) {
+  std::scoped_lock const lock{contextMutex};
+  return contextDeviceLocked(context);
 }
 
 int activeDevice() {
@@ -849,22 +853,26 @@ uint32_t contextUidOf(CUcontext context) {
 
 // Allocation metadata is populated by successful driver RPC lifecycle hooks and
 // local managed/host allocation paths, never inferred from virtual addresses.
+enum class AllocationKind { Device, Host, Managed, Imported, Shared };
+
 struct PointerMetadata {
   CUdeviceptr base;
   uint64_t size;
   uint64_t id;
   CUcontext context;
   const void *module;
-  bool host;
-  bool managed;
+  AllocationKind kind;
   int device;
-  bool imported = false;
+  bool host() const { return kind == AllocationKind::Host; }
+  bool managed() const { return kind == AllocationKind::Managed; }
+  bool imported() const { return kind == AllocationKind::Imported; }
 };
 std::mutex pointerMutex;
 std::vector<PointerMetadata> pointers;
 
-CUresult trackPointer(CUdeviceptr pointer, size_t size, uint64_t allocationId, const void *module, bool host, bool managed,
-                      bool imported = false) {
+bool deviceScoped(AllocationKind kind) { return kind == AllocationKind::Device; }
+
+CUresult trackPointer(CUdeviceptr pointer, size_t size, uint64_t allocationId, const void *module, AllocationKind kind) {
   if (pointer == 0 || size == 0 || allocationId == 0 || size > UINT64_MAX - pointer) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{pointerMutex};
   for (const auto &p : pointers) {
@@ -872,19 +880,12 @@ CUresult trackPointer(CUdeviceptr pointer, size_t size, uint64_t allocationId, c
     if (pointer < p.base + p.size && p.base < pointer + size) return CUDA_ERROR_INVALID_VALUE;
   }
   const auto device = std::max(activeDevice(), 0);
-  const bool charged = !host && !managed;
+  const bool charged = deviceScoped(kind);
   if (charged && !deviceLedger.tryCharge(physicalDevice(device), size, deviceSpec().totalGlobalMemoryBytes))
     return CUDA_ERROR_OUT_OF_MEMORY;
   try {
-    pointers.push_back(PointerMetadata{.base = pointer,
-                                       .size = size,
-                                       .id = allocationId,
-                                       .context = activeContext(),
-                                       .module = module,
-                                       .host = host,
-                                       .managed = managed,
-                                       .device = device,
-                                       .imported = imported});
+    pointers.push_back(PointerMetadata{
+        .base = pointer, .size = size, .id = allocationId, .context = activeContext(), .module = module, .kind = kind, .device = device});
   } catch (const std::exception &) {
     if (charged) deviceLedger.refund(physicalDevice(device), size);
     return CUDA_ERROR_UNKNOWN;
@@ -896,7 +897,7 @@ template <class Predicate> void untrackPointers(Predicate predicate) {
   std::scoped_lock const lock{pointerMutex};
   std::erase_if(pointers, [&](const PointerMetadata &p) {
     if (!predicate(p)) return false;
-    if (!p.host && !p.managed && !p.imported) deviceLedger.refund(physicalDevice(p.device), p.size);
+    if (deviceScoped(p.kind)) deviceLedger.refund(physicalDevice(p.device), p.size);
     return true;
   });
 }
@@ -949,7 +950,7 @@ std::optional<PointerBinding> pointerBinding(CUdeviceptr pointer) {
 
 bool devicePointer(CUdeviceptr pointer) {
   const auto metadata = pointerMetadata(pointer);
-  return metadata && !metadata->host;
+  return metadata && !metadata->host();
 }
 
 ClientManager executionManager;
@@ -972,10 +973,41 @@ CUresult executionReady() noexcept {
   }
 }
 
-std::optional<uint64_t> bindAllocation(size_t size, uintptr_t address, bool hostBacked, uint32_t devices = AllDevices,
+std::mutex peerAccessMutex;
+std::map<CUcontext, std::set<CUcontext>> contextPeerGrants;
+
+uint32_t peerDevicesLocked(int device) {
+  uint32_t devices = peerAccess.mask(static_cast<uint32_t>(device));
+  {
+    std::scoped_lock const lock{contextMutex};
+    for (const auto &[from, peers] : contextPeerGrants) {
+      const auto fromDevice = contextDeviceLocked(from);
+      if (fromDevice < 0) continue;
+      for (const auto to : peers) {
+        const auto toDevice = contextDeviceLocked(to);
+        if (toDevice >= 0 && physicalDevice(toDevice) == static_cast<uint32_t>(device))
+          devices |= uint32_t{1} << physicalDevice(fromDevice);
+      }
+    }
+  }
+  return devices;
+}
+
+uint32_t peerDevices(int device) {
+  std::scoped_lock const guard{peerAccessMutex};
+  return peerDevicesLocked(device);
+}
+
+uint32_t allocationDevices(AllocationKind kind, uint32_t device) {
+  return deviceScoped(kind) ? peerDevices(static_cast<int>(device)) : AllDevices;
+}
+
+std::optional<uint64_t> bindAllocation(size_t size, uintptr_t address, bool hostBacked, AllocationKind kind,
                                        gemstone::execution::Error *failure = nullptr) noexcept {
   try {
-    if (const auto id = registerAllocation(*client, size, reinterpret_cast<const void *>(address), hostBacked, devices, failure))
+    const auto owner = physicalDevice(std::max(activeDevice(), 0));
+    if (const auto id =
+            registerAllocation(*client, size, reinterpret_cast<const void *>(address), hostBacked, allocationDevices(kind, owner), failure))
       return static_cast<uint64_t>(id->value);
     return std::nullopt;
   } catch (...) {
@@ -983,37 +1015,31 @@ std::optional<uint64_t> bindAllocation(size_t size, uintptr_t address, bool host
   }
 }
 
-uint32_t peerDevices(int device) { return peerAccess.mask(static_cast<uint32_t>(device)); }
-
-// Grants are directed: memory of `to` becomes accessible to dispatches of `from`.
-void refreshPeerDevices(uint32_t device) {
+void refreshPeerDevicesLocked(uint32_t device) {
   if (!client) return;
   std::vector<uint64_t> allocations;
   {
     std::scoped_lock const lock{pointerMutex};
     for (const auto &pointer : pointers)
-      if (!pointer.host && !pointer.managed && !pointer.imported && physicalDevice(pointer.device) == device)
-        allocations.push_back(pointer.id);
+      if (deviceScoped(pointer.kind) && physicalDevice(pointer.device) == device) allocations.push_back(pointer.id);
   }
-  const auto devices = peerDevices(static_cast<int>(device));
+  const auto devices = peerDevicesLocked(static_cast<int>(device));
   for (const auto id : allocations)
     (void)client->call(
         SetAllocationDevices{.allocation = AllocationId{static_cast<int64_t>(id)}, .devices = static_cast<int32_t>(devices)});
 }
 
-std::mutex peerAccessMutex;
-
 CUresult enablePeerAccess(int from, int to) {
   std::scoped_lock const guard{peerAccessMutex};
   if (!peerAccess.enable(physicalDevice(from), physicalDevice(to))) return CUDA_ERROR_PEER_ACCESS_ALREADY_ENABLED;
-  refreshPeerDevices(physicalDevice(to));
+  refreshPeerDevicesLocked(physicalDevice(to));
   return CUDA_SUCCESS;
 }
 
 CUresult disablePeerAccess(int from, int to) {
   std::scoped_lock const guard{peerAccessMutex};
   if (!peerAccess.disable(physicalDevice(from), physicalDevice(to))) return CUDA_ERROR_PEER_ACCESS_NOT_ENABLED;
-  refreshPeerDevices(physicalDevice(to));
+  refreshPeerDevicesLocked(physicalDevice(to));
   return CUDA_SUCCESS;
 }
 
@@ -1021,7 +1047,34 @@ void clearPeerAccess(uint32_t device) {
   std::scoped_lock const guard{peerAccessMutex};
   peerAccess.clear(device);
   for (int other = 0; other < deviceCountValue(); ++other)
-    refreshPeerDevices(physicalDevice(other));
+    refreshPeerDevicesLocked(physicalDevice(other));
+}
+
+void clearContextPeerAccess(CUcontext context) {
+  std::scoped_lock const guard{peerAccessMutex};
+  for (auto entry = contextPeerGrants.begin(); entry != contextPeerGrants.end();) {
+    entry->second.erase(context);
+    if (entry->first == context || entry->second.empty()) entry = contextPeerGrants.erase(entry);
+    else ++entry;
+  }
+  for (int other = 0; other < deviceCountValue(); ++other)
+    refreshPeerDevicesLocked(physicalDevice(other));
+}
+
+CUresult enableContextPeerAccess(CUcontext from, CUcontext to) {
+  std::scoped_lock const guard{peerAccessMutex};
+  if (!contextPeerGrants[from].insert(to).second) return CUDA_ERROR_PEER_ACCESS_ALREADY_ENABLED;
+  if (const auto device = contextDevice(to); device >= 0) refreshPeerDevicesLocked(physicalDevice(device));
+  return CUDA_SUCCESS;
+}
+
+CUresult disableContextPeerAccess(CUcontext from, CUcontext to) {
+  std::scoped_lock const guard{peerAccessMutex};
+  const auto found = contextPeerGrants.find(from);
+  if (found == contextPeerGrants.end() || found->second.erase(to) == 0) return CUDA_ERROR_PEER_ACCESS_NOT_ENABLED;
+  if (found->second.empty()) contextPeerGrants.erase(found);
+  if (const auto device = contextDevice(to); device >= 0) refreshPeerDevicesLocked(physicalDevice(device));
+  return CUDA_SUCCESS;
 }
 
 bool releaseAllocation(uint64_t id) noexcept {
@@ -1098,10 +1151,10 @@ CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
     address = nextDeviceAddress;
     nextDeviceAddress += span;
   }
-  auto id = bindAllocation(span, address, false, peerDevices(static_cast<int>(owner)));
-  if (!id && span != bytes) id = bindAllocation(bytes, address, false, peerDevices(static_cast<int>(owner)));
+  auto id = bindAllocation(span, address, false, AllocationKind::Device);
+  if (!id && span != bytes) id = bindAllocation(bytes, address, false, AllocationKind::Device);
   if (!id) return CUDA_ERROR_UNKNOWN;
-  if (const auto status = trackPointer(address, bytes, *id, module, false, false); status != CUDA_SUCCESS) {
+  if (const auto status = trackPointer(address, bytes, *id, module, AllocationKind::Device); status != CUDA_SUCCESS) {
     (void)releaseAllocation(*id);
     return status;
   }
@@ -1113,9 +1166,10 @@ CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
 CUresult registerMirror(uintptr_t pointer, size_t size, bool hostMemory) {
   if (pointer == 0 || size == 0 || executionReady() != CUDA_SUCCESS) return CUDA_ERROR_INVALID_VALUE;
   gemstone::execution::Error failure;
-  const auto id = bindAllocation(size, pointer, true, AllDevices, &failure);
+  const auto kind = hostMemory ? AllocationKind::Host : AllocationKind::Managed;
+  const auto id = bindAllocation(size, pointer, true, kind, &failure);
   if (!id) return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
-  const auto status = trackPointer(pointer, size, *id, nullptr, hostMemory, !hostMemory);
+  const auto status = trackPointer(pointer, size, *id, nullptr, kind);
   if (status != CUDA_SUCCESS) (void)releaseAllocation(*id);
   return status;
 }
@@ -4384,6 +4438,34 @@ void reclaimPool(std::map<uintptr_t, MemoryPool>::iterator found) {
   if (!poolHasAllocations(found->first)) memoryPools.erase(found);
 }
 
+CUresult rebindPoolBlock(CUdeviceptr pointer) {
+  const auto device = std::max(activeDevice(), 0);
+  const auto physical = physicalDevice(device);
+  std::vector<uint64_t> ids;
+  uint64_t size = 0;
+  uint32_t previous = physical;
+  {
+    std::scoped_lock const lock{pointerMutex};
+    for (auto &p : pointers)
+      if (p.base == pointer && deviceScoped(p.kind)) {
+        ids.push_back(p.id);
+        size = p.size;
+        previous = physicalDevice(p.device);
+        p.device = device;
+      }
+  }
+  if (ids.empty()) return CUDA_SUCCESS;
+  if (previous != physical) {
+    if (!deviceLedger.tryCharge(physical, size, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
+    deviceLedger.refund(previous, size);
+  }
+  const auto devices = peerDevices(static_cast<int>(physical));
+  for (const auto id : ids)
+    if (!client->call(SetAllocationDevices{.allocation = AllocationId{static_cast<int64_t>(id)}, .devices = static_cast<int32_t>(devices)}))
+      return CUDA_ERROR_UNKNOWN;
+  return CUDA_SUCCESS;
+}
+
 CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
   if (!pointer) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{poolMutex};
@@ -4397,6 +4479,7 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
   if (reusable != pool.idle.end()) {
     address = reusable->pointer;
     pool.idle.erase(reusable);
+    if (const auto status = rebindPoolBlock(address); status != CUDA_SUCCESS) return status;
   } else {
     if (const auto status = allocate(&address, size, nullptr); status != CUDA_SUCCESS) return status;
     pool.reservedCurrent += size;
@@ -4673,14 +4756,14 @@ CUresult cuCtxEnablePeerAccess(CUcontext peerContext, unsigned flags) {
   const auto device = activeDevice();
   if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
   if (peer < 0 || !contextIsLive(activeContext()) || peer == device) return CUDA_ERROR_INVALID_DEVICE;
-  return enablePeerAccess(device, peer);
+  return enableContextPeerAccess(activeContext(), peerContext);
 }
 
 CUresult cuCtxDisablePeerAccess(CUcontext peerContext) {
   const auto peer = contextDevice(peerContext);
   const auto device = activeDevice();
   if (peer < 0 || !contextIsLive(activeContext()) || peer == device) return CUDA_ERROR_INVALID_DEVICE;
-  return disablePeerAccess(device, peer);
+  return disableContextPeerAccess(activeContext(), peerContext);
 }
 
 CUresult cuMemcpyPeer(CUdeviceptr destination, CUcontext destinationContext, CUdeviceptr source, CUcontext sourceContext, size_t size) {
@@ -4697,6 +4780,7 @@ CUresult cuMemcpyPeerAsync(CUdeviceptr destination, CUcontext destinationContext
 CUresult cuCtxDestroy_v2(CUcontext context) {
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
+  clearContextPeerAccess(context);
   untrackContext(context);
   std::scoped_lock const lock{streamContextMutex};
   contextWaits.erase(context);
@@ -5109,12 +5193,12 @@ CUresult cuMemAdvise(CUdeviceptr devPtr, size_t, CUmem_advise advice, CUdevice d
   switch (advice) {
     case CU_MEM_ADVISE_SET_READ_MOSTLY:
     case CU_MEM_ADVISE_UNSET_READ_MOSTLY:
-    case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: return found->managed ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
     case CU_MEM_ADVISE_SET_PREFERRED_LOCATION:
     case CU_MEM_ADVISE_SET_ACCESSED_BY:
     case CU_MEM_ADVISE_UNSET_ACCESSED_BY:
       if (device != CU_DEVICE_CPU && !validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
-      return found->managed ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+      return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
     default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
@@ -5122,7 +5206,7 @@ CUresult cuMemAdvise(CUdeviceptr devPtr, size_t, CUmem_advise advice, CUdevice d
 CUresult cuMemPrefetchAsync(CUdeviceptr devPtr, size_t, CUdevice device, CUstream stream) {
   if (device != CU_DEVICE_CPU && !validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
   const auto found = pointerMetadata(devPtr);
-  if (!found || !found->managed) return CUDA_ERROR_INVALID_VALUE;
+  if (!found || !found->managed()) return CUDA_ERROR_INVALID_VALUE;
   return enqueueCommand(stream, Kind::Empty, [] { return CUDA_SUCCESS; });
 }
 
@@ -5214,7 +5298,7 @@ CUresult cuMemGetAddressRange_v2(CUdeviceptr *base, size_t *size, CUdeviceptr po
 CUresult cuIpcGetMemHandle(CUipcMemHandle *handle, CUdeviceptr pointer) {
   if (!handle) return CUDA_ERROR_INVALID_VALUE;
   const auto allocation = pointerMetadata(pointer);
-  if (!allocation || allocation->base != pointer || allocation->host || allocation->managed || allocation->imported)
+  if (!allocation || allocation->base != pointer || allocation->host() || allocation->managed() || allocation->imported())
     return CUDA_ERROR_INVALID_VALUE;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   const auto exported = client->call(ExportAllocation{AllocationId{static_cast<int64_t>(allocation->id)}});
@@ -5243,14 +5327,15 @@ CUresult cuIpcOpenMemHandle_v2(CUdeviceptr *pointer, CUipcMemHandle handle, unsi
   if (!client->call(RegisterAllocationAddress{
           .allocation = imported.value().allocation, .nativeBase = {static_cast<int64_t>(address)}, .hostBacked = false, .devices = -1}))
     return abandon(), CUDA_ERROR_UNKNOWN;
-  if (const auto status = trackPointer(address, bytes, id, nullptr, false, false, true); status != CUDA_SUCCESS) return abandon(), status;
+  if (const auto status = trackPointer(address, bytes, id, nullptr, AllocationKind::Imported); status != CUDA_SUCCESS)
+    return abandon(), status;
   *pointer = address;
   return CUDA_SUCCESS;
 }
 
 CUresult cuIpcCloseMemHandle(CUdeviceptr pointer) {
   const auto allocation = pointerMetadata(pointer);
-  if (!allocation || allocation->base != pointer || !allocation->imported) return CUDA_ERROR_INVALID_VALUE;
+  if (!allocation || allocation->base != pointer || !allocation->imported()) return CUDA_ERROR_INVALID_VALUE;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (!client->call(CloseImportedAllocation{AllocationId{static_cast<int64_t>(allocation->id)}})) return CUDA_ERROR_UNKNOWN;
   untrackDevice(pointer);
@@ -5367,14 +5452,14 @@ CUresult cuPointerGetAttribute(void *data, CUpointer_attribute attribute, CUdevi
   switch (attribute) {
     case CU_POINTER_ATTRIBUTE_CONTEXT: *static_cast<CUcontext *>(data) = metadata.context; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_MEMORY_TYPE:
-      *static_cast<unsigned *>(data) = metadata.host ? CU_MEMORYTYPE_HOST : CU_MEMORYTYPE_DEVICE;
+      *static_cast<unsigned *>(data) = metadata.host() ? CU_MEMORYTYPE_HOST : CU_MEMORYTYPE_DEVICE;
       return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_DEVICE_POINTER:
       if (!currentContext) return CUDA_ERROR_INVALID_CONTEXT;
       *static_cast<CUdeviceptr *>(data) = pointer;
       return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_HOST_POINTER:
-      if (!metadata.host && !metadata.managed) return CUDA_ERROR_INVALID_VALUE;
+      if (!metadata.host() && !metadata.managed()) return CUDA_ERROR_INVALID_VALUE;
       *static_cast<CUdeviceptr *>(data) = pointer;
       return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL: *static_cast<int *>(data) = metadata.device; return CUDA_SUCCESS;
@@ -5382,7 +5467,7 @@ CUresult cuPointerGetAttribute(void *data, CUpointer_attribute attribute, CUdevi
     case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES:
     case CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE: *static_cast<unsigned *>(data) = 0; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_MAPPED: *static_cast<unsigned *>(data) = 1; return CUDA_SUCCESS;
-    case CU_POINTER_ATTRIBUTE_IS_MANAGED: *static_cast<unsigned *>(data) = metadata.managed; return CUDA_SUCCESS;
+    case CU_POINTER_ATTRIBUTE_IS_MANAGED: *static_cast<unsigned *>(data) = metadata.managed(); return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_ACCESS_FLAGS:
       *static_cast<unsigned *>(data) = CU_POINTER_ATTRIBUTE_ACCESS_FLAG_READWRITE;
       return CUDA_SUCCESS;
@@ -5409,7 +5494,7 @@ CUresult cuPointerGetAttributes(unsigned count, CUpointer_attribute *attributes,
   const auto found = pointerMetadata(pointer);
   for (unsigned index = 0; index < count; ++index) {
     if (!data[index]) return CUDA_ERROR_INVALID_VALUE;
-    if (!found || (attributes[index] == CU_POINTER_ATTRIBUTE_HOST_POINTER && !found->host && !found->managed)) {
+    if (!found || (attributes[index] == CU_POINTER_ATTRIBUTE_HOST_POINTER && !found->host() && !found->managed())) {
       switch (attributes[index]) {
         case CU_POINTER_ATTRIBUTE_CONTEXT:
         case CU_POINTER_ATTRIBUTE_HOST_POINTER:
@@ -5904,7 +5989,8 @@ CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   std::scoped_lock const lock{mutex};
   if (!tableAllocation) {
-    tableAllocation = bindAllocation(layout::Table::Entries * layout::Table::EntryBytes, layout::Table::BaseAddress, false);
+    tableAllocation =
+        bindAllocation(layout::Table::Entries * layout::Table::EntryBytes, layout::Table::BaseAddress, false, AllocationKind::Shared);
     if (!tableAllocation) return CUDA_ERROR_UNKNOWN;
   }
   uint32_t index = 1;
@@ -5919,7 +6005,8 @@ CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE
     KeplerRecord record{};
     if (const auto status = encodeKepler(geometry, &record); status != CUDA_SUCCESS) return status;
     if (!keplerAllocation) {
-      keplerAllocation = bindAllocation(layout::Table::Entries * layout::Kepler::Bytes, layout::KeplerTable::BaseAddress, false);
+      keplerAllocation =
+          bindAllocation(layout::Table::Entries * layout::Kepler::Bytes, layout::KeplerTable::BaseAddress, false, AllocationKind::Shared);
       if (!keplerAllocation) return CUDA_ERROR_UNKNOWN;
     }
     const PointerBinding binding{
@@ -8097,12 +8184,12 @@ cudaError_t cudaPointerGetAttributes(cudaPointerAttributes *attributes, const vo
     attributes->hostPointer = gemstone::apiAddress(pointer);
     return cudaSuccess;
   }
-  if (metadata->managed) attributes->type = cudaMemoryTypeManaged;
-  else if (metadata->host) attributes->type = cudaMemoryTypeHost;
+  if (metadata->managed()) attributes->type = cudaMemoryTypeManaged;
+  else if (metadata->host()) attributes->type = cudaMemoryTypeHost;
   else attributes->type = cudaMemoryTypeDevice;
-  attributes->device = metadata->host || metadata->managed ? 0 : metadata->device;
+  attributes->device = metadata->host() || metadata->managed() ? 0 : metadata->device;
   attributes->devicePointer = gemstone::apiAddress(pointer);
-  attributes->hostPointer = metadata->host || metadata->managed ? gemstone::apiAddress(pointer) : nullptr;
+  attributes->hostPointer = metadata->host() || metadata->managed() ? gemstone::apiAddress(pointer) : nullptr;
   return cudaSuccess;
 }
 

@@ -86,7 +86,8 @@ object ExecutionHandler {
       encode(request, session.linkImages(images))
     case request @ Operation.PrepareShader(image, entry, stage, constants) =>
       encode(request, session.prepareShader(ShaderStage(image, entry, stage, constants)))
-    case request @ Operation.SubmitGraphics(submission)         => encode(request, session.submitGraphics(submission))
+    case request @ Operation.SubmitGraphics(submission, device) =>
+      encode(request, session.submitGraphics(submission, device))
     case request @ Operation.ReadGraphicsStatistics(completion) =>
       encode(request, session.readGraphicsStatistics(completion))
     case request @ Operation.UnloadProgram(program) =>

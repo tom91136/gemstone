@@ -572,7 +572,7 @@ class ExecutionSession(
     )
 
   // Called after validation while holding stateLock; workers start after that lock is released.
-  private def enqueue(current: State, program: Option[ProgramId], references: Set[AllocationId], device: Int = 0)(
+  private def enqueue(current: State, program: Option[ProgramId], references: Set[AllocationId], device: Int)(
       execute: Completion.Execute
   ): CompletionId = {
     val id     = current.nextCompletion
@@ -655,14 +655,14 @@ class ExecutionSession(
     accepted
   }
 
-  def submitGraphics(submission: GraphicsSubmission): Either[ExecutionFailure, CompletionId] = {
+  def submitGraphics(submission: GraphicsSubmission, device: Int): Either[ExecutionFailure, CompletionId] = {
     val accepted = stateLock.withLock {
       for {
         current    <- open
         backend    <- graphicsBackend
         references <- backend.validate(submission, id => current.allocation(id).map(_.size))
           .left.map(message => ExecutionFailure.InvalidRequest(s"invalid graphics submission: $message"))
-      } yield enqueue(current, None, references)(backend.execute(submission, _).map(Some(_)))
+      } yield enqueue(current, None, references, device)(backend.execute(submission, _).map(Some(_)))
     }
     accepted.foreach(_ => startExecutionWorker())
     accepted
