@@ -118,3 +118,4 @@ With the hook the five AMD tool cases pass in that container, and `native/hsa/te
 
 - How a tool in one process sees memory used by a gemstone session in another. Recommendation: each session publishes its use in a small file under `$XDG_RUNTIME_DIR`, and the management libraries read it. The first version reports only identity and capacity, with zero use and no processes.
 - Whether the AMD libraries are replaced or their sysfs inputs emulated. Decided: replace the libraries, matching how the HSA runtime is handled, and answer only the two driver-state paths the tools read themselves (step 6).
+- PCI identity constants (`device_id` 0x744c, `subsystem_id` 0x0b35, revision, VRAM type, and PCIe bandwidth) are hard-coded in the AMD SMI and ROCm SMI facades rather than taken from the selected preset, whose table does not carry them yet.

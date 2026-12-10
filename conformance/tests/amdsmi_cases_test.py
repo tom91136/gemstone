@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import subprocess
 import sys
@@ -44,6 +45,8 @@ except AttributeError:
 """
 
 FAKE_INIT = """
+import os
+
 from . import amdsmi_wrapper
 from .amdsmi_wrapper import _libraries
 
@@ -57,6 +60,11 @@ class AmdSmiTemperatureType:
 class AmdSmiTemperatureMetric:
     CURRENT = 0
 
+class AmdSmiClkType:
+    SYS = 0
+    GFX = 0
+    MEM = 4
+
 def amdsmi_init():
     pass
 
@@ -65,6 +73,12 @@ def amdsmi_get_processor_handles():
 
 def amdsmi_get_lib_version():
     return {"major": 7, "minor": 0, "release": 2}
+
+def amdsmi_get_clock_info(handle, kind):
+    values = dict(item.split("=") for item in os.environ.get("FAKE_AMDSMI_CLOCKS", "sys=1000,gfx=1000,mem=0").split(","))
+    label = {AmdSmiClkType.SYS: "sys", AmdSmiClkType.MEM: "mem"}.get(kind, "gfx")
+    value = int(values.get(label, "0"))
+    return {"clk": value, "min_clk": 0, "max_clk": value}
 
 def amdsmi_get_temp_metric(handle, sensor, metric):
     return _libraries["libamd_smi.so"].amdsmi_get_temp_metric(handle, sensor, metric)
@@ -77,6 +91,25 @@ def amdsmi_get_gpu_fan_speed(handle, index):
 """
 
 EXPORTS = "amdsmi_get_temp_metric,amdsmi_get_power_info,amdsmi_get_gpu_fan_speed"
+
+UUID = "4748494a-4b4c-4d4e-4f50-515253545556"
+
+
+class FakeHip:
+    def __init__(self, name="Gemstone gfx1030", uuid=UUID, pci="0000:00:01.0", memory=1073741824):
+        self.values = {"name": name, "uuid": uuid.replace("-", ""), "pci": pci, "memory": memory}
+
+    def name(self):
+        return self.values["name"]
+
+    def uuid(self):
+        return self.values["uuid"]
+
+    def pci(self):
+        return self.values["pci"]
+
+    def memory(self):
+        return self.values["memory"]
 
 
 class AmdsmiCases(unittest.TestCase):
@@ -134,6 +167,30 @@ class AmdsmiCases(unittest.TestCase):
         status, output = self.run_script(["--case", "amdsmi/sensors"], FAKE_AMDSMI_UNSUPPORTED=unsupported)
         self.assertEqual(status, 0, output)
         self.assertEqual(output.count("not supported"), 3, output)
+
+    def load(self):
+        spec = importlib.util.spec_from_file_location("amdsmi_cases", SCRIPT)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_device_identity_requires_equal_memory_totals(self):
+        module = self.load()
+        asic = {"market_name": "Gemstone gfx1030"}
+        module.check_identity(asic, UUID, "0000:00:01.0", 1073741824, FakeHip())
+        with self.assertRaises(AssertionError) as caught:
+            module.check_identity(asic, UUID, "0000:00:01.0", 8589934592, FakeHip())
+        self.assertIn("memory totals differ", str(caught.exception))
+
+    def test_a_zero_sys_clock_fails(self):
+        status, output = self.run_script(["--case", "amdsmi/clocks"], FAKE_AMDSMI_CLOCKS="sys=0,gfx=0,mem=0")
+        self.assertEqual(status, 1, output)
+        self.assertIn("sys clock is zero", output)
+
+    def test_a_zero_mem_clock_passes(self):
+        status, output = self.run_script(["--case", "amdsmi/clocks"], FAKE_AMDSMI_CLOCKS="sys=1000,gfx=1000,mem=0")
+        self.assertEqual(status, 0, output)
+        self.assertIn("clock mem: 0 MHz", output)
 
     def test_an_unknown_case_is_an_argument_error(self):
         status, output = self.run_script(["--case", "amdsmi/none"])

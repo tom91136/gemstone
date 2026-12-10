@@ -592,12 +592,15 @@ TEST_CASE("HIP, HSA, ROCm SMI, and AMD SMI report the same device without a pres
   REQUIRE(hsaGpus.size() == 2);
   char hsaProductName[64]{};
   uint64_t hsaMemoryAvail = 0;
+  uint32_t hsaComputeUnits = 0;
   uint32_t hsaClockMhz = 0;
   uint32_t hsaMemoryClockMhz = 0;
   uint32_t hsaBusWidth = 0;
   REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_PRODUCT_NAME), hsaProductName)
           == HSA_STATUS_SUCCESS);
   REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_MEMORY_AVAIL), &hsaMemoryAvail)
+          == HSA_STATUS_SUCCESS);
+  REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_COMPUTE_UNIT_COUNT), &hsaComputeUnits)
           == HSA_STATUS_SUCCESS);
   REQUIRE(hsa_agent_get_info(hsaGpus[0], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_MAX_CLOCK_FREQUENCY), &hsaClockMhz)
           == HSA_STATUS_SUCCESS);
@@ -628,6 +631,9 @@ TEST_CASE("HIP, HSA, ROCm SMI, and AMD SMI report the same device without a pres
 
   CHECK(std::cmp_equal(hsaBusWidth, hip.busWidthBits));
   CHECK(amdSmi.busWidthBits == hip.busWidthBits);
+
+  CHECK(std::cmp_equal(hip.multiprocessors * 2U, hsaComputeUnits));
+  CHECK(std::cmp_equal(amdSmi.multiprocessors, hsaComputeUnits));
 
   CHECK(rocmSmi.targetVersion == gemstone::graphicsVersion(hip.target));
   CHECK(amdSmi.targetVersion == rocmSmi.targetVersion);

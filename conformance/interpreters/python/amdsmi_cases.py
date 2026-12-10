@@ -1,10 +1,3 @@
-"""AMD SMI management-query conformance cases for gemstone.
-
-The program speaks the conformance `cases` protocol: --list prints one case per line, --case runs one of them.
-Cases query the device through the amdsmi Python interface and cross-check the identity against HIP.
-Every failure prints a conformance-classification marker derived from its output.
-"""
-
 import argparse
 import ast
 import ctypes
@@ -158,6 +151,13 @@ def compatible(amdsmi_name, hip_name):
     return first == second or first in second or second in first
 
 
+def check_identity(asic, uuid, pci, memory, hip):
+    assert compatible(asic["market_name"], hip.name()), f"names differ: AMD SMI {asic['market_name']!r}, HIP {hip.name()!r}"
+    assert normalise_pci(pci) == normalise_pci(hip.pci()), f"PCI addresses differ: AMD SMI {pci}, HIP {hip.pci()}"
+    assert uuid.replace("-", "").lower() == hip.uuid().lower(), f"UUIDs differ: AMD SMI {uuid}, HIP {hip.uuid()}"
+    assert memory == hip.memory(), f"memory totals differ: AMD SMI {memory}, HIP {hip.memory()}"
+
+
 def device():
     amdsmi = start()
     handle_ = handle(amdsmi)
@@ -167,11 +167,8 @@ def device():
     memory = amdsmi.amdsmi_get_gpu_memory_total(handle_, amdsmi.AmdSmiMemoryType.VRAM)
     print(f"amdsmi: name {asic['market_name']!r}, uuid {uuid}, pci {pci}, target {asic['target_graphics_version']}, memory {memory}")
     hip = Hip()
-    hip_name, hip_uuid, hip_pci, hip_memory = hip.name(), hip.uuid(), hip.pci(), hip.memory()
-    print(f"hip: name {hip_name!r}, uuid {hip_uuid}, pci {hip_pci}, memory {hip_memory}")
-    assert compatible(asic["market_name"], hip_name), f"names differ: AMD SMI {asic['market_name']!r}, HIP {hip_name!r}"
-    assert normalise_pci(pci) == normalise_pci(hip_pci), f"PCI addresses differ: AMD SMI {pci}, HIP {hip_pci}"
-    assert uuid.replace("-", "").lower() == hip_uuid.lower(), f"UUIDs differ: AMD SMI {uuid}, HIP {hip_uuid}"
+    print(f"hip: name {hip.name()!r}, uuid {hip.uuid()}, pci {hip.pci()}, memory {hip.memory()}")
+    check_identity(asic, uuid, pci, memory, hip)
 
 
 def memory():
@@ -200,10 +197,10 @@ def utilization():
 def clocks():
     amdsmi = start()
     handle_ = handle(amdsmi)
-    for label, kind in [
-        ("sys", amdsmi.AmdSmiClkType.SYS),
-        ("gfx", amdsmi.AmdSmiClkType.GFX),
-        ("mem", amdsmi.AmdSmiClkType.MEM),
+    for label, kind, required in [
+        ("sys", amdsmi.AmdSmiClkType.SYS, True),
+        ("gfx", amdsmi.AmdSmiClkType.GFX, False),
+        ("mem", amdsmi.AmdSmiClkType.MEM, False),
     ]:
         try:
             info = amdsmi.amdsmi_get_clock_info(handle_, kind)
@@ -213,8 +210,10 @@ def clocks():
             print(f"clock {label}: not supported")
             continue
         print(f"clock {label}: {info['clk']} MHz, min {info['min_clk']}, max {info['max_clk']}")
-        assert info["clk"] >= 0, f"{label} clock is negative"
         assert info["max_clk"] >= info["min_clk"], f"{label} max clock below min clock"
+        assert info["max_clk"] >= info["clk"], f"{label} max clock below current clock"
+        if required:
+            assert info["clk"] > 0, f"{label} clock is zero"
 
 
 def processes():
