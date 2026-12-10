@@ -121,6 +121,7 @@ object Differential {
     case Validation.Issue.InvalidHeader(_)      => Verdict.SpirvValMisses
     case Validation.Issue.UnsupportedVersion(_) => Verdict.SpecificationAmbiguous
     case Validation.Issue.InvalidOperand(_)     => Verdict.SpecificationAmbiguous
+    case Validation.Issue.InvalidRule(_)        => Verdict.SpirvValMisses
   }
 
   private def capability(module: Module, capability: Int): Verdict = {

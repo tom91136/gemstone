@@ -5,7 +5,7 @@
 # limits: base-limit 2, mutation-limit 128, id-alternatives 2, reduce-limit 12, step-limit 200
 # targets: OpenCL 2.2 for Kernel modules up to SPIR-V 1.2, the universal environment for newer ones, otherwise the oldest Vulkan release for the module's SPIR-V version
 # verdicts: gemstone-wrong = Gemstone accepted a module spirv-val rejects, or rejected one spirv-val accepts without grammar backing; spirv-val-misses = Gemstone rejected a module spirv-val accepts and the grammar or specification backs it; specification-ambiguous = no evidence decides it, or the version is unsupported
-# rows: 454 (gemstone-wrong 443, spirv-val-misses 11, specification-ambiguous 0)
+# rows: 456 (gemstone-wrong 443, spirv-val-misses 13, specification-ambiguous 0)
 id	source	module	mutation	environment	target	gemstone	spirvVal	verdict	gemstoneDetail	spirvValDetail	reduced
 D0001	conformance	cuda_samples_11_8/Samples/5_Domain_Specific/simpleVulkan/frag.spv	drop OpCompositeConstruct	VulkanGraphics	vulkan1.0	accepted	rejected	gemstone-wrong		error: line 31: ID '18[%18]' has not been defined OpStore %outColor %18	-
 D0002	conformance	cuda_samples_11_8/Samples/5_Domain_Specific/simpleVulkan/frag.spv	drop OpCompositeExtract	VulkanGraphics	vulkan1.0	accepted	rejected	gemstone-wrong		error: line 30: ID '15[%15]' has not been defined %18 = OpCompositeConstruct %v4float %15 %16 %17 %float_1	-
@@ -461,3 +461,5 @@ D0451	conformance	vulkan_cts/external/vulkancts/data/vulkan/amber/ldexp/ldexp_fl
 D0452	conformance	vulkan_cts/external/vulkancts/data/vulkan/amber/ldexp/ldexp_float32_t_int32_t.glsl.spv	swap OpName OpDecorate	VulkanCompute	vulkan1.0	accepted	rejected	gemstone-wrong		error: line 26: Name is in an invalid layout section OpName %__2 ""	-
 D0453	conformance	vulkan_cts/external/vulkancts/data/vulkan/amber/ldexp/ldexp_float32_t_int32_t.glsl.spv	swap OpSourceExtension OpName	VulkanCompute	vulkan1.0	accepted	rejected	gemstone-wrong		error: line 8: SourceExtension is in an invalid layout section OpSourceExtension "GL_EXT_shader_explicit_arithmetic_types"	-
 D0454	conformance	vulkan_spirv_tools/test/fuzzers/corpora/spv/graphicsfuzz_027.spv	-	VulkanGraphics	vulkan1.0	accepted	rejected	gemstone-wrong		error: line 195: ID '12' decorated with RelaxedPrecision multiple times is not allowed. %12 = OpIAdd %int %44 %int_1	-
+D0455	conformance	cuda_samples_11_8/Samples/5_Domain_Specific/simpleVulkan/vert.spv	-	VulkanGraphics	vulkan1.0	rejected	accepted	spirv-val-misses	OpMemberDecorate BuiltIn.ClipDistance requires one of these capabilities: ClipDistance		-
+D0456	conformance	cuda_samples_13_3/cpp/5_Domain_Specific/simpleVulkan/vert.spv	-	VulkanGraphics	vulkan1.0	rejected	accepted	spirv-val-misses	OpMemberDecorate BuiltIn.ClipDistance requires one of these capabilities: ClipDistance		-
