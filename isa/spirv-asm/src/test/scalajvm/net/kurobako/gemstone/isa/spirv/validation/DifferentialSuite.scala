@@ -136,6 +136,38 @@ class DifferentialSuite extends Suite {
     assertEquals(Differential.rejection(module, Vec(rule("L0.id.forward"))), Verdict.GemstoneWrong)
   }
 
+  test("a warned module is classified by its findings under either policy") {
+    val module = parse("""
+      ; Version: 1.0
+      OpCapability Kernel
+      OpMemoryModel Physical64 OpenCL
+      OpEntryPoint Kernel %main "main"
+      OpDecorate %sum NoSignedWrap
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %one = OpConstant %uint 1
+      %fn = OpTypeFunction %void
+      %main = OpFunction %void None %fn
+      %entry = OpLabel
+      %sum = OpIAdd %uint %one %one
+      OpReturn
+      OpFunctionEnd
+    """)
+    val environment = Validation.Environment.OpenCLCompute
+    val compatible  = Differential.gemstone(module, environment, Validation.Policy.Compatible)
+    val strict      = Differential.gemstone(module, environment, Validation.Policy.Strict)
+    assertEquals(compatible.outcome, Outcome.Accepted)
+    assert(compatible.warnings.nonEmpty)
+    assertEquals(
+      Differential.verdict(module, compatible, Outcome.Accepted),
+      Differential.verdict(module, strict, Outcome.Accepted)
+    )
+    assertEquals(
+      Differential.verdict(module, compatible, Outcome.Rejected("error")),
+      Differential.verdict(module, strict, Outcome.Rejected("error"))
+    )
+  }
+
   test("the mutation cap spreads across mutation kinds") {
     val mutants = Mutations.of(parse(compute), 10, 2)
     val kinds   = mutants.map(_.description.takeWhile(_ != ' ')).distinct

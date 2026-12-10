@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv.validation
 import java.nio.file.Files
 import java.nio.file.Path
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.isa.spirv.Validation
 import net.kurobako.gemstone.testing.*
 import scala.annotation.tailrec
 import scala.util.Using
@@ -18,6 +19,7 @@ object DifferentialRunner {
       |  --step-limit <n>      spirv-reduce step limit per reduction (default 500)
       |  --reduced-dir <dir>   write minimised cases here as assembly text
       |  --spirv-val <path>    validator executable (default: from PATH)
+      |  --validation <mode>   Gemstone validation policy: strict (default) or compatible
       |""".stripMargin
 
   private case class Invocation(options: Campaign.Options, output: Path, validator: Option[Path])
@@ -76,6 +78,13 @@ object DifferentialRunner {
       loop(tail, invocation.copy(options = invocation.options.copy(reducedDirectory = Some(Path.of(value)))))
     case "--spirv-val" :: value :: tail =>
       loop(tail, invocation.copy(validator = Some(Path.of(value))))
+    case "--validation" :: value :: tail =>
+      val policy = value match {
+        case "strict"     => Validation.Policy.Strict
+        case "compatible" => Validation.Policy.Compatible
+        case other        => throw IllegalArgumentException(s"expected strict or compatible, not $other")
+      }
+      loop(tail, invocation.copy(options = invocation.options.copy(policy = policy)))
     case unknown :: _ => throw IllegalArgumentException(s"unknown argument $unknown\n$Usage")
   }
 

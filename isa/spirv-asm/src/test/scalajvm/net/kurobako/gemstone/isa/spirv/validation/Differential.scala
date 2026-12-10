@@ -36,6 +36,7 @@ object Differential {
     case GemstoneWrong          extends Verdict("gemstone-wrong")
     case SpirvValMisses         extends Verdict("spirv-val-misses")
     case SpecificationAmbiguous extends Verdict("specification-ambiguous")
+    case Invalid                extends Verdict("invalid")
   }
 
   object Verdict {
@@ -57,16 +58,31 @@ object Differential {
       reduced: String
   )
 
-  case class Gemstone(outcome: Outcome, issues: Vec[Validation.Issue])
+  case class Gemstone(
+      outcome: Outcome,
+      issues: Vec[Validation.Issue],
+      warnings: Vec[Validation.Issue] = Vec.empty
+  )
 
-  def gemstone(module: Module, environment: Validation.Environment): Gemstone =
-    Validation.validate(module, environment) match {
-      case ValidationOutcome.Accepted         => Gemstone(Outcome.Accepted, Vec.empty)
-      case ValidationOutcome.Rejected(issues) =>
-        Gemstone(Outcome.Rejected(issues.map(_.message).mkString("; ")), issues)
+  def gemstone(
+      module: Module,
+      environment: Validation.Environment,
+      policy: Validation.Policy = Validation.Policy.Strict
+  ): Gemstone = {
+    val report = Validation.check(module, environment, policy)
+    val check  = report.outcome match {
+      case ValidationOutcome.Accepted           => Outcome.Accepted
+      case ValidationOutcome.Rejected(issues)   => Outcome.Rejected(issues.map(_.message).mkString("; "))
       case ValidationOutcome.Incomplete(issues) =>
-        Gemstone(Outcome.Unsupported(issues.map(_.message).mkString("; ")), issues)
+        Outcome.Unsupported(issues.map(_.message).mkString("; "))
     }
+    val issues = report.outcome match {
+      case ValidationOutcome.Rejected(values)   => values
+      case ValidationOutcome.Incomplete(values) => values
+      case ValidationOutcome.Accepted           => Vec.empty[Validation.Issue]
+    }
+    Gemstone(check, issues, report.warnings)
+  }
 
   def environment(module: Module): Validation.Environment = Validation.environment(module)
 
@@ -92,16 +108,24 @@ object Differential {
     else "vulkan1.3"
 
   def verdict(module: Module, gemstone: Gemstone, reference: Outcome): Option[Verdict] =
-    (gemstone.outcome, reference) match {
-      case (Outcome.Accepted, Outcome.Rejected(_))    => Some(Verdict.GemstoneWrong)
-      case (Outcome.Undecodable(_), _)                => Some(Verdict.GemstoneWrong)
-      case (Outcome.Rejected(_), Outcome.Accepted)    => Some(rejection(module, gemstone.issues))
-      case (Outcome.Unsupported(_), _)                => Some(Verdict.SpecificationAmbiguous)
-      case (_, Outcome.Unsupported(_))                => Some(Verdict.SpecificationAmbiguous)
-      case (_, Outcome.Undecodable(_))                => Some(Verdict.SpecificationAmbiguous)
-      case (Outcome.Accepted, Outcome.Accepted)       => None
-      case (Outcome.Rejected(_), Outcome.Rejected(_)) => None
-    }
+    if (gemstone.outcome.accepted && gemstone.warnings.nonEmpty)
+      reference match {
+        case Outcome.Accepted       => Some(rejection(module, gemstone.warnings))
+        case Outcome.Rejected(_)    => None
+        case Outcome.Unsupported(_) => Some(Verdict.SpecificationAmbiguous)
+        case Outcome.Undecodable(_) => Some(Verdict.SpecificationAmbiguous)
+      }
+    else
+      (gemstone.outcome, reference) match {
+        case (Outcome.Accepted, Outcome.Rejected(_))    => Some(Verdict.GemstoneWrong)
+        case (Outcome.Undecodable(_), _)                => Some(Verdict.GemstoneWrong)
+        case (Outcome.Rejected(_), Outcome.Accepted)    => Some(rejection(module, gemstone.issues))
+        case (Outcome.Unsupported(_), _)                => Some(Verdict.SpecificationAmbiguous)
+        case (_, Outcome.Unsupported(_))                => Some(Verdict.SpecificationAmbiguous)
+        case (_, Outcome.Undecodable(_))                => Some(Verdict.SpecificationAmbiguous)
+        case (Outcome.Accepted, Outcome.Accepted)       => None
+        case (Outcome.Rejected(_), Outcome.Rejected(_)) => None
+      }
 
   def rejection(module: Module, issues: Vec[Validation.Issue]): Verdict = {
     val evidence = issues.map(issue => evidenceFor(module, issue))
