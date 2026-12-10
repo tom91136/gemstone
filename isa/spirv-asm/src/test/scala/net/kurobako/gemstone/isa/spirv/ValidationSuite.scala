@@ -47,8 +47,16 @@ class ValidationSuite extends Suite {
     }
   }
 
-  test("OpenCL libraries may omit an entry point but still require the OpenCL environment") {
-    assertEquals(Validation.validate(spv"$openCL", Validation.Environment.OpenCLLibrary), ValidationOutcome.Accepted)
+  test("OpenCL libraries may omit an entry point only when they declare Linkage") {
+    val library = spv"""
+      OpCapability Addresses
+      OpCapability Kernel
+      OpCapability Linkage
+      %opencl = OpExtInstImport "OpenCL.std"
+      OpMemoryModel Physical64 OpenCL
+    """
+    assertEquals(Validation.validate(library, Validation.Environment.OpenCLLibrary), ValidationOutcome.Accepted)
+    assertNotEquals(Validation.validate(spv"$openCL", Validation.Environment.OpenCLLibrary), ValidationOutcome.Accepted)
     assertNotEquals(Validation.validate(spv"$vulkan", Validation.Environment.OpenCLLibrary), ValidationOutcome.Accepted)
   }
 

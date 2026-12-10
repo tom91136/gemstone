@@ -7,6 +7,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.vm.*
+import scala.collection.immutable.SeqMap
 import scala.collection.mutable
 
 /** Builds the module tables of a [[VMProgram]] in one pass over the instruction stream. */
@@ -34,7 +35,7 @@ private object VMLoader {
     val saturatedConversions    = mutable.HashSet.empty[Int]
     val roundingModes           = mutable.HashMap.empty[Int, Int]
     val extendedInstructionSets = mutable.HashMap.empty[Int, NonEmpty[String]]
-    val entryPoints             = mutable.HashMap.empty[NonEmpty[String], Int]
+    val entryPoints             = mutable.LinkedHashMap.empty[NonEmpty[String], Int]
     val entryPointInterfaces    = mutable.HashMap.empty[NonEmpty[String], Set[Int]]
     val vulkanEntries           = mutable.HashSet.empty[NonEmpty[String]]
     val graphicsEntries         = mutable.HashSet.empty[NonEmpty[String]]
@@ -677,7 +678,7 @@ private object VMLoader {
       saturatedConversions = saturatedConversions.toSet,
       roundingModes = roundingModes.toMap,
       extendedInstructionSets = extendedInstructionSets.toMap,
-      entryPoints = entryPoints.toMap,
+      entryPoints = SeqMap.from(entryPoints),
       entryPointInterfaces = entryPointInterfaces.toMap,
       vulkanEntries = vulkanEntries.toSet,
       graphicsEntries = graphicsEntries.toSet,

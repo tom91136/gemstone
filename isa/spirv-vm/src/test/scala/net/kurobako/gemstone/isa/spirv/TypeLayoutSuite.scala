@@ -13,7 +13,7 @@ import scala.compiletime.testing.typeCheckErrors
 /** Layout queries address types by numeric ID, so these modules spell their IDs numerically. */
 class TypeLayoutSuite extends Suite {
   private def module(declarations: String)(using munit.Location): Module =
-    assemble(s"${openCLWith("OpCapability Shader")}\n$declarations")
+    assemble(s"${openCLWith("OpCapability Shader\nOpCapability Linkage")}\n$declarations")
 
   private def program(declarations: String)(using munit.Location): Program = load(module(declarations)).value
 

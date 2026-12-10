@@ -16,6 +16,7 @@ import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.vm.*
 import scala.annotation.tailrec
 import scala.collection.concurrent
+import scala.collection.immutable.SeqMap
 import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
@@ -143,7 +144,7 @@ private object VMProgram {
       saturatedConversions: Set[Int],
       roundingModes: Map[Int, Int],
       extendedInstructionSets: Map[Int, NonEmpty[String]],
-      entryPoints: Map[NonEmpty[String], Int],
+      entryPoints: SeqMap[NonEmpty[String], Int],
       entryPointInterfaces: Map[NonEmpty[String], Set[Int]],
       vulkanEntries: Set[NonEmpty[String]],
       graphicsEntries: Set[NonEmpty[String]],
@@ -735,7 +736,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
     else if (functionPointerNamespace.compareAndSet(0L, id.raw) || functionPointerNamespace.get() == id.raw) Right(())
     else Left(Fault.InvalidRequest("function pointer namespace is already bound"))
 
-  def kernelNames: Vec[NonEmpty[String]] = Vec.from(entryPoints.keys.toSeq.sorted)
+  def kernelNames: Vec[NonEmpty[String]] = Vec.from(entryPoints.keys)
 
   /** Unique OpNames identify globals; other globals are named by their id. */
   private lazy val globalNames: Map[Int, String] = {

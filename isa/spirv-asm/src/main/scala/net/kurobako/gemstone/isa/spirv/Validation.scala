@@ -60,17 +60,7 @@ object Validation {
       val missingEntryPoint: Issue,
       val missingMemoryModel: Issue,
       val requireEntryPoint: Boolean
-  ) {
-    def withoutEntryPoint: Requirements = Requirements(
-      capability,
-      entryPoints,
-      acceptsMemoryModel,
-      missingCapability,
-      missingEntryPoint,
-      missingMemoryModel,
-      requireEntryPoint = false
-    )
-  }
+  )
 
   private def issueWhen(condition: Boolean)(issue: => Issue): Chain[Issue] =
     if (condition) Chain.one(issue) else Chain.empty
@@ -95,8 +85,8 @@ object Validation {
     }
 
   def validate(module: Module, environment: Environment): ValidationOutcome[Issue] = environment match {
-    case Environment.OpenCLCompute => validateEnvironment(module, environment, openCL)
-    case Environment.OpenCLLibrary => validateEnvironment(module, environment, openCL.withoutEntryPoint)
+    case Environment.OpenCLCompute | Environment.OpenCLLibrary =>
+      validateEnvironment(module, environment, openCL)
     case Environment.VulkanCompute =>
       validateEnvironment(
         module,
@@ -154,13 +144,15 @@ object Validation {
       case Instruction.Capability(capability) => unsigned(capability) == requirements.capability
       case _                                  => false
     }
-    val hasEntryPoint = module.instructions.exists {
+    val entryPointPresent = module.instructions.exists {
       case Instruction.EntryPoint(executionModel = model) => requirements.entryPoints.contains(unsigned(model).toInt)
       case Instruction.ConditionalEntryPointINTEL(executionModel = model) =>
         requirements.entryPoints.contains(unsigned(model).toInt)
       case _ => false
     }
-    val hasMemoryModel = module.instructions.exists {
+    val kernelEnvironment = environment == Environment.OpenCLCompute || environment == Environment.OpenCLLibrary
+    val library           = kernelEnvironment && facts.capabilities.contains(Capability.Linkage)
+    val hasMemoryModel    = module.instructions.exists {
       case Instruction.MemoryModel(addressing, memory) =>
         requirements.acceptsMemoryModel(unsigned(addressing), unsigned(memory))
       case _ => false
@@ -168,7 +160,7 @@ object Validation {
     val invalidIssues = Vec.from(
       (headerIssues ++
         issueWhen(!hasCapability)(requirements.missingCapability) ++
-        issueWhen(requirements.requireEntryPoint && !hasEntryPoint)(requirements.missingEntryPoint) ++
+        issueWhen(requirements.requireEntryPoint && !entryPointPresent && !library)(requirements.missingEntryPoint) ++
         issueWhen(!hasMemoryModel)(requirements.missingMemoryModel)).toVector.view ++
         RuleCheck.violations(module, environment).view.map(Issue.InvalidOperand(_)) ++
         StructureCheck.violations(module, facts).view.map(Issue.InvalidRule(_)) ++

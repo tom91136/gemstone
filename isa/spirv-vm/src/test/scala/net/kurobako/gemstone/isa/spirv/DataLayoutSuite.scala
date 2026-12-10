@@ -17,6 +17,7 @@ class DataLayoutSuite extends Suite {
     val module = spv"""
       OpCapability Shader
       OpCapability GenericPointer
+      OpCapability Linkage
       $openCL
       %uint24 = OpTypeInt 24 0
       %uint48 = OpTypeInt 48 0
@@ -139,6 +140,7 @@ class DataLayoutSuite extends Suite {
     val module = spv"""
       OpCapability Shader
       OpCapability GenericPointer
+      OpCapability Linkage
       $openCL
       OpDecorate %pointers ArrayStride 16
       %uint = OpTypeInt 32 0
