@@ -261,6 +261,41 @@ TEST_CASE("CUDA pool reuse rebinds a block to the allocating device", "[cuda][mu
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
 }
 
+TEST_CASE("CUDA pool reuse moves the block to the reusing context", "[cuda][multi-device]") {
+  auto *const first = createContext(0);
+  auto *const second = createContext(1);
+  constexpr size_t size = 0x2345;
+
+  CUmemLocation location{};
+  location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemGetDefaultMemPool(&pool, &location, CU_MEM_ALLOCATION_TYPE_PINNED) == CUDA_SUCCESS);
+  uint64_t threshold = 1 << 20;
+  REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_SUCCESS);
+
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  CUdeviceptr block = 0;
+  REQUIRE(cuMemAllocAsync(&block, size, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(block, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+
+  REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
+  CUdeviceptr reused = 0;
+  REQUIRE(cuMemAllocAsync(&reused, size, nullptr) == CUDA_SUCCESS);
+  REQUIRE(reused == block);
+  REQUIRE(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+  CUcontext owner = nullptr;
+  CHECK(cuPointerGetAttribute(&owner, CU_POINTER_ATTRIBUTE_CONTEXT, reused) == CUDA_SUCCESS);
+  CHECK(owner == second);
+
+  REQUIRE(cuMemFreeAsync(reused, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  threshold = 0;
+  REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
+}
+
 TEST_CASE("CUDA copies bytes between devices", "[cuda][multi-device]") {
   auto *const first = createContext(0);
   auto *const second = createContext(1);
@@ -418,4 +453,54 @@ TEST_CASE("CUDA limits visible devices to CUDA_VISIBLE_DEVICES", "[cuda][multi-d
     const auto expected = gemstone::deviceUuid(1);
     CHECK(std::memcmp(uuid.bytes, expected.data(), expected.size()) == 0);
   }
+}
+
+TEST_CASE("CUDA pool reuse that cannot charge the device leaves the block in the pool", "[cuda][multi-device]") {
+  const gemstone_test::Environment preset(gemstone::environment::Device, "GeForce GTX 980");
+  auto *const first = createContext(0);
+  auto *const second = createContext(1);
+
+  CUmemLocation location{};
+  location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemGetDefaultMemPool(&pool, &location, CU_MEM_ALLOCATION_TYPE_PINNED) == CUDA_SUCCESS);
+  uint64_t threshold = UINT64_MAX;
+  REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_SUCCESS);
+
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  size_t available = 0;
+  size_t total = 0;
+  REQUIRE(cuMemGetInfo_v2(&available, &total) == CUDA_SUCCESS);
+  const size_t size = available;
+  REQUIRE(size > 4096);
+  CUdeviceptr block = 0;
+  REQUIRE(cuMemAllocAsync(&block, size, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(block, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+
+  REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
+  CUdeviceptr filler = 0;
+  REQUIRE(cuMemAlloc_v2(&filler, 4096) == CUDA_SUCCESS);
+  CUdeviceptr reused = 0;
+  CHECK(cuMemAllocAsync(&reused, size, nullptr) == CUDA_ERROR_OUT_OF_MEMORY);
+  int ordinal = -1;
+  REQUIRE(cuPointerGetAttribute(&ordinal, CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL, block) == CUDA_SUCCESS);
+  CHECK(ordinal == 0);
+
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  CUdeviceptr again = 0;
+  const auto status = cuMemAllocAsync(&again, size, nullptr);
+  CHECK(status == CUDA_SUCCESS);
+  CHECK(again == block);
+  if (status == CUDA_SUCCESS) {
+    REQUIRE(cuMemFreeAsync(again, nullptr) == CUDA_SUCCESS);
+    REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  }
+  REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(filler) == CUDA_SUCCESS);
+  threshold = 0;
+  REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
 }

@@ -4441,23 +4441,31 @@ void reclaimPool(std::map<uintptr_t, MemoryPool>::iterator found) {
 CUresult rebindPoolBlock(CUdeviceptr pointer) {
   const auto device = std::max(activeDevice(), 0);
   const auto physical = physicalDevice(device);
+  const auto context = activeContext();
   std::vector<uint64_t> ids;
   uint64_t size = 0;
   uint32_t previous = physical;
   {
     std::scoped_lock const lock{pointerMutex};
-    for (auto &p : pointers)
+    for (const auto &p : pointers)
       if (p.base == pointer && deviceScoped(p.kind)) {
         ids.push_back(p.id);
         size = p.size;
         previous = physicalDevice(p.device);
-        p.device = device;
       }
   }
   if (ids.empty()) return CUDA_SUCCESS;
   if (previous != physical) {
     if (!deviceLedger.tryCharge(physical, size, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
     deviceLedger.refund(previous, size);
+  }
+  {
+    std::scoped_lock const lock{pointerMutex};
+    for (auto &p : pointers)
+      if (p.base == pointer && deviceScoped(p.kind)) {
+        p.device = device;
+        p.context = context;
+      }
   }
   const auto devices = peerDevices(static_cast<int>(physical));
   for (const auto id : ids)
@@ -4478,8 +4486,8 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
     ++reusable;
   if (reusable != pool.idle.end()) {
     address = reusable->pointer;
-    pool.idle.erase(reusable);
     if (const auto status = rebindPoolBlock(address); status != CUDA_SUCCESS) return status;
+    pool.idle.erase(reusable);
   } else {
     if (const auto status = allocate(&address, size, nullptr); status != CUDA_SUCCESS) return status;
     pool.reservedCurrent += size;
