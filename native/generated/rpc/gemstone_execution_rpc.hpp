@@ -2,20 +2,19 @@
 #ifndef GEMSTONE_EXECUTION_RPC_HPP
 #define GEMSTONE_EXECUTION_RPC_HPP
 
-#include <algorithm>
+#include <stddef.h>
+#include <stdint.h>
 #include <array>
+#include <algorithm>
 #include <limits>
+#include <type_traits>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <utility>
 #include <variant>
 #include <vector>
-
-#include <stddef.h>
-#include <stdint.h>
 
 #include <glaze/glaze.hpp>
 #include <glaze/msgpack.hpp>
@@ -34,732 +33,7 @@ inline constexpr uint32_t HeartbeatMagic = 1196247603U;
 inline constexpr uint32_t MaximumSchemaBytes = 1048576U;
 inline constexpr uint32_t MaximumTagBytes = 256U;
 inline constexpr uint32_t OpenclMaxWorkGroupSize = 128U;
-inline constexpr std::string_view Schema =
-    "protocol(gemstone.execution){Ping:product(Ping){}=>unit,EnableHostMemory:product(EnableHostMemory){}=>unit,PollHostMemory:product("
-    "PollHostMemory){completion:alias(CompletionId,i64)[positive]}=>product(HostMemoryBatch){reads:seq[product(HostMemoryRange){address:"
-    "alias(GuestAddress,i64)[],size:alias(Int,i32)[positive]}],writes:seq[product(HostMemoryBytes){address:alias(GuestAddress,i64)[],bytes:"
-    "seq[i8],atomicWidth:alias(Int,i32)[one-of[0,1,2,4,8]]}],completed:bool,sync:option[product(HostMemorySync){ticket:i64,atomic:option["
-    "product(HostMemoryAtomic){address:alias(GuestAddress,i64)[],size:alias(Int,i32)[one-of[1,2,4,8]],expected:i64,desired:i64,operation:"
-    "sum(HostMemoryAtomicOperation){CompareExchange:product(CompareExchange){},Load:product(Load){},Store:product(Store){}}}],publish:seq["
-    "product(HostMemoryRange){address:alias(GuestAddress,i64)[],size:alias(Int,i32)[positive]}],atomicStores:seq[product(HostMemoryAtomic){"
-    "address:alias(GuestAddress,i64)[],size:alias(Int,i32)[one-of[1,2,4,8]],expected:i64,desired:i64,operation:sum("
-    "HostMemoryAtomicOperation){CompareExchange:product(CompareExchange){},Load:product(Load){},Store:product(Store){}}}],relaxed:bool}]},"
-    "SupplyHostMemory:product(SupplyHostMemory){completion:alias(CompletionId,i64)[positive],ranges:seq[product(HostMemoryBytes){address:"
-    "alias(GuestAddress,i64)[],bytes:seq[i8],atomicWidth:alias(Int,i32)[one-of[0,1,2,4,8]]}]}=>unit,RegisterAllocation:product("
-    "RegisterAllocation){size:alias(Long,i64)[positive]}=>alias(AllocationId,i64)[positive],SupplyHostSync:product(SupplyHostSync){"
-    "completion:alias(CompletionId,i64)[positive],ticket:i64,observed:i64}=>unit,RegisterAllocationAddress:product("
-    "RegisterAllocationAddress){allocation:alias(AllocationId,i64)[positive],nativeBase:alias(GuestAddress,i64)[],hostBacked:bool,devices:"
-    "i32}=>unit,SetAllocationDevices:product(SetAllocationDevices){allocation:alias(AllocationId,i64)[positive],devices:i32}=>unit,"
-    "ReleaseAllocation:product(ReleaseAllocation){allocation:alias(AllocationId,i64)[positive]}=>unit,ExportAllocation:product("
-    "ExportAllocation){allocation:alias(AllocationId,i64)[positive]}=>seq[i8],ImportAllocation:product(ImportAllocation){handle:seq[i8]}=>"
-    "product(ImportedAllocation){allocation:alias(AllocationId,i64)[positive],size:alias(Long,i64)[positive]},CloseImportedAllocation:"
-    "product(CloseImportedAllocation){allocation:alias(AllocationId,i64)[positive]}=>unit,WriteAllocation:product(WriteAllocation){"
-    "allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],bytes:seq[i8]}=>unit,ReadAllocation:product("
-    "ReadAllocation){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Int,i32)[positive0]}=>seq["
-    "i8],WriteAllocationRectangle:product(WriteAllocationRectangle){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)["
-    "positive0],rowBytes:alias(Int,i32)[positive],rowCount:alias(Int,i32)[positive],sliceCount:alias(Int,i32)[positive],rowPitch:alias(Int,"
-    "i32)[positive],slicePitch:alias(Int,i32)[positive],bytes:seq[i8]}=>unit,ReadAllocationRectangle:product(ReadAllocationRectangle){"
-    "allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],rowBytes:alias(Int,i32)[positive],rowCount:alias(Int,"
-    "i32)[positive],sliceCount:alias(Int,i32)[positive],rowPitch:alias(Int,i32)[positive],slicePitch:alias(Int,i32)[positive]}=>seq[i8],"
-    "LoadProgram:product(LoadProgram){encoding:sum(ProgramEncoding){PTXText:product(PTXText){},CUDACubin:product(CUDACubin){},"
-    "HSACodeObject:product(HSACodeObject){},SPIRVOpenCLCompute:product(SPIRVOpenCLCompute){},SPIRVVulkanCompute:product(SPIRVVulkanCompute)"
-    "{},SPIRVVulkanGraphics:product(SPIRVVulkanGraphics){}},image:seq[i8],source:option[text]}=>alias(ProgramId,i64)[positive],"
-    "DescribeSpecialization:product(DescribeSpecialization){image:seq[i8]}=>seq[product(SpecializationInfo){specId:alias(Binary32,i64)["
-    "long-interval[0,4294967295]],byteSize:alias(Int,i32)[positive]}],SpecializeImage:product(SpecializeImage){image:seq[i8],constants:seq["
-    "product(SpecializationConstant){specId:alias(Binary32,i64)[long-interval[0,4294967295]],value:seq[i8]}]}=>seq[i8],LinkImages:product("
-    "LinkImages){images:seq[product(LinkInput){image:seq[i8]}]}=>product(LinkedImage){image:seq[i8],kernels:seq[product(LinkedKernel){"
-    "module:i32,name:text,linkageName:text}]},PrepareShader:product(PrepareShader){image:seq[i8],entry:alias(String,text)[minimum-length[1]"
-    ",not-contains[00]],stage:sum(ShaderStageKind){Vertex:product(Vertex){},Fragment:product(Fragment){},Compute:product(Compute){}},"
-    "constants:seq[product(SpecializationConstant){specId:alias(Binary32,i64)[long-interval[0,4294967295]],value:seq[i8]}]}=>product("
-    "PreparedShader){image:seq[i8],entry:alias(String,text)[minimum-length[1]],stage:sum(ShaderStageKind){Vertex:product(Vertex){},"
-    "Fragment:product(Fragment){},Compute:product(Compute){}},descriptors:seq[product(ShaderDescriptor){set:alias(Int,i32)[positive0],"
-    "binding:alias(Int,i32)[positive0],element:alias(Int,i32)[positive0],resource:sum(ShaderResourceKind){Buffer:product(Buffer){},Image:"
-    "product(Image){},Sampler:product(Sampler){},SampledImage:product(SampledImage){}}}],pushConstants:bool,interfaces:seq[product("
-    "ShaderInterface){id:alias(Int,i32)[positive],direction:sum(ShaderDirection){Input:product(Input){},Output:product(Output){}},size:"
-    "alias(Int,i32)[positive],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,"
-    "centroid:bool,component:alias(Int,i32)[int-interval[0,3]]},fields:seq[product(ShaderField){offset:alias(Int,i32)[positive0],size:"
-    "alias(Int,i32)[positive],location:option[alias(Int,i32)[positive0]],builtin:option[alias(Int,i32)[positive0]],qualifiers:product("
-    "ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]}}]}],workgroup:option["
-    "product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],earlyFragmentTests:bool,"
-    "fragmentQuads:bool},SubmitGraphics:product(SubmitGraphics){submission:product(GraphicsSubmission){commands:seq[sum(GraphicsCommand){"
-    "Draw:product(Draw){value:product(GraphicsDraw){vertex:product(GraphicsShader){image:seq[i8],entry:alias(String,text)[minimum-length[1]"
-    ",not-contains[00]],interfaces:seq[product(ShaderInterface){id:alias(Int,i32)[positive],direction:sum(ShaderDirection){Input:product("
-    "Input){},Output:product(Output){}},size:alias(Int,i32)[positive],builtin:option[alias(Int,i32)[positive0]],qualifiers:product("
-    "ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]},fields:seq[product("
-    "ShaderField){offset:alias(Int,i32)[positive0],size:alias(Int,i32)[positive],location:option[alias(Int,i32)[positive0]],builtin:option["
-    "alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)["
-    "int-interval[0,3]]}}]}],arguments:seq[option[product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,"
-    "i64)[positive0],size:alias(Long,i64)[positive]}]],relocations:seq[product(PointerRelocation){source:sum(RelocationSource){Memory:"
-    "product(Memory){region:alias(AllocationId,i64)[positive]},Argument:product(Argument){index:alias(Int,i32)[positive0]}},sourceOffset:"
-    "alias(Long,i64)[positive0],target:alias(AllocationId,i64)[positive],targetOffset:alias(Long,i64)[positive0]}],pushConstants:seq[i8],"
-    "earlyFragmentTests:bool,fragmentQuads:bool,descriptorBindings:seq[product(DescriptorBinding){argument:alias(Int,i32)[positive0],"
-    "descriptor:sum(GraphicsDescriptor){Image:product(Image){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias("
-    "AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias("
-    "NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:"
-    "alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],"
-    "slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],"
-    "samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},"
-    "DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},"
-    "Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product("
-    "Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},"
-    "Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:"
-    "product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:"
-    "product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},"
-    "Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product("
-    "B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product("
-    "R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){"
-    "},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},"
-    "D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product("
-    "Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){}"
-    ",Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:"
-    "product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},"
-    "EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){"
-    "Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:"
-    "sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){}"
-    ",A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product("
-    "G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:"
-    "product(R){},G:product(G){},B:product(B){},A:product(A){}}}},Sampler:product(Sampler){value:product(GraphicsSampler){minFilter:sum("
-    "GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:"
-    "product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:"
-    "product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum("
-    "GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},"
-    "ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:"
-    "product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},"
-    "MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product("
-    "Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product("
-    "NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){"
-    "FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product("
-    "FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product("
-    "IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product("
-    "Linear){}}}},Combined:product(Combined){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)"
-    "[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product("
-    "GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)"
-    "[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:"
-    "alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum("
-    "GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},"
-    "Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product("
-    "Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},"
-    "Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:"
-    "product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){"
-    "},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:"
-    "product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:"
-    "product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:"
-    "product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},"
-    "Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},"
-    "D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product("
-    "D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},"
-    "Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},"
-    "Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:"
-    "product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},"
-    "EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){"
-    "Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:"
-    "sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){}"
-    ",A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product("
-    "G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:"
-    "product(R){},G:product(G){},B:product(B){},A:product(A){}}},sampler:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:"
-    "product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},"
-    "addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){}"
-    ",ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:"
-    "product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},"
-    "MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product("
-    "MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product("
-    "MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},"
-    "Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:"
-    "product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product("
-    "FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},"
-    "IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},"
-    "mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}}}}]},"
-    "fragment:option[product(GraphicsShader){image:seq[i8],entry:alias(String,text)[minimum-length[1],not-contains[00]],interfaces:seq["
-    "product(ShaderInterface){id:alias(Int,i32)[positive],direction:sum(ShaderDirection){Input:product(Input){},Output:product(Output){}},"
-    "size:alias(Int,i32)[positive],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:"
-    "bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]},fields:seq[product(ShaderField){offset:alias(Int,i32)[positive0],size:"
-    "alias(Int,i32)[positive],location:option[alias(Int,i32)[positive0]],builtin:option[alias(Int,i32)[positive0]],qualifiers:product("
-    "ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]}}]}],arguments:seq[option["
-    "product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]}]"
-    "],relocations:seq[product(PointerRelocation){source:sum(RelocationSource){Memory:product(Memory){region:alias(AllocationId,i64)["
-    "positive]},Argument:product(Argument){index:alias(Int,i32)[positive0]}},sourceOffset:alias(Long,i64)[positive0],target:alias("
-    "AllocationId,i64)[positive],targetOffset:alias(Long,i64)[positive0]}],pushConstants:seq[i8],earlyFragmentTests:bool,fragmentQuads:"
-    "bool,descriptorBindings:seq[product(DescriptorBinding){argument:alias(Int,i32)[positive0],descriptor:sum(GraphicsDescriptor){Image:"
-    "product(Image){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias("
-    "Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:"
-    "product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias("
-    "Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])["
-    "minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){}"
-    ",Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product("
-    "R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:"
-    "product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product("
-    "Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},"
-    "Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product("
-    "Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb)"
-    "{},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},"
-    "Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product("
-    "A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:"
-    "product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:"
-    "product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:"
-    "product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product("
-    "Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product("
-    "Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},"
-    "EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product("
-    "EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:"
-    "product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:sum(GraphicsSwizzle){Identity:"
-    "product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},b:sum("
-    "GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:"
-    "product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){"
-    "},B:product(B){},A:product(A){}}}},Sampler:product(Sampler){value:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:"
-    "product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},"
-    "addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){}"
-    ",ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:"
-    "product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},"
-    "MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product("
-    "MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product("
-    "MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},"
-    "Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:"
-    "product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product("
-    "FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},"
-    "IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},"
-    "mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}},"
-    "Combined:product(Combined){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],"
-    "offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product("
-    "GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)"
-    "[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:"
-    "alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum("
-    "GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},"
-    "Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product("
-    "Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},"
-    "Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:"
-    "product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){"
-    "},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:"
-    "product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:"
-    "product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:"
-    "product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},"
-    "Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},"
-    "D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product("
-    "D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},"
-    "Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},"
-    "Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:"
-    "product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},"
-    "EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){"
-    "Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:"
-    "sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){}"
-    ",A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product("
-    "G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:"
-    "product(R){},G:product(G){},B:product(B){},A:product(A){}}},sampler:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:"
-    "product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},"
-    "addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){}"
-    ",ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:"
-    "product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},"
-    "MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product("
-    "MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product("
-    "MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},"
-    "Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:"
-    "product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product("
-    "FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},"
-    "IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},"
-    "mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}}}}]}],"
-    "vertexBuffers:seq[product(GraphicsVertexBuffer){binding:alias(Int,i32)[positive0],memory:product(GraphicsRange){allocation:alias("
-    "AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},stride:alias(Int,i32)[positive0],"
-    "instanceRate:bool}],attributes:seq[product(GraphicsVertexAttribute){location:alias(Int,i32)[positive0],binding:alias(Int,i32)["
-    "positive0],offset:alias(Int,i32)[positive0],format:product(GraphicsVertexFormat){encoding:sum(GraphicsVertexEncoding){Unorm:product("
-    "Unorm){},Snorm:product(Snorm){},Uint:product(Uint){},Sint:product(Sint){},Uscaled:product(Uscaled){},Sscaled:product(Sscaled){},Float:"
-    "product(Float){},Ufloat:product(Ufloat){}},widths:seq[alias(Int,i32)[positive]],bytes:alias(Int,i32)[positive],bgra:bool}}],index:"
-    "option[product(GraphicsIndexBuffer){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)["
-    "positive0],size:alias(Long,i64)[positive]},width:alias(Int,i32)[one-of[2,4]]}],call:product(GraphicsDrawCall){vertices:alias(Int,i32)["
-    "positive0],instances:alias(Int,i32)[positive0],firstVertex:i32,firstInstance:i32,vertexOffset:i32},indirect:option[product("
-    "GraphicsIndirect){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:"
-    "alias(Long,i64)[positive]},count:alias(Int,i32)[positive0],stride:alias(Int,i32)[positive0]}],raster:product(GraphicsRasterState){"
-    "topology:sum(GraphicsTopology){PointList:product(PointList){},LineList:product(LineList){},LineStrip:product(LineStrip){},"
-    "TriangleList:product(TriangleList){},TriangleStrip:product(TriangleStrip){},TriangleFan:product(TriangleFan){}},restart:bool,discard:"
-    "bool,cullFront:bool,cullBack:bool,frontCounterClockwise:bool,biasEnabled:bool,biasConstant:f32,biasClamp:f32,biasSlope:f32,samples:"
-    "alias(Int,i32)[one-of[1,4]],sampleMask:i32,sampleShading:bool,alphaToCoverage:bool},viewport:product(GraphicsViewport){x:f32,y:f32,"
-    "width:f32,height:f32,minDepth:f32,maxDepth:f32},scissor:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:"
-    "alias(Int,i32)[positive0]},renderArea:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)["
-    "positive0]},width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],viewIndex:alias(Int,i32)[positive0],colours:seq[option["
-    "product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],"
-    "size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool}]],depth:option["
-    "product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],"
-    "size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool}],blends:seq["
-    "product(GraphicsBlend){enabled:bool,sourceColour:sum(GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product("
-    "SrcColor){},OneMinusSrcColor:product(OneMinusSrcColor){},DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},"
-    "SrcAlpha:product(SrcAlpha){},OneMinusSrcAlpha:product(OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product("
-    "OneMinusDstAlpha){},ConstantColor:product(ConstantColor){},OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:"
-    "product(ConstantAlpha){},OneMinusConstantAlpha:product(OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},"
-    "destinationColour:sum(GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product(SrcColor){},OneMinusSrcColor:"
-    "product(OneMinusSrcColor){},DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},SrcAlpha:product(SrcAlpha){},"
-    "OneMinusSrcAlpha:product(OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product(OneMinusDstAlpha){},ConstantColor:"
-    "product(ConstantColor){},OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:product(ConstantAlpha){},"
-    "OneMinusConstantAlpha:product(OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},colourOp:sum(GraphicsBlendOp){"
-    "Add:product(Add){},Subtract:product(Subtract){},ReverseSubtract:product(ReverseSubtract){},Min:product(Min){},Max:product(Max){}},"
-    "sourceAlpha:sum(GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product(SrcColor){},OneMinusSrcColor:product("
-    "OneMinusSrcColor){},DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},SrcAlpha:product(SrcAlpha){},"
-    "OneMinusSrcAlpha:product(OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product(OneMinusDstAlpha){},ConstantColor:"
-    "product(ConstantColor){},OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:product(ConstantAlpha){},"
-    "OneMinusConstantAlpha:product(OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},destinationAlpha:sum("
-    "GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product(SrcColor){},OneMinusSrcColor:product(OneMinusSrcColor){}"
-    ",DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},SrcAlpha:product(SrcAlpha){},OneMinusSrcAlpha:product("
-    "OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product(OneMinusDstAlpha){},ConstantColor:product(ConstantColor){},"
-    "OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:product(ConstantAlpha){},OneMinusConstantAlpha:product("
-    "OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},alphaOp:sum(GraphicsBlendOp){Add:product(Add){},Subtract:"
-    "product(Subtract){},ReverseSubtract:product(ReverseSubtract){},Min:product(Min){},Max:product(Max){}},writeMask:i32}],blendConstants:"
-    "product(GraphicsColour){r:f32,g:f32,b:f32,a:f32},depthStencil:product(GraphicsDepthStencil){depthTest:bool,depthWrite:bool,compare:"
-    "sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:"
-    "product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},boundsTest:bool,"
-    "minBounds:f32,maxBounds:f32,stencilTest:bool,front:product(GraphicsStencil){fail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:"
-    "product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp)"
-    "{},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},pass:sum("
-    "GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){}"
-    ",DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},"
-    "DecrementAndWrap:product(DecrementAndWrap){}},depthFail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:"
-    "product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product("
-    "Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},compare:sum(GraphicsCompare){"
-    "Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},"
-    "NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},compareMask:i32,writeMask:i32,"
-    "reference:i32},back:product(GraphicsStencil){fail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product("
-    "Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},"
-    "IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},pass:sum(GraphicsStencilOp){Keep:product("
-    "Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product("
-    "DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){"
-    "}},depthFail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product("
-    "IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product("
-    "IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},compare:sum(GraphicsCompare){Never:product(Never){},Less:product("
-    "Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},"
-    "GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},compareMask:i32,writeMask:i32,reference:i32}}}},ClearColour:"
-    "product(ClearColour){image:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:"
-    "alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){"
-    "extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:"
-    "alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)["
-    "positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:"
-    "product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){"
-    "},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product("
-    "Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},"
-    "Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:"
-    "product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product("
-    "Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},"
-    "Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},"
-    "Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},"
-    "A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f)"
-    "{},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product("
-    "D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},"
-    "Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:"
-    "product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product("
-    "Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},"
-    "EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product("
-    "EacR11g11SnormBlock){}},volume:bool},area:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)["
-    "positive0]},bits:seq[i32]},ClearDepthStencil:product(ClearDepthStencil){image:product(GraphicsImage){memory:product(GraphicsRange){"
-    "allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias("
-    "NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:"
-    "alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],"
-    "slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],"
-    "samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},"
-    "DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},"
-    "Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product("
-    "Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},"
-    "Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:"
-    "product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:"
-    "product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},"
-    "Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product("
-    "B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product("
-    "R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){"
-    "},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},"
-    "D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product("
-    "Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){}"
-    ",Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:"
-    "product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},"
-    "EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},area:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)["
-    "positive0],height:alias(Int,i32)[positive0]},depth:f32,stencil:i32,clearDepth:bool,clearStencil:bool},CopyImage:product(CopyImage){"
-    "source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)["
-    "positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:"
-    "product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],"
-    "size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq["
-    "product(GraphicsImageCopy){source:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:"
-    "alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},sourceOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},destination:"
-    "product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:"
-    "bool,depth:bool,stencil:bool},destinationOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},extent:product(GraphicsExtent){width:alias("
-    "Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]}}]},CopyBufferImage:product(CopyBufferImage){buffer:"
-    "product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},"
-    "image:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)["
-    "positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq["
-    "product(GraphicsBufferImageCopy){bufferOffset:alias(Long,i64)[positive0],rowLength:alias(Int,i32)[positive0],imageHeight:alias(Int,"
-    "i32)[positive0],image:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,"
-    "i32)[positive],colour:bool,depth:bool,stencil:bool},offset:product(GraphicsOffset){x:i32,y:i32,z:i32},extent:product(GraphicsExtent){"
-    "width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]}}],toImage:bool},Blit:product(Blit){"
-    "source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)["
-    "positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:"
-    "product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],"
-    "size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq["
-    "product(GraphicsBlit){source:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias("
-    "Int,i32)[positive],colour:bool,depth:bool,stencil:bool},sourceBegin:product(GraphicsOffset){x:i32,y:i32,z:i32},sourceEnd:product("
-    "GraphicsOffset){x:i32,y:i32,z:i32},destination:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)["
-    "positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},destinationBegin:product(GraphicsOffset){x:i32,y:i32,"
-    "z:i32},destinationEnd:product(GraphicsOffset){x:i32,y:i32,z:i32}}],linear:bool},Resolve:product(Resolve){source:product(GraphicsImage)"
-    "{memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)["
-    "positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,"
-    "i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,"
-    "i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)["
-    "positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product("
-    "Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:"
-    "product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},"
-    "Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:"
-    "product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8)"
-    "{},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},"
-    "Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product("
-    "R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},"
-    "B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product("
-    "Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:"
-    "product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:"
-    "product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},"
-    "Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:"
-    "product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product("
-    "Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:"
-    "product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],"
-    "size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq["
-    "product(GraphicsImageCopy){source:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:"
-    "alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},sourceOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},destination:"
-    "product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:"
-    "bool,depth:bool,stencil:bool},destinationOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},extent:product(GraphicsExtent){width:alias("
-    "Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]}}]},ResolveAttachment:product(ResolveAttachment){"
-    "source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)["
-    "positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:"
-    "product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],"
-    "size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product("
-    "GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)["
-    "positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-"
-    "length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:"
-    "product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){}"
-    ",R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product("
-    "R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},"
-    "R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:"
-    "product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},"
-    "Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:"
-    "product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:"
-    "product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){"
-    "},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f)"
-    "{},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},"
-    "D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product("
-    "Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},"
-    "Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:"
-    "product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},"
-    "EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},area:product("
-    "GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)[positive0]},depth:sum(GraphicsResolve){None:product("
-    "None){},SampleZero:product(SampleZero){},Average:product(Average){},Min:product(Min){},Max:product(Max){}},stencil:sum("
-    "GraphicsResolve){None:product(None){},SampleZero:product(SampleZero){},Average:product(Average){},Min:product(Min){},Max:product(Max){"
-    "}}}}]},device:alias(Int,i32)[int-interval[0,15]]}=>alias(CompletionId,i64)[positive],ReadGraphicsStatistics:product("
-    "ReadGraphicsStatistics){completion:alias(CompletionId,i64)[positive]}=>product(GraphicsStatistics){occlusionSamples:alias(Long,i64)["
-    "positive0]},UnloadProgram:product(UnloadProgram){program:alias(ProgramId,i64)[positive]}=>unit,DescribeProgram:product("
-    "DescribeProgram){program:alias(ProgramId,i64)[positive]}=>product(ProgramSymbols){kernels:seq[product(KernelSymbol){name:alias(String,"
-    "text)[minimum-length[1],not-contains[00]],linkageName:alias(String,text)[minimum-length[1],not-contains[00]]}],globals:seq[product("
-    "GlobalSymbol){name:alias(String,text)[minimum-length[1],not-contains[00]],virtualAddress:option[alias(GuestAddress,i64)[]],size:alias("
-    "Long,i64)[positive0],pointerOffsets:seq[alias(Int,i32)[positive0]]}]},DescribeKernel:product(DescribeKernel){program:alias(ProgramId,"
-    "i64)[positive],name:alias(String,text)[minimum-length[1],not-contains[00]]}=>product(KernelMetadata){argumentBlockSize:alias(Int,i32)["
-    "positive0],explicitParameterCount:alias(Int,i32)[positive0],parameters:seq[product(Parameter){width:alias(Int,i32)[positive],offset:"
-    "alias(Int,i32)[positive0],kind:sum(ParameterKind){Scalar:product(Scalar){},Allocation:product(Allocation){},Local:product(Local){}},"
-    "containsPointers:bool}],requiredWorkGroupSize:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:"
-    "alias(Int,i32)[positive]}],workGroupSizeHint:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias("
-    "Int,i32)[positive]}],bindingIndices:seq[alias(Int,i32)[positive0]],entryPointId:option[alias(Int,i32)[positive0]],registerCount:"
-    "option[alias(Int,i32)[positive0]],sharedSizeBytes:option[alias(Int,i32)[positive0]],constSizeBytes:option[alias(Int,i32)[positive0]],"
-    "localSizeBytes:option[alias(Int,i32)[positive0]],maxThreadsPerWorkGroup:option[alias(Int,i32)[positive]]},DescribeImage:product("
-    "DescribeImage){encoding:sum(ProgramEncoding){PTXText:product(PTXText){},CUDACubin:product(CUDACubin){},HSACodeObject:product("
-    "HSACodeObject){},SPIRVOpenCLCompute:product(SPIRVOpenCLCompute){},SPIRVVulkanCompute:product(SPIRVVulkanCompute){},"
-    "SPIRVVulkanGraphics:product(SPIRVVulkanGraphics){}},image:seq[i8],name:alias(String,text)[minimum-length[1],not-contains[00]]}=>"
-    "product(KernelMetadata){argumentBlockSize:alias(Int,i32)[positive0],explicitParameterCount:alias(Int,i32)[positive0],parameters:seq["
-    "product(Parameter){width:alias(Int,i32)[positive],offset:alias(Int,i32)[positive0],kind:sum(ParameterKind){Scalar:product(Scalar){},"
-    "Allocation:product(Allocation){},Local:product(Local){}},containsPointers:bool}],requiredWorkGroupSize:option[product(Dimensions){x:"
-    "alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],workGroupSizeHint:option[product(Dimensions){x:alias("
-    "Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],bindingIndices:seq[alias(Int,i32)[positive0]],entryPointId:"
-    "option[alias(Int,i32)[positive0]],registerCount:option[alias(Int,i32)[positive0]],sharedSizeBytes:option[alias(Int,i32)[positive0]],"
-    "constSizeBytes:option[alias(Int,i32)[positive0]],localSizeBytes:option[alias(Int,i32)[positive0]],maxThreadsPerWorkGroup:option[alias("
-    "Int,i32)[positive]]},DescribeGlobal:product(DescribeGlobal){program:alias(ProgramId,i64)[positive],name:alias(String,text)[minimum-"
-    "length[1],not-contains[00]]}=>product(ProgramGlobal){size:alias(Long,i64)[positive0],initial:seq[i8],alias:option[product("
-    "ProgramGlobalAlias){name:alias(String,text)[minimum-length[1],not-contains[00]],offset:alias(Long,i64)[positive0]}]},"
-    "BindProgramGlobal:product(BindProgramGlobal){program:alias(ProgramId,i64)[positive],name:alias(String,text)[minimum-length[1],not-"
-    "contains[00]],allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0]}=>unit,WriteProgramGlobal:product("
-    "WriteProgramGlobal){program:alias(ProgramId,i64)[positive],name:alias(String,text)[minimum-length[1],not-contains[00]],offset:alias("
-    "Long,i64)[positive0],bytes:seq[i8]}=>unit,BuildKernel:product(BuildKernel){program:alias(ProgramId,i64)[positive],kernelName:alias("
-    "String,text)[minimum-length[1],not-contains[00]]}=>unit,Launch:product(Launch){program:alias(ProgramId,i64)[positive],kernelName:"
-    "alias(String,text)[minimum-length[1],not-contains[00]],groupSize:product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)["
-    "positive],z:alias(Int,i32)[positive]},groupCount:product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias("
-    "Int,i32)[positive]},globalSize:product(GlobalDimensions){x:alias(Long,i64)[positive],y:alias(Long,i64)[positive],z:alias(Long,i64)["
-    "positive]},workDim:alias(Int,i32)[int-interval[1,3]],globalOffset:product(Coordinates){x:alias(Int,i32)[positive0],y:alias(Int,i32)["
-    "positive0],z:alias(Int,i32)[positive0]},privateSegmentBytes:alias(Int,i32)[positive0],groupSegmentBytes:alias(Int,i32)[positive0],"
-    "arguments:seq[sum(Argument){Scalar:product(Scalar){bytes:alias(NonEmptyBytes,seq[i8])[minimum-length[1]]},Memory:product(Memory){"
-    "region:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],range:option[alias(Long,i64)[positive]]},Local:product("
-    "Local){size:alias(Long,i64)[positive]},Descriptor:product(Descriptor){}}],pointerRelocations:seq[product(PointerRelocation){source:"
-    "sum(RelocationSource){Memory:product(Memory){region:alias(AllocationId,i64)[positive]},Argument:product(Argument){index:alias(Int,i32)"
-    "[positive0]}},sourceOffset:alias(Long,i64)[positive0],target:alias(AllocationId,i64)[positive],targetOffset:alias(Long,i64)[positive0]"
-    "}],discoverArgumentRelocations:bool,descriptorBindings:seq[product(DescriptorBinding){argument:alias(Int,i32)[positive0],descriptor:"
-    "sum(GraphicsDescriptor){Image:product(Image){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias("
-    "AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias("
-    "NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:"
-    "alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],"
-    "slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],"
-    "samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},"
-    "DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},"
-    "Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product("
-    "Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},"
-    "Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:"
-    "product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:"
-    "product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},"
-    "Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product("
-    "B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product("
-    "R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){"
-    "},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},"
-    "D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product("
-    "Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){}"
-    ",Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:"
-    "product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},"
-    "EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){"
-    "Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:"
-    "sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){}"
-    ",A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product("
-    "G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:"
-    "product(R){},G:product(G){},B:product(B){},A:product(A){}}}},Sampler:product(Sampler){value:product(GraphicsSampler){minFilter:sum("
-    "GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:"
-    "product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:"
-    "product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum("
-    "GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},"
-    "ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:"
-    "product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},"
-    "MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product("
-    "Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product("
-    "NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){"
-    "FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product("
-    "FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product("
-    "IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product("
-    "Linear){}}}},Combined:product(Combined){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)"
-    "[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product("
-    "GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)"
-    "[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:"
-    "alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum("
-    "GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},"
-    "Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product("
-    "Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},"
-    "Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:"
-    "product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){"
-    "},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:"
-    "product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:"
-    "product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:"
-    "product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},"
-    "Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},"
-    "D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product("
-    "D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},"
-    "Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},"
-    "Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:"
-    "product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},"
-    "EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){"
-    "Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:"
-    "sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){}"
-    ",A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product("
-    "G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:"
-    "product(R){},G:product(G){},B:product(B){},A:product(A){}}},sampler:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:"
-    "product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},"
-    "addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){}"
-    ",ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:"
-    "product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},"
-    "MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product("
-    "MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product("
-    "MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},"
-    "Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:"
-    "product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product("
-    "FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},"
-    "IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},"
-    "mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}}}}],"
-    "argumentBuffer:option[product(ArgumentBuffer){region:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0]}],"
-    "clusterSize:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],cooperative:"
-    "bool,deviceHeap:option[product(DeviceHeap){region:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,"
-    "i64)[positive]}],device:alias(Int,i32)[int-interval[0,15]]}=>alias(CompletionId,i64)[positive],QueryCompletion:product("
-    "QueryCompletion){completion:alias(CompletionId,i64)[positive]}=>sum(CompletionStatus){Pending:product(Pending){},Succeeded:product("
-    "Succeeded){},Failed:product(Failed){error:sum(ExecutionFailure){InvalidRequest:product(InvalidRequest){detail:alias(String,text)["
-    "minimum-length[1],not-contains[00]]},NotFound:product(NotFound){detail:alias(String,text)[minimum-length[1],not-contains[00]]},"
-    "Unsupported:product(Unsupported){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Failed:product(Failed){detail:alias("
-    "String,text)[minimum-length[1],not-contains[00]]},InvalidProgram:product(InvalidProgram){detail:alias(String,text)[minimum-length[1],"
-    "not-contains[00]]},InvalidConfiguration:product(InvalidConfiguration){detail:alias(String,text)[minimum-length[1],not-contains[00]]},"
-    "OutOfResources:product(OutOfResources){detail:alias(String,text)[minimum-length[1],not-contains[00]]},IllegalAddress:product("
-    "IllegalAddress){detail:alias(String,text)[minimum-length[1],not-contains[00]]},MisalignedAddress:product(MisalignedAddress){detail:"
-    "alias(String,text)[minimum-length[1],not-contains[00]]},IllegalInstruction:product(IllegalInstruction){detail:alias(String,text)["
-    "minimum-length[1],not-contains[00]]},Trapped:product(Trapped){detail:alias(String,text)[minimum-length[1],not-contains[00]]},"
-    "AssertionFailed:product(AssertionFailed){detail:alias(String,text)[minimum-length[1],not-contains[00]]},TimedOut:product(TimedOut){"
-    "detail:alias(String,text)[minimum-length[1],not-contains[00]]}}}},CompletionDirtyRanges:product(CompletionDirtyRanges){completion:"
-    "alias(CompletionId,i64)[positive],offset:alias(Int,i32)[positive0]}=>seq[product(DirtyRange){allocation:alias(AllocationId,i64)["
-    "positive],offset:alias(Long,i64)[positive0],size:alias(Int,i32)[positive]}],CompletionPointerRelocations:product("
-    "CompletionPointerRelocations){completion:alias(CompletionId,i64)[positive],offset:alias(Int,i32)[positive0]}=>seq[product("
-    "PointerRelocation){source:sum(RelocationSource){Memory:product(Memory){region:alias(AllocationId,i64)[positive]},Argument:product("
-    "Argument){index:alias(Int,i32)[positive0]}},sourceOffset:alias(Long,i64)[positive0],target:alias(AllocationId,i64)[positive],"
-    "targetOffset:alias(Long,i64)[positive0]}],CompletionPrints:product(CompletionPrints){completion:alias(CompletionId,i64)[positive]}=>"
-    "alias(PrintText,text)[maximum-bytes[1048576]],CompletionErrorPrints:product(CompletionErrorPrints){completion:alias(CompletionId,i64)["
-    "positive]}=>alias(PrintText,text)[maximum-bytes[1048576]],ReleaseCompletion:product(ReleaseCompletion){completion:alias(CompletionId,"
-    "i64)[positive]}=>unit};failure=sum(ExecutionFailure){InvalidRequest:product(InvalidRequest){detail:alias(String,text)[minimum-length["
-    "1],not-contains[00]]},NotFound:product(NotFound){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Unsupported:product("
-    "Unsupported){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Failed:product(Failed){detail:alias(String,text)[minimum-"
-    "length[1],not-contains[00]]},InvalidProgram:product(InvalidProgram){detail:alias(String,text)[minimum-length[1],not-contains[00]]},"
-    "InvalidConfiguration:product(InvalidConfiguration){detail:alias(String,text)[minimum-length[1],not-contains[00]]},OutOfResources:"
-    "product(OutOfResources){detail:alias(String,text)[minimum-length[1],not-contains[00]]},IllegalAddress:product(IllegalAddress){detail:"
-    "alias(String,text)[minimum-length[1],not-contains[00]]},MisalignedAddress:product(MisalignedAddress){detail:alias(String,text)["
-    "minimum-length[1],not-contains[00]]},IllegalInstruction:product(IllegalInstruction){detail:alias(String,text)[minimum-length[1],not-"
-    "contains[00]]},Trapped:product(Trapped){detail:alias(String,text)[minimum-length[1],not-contains[00]]},AssertionFailed:product("
-    "AssertionFailed){detail:alias(String,text)[minimum-length[1],not-contains[00]]},TimedOut:product(TimedOut){detail:alias(String,text)["
-    "minimum-length[1],not-contains[00]]}}";
+inline constexpr std::string_view Schema = "protocol(gemstone.execution){Ping:product(Ping){}=>unit,EnableHostMemory:product(EnableHostMemory){}=>unit,PollHostMemory:product(PollHostMemory){completion:alias(CompletionId,i64)[positive]}=>product(HostMemoryBatch){reads:seq[product(HostMemoryRange){address:alias(GuestAddress,i64)[],size:alias(Int,i32)[positive]}],writes:seq[product(HostMemoryBytes){address:alias(GuestAddress,i64)[],bytes:seq[i8],atomicWidth:alias(Int,i32)[one-of[0,1,2,4,8]]}],completed:bool,sync:option[product(HostMemorySync){ticket:i64,atomic:option[product(HostMemoryAtomic){address:alias(GuestAddress,i64)[],size:alias(Int,i32)[one-of[1,2,4,8]],expected:i64,desired:i64,operation:sum(HostMemoryAtomicOperation){CompareExchange:product(CompareExchange){},Load:product(Load){},Store:product(Store){}}}],publish:seq[product(HostMemoryRange){address:alias(GuestAddress,i64)[],size:alias(Int,i32)[positive]}],atomicStores:seq[product(HostMemoryAtomic){address:alias(GuestAddress,i64)[],size:alias(Int,i32)[one-of[1,2,4,8]],expected:i64,desired:i64,operation:sum(HostMemoryAtomicOperation){CompareExchange:product(CompareExchange){},Load:product(Load){},Store:product(Store){}}}],relaxed:bool}]},SupplyHostMemory:product(SupplyHostMemory){completion:alias(CompletionId,i64)[positive],ranges:seq[product(HostMemoryBytes){address:alias(GuestAddress,i64)[],bytes:seq[i8],atomicWidth:alias(Int,i32)[one-of[0,1,2,4,8]]}]}=>unit,RegisterAllocation:product(RegisterAllocation){size:alias(Long,i64)[positive]}=>alias(AllocationId,i64)[positive],SupplyHostSync:product(SupplyHostSync){completion:alias(CompletionId,i64)[positive],ticket:i64,observed:i64}=>unit,RegisterAllocationAddress:product(RegisterAllocationAddress){allocation:alias(AllocationId,i64)[positive],nativeBase:alias(GuestAddress,i64)[],hostBacked:bool,devices:i32}=>unit,SetAllocationDevices:product(SetAllocationDevices){allocation:alias(AllocationId,i64)[positive],devices:i32}=>unit,ReleaseAllocation:product(ReleaseAllocation){allocation:alias(AllocationId,i64)[positive]}=>unit,ExportAllocation:product(ExportAllocation){allocation:alias(AllocationId,i64)[positive]}=>seq[i8],ImportAllocation:product(ImportAllocation){handle:seq[i8]}=>product(ImportedAllocation){allocation:alias(AllocationId,i64)[positive],size:alias(Long,i64)[positive]},CloseImportedAllocation:product(CloseImportedAllocation){allocation:alias(AllocationId,i64)[positive]}=>unit,WriteAllocation:product(WriteAllocation){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],bytes:seq[i8]}=>unit,ReadAllocation:product(ReadAllocation){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Int,i32)[positive0]}=>seq[i8],WriteAllocationRectangle:product(WriteAllocationRectangle){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],rowBytes:alias(Int,i32)[positive],rowCount:alias(Int,i32)[positive],sliceCount:alias(Int,i32)[positive],rowPitch:alias(Int,i32)[positive],slicePitch:alias(Int,i32)[positive],bytes:seq[i8]}=>unit,ReadAllocationRectangle:product(ReadAllocationRectangle){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],rowBytes:alias(Int,i32)[positive],rowCount:alias(Int,i32)[positive],sliceCount:alias(Int,i32)[positive],rowPitch:alias(Int,i32)[positive],slicePitch:alias(Int,i32)[positive]}=>seq[i8],LoadProgram:product(LoadProgram){encoding:sum(ProgramEncoding){PTXText:product(PTXText){},CUDACubin:product(CUDACubin){},HSACodeObject:product(HSACodeObject){},SPIRVOpenCLCompute:product(SPIRVOpenCLCompute){},SPIRVVulkanCompute:product(SPIRVVulkanCompute){},SPIRVVulkanGraphics:product(SPIRVVulkanGraphics){}},image:seq[i8],source:option[text]}=>alias(ProgramId,i64)[positive],DescribeSpecialization:product(DescribeSpecialization){image:seq[i8]}=>seq[product(SpecializationInfo){specId:alias(Binary32,i64)[long-interval[0,4294967295]],byteSize:alias(Int,i32)[positive]}],SpecializeImage:product(SpecializeImage){image:seq[i8],constants:seq[product(SpecializationConstant){specId:alias(Binary32,i64)[long-interval[0,4294967295]],value:seq[i8]}]}=>seq[i8],LinkImages:product(LinkImages){images:seq[product(LinkInput){image:seq[i8]}]}=>product(LinkedImage){image:seq[i8],kernels:seq[product(LinkedKernel){module:i32,name:text,linkageName:text}]},PrepareShader:product(PrepareShader){image:seq[i8],entry:alias(String,text)[minimum-length[1],not-contains[00]],stage:sum(ShaderStageKind){Vertex:product(Vertex){},Fragment:product(Fragment){},Compute:product(Compute){}},constants:seq[product(SpecializationConstant){specId:alias(Binary32,i64)[long-interval[0,4294967295]],value:seq[i8]}]}=>product(PreparedShader){image:seq[i8],entry:alias(String,text)[minimum-length[1]],stage:sum(ShaderStageKind){Vertex:product(Vertex){},Fragment:product(Fragment){},Compute:product(Compute){}},descriptors:seq[product(ShaderDescriptor){set:alias(Int,i32)[positive0],binding:alias(Int,i32)[positive0],element:alias(Int,i32)[positive0],resource:sum(ShaderResourceKind){Buffer:product(Buffer){},Image:product(Image){},Sampler:product(Sampler){},SampledImage:product(SampledImage){}}}],pushConstants:bool,interfaces:seq[product(ShaderInterface){id:alias(Int,i32)[positive],direction:sum(ShaderDirection){Input:product(Input){},Output:product(Output){}},size:alias(Int,i32)[positive],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]},fields:seq[product(ShaderField){offset:alias(Int,i32)[positive0],size:alias(Int,i32)[positive],location:option[alias(Int,i32)[positive0]],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]}}]}],workgroup:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],earlyFragmentTests:bool,fragmentQuads:bool},SubmitGraphics:product(SubmitGraphics){submission:product(GraphicsSubmission){commands:seq[sum(GraphicsCommand){Draw:product(Draw){value:product(GraphicsDraw){vertex:product(GraphicsShader){image:seq[i8],entry:alias(String,text)[minimum-length[1],not-contains[00]],interfaces:seq[product(ShaderInterface){id:alias(Int,i32)[positive],direction:sum(ShaderDirection){Input:product(Input){},Output:product(Output){}},size:alias(Int,i32)[positive],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]},fields:seq[product(ShaderField){offset:alias(Int,i32)[positive0],size:alias(Int,i32)[positive],location:option[alias(Int,i32)[positive0]],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]}}]}],arguments:seq[option[product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]}]],relocations:seq[product(PointerRelocation){source:sum(RelocationSource){Memory:product(Memory){region:alias(AllocationId,i64)[positive]},Argument:product(Argument){index:alias(Int,i32)[positive0]}},sourceOffset:alias(Long,i64)[positive0],target:alias(AllocationId,i64)[positive],targetOffset:alias(Long,i64)[positive0]}],pushConstants:seq[i8],earlyFragmentTests:bool,fragmentQuads:bool,descriptorBindings:seq[product(DescriptorBinding){argument:alias(Int,i32)[positive0],descriptor:sum(GraphicsDescriptor){Image:product(Image){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}}}},Sampler:product(Sampler){value:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}},Combined:product(Combined){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}}},sampler:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}}}}]},fragment:option[product(GraphicsShader){image:seq[i8],entry:alias(String,text)[minimum-length[1],not-contains[00]],interfaces:seq[product(ShaderInterface){id:alias(Int,i32)[positive],direction:sum(ShaderDirection){Input:product(Input){},Output:product(Output){}},size:alias(Int,i32)[positive],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]},fields:seq[product(ShaderField){offset:alias(Int,i32)[positive0],size:alias(Int,i32)[positive],location:option[alias(Int,i32)[positive0]],builtin:option[alias(Int,i32)[positive0]],qualifiers:product(ShaderQualifiers){flat:bool,noPerspective:bool,centroid:bool,component:alias(Int,i32)[int-interval[0,3]]}}]}],arguments:seq[option[product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]}]],relocations:seq[product(PointerRelocation){source:sum(RelocationSource){Memory:product(Memory){region:alias(AllocationId,i64)[positive]},Argument:product(Argument){index:alias(Int,i32)[positive0]}},sourceOffset:alias(Long,i64)[positive0],target:alias(AllocationId,i64)[positive],targetOffset:alias(Long,i64)[positive0]}],pushConstants:seq[i8],earlyFragmentTests:bool,fragmentQuads:bool,descriptorBindings:seq[product(DescriptorBinding){argument:alias(Int,i32)[positive0],descriptor:sum(GraphicsDescriptor){Image:product(Image){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}}}},Sampler:product(Sampler){value:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}},Combined:product(Combined){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}}},sampler:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}}}}]}],vertexBuffers:seq[product(GraphicsVertexBuffer){binding:alias(Int,i32)[positive0],memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},stride:alias(Int,i32)[positive0],instanceRate:bool}],attributes:seq[product(GraphicsVertexAttribute){location:alias(Int,i32)[positive0],binding:alias(Int,i32)[positive0],offset:alias(Int,i32)[positive0],format:product(GraphicsVertexFormat){encoding:sum(GraphicsVertexEncoding){Unorm:product(Unorm){},Snorm:product(Snorm){},Uint:product(Uint){},Sint:product(Sint){},Uscaled:product(Uscaled){},Sscaled:product(Sscaled){},Float:product(Float){},Ufloat:product(Ufloat){}},widths:seq[alias(Int,i32)[positive]],bytes:alias(Int,i32)[positive],bgra:bool}}],index:option[product(GraphicsIndexBuffer){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},width:alias(Int,i32)[one-of[2,4]]}],call:product(GraphicsDrawCall){vertices:alias(Int,i32)[positive0],instances:alias(Int,i32)[positive0],firstVertex:i32,firstInstance:i32,vertexOffset:i32},indirect:option[product(GraphicsIndirect){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},count:alias(Int,i32)[positive0],stride:alias(Int,i32)[positive0]}],raster:product(GraphicsRasterState){topology:sum(GraphicsTopology){PointList:product(PointList){},LineList:product(LineList){},LineStrip:product(LineStrip){},TriangleList:product(TriangleList){},TriangleStrip:product(TriangleStrip){},TriangleFan:product(TriangleFan){}},restart:bool,discard:bool,cullFront:bool,cullBack:bool,frontCounterClockwise:bool,biasEnabled:bool,biasConstant:f32,biasClamp:f32,biasSlope:f32,samples:alias(Int,i32)[one-of[1,4]],sampleMask:i32,sampleShading:bool,alphaToCoverage:bool},viewport:product(GraphicsViewport){x:f32,y:f32,width:f32,height:f32,minDepth:f32,maxDepth:f32},scissor:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)[positive0]},renderArea:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)[positive0]},width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],viewIndex:alias(Int,i32)[positive0],colours:seq[option[product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool}]],depth:option[product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool}],blends:seq[product(GraphicsBlend){enabled:bool,sourceColour:sum(GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product(SrcColor){},OneMinusSrcColor:product(OneMinusSrcColor){},DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},SrcAlpha:product(SrcAlpha){},OneMinusSrcAlpha:product(OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product(OneMinusDstAlpha){},ConstantColor:product(ConstantColor){},OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:product(ConstantAlpha){},OneMinusConstantAlpha:product(OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},destinationColour:sum(GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product(SrcColor){},OneMinusSrcColor:product(OneMinusSrcColor){},DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},SrcAlpha:product(SrcAlpha){},OneMinusSrcAlpha:product(OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product(OneMinusDstAlpha){},ConstantColor:product(ConstantColor){},OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:product(ConstantAlpha){},OneMinusConstantAlpha:product(OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},colourOp:sum(GraphicsBlendOp){Add:product(Add){},Subtract:product(Subtract){},ReverseSubtract:product(ReverseSubtract){},Min:product(Min){},Max:product(Max){}},sourceAlpha:sum(GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product(SrcColor){},OneMinusSrcColor:product(OneMinusSrcColor){},DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},SrcAlpha:product(SrcAlpha){},OneMinusSrcAlpha:product(OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product(OneMinusDstAlpha){},ConstantColor:product(ConstantColor){},OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:product(ConstantAlpha){},OneMinusConstantAlpha:product(OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},destinationAlpha:sum(GraphicsBlendFactor){Zero:product(Zero){},One:product(One){},SrcColor:product(SrcColor){},OneMinusSrcColor:product(OneMinusSrcColor){},DstColor:product(DstColor){},OneMinusDstColor:product(OneMinusDstColor){},SrcAlpha:product(SrcAlpha){},OneMinusSrcAlpha:product(OneMinusSrcAlpha){},DstAlpha:product(DstAlpha){},OneMinusDstAlpha:product(OneMinusDstAlpha){},ConstantColor:product(ConstantColor){},OneMinusConstantColor:product(OneMinusConstantColor){},ConstantAlpha:product(ConstantAlpha){},OneMinusConstantAlpha:product(OneMinusConstantAlpha){},SrcAlphaSaturate:product(SrcAlphaSaturate){}},alphaOp:sum(GraphicsBlendOp){Add:product(Add){},Subtract:product(Subtract){},ReverseSubtract:product(ReverseSubtract){},Min:product(Min){},Max:product(Max){}},writeMask:i32}],blendConstants:product(GraphicsColour){r:f32,g:f32,b:f32,a:f32},depthStencil:product(GraphicsDepthStencil){depthTest:bool,depthWrite:bool,compare:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},boundsTest:bool,minBounds:f32,maxBounds:f32,stencilTest:bool,front:product(GraphicsStencil){fail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},pass:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},depthFail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},compare:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},compareMask:i32,writeMask:i32,reference:i32},back:product(GraphicsStencil){fail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},pass:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},depthFail:sum(GraphicsStencilOp){Keep:product(Keep){},Zero:product(Zero){},Replace:product(Replace){},IncrementAndClamp:product(IncrementAndClamp){},DecrementAndClamp:product(DecrementAndClamp){},Invert:product(Invert){},IncrementAndWrap:product(IncrementAndWrap){},DecrementAndWrap:product(DecrementAndWrap){}},compare:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},compareMask:i32,writeMask:i32,reference:i32}}}},ClearColour:product(ClearColour){image:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},area:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)[positive0]},bits:seq[i32]},ClearDepthStencil:product(ClearDepthStencil){image:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},area:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)[positive0]},depth:f32,stencil:i32,clearDepth:bool,clearStencil:bool},CopyImage:product(CopyImage){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq[product(GraphicsImageCopy){source:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},sourceOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},destination:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},destinationOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]}}]},CopyBufferImage:product(CopyBufferImage){buffer:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},image:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq[product(GraphicsBufferImageCopy){bufferOffset:alias(Long,i64)[positive0],rowLength:alias(Int,i32)[positive0],imageHeight:alias(Int,i32)[positive0],image:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},offset:product(GraphicsOffset){x:i32,y:i32,z:i32},extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]}}],toImage:bool},Blit:product(Blit){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq[product(GraphicsBlit){source:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},sourceBegin:product(GraphicsOffset){x:i32,y:i32,z:i32},sourceEnd:product(GraphicsOffset){x:i32,y:i32,z:i32},destination:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},destinationBegin:product(GraphicsOffset){x:i32,y:i32,z:i32},destinationEnd:product(GraphicsOffset){x:i32,y:i32,z:i32}}],linear:bool},Resolve:product(Resolve){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},regions:seq[product(GraphicsImageCopy){source:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},sourceOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},destination:product(GraphicsLayers){level:alias(Int,i32)[positive0],baseLayer:alias(Int,i32)[positive0],layers:alias(Int,i32)[positive],colour:bool,depth:bool,stencil:bool},destinationOffset:product(GraphicsOffset){x:i32,y:i32,z:i32},extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]}}]},ResolveAttachment:product(ResolveAttachment){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},destination:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},area:product(GraphicsRect){x:i32,y:i32,width:alias(Int,i32)[positive0],height:alias(Int,i32)[positive0]},depth:sum(GraphicsResolve){None:product(None){},SampleZero:product(SampleZero){},Average:product(Average){},Min:product(Min){},Max:product(Max){}},stencil:sum(GraphicsResolve){None:product(None){},SampleZero:product(SampleZero){},Average:product(Average){},Min:product(Min){},Max:product(Max){}}}}]},device:alias(Int,i32)[int-interval[0,15]]}=>alias(CompletionId,i64)[positive],ReadGraphicsStatistics:product(ReadGraphicsStatistics){completion:alias(CompletionId,i64)[positive]}=>product(GraphicsStatistics){occlusionSamples:alias(Long,i64)[positive0]},UnloadProgram:product(UnloadProgram){program:alias(ProgramId,i64)[positive]}=>unit,DescribeProgram:product(DescribeProgram){program:alias(ProgramId,i64)[positive]}=>product(ProgramSymbols){kernels:seq[product(KernelSymbol){name:alias(String,text)[minimum-length[1],not-contains[00]],linkageName:alias(String,text)[minimum-length[1],not-contains[00]]}],globals:seq[product(GlobalSymbol){name:alias(String,text)[minimum-length[1],not-contains[00]],virtualAddress:option[alias(GuestAddress,i64)[]],size:alias(Long,i64)[positive0],pointerOffsets:seq[alias(Int,i32)[positive0]]}]},DescribeKernel:product(DescribeKernel){program:alias(ProgramId,i64)[positive],name:alias(String,text)[minimum-length[1],not-contains[00]]}=>product(KernelMetadata){argumentBlockSize:alias(Int,i32)[positive0],explicitParameterCount:alias(Int,i32)[positive0],parameters:seq[product(Parameter){width:alias(Int,i32)[positive],offset:alias(Int,i32)[positive0],kind:sum(ParameterKind){Scalar:product(Scalar){},Allocation:product(Allocation){},Local:product(Local){}},containsPointers:bool}],requiredWorkGroupSize:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],workGroupSizeHint:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],bindingIndices:seq[alias(Int,i32)[positive0]],entryPointId:option[alias(Int,i32)[positive0]],registerCount:option[alias(Int,i32)[positive0]],sharedSizeBytes:option[alias(Int,i32)[positive0]],constSizeBytes:option[alias(Int,i32)[positive0]],localSizeBytes:option[alias(Int,i32)[positive0]],maxThreadsPerWorkGroup:option[alias(Int,i32)[positive]]},DescribeImage:product(DescribeImage){encoding:sum(ProgramEncoding){PTXText:product(PTXText){},CUDACubin:product(CUDACubin){},HSACodeObject:product(HSACodeObject){},SPIRVOpenCLCompute:product(SPIRVOpenCLCompute){},SPIRVVulkanCompute:product(SPIRVVulkanCompute){},SPIRVVulkanGraphics:product(SPIRVVulkanGraphics){}},image:seq[i8],name:alias(String,text)[minimum-length[1],not-contains[00]]}=>product(KernelMetadata){argumentBlockSize:alias(Int,i32)[positive0],explicitParameterCount:alias(Int,i32)[positive0],parameters:seq[product(Parameter){width:alias(Int,i32)[positive],offset:alias(Int,i32)[positive0],kind:sum(ParameterKind){Scalar:product(Scalar){},Allocation:product(Allocation){},Local:product(Local){}},containsPointers:bool}],requiredWorkGroupSize:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],workGroupSizeHint:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],bindingIndices:seq[alias(Int,i32)[positive0]],entryPointId:option[alias(Int,i32)[positive0]],registerCount:option[alias(Int,i32)[positive0]],sharedSizeBytes:option[alias(Int,i32)[positive0]],constSizeBytes:option[alias(Int,i32)[positive0]],localSizeBytes:option[alias(Int,i32)[positive0]],maxThreadsPerWorkGroup:option[alias(Int,i32)[positive]]},DescribeGlobal:product(DescribeGlobal){program:alias(ProgramId,i64)[positive],name:alias(String,text)[minimum-length[1],not-contains[00]]}=>product(ProgramGlobal){size:alias(Long,i64)[positive0],initial:seq[i8],alias:option[product(ProgramGlobalAlias){name:alias(String,text)[minimum-length[1],not-contains[00]],offset:alias(Long,i64)[positive0]}]},BindProgramGlobal:product(BindProgramGlobal){program:alias(ProgramId,i64)[positive],name:alias(String,text)[minimum-length[1],not-contains[00]],allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0]}=>unit,WriteProgramGlobal:product(WriteProgramGlobal){program:alias(ProgramId,i64)[positive],name:alias(String,text)[minimum-length[1],not-contains[00]],offset:alias(Long,i64)[positive0],bytes:seq[i8]}=>unit,BuildKernel:product(BuildKernel){program:alias(ProgramId,i64)[positive],kernelName:alias(String,text)[minimum-length[1],not-contains[00]]}=>unit,Launch:product(Launch){program:alias(ProgramId,i64)[positive],kernelName:alias(String,text)[minimum-length[1],not-contains[00]],groupSize:product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]},groupCount:product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]},globalSize:product(GlobalDimensions){x:alias(Long,i64)[positive],y:alias(Long,i64)[positive],z:alias(Long,i64)[positive]},workDim:alias(Int,i32)[int-interval[1,3]],globalOffset:product(Coordinates){x:alias(Int,i32)[positive0],y:alias(Int,i32)[positive0],z:alias(Int,i32)[positive0]},privateSegmentBytes:alias(Int,i32)[positive0],groupSegmentBytes:alias(Int,i32)[positive0],arguments:seq[sum(Argument){Scalar:product(Scalar){bytes:alias(NonEmptyBytes,seq[i8])[minimum-length[1]]},Memory:product(Memory){region:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],range:option[alias(Long,i64)[positive]]},Local:product(Local){size:alias(Long,i64)[positive]},Descriptor:product(Descriptor){}}],pointerRelocations:seq[product(PointerRelocation){source:sum(RelocationSource){Memory:product(Memory){region:alias(AllocationId,i64)[positive]},Argument:product(Argument){index:alias(Int,i32)[positive0]}},sourceOffset:alias(Long,i64)[positive0],target:alias(AllocationId,i64)[positive],targetOffset:alias(Long,i64)[positive0]}],discoverArgumentRelocations:bool,descriptorBindings:seq[product(DescriptorBinding){argument:alias(Int,i32)[positive0],descriptor:sum(GraphicsDescriptor){Image:product(Image){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}}}},Sampler:product(Sampler){value:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}},Combined:product(Combined){source:product(GraphicsImage){memory:product(GraphicsRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]},levels:alias(NonEmptyGraphicsImageLevels,seq[product(GraphicsImageLevel){extent:product(GraphicsExtent){width:alias(Int,i32)[positive],height:alias(Int,i32)[positive],depth:alias(Int,i32)[positive]},offset:alias(Long,i64)[positive0],rowPitch:alias(Long,i64)[positive],slicePitch:alias(Long,i64)[positive],layerPitch:alias(Long,i64)[positive]}])[minimum-length[1]],layers:alias(Int,i32)[positive],samples:alias(Int,i32)[one-of[1,4]],format:sum(GraphicsFormat){R32f:product(R32f){},Rg32f:product(Rg32f){},Rgba32f:product(Rgba32f){},DecodedRgb32f:product(DecodedRgb32f){},Rgb10a2ui:product(Rgb10a2ui){},R8ui:product(R8ui){},R8i:product(R8i){},Rg8ui:product(Rg8ui){},Rg8i:product(Rg8i){},Rgba8ui:product(Rgba8ui){},Rgba8i:product(Rgba8i){},R16ui:product(R16ui){},R16i:product(R16i){},Rg16ui:product(Rg16ui){},Rg16i:product(Rg16i){},Rgba16ui:product(Rgba16ui){},Rgba16i:product(Rgba16i){},R32ui:product(R32ui){},R32i:product(R32i){},Rg32ui:product(Rg32ui){},Rg32i:product(Rg32i){},Rgba32ui:product(Rgba32ui){},Rgba32i:product(Rgba32i){},R8:product(R8){},R8Snorm:product(R8Snorm){},Rg8:product(Rg8){},Rg8Snorm:product(Rg8Snorm){},Rgba8:product(Rgba8){},Rgba8Snorm:product(Rgba8Snorm){},Rgba8Srgb:product(Rgba8Srgb){},Bgra8Unorm:product(Bgra8Unorm){},Bgra8Srgb:product(Bgra8Srgb){},R16:product(R16){},R16Snorm:product(R16Snorm){},Rg16:product(Rg16){},Rg16Snorm:product(Rg16Snorm){},Rgba16:product(Rgba16){},Rgba16Snorm:product(Rgba16Snorm){},B4G4R4A4Unorm:product(B4G4R4A4Unorm){},R5G6B5Unorm:product(R5G6B5Unorm){},A1R5G5B5Unorm:product(A1R5G5B5Unorm){},Rgb10A2:product(Rgb10A2){},R16f:product(R16f){},Rg16f:product(Rg16f){},Rgba16f:product(Rgba16f){},R11fG11fB10f:product(R11fG11fB10f){},E5B9G9R9Ufloat:product(E5B9G9R9Ufloat){},D16Unorm:product(D16Unorm){},D32Sfloat:product(D32Sfloat){},S8Uint:product(S8Uint){},D32SfloatS8Depth:product(D32SfloatS8Depth){},D32SfloatS8Stencil:product(D32SfloatS8Stencil){},Etc2R8g8b8UnormBlock:product(Etc2R8g8b8UnormBlock){},Etc2R8g8b8SrgbBlock:product(Etc2R8g8b8SrgbBlock){},Etc2R8g8b8a1UnormBlock:product(Etc2R8g8b8a1UnormBlock){},Etc2R8g8b8a1SrgbBlock:product(Etc2R8g8b8a1SrgbBlock){},Etc2R8g8b8a8UnormBlock:product(Etc2R8g8b8a8UnormBlock){},Etc2R8g8b8a8SrgbBlock:product(Etc2R8g8b8a8SrgbBlock){},EacR11UnormBlock:product(EacR11UnormBlock){},EacR11SnormBlock:product(EacR11SnormBlock){},EacR11g11UnormBlock:product(EacR11g11UnormBlock){},EacR11g11SnormBlock:product(EacR11g11SnormBlock){}},volume:bool},components:product(GraphicsComponents){r:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},g:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},b:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}},a:sum(GraphicsSwizzle){Identity:product(Identity){},Zero:product(Zero){},One:product(One){},R:product(R){},G:product(G){},B:product(B){},A:product(A){}}},sampler:product(GraphicsSampler){minFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},magFilter:sum(GraphicsFilter){Nearest:product(Nearest){},Linear:product(Linear){}},addressU:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressV:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},addressW:sum(GraphicsAddressMode){Repeat:product(Repeat){},MirroredRepeat:product(MirroredRepeat){},ClampToEdge:product(ClampToEdge){},ClampToBorder:product(ClampToBorder){},MirrorClampToEdge:product(MirrorClampToEdge){}},unnormalized:bool,compareEnable:bool,compareOp:sum(GraphicsCompare){Never:product(Never){},Less:product(Less){},Equal:product(Equal){},LessOrEqual:product(LessOrEqual){},Greater:product(Greater){},NotEqual:product(NotEqual){},GreaterOrEqual:product(GreaterOrEqual){},Always:product(Always){}},borderColour:sum(GraphicsBorderColour){FloatTransparentBlack:product(FloatTransparentBlack){},IntTransparentBlack:product(IntTransparentBlack){},FloatOpaqueBlack:product(FloatOpaqueBlack){},IntOpaqueBlack:product(IntOpaqueBlack){},FloatOpaqueWhite:product(FloatOpaqueWhite){},IntOpaqueWhite:product(IntOpaqueWhite){}},mipLodBias:f32,minLod:f32,maxLod:f32,mipmapMode:sum(GraphicsMipmapMode){Nearest:product(Nearest){},Linear:product(Linear){}}}}}}],argumentBuffer:option[product(ArgumentBuffer){region:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0]}],clusterSize:option[product(Dimensions){x:alias(Int,i32)[positive],y:alias(Int,i32)[positive],z:alias(Int,i32)[positive]}],cooperative:bool,deviceHeap:option[product(DeviceHeap){region:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Long,i64)[positive]}],device:alias(Int,i32)[int-interval[0,15]]}=>alias(CompletionId,i64)[positive],QueryCompletion:product(QueryCompletion){completion:alias(CompletionId,i64)[positive]}=>sum(CompletionStatus){Pending:product(Pending){},Succeeded:product(Succeeded){},Failed:product(Failed){error:sum(ExecutionFailure){InvalidRequest:product(InvalidRequest){detail:alias(String,text)[minimum-length[1],not-contains[00]]},NotFound:product(NotFound){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Unsupported:product(Unsupported){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Failed:product(Failed){detail:alias(String,text)[minimum-length[1],not-contains[00]]},InvalidProgram:product(InvalidProgram){detail:alias(String,text)[minimum-length[1],not-contains[00]]},InvalidConfiguration:product(InvalidConfiguration){detail:alias(String,text)[minimum-length[1],not-contains[00]]},OutOfResources:product(OutOfResources){detail:alias(String,text)[minimum-length[1],not-contains[00]]},IllegalAddress:product(IllegalAddress){detail:alias(String,text)[minimum-length[1],not-contains[00]]},MisalignedAddress:product(MisalignedAddress){detail:alias(String,text)[minimum-length[1],not-contains[00]]},IllegalInstruction:product(IllegalInstruction){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Trapped:product(Trapped){detail:alias(String,text)[minimum-length[1],not-contains[00]]},AssertionFailed:product(AssertionFailed){detail:alias(String,text)[minimum-length[1],not-contains[00]]},TimedOut:product(TimedOut){detail:alias(String,text)[minimum-length[1],not-contains[00]]}}}},CompletionDirtyRanges:product(CompletionDirtyRanges){completion:alias(CompletionId,i64)[positive],offset:alias(Int,i32)[positive0]}=>seq[product(DirtyRange){allocation:alias(AllocationId,i64)[positive],offset:alias(Long,i64)[positive0],size:alias(Int,i32)[positive]}],CompletionPointerRelocations:product(CompletionPointerRelocations){completion:alias(CompletionId,i64)[positive],offset:alias(Int,i32)[positive0]}=>seq[product(PointerRelocation){source:sum(RelocationSource){Memory:product(Memory){region:alias(AllocationId,i64)[positive]},Argument:product(Argument){index:alias(Int,i32)[positive0]}},sourceOffset:alias(Long,i64)[positive0],target:alias(AllocationId,i64)[positive],targetOffset:alias(Long,i64)[positive0]}],CompletionPrints:product(CompletionPrints){completion:alias(CompletionId,i64)[positive]}=>alias(PrintText,text)[maximum-bytes[1048576]],CompletionErrorPrints:product(CompletionErrorPrints){completion:alias(CompletionId,i64)[positive]}=>alias(PrintText,text)[maximum-bytes[1048576]],ReleaseCompletion:product(ReleaseCompletion){completion:alias(CompletionId,i64)[positive]}=>unit};failure=sum(ExecutionFailure){InvalidRequest:product(InvalidRequest){detail:alias(String,text)[minimum-length[1],not-contains[00]]},NotFound:product(NotFound){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Unsupported:product(Unsupported){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Failed:product(Failed){detail:alias(String,text)[minimum-length[1],not-contains[00]]},InvalidProgram:product(InvalidProgram){detail:alias(String,text)[minimum-length[1],not-contains[00]]},InvalidConfiguration:product(InvalidConfiguration){detail:alias(String,text)[minimum-length[1],not-contains[00]]},OutOfResources:product(OutOfResources){detail:alias(String,text)[minimum-length[1],not-contains[00]]},IllegalAddress:product(IllegalAddress){detail:alias(String,text)[minimum-length[1],not-contains[00]]},MisalignedAddress:product(MisalignedAddress){detail:alias(String,text)[minimum-length[1],not-contains[00]]},IllegalInstruction:product(IllegalInstruction){detail:alias(String,text)[minimum-length[1],not-contains[00]]},Trapped:product(Trapped){detail:alias(String,text)[minimum-length[1],not-contains[00]]},AssertionFailed:product(AssertionFailed){detail:alias(String,text)[minimum-length[1],not-contains[00]]},TimedOut:product(TimedOut){detail:alias(String,text)[minimum-length[1],not-contains[00]]}}";
 inline constexpr size_t RequestClientOffset = 4U;
 inline constexpr size_t RequestSessionHighOffset = 12U;
 inline constexpr size_t RequestSessionLowOffset = 20U;
@@ -808,7 +82,7 @@ inline constexpr std::string_view CompletionPointerRelocations = "CompletionPoin
 inline constexpr std::string_view CompletionPrints = "CompletionPrints";
 inline constexpr std::string_view CompletionErrorPrints = "CompletionErrorPrints";
 inline constexpr std::string_view ReleaseCompletion = "ReleaseCompletion";
-} // namespace operation
+}
 
 struct Unit {};
 
@@ -843,7 +117,11 @@ struct IntOneOf1Or2Or4Or8 {
   int32_t value{};
 };
 
-enum class HostMemoryAtomicOperation : uint8_t { CompareExchange = 0, Load = 1, Store = 2 };
+enum class HostMemoryAtomicOperation : uint8_t {
+  CompareExchange = 0,
+  Load = 1,
+  Store = 2
+};
 
 struct HostMemoryAtomic {
   GuestAddress address{};
@@ -935,13 +213,22 @@ struct StringMinimumLength1NotContains00 {
   std::string value{};
 };
 
-enum class ShaderStageKind : uint8_t { Vertex = 0, Fragment = 1, Compute = 2 };
+enum class ShaderStageKind : uint8_t {
+  Vertex = 0,
+  Fragment = 1,
+  Compute = 2
+};
 
 struct StringMinimumLength1 {
   std::string value{};
 };
 
-enum class ShaderResourceKind : uint8_t { Buffer = 0, Image = 1, Sampler = 2, SampledImage = 3 };
+enum class ShaderResourceKind : uint8_t {
+  Buffer = 0,
+  Image = 1,
+  Sampler = 2,
+  SampledImage = 3
+};
 
 struct ShaderDescriptor {
   IntPositive0 set{};
@@ -950,7 +237,10 @@ struct ShaderDescriptor {
   ShaderResourceKind resource{};
 };
 
-enum class ShaderDirection : uint8_t { Input = 0, Output = 1 };
+enum class ShaderDirection : uint8_t {
+  Input = 0,
+  Output = 1
+};
 
 struct IntInterval0To3 {
   int32_t value{};
@@ -1120,7 +410,15 @@ struct GraphicsImage {
   bool volume{};
 };
 
-enum class GraphicsSwizzle : uint8_t { Identity = 0, Zero = 1, One = 2, R = 3, G = 4, B = 5, A = 6 };
+enum class GraphicsSwizzle : uint8_t {
+  Identity = 0,
+  Zero = 1,
+  One = 2,
+  R = 3,
+  G = 4,
+  B = 5,
+  A = 6
+};
 
 struct GraphicsComponents {
   GraphicsSwizzle r{};
@@ -1129,9 +427,18 @@ struct GraphicsComponents {
   GraphicsSwizzle a{};
 };
 
-enum class GraphicsFilter : uint8_t { Nearest = 0, Linear = 1 };
+enum class GraphicsFilter : uint8_t {
+  Nearest = 0,
+  Linear = 1
+};
 
-enum class GraphicsAddressMode : uint8_t { Repeat = 0, MirroredRepeat = 1, ClampToEdge = 2, ClampToBorder = 3, MirrorClampToEdge = 4 };
+enum class GraphicsAddressMode : uint8_t {
+  Repeat = 0,
+  MirroredRepeat = 1,
+  ClampToEdge = 2,
+  ClampToBorder = 3,
+  MirrorClampToEdge = 4
+};
 
 enum class GraphicsCompare : uint8_t {
   Never = 0,
@@ -1153,7 +460,10 @@ enum class GraphicsBorderColour : uint8_t {
   IntOpaqueWhite = 5
 };
 
-enum class GraphicsMipmapMode : uint8_t { Nearest = 0, Linear = 1 };
+enum class GraphicsMipmapMode : uint8_t {
+  Nearest = 0,
+  Linear = 1
+};
 
 struct GraphicsSampler {
   GraphicsFilter minFilter{};
@@ -1214,7 +524,16 @@ struct GraphicsVertexBuffer {
   bool instanceRate{};
 };
 
-enum class GraphicsVertexEncoding : uint8_t { Unorm = 0, Snorm = 1, Uint = 2, Sint = 3, Uscaled = 4, Sscaled = 5, Float = 6, Ufloat = 7 };
+enum class GraphicsVertexEncoding : uint8_t {
+  Unorm = 0,
+  Snorm = 1,
+  Uint = 2,
+  Sint = 3,
+  Uscaled = 4,
+  Sscaled = 5,
+  Float = 6,
+  Ufloat = 7
+};
 
 struct GraphicsVertexFormat {
   GraphicsVertexEncoding encoding{};
@@ -1253,7 +572,14 @@ struct GraphicsIndirect {
   IntPositive0 stride{};
 };
 
-enum class GraphicsTopology : uint8_t { PointList = 0, LineList = 1, LineStrip = 2, TriangleList = 3, TriangleStrip = 4, TriangleFan = 5 };
+enum class GraphicsTopology : uint8_t {
+  PointList = 0,
+  LineList = 1,
+  LineStrip = 2,
+  TriangleList = 3,
+  TriangleStrip = 4,
+  TriangleFan = 5
+};
 
 struct GraphicsRasterState {
   GraphicsTopology topology{};
@@ -1306,7 +632,13 @@ enum class GraphicsBlendFactor : uint8_t {
   SrcAlphaSaturate = 14
 };
 
-enum class GraphicsBlendOp : uint8_t { Add = 0, Subtract = 1, ReverseSubtract = 2, Min = 3, Max = 4 };
+enum class GraphicsBlendOp : uint8_t {
+  Add = 0,
+  Subtract = 1,
+  ReverseSubtract = 2,
+  Min = 3,
+  Max = 4
+};
 
 struct GraphicsBlend {
   bool enabled{};
@@ -1422,7 +754,13 @@ struct GraphicsBlit {
   GraphicsOffset destinationEnd{};
 };
 
-enum class GraphicsResolve : uint8_t { None = 0, SampleZero = 1, Average = 2, Min = 3, Max = 4 };
+enum class GraphicsResolve : uint8_t {
+  None = 0,
+  SampleZero = 1,
+  Average = 2,
+  Min = 3,
+  Max = 4
+};
 
 struct GraphicsCommandDraw {
   GraphicsDraw value{};
@@ -1470,9 +808,7 @@ struct GraphicsCommandResolveAttachment {
   GraphicsResolve stencil{};
 };
 
-using GraphicsCommand =
-    std::variant<GraphicsCommandDraw, GraphicsCommandClearColour, GraphicsCommandClearDepthStencil, GraphicsCommandCopyImage,
-                 GraphicsCommandCopyBufferImage, GraphicsCommandBlit, GraphicsCommandResolve, GraphicsCommandResolveAttachment>;
+using GraphicsCommand = std::variant<GraphicsCommandDraw, GraphicsCommandClearColour, GraphicsCommandClearDepthStencil, GraphicsCommandCopyImage, GraphicsCommandCopyBufferImage, GraphicsCommandBlit, GraphicsCommandResolve, GraphicsCommandResolveAttachment>;
 bool operator<(const GraphicsCommand &, const GraphicsCommand &) = delete;
 bool operator>(const GraphicsCommand &, const GraphicsCommand &) = delete;
 bool operator<=(const GraphicsCommand &, const GraphicsCommand &) = delete;
@@ -1507,7 +843,11 @@ struct ProgramSymbols {
   std::vector<GlobalSymbol> globals{};
 };
 
-enum class ParameterKind : uint8_t { Scalar = 0, Allocation = 1, Local = 2 };
+enum class ParameterKind : uint8_t {
+  Scalar = 0,
+  Allocation = 1,
+  Local = 2
+};
 
 struct Parameter {
   IntPositive width{};
@@ -1632,11 +972,7 @@ struct ExecutionFailureTimedOut {
   StringMinimumLength1NotContains00 detail{};
 };
 
-using ExecutionFailure =
-    std::variant<ExecutionFailureInvalidRequest, ExecutionFailureNotFound, ExecutionFailureUnsupported, ExecutionFailureFailed,
-                 ExecutionFailureInvalidProgram, ExecutionFailureInvalidConfiguration, ExecutionFailureOutOfResources,
-                 ExecutionFailureIllegalAddress, ExecutionFailureMisalignedAddress, ExecutionFailureIllegalInstruction,
-                 ExecutionFailureTrapped, ExecutionFailureAssertionFailed, ExecutionFailureTimedOut>;
+using ExecutionFailure = std::variant<ExecutionFailureInvalidRequest, ExecutionFailureNotFound, ExecutionFailureUnsupported, ExecutionFailureFailed, ExecutionFailureInvalidProgram, ExecutionFailureInvalidConfiguration, ExecutionFailureOutOfResources, ExecutionFailureIllegalAddress, ExecutionFailureMisalignedAddress, ExecutionFailureIllegalInstruction, ExecutionFailureTrapped, ExecutionFailureAssertionFailed, ExecutionFailureTimedOut>;
 bool operator<(const ExecutionFailure &, const ExecutionFailure &) = delete;
 bool operator>(const ExecutionFailure &, const ExecutionFailure &) = delete;
 bool operator<=(const ExecutionFailure &, const ExecutionFailure &) = delete;
@@ -1664,9 +1000,11 @@ struct PrintText {
   std::string value{};
 };
 
-struct Ping {};
+struct Ping {
+};
 
-struct EnableHostMemory {};
+struct EnableHostMemory {
+};
 
 struct PollHostMemory {
   CompletionId completion{};
@@ -2051,11 +1389,7 @@ inline bool valid(const CompletionPrints &);
 inline bool valid(const CompletionErrorPrints &);
 inline bool valid(const ReleaseCompletion &);
 inline bool valid(const Unit &) { return true; }
-template <class T>
-  requires std::is_arithmetic_v<T>
-inline bool valid(T) {
-  return true;
-}
+template <class T> requires std::is_arithmetic_v<T> inline bool valid(T) { return true; }
 inline bool valid(const std::string &value) { return value.size() <= MaximumTextBytes; }
 // Scala string refinements count UTF-16 code units, not UTF-8 bytes.
 inline size_t textLength(std::string_view value) {
@@ -2075,23 +1409,13 @@ inline bool valid(const CompletionId &value) { return valid(value.value) && valu
 inline bool valid(const GuestAddress &value) { return valid(value.value); }
 inline bool valid(const IntPositive &value) { return valid(value.value) && value.value > 0; }
 inline bool valid(const HostMemoryRange &value) { return valid(value.address) && valid(value.size); }
-inline bool valid(const IntOneOf0Or1Or2Or4Or8 &value) {
-  return valid(value.value) && (value.value == 0LL || value.value == 1LL || value.value == 2LL || value.value == 4LL || value.value == 8LL);
-}
+inline bool valid(const IntOneOf0Or1Or2Or4Or8 &value) { return valid(value.value) && (value.value == 0LL || value.value == 1LL || value.value == 2LL || value.value == 4LL || value.value == 8LL); }
 inline bool valid(const HostMemoryBytes &value) { return valid(value.address) && valid(value.bytes) && valid(value.atomicWidth); }
-inline bool valid(const IntOneOf1Or2Or4Or8 &value) {
-  return valid(value.value) && (value.value == 1LL || value.value == 2LL || value.value == 4LL || value.value == 8LL);
-}
+inline bool valid(const IntOneOf1Or2Or4Or8 &value) { return valid(value.value) && (value.value == 1LL || value.value == 2LL || value.value == 4LL || value.value == 8LL); }
 inline bool valid(const HostMemoryAtomicOperation &value) { return static_cast<uint8_t>(value) < 3; }
-inline bool valid(const HostMemoryAtomic &value) {
-  return valid(value.address) && valid(value.size) && valid(value.expected) && valid(value.desired) && valid(value.operation);
-}
-inline bool valid(const HostMemorySync &value) {
-  return valid(value.ticket) && valid(value.atomic) && valid(value.publish) && valid(value.atomicStores) && valid(value.relaxed);
-}
-inline bool valid(const HostMemoryBatch &value) {
-  return valid(value.reads) && valid(value.writes) && valid(value.completed) && valid(value.sync);
-}
+inline bool valid(const HostMemoryAtomic &value) { return valid(value.address) && valid(value.size) && valid(value.expected) && valid(value.desired) && valid(value.operation); }
+inline bool valid(const HostMemorySync &value) { return valid(value.ticket) && valid(value.atomic) && valid(value.publish) && valid(value.atomicStores) && valid(value.relaxed); }
+inline bool valid(const HostMemoryBatch &value) { return valid(value.reads) && valid(value.writes) && valid(value.completed) && valid(value.sync); }
 inline bool valid(const LongPositive &value) { return valid(value.value) && value.value > 0; }
 inline bool valid(const AllocationId &value) { return valid(value.value) && value.value > 0; }
 inline bool valid(const ImportedAllocation &value) { return valid(value.allocation) && valid(value.size); }
@@ -2105,52 +1429,29 @@ inline bool valid(const SpecializationConstant &value) { return valid(value.spec
 inline bool valid(const LinkInput &value) { return valid(value.image); }
 inline bool valid(const LinkedKernel &value) { return valid(value.module) && valid(value.name) && valid(value.linkageName); }
 inline bool valid(const LinkedImage &value) { return valid(value.image) && valid(value.kernels); }
-inline bool valid(const StringMinimumLength1NotContains00 &value) {
-  return valid(value.value) && textLength(value.value) >= 1U && value.value.find(std::string_view("\x00", 1)) == std::string::npos;
-}
+inline bool valid(const StringMinimumLength1NotContains00 &value) { return valid(value.value) && textLength(value.value) >= 1U && value.value.find(std::string_view("\x00", 1)) == std::string::npos; }
 inline bool valid(const ShaderStageKind &value) { return static_cast<uint8_t>(value) < 3; }
 inline bool valid(const StringMinimumLength1 &value) { return valid(value.value) && textLength(value.value) >= 1U; }
 inline bool valid(const ShaderResourceKind &value) { return static_cast<uint8_t>(value) < 4; }
-inline bool valid(const ShaderDescriptor &value) {
-  return valid(value.set) && valid(value.binding) && valid(value.element) && valid(value.resource);
-}
+inline bool valid(const ShaderDescriptor &value) { return valid(value.set) && valid(value.binding) && valid(value.element) && valid(value.resource); }
 inline bool valid(const ShaderDirection &value) { return static_cast<uint8_t>(value) < 2; }
 inline bool valid(const IntInterval0To3 &value) { return valid(value.value) && value.value >= 0LL && value.value <= 3LL; }
-inline bool valid(const ShaderQualifiers &value) {
-  return valid(value.flat) && valid(value.noPerspective) && valid(value.centroid) && valid(value.component);
-}
-inline bool valid(const ShaderField &value) {
-  return valid(value.offset) && valid(value.size) && valid(value.location) && valid(value.builtin) && valid(value.qualifiers);
-}
-inline bool valid(const ShaderInterface &value) {
-  return valid(value.id) && valid(value.direction) && valid(value.size) && valid(value.builtin) && valid(value.qualifiers)
-         && valid(value.fields);
-}
+inline bool valid(const ShaderQualifiers &value) { return valid(value.flat) && valid(value.noPerspective) && valid(value.centroid) && valid(value.component); }
+inline bool valid(const ShaderField &value) { return valid(value.offset) && valid(value.size) && valid(value.location) && valid(value.builtin) && valid(value.qualifiers); }
+inline bool valid(const ShaderInterface &value) { return valid(value.id) && valid(value.direction) && valid(value.size) && valid(value.builtin) && valid(value.qualifiers) && valid(value.fields); }
 inline bool valid(const Dimensions &value) { return valid(value.x) && valid(value.y) && valid(value.z); }
-inline bool valid(const PreparedShader &value) {
-  return valid(value.image) && valid(value.entry) && valid(value.stage) && valid(value.descriptors) && valid(value.pushConstants)
-         && valid(value.interfaces) && valid(value.workgroup) && valid(value.earlyFragmentTests) && valid(value.fragmentQuads);
-}
+inline bool valid(const PreparedShader &value) { return valid(value.image) && valid(value.entry) && valid(value.stage) && valid(value.descriptors) && valid(value.pushConstants) && valid(value.interfaces) && valid(value.workgroup) && valid(value.earlyFragmentTests) && valid(value.fragmentQuads); }
 inline bool valid(const GraphicsRange &value) { return valid(value.allocation) && valid(value.offset) && valid(value.size); }
 inline bool valid(const RelocationSourceMemory &value) { return valid(value.region); }
 inline bool valid(const RelocationSourceArgument &value) { return valid(value.index); }
-inline bool valid(const RelocationSource &value) {
-  return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value);
-}
-inline bool valid(const PointerRelocation &value) {
-  return valid(value.source) && valid(value.sourceOffset) && valid(value.target) && valid(value.targetOffset);
-}
+inline bool valid(const RelocationSource &value) { return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value); }
+inline bool valid(const PointerRelocation &value) { return valid(value.source) && valid(value.sourceOffset) && valid(value.target) && valid(value.targetOffset); }
 inline bool valid(const GraphicsExtent &value) { return valid(value.width) && valid(value.height) && valid(value.depth); }
-inline bool valid(const GraphicsImageLevel &value) {
-  return valid(value.extent) && valid(value.offset) && valid(value.rowPitch) && valid(value.slicePitch) && valid(value.layerPitch);
-}
+inline bool valid(const GraphicsImageLevel &value) { return valid(value.extent) && valid(value.offset) && valid(value.rowPitch) && valid(value.slicePitch) && valid(value.layerPitch); }
 inline bool valid(const NonEmptyGraphicsImageLevels &value) { return valid(value.value) && value.value.size() >= 1U; }
 inline bool valid(const IntOneOf1Or4 &value) { return valid(value.value) && (value.value == 1LL || value.value == 4LL); }
 inline bool valid(const GraphicsFormat &value) { return static_cast<uint8_t>(value) < 62; }
-inline bool valid(const GraphicsImage &value) {
-  return valid(value.memory) && valid(value.levels) && valid(value.layers) && valid(value.samples) && valid(value.format)
-         && valid(value.volume);
-}
+inline bool valid(const GraphicsImage &value) { return valid(value.memory) && valid(value.levels) && valid(value.layers) && valid(value.samples) && valid(value.format) && valid(value.volume); }
 inline bool valid(const GraphicsSwizzle &value) { return static_cast<uint8_t>(value) < 7; }
 inline bool valid(const GraphicsComponents &value) { return valid(value.r) && valid(value.g) && valid(value.b) && valid(value.a); }
 inline bool valid(const GraphicsFilter &value) { return static_cast<uint8_t>(value) < 2; }
@@ -2158,130 +1459,57 @@ inline bool valid(const GraphicsAddressMode &value) { return static_cast<uint8_t
 inline bool valid(const GraphicsCompare &value) { return static_cast<uint8_t>(value) < 8; }
 inline bool valid(const GraphicsBorderColour &value) { return static_cast<uint8_t>(value) < 6; }
 inline bool valid(const GraphicsMipmapMode &value) { return static_cast<uint8_t>(value) < 2; }
-inline bool valid(const GraphicsSampler &value) {
-  return valid(value.minFilter) && valid(value.magFilter) && valid(value.addressU) && valid(value.addressV) && valid(value.addressW)
-         && valid(value.unnormalized) && valid(value.compareEnable) && valid(value.compareOp) && valid(value.borderColour)
-         && valid(value.mipLodBias) && valid(value.minLod) && valid(value.maxLod) && valid(value.mipmapMode);
-}
+inline bool valid(const GraphicsSampler &value) { return valid(value.minFilter) && valid(value.magFilter) && valid(value.addressU) && valid(value.addressV) && valid(value.addressW) && valid(value.unnormalized) && valid(value.compareEnable) && valid(value.compareOp) && valid(value.borderColour) && valid(value.mipLodBias) && valid(value.minLod) && valid(value.maxLod) && valid(value.mipmapMode); }
 inline bool valid(const GraphicsDescriptorImage &value) { return valid(value.source) && valid(value.components); }
 inline bool valid(const GraphicsDescriptorSampler &value) { return valid(value.value); }
-inline bool valid(const GraphicsDescriptorCombined &value) {
-  return valid(value.source) && valid(value.components) && valid(value.sampler);
-}
-inline bool valid(const GraphicsDescriptor &value) {
-  return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value);
-}
+inline bool valid(const GraphicsDescriptorCombined &value) { return valid(value.source) && valid(value.components) && valid(value.sampler); }
+inline bool valid(const GraphicsDescriptor &value) { return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value); }
 inline bool valid(const DescriptorBinding &value) { return valid(value.argument) && valid(value.descriptor); }
-inline bool valid(const GraphicsShader &value) {
-  return valid(value.image) && valid(value.entry) && valid(value.interfaces) && valid(value.arguments) && valid(value.relocations)
-         && valid(value.pushConstants) && valid(value.earlyFragmentTests) && valid(value.fragmentQuads) && valid(value.descriptorBindings);
-}
-inline bool valid(const GraphicsVertexBuffer &value) {
-  return valid(value.binding) && valid(value.memory) && valid(value.stride) && valid(value.instanceRate);
-}
+inline bool valid(const GraphicsShader &value) { return valid(value.image) && valid(value.entry) && valid(value.interfaces) && valid(value.arguments) && valid(value.relocations) && valid(value.pushConstants) && valid(value.earlyFragmentTests) && valid(value.fragmentQuads) && valid(value.descriptorBindings); }
+inline bool valid(const GraphicsVertexBuffer &value) { return valid(value.binding) && valid(value.memory) && valid(value.stride) && valid(value.instanceRate); }
 inline bool valid(const GraphicsVertexEncoding &value) { return static_cast<uint8_t>(value) < 8; }
-inline bool valid(const GraphicsVertexFormat &value) {
-  return valid(value.encoding) && valid(value.widths) && valid(value.bytes) && valid(value.bgra);
-}
-inline bool valid(const GraphicsVertexAttribute &value) {
-  return valid(value.location) && valid(value.binding) && valid(value.offset) && valid(value.format);
-}
+inline bool valid(const GraphicsVertexFormat &value) { return valid(value.encoding) && valid(value.widths) && valid(value.bytes) && valid(value.bgra); }
+inline bool valid(const GraphicsVertexAttribute &value) { return valid(value.location) && valid(value.binding) && valid(value.offset) && valid(value.format); }
 inline bool valid(const IntOneOf2Or4 &value) { return valid(value.value) && (value.value == 2LL || value.value == 4LL); }
 inline bool valid(const GraphicsIndexBuffer &value) { return valid(value.memory) && valid(value.width); }
-inline bool valid(const GraphicsDrawCall &value) {
-  return valid(value.vertices) && valid(value.instances) && valid(value.firstVertex) && valid(value.firstInstance)
-         && valid(value.vertexOffset);
-}
+inline bool valid(const GraphicsDrawCall &value) { return valid(value.vertices) && valid(value.instances) && valid(value.firstVertex) && valid(value.firstInstance) && valid(value.vertexOffset); }
 inline bool valid(const GraphicsIndirect &value) { return valid(value.memory) && valid(value.count) && valid(value.stride); }
 inline bool valid(const GraphicsTopology &value) { return static_cast<uint8_t>(value) < 6; }
-inline bool valid(const GraphicsRasterState &value) {
-  return valid(value.topology) && valid(value.restart) && valid(value.discard) && valid(value.cullFront) && valid(value.cullBack)
-         && valid(value.frontCounterClockwise) && valid(value.biasEnabled) && valid(value.biasConstant) && valid(value.biasClamp)
-         && valid(value.biasSlope) && valid(value.samples) && valid(value.sampleMask) && valid(value.sampleShading)
-         && valid(value.alphaToCoverage);
-}
-inline bool valid(const GraphicsViewport &value) {
-  return valid(value.x) && valid(value.y) && valid(value.width) && valid(value.height) && valid(value.minDepth) && valid(value.maxDepth);
-}
+inline bool valid(const GraphicsRasterState &value) { return valid(value.topology) && valid(value.restart) && valid(value.discard) && valid(value.cullFront) && valid(value.cullBack) && valid(value.frontCounterClockwise) && valid(value.biasEnabled) && valid(value.biasConstant) && valid(value.biasClamp) && valid(value.biasSlope) && valid(value.samples) && valid(value.sampleMask) && valid(value.sampleShading) && valid(value.alphaToCoverage); }
+inline bool valid(const GraphicsViewport &value) { return valid(value.x) && valid(value.y) && valid(value.width) && valid(value.height) && valid(value.minDepth) && valid(value.maxDepth); }
 inline bool valid(const GraphicsRect &value) { return valid(value.x) && valid(value.y) && valid(value.width) && valid(value.height); }
 inline bool valid(const GraphicsBlendFactor &value) { return static_cast<uint8_t>(value) < 15; }
 inline bool valid(const GraphicsBlendOp &value) { return static_cast<uint8_t>(value) < 5; }
-inline bool valid(const GraphicsBlend &value) {
-  return valid(value.enabled) && valid(value.sourceColour) && valid(value.destinationColour) && valid(value.colourOp)
-         && valid(value.sourceAlpha) && valid(value.destinationAlpha) && valid(value.alphaOp) && valid(value.writeMask);
-}
+inline bool valid(const GraphicsBlend &value) { return valid(value.enabled) && valid(value.sourceColour) && valid(value.destinationColour) && valid(value.colourOp) && valid(value.sourceAlpha) && valid(value.destinationAlpha) && valid(value.alphaOp) && valid(value.writeMask); }
 inline bool valid(const GraphicsColour &value) { return valid(value.r) && valid(value.g) && valid(value.b) && valid(value.a); }
 inline bool valid(const GraphicsStencilOp &value) { return static_cast<uint8_t>(value) < 8; }
-inline bool valid(const GraphicsStencil &value) {
-  return valid(value.fail) && valid(value.pass) && valid(value.depthFail) && valid(value.compare) && valid(value.compareMask)
-         && valid(value.writeMask) && valid(value.reference);
-}
-inline bool valid(const GraphicsDepthStencil &value) {
-  return valid(value.depthTest) && valid(value.depthWrite) && valid(value.compare) && valid(value.boundsTest) && valid(value.minBounds)
-         && valid(value.maxBounds) && valid(value.stencilTest) && valid(value.front) && valid(value.back);
-}
-inline bool valid(const GraphicsDraw &value) {
-  return valid(value.vertex) && valid(value.fragment) && valid(value.vertexBuffers) && valid(value.attributes) && valid(value.index)
-         && valid(value.call) && valid(value.indirect) && valid(value.raster) && valid(value.viewport) && valid(value.scissor)
-         && valid(value.renderArea) && valid(value.width) && valid(value.height) && valid(value.viewIndex) && valid(value.colours)
-         && valid(value.depth) && valid(value.blends) && valid(value.blendConstants) && valid(value.depthStencil);
-}
-inline bool valid(const GraphicsLayers &value) {
-  return valid(value.level) && valid(value.baseLayer) && valid(value.layers) && valid(value.colour) && valid(value.depth)
-         && valid(value.stencil);
-}
+inline bool valid(const GraphicsStencil &value) { return valid(value.fail) && valid(value.pass) && valid(value.depthFail) && valid(value.compare) && valid(value.compareMask) && valid(value.writeMask) && valid(value.reference); }
+inline bool valid(const GraphicsDepthStencil &value) { return valid(value.depthTest) && valid(value.depthWrite) && valid(value.compare) && valid(value.boundsTest) && valid(value.minBounds) && valid(value.maxBounds) && valid(value.stencilTest) && valid(value.front) && valid(value.back); }
+inline bool valid(const GraphicsDraw &value) { return valid(value.vertex) && valid(value.fragment) && valid(value.vertexBuffers) && valid(value.attributes) && valid(value.index) && valid(value.call) && valid(value.indirect) && valid(value.raster) && valid(value.viewport) && valid(value.scissor) && valid(value.renderArea) && valid(value.width) && valid(value.height) && valid(value.viewIndex) && valid(value.colours) && valid(value.depth) && valid(value.blends) && valid(value.blendConstants) && valid(value.depthStencil); }
+inline bool valid(const GraphicsLayers &value) { return valid(value.level) && valid(value.baseLayer) && valid(value.layers) && valid(value.colour) && valid(value.depth) && valid(value.stencil); }
 inline bool valid(const GraphicsOffset &value) { return valid(value.x) && valid(value.y) && valid(value.z); }
-inline bool valid(const GraphicsImageCopy &value) {
-  return valid(value.source) && valid(value.sourceOffset) && valid(value.destination) && valid(value.destinationOffset)
-         && valid(value.extent);
-}
-inline bool valid(const GraphicsBufferImageCopy &value) {
-  return valid(value.bufferOffset) && valid(value.rowLength) && valid(value.imageHeight) && valid(value.image) && valid(value.offset)
-         && valid(value.extent);
-}
-inline bool valid(const GraphicsBlit &value) {
-  return valid(value.source) && valid(value.sourceBegin) && valid(value.sourceEnd) && valid(value.destination)
-         && valid(value.destinationBegin) && valid(value.destinationEnd);
-}
+inline bool valid(const GraphicsImageCopy &value) { return valid(value.source) && valid(value.sourceOffset) && valid(value.destination) && valid(value.destinationOffset) && valid(value.extent); }
+inline bool valid(const GraphicsBufferImageCopy &value) { return valid(value.bufferOffset) && valid(value.rowLength) && valid(value.imageHeight) && valid(value.image) && valid(value.offset) && valid(value.extent); }
+inline bool valid(const GraphicsBlit &value) { return valid(value.source) && valid(value.sourceBegin) && valid(value.sourceEnd) && valid(value.destination) && valid(value.destinationBegin) && valid(value.destinationEnd); }
 inline bool valid(const GraphicsResolve &value) { return static_cast<uint8_t>(value) < 5; }
 inline bool valid(const GraphicsCommandDraw &value) { return valid(value.value); }
 inline bool valid(const GraphicsCommandClearColour &value) { return valid(value.image) && valid(value.area) && valid(value.bits); }
-inline bool valid(const GraphicsCommandClearDepthStencil &value) {
-  return valid(value.image) && valid(value.area) && valid(value.depth) && valid(value.stencil) && valid(value.clearDepth)
-         && valid(value.clearStencil);
-}
+inline bool valid(const GraphicsCommandClearDepthStencil &value) { return valid(value.image) && valid(value.area) && valid(value.depth) && valid(value.stencil) && valid(value.clearDepth) && valid(value.clearStencil); }
 inline bool valid(const GraphicsCommandCopyImage &value) { return valid(value.source) && valid(value.destination) && valid(value.regions); }
-inline bool valid(const GraphicsCommandCopyBufferImage &value) {
-  return valid(value.buffer) && valid(value.image) && valid(value.regions) && valid(value.toImage);
-}
-inline bool valid(const GraphicsCommandBlit &value) {
-  return valid(value.source) && valid(value.destination) && valid(value.regions) && valid(value.linear);
-}
+inline bool valid(const GraphicsCommandCopyBufferImage &value) { return valid(value.buffer) && valid(value.image) && valid(value.regions) && valid(value.toImage); }
+inline bool valid(const GraphicsCommandBlit &value) { return valid(value.source) && valid(value.destination) && valid(value.regions) && valid(value.linear); }
 inline bool valid(const GraphicsCommandResolve &value) { return valid(value.source) && valid(value.destination) && valid(value.regions); }
-inline bool valid(const GraphicsCommandResolveAttachment &value) {
-  return valid(value.source) && valid(value.destination) && valid(value.area) && valid(value.depth) && valid(value.stencil);
-}
-inline bool valid(const GraphicsCommand &value) {
-  return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value);
-}
+inline bool valid(const GraphicsCommandResolveAttachment &value) { return valid(value.source) && valid(value.destination) && valid(value.area) && valid(value.depth) && valid(value.stencil); }
+inline bool valid(const GraphicsCommand &value) { return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value); }
 inline bool valid(const GraphicsSubmission &value) { return valid(value.commands); }
 inline bool valid(const IntInterval0To15 &value) { return valid(value.value) && value.value >= 0LL && value.value <= 15LL; }
 inline bool valid(const GraphicsStatistics &value) { return valid(value.occlusionSamples); }
 inline bool valid(const KernelSymbol &value) { return valid(value.name) && valid(value.linkageName); }
-inline bool valid(const GlobalSymbol &value) {
-  return valid(value.name) && valid(value.virtualAddress) && valid(value.size) && valid(value.pointerOffsets);
-}
+inline bool valid(const GlobalSymbol &value) { return valid(value.name) && valid(value.virtualAddress) && valid(value.size) && valid(value.pointerOffsets); }
 inline bool valid(const ProgramSymbols &value) { return valid(value.kernels) && valid(value.globals); }
 inline bool valid(const ParameterKind &value) { return static_cast<uint8_t>(value) < 3; }
-inline bool valid(const Parameter &value) {
-  return valid(value.width) && valid(value.offset) && valid(value.kind) && valid(value.containsPointers);
-}
-inline bool valid(const KernelMetadata &value) {
-  return valid(value.argumentBlockSize) && valid(value.explicitParameterCount) && valid(value.parameters)
-         && valid(value.requiredWorkGroupSize) && valid(value.workGroupSizeHint) && valid(value.bindingIndices) && valid(value.entryPointId)
-         && valid(value.registerCount) && valid(value.sharedSizeBytes) && valid(value.constSizeBytes) && valid(value.localSizeBytes)
-         && valid(value.maxThreadsPerWorkGroup);
-}
+inline bool valid(const Parameter &value) { return valid(value.width) && valid(value.offset) && valid(value.kind) && valid(value.containsPointers); }
+inline bool valid(const KernelMetadata &value) { return valid(value.argumentBlockSize) && valid(value.explicitParameterCount) && valid(value.parameters) && valid(value.requiredWorkGroupSize) && valid(value.workGroupSizeHint) && valid(value.bindingIndices) && valid(value.entryPointId) && valid(value.registerCount) && valid(value.sharedSizeBytes) && valid(value.constSizeBytes) && valid(value.localSizeBytes) && valid(value.maxThreadsPerWorkGroup); }
 inline bool valid(const ProgramGlobalAlias &value) { return valid(value.name) && valid(value.offset); }
 inline bool valid(const ProgramGlobal &value) { return valid(value.size) && valid(value.initial) && valid(value.alias); }
 inline bool valid(const GlobalDimensions &value) { return valid(value.x) && valid(value.y) && valid(value.z); }
@@ -2292,9 +1520,7 @@ inline bool valid(const ArgumentScalar &value) { return valid(value.bytes); }
 inline bool valid(const ArgumentMemory &value) { return valid(value.region) && valid(value.offset) && valid(value.range); }
 inline bool valid(const ArgumentLocal &value) { return valid(value.size); }
 inline bool valid(const ArgumentDescriptor &) { return true; }
-inline bool valid(const Argument &value) {
-  return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value);
-}
+inline bool valid(const Argument &value) { return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value); }
 inline bool valid(const ArgumentBuffer &value) { return valid(value.region) && valid(value.offset); }
 inline bool valid(const DeviceHeap &value) { return valid(value.region) && valid(value.offset) && valid(value.size); }
 inline bool valid(const ExecutionFailureInvalidRequest &value) { return valid(value.detail); }
@@ -2310,15 +1536,11 @@ inline bool valid(const ExecutionFailureIllegalInstruction &value) { return vali
 inline bool valid(const ExecutionFailureTrapped &value) { return valid(value.detail); }
 inline bool valid(const ExecutionFailureAssertionFailed &value) { return valid(value.detail); }
 inline bool valid(const ExecutionFailureTimedOut &value) { return valid(value.detail); }
-inline bool valid(const ExecutionFailure &value) {
-  return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value);
-}
+inline bool valid(const ExecutionFailure &value) { return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value); }
 inline bool valid(const CompletionStatusPending &) { return true; }
 inline bool valid(const CompletionStatusSucceeded &) { return true; }
 inline bool valid(const CompletionStatusFailed &value) { return valid(value.error); }
-inline bool valid(const CompletionStatus &value) {
-  return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value);
-}
+inline bool valid(const CompletionStatus &value) { return !value.valueless_by_exception() && std::visit([](const auto &item) { return valid(item); }, value); }
 inline bool valid(const DirtyRange &value) { return valid(value.allocation) && valid(value.offset) && valid(value.size); }
 inline bool valid(const PrintText &value) { return value.value.size() <= 1048576U; }
 inline bool valid(const Ping &) { return true; }
@@ -2327,9 +1549,7 @@ inline bool valid(const PollHostMemory &value) { return valid(value.completion);
 inline bool valid(const SupplyHostMemory &value) { return valid(value.completion) && valid(value.ranges); }
 inline bool valid(const RegisterAllocation &value) { return valid(value.size); }
 inline bool valid(const SupplyHostSync &value) { return valid(value.completion) && valid(value.ticket) && valid(value.observed); }
-inline bool valid(const RegisterAllocationAddress &value) {
-  return valid(value.allocation) && valid(value.nativeBase) && valid(value.hostBacked) && valid(value.devices);
-}
+inline bool valid(const RegisterAllocationAddress &value) { return valid(value.allocation) && valid(value.nativeBase) && valid(value.hostBacked) && valid(value.devices); }
 inline bool valid(const SetAllocationDevices &value) { return valid(value.allocation) && valid(value.devices); }
 inline bool valid(const ReleaseAllocation &value) { return valid(value.allocation); }
 inline bool valid(const ExportAllocation &value) { return valid(value.allocation); }
@@ -2337,21 +1557,13 @@ inline bool valid(const ImportAllocation &value) { return valid(value.handle); }
 inline bool valid(const CloseImportedAllocation &value) { return valid(value.allocation); }
 inline bool valid(const WriteAllocation &value) { return valid(value.allocation) && valid(value.offset) && valid(value.bytes); }
 inline bool valid(const ReadAllocation &value) { return valid(value.allocation) && valid(value.offset) && valid(value.size); }
-inline bool valid(const WriteAllocationRectangle &value) {
-  return valid(value.allocation) && valid(value.offset) && valid(value.rowBytes) && valid(value.rowCount) && valid(value.sliceCount)
-         && valid(value.rowPitch) && valid(value.slicePitch) && valid(value.bytes);
-}
-inline bool valid(const ReadAllocationRectangle &value) {
-  return valid(value.allocation) && valid(value.offset) && valid(value.rowBytes) && valid(value.rowCount) && valid(value.sliceCount)
-         && valid(value.rowPitch) && valid(value.slicePitch);
-}
+inline bool valid(const WriteAllocationRectangle &value) { return valid(value.allocation) && valid(value.offset) && valid(value.rowBytes) && valid(value.rowCount) && valid(value.sliceCount) && valid(value.rowPitch) && valid(value.slicePitch) && valid(value.bytes); }
+inline bool valid(const ReadAllocationRectangle &value) { return valid(value.allocation) && valid(value.offset) && valid(value.rowBytes) && valid(value.rowCount) && valid(value.sliceCount) && valid(value.rowPitch) && valid(value.slicePitch); }
 inline bool valid(const LoadProgram &value) { return valid(value.encoding) && valid(value.image) && valid(value.source); }
 inline bool valid(const DescribeSpecialization &value) { return valid(value.image); }
 inline bool valid(const SpecializeImage &value) { return valid(value.image) && valid(value.constants); }
 inline bool valid(const LinkImages &value) { return valid(value.images); }
-inline bool valid(const PrepareShader &value) {
-  return valid(value.image) && valid(value.entry) && valid(value.stage) && valid(value.constants);
-}
+inline bool valid(const PrepareShader &value) { return valid(value.image) && valid(value.entry) && valid(value.stage) && valid(value.constants); }
 inline bool valid(const SubmitGraphics &value) { return valid(value.submission) && valid(value.device); }
 inline bool valid(const ReadGraphicsStatistics &value) { return valid(value.completion); }
 inline bool valid(const UnloadProgram &value) { return valid(value.program); }
@@ -2359,20 +1571,10 @@ inline bool valid(const DescribeProgram &value) { return valid(value.program); }
 inline bool valid(const DescribeKernel &value) { return valid(value.program) && valid(value.name); }
 inline bool valid(const DescribeImage &value) { return valid(value.encoding) && valid(value.image) && valid(value.name); }
 inline bool valid(const DescribeGlobal &value) { return valid(value.program) && valid(value.name); }
-inline bool valid(const BindProgramGlobal &value) {
-  return valid(value.program) && valid(value.name) && valid(value.allocation) && valid(value.offset);
-}
-inline bool valid(const WriteProgramGlobal &value) {
-  return valid(value.program) && valid(value.name) && valid(value.offset) && valid(value.bytes);
-}
+inline bool valid(const BindProgramGlobal &value) { return valid(value.program) && valid(value.name) && valid(value.allocation) && valid(value.offset); }
+inline bool valid(const WriteProgramGlobal &value) { return valid(value.program) && valid(value.name) && valid(value.offset) && valid(value.bytes); }
 inline bool valid(const BuildKernel &value) { return valid(value.program) && valid(value.kernelName); }
-inline bool valid(const Launch &value) {
-  return valid(value.program) && valid(value.kernelName) && valid(value.groupSize) && valid(value.groupCount) && valid(value.globalSize)
-         && valid(value.workDim) && valid(value.globalOffset) && valid(value.privateSegmentBytes) && valid(value.groupSegmentBytes)
-         && valid(value.arguments) && valid(value.pointerRelocations) && valid(value.discoverArgumentRelocations)
-         && valid(value.descriptorBindings) && valid(value.argumentBuffer) && valid(value.clusterSize) && valid(value.cooperative)
-         && valid(value.deviceHeap) && valid(value.device);
-}
+inline bool valid(const Launch &value) { return valid(value.program) && valid(value.kernelName) && valid(value.groupSize) && valid(value.groupCount) && valid(value.globalSize) && valid(value.workDim) && valid(value.globalOffset) && valid(value.privateSegmentBytes) && valid(value.groupSegmentBytes) && valid(value.arguments) && valid(value.pointerRelocations) && valid(value.discoverArgumentRelocations) && valid(value.descriptorBindings) && valid(value.argumentBuffer) && valid(value.clusterSize) && valid(value.cooperative) && valid(value.deviceHeap) && valid(value.device); }
 inline bool valid(const QueryCompletion &value) { return valid(value.completion); }
 inline bool valid(const CompletionDirtyRanges &value) { return valid(value.completion) && valid(value.offset); }
 inline bool valid(const CompletionPointerRelocations &value) { return valid(value.completion) && valid(value.offset); }
@@ -2380,6 +1582,7 @@ inline bool valid(const CompletionPrints &value) { return valid(value.completion
 inline bool valid(const CompletionErrorPrints &value) { return valid(value.completion); }
 inline bool valid(const ReleaseCompletion &value) { return valid(value.completion); }
 } // namespace wire
+
 
 enum class FailureKind : uint8_t {
   Transport = 0,
@@ -2404,7 +1607,7 @@ struct Error {
 };
 
 template <class T> class Result {
-public:
+ public:
   static Result success(T value) { return Result(std::move(value)); }
   static Result failure(Error error) { return Result(std::move(error)); }
   explicit operator bool() const { return std::holds_alternative<T>(outcome); }
@@ -2412,14 +1615,14 @@ public:
   const T &value() const { return std::get<T>(outcome); }
   const Error &error() const { return std::get<Error>(outcome); }
 
-private:
+ private:
   explicit Result(T value) : outcome(std::move(value)) {}
   explicit Result(Error error) : outcome(std::move(error)) {}
   std::variant<T, Error> outcome;
 };
 
 class Client {
-public:
+ public:
   static std::unique_ptr<Client> fromEnvironment();
   ~Client();
   Client(const Client &) = delete;
@@ -2464,7 +1667,7 @@ public:
   Result<PrintText> call(const CompletionErrorPrints &request);
   Result<Unit> call(const ReleaseCompletion &request);
 
-private:
+ private:
   class Impl;
   explicit Client(std::unique_ptr<Impl> implementation);
   std::unique_ptr<Impl> implementation;
@@ -2472,102 +1675,57 @@ private:
 
 } // namespace gemstone::execution
 
-template <> struct glz::meta<gemstone::execution::Unit> {
-  static constexpr auto value = glz::object();
-};
-template <> struct glz::meta<gemstone::execution::CompletionId> {
-  static constexpr auto value = &gemstone::execution::CompletionId::value;
-};
-template <> struct glz::meta<gemstone::execution::GuestAddress> {
-  static constexpr auto value = &gemstone::execution::GuestAddress::value;
-};
-template <> struct glz::meta<gemstone::execution::IntPositive> {
-  static constexpr auto value = &gemstone::execution::IntPositive::value;
-};
-template <> struct glz::meta<gemstone::execution::IntOneOf0Or1Or2Or4Or8> {
-  static constexpr auto value = &gemstone::execution::IntOneOf0Or1Or2Or4Or8::value;
-};
-template <> struct glz::meta<gemstone::execution::IntOneOf1Or2Or4Or8> {
-  static constexpr auto value = &gemstone::execution::IntOneOf1Or2Or4Or8::value;
-};
-template <> struct glz::meta<gemstone::execution::LongPositive> {
-  static constexpr auto value = &gemstone::execution::LongPositive::value;
-};
-template <> struct glz::meta<gemstone::execution::AllocationId> {
-  static constexpr auto value = &gemstone::execution::AllocationId::value;
-};
-template <> struct glz::meta<gemstone::execution::LongPositive0> {
-  static constexpr auto value = &gemstone::execution::LongPositive0::value;
-};
-template <> struct glz::meta<gemstone::execution::IntPositive0> {
-  static constexpr auto value = &gemstone::execution::IntPositive0::value;
-};
-template <> struct glz::meta<gemstone::execution::ProgramId> {
-  static constexpr auto value = &gemstone::execution::ProgramId::value;
-};
-template <> struct glz::meta<gemstone::execution::Binary32> {
-  static constexpr auto value = &gemstone::execution::Binary32::value;
-};
-template <> struct glz::meta<gemstone::execution::StringMinimumLength1NotContains00> {
-  static constexpr auto value = &gemstone::execution::StringMinimumLength1NotContains00::value;
-};
-template <> struct glz::meta<gemstone::execution::StringMinimumLength1> {
-  static constexpr auto value = &gemstone::execution::StringMinimumLength1::value;
-};
-template <> struct glz::meta<gemstone::execution::IntInterval0To3> {
-  static constexpr auto value = &gemstone::execution::IntInterval0To3::value;
-};
+template <> struct glz::meta<gemstone::execution::Unit> { static constexpr auto value = glz::object(); };
+template <> struct glz::meta<gemstone::execution::CompletionId> { static constexpr auto value = &gemstone::execution::CompletionId::value; };
+template <> struct glz::meta<gemstone::execution::GuestAddress> { static constexpr auto value = &gemstone::execution::GuestAddress::value; };
+template <> struct glz::meta<gemstone::execution::IntPositive> { static constexpr auto value = &gemstone::execution::IntPositive::value; };
+template <> struct glz::meta<gemstone::execution::IntOneOf0Or1Or2Or4Or8> { static constexpr auto value = &gemstone::execution::IntOneOf0Or1Or2Or4Or8::value; };
+template <> struct glz::meta<gemstone::execution::IntOneOf1Or2Or4Or8> { static constexpr auto value = &gemstone::execution::IntOneOf1Or2Or4Or8::value; };
+template <> struct glz::meta<gemstone::execution::LongPositive> { static constexpr auto value = &gemstone::execution::LongPositive::value; };
+template <> struct glz::meta<gemstone::execution::AllocationId> { static constexpr auto value = &gemstone::execution::AllocationId::value; };
+template <> struct glz::meta<gemstone::execution::LongPositive0> { static constexpr auto value = &gemstone::execution::LongPositive0::value; };
+template <> struct glz::meta<gemstone::execution::IntPositive0> { static constexpr auto value = &gemstone::execution::IntPositive0::value; };
+template <> struct glz::meta<gemstone::execution::ProgramId> { static constexpr auto value = &gemstone::execution::ProgramId::value; };
+template <> struct glz::meta<gemstone::execution::Binary32> { static constexpr auto value = &gemstone::execution::Binary32::value; };
+template <> struct glz::meta<gemstone::execution::StringMinimumLength1NotContains00> { static constexpr auto value = &gemstone::execution::StringMinimumLength1NotContains00::value; };
+template <> struct glz::meta<gemstone::execution::StringMinimumLength1> { static constexpr auto value = &gemstone::execution::StringMinimumLength1::value; };
+template <> struct glz::meta<gemstone::execution::IntInterval0To3> { static constexpr auto value = &gemstone::execution::IntInterval0To3::value; };
 template <> struct glz::meta<gemstone::execution::RelocationSource> {
   static constexpr std::string_view tag = "t";
   static constexpr std::string_view content = "v";
   static constexpr auto ids = std::array<std::string_view, 2>{"Memory", "Argument"};
 };
-template <> struct glz::meta<gemstone::execution::NonEmptyGraphicsImageLevels> {
-  static constexpr auto value = &gemstone::execution::NonEmptyGraphicsImageLevels::value;
-};
+template <> struct glz::meta<gemstone::execution::NonEmptyGraphicsImageLevels> { static constexpr auto value = &gemstone::execution::NonEmptyGraphicsImageLevels::value; };
 template <> struct glz::from<glz::MSGPACK, gemstone::execution::NonEmptyGraphicsImageLevels> {
   template <auto Opts, class Value, glz::is_context Ctx, class It, class End>
-  static void op(Value &&value, uint8_t tag, Ctx &&ctx, It &it, const End &end) noexcept {
+  static void op(Value&& value, uint8_t tag, Ctx&& ctx, It& it, const End& end) noexcept {
     using Sequence = std::remove_cvref_t<decltype(value.value)>;
     glz::from<glz::MSGPACK, Sequence>::template op<glz::no_header_off<Opts>()>(value.value, tag, ctx, it, end);
   }
 };
-template <> struct glz::meta<gemstone::execution::IntOneOf1Or4> {
-  static constexpr auto value = &gemstone::execution::IntOneOf1Or4::value;
-};
+template <> struct glz::meta<gemstone::execution::IntOneOf1Or4> { static constexpr auto value = &gemstone::execution::IntOneOf1Or4::value; };
 template <> struct glz::meta<gemstone::execution::GraphicsDescriptor> {
   static constexpr std::string_view tag = "t";
   static constexpr std::string_view content = "v";
   static constexpr auto ids = std::array<std::string_view, 3>{"Image", "Sampler", "Combined"};
 };
-template <> struct glz::meta<gemstone::execution::IntOneOf2Or4> {
-  static constexpr auto value = &gemstone::execution::IntOneOf2Or4::value;
-};
+template <> struct glz::meta<gemstone::execution::IntOneOf2Or4> { static constexpr auto value = &gemstone::execution::IntOneOf2Or4::value; };
 template <> struct glz::meta<gemstone::execution::GraphicsCommand> {
   static constexpr std::string_view tag = "t";
   static constexpr std::string_view content = "v";
-  static constexpr auto ids = std::array<std::string_view, 8>{"Draw", "ClearColour", "ClearDepthStencil", "CopyImage", "CopyBufferImage",
-                                                              "Blit", "Resolve",     "ResolveAttachment"};
+  static constexpr auto ids = std::array<std::string_view, 8>{"Draw", "ClearColour", "ClearDepthStencil", "CopyImage", "CopyBufferImage", "Blit", "Resolve", "ResolveAttachment"};
 };
-template <> struct glz::meta<gemstone::execution::IntInterval0To15> {
-  static constexpr auto value = &gemstone::execution::IntInterval0To15::value;
-};
-template <> struct glz::meta<gemstone::execution::IntInterval1To3> {
-  static constexpr auto value = &gemstone::execution::IntInterval1To3::value;
-};
-template <> struct glz::meta<gemstone::execution::NonEmptyBytes> {
-  static constexpr auto value = &gemstone::execution::NonEmptyBytes::value;
-};
+template <> struct glz::meta<gemstone::execution::IntInterval0To15> { static constexpr auto value = &gemstone::execution::IntInterval0To15::value; };
+template <> struct glz::meta<gemstone::execution::IntInterval1To3> { static constexpr auto value = &gemstone::execution::IntInterval1To3::value; };
+template <> struct glz::meta<gemstone::execution::NonEmptyBytes> { static constexpr auto value = &gemstone::execution::NonEmptyBytes::value; };
 template <> struct glz::from<glz::MSGPACK, gemstone::execution::NonEmptyBytes> {
   template <auto Opts, class Value, glz::is_context Ctx, class It, class End>
-  static void op(Value &&value, uint8_t tag, Ctx &&ctx, It &it, const End &end) noexcept {
+  static void op(Value&& value, uint8_t tag, Ctx&& ctx, It& it, const End& end) noexcept {
     using Sequence = std::remove_cvref_t<decltype(value.value)>;
     glz::from<glz::MSGPACK, Sequence>::template op<glz::no_header_off<Opts>()>(value.value, tag, ctx, it, end);
   }
 };
-template <> struct glz::meta<gemstone::execution::ArgumentDescriptor> {
-  static constexpr auto value = glz::object();
-};
+template <> struct glz::meta<gemstone::execution::ArgumentDescriptor> { static constexpr auto value = glz::object(); };
 template <> struct glz::meta<gemstone::execution::Argument> {
   static constexpr std::string_view tag = "t";
   static constexpr std::string_view content = "v";
@@ -2576,33 +1734,17 @@ template <> struct glz::meta<gemstone::execution::Argument> {
 template <> struct glz::meta<gemstone::execution::ExecutionFailure> {
   static constexpr std::string_view tag = "t";
   static constexpr std::string_view content = "v";
-  static constexpr auto ids = std::array<std::string_view, 13>{"InvalidRequest",    "NotFound",
-                                                               "Unsupported",       "Failed",
-                                                               "InvalidProgram",    "InvalidConfiguration",
-                                                               "OutOfResources",    "IllegalAddress",
-                                                               "MisalignedAddress", "IllegalInstruction",
-                                                               "Trapped",           "AssertionFailed",
-                                                               "TimedOut"};
+  static constexpr auto ids = std::array<std::string_view, 13>{"InvalidRequest", "NotFound", "Unsupported", "Failed", "InvalidProgram", "InvalidConfiguration", "OutOfResources", "IllegalAddress", "MisalignedAddress", "IllegalInstruction", "Trapped", "AssertionFailed", "TimedOut"};
 };
-template <> struct glz::meta<gemstone::execution::CompletionStatusPending> {
-  static constexpr auto value = glz::object();
-};
-template <> struct glz::meta<gemstone::execution::CompletionStatusSucceeded> {
-  static constexpr auto value = glz::object();
-};
+template <> struct glz::meta<gemstone::execution::CompletionStatusPending> { static constexpr auto value = glz::object(); };
+template <> struct glz::meta<gemstone::execution::CompletionStatusSucceeded> { static constexpr auto value = glz::object(); };
 template <> struct glz::meta<gemstone::execution::CompletionStatus> {
   static constexpr std::string_view tag = "t";
   static constexpr std::string_view content = "v";
   static constexpr auto ids = std::array<std::string_view, 3>{"Pending", "Succeeded", "Failed"};
 };
-template <> struct glz::meta<gemstone::execution::PrintText> {
-  static constexpr auto value = &gemstone::execution::PrintText::value;
-};
-template <> struct glz::meta<gemstone::execution::Ping> {
-  static constexpr auto value = glz::object();
-};
-template <> struct glz::meta<gemstone::execution::EnableHostMemory> {
-  static constexpr auto value = glz::object();
-};
+template <> struct glz::meta<gemstone::execution::PrintText> { static constexpr auto value = &gemstone::execution::PrintText::value; };
+template <> struct glz::meta<gemstone::execution::Ping> { static constexpr auto value = glz::object(); };
+template <> struct glz::meta<gemstone::execution::EnableHostMemory> { static constexpr auto value = glz::object(); };
 
 #endif

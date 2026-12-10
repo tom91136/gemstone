@@ -1268,7 +1268,10 @@ TEST_CASE("Vulkan graphics submissions name the queue's device") {
       .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1};
   vkCmdClearColorImage(command, image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);
   REQUIRE(vkEndCommandBuffer(command) == VK_SUCCESS);
-  const VkSubmitInfo submit{.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO, .commandBufferCount = 1, .pCommandBuffers = &command};
+  VkSubmitInfo submit{};
+  submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  submit.commandBufferCount = 1;
+  submit.pCommandBuffers = &command;
   REQUIRE(vkQueueSubmit(queue, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS);
   REQUIRE(vkQueueWaitIdle(queue) == VK_SUCCESS);
   CHECK(fixture.lastGraphicsDevice() == 1);
