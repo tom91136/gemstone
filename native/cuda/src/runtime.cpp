@@ -4441,7 +4441,7 @@ void reclaimPool(std::map<uintptr_t, MemoryPool>::iterator found) {
 CUresult rebindPoolBlock(CUdeviceptr pointer) {
   const auto device = std::max(activeDevice(), 0);
   const auto physical = physicalDevice(device);
-  const auto context = activeContext();
+  auto *const context = activeContext();
   std::vector<uint64_t> ids;
   uint64_t size = 0;
   uint32_t previous = physical;
