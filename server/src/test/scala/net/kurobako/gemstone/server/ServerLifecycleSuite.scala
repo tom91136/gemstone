@@ -22,7 +22,7 @@ class ServerLifecycleSuite extends Suite {
       val failure = intercept[IllegalStateException] {
         Server.start(
           Server.Settings(parallelism = 1, record = Some(archive)),
-          _ => throw IllegalStateException("backend startup failed")
+          (_, _) => throw IllegalStateException("backend startup failed")
         )
       }
       assertEquals(failure.getMessage, "backend startup failed")
@@ -50,7 +50,7 @@ class ServerLifecycleSuite extends Suite {
       override val format                                                 = ProgramFormat.PTXText
       override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(WaitingProgram())
     }
-    Using.resource(Server.start(Server.Settings(parallelism = 1), _ => Backends(List(WaitingBackend())))) { server =>
+    Using.resource(Server.start(Server.Settings(parallelism = 1), (_, _) => Backends(List(WaitingBackend())))) { server =>
       Using.resource(connections.Client(server.endpoint, server.client)) { client =>
         val program    = client.call(Operation.LoadProgram(ProgramEncoding.PTXText, Vec.empty)).toOption.get
         val one        = LaunchGeometry.Dimensions.One

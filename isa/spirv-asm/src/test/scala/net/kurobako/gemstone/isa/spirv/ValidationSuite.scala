@@ -41,7 +41,7 @@ class ValidationSuite extends Suite {
   }
 
   test("an empty module fails closed") {
-    Validation.validate(spv"", Validation.Environment.OpenCLCompute) match {
+    Validation.validate(spv"", Validation.Environment.OpenCLCompute, Validation.Policy.Strict) match {
       case ValidationOutcome.Rejected(issues) => assertEquals(issues.length, 3)
       case other                              => fail(s"expected invalid, found $other")
     }
@@ -56,7 +56,10 @@ class ValidationSuite extends Suite {
       OpMemoryModel Physical64 OpenCL
     """
     assertEquals(Validation.validate(library, Validation.Environment.OpenCLLibrary), ValidationOutcome.Accepted)
-    assertNotEquals(Validation.validate(spv"$openCL", Validation.Environment.OpenCLLibrary), ValidationOutcome.Accepted)
+    assertNotEquals(
+      Validation.validate(spv"$openCL", Validation.Environment.OpenCLLibrary, Validation.Policy.Strict),
+      ValidationOutcome.Accepted
+    )
     assertNotEquals(Validation.validate(spv"$vulkan", Validation.Environment.OpenCLLibrary), ValidationOutcome.Accepted)
   }
 
@@ -72,7 +75,7 @@ class ValidationSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
-    Validation.validate(module, Validation.Environment.VulkanCompute) match {
+    Validation.validate(module, Validation.Environment.VulkanCompute, Validation.Policy.Strict) match {
       case ValidationOutcome.Rejected(issues) =>
         assert(issues.exists {
           case Validation.Issue.InvalidRule(violation) => violation.rule == "L0.id.defined"
@@ -83,7 +86,7 @@ class ValidationSuite extends Suite {
   }
 
   private def rejects(module: Module, environment: Validation.Environment, rule: String)(using munit.Location): Unit =
-    Validation.validate(module, environment) match {
+    Validation.validate(module, environment, Validation.Policy.Strict) match {
       case ValidationOutcome.Rejected(issues) =>
         assert(
           issues.exists {

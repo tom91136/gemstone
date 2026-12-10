@@ -184,4 +184,26 @@ class SPIRVSandboxSuite extends Suite {
     assertEquals(LittleEndian.decode(directBarrier, 0, 4), 1L)
   }
 
+  test("strict mode rejects a module that only warns") {
+    val source =
+      """; Version: 1.0
+        |OpCapability Addresses
+        |OpCapability Kernel
+        |OpMemoryModel Physical64 OpenCL
+        |OpEntryPoint Kernel %main "main"
+        |OpDecorate %sum NoSignedWrap
+        |%void = OpTypeVoid
+        |%uint = OpTypeInt 32 0
+        |%one = OpConstant %uint 1
+        |%fn = OpTypeFunction %void
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |%sum = OpIAdd %uint %one %one
+        |OpReturn
+        |OpFunctionEnd
+        |""".stripMargin
+    assert(SPIRVSandbox.run(source, "main").isRight)
+    assert(SPIRVSandbox.run(source, "main", strict = true).isLeft)
+  }
+
 }

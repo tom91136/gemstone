@@ -36,11 +36,12 @@ class EntryPointSuite extends Suite {
     assert(LoadedProgram.load(module, Validation.Environment.OpenCLCompute).isRight)
   }
 
-  test("an OpenCL module without Linkage and no entry point is rejected") {
+  test("an OpenCL module without Linkage and no entry point warns by default and is rejected in strict mode") {
     val module = spv"""
       $openCL
     """
-    val result = LoadedProgram.load(module, Validation.Environment.OpenCLCompute)
+    assert(LoadedProgram.load(module, Validation.Environment.OpenCLCompute).isRight)
+    val result = LoadedProgram.load(module, Validation.Environment.OpenCLCompute, strict = true)
     assert(result.isLeft)
     assert(result.left.exists(_.toString.contains("an OpEntryPoint Kernel is required")))
   }

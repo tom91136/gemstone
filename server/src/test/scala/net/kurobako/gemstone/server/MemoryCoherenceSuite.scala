@@ -86,7 +86,7 @@ class MemoryCoherenceSuite extends Suite {
         requestTimeoutMillis = 30000
       )
       Using.resource(if (concurrent)
-        Server.start(settings, checkpoint.backends(_))
+        Server.start(settings, (workgroups, _) => checkpoint.backends(workgroups))
       else Server.start(settings)) {
         server =>
           val probes =

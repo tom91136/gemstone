@@ -17,8 +17,12 @@ private object VMInvocation {
 
     /** A register file holding every constant of `program`; dispatches copy it and add their globals. */
     def registers(program: VMProgram, globals: Map[Int, VMValue]): InvocationValues = {
-      val values =
-        InvocationValues(program, Array.ofDim[Long](program.idBound), Array.ofDim[VMValue | Null](program.idBound))
+      val values = InvocationValues(
+        program,
+        Array.ofDim[Long](program.idBound),
+        Array.ofDim[VMValue | Null](program.idBound),
+        Array.ofDim[Long]((program.forwardCount + 63) >>> 6)
+      )
       program.constants.foreach { case (id, value) => values.update(id, value) }
       program.functionPointerConstants.foreach((id, typeId, function) =>
         values.update(id, VMValue.Bits(typeId, Array(program.functionPointer(function))))
@@ -28,8 +32,26 @@ private object VMInvocation {
     }
   }
 
-  class InvocationValues(val program: VMProgram, val scalars: Array[Long], val objects: Array[VMValue | Null]) {
-    def copy(): InvocationValues = InvocationValues(program, scalars.clone(), objects.clone())
+  class InvocationValues(
+      val program: VMProgram,
+      val scalars: Array[Long],
+      val objects: Array[VMValue | Null],
+      private val forward: Array[Long]
+  ) {
+    def copy(): InvocationValues =
+      InvocationValues(
+        program,
+        scalars.clone(),
+        objects.clone(),
+        if (forward.isEmpty) forward else forward.clone()
+      )
+
+    /** Whether the forward-referenced id at `index` has been defined in this invocation. */
+    def forwardExecuted(index: Int): Boolean = (forward(index >>> 6) & (1L << (index & 63))) != 0L
+
+    def markForward(index: Int): Unit = forward(index >>> 6) |= (1L << (index & 63))
+
+    def resetForward(): Unit = java.util.Arrays.fill(forward, 0L)
 
     private def defined(key: Int): Boolean = key >= 0 && key < scalars.length
 
@@ -337,6 +359,7 @@ private object VMInvocation {
     def reset(nextInvocation: Invocation, function: Function, nextMemory: MemoryState): Unit = {
       invocation = nextInvocation
       memory = nextMemory
+      values.resetForward()
       currentFunction = function
       pc = function.start + 1
       currentLabel = -1

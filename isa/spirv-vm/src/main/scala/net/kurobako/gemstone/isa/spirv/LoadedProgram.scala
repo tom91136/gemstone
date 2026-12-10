@@ -15,20 +15,29 @@ private object LoadedProgram {
   def load(
       module: Module,
       environment: Validation.Environment,
-      workgroups: Workgroups = Workgroups.Sequential
-  ): Either[Fault, LoadedProgram] =
-    Validation.validate(module, environment) match {
-      case ValidationOutcome.Accepted         => loadUnchecked(module, workgroups)
+      workgroups: Workgroups = Workgroups.Sequential,
+      strict: Boolean = false
+  ): Either[Fault, LoadedProgram] = {
+    val policy = if (strict) Validation.Policy.Strict else Validation.Policy.Compatible
+    val report = Validation.check(module, environment, policy)
+    report.warnings.foreach(issue => Console.err.println(s"SPIR-V validation warning: ${issue.message}"))
+    report.outcome match {
+      case ValidationOutcome.Accepted         => loadUnchecked(module, workgroups, report.forwardReferences)
       case ValidationOutcome.Rejected(issues) =>
         Left(Fault.InvalidRequest(s"invalid SPIR-V module: ${issues.map(_.message).mkString("; ")}"))
       case ValidationOutcome.Incomplete(issues) =>
         Left(Fault.Unsupported(s"unsupported SPIR-V module: ${issues.map(_.message).mkString("; ")}"))
     }
+  }
 
-  def loadUnchecked(module: Module, workgroups: Workgroups = Workgroups.Sequential): Either[Fault, LoadedProgram] =
+  def loadUnchecked(
+      module: Module,
+      workgroups: Workgroups = Workgroups.Sequential,
+      forwardReferences: Vec[Validation.ForwardReference] = Vec.empty
+  ): Either[Fault, LoadedProgram] =
     try
       VMLoader.tables(ModuleNormalisation.mergeContinuations(ModuleNormalisation.expandDecorationGroups(module)))
-        .map(LoadedProgram(_, workgroups))
+        .map(LoadedProgram(_, workgroups, forwardReferences))
     catch {
       case NonFatal(error) =>
         Left(Fault.InvalidRequest(s"malformed SPIR-V execution state: ${throwables.detail(error)}"))
@@ -36,8 +45,13 @@ private object LoadedProgram {
 }
 
 /** A loaded module with its lowered op table: the program the backend runs, and the metadata of its kernels. */
-private class LoadedProgram(tables: Tables, workgroups: Workgroups) extends VMProgram(tables) {
-  val ops: Array[Op] = VMLowering.lower(this)
+private class LoadedProgram(
+    tables: Tables,
+    workgroups: Workgroups,
+    forwardReferences: Vec[Validation.ForwardReference]
+) extends VMProgram(tables) {
+  override def forwardCount: Int = forwardReferences.map(_.id).toVector.distinct.size
+  val ops: Array[Op]             = VMLowering.lower(this, forwardReferences)
 
   override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] =
     VMInterpreter.execute(this, ops, KernelLaunch(task, context, workgroups))

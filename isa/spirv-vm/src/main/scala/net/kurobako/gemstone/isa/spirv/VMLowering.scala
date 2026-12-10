@@ -10,7 +10,10 @@ import scala.util.control.NonFatal
 /** Lowers every instruction of a program into its per-pc op table. */
 private object VMLowering {
 
-  def lower(program: VMProgram): Array[Op] = {
+  def lower(
+      program: VMProgram,
+      forwardReferences: Vec[Validation.ForwardReference] = Vec.empty
+  ): Array[Op] = {
     val functions = Array.fill[Option[Function]](program.module.instructions.size)(None)
     program.functions.values.foreach(function =>
       (function.start to function.end).foreach(functions(_) = Some(function))
@@ -33,7 +36,7 @@ private object VMLowering {
         run
       }
     }
-    ops
+    ForwardChecks.wrap(program, ops, forwardReferences)
   }
 
   /** The pcs at which a seeded schedule may switch to another invocation: instructions that access or order memory. */

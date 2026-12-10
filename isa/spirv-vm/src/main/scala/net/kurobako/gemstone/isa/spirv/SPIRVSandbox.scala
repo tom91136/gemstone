@@ -65,12 +65,13 @@ object SPIRVSandbox {
       scalars: Vec[Vec[Byte]] = Vec.empty,
       group: Dimensions = Dimensions.One,
       count: Dimensions = Dimensions.One,
-      environment: Validation.Environment = Validation.Environment.OpenCLCompute
+      environment: Validation.Environment = Validation.Environment.OpenCLCompute,
+      strict: Boolean = false
   ): Either[Fault, Result] =
     for {
       module  <- Parser.parse(source).left.map(error => invalid(error.diagnostic.raw))
       image   <- ISA.encode(module).left.map(error => invalid(error.message.raw))
-      program <- load(module, image, environment)
+      program <- load(module, image, environment, strict)
       result  <- try runLoaded(program, module, entry, allocations, scalars, group, count)
       finally program.close()
     } yield result
@@ -81,11 +82,12 @@ object SPIRVSandbox {
   private def load(
       module: Module,
       image: Vec[Byte],
-      environment: Validation.Environment
+      environment: Validation.Environment,
+      strict: Boolean
   ): Either[Fault, Backend.Program] = environment match {
     case Validation.Environment.OpenCLCompute | Validation.Environment.VulkanCompute =>
-      SPIRVBackend(environment).load(image)
-    case _ => LoadedProgram.load(module, environment).map(program => program: Backend.Program)
+      SPIRVBackend(environment, strict = strict).load(image)
+    case _ => LoadedProgram.load(module, environment, strict = strict).map(program => program: Backend.Program)
   }
 
   private def runLoaded(

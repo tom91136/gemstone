@@ -93,9 +93,40 @@ class SPIRVProgramExecutorSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """)
-    Using.resource(ExecutionSession(Backends.default().programs)) { service =>
+    Using.resource(
+      ExecutionSession(Backends.default(checks = ConcurrencyChecks.Off.copy(strict = true)).programs)
+    ) { service =>
       service.load(encoding, bytes) match {
         case Left(ExecutionFailure.InvalidProgram(detail)) => assert(detail.contains(missing))
+        case result                                        => fail(s"expected a validation failure, found $result")
+      }
+    }
+  }
+
+  test("strict checks reject a tolerated SPIR-V rule that the default policy loads") {
+    val bytes = image(s"""
+      ; Version: 1.0
+      $openCL
+      OpEntryPoint Kernel %main "main"
+      OpDecorate %sum NoSignedWrap
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %one = OpConstant %uint 1
+      %fn = OpTypeFunction %void
+      %main = OpFunction %void None %fn
+      %entry = OpLabel
+      %sum = OpIAdd %uint %one %one
+      OpReturn
+      OpFunctionEnd
+    """)
+    Using.resource(ExecutionSession(Backends.default().programs)) { service =>
+      assert(service.load(encoding, bytes).isRight)
+    }
+    Using.resource(
+      ExecutionSession(Backends.default(checks = ConcurrencyChecks.Off.copy(strict = true)).programs)
+    ) { service =>
+      service.load(encoding, bytes) match {
+        case Left(ExecutionFailure.InvalidProgram(detail)) => assert(detail.contains("L1.extension"), detail)
         case result                                        => fail(s"expected a validation failure, found $result")
       }
     }
@@ -124,7 +155,7 @@ class SPIRVProgramExecutorSuite extends Suite {
         }
       }
     }
-    Using.resource(Server.start(Server.Settings(parallelism = 1), _ => Backends(List.empty))) { server =>
+    Using.resource(Server.start(Server.Settings(parallelism = 1), (_, _) => Backends(List.empty))) { server =>
       Using.resource(connections.Client(server.endpoint, server.client)) { client =>
         assertEquals(
           client.call(Operation.DescribeSpecialization(specialized(7L, 12))),

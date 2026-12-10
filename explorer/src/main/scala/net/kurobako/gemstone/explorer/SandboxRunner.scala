@@ -138,7 +138,8 @@ object SandboxRunner {
         program.scalars,
         program.group,
         program.count,
-        environment
+        environment,
+        Checks.current.strict
       ).left.map(spirvFailure(_))
     } yield {
       val trace = spirvTrace(entry, result)
@@ -204,7 +205,7 @@ object SandboxRunner {
       environment: SpirvValidation.Environment
   ): Either[SandboxFailure, Unit] = environment match {
     case SpirvValidation.Environment.OpenCLCompute | SpirvValidation.Environment.VulkanCompute =>
-      SPIRVBackend(environment).load(image) match {
+      SPIRVBackend(environment, strict = Checks.current.strict).load(image) match {
         case Left(fault)   => Left(SandboxFailure.Load(Language.SPIRV, fault.description.raw))
         case Right(loaded) =>
           try Right(())

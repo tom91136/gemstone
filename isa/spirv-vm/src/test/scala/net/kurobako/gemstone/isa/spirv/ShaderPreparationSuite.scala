@@ -283,4 +283,18 @@ class ShaderPreparationSuite extends Suite {
         component.unsafe[Int in 0 ~ 3]
       ))
   }
+
+  test("strict mode rejects a shader that only warns") {
+    val module = "; Version: 1.0\n" + shader(
+      "GLCompute",
+      annotations = "OpDecorate %one NoSignedWrap",
+      declarations = """
+        %uint = OpTypeInt 32 0
+        %one  = OpConstant %uint 1
+      """
+    )
+    val stage = ShaderStage(image(module), "main", ShaderStageKind.Compute, Vec.empty)
+    assert(ShaderPreparation.prepare(stage).isRight)
+    assert(ShaderPreparation.prepare(stage, strict = true).isLeft)
+  }
 }

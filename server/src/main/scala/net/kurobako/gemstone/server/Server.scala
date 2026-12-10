@@ -95,7 +95,10 @@ object Server {
   )
 
   /** Explicit settings keep startup independent of the process environment. */
-  def start(settings: Settings, backends: Workgroups => Backends = Backends.default(_)): Server = {
+  def start(
+      settings: Settings,
+      backends: (Workgroups, ConcurrencyChecks) => Backends = Backends.default
+  ): Server = {
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     var rollback                                = List.empty[() => Unit]
     def own[A <: AutoCloseable](resource: A): A = {
@@ -120,7 +123,7 @@ object Server {
         ))
       }
       rollback = (() => journal.foreach(_.markUnreplayable("server startup failed"))) :: rollback
-      val capabilities = backends(pool)
+      val capabilities = backends(pool, settings.checks)
       // recorded handles must replay byte for byte, so a recording fixes the epoch
       val exports = if (journal.isDefined) IpcExports(0L) else IpcExports()
       val clients = own(Clients(

@@ -56,7 +56,8 @@ object SPIRVKernel {
             )
             SPIRVLowering.failures(
               module,
-              if (kernel.shader) Validation.Environment.VulkanCompute else Validation.Environment.OpenCLCompute
+              if (kernel.shader) Validation.Environment.VulkanCompute else Validation.Environment.OpenCLCompute,
+              Checks.current.strict
             ).fold(Some(_), _.lift(at).flatten)
         }
       } catch { case NonFatal(error) => Some(Fault.InvalidRequest(s"$text has no kernel: $error")) }

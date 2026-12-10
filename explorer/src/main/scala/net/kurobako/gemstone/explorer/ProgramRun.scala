@@ -88,8 +88,8 @@ object ProgramRun {
     case Language.AMDGPU => Vec(AMDGPUBackend())
     case Language.SPIRV  =>
       Vec(
-        SPIRVBackend(SPIRVValidation.Environment.OpenCLCompute),
-        SPIRVBackend(SPIRVValidation.Environment.VulkanCompute)
+        SPIRVBackend(SPIRVValidation.Environment.OpenCLCompute, strict = Checks.current.strict),
+        SPIRVBackend(SPIRVValidation.Environment.VulkanCompute, strict = Checks.current.strict)
       )
   }
 

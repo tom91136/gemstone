@@ -11,8 +11,14 @@ import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.vm.*
 
 /** A graphics submission is one ordered, cancellable completion, including all of its shader work. */
-class GraphicsRuntime(workgroups: Workgroups = Workgroups.Sequential) extends GraphicsBackend {
-  override def prepare(shader: ShaderStage): Either[Fault, PreparedShader] = ShaderPreparation.prepare(shader)
+class GraphicsRuntime(
+    workgroups: Workgroups = Workgroups.Sequential,
+    checks: ConcurrencyChecks = ConcurrencyChecks.Off
+) extends GraphicsBackend {
+  private val shaders = ShaderPrograms(checks.strict)
+
+  override def prepare(shader: ShaderStage): Either[Fault, PreparedShader] =
+    ShaderPreparation.prepare(shader, checks.strict)
   override def validate(
       submission: GraphicsSubmission,
       size: AllocationId => Option[Long > 0]
@@ -42,7 +48,7 @@ class GraphicsRuntime(workgroups: Workgroups = Workgroups.Sequential) extends Gr
   override def execute(submission: GraphicsSubmission, context: TaskContext): Either[Fault, GraphicsStatistics] =
     GraphicsAccess.scoped(context.memory, context.control) { access =>
       val images = ImageOperations(access)
-      val draws  = DrawExecution(access, workgroups, context.handler, context.schedule)
+      val draws  = DrawExecution(access, workgroups, context.handler, context.schedule, shaders)
       val ranges = Vector.newBuilder[GraphicsRange]
       submission.commands.foreach(command =>
         GraphicsResources.foreach(command)(

@@ -9,7 +9,7 @@ class StructureSuite extends Suite {
   import InstructionLayout.Section
 
   private def violations(module: Module): Vec[Validation.RuleViolation] =
-    StructureCheck.violations(module, ModuleFacts.of(module))
+    StructureCheck.check(module, ModuleFacts.of(module)).violations
 
   private def rules(module: Module): Seq[String] = violations(module).map(_.rule).toVector
 

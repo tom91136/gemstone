@@ -52,6 +52,26 @@ object Validation {
     case VulkanGraphics
   }
 
+  /** What a caller does with a module that breaks a specification rule: drivers run many such modules, so the default
+    * is to report the broken rules as warnings and load it, and only strict mode rejects it.
+    */
+  enum Policy derives CanEqual {
+    case Compatible
+    case Strict
+  }
+
+  /** One validation's outcome, the broken rules a compatible policy tolerated, and the id reads that precede their
+    * definition.
+    */
+  case class Report(
+      outcome: ValidationOutcome[Issue],
+      warnings: Vec[Issue],
+      forwardReferences: Vec[ForwardReference] = Vec.empty
+  ) derives CanEqual
+
+  /** A read of `id` by the instruction at `instruction` before its definition. */
+  case class ForwardReference(instruction: Int, id: Int) derives CanEqual
+
   private class Requirements(
       val capability: Int,
       val entryPoints: Set[Int],
@@ -84,19 +104,28 @@ object Validation {
       case _                                  => false
     }
 
-  def validate(module: Module, environment: Environment): ValidationOutcome[Issue] = environment match {
+  def validate(
+      module: Module,
+      environment: Environment,
+      policy: Policy = Policy.Compatible
+  ): ValidationOutcome[Issue] =
+    check(module, environment, policy).outcome
+
+  def check(module: Module, environment: Environment, policy: Policy): Report = environment match {
     case Environment.OpenCLCompute | Environment.OpenCLLibrary =>
-      validateEnvironment(module, environment, openCL)
+      checkEnvironment(module, environment, openCL, policy)
     case Environment.VulkanCompute =>
-      validateEnvironment(
+      checkEnvironment(
         module,
         environment,
-        vulkan(Set(ExecutionModel.GLCompute), Issue.MissingGLComputeEntryPoint)
+        vulkan(Set(ExecutionModel.GLCompute), Issue.MissingGLComputeEntryPoint),
+        policy
       )
-    case Environment.VulkanGraphics => validateEnvironment(
+    case Environment.VulkanGraphics => checkEnvironment(
         module,
         environment,
-        vulkan(Set(ExecutionModel.Vertex, ExecutionModel.Fragment), Issue.MissingGraphicsEntryPoint)
+        vulkan(Set(ExecutionModel.Vertex, ExecutionModel.Fragment), Issue.MissingGraphicsEntryPoint),
+        policy
       )
   }
 
@@ -123,11 +152,12 @@ object Validation {
     requireEntryPoint = true
   )
 
-  private def validateEnvironment(
+  private def checkEnvironment(
       module: Module,
       environment: Environment,
-      requirements: Requirements
-  ): ValidationOutcome[Issue] = {
+      requirements: Requirements,
+      policy: Policy
+  ): Report = {
     val facts        = ModuleFacts.of(module)
     val headerIssues =
       issueWhen(module.header.bound.toUnsigned.toLong == 0L)(Issue.InvalidHeader("id bound must be non-zero")) ++
@@ -152,23 +182,38 @@ object Validation {
     }
     val kernelEnvironment = environment == Environment.OpenCLCompute || environment == Environment.OpenCLLibrary
     val library           = kernelEnvironment && facts.capabilities.contains(Capability.Linkage)
-    val hasMemoryModel    = module.instructions.exists {
+    val entryIssue        = issueWhen(requirements.requireEntryPoint && !entryPointPresent && !library)(
+      requirements.missingEntryPoint
+    )
+    val hasMemoryModel = module.instructions.exists {
       case Instruction.MemoryModel(addressing, memory) =>
         requirements.acceptsMemoryModel(unsigned(addressing), unsigned(memory))
       case _ => false
     }
-    val invalidIssues = Vec.from(
+    // An OpenCL library without the Linkage capability is common on drivers, so the kernel environments only warn
+    // about its missing entry point; a graphics or compute environment is asked for an entry point it must have.
+    val baseIssues = Vec.from(
       (headerIssues ++
         issueWhen(!hasCapability)(requirements.missingCapability) ++
-        issueWhen(requirements.requireEntryPoint && !entryPointPresent && !library)(requirements.missingEntryPoint) ++
-        issueWhen(!hasMemoryModel)(requirements.missingMemoryModel)).toVector.view ++
+        (if (kernelEnvironment) Chain.empty else entryIssue) ++
+        issueWhen(!hasMemoryModel)(requirements.missingMemoryModel)).toVector.view
+    )
+    val structure  = StructureCheck.check(module, facts)
+    val ruleIssues = Vec.from(
+      (if (kernelEnvironment) entryIssue else Chain.empty).toVector.view ++
         RuleCheck.violations(module, environment).view.map(Issue.InvalidOperand(_)) ++
-        StructureCheck.violations(module, facts).view.map(Issue.InvalidRule(_)) ++
+        structure.violations.view.map(Issue.InvalidRule(_)) ++
         RequirementCheck.violations(module, facts).view.map(Issue.InvalidRule(_))
     )
-    val unsupportedIssues = Vec.from(unsupported.toVector.view)
-    if (invalidIssues.nonEmpty) ValidationOutcome.Rejected(invalidIssues.unsafe)
-    else if (unsupportedIssues.nonEmpty) ValidationOutcome.Incomplete(unsupportedIssues.unsafe)
-    else ValidationOutcome.Accepted
+    val (invalidIssues, warnings) = policy match {
+      case Policy.Strict     => (baseIssues ++ ruleIssues, Vec.empty[Issue])
+      case Policy.Compatible => (baseIssues, ruleIssues)
+    }
+    val unsupportedIssues                 = Vec.from(unsupported.toVector.view)
+    val outcome: ValidationOutcome[Issue] =
+      if (invalidIssues.nonEmpty) ValidationOutcome.Rejected(invalidIssues.unsafe)
+      else if (unsupportedIssues.nonEmpty) ValidationOutcome.Incomplete(unsupportedIssues.unsafe)
+      else ValidationOutcome.Accepted
+    Report(outcome, warnings, structure.forwardReferences)
   }
 }

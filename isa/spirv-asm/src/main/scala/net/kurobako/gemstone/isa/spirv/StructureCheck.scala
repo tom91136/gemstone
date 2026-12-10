@@ -13,7 +13,12 @@ private[spirv] object StructureCheck {
   private val layoutSource = "SPIR-V specification 2.4"
   private val idSource     = "SPIR-V specification 2.2 and 2.4"
 
-  def violations(module: Module, facts: ModuleFacts): Vec[RuleViolation] = layout(module) ++ ids(module, facts)
+  def check(module: Module, facts: ModuleFacts): Result = {
+    val (idViolations, forward) = ids(module, facts)
+    Result(layout(module) ++ idViolations, forward)
+  }
+
+  case class Result(violations: Vec[RuleViolation], forwardReferences: Vec[Validation.ForwardReference])
 
   private def detail(value: String): NonEmpty[String] = value.unsafe[NonEmpty[String]]
 
@@ -111,7 +116,8 @@ private[spirv] object StructureCheck {
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private final class IdVisitor(
       facts: ModuleFacts,
-      result: mutable.Builder[RuleViolation, Vec[RuleViolation]]
+      result: mutable.Builder[RuleViolation, Vec[RuleViolation]],
+      forward: mutable.Builder[Validation.ForwardReference, Vec[Validation.ForwardReference]]
   ) extends ((OperandKind, Vec[Word], Int, Int) => Unit) {
     private val seen                     = mutable.HashSet.empty[Int]
     private var instruction: Instruction = null
@@ -145,19 +151,22 @@ private[spirv] object StructureCheck {
             idSource,
             detail(s"${instruction.opcode} references undefined id $id")
           )
-        else if (!seen.contains(id) && !forwardAllowed(instruction, index, position, id, facts))
+        else if (!seen.contains(id) && !forwardAllowed(instruction, index, position, id, facts)) {
           result += RuleViolation(
             index,
             "L0.id.forward",
             idSource,
             detail(s"${instruction.opcode} references id $id before its definition")
           )
+          forward += Validation.ForwardReference(index, id)
+        }
       }
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private def ids(module: Module, facts: ModuleFacts): Vec[RuleViolation] = {
+  private def ids(module: Module, facts: ModuleFacts): (Vec[RuleViolation], Vec[Validation.ForwardReference]) = {
     val result       = Vec.newBuilder[RuleViolation]
+    val forward      = Vec.newBuilder[Validation.ForwardReference]
     val instructions = module.instructions
     val bound        = module.header.bound.toUnsigned.toLong
     val defined      = mutable.HashSet.empty[Int]
@@ -185,7 +194,7 @@ private[spirv] object StructureCheck {
       }
       index += 1
     }
-    val visitor = IdVisitor(facts, result)
+    val visitor = IdVisitor(facts, result, forward)
     index = 0
     while (index < instructions.length) {
       val instruction = instructions(index)
@@ -214,7 +223,7 @@ private[spirv] object StructureCheck {
       visitor.finish()
       index += 1
     }
-    result.result()
+    (result.result(), forward.result())
   }
 
   private def forwardAllowed(

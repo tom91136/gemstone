@@ -194,7 +194,7 @@ class OperandConstraintSuite extends Suite {
 
   test("the validator rejects a module that breaks a constraint") {
     val module = inFunction("%v = OpLoad %int %one")
-    Validation.validate(module, Validation.Environment.OpenCLLibrary) match {
+    Validation.validate(module, Validation.Environment.OpenCLLibrary, Validation.Policy.Strict) match {
       case ValidationOutcome.Rejected(issues) =>
         assert(issues.exists {
           case Validation.Issue.InvalidOperand(violation) => violation.operand == "Pointer"

@@ -15,7 +15,7 @@ import scala.util.control.NonFatal
   * reflection use the same compiler as execution.
   */
 object ShaderPreparation {
-  def prepare(shader: ShaderStage): Either[Fault, PreparedShader] = {
+  def prepare(shader: ShaderStage, strict: Boolean = false): Either[Fault, PreparedShader] = {
     val ShaderStage(image, entry, stage, constants) = shader
     try
       for {
@@ -26,7 +26,8 @@ object ShaderPreparation {
         program <- LoadedProgram.load(
           lowered.module,
           if (stage == ShaderStageKind.Compute) Validation.Environment.VulkanCompute
-          else Validation.Environment.VulkanGraphics
+          else Validation.Environment.VulkanGraphics,
+          strict = strict
         )
         metadata <- VMShaderInterface.metadata(program, entry)
         bytes    <- ISA.encode(lowered.module).left.map(error => Fault.InvalidRequest(error.message))

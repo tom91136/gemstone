@@ -35,8 +35,12 @@ object SPIRVLowering {
     ).toRight(unsupported(instruction))
 
   /** The fault each instruction of `module` raises when it runs, where lowering already decides it, in module order. */
-  def failures(module: Module, environment: Validation.Environment): Either[Fault, Vec[Option[Fault]]] =
-    LoadedProgram.load(module, environment).map(program => Vec.from(program.ops.map(_.failure)))
+  def failures(
+      module: Module,
+      environment: Validation.Environment,
+      strict: Boolean = false
+  ): Either[Fault, Vec[Option[Fault]]] =
+    LoadedProgram.load(module, environment, strict = strict).map(program => Vec.from(program.ops.map(_.failure)))
 
   /** Whether the loader defines the result of `instruction`, a type or constant declaration whose ids are numbered from
     * 1, or rejects it, once it is declared in a minimal module with its ids moved past the module's own.

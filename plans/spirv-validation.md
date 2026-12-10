@@ -1,6 +1,6 @@
 # SPIR-V Validation
 
-Status: V0, V1 and V2 are done. The differential harness and its triage file are committed; L0 and L1 are generated from the grammar and enforced by `Validation`, and the SPIR-V test corpus is valid against them; V2 added the type algebra and rule engine that enforce the operand rules. V3a to V8 have not started. Everything this work needs to know about the repository is in this file.
+Status: V0, V1 and V2 are done. The differential harness and its triage file are committed; L0 and L1 are generated from the grammar and enforced by `Validation`, and the SPIR-V test corpus is valid against them; V2 added the type algebra and rule engine that enforce the operand rules. A validation policy now separates the two modes: the compatible default reports broken rules as warnings and loads the module, and strict mode rejects them. V3a to V8 have not started. Everything this work needs to know about the repository is in this file.
 
 ## Goal
 
@@ -99,6 +99,6 @@ About 13 tasks. V0 runs first, and its triage file guides every later task.
 
 ## Open questions
 
-- When the specification and spirv-val disagree and the module runs on drivers: reject (strict), or report as a warning (compatible)?
+- When the specification and spirv-val disagree and the module runs on drivers: reject (strict), or report as a warning (compatible)? Decided on 2026-12-10: warn and load by default, reject under strict checking (`GEMSTONE_CHECKS=strict`, `--checks strict`). `Validation.check` takes the policy; `Compatible` turns every rule violation into a warning and `Strict` rejects it, while the header, version and environment checks stay errors in both. Severity cannot follow spirv-val enforcement: of the ten corpus modules drivers run that V1 rejected, spirv-val also rejects eight, so keying on it would keep rejecting runnable modules. A corpus module that both reject is triaged as `invalid`, and the compatible campaign accepts all 233.
 - Which SPIR-V versions (1.0 to 1.6) and Vulkan versions (1.0 to 1.4) are in scope, and which extensions beyond those Gemstone executes?
 - Should validation also run as a standalone tool (a CLI next to the explorer) for modules Gemstone cannot execute?

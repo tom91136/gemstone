@@ -231,6 +231,9 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   val vulkan: Boolean = vulkanEntries.nonEmpty
 
+  /** How many distinct ids this program reads before their definition, which an invocation tracks as executed bits. */
+  def forwardCount: Int = 0
+
   val usesNonUniformCollectives: Boolean = module.instructions.exists(VMCollectives.isNonUniform)
 
   lazy val memoryPoints: Array[Boolean] = VMLowering.memoryPoints(this)

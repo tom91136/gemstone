@@ -7,7 +7,6 @@ import net.kurobako.gemstone.graphics.ShaderMetadata.*
 import net.kurobako.gemstone.isa.spirv.*
 import net.kurobako.gemstone.isa.spirv.ImageFormats.*
 import net.kurobako.gemstone.vm.*
-import scala.collection.mutable
 
 private object DrawExecution {
   def blend(
@@ -58,18 +57,12 @@ private class DrawExecution(
     memory: GraphicsAccess,
     workgroups: Workgroups,
     handler: Event => Either[Fault, Unit],
-    schedule: ConcurrencySchedule
+    schedule: ConcurrencySchedule,
+    programs: ShaderPrograms
 ) {
   import ShaderRecords.*
-  // Owned by one submission; no shader bytes or compiled state survive its completion.
-  private val programs                          = mutable.Map.empty[Vec[Byte], VMProgram]
-  private def load(image: Vec[Byte]): VMProgram =
-    programs.getOrElseUpdate(
-      image,
-      GraphicsAccess.get(ISA.decode(image).left.map(error => Fault.InvalidRequest(error.message))
-        .flatMap(LoadedProgram.load(_, Validation.Environment.VulkanGraphics, workgroups)))
-    )
-  def execute(draw: GraphicsDraw): Long = draw.indirect match {
+  private def load(image: Vec[Byte]): VMProgram = GraphicsAccess.get(programs.load(image, workgroups))
+  def execute(draw: GraphicsDraw): Long         = draw.indirect match {
     case None           => direct(draw)
     case Some(indirect) =>
       (0 until indirect.count).foldLeft(0L) { (samples, index) =>
