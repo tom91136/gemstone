@@ -330,6 +330,32 @@ TEST_CASE("Level Zero modules list their kernel names", "[level-zero]") {
   REQUIRE((zeContextDestroy(context) == ZE_RESULT_SUCCESS));
 }
 
+TEST_CASE("Level Zero kernels accept cache configuration flags", "[level-zero]") {
+  gemstone_test::RpcFixture const server;
+  const gemstone_test::RpcEnvironment environment(server);
+  auto [driver, device, context] = createContext();
+  ze_module_desc_t moduleDesc{};
+  moduleDesc.stype = ZE_STRUCTURE_TYPE_MODULE_DESC;
+  moduleDesc.format = ZE_MODULE_FORMAT_IL_SPIRV;
+  moduleDesc.inputSize = sizeof(gemstone_test::RpcFixture::Spirv);
+  moduleDesc.pInputModule = reinterpret_cast<const uint8_t *>(gemstone_test::RpcFixture::Spirv);
+  ze_module_handle_t module = nullptr;
+  REQUIRE(zeModuleCreate(context, device, &moduleDesc, &module, nullptr) == ZE_RESULT_SUCCESS);
+  ze_kernel_desc_t kernelDesc{};
+  kernelDesc.stype = ZE_STRUCTURE_TYPE_KERNEL_DESC;
+  kernelDesc.pKernelName = "add";
+  ze_kernel_handle_t kernel = nullptr;
+  REQUIRE(zeKernelCreate(module, &kernelDesc, &kernel) == ZE_RESULT_SUCCESS);
+  CHECK(zeKernelSetCacheConfig(kernel, 0) == ZE_RESULT_SUCCESS);
+  CHECK(zeKernelSetCacheConfig(kernel, ZE_CACHE_CONFIG_FLAG_LARGE_SLM) == ZE_RESULT_SUCCESS);
+  CHECK(zeKernelSetCacheConfig(kernel, ZE_CACHE_CONFIG_FLAG_LARGE_DATA) == ZE_RESULT_SUCCESS);
+  CHECK(zeKernelSetCacheConfig(nullptr, 0) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+  CHECK(zeKernelSetCacheConfig(kernel, static_cast<ze_cache_config_flags_t>(0x4)) == ZE_RESULT_ERROR_INVALID_ENUMERATION);
+  REQUIRE(zeKernelDestroy(kernel) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeModuleDestroy(module) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
+}
+
 TEST_CASE("Level Zero kernel group sizes honour device limits and required dimensions", "[level-zero]") {
   gemstone_test::RpcFixture server;
   const gemstone_test::RpcEnvironment environment(server);

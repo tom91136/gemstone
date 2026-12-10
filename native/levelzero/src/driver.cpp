@@ -3666,6 +3666,12 @@ ze_result_t ZE_APICALL kernelGetIndirect(ze_kernel_handle_t handle, ze_kernel_in
   *flags = kernel->indirect;
   return ZE_RESULT_SUCCESS;
 }
+ze_result_t ZE_APICALL kernelSetCacheConfig(ze_kernel_handle_t handle, ze_cache_config_flags_t flags) {
+  if (!cast<Kernel>(handle)) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
+  if (static_cast<uint32_t>(flags) > (ZE_CACHE_CONFIG_FLAG_LARGE_SLM | ZE_CACHE_CONFIG_FLAG_LARGE_DATA))
+    return ZE_RESULT_ERROR_INVALID_ENUMERATION;
+  return ZE_RESULT_SUCCESS;
+}
 ze_result_t ZE_APICALL kernelSourceAttributes(ze_kernel_handle_t handle, uint32_t *size, char **attributes) {
   auto *kernel = cast<Kernel>(handle);
   if (!kernel) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
@@ -4235,6 +4241,7 @@ table->pfnSuggestGroupSize = kernelSuggest;
 table->pfnSetArgumentValue = kernelArgument;
 table->pfnSetIndirectAccess = kernelSetIndirect;
 table->pfnGetIndirectAccess = kernelGetIndirect;
+table->pfnSetCacheConfig = kernelSetCacheConfig;
 table->pfnGetSourceAttributes = kernelSourceAttributes;
 table->pfnGetProperties = kernelProperties;
 table->pfnGetName = kernelName;
