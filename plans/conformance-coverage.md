@@ -38,7 +38,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 13 | Labeled partition ballot on emulated SASS | `isa/nvidia`, `isa/sass-vm` | M | done |
 | 14 | Known shim and test-harness limits | various | S | done |
 | 15 | Workgroup skew and the cuSPARSE `find_colors_ker` race | `core/.../vm/Pacing.scala`, NVIDIA and AMDGPU interpreters | M | done |
-| 16 | Level Zero module failures on the `all` tier | `native/levelzero`, `conformance/cts/levelzero` | S | open, unclassified |
+| 16 | Level Zero module failures on the `all` tier | `native/levelzero`, `conformance/cts/levelzero` | S | done |
 
 ## 1. Level Zero `all` tier
 
@@ -106,9 +106,12 @@ Two other defects showed up on the same samples. Legacy SASS read-only polling l
 
 ## 16. Level Zero module failures on the `all` tier
 
-The Level Zero `all` run and a module-program rerun on emulated Level Zero fail five cases:
+The Level Zero `all` run and a module-program rerun on emulated Level Zero failed five cases:
 
 - `zeKernelSetIntermediateCacheConfigTest.GivenValidkernelHandleWhileSettingIntermediateCacheConfigurationThenSuccessIsReturned`
 - `ModuleGetKernelNamesParamTests/ModuleGetKernelNamesTests.GivenValidModuleWhenGettingKernelNamesThenCorrectKernelNumberAndNamesAreReturned/{0,2,3,4}`
 
-The failure output is not classified yet. The case names point at the kernel intermediate cache-configuration setter and at kernel-name enumeration from a module, both in the Level Zero shim.
+Done. Three defects, each reduced to a Gemstone test first:
+- `zeKernelSetCacheConfig` (the "IntermediateCacheConfig" case calls it) was never wired into the kernel dispatch table, so the loader returned `ZE_RESULT_ERROR_UNSUPPORTED_FEATURE`. It is now implemented (`kernelSetCacheConfig` in `native/levelzero/src/driver.cpp`, the value kept on the `Kernel`), rejecting a flag mask above `ZE_CACHE_CONFIG_FLAG_LARGE_SLM | ZE_CACHE_CONFIG_FLAG_LARGE_DATA` with `ZE_RESULT_ERROR_INVALID_ENUMERATION`. Covered in `native/levelzero/test/levelzero_smoke.cpp`; the case failed 5 assertions before and all 683 native tests pass after.
+- `0kernels.spv` was rejected at module creation with "invalid SPIR-V module: an OpEntryPoint Kernel is required". A valid library module may have no entry point, so `Validation.validate` applies the library requirements to an `OpenCLCompute` environment when the module has no Kernel entry point. Covered in the new `EntryPointSuite`.
+- `zeModuleGetKernelNames` returned entry points in lexicographic order (`kernel1`, `kernel10`, `kernel2`, ...); the CTS expects module order. `VMLoader` keeps the entry-point order in a `SeqMap` and `VMProgram.kernelNames` returns it. Covered in `EntryPointSuite`.
