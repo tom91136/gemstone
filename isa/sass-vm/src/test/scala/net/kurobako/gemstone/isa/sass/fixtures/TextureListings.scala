@@ -1862,6 +1862,29 @@ object TextureListings {
         |        /*0170*/                   NOP;
         |.L_x_1:
         |""".stripMargin,
+    "pair3dSm89" ->
+      """//--------------------- .text.pair3d             --------------------------
+        |	.section	.text.pair3d,"ax",@progbits
+        |	.sectioninfo	@"SHI_REGISTERS=32"
+        |	.align	128
+        |        .global         pair3d
+        |        .type           pair3d,@function
+        |        .size           pair3d,(.L_x_1 - pair3d)
+        |        .other          pair3d,@"STO_CUDA_ENTRY STV_DEFAULT"
+        |pair3d:
+        |.text.pair3d:
+        |        /*0000*/                   MOV R18, RZ ;
+        |        /*0010*/                   MOV R19, RZ ;
+        |        /*0020*/                   MOV R16, 0x40000000 ;
+        |        /*0030*/                   MOV R17, RZ ;
+        |        /*0040*/                   TEX.SCR.LL RZ, R6, R18, R16, 0x0, 0x58, 3D, 0x1 ;
+        |        /*0050*/                   LDC.64 R2, c[0x0][0x168] ;
+        |        /*0060*/                   STG.E [R2.64], R6 ;
+        |        /*0070*/                   EXIT ;
+        |.L_x_0:
+        |        /*0080*/                   BRA `(.L_x_0);
+        |.L_x_1:
+        |""".stripMargin,
     "fetch1dSm90" ->
       """//--------------------- .text.fetch1d             --------------------------
         |	.section	.text.fetch1d,"ax",@progbits

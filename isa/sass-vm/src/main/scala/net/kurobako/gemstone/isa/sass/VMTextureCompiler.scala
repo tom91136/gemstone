@@ -183,8 +183,10 @@ private object VMTextureCompiler {
     import context.*
     def at(offset: Int): Value = register(first, offset)
     second match {
-      case None                           => Vec.tabulate(dimensions)(at(_))
-      case Some(_) if dimensions == 1     => Vec(at(0))
+      case None                                                            => Vec.tabulate(dimensions)(at(_))
+      case Some(_) if dimensions == 1                                      => Vec(at(0))
+      case Some(level) if levelInSecond && dimensions == 3 && named("SCR") =>
+        Vec(at(0), at(1), register(level))
       case Some(_) if levelInSecond       => Vec.tabulate(dimensions)(at(_))
       case Some(level) if dimensions == 2 => Vec(at(0), register(level))
       case Some(last)                     => Vec(at(0), at(1), register(last))
@@ -212,7 +214,8 @@ private object VMTextureCompiler {
     val mask           = if (family == Family.Gather) Vec(0, 1, 2, 3) else components(rest.lift(1))
     if (family == Family.Gather && rest.headOption.exists(symbol(_).isEmpty)) unsupported("unsupported gather operands")
     val lod = Option.when(family != Family.Gather && !offsets && (derivatives || named("LL") || named("LB")))(
-      if (sm < 50) Some(addresses.head -> 2) else operandsOf.lift(1).map(_ -> 0)
+      if (sm < 50) Some(addresses.head -> 2)
+      else operandsOf.lift(1).map(_ -> (if (dims == 3 && named("SCR")) 1 else 0))
     ).flatten
     val coords =
       coordinates(lod.isDefined || (family == Family.Sample && !short), dims, addresses.head, addresses.lift(1))

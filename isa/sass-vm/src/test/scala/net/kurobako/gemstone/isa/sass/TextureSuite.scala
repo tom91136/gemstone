@@ -126,6 +126,14 @@ class TextureSuite extends Suite {
       assertEquals(setup.run("samp3d", sm, 4), Vec(bits(5f), 0L, 0L, bits(1f)))
     }
 
+  test("sm_89 TEX.SCR.LL.3D reads z from the second coordinate operand") {
+    val setup = Setup(
+      texels(64)(i => 1 + (i % 4) + 10 * ((i / 4) % 4) + 100 * (i / 16)),
+      descriptor(S32x1, width = 4, height = 4, depth = 4, dimensions = 3)
+    )
+    assertEquals(setup.run("pair3d", 89, 1), Vec(201L))
+  }
+
   private def explicitLevel(level: Float)(listing: String): String =
     Vec("IMAD.MOV.U32 R6, RZ, RZ, -0x3e000000 ;", "HFMA2.MMA R6, -RZ, RZ, -3, 0 ;").fold(listing)(
       _.replace(_, f"IMAD.MOV.U32 R6, RZ, RZ, 0x${bits(level)}%x ;")
