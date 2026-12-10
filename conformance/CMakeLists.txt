@@ -525,7 +525,7 @@ elseif(CONFORMANCE_BACKEND STREQUAL "openacc")
     "${conformance_nvhpc_runtime_directory}/libnv*.so*" "${conformance_nvhpc_runtime_directory}/libpg*.so*")
 endif()
 
-if(CONFORMANCE_BACKEND MATCHES "^(opencl|sycl)$")
+if(CONFORMANCE_BACKEND MATCHES "^(opencl|sycl|levelzero)$")
   # The runtime compiles OpenCL C to SPIR-V at execution time. Bundle the
   # compiler subset so the artifact does not depend on a host toolchain.
   set(conformance_opencl_toolchain "/opt/intel/oneapi/compiler/latest")
