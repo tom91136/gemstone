@@ -19,7 +19,8 @@ class PipelineSimulatorSuite extends Suite {
       writes: Vec[String] = Vec.empty,
       latency: Int = 1,
       stall: Option[Int] = None,
-      traffic: Traffic = Traffic.none
+      traffic: Traffic = Traffic.none,
+      units: Map[String, Int] = Map.empty
   ): Op = Op(
     pipe,
     32,
@@ -28,7 +29,8 @@ class PipelineSimulatorSuite extends Suite {
     Architecture.Sourced(latency, documented),
     1,
     stall.map(Architecture.Sourced(_, documented)),
-    traffic
+    traffic,
+    units = units
   )
 
   private def run(body: Vec[Op], subgroups: Int): Block =
@@ -55,6 +57,15 @@ class PipelineSimulatorSuite extends Suite {
     assert(block.steady)
     assertEqualsDouble(block.cyclesPerIteration, expected = 12.0, delta = 1e-9)
     assertEquals(block.binding, Binding.Path)
+  }
+
+  test("a reader of one unit of a wide register waits for the write of the whole register") {
+    val body = Vec(
+      op(writes = Vec("s[8:15]"), latency = 10, units = Map("s[8:15]" -> 8)),
+      op(reads = Vec("s8"))
+    )
+    val entries = run(body, subgroups = 1).entries.filter(_.warp == 0)
+    assertEquals(entries.map(_.issue), Vec(0L, 10L))
   }
 
   test("dependent op waits for the producer to retire") {

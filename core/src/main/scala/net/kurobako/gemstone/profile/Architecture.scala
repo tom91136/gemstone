@@ -127,8 +127,15 @@ object Architecture {
       fetchBytes: Sourced[Int]
   ) derives CanEqual
 
-  /** The device memory of the reference card a target's values describe, as the device reports it. */
-  case class Memory(busWidthBits: Sourced[Int], l2Bytes: Sourced[Long], l2Control: Option[L2Control]) derives CanEqual
+  /** The device memory of the reference card a target's values describe, as the device reports it. `l1Bytes` is the
+    * per-multiprocessor data cache a global access first checks, where the target's table has one.
+    */
+  case class Memory(
+      busWidthBits: Sourced[Int],
+      l2Bytes: Sourced[Long],
+      l2Control: Option[L2Control],
+      l1Bytes: Option[Sourced[Long]] = None
+  ) derives CanEqual
 
   /** The ids a driver reports for the silicon of the reference card: the architecture family, the chip implementation
     * within it, and the chip revision. The chip id is the family and the implementation together.
@@ -717,7 +724,8 @@ object Architecture {
         Sourced(6291456L, adaL2),
         Sourced(64, adaL2)
       )
-    )
+    ),
+    Some(Sourced(131072L, cudaGuide89))
   ).copy(identity = Some(Identity(Sourced(0x190, adaIdentity), Sourced(0x6, adaIdentity), Sourced(0xa1, adaIdentity))))
 
   val sm86: Architecture = sm89
@@ -1331,10 +1339,25 @@ object Architecture {
     "ROCm 7.2 hipcc"
   )
 
+  private val gfx1036Cache = Source.Probed(
+    "rocminfo cache info of the integrated GPU: L1 16 KB, L2 256 KB, 128-byte cache line",
+    "Ryzen 9 9950X3D integrated GPU, gfx1036, one WGP",
+    "amdgpu, ROCm 7.2 runtime",
+    "rocminfo, 2026-12-10"
+  )
+
   val gfx1036: Architecture = rdna2Base.copy(
     name = "gfx1036",
     throughput = rdna2Base.throughput.copy(fp64 = Sourced(8.0, gfx1036Rate)),
     latency = rdnaProbeLatency(gfx1036Latency),
+    memory = Some(
+      Architecture.Memory(
+        Architecture.Sourced(128, Architecture.Source.Estimate("the 9950X3D's dual-channel DDR5 interface")),
+        Architecture.Sourced(262144L, gfx1036Cache),
+        None,
+        Some(Architecture.Sourced(16384L, gfx1036Cache))
+      )
+    ),
     pipeLatency = Map(Pipe.Fma -> Sourced(5, gfx1036Chain)),
     waveIssueCycles = Some(Sourced(1.0, gfx1036Issue)),
     branchRedirect = Some(Sourced(23, gfx1036Redirect)),
@@ -1743,7 +1766,11 @@ case class Architecture(
     )
   }
 
-  private def on(card: Architecture.Card, l2Control: Option[Architecture.L2Control] = None): Architecture = {
+  private def on(
+      card: Architecture.Card,
+      l2Control: Option[Architecture.L2Control] = None,
+      l1Bytes: Option[Architecture.Sourced[Long]] = None
+  ): Architecture = {
     val dram = for {
       bandwidth <- card.bandwidthGBs
       count     <- card.multiprocessors
@@ -1760,7 +1787,8 @@ case class Architecture(
         Architecture.Memory(
           Architecture.Sourced(card.busWidthBits, source),
           Architecture.Sourced(card.l2KiB * 1024L, source),
-          l2Control
+          l2Control,
+          l1Bytes
         )
       )
     )

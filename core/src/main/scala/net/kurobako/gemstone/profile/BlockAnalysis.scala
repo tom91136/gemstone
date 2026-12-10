@@ -214,7 +214,8 @@ object BlockAnalysis {
           trafficOf(counters),
           backEdge,
           rate = NvidiaLatency.operandRate(architecture, instruction.text),
-          span = Some(extent)
+          span = Some(extent),
+          units = instruction.use.units
         )
     }
 
@@ -237,14 +238,28 @@ object BlockAnalysis {
       Architecture.Sourced(estimated.plannedCycles, Architecture.Source.Estimate(basis))
   }
 
+  /** The load-to-use latency of the nearest memory tier that holds the working set an instruction moved: its bytes fit
+    * the L1 cache, else the L2, else DRAM. A target whose table gives no cache sizes keeps the nearest tier.
+    */
+  private def globalTier(architecture: Architecture, moved: Long): Architecture.Sourced[Double] = {
+    val latency = architecture.latency
+    val l1      = architecture.memory.flatMap(_.l1Bytes)
+    val l2      = architecture.memory.map(_.l2Bytes)
+    if (l1.isEmpty && l2.isEmpty) latency.global._1
+    else if (l1.exists(_.value >= moved)) latency.l1.getOrElse(latency.global._1)
+    else if (l2.exists(_.value >= moved)) latency.l2.getOrElse(latency.dram)
+    else latency.dram
+  }
+
   private def memoryTier(
       architecture: Architecture,
       counters: Profile.Counters
   ): Option[Architecture.Sourced[Double]] = {
     val spaces = counters.memory.keys.map(_._1).toSet - Space.Constant
+    val moved  = counters.memory.collect { case ((Space.Global, _), memory) => memory.bytes }.sum
     val tiers  = Vec(
       Option.when(spaces.contains(Space.Shared))(architecture.latency.shared),
-      Option.when(spaces.contains(Space.Global))(architecture.latency.global._1)
+      Option.when(spaces.contains(Space.Global))(globalTier(architecture, moved))
     ).flatten
     tiers.maxByOption(_.value)
   }

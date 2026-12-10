@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.profile
 
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.flow.Liveness
 import scala.annotation.tailrec
 import scala.collection.mutable
 
@@ -30,7 +31,8 @@ object PipelineSimulator {
       traffic: Traffic = Traffic.none,
       backEdge: Boolean = false,
       rate: Option[Architecture.Sourced[Double]] = None,
-      span: Option[Extent] = None
+      span: Option[Extent] = None,
+      units: Map[String, Int] = Map.empty
   )
 
   object Stream {
@@ -275,11 +277,13 @@ object PipelineSimulator {
           stream.op(warp.position) match {
             case None     => warp.done = true
             case Some(op) =>
-              val cost  = math.min(op.issue, slots)
-              val held  = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t
-              val gated = architecture.conditionLatency.filter(_ => op.backEdge)
-              val ready = op.reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
-                (gated.isEmpty || op.reads.forall(r => warp.condition.getOrElse(r, 0L) <= t))
+              val cost   = math.min(op.issue, slots)
+              val held   = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t
+              val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
+              val reads  = op.reads.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
+              val writes = op.writes.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
+              val ready  = reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
+                (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t))
               val demands = claims(op)
               val free    = demands.forall(accepts(_, t))
               if (!held && ready && free && used + cost <= slots) {
@@ -302,9 +306,9 @@ object PipelineSimulator {
                   busyCycles(demand.resource) = busyCycles.getOrElse(demand.resource, 0L) + demand.cycles
                   sources ++= demand.sources
                 }
-                op.writes.foreach(r => warp.ready(r) = math.max(warp.ready.getOrElse(r, 0L), begin + latency))
+                writes.foreach(r => warp.ready(r) = math.max(warp.ready.getOrElse(r, 0L), begin + latency))
                 architecture.conditionLatency.foreach(condition =>
-                  op.writes.foreach(r => warp.condition(r) = t + condition.value)
+                  writes.foreach(r => warp.condition(r) = t + condition.value)
                 )
                 gated.foreach(condition => sources += condition.source)
                 op.pipe.foreach { pipe =>

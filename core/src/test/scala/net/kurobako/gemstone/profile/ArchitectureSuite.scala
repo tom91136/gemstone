@@ -75,10 +75,11 @@ class ArchitectureSuite extends Suite {
     assertEquals(known("sm_86").throughput.dram, None)
   }
 
-  test("a shared-memory target has no device memory") {
-    assertEquals(known("gfx1036").memory, None)
+  test("a shared-memory target has no device memory rate, only its on-die caches") {
+    assertEquals(known("gfx1036").memory.flatMap(_.l1Bytes).map(_.value), Some(16384L))
+    assertEquals(known("gfx1036").memory.map(_.l2Bytes.value), Some(262144L))
     assertEquals(known("gfx1036").throughput.dram, None)
-    assertEquals(Architecture.amdgpuDefault.memory, None)
+    assertEquals(Architecture.amdgpuDefault.throughput.dram, None)
   }
 
   test("sources order strongest first") {

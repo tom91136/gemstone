@@ -112,6 +112,20 @@ class AMDGPUBlockCostSuite extends Suite {
     }
   }
 
+  test("a dependent load chain costs the probed tier latency of its working set") {
+    val image          = WindowFixtures.compiled
+    val kernel         = WindowFixtures.streaming.raw
+    val arguments      = LaunchFixtures.arguments("buffer:32768,buffer:32768,i32:8192")
+    val stream         = launched(image, kernel, arguments)
+    val (window, code) = spanning(image, kernel, "s_load_dwordx8", "s_cbranch_scc0")
+    val cost           = AMDGPUBlockCost.of(image, kernel, target, recorded(stream)).flatMap(_.cost(window, code))
+    val l2             = Architecture.gfx1036.latency.l2.getOrElse(fail("no l2 latency")).value
+    cost match {
+      case Right(found) => assert(found.cycles >= l2, s"${found.cycles} cycles against the L2 latency $l2")
+      case Left(reason) => fail(reason)
+    }
+  }
+
   test("a launch of a kernel with hidden arguments takes a value for each explicit parameter") {
     assert(LaunchRecording.record(
       Language.AMDGPU,
