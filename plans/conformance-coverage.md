@@ -58,6 +58,8 @@ Resume the run from about case 8896 with `CONFORMANCE_JOB_COUNT=2` and a 12G sco
 
 Shard 3/4: 5109 passed, 221 skipped, 1 failed, 0 not run of 5331 in 4447.8 s. The failure is `levelzero/julia_babelstream_oneapi/discovery`: the prebuilt wrapper script does `cd /home/runner/work/gemstone/gemstone/target/conformance/interpret...`, the CI build path, so the interpreter artifacts are not relocatable; this is an artifact-relocation limit, not a kernel defect.
 
+Shard 0/4: 5091 passed, 240 skipped, 1 failed, 0 not run of 5332 in 4481.1 s, again only `levelzero/julia_tests_oneapi/discovery` (same relocation limit). Every Level Zero kernel case in this quarter passes, which also covers the 161 cases the capped 0/2 run left not run.
+
 ## 2. Level Zero 1 GB SVM case cost
 
 Done. The host mirror fetches page windows with sequential readahead up to 1 MiB (clamped to registered allocations), is sharded by page into 64 locks, batches `prepareReads`, and keeps workgroup-or-narrower atomics on host memory in the mirror (`HostMemoryMirror.scala`, `HostCoherence.scala`, `AddressSpace.atomicModifyLocalValue`). The client replies with the readable runs of what the server requested (`readableExtent`, `native/rpc/completion.cpp`); unreadable bytes fault. `svm_to_usm_non_atomic`, `svm_to_usm_atomic` and `usm_to_svm_non_atomic` (1 GB) pass in 149 to 161 s at load 11 to 20. The other `_1GB` variants (immediate, 2KB tails, advised or prefetched, `svm_to_svm`) are part of the owed `all` run.
