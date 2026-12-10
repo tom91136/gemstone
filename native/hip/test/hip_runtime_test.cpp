@@ -95,7 +95,8 @@ TEST_CASE("HIP reports the memory of a target's reference card and none without 
     return std::pair{bus, l2};
   };
   CHECK((memory("gfx1201") == std::pair{256, 8 * 1024 * 1024}));
-  CHECK((memory("gfx1036") == std::pair{0, 0}));
+  CHECK((memory("gfx1036") == std::pair{128, 256 * 1024}));
+  CHECK((memory("gfx900") == std::pair{0, 0}));
 }
 
 TEST_CASE("HIP wave size follows the selected processor", "[hip]") {
