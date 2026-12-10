@@ -17,7 +17,6 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 - `cuda-ptx/sm_70` emulated.
 - A wide emulated pass over SASS programs after the warp partition changes (item 13) and the legacy address rewrite (item 8).
 - One report mentioned a `hip/gfx908` complete-profile failure at `conformance/artifacts/Assemble.cmake:263` (`artifacts/hip/gfx908/artifact.toml`) without a log. Checked: hip/gfx908 builds in shard `amd-4` (`Shards.cmake`), and in CI run 48251395005 that job succeeded, as did all 27 amd build shards; the failure is not reproducible in the current CI build.
-- The multi-device conformance cases of item 7 after the peer-access change of item 14: the native ctests and the core suites cover the shims and the session, but the Level Zero and HIP vendor cases were not re-run.
 
 
 ## Items
