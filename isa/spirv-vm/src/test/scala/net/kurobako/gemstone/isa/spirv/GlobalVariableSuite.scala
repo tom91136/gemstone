@@ -13,6 +13,7 @@ import net.kurobako.gemstone.vm.*
 class GlobalVariableSuite extends Suite {
   test("composite-initialised CrossWorkgroup globals materialise their initialiser") {
     val module = spv"""
+      OpCapability Shader
       $openCL
       OpEntryPoint Kernel %main "global" %table
       OpDecorate %table Constant
@@ -47,6 +48,7 @@ class GlobalVariableSuite extends Suite {
     "OpSpecConstantOp ConvertPtrToU yields the dispatch address of a global and of a constant access chain into it"
   ) {
     val module = spv"""
+      OpCapability Shader
       $openCL
       OpEntryPoint Kernel %main "address" %table
       %void = OpTypeVoid
@@ -94,6 +96,7 @@ class GlobalVariableSuite extends Suite {
       )
     ) {
       val module = spv"""
+        OpCapability Shader
         $openCL
         OpEntryPoint Kernel %main "lifetime" %counter
         %void = OpTypeVoid
@@ -127,6 +130,7 @@ class GlobalVariableSuite extends Suite {
 
   test("rebinding a global is idempotent for the same storage and rejected for different storage") {
     val module = spv"""
+      OpCapability Shader
       $openCL
       OpEntryPoint Kernel %main "main"
       OpName %value "value"
@@ -155,6 +159,7 @@ class GlobalVariableSuite extends Suite {
   }
 
   private val programGlobals = spv"""
+    OpCapability Shader
     $openCL
     OpEntryPoint Kernel %step "step"
     OpName %counter "counter"
@@ -257,6 +262,7 @@ class GlobalVariableSuite extends Suite {
   test("specialisation constant pointer casts of null stay null") {
     val module = spv"""
       OpCapability GenericPointer
+      OpCapability Shader
       $openCL
       OpEntryPoint Kernel %main "null_casts"
       %void = OpTypeVoid

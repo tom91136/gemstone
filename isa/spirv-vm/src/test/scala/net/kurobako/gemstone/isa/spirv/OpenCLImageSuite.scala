@@ -11,11 +11,18 @@ import net.kurobako.gemstone.vm.*
 
 class OpenCLImageSuite extends Suite {
   private val header =
-    s"""OpCapability ImageBasic
-       |OpCapability ImageReadWrite
-       |OpCapability LiteralSampler
-       |OpCapability SampledBuffer
-       |$openCL""".stripMargin
+    openCLWith(
+      """OpCapability ImageBasic
+        |OpCapability ImageReadWrite
+        |OpCapability LiteralSampler
+        |OpCapability SampledBuffer
+        |OpCapability SubgroupImageBlockIOINTEL
+        |OpCapability SubgroupImageMediaBlockIOINTEL
+        |OpCapability BindlessImagesINTEL""".stripMargin,
+      """OpExtension "SPV_INTEL_subgroups"
+        |OpExtension "SPV_INTEL_media_block_io"
+        |OpExtension "SPV_INTEL_bindless_images"""".stripMargin
+    )
 
   private case class Image(
       record: AllocationId,
@@ -517,8 +524,6 @@ class OpenCLImageSuite extends Suite {
 
   test("image block reads take a byte column and row per lane, and vector components from successive rows") {
     val module = spv"""
-      OpCapability SubgroupImageBlockIOINTEL
-      OpExtension "SPV_INTEL_subgroups"
       $header
       OpEntryPoint Kernel %main "block" %lid
       OpDecorate %lid BuiltIn LocalInvocationIndex
@@ -575,8 +580,6 @@ class OpenCLImageSuite extends Suite {
 
   test("media block reads and writes run a region's rows, padded to powers of two, through the subgroup's values") {
     val module = spv"""
-      OpCapability SubgroupImageMediaBlockIOINTEL
-      OpExtension "SPV_INTEL_media_block_io"
       $header
       OpEntryPoint Kernel %main "media" %lid
       OpDecorate %lid BuiltIn LocalInvocationIndex
@@ -641,8 +644,6 @@ class OpenCLImageSuite extends Suite {
 
   test("bindless image handles address the descriptors their arguments bind") {
     val module = spv"""
-      OpCapability BindlessImagesINTEL
-      OpExtension "SPV_INTEL_bindless_images"
       $header
       OpEntryPoint Kernel %main "bindless"
       %void = OpTypeVoid

@@ -12,7 +12,7 @@ private object assembly extends munit.Assertions {
   def assemble(source: String)(using Location): Module =
     asm.Parser.parse(source).fold(error => fail(s"$error in\n$source"), identity)
 
-  val openCL: String =
+  val openCLCapabilities: String =
     """OpCapability Addresses
       |OpCapability Kernel
       |OpCapability Int8
@@ -20,16 +20,27 @@ private object assembly extends munit.Assertions {
       |OpCapability Int64
       |OpCapability Float16
       |OpCapability Float64
-      |OpCapability Vector16
-      |%opencl = OpExtInstImport "OpenCL.std"
-      |OpMemoryModel Physical64 OpenCL
-      |""".stripMargin
+      |OpCapability Vector16""".stripMargin
+  val openCLRest: String =
+    """%opencl = OpExtInstImport "OpenCL.std"
+      |OpMemoryModel Physical64 OpenCL""".stripMargin
 
-  val vulkan: String =
-    """OpCapability Shader
-      |%glsl = OpExtInstImport "GLSL.std.450"
-      |OpMemoryModel Logical GLSL450
-      |""".stripMargin
+  val openCL: String = openCLWith()
+
+  /** The OpenCL prelude with further capability and extension declarations, each before the memory model. */
+  def openCLWith(capabilities: String = "", extensions: String = ""): String =
+    Vector(openCLCapabilities, capabilities, extensions, openCLRest).filter(_.nonEmpty).mkString("\n")
+
+  val vulkanCapabilities: String = "OpCapability Shader"
+  val vulkanRest: String         =
+    """%glsl = OpExtInstImport "GLSL.std.450"
+      |OpMemoryModel Logical GLSL450""".stripMargin
+
+  val vulkan: String = vulkanWith()
+
+  /** The Vulkan prelude with further capability and extension declarations, each before the memory model. */
+  def vulkanWith(capabilities: String = "", extensions: String = ""): String =
+    Vector(vulkanCapabilities, capabilities, extensions, vulkanRest).filter(_.nonEmpty).mkString("\n")
 
   def environment(module: Module): Validation.Environment = {
     val models = module.instructions.collect { case Instruction.EntryPoint(executionModel = model) =>

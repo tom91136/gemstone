@@ -8,6 +8,7 @@ import net.kurobako.gemstone.vm.*
 
 class LinkageSuite extends Suite {
   private val caller = spv"""
+    OpCapability GenericPointer
     $openCL
     OpCapability Linkage
     OpEntryPoint Kernel %main "call"
@@ -37,6 +38,7 @@ class LinkageSuite extends Suite {
   """
 
   private val provider = spv"""
+    OpCapability GenericPointer
     $openCL
     OpCapability Linkage
     OpDecorate %add LinkageAttributes "add" Export
@@ -98,6 +100,7 @@ class LinkageSuite extends Suite {
 
   test("a linked module links again with a third") {
     val third = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %twice LinkageAttributes "twice" Export
@@ -128,6 +131,7 @@ class LinkageSuite extends Suite {
 
   test("imports naming a loader builtin stay imports") {
     val user = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %local LinkageAttributes "_Z12get_local_idj" Import
@@ -142,6 +146,7 @@ class LinkageSuite extends Suite {
 
   test("imports of loader builtin variables resolve without an export") {
     val user = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpEntryPoint Kernel %main "call"
@@ -163,6 +168,7 @@ class LinkageSuite extends Suite {
 
   test("a linked kernel reads a loader builtin variable per work-item") {
     val user = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpEntryPoint Kernel %main "ids"
@@ -196,6 +202,7 @@ class LinkageSuite extends Suite {
 
   test("a linked kernel classifies floats through the llvm.is.fpclass import") {
     val user = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpEntryPoint Kernel %main "classify"
@@ -247,6 +254,7 @@ class LinkageSuite extends Suite {
 
   test("a linked kernel runs past the sub_group_barrier import") {
     val user = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpEntryPoint Kernel %main "sync"
@@ -282,6 +290,7 @@ class LinkageSuite extends Suite {
 
   test("an import must match the type of its export") {
     val mismatched = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %add LinkageAttributes "add" Import
@@ -297,6 +306,7 @@ class LinkageSuite extends Suite {
 
   test("pointer parameters match across pointee types of the same storage class") {
     val importer = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %fill LinkageAttributes "fill" Import
@@ -309,6 +319,7 @@ class LinkageSuite extends Suite {
       OpFunctionEnd
     """
     val exporter = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %fill LinkageAttributes "fill" Export
@@ -327,6 +338,7 @@ class LinkageSuite extends Suite {
 
   test("pointer parameters in different storage classes do not match") {
     val importer = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %fill LinkageAttributes "fill" Import
@@ -339,6 +351,7 @@ class LinkageSuite extends Suite {
       OpFunctionEnd
     """
     val exporter = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %fill LinkageAttributes "fill" Export
@@ -357,6 +370,7 @@ class LinkageSuite extends Suite {
 
   test("a pointer chain strides by the parameter type of the exporting function") {
     val importer = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpEntryPoint Kernel %main "call"
@@ -380,6 +394,7 @@ class LinkageSuite extends Suite {
       OpFunctionEnd
     """
     val exporter = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %poke LinkageAttributes "poke" Export
@@ -415,6 +430,7 @@ class LinkageSuite extends Suite {
 
   test("duplicate LinkOnceODR definitions collapse into the first") {
     val shared = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %add LinkageAttributes "add" LinkOnceODR
@@ -429,6 +445,7 @@ class LinkageSuite extends Suite {
       OpFunctionEnd
     """
     val counters = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpDecorate %counter LinkageAttributes "counter" Export
@@ -451,6 +468,7 @@ class LinkageSuite extends Suite {
 
   test("entry points sharing a name are renamed by module order") {
     val doubler = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpEntryPoint Kernel %main "k"
@@ -468,6 +486,7 @@ class LinkageSuite extends Suite {
       OpFunctionEnd
     """
     val shifter = spv"""
+      OpCapability GenericPointer
       $openCL
       OpCapability Linkage
       OpEntryPoint Kernel %main "k"

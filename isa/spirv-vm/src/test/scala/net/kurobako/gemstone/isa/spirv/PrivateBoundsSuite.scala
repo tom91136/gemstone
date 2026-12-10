@@ -15,17 +15,19 @@ class PrivateBoundsSuite extends Suite {
     val output = if (shader) "Uniform" else "CrossWorkgroup"
     val local  = "%local = OpVariable %local_ptr " + storage
     val header =
-      if (!shader) """OpEntryPoint Kernel %main "bounds""""
+      if (!shader) """OpEntryPoint Kernel %main "bounds"
+                     |OpExecutionMode %main LocalSize 1 1 1""".stripMargin
       else s"""OpEntryPoint GLCompute %main "bounds" %out ${if (storage == "Private") "%local" else ""}
+              |OpExecutionMode %main LocalSize 1 1 1
               |OpDecorate %block BufferBlock
               |OpMemberDecorate %block 0 Offset 0
               |OpMemberDecorate %block 1 Offset 4
               |OpDecorate %out DescriptorSet 0
               |OpDecorate %out Binding 0""".stripMargin
     val module = spv"""
+      ; Version: 1.3
       ${if (shader) vulkan else openCL}
       $header
-      OpExecutionMode %main LocalSize 1 1 1
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0
       %int = OpTypeInt 32 1

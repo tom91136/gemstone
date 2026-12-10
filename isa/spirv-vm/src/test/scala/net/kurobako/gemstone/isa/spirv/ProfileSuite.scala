@@ -426,9 +426,7 @@ class ProfileSuite extends Suite {
   }
 
   private val cooperativeMatrix = spv"""
-    OpCapability CooperativeMatrixKHR
-    OpExtension "SPV_KHR_cooperative_matrix"
-    $openCL
+    ${openCLWith("OpCapability CooperativeMatrixKHR", "OpExtension \"SPV_KHR_cooperative_matrix\"")}
     OpEntryPoint Kernel %main "main"
     %void = OpTypeVoid
     %uint = OpTypeInt 32 0
@@ -469,9 +467,7 @@ class ProfileSuite extends Suite {
   }
 
   private val cooperativeMatrixNV = spv"""
-    OpCapability CooperativeMatrixNV
-    OpExtension "SPV_NV_cooperative_matrix"
-    $openCL
+    ${openCLWith("OpCapability CooperativeMatrixNV", "OpExtension \"SPV_NV_cooperative_matrix\"")}
     OpEntryPoint Kernel %main "main"
     %void = OpTypeVoid
     %bool = OpTypeBool

@@ -95,10 +95,11 @@ class InputAttachmentSuite extends Suite {
     val masks    = Option.when(samples > 1)("Sample").toSeq ++ extension
     val operands = (masks.mkString("|") +: Option.when(samples > 1)("%sample").toSeq).filter(_.nonEmpty).mkString(" ")
     val module   = spv"""
-      $vulkan
-      ${if (sampled) "" else "OpCapability InputAttachment"}
-      ${if (sampled && arrayed) "OpCapability ImageMSArray" else ""}
-      ${if (sampled) "OpCapability ImageQuery" else ""}
+      ${vulkanWith(
+        s"""${if (sampled) "" else "OpCapability InputAttachment"}
+           |${if (sampled && arrayed) "OpCapability ImageMSArray" else ""}
+           |${if (sampled) "OpCapability ImageQuery" else ""}""".stripMargin
+      )}
       OpEntryPoint Fragment %main "main" %image %out %frag_coord
       OpExecutionMode %main OriginUpperLeft
       OpDecorate %image DescriptorSet 0

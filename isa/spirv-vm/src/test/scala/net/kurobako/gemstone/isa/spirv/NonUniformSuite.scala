@@ -157,6 +157,10 @@ class NonUniformSuite extends Suite {
 
   test("OpGroupNonUniformShuffle scan waits for lanes released from an asymmetric OpLoopMerge") {
     val module = spv"""
+      OpCapability GroupNonUniformArithmetic
+      OpCapability GroupNonUniformBallot
+      OpCapability GroupNonUniformShuffle
+      OpCapability GroupNonUniformShuffleRelative
       $openCL
       OpEntryPoint Kernel %main "scan" %lid
       OpDecorate %lid BuiltIn LocalInvocationIndex
@@ -218,6 +222,10 @@ class NonUniformSuite extends Suite {
 
   test("OpGroupNonUniformIAdd waits for peer lanes inside an asymmetric OpLoopMerge") {
     val module = spv"""
+      OpCapability GroupNonUniformArithmetic
+      OpCapability GroupNonUniformBallot
+      OpCapability GroupNonUniformShuffle
+      OpCapability GroupNonUniformShuffleRelative
       $openCL
       OpEntryPoint Kernel %main "nested" %lid
       OpDecorate %lid BuiltIn LocalInvocationIndex
@@ -286,6 +294,10 @@ class NonUniformSuite extends Suite {
       %merge = OpLabel
     """
     spv"""
+      OpCapability GroupNonUniformArithmetic
+      OpCapability GroupNonUniformBallot
+      OpCapability GroupNonUniformShuffle
+      OpCapability GroupNonUniformShuffleRelative
       $openCL
       OpEntryPoint Kernel %main "collective" %gid
       OpDecorate %gid BuiltIn GlobalInvocationId

@@ -15,6 +15,8 @@ class VendorCollectiveSuite extends Suite {
     ; Version: 1.3
     OpCapability Shader
     OpCapability Groups
+    OpCapability GroupNonUniformArithmetic
+    OpCapability GroupNonUniformBallot
     OpCapability GroupNonUniformPartitionedEXT
     OpExtension "SPV_AMD_shader_ballot"
     OpExtension "SPV_NV_shader_subgroup_partitioned"

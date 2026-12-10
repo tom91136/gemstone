@@ -150,9 +150,7 @@ class CooperativeMatrixSuite extends Suite {
   }
 
   private val integers = spv"""
-    OpCapability CooperativeMatrixKHR
-    OpExtension "SPV_KHR_cooperative_matrix"
-    $openCL
+    ${openCLWith("OpCapability CooperativeMatrixKHR", "OpExtension \"SPV_KHR_cooperative_matrix\"")}
     OpEntryPoint Kernel %main "main"
     %void = OpTypeVoid
     %uchar = OpTypeInt 8 0
@@ -229,10 +227,10 @@ class CooperativeMatrixSuite extends Suite {
   }
 
   private def pitched(strideLoad: String, strideStore: String) = spv"""
-    OpCapability CooperativeMatrixKHR
-    OpCapability Int64
-    OpExtension "SPV_KHR_cooperative_matrix"
-    $openCL
+    ${openCLWith(
+      "OpCapability CooperativeMatrixKHR\nOpCapability Int64",
+      "OpExtension \"SPV_KHR_cooperative_matrix\""
+    )}
     OpEntryPoint Kernel %main "main"
     %void = OpTypeVoid
     %uint = OpTypeInt 32 0
@@ -524,11 +522,13 @@ class CooperativeMatrixSuite extends Suite {
   // hand-assembled from SPV_QCOM_cooperative_matrix_conversion, which Qualcomm's compilers emit
   test("QCOM conversions build a matrix from each lane's row, hand each lane its column, and recast arrays") {
     val module = spv"""
-      OpCapability CooperativeMatrixKHR
-      OpCapability CooperativeMatrixConversionQCOM
-      OpExtension "SPV_KHR_cooperative_matrix"
-      OpExtension "SPV_QCOM_cooperative_matrix_conversion"
-      $openCL
+      ${openCLWith(
+        """OpCapability CooperativeMatrixKHR
+          |OpCapability CooperativeMatrixConversionQCOM
+          |OpCapability SubgroupDispatch""".stripMargin,
+        """OpExtension "SPV_KHR_cooperative_matrix"
+          |OpExtension "SPV_QCOM_cooperative_matrix_conversion"""".stripMargin
+      )}
       OpEntryPoint Kernel %main "qcom" %lid
       OpExecutionMode %main SubgroupSize 4
       OpDecorate %lid BuiltIn LocalInvocationIndex

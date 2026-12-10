@@ -1,9 +1,10 @@
 package net.kurobako.gemstone.codegen
 
 /** Which id operands may be referenced before they are defined, from SPIR-V specification 2.4 and the
-  * `spvOperandCanBeForwardDeclaredFunction` table of the SPIRV-Tools validator (`source/operand.cpp`). Every
-  * type-generating instruction may forward-reference all its id operands (forward pointer declarations); the rows here
-  * cover the rest. `GenerateSPIRVISA` checks each opcode against the grammar and each index against its operand count.
+  * `spvOperandCanBeForwardDeclaredFunction` table of the SPIRV-Tools validator (`source/operand.cpp`). Type-generating
+  * instructions may forward reference only an id a previous `OpTypeForwardPointer` declared, which the checker applies;
+  * the rows here cover the rest. `GenerateSPIRVISA` checks each opcode against the grammar and each index against its
+  * operand count.
   */
 object SPIRVForwardReferences {
   enum Allowance derives CanEqual {
@@ -15,6 +16,7 @@ object SPIRVForwardReferences {
   import Allowance.*
 
   val byOpcode: Vector[(String, Allowance)] = Vector(
+    "OpTypeForwardPointer"                      -> IdAt(0),
     "OpExecutionMode"                           -> AllIds,
     "OpExecutionModeId"                         -> AllIds,
     "OpEntryPoint"                              -> AllIds,

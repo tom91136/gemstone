@@ -163,8 +163,9 @@ class NonSemanticSuite extends Suite {
   // SPIR-V 3.3.4 OpExtInstImport: every OpExtInst of a set named NonSemantic.* can be ignored
   test("OpExtInst of a NonSemantic set has no effect wherever it appears") {
     val module = spv"""
-      $openCL
+      $openCLCapabilities
       %info = OpExtInstImport "NonSemantic.Gemstone.Test"
+      $openCLRest
       OpEntryPoint Kernel %main "main"
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0
@@ -190,8 +191,10 @@ class NonSemanticSuite extends Suite {
   // SPV_KHR_relaxed_extended_instruction: glslang -gV emits OpExtInstWithForwardRefsKHR for the debug type of a
   // self-referential buffer reference; only non-semantic sets may use it
   private def forward(set: String): Module = spv"""
-    $openCL
+    $openCLCapabilities
+    OpExtension "SPV_KHR_relaxed_extended_instruction"
     %info = OpExtInstImport "$set"
+    $openCLRest
     OpEntryPoint Kernel %main "main"
     %void = OpTypeVoid
     %uint = OpTypeInt 32 0

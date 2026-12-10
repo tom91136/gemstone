@@ -862,6 +862,13 @@ object GenerateSPIRVISA {
       s"OperandConstraint.OneOf(Vec(${values.map(value => s"${value}L").mkString(", ")}))"
   }
 
+  /** Instructions that declare a type or constant, whatever class the grammar files them under. */
+  private def constantOrTypeSection(entry: Entry): Option[String] =
+    Option.when(
+      entry.name.startsWith("OpType") || entry.name.startsWith("OpConstant") ||
+        entry.name.startsWith("OpSpecConstant")
+    )("Types")
+
   private def renderLayout(grammar: Grammar): String = {
     val byName   = grammar.entries.toVector.flatMap(entry => (entry.name +: entry.aliases).map(_.raw -> entry)).toMap
     val explicit = SPIRVLayout.sections.foldLeft(Map.empty[String, String]) { (placed, section) =>
@@ -879,9 +886,10 @@ object GenerateSPIRVISA {
         require(explicit.contains(entry.name.raw), s"${entry.name} is not classified in the layout")
     }
     val rows = grammar.entries.toVector.flatMap { entry =>
-      explicit.get(entry.name.raw).orElse(SPIRVLayout.sectionByClass.get(entry.grammarClass)).map { section =>
-        s"${entry.opcode} -> Section.$section"
-      }
+      explicit.get(entry.name.raw)
+        .orElse(SPIRVLayout.sectionByClass.get(entry.grammarClass))
+        .orElse(constantOrTypeSection(entry))
+        .map(section => s"${entry.opcode} -> Section.$section")
     }
     val cases = SPIRVLayout.sections.map(section => s"    case ${section.caseName}").mkString("\n")
     GeneratedHeader.scala("from the SPIR-V specification's logical layout, section 2.4") +
@@ -926,9 +934,6 @@ object GenerateSPIRVISA {
           |    case IdsAfter(index: Int)
           |    case IdAt(index: Int)
           |  }
-          |
-          |  /** Every id operand of a type-generating instruction may forward reference. */
-          |  val types: Allowance = Allowance.AllIds
           |
           |  /** By opcode number. An operand position is the grammar's operand index. */
           |  val byOpcode: Map[Int, Allowance] = Map(

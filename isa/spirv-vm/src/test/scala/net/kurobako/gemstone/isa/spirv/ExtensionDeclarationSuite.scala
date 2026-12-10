@@ -13,9 +13,12 @@ import net.kurobako.gemstone.vm.*
   */
 class ExtensionDeclarationSuite extends Suite {
   private def kernel(capabilities: String, declarations: String, body: String, count: Int): Vec[Long] = {
-    val module = spv"""
-      $capabilities
-      $openCL
+    val declared = capabilities.linesIterator.toVector.filter(_.nonEmpty)
+    val module   = spv"""
+      ${openCLWith(
+        declared.filter(_.startsWith("OpCapability")).mkString("\n"),
+        declared.filter(_.startsWith("OpExtension")).mkString("\n")
+      )}
       OpEntryPoint Kernel %main "main"
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0
@@ -168,9 +171,7 @@ class ExtensionDeclarationSuite extends Suite {
 
   test("OpAbortKHR ends the launch with its message") {
     val module = spv"""
-      OpCapability AbortKHR
-      OpExtension "SPV_KHR_abort"
-      $openCL
+      ${openCLWith("OpCapability AbortKHR", "OpExtension \"SPV_KHR_abort\"")}
       OpEntryPoint Kernel %main "main"
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0
@@ -216,9 +217,12 @@ class ExtensionDeclarationSuite extends Suite {
     * `barrier`, then reads its neighbour's.
     */
   private def exchange(capabilities: String, declarations: String, barrier: String): Vec[Long] = {
-    val module = spv"""
-      $capabilities
-      $openCL
+    val declared = capabilities.linesIterator.toVector.filter(_.nonEmpty)
+    val module   = spv"""
+      ${openCLWith(
+        declared.filter(_.startsWith("OpCapability")).mkString("\n") + "\nOpCapability SubgroupDispatch",
+        declared.filter(_.startsWith("OpExtension")).mkString("\n")
+      )}
       OpEntryPoint Kernel %main "main" %lid
       OpExecutionMode %main SubgroupSize 4
       OpDecorate %lid BuiltIn LocalInvocationIndex
@@ -293,11 +297,13 @@ class ExtensionDeclarationSuite extends Suite {
     // the conditions forward-reference specialisation constants, as multi-target modules may
     val module = spv"""
       OpCapability SpecConditionalINTEL
-      OpCapability FunctionVariantsINTEL
-      OpConditionalCapabilityINTEL %matches_target Int64Atomics
-      OpExtension "SPV_INTEL_function_variants"
-      OpConditionalExtensionINTEL %runs_kernels "SPV_KHR_expect_assume"
-      $openCL
+      ${openCLWith(
+        """OpCapability FunctionVariantsINTEL
+          |OpConditionalCapabilityINTEL %matches_target Int64Atomics""".stripMargin,
+        """OpExtension "SPV_INTEL_function_variants"
+          |OpConditionalExtensionINTEL %runs_kernels "SPV_KHR_expect_assume"
+          |OpExtension "SPV_KHR_ray_tracing"""".stripMargin
+      )}
       OpConditionalEntryPointINTEL %matches_target Kernel %targeted "main"
       OpConditionalEntryPointINTEL %runs_kernels Kernel %fallback "main"
       %void = OpTypeVoid
@@ -332,10 +338,10 @@ class ExtensionDeclarationSuite extends Suite {
 
   test("a conditional copy selects the operand of the first condition that holds at run time") {
     val module = spv"""
-      OpCapability SpecConditionalINTEL
-      OpCapability FunctionVariantsINTEL
-      OpExtension "SPV_INTEL_function_variants"
-      $openCL
+      ${openCLWith(
+        "OpCapability SpecConditionalINTEL\nOpCapability FunctionVariantsINTEL",
+        "OpExtension \"SPV_INTEL_function_variants\""
+      )}
       OpEntryPoint Kernel %kernel "main"
       %void = OpTypeVoid
       %bool = OpTypeBool
@@ -365,10 +371,10 @@ class ExtensionDeclarationSuite extends Suite {
 
   test("a conditional copy faults when no condition holds at run time") {
     val module = spv"""
-      OpCapability SpecConditionalINTEL
-      OpCapability FunctionVariantsINTEL
-      OpExtension "SPV_INTEL_function_variants"
-      $openCL
+      ${openCLWith(
+        "OpCapability SpecConditionalINTEL\nOpCapability FunctionVariantsINTEL",
+        "OpExtension \"SPV_INTEL_function_variants\""
+      )}
       OpEntryPoint Kernel %kernel "main"
       %void = OpTypeVoid
       %bool = OpTypeBool

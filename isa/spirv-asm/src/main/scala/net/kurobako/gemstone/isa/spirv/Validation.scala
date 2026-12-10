@@ -162,7 +162,8 @@ object Validation {
         issueWhen(requirements.requireEntryPoint && !hasEntryPoint)(requirements.missingEntryPoint) ++
         issueWhen(!hasMemoryModel)(requirements.missingMemoryModel)).toVector.view ++
         OperandConstraintCheck.violations(module).view.map(Issue.InvalidOperand(_)) ++
-        StructureCheck.idViolations(module, facts).view.map(Issue.InvalidRule(_))
+        StructureCheck.violations(module, facts).view.map(Issue.InvalidRule(_)) ++
+        RequirementCheck.violations(module, facts).view.map(Issue.InvalidRule(_))
     )
     val unsupportedIssues = Vec.from(unsupported.toVector.view)
     if (invalidIssues.nonEmpty) ValidationOutcome.Rejected(invalidIssues.unsafe)

@@ -73,4 +73,58 @@ class ValidationSuite extends Suite {
       case other => fail(s"expected rejection, found $other")
     }
   }
+
+  private def rejects(module: Module, environment: Validation.Environment, rule: String)(using munit.Location): Unit =
+    Validation.validate(module, environment) match {
+      case ValidationOutcome.Rejected(issues) =>
+        assert(
+          issues.exists {
+            case Validation.Issue.InvalidRule(violation) => violation.rule == rule
+            case _                                       => false
+          },
+          issues.map(_.message).mkString("; ")
+        )
+      case other => fail(s"expected rejection, found $other")
+    }
+
+  test("the validator rejects an instruction from a later version") {
+    val module = spv"""
+      ; Version: 1.0
+      $vulkan
+      OpEntryPoint GLCompute %main "main"
+      OpModuleProcessed "processed"
+      %void = OpTypeVoid
+      %fn = OpTypeFunction %void
+      %main = OpFunction %void None %fn
+      %entry = OpLabel
+      OpReturn
+      OpFunctionEnd
+    """
+    rejects(module, Validation.Environment.VulkanCompute, "L1.version")
+  }
+
+  test("the validator rejects an instruction outside its layout section") {
+    val module = spv"""
+      $vulkan
+      OpEntryPoint GLCompute %main "main"
+      %void = OpTypeVoid
+      %fn = OpTypeFunction %void
+      %main = OpFunction %void None %fn
+      %entry = OpLabel
+      OpReturn
+      OpFunctionEnd
+      OpCapability Linkage
+    """
+    rejects(module, Validation.Environment.VulkanCompute, "L0.layout.section")
+  }
+
+  test("the validator rejects an instruction whose capability is missing") {
+    val module = spv"""
+      $openCL
+      %float = OpTypeFloat 32
+      %vector = OpTypeVector %float 4
+      %matrix = OpTypeMatrix %vector 4
+    """
+    rejects(module, Validation.Environment.OpenCLLibrary, "L1.capability")
+  }
 }

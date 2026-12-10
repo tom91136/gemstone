@@ -10,9 +10,11 @@ import net.kurobako.gemstone.testing.bits.*
 
 class IntelBlockSuite extends Suite {
   private val header =
-    s"""OpCapability SubgroupBufferBlockIOINTEL
-       |OpExtension "SPV_INTEL_subgroups"
-       |$openCL""".stripMargin
+    openCLWith(
+      """OpCapability SubgroupBufferBlockIOINTEL
+        |OpCapability SubgroupDispatch""".stripMargin,
+      "OpExtension \"SPV_INTEL_subgroups\""
+    )
 
   test("buffer block reads and writes give each lane its element, striding vector components by the subgroup size") {
     val module = spv"""
@@ -74,11 +76,13 @@ class IntelBlockSuite extends Suite {
   // shape, a CrossWorkgroup base, the region's width, height and pitch in bytes, an int2 coordinate and Function storage
   test("2D block loads, transforms, transposes and stores assign block columns to the lanes of an 8-wide subgroup") {
     val module = spv"""
-      OpCapability Subgroup2DBlockIOINTEL
-      OpCapability Subgroup2DBlockTransformINTEL
-      OpCapability Subgroup2DBlockTransposeINTEL
-      OpExtension "SPV_INTEL_2d_block_io"
-      $openCL
+      ${openCLWith(
+        """OpCapability Subgroup2DBlockIOINTEL
+          |OpCapability Subgroup2DBlockTransformINTEL
+          |OpCapability Subgroup2DBlockTransposeINTEL
+          |OpCapability SubgroupDispatch""".stripMargin,
+        "OpExtension \"SPV_INTEL_2d_block_io\""
+      )}
       OpEntryPoint Kernel %main "block2d" %lid
       OpExecutionMode %main SubgroupSize 8
       OpDecorate %lid BuiltIn LocalInvocationIndex
@@ -193,9 +197,10 @@ class IntelBlockSuite extends Suite {
   private def multiply(accumulator: String, inner: Int, operands: String, a: Seq[Long], b: Seq[Long], c: Seq[Long])
       : Vec[Long] = {
     val module = spv"""
-      OpCapability SubgroupMatrixMultiplyAccumulateINTEL
-      OpExtension "SPV_INTEL_subgroup_matrix_multiply_accumulate"
-      $openCL
+      ${openCLWith(
+        "OpCapability SubgroupMatrixMultiplyAccumulateINTEL\nOpCapability SubgroupDispatch",
+        "OpExtension \"SPV_INTEL_subgroup_matrix_multiply_accumulate\""
+      )}
       OpEntryPoint Kernel %main "mad" %lid
       OpExecutionMode %main SubgroupSize 8
       OpDecorate %lid BuiltIn LocalInvocationIndex

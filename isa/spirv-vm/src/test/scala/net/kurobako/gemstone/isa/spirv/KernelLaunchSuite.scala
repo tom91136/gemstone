@@ -197,7 +197,7 @@ class KernelLaunchSuite extends Suite {
 
   test("legacy BuiltIn 35 decodes from a binary and reads the linear workgroup id") {
     val module = spv"""
-      $openCL
+      ${openCLWith("OpCapability SubgroupDispatch")}
       OpEntryPoint Kernel %main "linear" %global_linear %group_linear
       OpDecorate %global_linear BuiltIn GlobalLinearId
       OpDecorate %group_linear BuiltIn WorkgroupLinearId
@@ -253,7 +253,7 @@ class KernelLaunchSuite extends Suite {
 
   test("an explicit subgroup size materialises subgroup built-ins") {
     def module(builtIn: String, explicitSize: Boolean, undefined: Boolean): Module = spv"""
-      $openCL
+      ${openCLWith("OpCapability SubgroupDispatch")}
       OpEntryPoint Kernel %main "subgroups" %global_id %subgroup
       ${if (explicitSize) "OpExecutionMode %main SubgroupSize 32" else ""}
       OpDecorate %global_id BuiltIn GlobalInvocationId

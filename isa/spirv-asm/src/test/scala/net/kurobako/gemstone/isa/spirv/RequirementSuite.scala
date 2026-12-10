@@ -76,13 +76,76 @@ class RequirementSuite extends Suite {
     assert(rules(assemble("; Version: 1.6\n" + text)).contains("L1.version"))
   }
 
-  test("an extension-only instruction needs its extension") {
+  test("an extension-only capability needs its extension") {
     val text =
       """OpCapability Shader
         |OpCapability SubgroupBallotKHR
         |OpMemoryModel Logical GLSL450""".stripMargin
     assert(rules(assemble(text)).contains("L1.extension"))
     assertEquals(rules(assemble("OpExtension \"SPV_KHR_shader_ballot\"\n" + text)), Seq.empty[String])
+  }
+
+  test("an instruction needs its version even when its capability is declared") {
+    val text =
+      """OpCapability Shader
+        |OpMemoryModel Logical GLSL450
+        |%void = OpTypeVoid
+        |%fn = OpTypeFunction %void
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |OpTerminateInvocation
+        |OpFunctionEnd""".stripMargin
+    assert(rules(assemble("; Version: 1.5\n" + text)).contains("L1.extension"))
+    val withExtension =
+      """OpCapability Shader
+        |OpExtension "SPV_KHR_terminate_invocation"
+        |OpMemoryModel Logical GLSL450
+        |%void = OpTypeVoid
+        |%fn = OpTypeFunction %void
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |OpTerminateInvocation
+        |OpFunctionEnd""".stripMargin
+    assertEquals(rules(assemble("; Version: 1.5\n" + withExtension)), Seq.empty[String])
+    assertEquals(rules(assemble("; Version: 1.6\n" + text)), Seq.empty[String])
+  }
+
+  test("an enumerant needs its last version") {
+    val text =
+      """OpCapability Shader
+        |OpMemoryModel Logical GLSL450
+        |OpDecorate %void BufferBlock
+        |%void = OpTypeVoid""".stripMargin
+    assert(rules(assemble("; Version: 1.6\n" + text)).contains("L1.version"))
+    assertEquals(rules(assemble("; Version: 1.3\n" + text)), Seq.empty[String])
+  }
+
+  test("an enumerant needs its extension") {
+    val text =
+      """OpCapability Shader
+        |OpMemoryModel Logical GLSL450
+        |OpDecorate %void ExplicitInterpAMD
+        |%void = OpTypeVoid""".stripMargin
+    assert(rules(assemble(text)).contains("L1.extension"))
+    val withExtension = text.replace(
+      "OpCapability Shader",
+      "OpCapability Shader\nOpExtension \"SPV_AMD_shader_explicit_vertex_parameter\""
+    )
+    assertEquals(rules(assemble(withExtension)), Seq.empty[String])
+  }
+
+  test("a ClipDistance builtin needs its capability, which spirv-val 2026.2 misses") {
+    // cuda_samples_11_8/Samples/5_Domain_Specific/simpleVulkan/vert.spv is accepted by spirv-val and
+    // rejected here for this requirement
+    val text =
+      """OpCapability Shader
+        |OpMemoryModel Logical GLSL450
+        |OpMemberDecorate %perVertex 2 BuiltIn ClipDistance
+        |%float = OpTypeFloat 32
+        |%perVertex = OpTypeStruct %float %float %float %float""".stripMargin
+    assert(rules(assemble(text)).contains("L1.capability"))
+    val withCapability = text.replace("OpCapability Shader", "OpCapability Shader\nOpCapability ClipDistance")
+    assertEquals(rules(assemble(withCapability)), Seq.empty[String])
   }
 
   test("an enumerant needs the capability it names") {

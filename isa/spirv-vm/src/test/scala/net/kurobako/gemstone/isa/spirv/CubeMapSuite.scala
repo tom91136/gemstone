@@ -144,9 +144,10 @@ class CubeMapSuite extends Suite {
     }
     val layers = if (arrayed) 12 else 6
     val module = spv"""
-      $vulkan
-      OpCapability ImageQuery
-      ${if (arrayed) "OpCapability SampledCubeArray" else ""}
+      ${vulkanWith(
+        s"""OpCapability ImageQuery
+           |${if (arrayed) "OpCapability SampledCubeArray" else ""}""".stripMargin
+      )}
       OpEntryPoint GLCompute %main "main" %image %sampler %out
       OpExecutionMode %main LocalSize 1 1 1
       OpDecorate %image DescriptorSet 0

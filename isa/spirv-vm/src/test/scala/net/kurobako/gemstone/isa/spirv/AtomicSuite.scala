@@ -17,7 +17,17 @@ class AtomicSuite extends Suite {
 
   /** Kernel over one `CrossWorkgroup` pointer `%target` to `element`, with `%scope`, `%semantics` and indices. */
   private def kernel(element: String, constants: String, body: String): Module = spv"""
-    $openCL
+    ${openCLWith(
+      """OpCapability AtomicFloat16AddEXT
+        |OpCapability AtomicFloat32AddEXT
+        |OpCapability AtomicFloat64AddEXT
+        |OpCapability AtomicFloat16MinMaxEXT
+        |OpCapability AtomicFloat32MinMaxEXT
+        |OpCapability AtomicFloat64MinMaxEXT""".stripMargin,
+      """OpExtension "SPV_EXT_shader_atomic_float_add"
+        |OpExtension "SPV_EXT_shader_atomic_float16_add"
+        |OpExtension "SPV_EXT_shader_atomic_float_min_max"""".stripMargin
+    )}
     OpEntryPoint Kernel %main "atomic"
     %void = OpTypeVoid
     %bool = OpTypeBool
@@ -60,6 +70,7 @@ class AtomicSuite extends Suite {
   } test(s"$width-bit descriptor atomics preserve prior values in $storage storage") {
     val slots  = (0 until 5).map(index => s"%slot$index = OpAccessChain %element_ptr %buffer %index0 %index$index")
     val module = spv"""
+      ; Version: 1.3
       $vulkan
       OpEntryPoint GLCompute %main "descriptor_atomics" %buffer
       OpExecutionMode %main LocalSize 1 1 1

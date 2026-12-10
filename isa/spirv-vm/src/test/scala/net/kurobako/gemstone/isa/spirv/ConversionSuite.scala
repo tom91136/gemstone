@@ -21,7 +21,7 @@ class ConversionSuite extends Suite {
       if (lanes == 1) s"%${name}_type = $scalar"
       else s"%${name}_scalar = $scalar\n%${name}_type = OpTypeVector %${name}_scalar $lanes"
     s"""
-      $openCL
+      ${openCLWith("OpCapability ArithmeticFenceEXT", "OpExtension \"SPV_EXT_arithmetic_fence\"")}
       OpEntryPoint Kernel %main "convert"
       $decorations
       %void = OpTypeVoid
@@ -232,6 +232,7 @@ class ConversionSuite extends Suite {
     signed <- booleans
   } test(s"GLCompute OpConvertFTo${if (signed) "S" else "U"} saturates float$width infinities and maps NaN to zero") {
     val module = spv"""
+      ; Version: 1.3
       ${if (width == 64) "OpCapability Float64" else ""}
       $vulkan
       OpEntryPoint GLCompute %main "convert" %input %output

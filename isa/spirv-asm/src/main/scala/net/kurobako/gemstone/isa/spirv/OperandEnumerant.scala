@@ -22,10 +22,26 @@ object OperandEnumerant {
       extensions = Vec.from(list(fields(5)))
     )
   }
+
+  /** A grammar version ("1.3", "None" or "") as `major * 256 + minor`, `-1` for extension-only and `absent` when the
+    * grammar names none.
+    */
+  private def encoded(version: String, absent: Int): Int =
+    if (version.isEmpty) absent
+    else if (version == "None") -1
+    else {
+      val parts = version.split('.')
+      parts(0).toInt * 256 + parts(1).toInt
+    }
+
+  def minOf(version: String): Int = encoded(version, Int.MinValue)
+
+  def maxOf(version: String): Int = encoded(version, Int.MaxValue)
 }
 
 /** One enumerant of an operand kind. `capabilities` are the capabilities it requires, except on the `Capability` kind,
-  * where they are the capabilities it implicitly declares.
+  * where they are the capabilities it implicitly declares. `minVersion` and `lastVersionValue` are the encoded version
+  * range, computed once when the table is parsed.
   */
 case class OperandEnumerant(
     name: NonEmpty[String],
@@ -36,4 +52,7 @@ case class OperandEnumerant(
     lastVersion: String = "",
     capabilities: Vec[Int] = Vec.empty,
     extensions: Vec[String] = Vec.empty
-)
+) {
+  val minVersion: Int       = OperandEnumerant.minOf(version)
+  val lastVersionValue: Int = OperandEnumerant.maxOf(lastVersion)
+}

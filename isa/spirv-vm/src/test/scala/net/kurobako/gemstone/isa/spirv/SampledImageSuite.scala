@@ -664,10 +664,11 @@ class SampledImageSuite extends Suite {
     val (offsetX, offsetY) = sample.offset.getOrElse((0, 0))
     val depth              = if (sample.compare) 1 else 0
     val module             = spv"""
-      $vulkan
-      OpCapability ImageQuery
-      OpCapability ImageGatherExtended
-      ${if (dimensions == 1) "OpCapability Sampled1D" else ""}
+      ${vulkanWith(
+        s"""OpCapability ImageQuery
+           |OpCapability ImageGatherExtended
+           |${if (dimensions == 1) "OpCapability Sampled1D" else ""}""".stripMargin
+      )}
       OpEntryPoint $stage %main "main" %image ${if (combined) "" else "%sampler"} %out ${
         if (sample.alias) "%storage" else ""
       }

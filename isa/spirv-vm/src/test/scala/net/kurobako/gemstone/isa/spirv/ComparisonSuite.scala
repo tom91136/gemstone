@@ -28,6 +28,7 @@ class ComparisonSuite extends Suite {
     )
   } test(s"Op$opcode handles NaN in either operand, signed zero, and finite ordering") {
     val module = spv"""
+      ; Version: 1.5
       $openCL
       OpEntryPoint Kernel %main "compare"
       %void = OpTypeVoid

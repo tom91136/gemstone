@@ -12,7 +12,8 @@ import scala.compiletime.testing.typeCheckErrors
 
 /** Layout queries address types by numeric ID, so these modules spell their IDs numerically. */
 class TypeLayoutSuite extends Suite {
-  private def module(declarations: String)(using munit.Location): Module = assemble(s"$openCL\n$declarations")
+  private def module(declarations: String)(using munit.Location): Module =
+    assemble(s"${openCLWith("OpCapability Shader")}\n$declarations")
 
   private def program(declarations: String)(using munit.Location): Program = load(module(declarations)).value
 
@@ -110,13 +111,13 @@ class TypeLayoutSuite extends Suite {
 
   test("nested offsets are checked before decoding bytes") {
     val layout = program("""
+      OpMemberDecorate %2 0 Offset 16
+      OpMemberDecorate %3 0 Offset 2147483640
+      OpMemberDecorate %4 0 Offset 2147483640
       %1 = OpTypeInt 64 0
       %2 = OpTypeStruct %1
       %3 = OpTypeStruct %2
       %4 = OpTypeStruct %3
-      OpMemberDecorate %2 0 Offset 16
-      OpMemberDecorate %3 0 Offset 2147483640
-      OpMemberDecorate %4 0 Offset 2147483640
     """)
     assert(layout.decode(4, LittleEndian.toArray(42L, 8)).isLeft)
     assert(layout.encode(VMValue.Bits(4, Array(42L))).isLeft)
@@ -124,10 +125,10 @@ class TypeLayoutSuite extends Suite {
 
   test("structure size covers every explicit member offset") {
     val layout = program("""
-      %1 = OpTypeInt 64 0
-      %2 = OpTypeStruct %1 %1
       OpMemberDecorate %2 0 Offset 16
       OpMemberDecorate %2 1 Offset 0
+      %1 = OpTypeInt 64 0
+      %2 = OpTypeStruct %1 %1
     """)
     assertEquals(layout.typeSize(2).raw, 24)
     val encoded = layout.encode(VMValue.Bits(2, Array(1L, 2L))).value
@@ -140,9 +141,9 @@ class TypeLayoutSuite extends Suite {
 
   test("implicit members follow previous explicit offsets in both sizing and encoding") {
     val layout = program("""
+      OpMemberDecorate %2 0 Offset 16
       %1 = OpTypeInt 64 0
       %2 = OpTypeStruct %1 %1
-      OpMemberDecorate %2 0 Offset 16
     """)
     assertEquals(layout.typeSize(2).raw, 32)
     assertEquals(layout.structMemberOffset(2, Vec(1, 1), 1).raw, 24)
@@ -151,10 +152,10 @@ class TypeLayoutSuite extends Suite {
 
   test("aggregate decoding returns a fault on offset overflow") {
     val layout = program("""
+      OpDecorate %2 ArrayStride 2147483647
       %1 = OpTypeInt 64 0
       %3 = OpConstant %1 3
       %2 = OpTypeArray %1 %3
-      OpDecorate %2 ArrayStride 2147483647
     """)
     assert(layout.decode(2, Array.empty[Byte]).isLeft)
   }
@@ -237,12 +238,12 @@ class TypeLayoutSuite extends Suite {
 
   test("matrix decorations retain the checked stride through layout") {
     val layout = program("""
+      OpMemberDecorate %4 0 MatrixStride 16
+      OpMemberDecorate %4 0 RowMajor
       %1 = OpTypeFloat 32
       %2 = OpTypeVector %1 2
       %3 = OpTypeMatrix %2 3
       %4 = OpTypeStruct %3
-      OpMemberDecorate %4 0 MatrixStride 16
-      OpMemberDecorate %4 0 RowMajor
     """)
     val matrix = layout.memberMatrixLayouts((4, 0))
     assertEquals(matrix.stride.raw, 16)

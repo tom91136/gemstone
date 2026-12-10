@@ -5,63 +5,32 @@ package net.kurobako.gemstone.codegen
   * text transcribed once; `GenerateSPIRVISA` checks that every instruction of a section-bearing grammar class is
   * classified here, and places the declaration classes by default (annotations in the annotation section, types and
   * constants in the types section). Instructions that may appear both at module scope and in a function (`OpVariable`,
-  * `OpExtInst`, `OpLine`, `OpNoLine`, `OpUndef`, the `OpFunction` family, graph instructions) are placed by the checker
-  * itself.
+  * `OpExtInst`, `OpLine`, `OpNoLine`, `OpUndef`, the `OpFunction` family) are placed by the checker itself.
   */
 object SPIRVLayout {
-  case class Section(caseName: String, description: String, opcodes: Vector[String])
+  case class Section(caseName: String, opcodes: Vector[String])
 
   /** The sections in layout order. */
   val sections: Vector[Section] = Vector(
-    Section(
-      "Capabilities",
-      "All OpCapability instructions",
-      Vector("OpCapability", "OpConditionalCapabilityINTEL")
-    ),
-    Section(
-      "Extensions",
-      "All OpExtension instructions",
-      Vector("OpExtension", "OpConditionalExtensionINTEL")
-    ),
-    Section("ExtInstImports", "All OpExtInstImport instructions", Vector("OpExtInstImport")),
-    Section("MemoryModel", "A single OpMemoryModel instruction", Vector("OpMemoryModel")),
-    Section(
-      "SamplerImageAddressingMode",
-      "All OpSamplerImageAddressingModeNV instructions",
-      Vector("OpSamplerImageAddressingModeNV")
-    ),
-    Section(
-      "EntryPoints",
-      "All OpEntryPoint instructions",
-      Vector("OpEntryPoint", "OpConditionalEntryPointINTEL")
-    ),
-    Section(
-      "ExecutionModes",
-      "All OpExecutionMode or OpExecutionModeId instructions",
-      Vector("OpExecutionMode", "OpExecutionModeId")
-    ),
+    Section("Capabilities", Vector("OpCapability", "OpConditionalCapabilityINTEL")),
+    Section("Extensions", Vector("OpExtension", "OpConditionalExtensionINTEL")),
+    Section("ExtInstImports", Vector("OpExtInstImport")),
+    Section("MemoryModel", Vector("OpMemoryModel")),
+    Section("SamplerImageAddressingMode", Vector("OpSamplerImageAddressingModeNV")),
+    Section("EntryPoints", Vector("OpEntryPoint", "OpConditionalEntryPointINTEL")),
+    Section("ExecutionModes", Vector("OpExecutionMode", "OpExecutionModeId")),
     Section(
       "DebugSource",
-      "All OpString, OpSourceExtension, OpSource, and OpSourceContinued instructions",
       Vector("OpSourceContinued", "OpSource", "OpSourceExtension", "OpString")
     ),
-    Section("DebugNames", "All OpName and OpMemberName instructions", Vector("OpName", "OpMemberName")),
-    Section("DebugModuleProcessed", "All OpModuleProcessed instructions", Vector("OpModuleProcessed")),
-    Section("Annotations", "All annotation instructions", Vector.empty),
-    Section(
-      "Types",
-      "All type declarations, constants, global variables and OpUndef instructions",
-      Vector.empty
-    ),
-    Section("FunctionDeclarations", "All function declarations", Vector.empty),
-    Section(
-      "FunctionDefinitions",
-      "All function definitions",
-      Vector("OpFunction", "OpFunctionParameter", "OpFunctionEnd")
-    ),
+    Section("DebugNames", Vector("OpName", "OpMemberName")),
+    Section("DebugModuleProcessed", Vector("OpModuleProcessed")),
+    Section("Annotations", Vector.empty),
+    Section("Types", Vector.empty),
+    Section("FunctionDeclarations", Vector.empty),
+    Section("FunctionDefinitions", Vector("OpFunction", "OpFunctionParameter", "OpFunctionEnd")),
     Section(
       "GraphDefinitions",
-      "Graph definitions (SPV_ARM_graph)",
       Vector("OpGraphEntryPointARM", "OpGraphARM", "OpGraphInputARM", "OpGraphSetOutputARM", "OpGraphEndARM")
     )
   )

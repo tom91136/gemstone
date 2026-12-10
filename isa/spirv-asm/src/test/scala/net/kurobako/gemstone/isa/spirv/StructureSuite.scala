@@ -203,8 +203,67 @@ class StructureSuite extends Suite {
     assert(rules(module).contains("L0.id.forward"))
   }
 
-  test("a type may forward reference") {
-    val module = moduleOf(Seq("%vector = OpTypeVector %element 4", "%element = OpTypeFloat 32"))
-    assert(!rules(module).contains("L0.id.forward"))
+  test("a type may forward reference only an id declared by OpTypeForwardPointer") {
+    val undeclared = moduleOf(Seq("%vector = OpTypeVector %element 4", "%element = OpTypeFloat 32"))
+    assert(rules(undeclared).contains("L0.id.forward"))
+    accepted(
+      moduleOf(
+        Seq(
+          "OpTypeForwardPointer %pointer Function",
+          "%vector = OpTypeVector %pointer 4",
+          "%int = OpTypeInt 32 0",
+          "%pointer = OpTypePointer Function %int"
+        )
+      )
+    )
+  }
+
+  test("function calls, switches, names, decorations and execution modes may forward reference") {
+    accepted(
+      moduleOf(
+        Seq(
+          "OpCapability Shader",
+          "OpMemoryModel Logical GLSL450",
+          "OpExecutionMode %main LocalSize 1 1 1",
+          """OpName %main "main"""",
+          "OpDecorate %constant RelaxedPrecision",
+          "%void = OpTypeVoid",
+          "%int = OpTypeInt 32 0",
+          "%fn = OpTypeFunction %void",
+          "%constant = OpConstant %int 1",
+          "%main = OpFunction %void None %fn",
+          "%entry = OpLabel",
+          "%called = OpFunctionCall %void %helper",
+          "OpSelectionMerge %merge None",
+          "OpSwitch %constant %merge 1 %later",
+          "%merge = OpLabel",
+          "OpReturn",
+          "%later = OpLabel",
+          "OpReturn",
+          "OpFunctionEnd",
+          "%helper = OpFunction %void None %fn",
+          "%helper_entry = OpLabel",
+          "OpReturn",
+          "OpFunctionEnd"
+        )
+      )
+    )
+  }
+
+  test("a decoration group's member pairs may forward reference their target") {
+    accepted(
+      moduleOf(
+        Seq(
+          "OpCapability Shader",
+          "OpCapability Linkage",
+          "OpMemoryModel Logical GLSL450",
+          "%group = OpDecorationGroup",
+          "OpGroupMemberDecorate %group %later 0",
+          "%int = OpTypeInt 32 0",
+          "%struct = OpTypeStruct %int",
+          "%later = OpTypeStruct %struct"
+        )
+      )
+    )
   }
 }

@@ -9,8 +9,7 @@ import net.kurobako.gemstone.testing.*
 /** SPV_KHR_shader_clock: glslang emits OpReadClockKHR for clockARB and clockRealtimeEXT, and icpx for SYCL's clock. */
 class ClockSuite extends Suite {
   private val module = spv"""
-    OpCapability ShaderClockKHR
-    $openCL
+    ${openCLWith("OpCapability ShaderClockKHR", "OpExtension \"SPV_KHR_shader_clock\"")}
     OpEntryPoint Kernel %main "clock"
     %void = OpTypeVoid
     %uint = OpTypeInt 32 0

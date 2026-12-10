@@ -11,11 +11,9 @@ object ForwardReferences {
     case IdAt(index: Int)
   }
 
-  /** Every id operand of a type-generating instruction may forward reference. */
-  val types: Allowance = Allowance.AllIds
-
   /** By opcode number. An operand position is the grammar's operand index. */
   val byOpcode: Map[Int, Allowance] = Map(
+    39 -> Allowance.IdAt(0),
     16 -> Allowance.AllIds,
     331 -> Allowance.AllIds,
     15 -> Allowance.AllIds,

@@ -15,9 +15,6 @@ private[spirv] object StructureCheck {
 
   def violations(module: Module, facts: ModuleFacts): Vec[RuleViolation] = layout(module) ++ ids(module, facts)
 
-  /** The id rules alone, which every module can be held to. */
-  def idViolations(module: Module, facts: ModuleFacts): Vec[RuleViolation] = ids(module, facts)
-
   private def detail(value: String): NonEmpty[String] = value.unsafe[NonEmpty[String]]
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -58,7 +55,9 @@ private[spirv] object StructureCheck {
         val next = moduleSection(opcode, section)
         if (next < section) report("L0.layout.section", s"$name is in an invalid layout section")
         else section = next
-        if (section == Section.FunctionDefinitions.ordinal)
+        val inFunctionBody = opcode == Instruction.Definition.Line.opcodeNumber.toInt ||
+          opcode == Instruction.Definition.NoLine.opcodeNumber.toInt
+        if (section == Section.FunctionDefinitions.ordinal && !inFunctionBody)
           report("L0.layout.section", s"$name must appear in a function")
         if (opcode == Instruction.Definition.GraphARM.opcodeNumber.toInt) inGraph = true
       }
@@ -103,9 +102,57 @@ private[spirv] object StructureCheck {
           opcode == Instruction.Definition.ExtInstWithForwardRefsKHR.opcodeNumber.toInt ||
           opcode == Instruction.Definition.Line.opcodeNumber.toInt ||
           opcode == Instruction.Definition.NoLine.opcodeNumber.toInt ||
-          opcode == Instruction.Definition.Undef.opcodeNumber.toInt
+          opcode == Instruction.Definition.Undef.opcodeNumber.toInt ||
+          opcode == Instruction.Definition.PoisonKHR.opcodeNumber.toInt
         if (contextDependent && current <= types) types else functions
     }
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
+  private final class IdVisitor(
+      facts: ModuleFacts,
+      result: mutable.Builder[RuleViolation, Vec[RuleViolation]]
+  ) extends ((OperandKind, Vec[Word], Int, Int) => Unit) {
+    private val seen                     = mutable.HashSet.empty[Int]
+    private var instruction: Instruction = null
+    private var index: Int               = 0
+
+    def start(instruction: Instruction, index: Int): Unit = {
+      this.instruction = instruction
+      this.index = index
+    }
+
+    def finish(): Unit = {
+      val operands = instruction.operands
+      var position = 0
+      while (position < operands.length) {
+        val operand = operands(position)
+        if (operand.kind == OperandKind.IdResult) seen += Operand.id(operand)
+        position += 1
+      }
+    }
+
+    def apply(kind: OperandKind, words: Vec[Word], offset: Int, position: Int): Unit =
+      if (
+        kind.category == OperandKind.Category.Id && kind != OperandKind.IdResult &&
+        !extendedInstructionOperand(instruction, position)
+      ) {
+        val id = words(offset).raw
+        if (!facts.definitions.contains(id))
+          result += RuleViolation(
+            index,
+            "L0.id.defined",
+            idSource,
+            detail(s"${instruction.opcode} references undefined id $id")
+          )
+        else if (!seen.contains(id) && !forwardAllowed(instruction, index, position, id, facts))
+          result += RuleViolation(
+            index,
+            "L0.id.forward",
+            idSource,
+            detail(s"${instruction.opcode} references id $id before its definition")
+          )
+      }
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -124,12 +171,12 @@ private[spirv] object StructureCheck {
           val id = Operand.id(operand)
           if (id == 0)
             result += RuleViolation(index, "L0.id.bound", idSource, detail("result id 0 is not a valid id"))
-          else if (id.toLong >= bound)
+          else if (java.lang.Integer.toUnsignedLong(id) >= bound)
             result += RuleViolation(
               index,
               "L0.id.bound",
               idSource,
-              detail(s"result id $id must be less than the id bound $bound")
+              detail(s"result id ${java.lang.Integer.toUnsignedString(id)} must be less than the id bound $bound")
             )
           if (!defined.add(id))
             result += RuleViolation(index, "L0.id.unique", idSource, detail(s"id $id is defined more than once"))
@@ -138,49 +185,56 @@ private[spirv] object StructureCheck {
       }
       index += 1
     }
-    val seen = mutable.HashSet.empty[Int]
+    val visitor = IdVisitor(facts, result)
     index = 0
     while (index < instructions.length) {
       val instruction = instructions(index)
-      val opcode      = instruction.opcode.raw
-      OperandWalk.instruction(instruction) { (kind, words, offset, position) =>
-        if (
-          kind.category == OperandKind.Category.Id && kind != OperandKind.IdResult &&
-          !extendedInstructionOperand(instruction, position)
-        ) {
-          val id = words(offset).raw
-          if (!facts.definitions.contains(id))
-            result += RuleViolation(index, "L0.id.defined", idSource, detail(s"$opcode references undefined id $id"))
-          else if (!seen.contains(id) && !forwardAllowed(instruction, position))
-            result += RuleViolation(
-              index,
-              "L0.id.forward",
-              idSource,
-              detail(s"$opcode references id $id before its definition")
-            )
-        }
-      }
+      visitor.start(instruction, index)
       val operands = instruction.operands
+      val selector = if (operands.isEmpty) Word(0) else operands.head.words.head
       var position = 0
       while (position < operands.length) {
         val operand = operands(position)
-        if (operand.kind == OperandKind.IdResult) seen += Operand.id(operand)
+        try {
+          val _ = OperandDecoder.walk(
+            operand.kind,
+            operand.words,
+            0,
+            position,
+            selector,
+            instruction.opcode,
+            Instruction.operandKinds,
+            facts.widths
+          )(visitor)
+        } catch {
+          case _: OperandDecoder.Invalid =>
+        }
         position += 1
       }
+      visitor.finish()
       index += 1
     }
     result.result()
   }
 
-  private def forwardAllowed(instruction: Instruction, position: Int): Boolean = {
-    val opcode    = instruction.opcodeNumber.toInt
-    val isType    = InstructionRequirements.all.get(opcode).exists(_.grammarClass == "Type-Declaration")
-    val allowance = if (isType) Some(ForwardReferences.types) else ForwardReferences.byOpcode.get(opcode)
-    allowance.exists {
-      case Allowance.AllIds          => true
-      case Allowance.IdsAfter(index) => position > index
-      case Allowance.IdAt(index)     => position == index
-    }
+  private def forwardAllowed(
+      instruction: Instruction,
+      index: Int,
+      position: Int,
+      id: Int,
+      facts: ModuleFacts
+  ): Boolean = {
+    val opcode = instruction.opcodeNumber.toInt
+    if (
+      opcode != Instruction.Definition.TypeForwardPointer.opcodeNumber.toInt &&
+      InstructionRequirements.all.get(opcode).exists(_.grammarClass == "Type-Declaration")
+    ) facts.forwardPointers.get(id).exists(_ < index)
+    else
+      ForwardReferences.byOpcode.get(opcode).exists {
+        case Allowance.AllIds         => true
+        case Allowance.IdsAfter(from) => position > from
+        case Allowance.IdAt(at)       => position == at
+      }
   }
 
   /** The operands after the opcode of an extended instruction are typed by its set's grammar, not the core one. */

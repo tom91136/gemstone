@@ -15,6 +15,8 @@ class DataLayoutSuite extends Suite {
 
   test("byte-aligned nonstandard integer widths load") {
     val module = spv"""
+      OpCapability Shader
+      OpCapability GenericPointer
       $openCL
       %uint24 = OpTypeInt 24 0
       %uint48 = OpTypeInt 48 0
@@ -24,6 +26,8 @@ class DataLayoutSuite extends Suite {
 
   test("explicit ArrayStride and member Offset decorations determine composite byte layout") {
     val module = spv"""
+      OpCapability Shader
+      OpCapability GenericPointer
       $openCL
       OpEntryPoint Kernel %main "layout"
       OpDecorate %array ArrayStride 16
@@ -60,6 +64,8 @@ class DataLayoutSuite extends Suite {
 
   test("pointer arithmetic uses the SPIR-V stride for packed optional-like structures") {
     val module = spv"""
+      OpCapability Shader
+      OpCapability GenericPointer
       $openCL
       OpEntryPoint Kernel %main "packed_stride"
       OpDecorate %payload_base CPacked
@@ -100,6 +106,8 @@ class DataLayoutSuite extends Suite {
   for (composite <- Seq("ConstantComposite", "SpecConstantComposite"))
     test(s"nested Op$composite constants materialise null pointer leaves") {
       val module = spv"""
+        OpCapability Shader
+        OpCapability GenericPointer
         $openCL
         OpEntryPoint Kernel %main "nulls"
         %void = OpTypeVoid
@@ -129,6 +137,8 @@ class DataLayoutSuite extends Suite {
 
   test("pointer-bearing arrays use their decorated stride for relocation leaves") {
     val module = spv"""
+      OpCapability Shader
+      OpCapability GenericPointer
       $openCL
       OpDecorate %pointers ArrayStride 16
       %uint = OpTypeInt 32 0
@@ -146,6 +156,8 @@ class DataLayoutSuite extends Suite {
 
   test("ByVal byte-array aggregates retain their private layout when their first word is relocated") {
     val module = spv"""
+      OpCapability Shader
+      OpCapability GenericPointer
       $openCL
       OpEntryPoint Kernel %main "byval_bytes"
       OpDecorate %record CPacked
@@ -207,6 +219,8 @@ class DataLayoutSuite extends Suite {
 
   test("pointer-sized relocated arguments bind externally when their aggregate pointee is larger") {
     val module = spv"""
+      OpCapability Shader
+      OpCapability GenericPointer
       $openCL
       OpEntryPoint Kernel %main "external_aggregate"
       %void = OpTypeVoid

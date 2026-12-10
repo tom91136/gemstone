@@ -513,7 +513,7 @@ class IntegerOpSuite extends Suite {
         memory.bytes(data).slice(inputs.size * stride, inputs.size * stride + output)
     } else {
       val module = spv"""
-        $openCL
+        ${openCLWith("OpCapability BitInstructions", "OpExtension \"SPV_KHR_bit_instructions\"")}
         OpEntryPoint Kernel %main "elementwise"
         %void = OpTypeVoid
         ${types.mkString("\n")}

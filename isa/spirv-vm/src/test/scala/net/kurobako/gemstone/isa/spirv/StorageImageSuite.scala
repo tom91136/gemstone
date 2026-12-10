@@ -290,14 +290,16 @@ class StorageImageSuite extends Suite {
     }
     val module = spv"""
       ${if (shape.wrapped) "; Version: 1.5" else ""}
-      $vulkan
-      OpCapability Image1D
-      OpCapability Sampled1D
-      OpCapability ImageBuffer
-      OpCapability SampledBuffer
-      OpCapability ImageCubeArray
-      OpCapability SampledCubeArray
-      OpCapability StorageImageExtendedFormats
+      ${vulkanWith(
+        """OpCapability ImageQuery
+          |OpCapability Image1D
+          |OpCapability Sampled1D
+          |OpCapability ImageBuffer
+          |OpCapability SampledBuffer
+          |OpCapability ImageCubeArray
+          |OpCapability SampledCubeArray
+          |OpCapability StorageImageExtendedFormats""".stripMargin
+      )}
       OpEntryPoint ${stage(model)} %main "main" %storage %sampled %out
       $mode
       OpDecorate %storage DescriptorSet 0

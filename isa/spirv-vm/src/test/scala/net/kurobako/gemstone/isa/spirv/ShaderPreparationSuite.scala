@@ -20,7 +20,7 @@ class ShaderPreparationSuite extends Suite {
       interfaces: String = "",
       body: String = "OpReturn"
   ): String = s"""
-    $vulkan
+    ${vulkanWith("OpCapability InputAttachment")}
     OpEntryPoint $model %main "main" $interfaces
     ${if (model == "GLCompute") "OpExecutionMode %main LocalSize 2 3 4" else ""}
     ${if (model == "Fragment") "OpExecutionMode %main OriginUpperLeft" else ""}

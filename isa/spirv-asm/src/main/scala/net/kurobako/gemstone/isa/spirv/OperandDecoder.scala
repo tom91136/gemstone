@@ -12,6 +12,86 @@ private object OperandDecoder {
     def repeated(index: Int): Vec[Operand]    = fields(index)
   }
 
+  /** The operands of an instruction do not match the grammar. Only allocated on failure, so a successful walk costs
+    * nothing.
+    */
+  final class Invalid(val error: InstructionDecodeError) extends RuntimeException(error.message.raw)
+
+  /** Visits every nested kind of the operand of `kind` at `words(offset)`, in decoding order, and returns the offset
+    * after it. `position` is the operand's index in the instruction. Decoding and the grammar checks share this walk,
+    * so the two cannot drift.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  def walk(
+      kind: OperandKind,
+      words: Vec[Word],
+      offset: Int,
+      position: Int,
+      selector: Word,
+      opcode: NonEmpty[String],
+      kinds: Map[OperandKind, OperandKindInfo],
+      widths: Map[Word, Int]
+  )(visit: (OperandKind, Vec[Word], Int, Int) => Unit): Int = {
+    if (offset >= words.size)
+      throw Invalid(InstructionDecodeError.InvalidOperandCount(opcode, s"missing $kind at word $offset"))
+    visit(kind, words, offset, position)
+    if (kind == OperandKind.LiteralString) stringEnd(opcode, words, offset)
+    else if (kind == OperandKind.LiteralContextDependentNumber) words.size
+    else if (kind == OperandKind.PairLiteralIntegerIdRef) {
+      // The literal's width is the selector's type width; the pair ends with its id.
+      widths.get(selector) match {
+        case None        => throw Invalid(InstructionDecodeError.UnknownSelectorWidth(opcode, selector.raw))
+        case Some(width) =>
+          var index     = offset
+          var remaining = (width + 31) / 32
+          while (remaining > 0) {
+            visit(OperandKind.LiteralInteger, words, index, position)
+            index += 1
+            remaining -= 1
+          }
+          if (index >= words.size)
+            throw Invalid(InstructionDecodeError.InvalidOperandCount(opcode, s"missing IdRef at word $index"))
+          visit(OperandKind.IdRef, words, index, position)
+          index + 1
+      }
+    } else if (kind.category == OperandKind.Category.Composite)
+      kind.components.foldLeft(offset)((index, component) =>
+        walk(component, words, index, position, selector, opcode, kinds, widths)(visit)
+      )
+    else
+      kinds.get(kind) match {
+        case Some(info) if info.kind.category == OperandKind.Category.ValueEnum =>
+          val value = words(offset).toUnsigned.toLong
+          info.enumerants.find(_.value == value) match {
+            case None            => throw Invalid(InstructionDecodeError.InvalidEnumerant(info.kind, value))
+            case Some(enumerant) =>
+              enumerant.parameterKinds.foldLeft(offset + 1)((index, parameter) =>
+                walk(parameter, words, index, position, selector, opcode, kinds, widths)(visit)
+              )
+          }
+        case Some(info) if info.kind.category == OperandKind.Category.BitEnum =>
+          val value       = words(offset).toUnsigned.toLong
+          val allowedMask = ExtensionEnumerants.of(info).foldLeft(0L)(_ | _.value)
+          if ((value & ~allowedMask) != 0L) throw Invalid(InstructionDecodeError.InvalidEnumerant(info.kind, value))
+          ExtensionEnumerants.selected(info, value).flatMap(_.parameterKinds).foldLeft(offset + 1)((index, parameter) =>
+            walk(parameter, words, index, position, selector, opcode, kinds, widths)(visit)
+          )
+        case _ => offset + 1
+      }
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def stringEnd(opcode: NonEmpty[String], words: Vec[Word], offset: Int): Int = {
+    var index = offset
+    var end   = -1
+    while (index < words.size && end < 0) {
+      val word = words(index).toUnsigned.toLong
+      if ((0 until 4).exists(byte => ((word >>> (byte * 8)) & 0xffL) == 0L)) end = index + 1
+      index += 1
+    }
+    if (end < 0) throw Invalid(InstructionDecodeError.UnterminatedString(opcode)) else end
+  }
+
   def decode(
       opcode: NonEmpty[String],
       words: Vec[Word],
@@ -70,69 +150,20 @@ private object OperandDecoder {
         }
 
     private def decodeOne(kind: OperandKind, offset: Int): Either[InstructionDecodeError, (Operand, Int)] =
-      if (offset >= words.size)
-        Left(InstructionDecodeError.InvalidOperandCount(opcode, s"missing $kind at word $offset"))
-      else if (kind == OperandKind.LiteralString) decodeString(kind, offset)
-      else if (kind == OperandKind.LiteralContextDependentNumber)
-        Right(Operand(kind, words.drop(offset).unsafe) -> words.size)
-      else if (kind == OperandKind.PairLiteralIntegerIdRef) decodePair(kind, offset)
-      else if (kind.category == OperandKind.Category.Composite)
-        decodeSpan(kind, offset, offset, kind.components)
-      else kinds.get(kind) match {
-        case Some(info) if info.kind.category == OperandKind.Category.ValueEnum => decodeValueEnum(info, offset)
-        case Some(info) if info.kind.category == OperandKind.Category.BitEnum   => decodeBitEnum(info, offset)
-        case _ => Right(Operand(kind, Vec.nonEmpty(words(offset))) -> (offset + 1))
+      try {
+        val end = OperandDecoder.walk(
+          kind,
+          words,
+          offset,
+          0,
+          if (words.isEmpty) Word(0) else words(0),
+          opcode,
+          kinds,
+          widths
+        )((_, _, _, _) => ())
+        Right(Operand(kind, words.slice(offset, end).unsafe) -> end)
+      } catch {
+        case invalid: Invalid => Left(invalid.error)
       }
-
-    private def decodePair(kind: OperandKind, offset: Int): Either[InstructionDecodeError, (Operand, Int)] =
-      widths.get(words(0)) match {
-        case None        => Left(InstructionDecodeError.UnknownSelectorWidth(opcode, words(0).raw))
-        case Some(width) =>
-          val literal: Vec[OperandKind] = Vec.fill((width + 31) / 32)(OperandKind.LiteralInteger)
-          decodeSpan(kind, offset, offset, literal :+ OperandKind.IdRef)
-      }
-
-    private def decodeString(kind: OperandKind, offset: Int): Either[InstructionDecodeError, (Operand, Int)] =
-      words.indexWhere(
-        word =>
-          (0 until 4).exists(byte =>
-            Bits.unsignedField(word.toUnsigned.toLong, byte * 8, 8) == 0L
-          ),
-        offset
-      ) match {
-        case -1  => Left(InstructionDecodeError.UnterminatedString(opcode))
-        case end => Right(Operand(kind, words.slice(offset, end + 1).unsafe) -> (end + 1))
-      }
-
-    private def decodeValueEnum(info: OperandKindInfo, offset: Int): Either[InstructionDecodeError, (Operand, Int)] = {
-      val value = words(offset).toUnsigned.toLong
-      info.enumerants.find(_.value == value) match {
-        case None            => Left(InstructionDecodeError.InvalidEnumerant(info.kind, value))
-        case Some(enumerant) => decodeSpan(info.kind, offset, offset + 1, enumerant.parameterKinds)
-      }
-    }
-
-    private def decodeBitEnum(info: OperandKindInfo, offset: Int): Either[InstructionDecodeError, (Operand, Int)] = {
-      val value       = words(offset).toUnsigned.toLong
-      val allowedMask = ExtensionEnumerants.of(info).foldLeft(0L)(_ | _.value)
-      if ((value & ~allowedMask) != 0L) Left(InstructionDecodeError.InvalidEnumerant(info.kind, value))
-      else {
-        val parameterKinds = ExtensionEnumerants.selected(info, value).flatMap(_.parameterKinds)
-        decodeSpan(info.kind, offset, offset + 1, parameterKinds)
-      }
-    }
-
-    /** One operand of `outerKind` from `offset`, whose nested operands of `parts` start at `first`. */
-    private def decodeSpan(
-        outerKind: OperandKind,
-        offset: Int,
-        first: Int,
-        parts: Seq[OperandKind]
-    ): Either[InstructionDecodeError, (Operand, Int)] =
-      parts
-        .foldLeft[Either[InstructionDecodeError, Int]](Right(first)) { (next, part) =>
-          next.flatMap(current => decodeOne(part, current).map(_._2))
-        }
-        .map(next => Operand(outerKind, words.slice(offset, next).unsafe) -> next)
   }
 }

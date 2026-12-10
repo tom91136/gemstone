@@ -212,13 +212,14 @@ class IntelArithmeticSuite extends Suite {
   // __spirv_ConvertBF16ToFINTEL and __spirv_RoundFToTF32INTEL calls from OpenCL C
   private def conversions(body: String, count: Int): Vec[Long] = {
     val module = spv"""
-      OpCapability TernaryBitwiseFunctionINTEL
-      OpCapability BFloat16ConversionINTEL
-      OpCapability TensorFloat32RoundingINTEL
-      OpExtension "SPV_INTEL_ternary_bitwise_function"
-      OpExtension "SPV_INTEL_bfloat16_conversion"
-      OpExtension "SPV_INTEL_tensor_float32_conversion"
-      $openCL
+      ${openCLWith(
+        """OpCapability TernaryBitwiseFunctionINTEL
+          |OpCapability BFloat16ConversionINTEL
+          |OpCapability TensorFloat32RoundingINTEL""".stripMargin,
+        """OpExtension "SPV_INTEL_ternary_bitwise_function"
+          |OpExtension "SPV_INTEL_bfloat16_conversion"
+          |OpExtension "SPV_INTEL_tensor_float32_conversion"""".stripMargin
+      )}
       OpEntryPoint Kernel %main "intel"
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0
@@ -312,10 +313,11 @@ class IntelArithmeticSuite extends Suite {
 
   test("OpFDot2MixAcc32VALVE and OpFDot2MixAcc16VALVE sum binary16 products into the accumulator's width") {
     val module = spv"""
-      OpCapability DotProductFloat16AccFloat32VALVE
-      OpCapability DotProductFloat16AccFloat16VALVE
-      OpExtension "SPV_VALVE_mixed_float_dot_product"
-      $openCL
+      ${openCLWith(
+        """OpCapability DotProductFloat16AccFloat32VALVE
+          |OpCapability DotProductFloat16AccFloat16VALVE""".stripMargin,
+        "OpExtension \"SPV_VALVE_mixed_float_dot_product\""
+      )}
       OpEntryPoint Kernel %main "dot"
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0
@@ -358,11 +360,12 @@ class IntelArithmeticSuite extends Suite {
 
   test("OpFDot4MixAcc32VALVE sums E4M3 and E5M2 products into a binary32 accumulator with one rounding") {
     val module = spv"""
-      OpCapability Float8EXT
-      OpCapability DotProductFloat8AccFloat32VALVE
-      OpExtension "SPV_EXT_float8"
-      OpExtension "SPV_VALVE_mixed_float_dot_product"
-      $openCL
+      ${openCLWith(
+        """OpCapability Float8EXT
+          |OpCapability DotProductFloat8AccFloat32VALVE""".stripMargin,
+        """OpExtension "SPV_EXT_float8"
+          |OpExtension "SPV_VALVE_mixed_float_dot_product"""".stripMargin
+      )}
       OpEntryPoint Kernel %main "dot"
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0

@@ -12,6 +12,25 @@ import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
 
 class CollectiveSuite extends Suite {
+  private val collectiveCapabilities: String =
+    """OpCapability Groups
+      |OpCapability GroupNonUniformArithmetic
+      |OpCapability GroupNonUniformBallot
+      |OpCapability GroupNonUniformClustered
+      |OpCapability GroupNonUniformQuad
+      |OpCapability GroupNonUniformPartitionedEXT
+      |OpCapability GroupNonUniformRotateKHR
+      |OpCapability GroupUniformArithmeticKHR
+      |OpCapability SubgroupVoteKHR
+      |OpCapability SubgroupBallotKHR
+      |OpCapability SubgroupShuffleINTEL""".stripMargin
+  private val collectiveExtensions: String =
+    """OpExtension "SPV_KHR_shader_ballot"
+      |OpExtension "SPV_KHR_subgroup_vote"
+      |OpExtension "SPV_INTEL_subgroups"
+      |OpExtension "SPV_KHR_subgroup_rotate"
+      |OpExtension "SPV_EXT_shader_subgroup_partitioned"
+      |OpExtension "SPV_KHR_uniform_group_instructions"""".stripMargin
   private val Operations          = Seq("Reduce", "InclusiveScan", "ExclusiveScan")
   private val InclusiveOperations = Seq("Reduce", "InclusiveScan")
   private val BitwiseOperators    = Seq("And", "Or", "Xor")
@@ -506,7 +525,7 @@ class CollectiveSuite extends Suite {
     val module = spv"""
       OpCapability GroupNonUniform
       OpCapability GroupNonUniformBallot
-      $openCL
+      ${openCLWith(collectiveCapabilities, collectiveExtensions)}
       OpEntryPoint Kernel %main "collective" %gid %lane_id ${masks.map(mask => s"%${mask.toLowerCaseRoot}").mkString(
         " "
       )}
@@ -724,7 +743,7 @@ class CollectiveSuite extends Suite {
 
   test("only functions that reach a collective are marked collective") {
     val program = load(spv"""
-      $openCL
+      ${openCLWith(collectiveCapabilities, collectiveExtensions)}
       OpEntryPoint Kernel %plain "plain"
       OpEntryPoint Kernel %collective "collective"
       %void = OpTypeVoid
@@ -763,7 +782,7 @@ class CollectiveSuite extends Suite {
     * input at `%index`; the kernel stores `%result` at `slot`.
     */
   private def kernel(value: String, body: String, declarations: String = "", slot: String = "%index"): Module = spv"""
-    $openCL
+    ${openCLWith(collectiveCapabilities, collectiveExtensions)}
     OpEntryPoint Kernel %main "collective" %gid %lid
     OpDecorate %gid BuiltIn GlobalInvocationId
     OpDecorate %lid BuiltIn LocalInvocationIndex

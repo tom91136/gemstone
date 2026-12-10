@@ -10,13 +10,14 @@ import net.kurobako.gemstone.testing.*
   */
 class VendorMemorySuite extends Suite {
   private val module = spv"""
-    OpCapability MaskedGatherScatterINTEL
-    OpCapability PredicatedIOINTEL
-    OpCapability RawAccessChainsNV
-    OpExtension "SPV_INTEL_masked_gather_scatter"
-    OpExtension "SPV_INTEL_predicated_io"
-    OpExtension "SPV_NV_raw_access_chains"
-    $openCL
+    ${openCLWith(
+      """OpCapability MaskedGatherScatterINTEL
+        |OpCapability PredicatedIOINTEL
+        |OpCapability RawAccessChainsNV""".stripMargin,
+      """OpExtension "SPV_INTEL_masked_gather_scatter"
+        |OpExtension "SPV_INTEL_predicated_io"
+        |OpExtension "SPV_NV_raw_access_chains"""".stripMargin
+    )}
     OpEntryPoint Kernel %main "memory"
     %void = OpTypeVoid
     %bool = OpTypeBool

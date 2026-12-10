@@ -364,8 +364,7 @@ class OpenCLMathSuite extends Suite {
   )
     test(s"OpFmaKHR rounds once at width $width") {
       val module = spv"""
-        OpCapability FMAKHR
-        $openCL
+        ${openCLWith("OpCapability FMAKHR", "OpExtension \"SPV_KHR_fma\"")}
         OpEntryPoint Kernel %main "fma"
         %void = OpTypeVoid
         %float = OpTypeFloat $width

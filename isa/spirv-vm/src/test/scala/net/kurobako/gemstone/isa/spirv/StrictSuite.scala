@@ -11,6 +11,8 @@ import net.kurobako.gemstone.vm.*
 class StrictSuite extends Suite {
 
   private def reduction(body: String): Module = spv"""
+    OpCapability Shader
+    OpCapability GroupNonUniformShuffle
     $openCL
     OpEntryPoint Kernel %main "reduce" %builtin
     OpExecutionMode %main LocalSize 64 1 1
@@ -94,6 +96,8 @@ class StrictSuite extends Suite {
   }
 
   private def scalar(globals: String, locals: String, body: String): Module = spv"""
+    OpCapability Shader
+    OpCapability GroupNonUniformShuffle
     $openCL
     OpEntryPoint Kernel %main "reduce"
     OpExecutionMode %main LocalSize 4 1 1
@@ -222,6 +226,8 @@ class StrictSuite extends Suite {
   }
 
   private def shuffle(source: String): Module = spv"""
+    OpCapability Shader
+    OpCapability GroupNonUniformShuffle
     $openCL
     OpEntryPoint Kernel %main "reduce" %lid
     OpDecorate %lid BuiltIn LocalInvocationIndex
@@ -299,6 +305,8 @@ class StrictSuite extends Suite {
   }
 
   private def zeroed(initialiser: String): Module = spv"""
+    OpCapability Shader
+    OpCapability GroupNonUniformShuffle
     $openCL
     OpEntryPoint Kernel %main "reduce" %builtin
     OpExecutionMode %main LocalSize 64 1 1
@@ -345,6 +353,8 @@ class StrictSuite extends Suite {
   }
 
   private def globalKernel(entry: String, body: String): Module = spv"""
+    OpCapability Shader
+    OpCapability GroupNonUniformShuffle
     $openCL
     OpEntryPoint Kernel %main $entry
     OpExecutionMode %main LocalSize 1 1 1
@@ -430,7 +440,7 @@ class StrictSuite extends Suite {
     buffers.launch(globalRead, "gread", Some(checked))
     assertEquals(checked.reports.map(_.kind), Vector(StrictMonitor.Kind.Uninitialised))
     assert(checked.reports.head.detail.contains(s"allocation ${buffers.source.raw}"), checked.reports.head.detail)
-    assertEquals(checked.reports.head.instruction, 23L)
+    assertEquals(checked.reports.head.instruction, 25L)
   }
 
   test("an atomic on a global allocation that nothing wrote reports the atomic") {
@@ -439,7 +449,7 @@ class StrictSuite extends Suite {
     buffers.launch(globalAtomic, "gatomic", Some(checked))
     assertEquals(
       checked.reports.map(finding => (finding.kind, finding.instruction)),
-      Vector((StrictMonitor.Kind.Uninitialised, 23L))
+      Vector((StrictMonitor.Kind.Uninitialised, 25L))
     )
   }
 

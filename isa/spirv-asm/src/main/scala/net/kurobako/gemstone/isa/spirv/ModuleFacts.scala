@@ -46,14 +46,17 @@ private[spirv] object CapabilitySet {
   }
 }
 
-/** What the checks of one module consult, built once: its version, declared capabilities and extensions, and the
-  * instruction that defines each id.
+/** What the checks of one module consult, built once: its version, declared capabilities and extensions, the
+  * instruction that defines each id, the ids declared by `OpTypeForwardPointer`, and the integer widths the decoder
+  * needs to split operands.
   */
 private[spirv] final class ModuleFacts private (
     val version: Int,
     val capabilities: CapabilitySet,
     val extensions: Set[String],
-    val definitions: mutable.HashMap[Int, Int]
+    val definitions: scala.collection.Map[Int, Int],
+    val forwardPointers: Map[Int, Int],
+    val widths: Map[Word, Int]
 ) {
   def hasAnyExtension(names: Vec[String]): Boolean = names.exists(extensions.contains)
 
@@ -66,10 +69,12 @@ private[spirv] object ModuleFacts {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   def of(module: Module): ModuleFacts = {
-    val declaredCapabilities = mutable.ArrayBuffer.empty[Int]
-    val extensions           = mutable.HashSet.empty[String]
-    val definitions          = mutable.HashMap.empty[Int, Int]
-    var index                = 0
+    val declaredCapabilities   = mutable.ArrayBuffer.empty[Int]
+    val extensions             = mutable.HashSet.empty[String]
+    val definitions            = mutable.HashMap.empty[Int, Int]
+    val forwardPointers        = mutable.HashMap.empty[Int, Int]
+    var widths: Map[Word, Int] = Map.empty
+    var index                  = 0
     while (index < module.instructions.length) {
       val instruction = module.instructions(index)
       instruction match {
@@ -84,15 +89,24 @@ private[spirv] object ModuleFacts {
         if (operand.kind == OperandKind.IdResult) {
           val _ = definitions.getOrElseUpdate(Operand.id(operand), index)
         }
+        if (
+          operand.kind.category == OperandKind.Category.Id && instruction.definition ==
+            Instruction.Definition.TypeForwardPointer
+        ) {
+          val _ = forwardPointers.getOrElseUpdate(Operand.id(operand), index)
+        }
         position += 1
       }
+      widths = ISA.recordWidths(widths, instruction)
       index += 1
     }
     ModuleFacts(
       version(module),
       CapabilitySet.of(declaredCapabilities),
       extensions.toSet,
-      definitions
+      definitions,
+      forwardPointers.toMap,
+      widths
     )
   }
 }

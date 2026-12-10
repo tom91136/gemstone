@@ -128,7 +128,7 @@ class ExecutionControlFlowSuite extends Suite {
 
   test("indirect function call rejects a pointer from another program") {
     val module = spv"""
-      $openCL
+      ${openCLWith("OpCapability FunctionPointersINTEL", "OpExtension \"SPV_INTEL_function_pointers\"")}
       OpEntryPoint Kernel %main "indirect"
       OpName %helper "helper"
       OpName %not_a_function "not_a_function"
@@ -175,8 +175,7 @@ class ExecutionControlFlowSuite extends Suite {
   // SPV_INTEL_function_pointers: icpx -fsycl -Xclang -fsycl-allow-func-ptr emits these constants for function pointers
   test("OpConstantFunctionPointerINTEL calls its function, in direct execution and in a bound namespace") {
     val module = spv"""
-      OpCapability FunctionPointersINTEL
-      $openCL
+      ${openCLWith("OpCapability FunctionPointersINTEL", "OpExtension \"SPV_INTEL_function_pointers\"")}
       OpEntryPoint Kernel %main "select"
       %void = OpTypeVoid
       %uint = OpTypeInt 32 0
@@ -307,9 +306,7 @@ class ExecutionControlFlowSuite extends Suite {
 
   test("OpExpectKHR yields its value and OpAssumeTrueKHR has no effect") {
     val module = spv"""
-      OpCapability ExpectAssumeKHR
-      OpExtension "SPV_KHR_expect_assume"
-      $openCL
+      ${openCLWith("OpCapability ExpectAssumeKHR", "OpExtension \"SPV_KHR_expect_assume\"")}
       OpEntryPoint Kernel %main "hints"
       %void = OpTypeVoid
       %bool = OpTypeBool

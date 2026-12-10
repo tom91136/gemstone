@@ -10,12 +10,13 @@ import net.kurobako.gemstone.vm.*
 class CooperativeMatrixCallSuite extends Suite {
 
   private def assembled(declarations: String, body: String, functions: String): Module = spv"""
-    OpCapability CooperativeMatrixKHR
-    OpCapability CooperativeMatrixPerElementOperationsNV
-    OpCapability CooperativeMatrixReductionsNV
-    OpExtension "SPV_KHR_cooperative_matrix"
-    OpExtension "SPV_NV_cooperative_matrix2"
-    $openCL
+    ${openCLWith(
+      """OpCapability CooperativeMatrixKHR
+        |OpCapability CooperativeMatrixPerElementOperationsNV
+        |OpCapability CooperativeMatrixReductionsNV""".stripMargin,
+      """OpExtension "SPV_KHR_cooperative_matrix"
+        |OpExtension "SPV_NV_cooperative_matrix2"""".stripMargin
+    )}
     OpEntryPoint Kernel %main "main"
     %void = OpTypeVoid
     %uint = OpTypeInt 32 0

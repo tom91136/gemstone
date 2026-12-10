@@ -346,42 +346,78 @@ class SPIRVKernel(instance: SPIRVKernel.Instance) {
     s"OpDecorate %result FPRoundingMode ${rounding(mode)}"
   }) ++ Vec.from(Option.when(instance.signature.saturated)("OpDecorate %result SaturatedConversion"))
 
+  /** The extended instruction set's own capability requirements for the instance, if it has any. */
+  private val extendedCapabilities: Vec[String] =
+    instance.extendedSet.fold(Vec.empty[String])(set =>
+      ExtendedInstruction.grammar.get(set).flatMap(_.get(name)).fold(Vec.empty[String])(_.capabilities)
+    )
+
+  private val instructionRequirements: Option[InstructionRequirements] =
+    InstructionRequirements.all.get(instance.instruction.opcodeNumber.toInt)
+
+  private val instructionCapabilities: Vec[String] =
+    instructionRequirements.fold(Vec.empty[String])(_.capabilities)
+
+  /** The newest version the instruction exists in, capped at the grammar's version. */
+  private val chosenVersion: Int =
+    instructionRequirements.map(_.lastVersionValue).filter(_ < 262).getOrElse(262)
+
+  private val versionLine: Vec[String] =
+    if (chosenVersion == 262) Vec.empty
+    else Vec(s"; Version: ${chosenVersion / 256}.${chosenVersion % 256}")
+
+  private val capabilityEnumerants: Vec[OperandEnumerant] =
+    Instruction.operandKinds.get(OperandKind.Capability).fold(Vec.empty[OperandEnumerant])(_.enumerants)
+
+  private def available(name: String): Boolean =
+    capabilityEnumerants.find(_.name.raw == name).forall(enumerant =>
+      enumerant.minVersion <= chosenVersion || enumerant.extensions.nonEmpty
+    )
+
   private val capabilities =
-    if (shader) Vec("Shader", "Int8", "Int16", "Int64", "Float16", "Float64")
-    else
-      Vec(
-        "Addresses",
-        "Kernel",
-        "Int8",
-        "Int16",
-        "Int64",
-        "Float16",
-        "Float64",
-        "Float8EXT",
-        "Int64Atomics",
-        "Vector16",
-        "DotProduct",
-        "DotProductInputAll",
-        "DotProductInput4x8Bit",
-        "DotProductInput4x8BitPacked",
-        "AtomicFloat16AddEXT",
-        "AtomicFloat32AddEXT",
-        "AtomicFloat64AddEXT",
-        "AtomicFloat16MinMaxEXT",
-        "AtomicFloat32MinMaxEXT",
-        "AtomicFloat64MinMaxEXT",
-        "IntegerFunctions2INTEL",
-        "TernaryBitwiseFunctionINTEL",
-        "BFloat16ConversionINTEL",
-        "TensorFloat32RoundingINTEL",
-        "DotProductFloat16AccFloat32VALVE",
-        "DotProductFloat16AccFloat16VALVE",
-        "DotProductFloat8AccFloat32VALVE",
-        "PoisonFreezeKHR",
-        "BitcastExtractEXT",
-        "CooperativeMatrixKHR",
-        "CooperativeMatrixNV"
+    ((if (shader) Vec("Shader", "Int8", "Int16", "Int64", "Float16", "Float64")
+      else
+        Vec(
+          "Addresses",
+          "Kernel",
+          "Int8",
+          "Int16",
+          "Int64",
+          "Float16",
+          "Float64",
+          "Float8EXT",
+          "Int64Atomics",
+          "Vector16",
+          "DotProduct",
+          "DotProductInputAll",
+          "DotProductInput4x8Bit",
+          "DotProductInput4x8BitPacked",
+          "AtomicFloat16AddEXT",
+          "AtomicFloat32AddEXT",
+          "AtomicFloat64AddEXT",
+          "AtomicFloat16MinMaxEXT",
+          "AtomicFloat32MinMaxEXT",
+          "AtomicFloat64MinMaxEXT",
+          "IntegerFunctions2INTEL",
+          "TernaryBitwiseFunctionINTEL",
+          "BFloat16ConversionINTEL",
+          "TensorFloat32RoundingINTEL",
+          "DotProductFloat16AccFloat32VALVE",
+          "DotProductFloat16AccFloat16VALVE",
+          "DotProductFloat8AccFloat32VALVE",
+          "PoisonFreezeKHR",
+          "BitcastExtractEXT",
+          "CooperativeMatrixKHR",
+          "CooperativeMatrixNV"
+        )) ++ instructionCapabilities ++ extendedCapabilities).filter(available)
+
+  /** The extensions that enable the declared capabilities. */
+  private val capabilityExtensions: Vec[String] =
+    Instruction.operandKinds.get(OperandKind.Capability).fold(Vec.empty[String])(
+      _.enumerants.flatMap(enumerant =>
+        if (capabilities.contains(enumerant.name.raw)) enumerant.extensions else Vec.empty[String]
       )
+    ).distinct
 
   val text: String = {
     val parameterLines = parameterList.result().map(_._2).filter(_.nonEmpty)
@@ -395,18 +431,21 @@ class SPIRVKernel(instance: SPIRVKernel.Instance) {
     types("%void") = "OpTypeVoid"
     val signature = parameterLines.map(_.split(' ').last)
     types("%fn") = s"OpTypeFunction %void${if (shader) "" else " %pout"}${signature.map(" " + _).mkString}"
-    (capabilities.map(capability => s"OpCapability $capability") ++
+    (versionLine ++ capabilities.map(capability => s"OpCapability $capability") ++
+      capabilityExtensions.map(extension => s"OpExtension \"$extension\"") ++
       instance.extendedSet.map(set => s"%ext = OpExtInstImport \"$set\"") ++
       Vec(
         if (shader) "OpMemoryModel Logical GLSL450"
         else s"OpMemoryModel ${if (physical32) "Physical32" else "Physical64"} OpenCL",
         if (shader) "OpEntryPoint GLCompute %main \"main\" %data" else "OpEntryPoint Kernel %main \"main\""
       ) ++
+      Vec.from(Option.when(shader)("OpExecutionMode %main LocalSize 1 1 1")) ++
+      Vec("OpName %result \"result\"") ++
       (if (shader)
-         Vec("OpExecutionMode %main LocalSize 1 1 1", "OpDecorate %block Block") ++
+         Vec("OpDecorate %block Block") ++
            slotTypes.indices.map(at => s"OpMemberDecorate %block $at Offset ${at * 8}") ++
            Vec("OpDecorate %data DescriptorSet 0", "OpDecorate %data Binding 0")
-       else Vec.empty[String]) ++ Vec("OpName %result \"result\"") ++ decorations ++
+       else Vec.empty[String]) ++ decorations ++
       types.toVec.map((name, declaration) => s"$name = $declaration") ++
       constants.toVec.map((name, declaration) => s"$name = $declaration") ++
       sized.toVec.map((name, declaration) => s"$name = $declaration") ++
