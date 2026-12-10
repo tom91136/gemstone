@@ -557,7 +557,6 @@ function(hecbench_invocation_data source benchmark directory tree output_paths o
   set(${output_missing} "${missing}" PARENT_SCOPE)
 endfunction()
 
-# Build.cmake runs as its own CMake process, so model flags set in this project's cache reach it only as -D arguments.
 function(hecbench_model_script_arguments output)
   set(arguments)
   foreach(variable IN ITEMS CONFORMANCE_HECBENCH_SYCL_TARGET CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND
@@ -601,12 +600,13 @@ function(hecbench_nested_configure_arguments source build model arch cxxopts fmt
     endif()
   elseif(model STREQUAL "sycl")
     list(APPEND model_arguments -DHECBENCH_ENABLE_SYCL=ON)
-    if(DEFINED CONFORMANCE_HECBENCH_SYCL_TARGET AND NOT CONFORMANCE_HECBENCH_SYCL_TARGET STREQUAL "")
-      list(APPEND model_arguments "-DHECBENCH_SYCL_TARGET=${CONFORMANCE_HECBENCH_SYCL_TARGET}")
-    endif()
-    if(DEFINED CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND AND NOT CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND STREQUAL "")
-      list(APPEND model_arguments "-DHECBENCH_SYCL_TARGET_BACKEND=${CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND}")
-    endif()
+    foreach(variable IN ITEMS CONFORMANCE_HECBENCH_SYCL_TARGET CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND)
+      if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
+        string(REPLACE ";" "\\;" escaped "${${variable}}")
+        string(REGEX REPLACE "^CONFORMANCE_HECBENCH_" "HECBENCH_" name "${variable}")
+        list(APPEND model_arguments "-D${name}=${escaped}")
+      endif()
+    endforeach()
   elseif(model STREQUAL "omp")
     list(APPEND model_arguments -DHECBENCH_ENABLE_OPENMP=ON)
     foreach(variable IN ITEMS CONFORMANCE_HECBENCH_OMP_TARGET CONFORMANCE_HECBENCH_OMP_TARGET_BACKEND)
@@ -623,11 +623,11 @@ function(hecbench_nested_configure_arguments source build model arch cxxopts fmt
     "-DCMAKE_C_FLAGS=${c_flags}"
     "-DCMAKE_CXX_FLAGS=${cxx_flags}"
     -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
-    ${model_arguments}
+    "${model_arguments}"
     -DHECBENCH_ENABLE_TESTING=OFF
     "-DFETCHCONTENT_SOURCE_DIR_CXXOPTS=${cxxopts}"
     "-DFETCHCONTENT_SOURCE_DIR_FMT=${fmt}"
-    ${flag_arguments})
+    "${flag_arguments}")
   set(${output} "${arguments}" PARENT_SCOPE)
 endfunction()
 
