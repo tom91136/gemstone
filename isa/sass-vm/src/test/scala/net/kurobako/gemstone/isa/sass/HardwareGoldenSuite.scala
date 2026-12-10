@@ -2167,4 +2167,71 @@ class HardwareGoldenSuite extends Suite {
     test(s"sm_90 hardware: minmax_pred $name as $body".fail) {
       check(90, Vec("R0", "R9"), body, Vec("R9", "R7"), table)
     }
+
+  // x1e GTX 1050 Ti Max-Q sm_61, driver 580.196.07, 2026-12-10: extended IMNMX condition codes
+  private val imnmxXhiSm61 = rows(
+    """
+      |220fbcb0 33c21388 0cb1e29e 4c0cdd9c -> 220fbcb0 0cb1e29e 0cb1e29e
+      |ac097325 1ff445b8 0c727eb3 0becda92 -> 1ff445b8 0becda92 0becda92
+      |a7b9f8ea d1ea9a6f 377af6ae 20e5eaec -> a7b9f8ea 20e5eaec 377af6ae
+      |ff5514f7 042d3dd3 8b1cc660 90484d29 -> 042d3dd3 8b1cc660 90484d29
+      |3fded6f9 40e3033e c4283ee1 26925ca1 -> 3fded6f9 c4283ee1 c4283ee1
+      |f77cfc38 2d71e580 626b77e1 9eb88edb -> 2d71e580 9eb88edb 9eb88edb
+      |91a39818 2e0fd3a0 801d04e7 75ec886f -> 2e0fd3a0 801d04e7 75ec886f
+      |e8b3e0a9 6ff4397c 6359e059 e57095d6 -> 6ff4397c e57095d6 e57095d6
+      |00fe5ad2 7fffffff a2477275 00000000 -> 00fe5ad2 a2477275 a2477275
+      |01198ac3 ffffed7a 00000000 fffa53f3 -> 01198ac3 fffa53f3 00000000
+      |ff6b1909 5868da95 001ee400 83f14a33 -> 5868da95 83f14a33 83f14a33
+      |00000000 ace25ccd ffffea51 ffffffaf -> 00000000 ffffea51 ffffea51
+      |0004d9ba 00000064 00000000 fffffffd -> 00000064 fffffffd fffffffd
+      |3b2bd59f 000001d4 00000000 095e374e -> 000001d4 00000000 095e374e
+      |fffffdbd 80032fed 80000000 000000ff -> 80032fed 80000000 000000ff
+      |048b4946 9bda57f3 00000f97 f2c2a04b -> 048b4946 f2c2a04b 00000f97
+      |"""
+  )
+
+  test("sm_61 hardware: IMNMX.XHI without a condition-code destination leaves the flags IMNMX.XLO reads") {
+    check(
+      61,
+      Vec("R8", "R9", "R10", "R11"),
+      "IMNMX.U32.XHI R12.CC, R8, R9, PT; IMNMX.XHI R13, R10, R11, PT; IMNMX.U32.XLO R15, R10, R11, PT",
+      Vec("R12", "R13", "R15"),
+      imnmxXhiSm61
+    )
+  }
+
+  // x1e GTX 1050 Ti Max-Q sm_61, driver 580.196.07, 2026-12-10: legacy floating set with a register condition-code
+  // destination
+  private val fsetCcSm61 = rows(
+    """
+      |be651aa5 37a531c4 9da9a787 fd7ff8f5 -> ffffffff 00000002 00000000 00000001 00000002
+      |40000000 bd8516dd ff800000 7ff9229f -> ffffffff 00000002 00000000 00000001 00000001
+      |40dd2dba 2f4a8490 3a1102ac ff90c280 -> ffffffff 00000002 00000000 00000001 00000001
+      |778ffc8a bded4c54 b9168777 7d880047 -> 00000000 00000001 00000000 00000001 00000001
+      |c8d5c2ff 81afdfea bc4c25b0 0190f7fc -> 00000000 00000001 00000000 00000001 00000001
+      |c647f42d 4400270a bf202ac1 d953b237 -> ffffffff 00000002 00000000 00000001 00000002
+      |6daead14 d063801a b54683f0 fe9abd63 -> ffffffff 00000002 00000000 00000001 00000002
+      |43c9c381 cac0cd4f bc5a1138 7ecadeea -> 00000000 00000001 00000000 00000001 00000001
+      |3e3a438d 3f5f53ed 3f2f8847 3f28fabc -> ffffffff 00000002 00000000 00000001 00000002
+      |3f2876a1 3eb3079f 3e1991b0 3f5b3166 -> 00000000 00000001 00000000 00000001 00000001
+      |3f537286 3f04e09d 3f1a6ea3 3eb2e5f1 -> ffffffff 00000002 00000000 00000001 00000002
+      |3e875e0a 3f37b2cf 3dcaabdf 3f2a9dc0 -> 00000000 00000001 00000000 00000001 00000001
+      |3e4799ed 3e5fe870 3e8fd3ea 3bf5c578 -> ffffffff 00000002 00000000 00000001 00000002
+      |3ef38177 3f0cfacd 3eaf6fff 3f76e4ce -> 00000000 00000001 00000000 00000001 00000001
+      |3f56a94b 3f748ee3 3e4228b4 3eed358e -> 00000000 00000001 00000000 00000001 00000001
+      |3f20c43c 3ebff3b6 3eaae982 3f76aa42 -> 00000000 00000001 00000000 00000001 00000001
+      |"""
+  )
+
+  test("sm_61 hardware: FSET and DSET with a register condition-code destination define the saved nibble") {
+    check(
+      61,
+      Vec("R8", "R9", "R10", "R11"),
+      "ISET.EQ.AND RZ.CC, R8, R9, PT; FSET.GTU.AND R12.CC, R10, R11, PT; P2R R13, CC, RZ, 0xf; " +
+        "ISET.EQ.AND RZ.CC, R8, R9, PT; DSET.NEU.AND R14.CC, R8, R10, !PT; P2R R15, CC, RZ, 0xf; " +
+        "ISET.EQ.AND RZ.CC, R8, R9, PT; FSET.GT.AND RZ.CC, R10, R11, PT; P2R R16, CC, RZ, 0xf",
+      Vec("R12", "R13", "R14", "R15", "R16"),
+      fsetCcSm61
+    )
+  }
 }

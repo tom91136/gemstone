@@ -30,7 +30,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 6 | gfx90a image capability in the device model | `native/hsa/include/gemstone/hsa/device_model.hpp` | S | done |
 | 7 | Multiple emulated devices | emulator, all shims | L | done, with limits |
 | 8 | Legacy `LEA.HI.X` auxiliary predicate | `isa/sass-vm` | M | done |
-| 9 | Legacy SASS semantics without hardware evidence | `isa/sass-vm` | M | blocked on hardware |
+| 9 | Legacy SASS semantics without hardware evidence | `isa/sass-vm` | M | open; sm_35 forms blocked on hardware |
 | 10 | Explorer entry for `warpPartition` | `explorer` | XS | done |
 | 11 | Device-lost and fault stickiness outside HIP | `native/levelzero`, `native/opencl` | S | done |
 | 12 | Smaller items | various | XS | done; verification below |
@@ -68,13 +68,13 @@ Limits, see item 14.
 
 Done. Cache-hinted generic memory (`CV`, `WT`), MUFU, BFI, PRMT, SHF and ISET scalar forms, control-flow-target windows, call-frame proofs, the sm_50 `FSET`/`DSET` zero-flag combine, the copy-form `LEA.HI.X` predicate read by a branch guard (cuSPARSE coomm and spgemm choosing a global or shared atomic; the predicate is the same global-space test as the window form), `IMNMX.XHI`, and `FSET`/`DSET` with a condition-code register destination (`LegacyAddressRewrite.scala`, `LegacyFlowGraph.scala`, `VMIntegerCompiler.scala`, `VMFloatingCompiler.scala`; `GenericMemorySuite`, `ConditionCodeSuite`, `MinMaxSuite`, `LegacyVideoSuite`). All 3997 kernels in the 107 sm_50 cuSPARSE cubins build. The four sm_60 libcudacxx programs pass emulated.
 
-Inferred without hardware evidence (item 9): the copy-form predicate meaning, `IMNMX.XHI` without `.CC` leaving the flags alone, and `FSET`/`DSET` register `.CC` following `ISET.CC`; the last form occurs in no shipped cubin, so its tests are synthetic. BRX indirect calls push empty frames and `RET` does not record the BRX return site; the proof stays conservative there.
+Hardware evidence (x1e GTX 1050 Ti Max-Q, sm_61, driver 580.196.07, 2026-12-10): `FSET` and `DSET` with a register `.CC` destination write the mask and condition-code nibble the emulator models, and a bare `IMNMX.XHI` leaves the flags a following `IMNMX.U32.XLO` reads (`HardwareGoldenSuite` "sm_61 hardware: FSET and DSET with a register condition-code destination define the saved nibble", "sm_61 hardware: IMNMX.XHI without a condition-code destination leaves the flags IMNMX.XLO reads"). The copy-form predicate meaning stays inferred: the ptxas window test takes the global path for a global pointer on the card, but hand-assembled SASS reads the predicate as 0 for the same address, so the raw predicate value is not yet reproducible. BRX indirect calls push empty frames and `RET` does not record the BRX return site; the proof stays conservative there.
 
 A wider probe across architectures found library kernels using `TEX.LZ` with a handle outside the kernel arguments (about 1142 kernels), `CCTL.E.IV` (322), `SGXT.U32` (108) and `SR_SWINLO` (44). None of them is known to be reached by a program the conformance suite runs.
 
 ## 9. Legacy SASS semantics
 
-`ISETP`/`CSETP.NEU` after `ISET.CC` and `IADD3.CC` follow inferred semantics without hardware evidence; the sm_35 trap-mode listing in the texture fixtures has an unexplained instruction. Exclusive WARPSYNC groups run one at a time to the convergence barrier on hardware (RTX 4060 Ti, sm_89, driver 620.85.02), and the NVIDIA interpreter now pins a group of an exclusive partition until a convergence barrier spans it (`WarpSuite` "hardware: exclusive WARPSYNC groups run one at a time to the convergence barrier"). Confirm the remaining forms on sm_35 to sm_70 hardware when available.
+`ISETP`/`CSETP.NEU` after `ISET.CC` and `IADD3.CC` stay inferred: on the sm_61 card `ISETP.NE` with `RZ` operands follows the zero flag where the emulator compares the operands, and the emulator rejects `IADD3 RZ.CC` outright, so the model and the encoding relation need sm_35 to sm_70 hardware and the probe kit. The sm_35 trap-mode listing in the texture fixtures stays unexplained: no reachable card runs sm_35 code. Exclusive WARPSYNC groups run one at a time to the convergence barrier on hardware (RTX 4060 Ti, sm_89, driver 620.85.02), and the NVIDIA interpreter now pins a group of an exclusive partition until a convergence barrier spans it (`WarpSuite` "hardware: exclusive WARPSYNC groups run one at a time to the convergence barrier").
 
 ## 12. Smaller items
 
