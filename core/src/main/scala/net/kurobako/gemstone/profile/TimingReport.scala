@@ -59,7 +59,7 @@ object TimingReport {
           "text"   -> value.instruction.text
         )
         value.instruction.function.foreach(name => line("function") = name.raw)
-        value.instruction.address.foreach(address => line("address") = address.raw.toDouble)
+        value.instruction.address.foreach(address => line("address") = ujson.Str(address.raw.toString))
         line
     }
     (launch +: instructions).map(ujson.write(_))

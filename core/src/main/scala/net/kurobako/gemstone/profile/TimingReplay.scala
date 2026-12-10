@@ -144,33 +144,45 @@ object TimingReplay {
 
   private val PipeCount = Pipe.values.length
 
+  /** Wait-counter classes a memory operation can belong to: the nine of [[AsyncKind.WaitCounter]]. */
+  private val CounterClasses = 9
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class Warp(val index: Int, val partition: Int, val workgroup: Coordinates, val steps: Vec[Step]) {
-    var position: Int                    = 0
-    var next: Long                       = 0L
-    var block: Option[Block]             = None
-    var done: Boolean                    = false
-    val ready: mutable.Map[String, Long] = mutable.Map.empty[String, Long]
-    val pending: Array[Long]             = Array.fill(Stall.values.length)(0L)
+    var position: Int                                 = 0
+    var next: Long                                    = 0L
+    var block: Option[Block]                          = None
+    var done: Boolean                                 = false
+    val ready: mutable.Map[String, Long]              = mutable.Map.empty[String, Long]
+    val pending: Array[Long]                          = Array.fill(Stall.values.length)(0L)
+    val outstanding: Array[mutable.ArrayBuffer[Long]] =
+      Array.fill(TimingReplay.CounterClasses)(mutable.ArrayBuffer.empty[Long])
 
     def current: Step = steps(position)
   }
 
   private sealed trait Block
-  private case class WaitBarrier(target: Long, phase: Long) extends Block
-  private case class WaitGroups(count: Long)                extends Block
-  private case class Parked(target: Long)                   extends Block
+  private case class WaitBarrier(target: Long, phase: Long, deadline: Long) extends Block
+  private case class WaitGroups(count: Long)                                extends Block
+  private case class WaitCounter(counter: Int, count: Long)                 extends Block
+  private case class Parked(target: Long)                                   extends Block
 
+  /** One mbarrier's state: the arrival count a phase expects (from `mbarrier.init`), the arrivals and transaction bytes
+    * it has seen, and the phases it completed. A phase completes when its arrivals and its transaction bytes are both
+    * satisfied, and completions are applied only to the phase that was current when their transfer began.
+    */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class BarrierState {
+    var expectedArrivals: Long = 1L
     var arrivals: Long         = 0L
     var expected: Long         = 0L
     var completed: Long        = 0L
     var phase: Long            = 0L
-    var required: Option[Long] = None
 
-    def arrive(bytes: Long): Unit = {
-      arrivals += 1L
+    def init(count: Long): Unit = expectedArrivals = math.max(1L, count)
+
+    def arrive(count: Long, bytes: Long): Unit = {
+      arrivals += count
       expected += bytes
       settle()
     }
@@ -185,25 +197,30 @@ object TimingReplay {
       settle()
     }
 
-    /** Fixes the arrival count of a phase from the first wait that needs it. */
-    def need(): Unit = {
-      if (required.isEmpty) required = Some(if (arrivals > 0L) arrivals else 1L)
-      settle()
-    }
-
     private def settle(): Unit =
-      if (required.fold(false)(arrivals >= _) && completed >= expected) {
-        arrivals = 0L
-        expected = 0L
+      while (arrivals >= expectedArrivals && completed >= expected && (arrivals > 0L || expected > 0L)) {
+        arrivals -= expectedArrivals
+        expected -= completed
         completed = 0L
         phase += 1L
       }
 
-    /** Whether a wait for `waiting` has been satisfied: a parity wait passes once the phase parity differs, and a plain
-      * phase wait once that phase completed.
+    /** Whether a wait for `waiting` has been satisfied: a parity wait passes once the phase of that parity completed,
+      * and a plain phase wait once that phase completed.
       */
     def satisfied(waiting: Long): Boolean =
-      if (waiting < 2L) phase % 2L != waiting else phase > waiting
+      if (waiting < 2L) phase > waiting && phase % 2L != waiting else phase > waiting
+  }
+
+  /** One workgroup barrier: the warps that arrived in each phase. A phase releases when every warp of the workgroup
+    * still running has arrived, and the next arrival starts the next phase.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private final class ParkState {
+    var arrived: Set[Int] = Set.empty
+
+    def arrive(warp: Int, complete: Boolean): Unit =
+      arrived = if (complete) Set(warp) else arrived + warp
   }
 
   private final class Demand(val resource: Int, val cycles: Long, val source: Architecture.Source)
@@ -327,13 +344,13 @@ object TimingReplay {
       architecture: Architecture,
       instruction: ProfileStream.Instruction,
       step: Step
-  ): (Long, Option[ProfileReport.Tier]) = {
+  ): (Long, Option[Architecture.Source]) = {
     val spaces = step.accesses.iterator.map(_.space).filterNot(_ == Space.Constant).toSet
     val tiers  = Vec(
       Option.when(spaces.contains(Space.Shared))(architecture.latency.shared),
       Option.when(spaces.exists(_ != Space.Shared))(architecture.latency.global._1)
     ).flatten
-    val memory = tiers.maxByOption(_.value).map(tier => (math.round(tier.value), architecture.latency.global._2))
+    val memory = tiers.maxByOption(_.value).map(tier => (math.round(tier.value), tier.source))
     val table  = NvidiaLatency.producer(instruction.text).flatMap { producer =>
       NvidiaLatency.sm(architecture).flatMap { sm =>
         NvidiaLatency
@@ -343,8 +360,8 @@ object TimingReplay {
       }
     }
     memory match {
-      case Some((cycles, tier)) => (cycles, Some(tier))
-      case None                 =>
+      case Some((cycles, source)) => (cycles, Some(source))
+      case None                   =>
         val cycles = table
           .orElse(instruction.pipe.flatMap(pipe => architecture.pipeLatency.get(pipe)).map(_.value))
           .orElse(instruction.schedule.map(_.plannedCycles))
@@ -367,7 +384,9 @@ object TimingReplay {
     val collect = Collect()
     stream.foreach(collect)
     collect.finish()
-    val resident   = occupancy.fold(placement.fold(1)(_.warpsPerPartition.sum))(_.subgroups)
+    val resident = occupancy
+      .orElse(stream.resources.map(resources => Occupancy.of(architecture.limits, resources)))
+      .fold(placement.fold(1)(_.warpsPerPartition.sum))(_.subgroups)
     val chosen     = choose(collect.units, resident)
     val partitions = architecture.limits.partitions.value
     val spread     = placement
@@ -387,14 +406,12 @@ object TimingReplay {
       units: Vector[((Coordinates, Int), Vec[Step])],
       resident: Int
   ): Vector[((Coordinates, Int), Vec[Step])] = {
-    val byWorkgroup = units
-      .groupBy(_._1._1)
-      .toVector
-      .sortBy(_._2.map(_._1._2).min)
-      .map(_._2.sortBy(_._1._2))
-    val kept   = mutable.ArrayBuffer.empty[((Coordinates, Int), Vec[Step])]
-    var taken  = 0
-    val groups = byWorkgroup.iterator
+    val grouped = mutable.LinkedHashMap.empty[Coordinates, mutable.ArrayBuffer[((Coordinates, Int), Vec[Step])]]
+    units.foreach(entry => grouped.getOrElseUpdate(entry._1._1, mutable.ArrayBuffer.empty) += entry)
+    val byWorkgroup = grouped.valuesIterator.map(_.sortBy(_._1._2).toVector).toVector
+    val kept        = mutable.ArrayBuffer.empty[((Coordinates, Int), Vec[Step])]
+    var taken       = 0
+    val groups      = byWorkgroup.iterator
     while (groups.hasNext && taken < resident) {
       val group = groups.next()
       val room  = resident - taken
@@ -418,7 +435,6 @@ object TimingReplay {
   ): Result = {
     val rates      = architecture.throughput
     val partitions = architecture.limits.partitions.value
-    val slots      = math.max(1.0, rates.issues.value / partitions).toInt
     val members    = Vec.tabulate(partitions)(p => warps.filter(_.partition == p))
     val pointers   = Array.fill(partitions)(0)
 
@@ -427,10 +443,10 @@ object TimingReplay {
     val sources: mutable.Set[Architecture.Source]           =
       mutable.Set(rates.issues.source, architecture.limits.partitions.source)
     val barriers: mutable.Map[(Coordinates, Long), BarrierState] = mutable.Map.empty
-    val arrivals: mutable.Map[(Coordinates, Long), Long]         = mutable.Map.empty
+    val parks: mutable.Map[(Coordinates, Long), ParkState]       = mutable.Map.empty
 
-    val barrierDone: mutable.ArrayBuffer[(Long, Coordinates, Long, Long)] = mutable.ArrayBuffer.empty
-    val transferEnds: mutable.ArrayBuffer[Long]                           = mutable.ArrayBuffer.empty
+    val barrierDone: mutable.ArrayBuffer[(Long, Coordinates, Long, Long, Long)] = mutable.ArrayBuffer.empty
+    val transferEnds: mutable.ArrayBuffer[Long]                                 = mutable.ArrayBuffer.empty
     val groupFlight: Array[mutable.ArrayBuffer[Long]] = Array.fill(warps.size)(mutable.ArrayBuffer.empty)
     val groupDone: Array[mutable.ArrayBuffer[Long]]   = Array.fill(warps.size)(mutable.ArrayBuffer.empty)
     var barrierHead                                   = 0
@@ -450,9 +466,11 @@ object TimingReplay {
     var waitCycles     = 0L
     var concurrency    = 0
     var buffers        = Set.empty[(Long, Long)]
-    var truncated      = false
+    var carry          = 0.0
+    var rotation       = 0
 
     def barrier(key: (Coordinates, Long)): BarrierState = barriers.getOrElseUpdate(key, BarrierState())
+    def park(key: (Coordinates, Long)): ParkState       = parks.getOrElseUpdate(key, ParkState())
 
     def depth(resource: Int): Int =
       if (resource < PipeCount) architecture.pipeQueue.get(Pipe.values(resource)).fold(0)(_.value) else 0
@@ -471,26 +489,26 @@ object TimingReplay {
       instruction.pipe.foreach { pipe =>
         val rate = NvidiaLatency.operandRate(architecture, instruction.text).getOrElse(rates.rate(pipe))
         val per  = if (shared) 1 else partitions
-        demands += Demand(pipe.ordinal, math.ceil(step.lanes.toDouble * per / rate.value).toLong, rate.source)
+        if (rate.value > 0.0)
+          demands += Demand(pipe.ordinal, math.ceil(step.lanes.toDouble * per / rate.value).toLong, rate.source)
       }
-      // an asynchronous transfer's traffic is served by its own service time, not again by the synchronous pipes
       if (!step.async.exists(_.kind == AsyncKind.Transfer)) {
         val sectorCount = step.accesses.map(sectors(_, architecture)).sum
-        if (sectorCount > 0L)
+        if (sectorCount > 0L && rates.loadStore.value > 0.0)
           demands += Demand(
             PipeCount,
             math.ceil(sectorCount / rates.loadStore.value).toLong,
             ProfileReport.sectorSourceOf(architecture)
           )
         val waveCount = step.accesses.map(wavefronts(_, architecture)).sum
-        if (waveCount > 0L)
+        if (waveCount > 0L && rates.shared.value > 0.0)
           demands += Demand(
             PipeCount + 1,
             math.ceil(waveCount / rates.shared.value).toLong,
             ProfileReport.conflictSourceOf(architecture)
           )
         rates.loads.foreach { rate =>
-          if (step.accesses.exists(_.kind == AccessKind.Read))
+          if (step.accesses.exists(_.kind == AccessKind.Read) && rate.value > 0.0)
             demands += Demand(PipeCount + 2, math.ceil(1.0 / rate.value).toLong, rate.source)
         }
       }
@@ -498,15 +516,13 @@ object TimingReplay {
     }
 
     def blockedNow(block: Block, warp: Warp, t: Long): Boolean = block match {
-      case WaitBarrier(target, phase) =>
-        val state = barrier((warp.workgroup, target))
-        state.need()
-        !state.satisfied(phase)
-      case WaitGroups(count) => groupDone(warp.index).count(_ > t) > count
-      case Parked(target)    =>
-        val live    = warps.count(other => !other.done && same(other.workgroup, warp.workgroup))
-        val arrived = arrivals.getOrElse((warp.workgroup, target), 0L)
-        arrived % math.max(1, live) != 0L
+      case WaitBarrier(target, phase, deadline) =>
+        t < deadline && !barrier((warp.workgroup, target)).satisfied(phase)
+      case WaitGroups(count)                  => groupDone(warp.index).count(_ > t) > count
+      case WaitCounter(classOfCounter, count) => warp.outstanding(classOfCounter).count(_ > t) > count
+      case Parked(target)                     =>
+        val arrived = park((warp.workgroup, target)).arrived
+        warps.exists(other => !other.done && same(other.workgroup, warp.workgroup) && !arrived.contains(other.index))
     }
 
     def blocks(warp: Warp, t: Long): Option[Stall] = {
@@ -528,9 +544,10 @@ object TimingReplay {
 
     def processBarrierDone(t: Long): Unit =
       while (barrierHead < barrierDone.size && barrierDone(barrierHead)._1 <= t) {
-        val (_, workgroup, target, bytes) = barrierDone(barrierHead)
+        val (_, workgroup, target, bytes, phase) = barrierDone(barrierHead)
         barrierHead += 1
-        barrier((workgroup, target)).complete(bytes)
+        val state = barrier((workgroup, target))
+        if (state.phase == phase) state.complete(bytes)
       }
 
     def liveTransfers(t: Long): Int = {
@@ -538,20 +555,33 @@ object TimingReplay {
       transferEnds.size - transferHead
     }
 
-    def transfer(warp: Warp, target: Long, bytes: Long, t: Long): Long = {
+    def transfer(warp: Warp, step: Step, target: Long, bytes: Long, t: Long): Long = {
       val sectorBytes = architecture.global.sectorBytes.value
       val bankBytes   = architecture.shared.count.value * architecture.shared.bankBytes.value
-      val read        = math.ceil(bytes.toDouble / (rates.loadStore.value * sectorBytes)).toLong
-      val write       = math.ceil(bytes.toDouble / bankBytes.toDouble / rates.shared.value).toLong
-      val cycles      = math.max(read, write).max(1L)
-      val start       = math.max(t, asyncBusy)
+      val read        = if (rates.loadStore.value > 0.0)
+        math.ceil(bytes.toDouble / (rates.loadStore.value * sectorBytes)).toLong
+      else 0L
+      val write =
+        if (rates.shared.value > 0.0) math.ceil(bytes.toDouble / bankBytes.toDouble / rates.shared.value).toLong else 0L
+      val cycles = math.max(1L, math.max(read, write))
+      val start  = math.max(t, asyncBusy)
       asyncBusy = start + cycles
-      val latency = math.round(architecture.latency.global._1.value)
-      val done    = start + cycles + latency
+      val spaces = step.accesses.iterator.map(_.space).filterNot(_ == Space.Constant).toSet
+      val floors = Vec(
+        Option.when(spaces.contains(Space.Shared))(architecture.latency.shared),
+        Option.when(spaces.exists(_ != Space.Shared))(architecture.latency.global._1)
+      ).flatten
+      val floor   = floors.maxByOption(_.value).getOrElse(architecture.latency.global._1)
+      val latency = math.round(floor.value)
+      floors.foreach(value => sources += value.source)
+      sources += rates.loadStore.source
+      sources += rates.shared.source
+      val done = start + cycles + latency
       transfers += 1L
       transferBytes += bytes
       transferEnds += done
-      if (target != DefaultTarget) barrierDone += ((done, warp.workgroup, target, bytes))
+      if (target != DefaultTarget)
+        barrierDone += ((done, warp.workgroup, target, bytes, barrier((warp.workgroup, target)).phase))
       done
     }
 
@@ -573,33 +603,42 @@ object TimingReplay {
       merged.foreach { case ((kind, target), bytes) =>
         kind match {
           case AsyncKind.Transfer =>
-            val done = transfer(warp, target, bytes, t)
+            val done = transfer(warp, step, target, bytes, t)
             groupFlight(warp.index) += done
             if (step.accesses.exists(_.space == Space.Shared)) sharedBuffers(step)
           case AsyncKind.Commit =>
             val group = groupFlight(warp.index)
             groupDone(warp.index) += (if (group.isEmpty) t else group.max)
             group.clear()
-          case AsyncKind.WaitGroups | AsyncKind.WaitCounter =>
+          case AsyncKind.WaitGroups =>
             waits += 1L
             if (groupDone(warp.index).count(_ > t) > bytes) warp.block = Some(WaitGroups(bytes))
+          case AsyncKind.WaitCounter =>
+            waits += 1L
+            val counter = math.min(CounterClasses - 1, math.max(0, target.toInt))
+            if (warp.outstanding(counter).count(_ > t) > bytes) warp.block = Some(WaitCounter(counter, bytes))
           case AsyncKind.Wait =>
             waits += 1L
-            val state = barrier((warp.workgroup, target))
-            state.need()
-            if (!state.satisfied(bytes)) warp.block = Some(WaitBarrier(target, bytes))
-          case AsyncKind.Arrive =>
-            barrier((warp.workgroup, target)).arrive(bytes)
-          case AsyncKind.Expect =>
-            barrier((warp.workgroup, target)).expect(bytes)
-          case AsyncKind.Complete =>
-            barrier((warp.workgroup, target)).complete(bytes)
+            if (!barrier((warp.workgroup, target)).satisfied(bytes))
+              warp.block = Some(WaitBarrier(target, bytes, Long.MaxValue))
+          case AsyncKind.Timeout =>
+            warp.block = warp.block.map {
+              case WaitBarrier(at, waitPhase, _) => WaitBarrier(at, waitPhase, t + bytes)
+              case other                         => other
+            }
+          case AsyncKind.Init     => barrier((warp.workgroup, target)).init(bytes)
+          case AsyncKind.Arrival  => barrier((warp.workgroup, target)).arrive(bytes, 0L)
+          case AsyncKind.Arrive   => barrier((warp.workgroup, target)).expect(bytes)
+          case AsyncKind.Expect   => barrier((warp.workgroup, target)).expect(bytes)
+          case AsyncKind.Complete => barrier((warp.workgroup, target)).complete(bytes)
         }
       }
       step.park.foreach {
         case MachineUnit.Reason.Barrier(id) =>
-          val key = (warp.workgroup, id.hashCode.toLong)
-          arrivals(key) = arrivals.getOrElse(key, 0L) + 1L
+          val key   = (warp.workgroup, id.hashCode.toLong)
+          val state = park(key)
+          val live  = warps.filter(other => !other.done && same(other.workgroup, warp.workgroup)).map(_.index).toSet
+          state.arrive(warp.index, live.subsetOf(state.arrived))
           warp.block = Some(Parked(key._2))
         case _ => ()
       }
@@ -610,6 +649,14 @@ object TimingReplay {
         if (access.space == Space.Shared && access.kind == AccessKind.Write && access.addresses.nonEmpty)
           buffers += ((access.addresses.min, access.addresses.max))
       }
+
+    def counterClass(access: Access): Option[Int] = access.space match {
+      case Space.Shared   => Some(2)
+      case Space.Global   => Some(if (access.kind == AccessKind.Read) 0 else 3)
+      case Space.Local    => Some(0)
+      case Space.Constant => None
+      case _              => Some(0)
+    }
 
     def issue(warp: Warp, t: Long): Unit = {
       val step        = warp.current
@@ -627,9 +674,12 @@ object TimingReplay {
         else memoryStart = math.max(memoryStart, start)
       }
       val (table, tier) = latencyOf(architecture, instruction, step)
-      tier.foreach(_ => sources += architecture.latency.global._1.source)
+      tier.foreach(source => sources += source)
       val latency = math.max(pipeStart, memoryStart) - t + table
       instruction.use.writes.foreach(name => warp.ready(name) = t + latency)
+      step.accesses.foreach { access =>
+        counterClass(access).foreach(counter => warp.outstanding(counter) += memoryStart + table)
+      }
       sources += instruction.schedule.fold(Architecture.Source.Estimate("no schedule recorded"))(schedule =>
         scheduleSource(schedule)
       )
@@ -648,26 +698,40 @@ object TimingReplay {
       if (warp.position >= warp.steps.size) warp.done = true
     }
 
+    val oldest = architecture.issueOrder.exists(_.value == Architecture.IssueOrder.OldestFirst)
+    architecture.issueOrder.foreach(order => sources += order.source)
+
     var t = 0L
     while (t <= limit && warps.exists(!_.done)) {
       processBarrierDone(t)
+      val exact = rates.issues.value + carry
+      val whole = math.floor(exact).toLong
+      carry = exact - whole.toDouble
+      val cap       = math.max(1, math.ceil(rates.issues.value / partitions).toInt)
+      var available = whole
       var anyIssued = false
-      var p         = 0
-      while (p < partitions) {
+      var offset    = 0
+      while (offset < partitions) {
+        val p        = if (oldest) offset else (rotation + offset) % partitions
         val group    = members(p)
+        val anchor   = if (oldest) 0 else pointers(p)
         var used     = 0
         var examined = 0
+        var pointer  = anchor
         val issued   = mutable.Set.empty[Int]
-        while (used < slots && examined < group.size) {
-          val warp = group((pointers(p) + examined) % group.size)
+        while (used < cap && available > 0L && examined < group.size) {
+          val index = (anchor + examined) % group.size
+          val warp  = group(index)
           examined += 1
           if (!warp.done && blocks(warp, t).isEmpty) {
             issue(warp, t)
             issued += warp.index
             used += 1
-            pointers(p) = (pointers(p) + 1) % group.size
+            available -= 1L
+            pointer = (index + 1) % group.size
           }
         }
+        if (issued.nonEmpty && !oldest) pointers(p) = pointer
         group.foreach { warp =>
           if (!warp.done && !issued.contains(warp.index)) {
             val reason = blocks(warp, t).getOrElse(Stall.IssueSlot)
@@ -678,8 +742,9 @@ object TimingReplay {
           }
         }
         if (issued.nonEmpty) anyIssued = true
-        p += 1
+        offset += 1
       }
+      rotation = (rotation + 1) % partitions
       val inFlight = liveTransfers(t)
       concurrency = math.max(concurrency, inFlight)
       if (inFlight > 0) {
@@ -688,8 +753,8 @@ object TimingReplay {
       }
       if (anyIssued) issueCycles += 1L
       t += 1L
-      if (t > limit) truncated = true
     }
+    val truncated = t > limit && warps.exists(!_.done)
 
     val counters = Counters(
       cycles = t,

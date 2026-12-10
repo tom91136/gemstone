@@ -482,4 +482,20 @@ class ProfileSuite extends Suite {
       )
     )
   }
+
+  test("a state token wait records its phase parity") {
+    val result = run(
+      """setp.eq.u32 %p0, %r0, 0;
+        |@%p0 mbarrier.init.shared::cta.b64 [bar], 2;
+        |fence.mbarrier_init.release.cluster;
+        |bar.sync 0;
+        |@%p0 mbarrier.arrive.shared::cta.b64 %state, [bar];
+        |@%p0 mbarrier.try_wait.shared::cta.b64 %p1, [bar], %state;""".stripMargin,
+      declarations = ".shared .align 8 .b64 bar;\n.reg .b64 %state;",
+      target = "sm_90"
+    )
+    val waits = result.steps.toVector.filter(_.kind == AsyncKind.Wait)
+    assertEquals(waits.map(_.bytes).distinct, Vector(0L))
+  }
+
 }
