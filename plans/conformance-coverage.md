@@ -37,6 +37,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 13 | Labeled partition ballot on emulated SASS | `isa/nvidia`, `isa/sass-vm` | M | done |
 | 14 | Known shim and test-harness limits | various | S | open |
 | 15 | Workgroup skew and the cuSPARSE `find_colors_ker` race | `core/.../vm/Pacing.scala`, NVIDIA and AMDGPU interpreters | M | done |
+| 16 | Level Zero module failures on the `all` tier | `native/levelzero`, `conformance/cts/levelzero` | S | open, unclassified |
 
 ## 1. Level Zero `all` tier
 
@@ -95,3 +96,12 @@ This is a data race under the CUDA memory model: nothing orders the late block's
 The emulator matches the hardware property instead of working around the library: once a launch polls global memory (a warp re-reads the same global address with an unchanged value across yields, `SpinWatch`), running workgroups stay within a small step bound of the slowest running one (`Pacing`). Unstarted, finished and host-blocked workgroups do not hold others back. `GridPacingSuite` reproduces the level pattern with one workgroup held after the barrier; it fails without pacing. Engaged launches cost about 20% more; others are unaffected. SPIR-V is not wired: its interpreter runs invocations one at a time in long slices and has no polling detector.
 
 Two other defects showed up on the same samples. Legacy SASS read-only polling loops never yielded (`LegacyFlowGraph.pollingBranches`, `LegacySpinSuite`). `EXIT` ignored its predicate operand, so `@P0 EXIT P2` in CUDA 13.3 cuSPARSE `csrmv_v3_kernel` retired lane 0 before it added its row and every SpMV on sm_75 and newer was wrong (`VMControlCompiler`, `ControlFlowSuite`). With grid 64, `cg` and `bicgstab` now match the RTX 5070 (13 and 32 iterations) on emulated sm_50, sm_60, sm_75 and sm_120, in 32 to 96 s per case.
+
+## 16. Level Zero module failures on the `all` tier
+
+The Level Zero `all` run and a module-program rerun on emulated Level Zero fail five cases:
+
+- `zeKernelSetIntermediateCacheConfigTest.GivenValidkernelHandleWhileSettingIntermediateCacheConfigurationThenSuccessIsReturned`
+- `ModuleGetKernelNamesParamTests/ModuleGetKernelNamesTests.GivenValidModuleWhenGettingKernelNamesThenCorrectKernelNumberAndNamesAreReturned/{0,2,3,4}`
+
+The failure output is not classified yet. The case names point at the kernel intermediate cache-configuration setter and at kernel-name enumeration from a module, both in the Level Zero shim.
