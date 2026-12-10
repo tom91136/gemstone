@@ -239,6 +239,35 @@ class WarpSuite extends Suite {
     )
   }
 
+  // RTX 4060 Ti sm_89, driver 620.85.02: two exclusive groups each add one to a global counter 100 times, and the
+  // counter reaches 200, so one group runs to the convergence barrier before the other issues.
+  test("hardware: exclusive WARPSYNC groups run one at a time to the convergence barrier") {
+    check(
+      89,
+      """LDC.64 R2, c[0x0][0x160]
+        |S2R R0, SR_TID.X
+        |LOP3.LUT R1, R0, 1, RZ, 0xc0, !PT
+        |MATCH.ANY R7, R1
+        |BSSY B0, `(after)
+        |WARPSYNC.EXCLUSIVE R7
+        |MOV R5, RZ
+        |loop:
+        |LDG.E R6, [R2.64]
+        |IADD3 R6, R6, 1, RZ
+        |STG.E [R2.64], R6
+        |IADD3 R5, R5, 1, RZ
+        |ISETP.LT.AND P2, PT, R5, 100, PT
+        |@P2 BRA `(loop)
+        |BSYNC B0
+        |after:
+        |LDG.E R4, [R2.64]
+        |IMAD.WIDE.U32 R2, R0, 4, R2
+        |STG.E [R2.64], R4
+        |EXIT""".stripMargin,
+      Vec.fill(32)(200)
+    )
+  }
+
   test("WARPSYNC.COLLECTIVE runs the lanes that name different masks as separate groups") {
     check(
       89,

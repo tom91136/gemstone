@@ -27,7 +27,8 @@ private[isa] object VMInterpreter {
       pc: Pc,
       lanes: VMLaneMask,
       frame: VMFrame,
-      partition: VMLaneMask = VMLaneMask.Empty
+      partition: VMLaneMask = VMLaneMask.Empty,
+      serialised: Boolean = false
   )
   private case class ClusterWaiting(cohort: Cohort, phase: Long, arrival: Boolean)
 
@@ -1063,9 +1064,10 @@ private[isa] object VMInterpreter {
         if (sleeping) asleep += queued
         else ready.add(
           queued,
-          runningAhead,
-          runningAhead && joins(cohort),
-          runningAhead && seeded && cohort.frame.routine.program.uniformLiveAt(cohort.pc)
+          first = queued.serialised || runningAhead,
+          apart = runningAhead && joins(cohort),
+          pinned = queued.serialised ||
+            (runningAhead && seeded && cohort.frame.routine.program.uniformLiveAt(cohort.pc))
         )
       }
     }
@@ -1336,7 +1338,9 @@ private[isa] object VMInterpreter {
       if (released.nonEmpty) {
         val partition = released.head.cohort.partition
         if (participants.subtract(partition).nonEmpty || released.exists(_.cohort.partition != partition))
-          released.mapInPlace(waiter => waiter.copy(cohort = waiter.cohort.copy(partition = VMLaneMask.Empty)))
+          released.mapInPlace(waiter =>
+            waiter.copy(cohort = waiter.cohort.copy(partition = VMLaneMask.Empty, serialised = false))
+          )
       }
 
     /** The lanes of a workgroup barrier ran every access they made before it ahead of every one they make after. */
@@ -1550,7 +1554,11 @@ private[isa] object VMInterpreter {
       val bits    = arriving.warpBits(key.base.raw)
       val members = workgroup.convergenceMask(key.base, key.token)
       val drained = bits & ~members
-      if (drained != 0L) advance(cohort, VMLaneMask.ofWarp(key.base.raw, drained))
+      val current =
+        if (cohort.serialised && (members & ~cohort.partition.warpBits(key.base.raw)) != 0L)
+          cohort.copy(serialised = false)
+        else cohort
+      if (drained != 0L) advance(current, VMLaneMask.ofWarp(key.base.raw, drained))
       val lanes = if (drained == 0L) arriving else VMLaneMask.ofWarp(key.base.raw, bits & members)
       if (lanes.nonEmpty) {
         val arrived  = barrierMasks.getOrElse(key, VMLaneMask.Empty)
@@ -1558,14 +1566,14 @@ private[isa] object VMInterpreter {
         if (complete && arrived.isEmpty) {
           workgroup.completeConvergence(key.base, key.token)
           transition(
-            cohort,
+            current,
             MachineEvent.Kind.Blocked(MachineUnit.Reason.Barrier(key.describe)),
-            location(cohort.frame, cohort.pc, lanes)
+            location(current.frame, current.pc, lanes)
           )
-          transition(cohort, MachineEvent.Kind.Resumed, location(cohort.frame, cohort.pc, lanes))
-          advance(cohort, lanes)
+          transition(current, MachineEvent.Kind.Resumed, location(current.frame, current.pc, lanes))
+          advance(current, lanes)
         } else {
-          parkWarp(cohort, lanes, key)
+          parkWarp(current, lanes, key)
           if (complete) releaseBarrier(key)
           else releaseWarpBarriers(key.base, key.frame)
         }
@@ -1757,7 +1765,9 @@ private[isa] object VMInterpreter {
           val site   = Option.when(!kernel.independentThreads)(cohort.pc)
           groups.foreach { case ((base, members), lanes) =>
             if (context.strict != null) checkWarpMask(cohort, base, site, members, lanes, groups)
-            val arrival = if (exclusive) cohort.copy(partition = memberLanes(base, members, frame)) else cohort
+            val arrival =
+              if (exclusive) cohort.copy(partition = memberLanes(base, members, frame), serialised = true)
+              else cohort
             arriveWarp(arrival, lanes, BarrierKey.Warp(base, site, frame, members))
           }
         case Right(Step.ConvergenceSync(token)) =>

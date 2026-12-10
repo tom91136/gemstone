@@ -74,7 +74,7 @@ A wider probe across architectures found library kernels using `TEX.LZ` with a h
 
 ## 9. Legacy SASS semantics
 
-`ISETP`/`CSETP.NEU` after `ISET.CC` and `IADD3.CC` follow inferred semantics without hardware evidence; the sm_35 trap-mode listing in the texture fixtures has an unexplained instruction. Hardware also serialises exclusive WARPSYNC groups where the VM interleaves them. Confirm on sm_35 to sm_70 hardware when available.
+`ISETP`/`CSETP.NEU` after `ISET.CC` and `IADD3.CC` follow inferred semantics without hardware evidence; the sm_35 trap-mode listing in the texture fixtures has an unexplained instruction. Exclusive WARPSYNC groups run one at a time to the convergence barrier on hardware (RTX 4060 Ti, sm_89, driver 620.85.02), and the NVIDIA interpreter now pins a group of an exclusive partition until a convergence barrier spans it (`WarpSuite` "hardware: exclusive WARPSYNC groups run one at a time to the convergence barrier"). Confirm the remaining forms on sm_35 to sm_70 hardware when available.
 
 ## 12. Smaller items
 
