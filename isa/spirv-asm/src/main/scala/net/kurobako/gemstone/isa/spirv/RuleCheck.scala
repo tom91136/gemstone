@@ -2,9 +2,6 @@ package net.kurobako.gemstone.isa.spirv
 
 import net.kurobako.gemstone.collection.*
 
-/** Interprets the rule table over one module: builds the facts once, then checks every operand against the rules that
-  * name its instruction position or its kind. Rule rows are data ([[RuleTable]]); the engine owns their meaning.
-  */
 object RuleCheck {
 
   private val operandRules: java.util.HashMap[String, Array[Rule]] = {
@@ -29,7 +26,6 @@ object RuleCheck {
     rules
   }
 
-  /** The constraint the table places on the operand at grammar position `index` of `opcode`, or else on its kind. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def of(opcode: String, index: Int, kind: OperandKind): Option[Rule] = {
     val rules      = operandRules.get(opcode)
@@ -45,17 +41,14 @@ object RuleCheck {
     byPosition.orElse(kindRules(kind.ordinal).headOption)
   }
 
-  /** The operand rules of `opcode`, in table order. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def rulesFor(opcode: String): Vec[Rule] = {
     val rules = operandRules.get(opcode)
     if (rules == null) Vec.empty[Rule] else Vec.from(rules)
   }
 
-  /** The kind rules of `kind`, in table order. */
   def rulesFor(kind: OperandKind): Vec[Rule] = kindRules(kind.ordinal)
 
-  /** The operands of `module` that break the table, in module order. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   def violations(module: Module, environment: Validation.Environment): Vec[OperandViolation] = {
     val facts        = ModuleFacts.build(module)
@@ -142,7 +135,7 @@ object RuleCheck {
       if (facts.definition(id) == null) true
       else {
         val tpe = facts.typeOf(id)
-        tpe.isScalar || (facts.hasCapability(Capability.MaskedGatherScatterINTEL.toLong) && tpe.isPointer)
+        tpe.isScalar || (facts.hasCapability(Capability.MaskedGatherScatterINTEL.toLong) && isTypedPointer(tpe))
       }
     case Predicate.WholeBytes =>
       val width = Operand.unsigned(operand)
@@ -150,7 +143,11 @@ object RuleCheck {
     case Predicate.OneOf(values) => values.contains(Operand.unsigned(operand))
   }
 
-  /** Whether `id` is a 32-bit integer whose `OpConstant` value, when it is one, satisfies `valid`. */
+  private def isTypedPointer(tpe: SPIRVType): Boolean = tpe match {
+    case SPIRVType.Pointer(_, _) => true
+    case _                       => false
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def integer32Constant(facts: ModuleFacts, id: Int)(valid: Long => Boolean): Boolean = {
     val value = facts.definition(id)
@@ -185,7 +182,6 @@ object RuleCheck {
     case _                             => false
   }
 
-  /** The value of an `OpConstant`'s literal, low word first, as the low 64 bits. */
   private def literal(constant: Instruction): Long = constant match {
     case Instruction.Constant(_, _, value) =>
       Operand.unsigned(value) | (if (value.words.length > 1) value.words(1).toUnsigned.toLong << 32 else 0L)

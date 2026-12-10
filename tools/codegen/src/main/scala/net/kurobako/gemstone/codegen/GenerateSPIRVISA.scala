@@ -804,8 +804,10 @@ object GenerateSPIRVISA {
         renderRule(s"$kind", s"Rule.Target.Kind(OperandKind.$kind)", predicate, source)
     }
     val families = SPIRVRules.families.map { (family, rules) =>
-      val rows =
-        rules.flatMap(rule => entries.get(rule.opcode).map(entry => renderOperandRule(parametricKinds, entry, rule)))
+      val rows = rules.map { rule =>
+        require(entries.contains(rule.opcode), s"${rule.opcode} is not in the grammar")
+        renderOperandRule(parametricKinds, entries(rule.opcode), rule)
+      }
       if (rows.isEmpty) s"  private def $family: Vec[Rule] = Vec.empty[Rule]"
       else s"  private def $family: Vec[Rule] = Vec(\n${rows.map(row => s"    $row").mkString(",\n")}\n  )"
     }

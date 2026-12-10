@@ -2,9 +2,6 @@ package net.kurobako.gemstone.isa.spirv
 
 import net.kurobako.gemstone.collection.*
 
-/** A SPIR-V type, read from the declaration that defines its id. `Unknown` is not a type: either the id is not
-  * declared, or its declaration does not declare a type.
-  */
 enum SPIRVType derives CanEqual {
   case Unknown
   case Void
@@ -35,7 +32,6 @@ enum SPIRVType derives CanEqual {
   }
 }
 
-/** The shapes a type can take, named by a rule rather than by the opcode that declares it. */
 enum TypeClass derives CanEqual {
   case Void
   case Bool

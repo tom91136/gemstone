@@ -1,9 +1,5 @@
 package net.kurobako.gemstone.codegen
 
-/** Rules the SPIR-V grammar leaves to prose. Rows name the operand by its grammar name, or by its kind where the
-  * operand is unnamed, state the predicate the rule engine checks, and cite the SPIRV-Tools validator function that
-  * enforces them.
-  */
 object SPIRVRules {
   enum TypeClass derives CanEqual {
     case Void, Bool, Integer, Floating, Scalar, Vector, Matrix, Pointer, Function
@@ -23,7 +19,6 @@ object SPIRVRules {
 
   case class Rule(opcode: String, operand: String, predicate: Predicate, source: String)
 
-  /** Rules on every operand of a kind, whichever instruction it appears in. */
   val kinds: Vector[(String, Predicate, String)] = Vector(
     ("IdResultType", Predicate.IsType, "SPIRV-Tools validate_id.cpp IdPass"),
     ("IdScope", Predicate.Scope, "SPIRV-Tools validate_scopes.cpp ValidateScope"),
@@ -44,7 +39,6 @@ object SPIRVRules {
   private val pointer  = Predicate.ValueOf(Vector(TypeClass.Pointer))
   private val intValue = Predicate.ValueOf(Vector(TypeClass.Integer))
 
-  /** Families in table order; each becomes one method of the generated table. */
   val families: Vector[(String, Vector[Rule])] = Vector(
     "typeDeclarations" -> Vector(
       Rule("OpTypeVector", "Component Type", Predicate.ScalarComponent, s"$typeSource ValidateTypeVector"),

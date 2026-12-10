@@ -85,6 +85,17 @@ class OperandConstraintSuite extends Suite {
     )
   }
 
+  test("a vector's pointer components are typed pointers, not untyped pointers") {
+    assertEquals(
+      broken(
+        assemble(
+          s"OpCapability MaskedGatherScatterINTEL\n$declarations\n%uptr = OpTypeUntypedPointerKHR CrossWorkgroup\n%pv = OpTypeVector %uptr 4"
+        )
+      ),
+      Vec("OpTypeVector" -> "Component Type")
+    )
+  }
+
   test("integer widths are whole bytes and signedness is 0 or 1") {
     assertEquals(broken(declared("%i = OpTypeInt 12 0")), Vec("OpTypeInt" -> "Width"))
     assertEquals(broken(declared("%i = OpTypeInt 32 2")), Vec("OpTypeInt" -> "Signedness"))
