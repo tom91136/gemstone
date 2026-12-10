@@ -7,6 +7,8 @@ import net.kurobako.gemstone.profile.PipelineSimulator.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchObserver.*
+import scala.collection.mutable
+import scala.jdk.CollectionConverters.*
 
 object BlockAnalysis {
 
@@ -44,8 +46,8 @@ object BlockAnalysis {
       architecture: Architecture,
       placement: Option[PipelineSimulator.Placement] = None
   ): Either[String, BlockAnalysis] =
-    prepared(stream, architecture).map((profile, lookup) =>
-      BlockAnalysis(stream.graphs.flatMap(graph => regionsOf(profile, lookup, graph, placement)))
+    prepared(stream, architecture).map(prepared =>
+      BlockAnalysis(stream.graphs.flatMap(graph => regionsOf(prepared, graph, placement)))
     )
 
   /** The region of `stream` named `label`, simulated without the other regions. A region's timing depends only on that
@@ -57,25 +59,83 @@ object BlockAnalysis {
       placement: Option[PipelineSimulator.Placement],
       label: String
   ): Either[String, Region] =
-    prepared(stream, architecture).flatMap { (profile, lookup) =>
+    prepared(stream, architecture).flatMap { prepared =>
       val spans = stream.graphs.flatMap(graph => spansOf(graph.controlFlow).map(span => (graph, span)))
       spans.find((graph, span) => labelOf(graph, span) == label) match {
-        case Some((graph, span)) => Right(regionOf(profile, lookup, graph, span, placement))
+        case Some((graph, span)) => Right(regionOf(prepared, graph, span, placement))
         case None                =>
           val known = spans.map((graph, span) => labelOf(graph, span)).mkString(", ")
           Left(s"no region $label, known regions: $known")
       }
     }
 
-  private def prepared(stream: ProfileStream, architecture: Architecture): Either[String, (Profile, Lookup)] =
+  private case class Prepared(profile: Profile, lookup: Lookup, footprints: Map[Long, Long])
+
+  private def prepared(stream: ProfileStream, architecture: Architecture): Either[String, Prepared] =
     if (stream.graphs.isEmpty) Left("stream has no control flow graphs, so there are no blocks to analyse")
     else {
       val profile        = Profiler.run(stream, architecture)
       val lookup: Lookup = profile.instructions.flatMap { case (instruction, counters) =>
         instruction.address.map(address => (instruction.kernel.raw, address.raw) -> (instruction, counters))
       }.toMap
-      Right((profile, lookup))
+      Right(Prepared(profile, lookup, footprints(stream, architecture)))
     }
+
+  /** The distinct bytes each instruction touched, from the lines its accesses named: its working set, where the
+    * counters' byte totals add up on every execution.
+    */
+  private def footprints(stream: ProfileStream, architecture: Architecture): Map[Long, Long] = {
+    val line = architecture.global.lineBytes.value.toLong
+    val per  = mutable.HashMap.empty[Long, java.util.TreeMap[Long, Long]]
+    stream.foreach(Touched(stream, per, line))
+    per.view.mapValues { lines =>
+      lines.entrySet().iterator().asScala.foldLeft(0L)((bytes, entry) =>
+        bytes + (entry.getValue - entry.getKey + 1) * line
+      )
+    }.toMap
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private class Touched(
+      stream: ProfileStream,
+      per: mutable.HashMap[Long, java.util.TreeMap[Long, Long]],
+      line: Long
+  ) extends ProfileStream.Visitor {
+    private var current                                  = Option.empty[Long]
+    override def issue(issue: ProfileStream.Issue): Unit =
+      current = stream.instructions(issue.instruction).address.map(_.raw)
+    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
+      if (space != Space.Constant && bytes > 0) current.foreach { at =>
+        touched(
+          per.getOrElseUpdate(at, new java.util.TreeMap[Long, Long]()),
+          address / line,
+          (address + bytes - 1) / line
+        )
+      }
+  }
+
+  /** Adds the line range `first` to `last` to the disjoint ranges `lines`, merging every range it meets. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def touched(lines: java.util.TreeMap[Long, Long], first: Long, last: Long): Unit = {
+    var start = first
+    var end   = last
+    Option(lines.floorEntry(start)).foreach { below =>
+      if (below.getValue >= start) {
+        start = math.min(start, below.getKey)
+        end = math.max(end, below.getValue)
+        lines.remove(below.getKey)
+      }
+    }
+    var next = Option(lines.ceilingEntry(start))
+    while (next.exists(_.getKey <= end)) {
+      next.foreach { entry =>
+        end = math.max(end, entry.getValue)
+        lines.remove(entry.getKey)
+      }
+      next = Option(lines.ceilingEntry(start))
+    }
+    lines.put(start, end)
+  }
 
   private def spansOf(cfg: ControlFlowGraph): Vec[Span] = {
     val loops =
@@ -91,22 +151,21 @@ object BlockAnalysis {
     s"${graph.kernel}/${span.kind.name}@${hex(graph.offsets(graph.controlFlow.blocks(span.header).first))}"
 
   private def regionsOf(
-      profile: Profile,
-      lookup: Lookup,
+      prepared: Prepared,
       graph: ProfileStream.Graph,
       placement: Option[PipelineSimulator.Placement]
   ): Vec[Region] =
-    spansOf(graph.controlFlow).map(span => regionOf(profile, lookup, graph, span, placement))
+    spansOf(graph.controlFlow).map(span => regionOf(prepared, graph, span, placement))
 
   private def regionOf(
-      profile: Profile,
-      lookup: Lookup,
+      prepared: Prepared,
       graph: ProfileStream.Graph,
       span: Span,
       placement: Option[PipelineSimulator.Placement]
   ): Region = {
-    val cfg   = graph.controlFlow
-    val slots = span.blocks.flatMap(block => cfg.blocks(block).first to cfg.blocks(block).last).map { index =>
+    val lookup = prepared.lookup
+    val cfg    = graph.controlFlow
+    val slots  = span.blocks.flatMap(block => cfg.blocks(block).first to cfg.blocks(block).last).map { index =>
       val address = graph.offsets(index)
       val end     = if (index + 1 < graph.offsets.size) graph.offsets(index + 1) else address + 1
       (address, lookup.get((graph.kernel, address)), Extent(address, end))
@@ -119,21 +178,29 @@ object BlockAnalysis {
     val status: Status =
       if (!members.exists(_.issues > 0L)) Status.NotExecuted
       else if (!cfg.reducible) Status.Withheld("irreducible control flow")
-      else timing(profile, span.kind, slots, members, closing, placement)
+      else timing(prepared, span.kind, slots, members, closing, placement)
         .fold(Status.Withheld(_), Status.Executed(_))
     Region(label, span.kind, graph.kernel, members, status)
   }
 
   private def timing(
-      profile: Profile,
+      prepared: Prepared,
       kind: Kind,
       slots: Vec[Slot],
       members: Vec[Member],
       closing: Set[Long],
       placement: Option[PipelineSimulator.Placement]
   ): Either[String, Timing] = {
+    val profile = prepared.profile
     val lowered = slots.map { case (address, entry, extent) =>
-      opOf(profile.architecture, address, entry, closing.contains(address), extent)
+      opOf(
+        profile.architecture,
+        address,
+        entry,
+        closing.contains(address),
+        extent,
+        prepared.footprints.getOrElse(address, 0L)
+      )
     }
     for {
       _     <- lowered.collectFirst { case Left(reason) => reason }.toLeft(())
@@ -195,14 +262,15 @@ object BlockAnalysis {
       address: Long,
       entry: Option[Counted],
       backEdge: Boolean,
-      extent: Extent
+      extent: Extent,
+      footprint: Long
   ): Either[String, Op] =
     entry match {
       case None                          => Left(s"no profile entry at ${hex(address)}")
       case Some((instruction, counters)) =>
         for {
           schedule <- instruction.schedule.toRight(s"no schedule at ${hex(address)}")
-          latency  <- latencyOf(architecture, address, instruction, counters, schedule)
+          latency  <- latencyOf(architecture, address, instruction, counters, schedule, footprint)
         } yield Op(
           instruction.pipe,
           lanesOf(counters),
@@ -238,28 +306,28 @@ object BlockAnalysis {
       Architecture.Sourced(estimated.plannedCycles, Architecture.Source.Estimate(basis))
   }
 
-  /** The load-to-use latency of the nearest memory tier that holds the working set an instruction moved: its bytes fit
-    * the L1 cache, else the L2, else DRAM. A target whose table gives no cache sizes keeps the nearest tier.
+  /** The load-to-use latency of the nearest memory tier that holds `footprint`, the working set an instruction touched:
+    * it fits the L1 cache, else the L2, else DRAM. A target whose table gives no cache sizes keeps the nearest tier.
     */
-  private def globalTier(architecture: Architecture, moved: Long): Architecture.Sourced[Double] = {
+  private def globalTier(architecture: Architecture, footprint: Long): Architecture.Sourced[Double] = {
     val latency = architecture.latency
     val l1      = architecture.memory.flatMap(_.l1Bytes)
     val l2      = architecture.memory.map(_.l2Bytes)
     if (l1.isEmpty && l2.isEmpty) latency.global._1
-    else if (l1.exists(_.value >= moved)) latency.l1.getOrElse(latency.global._1)
-    else if (l2.exists(_.value >= moved)) latency.l2.getOrElse(latency.dram)
+    else if (l1.exists(_.value >= footprint)) latency.l1.getOrElse(latency.global._1)
+    else if (l2.exists(_.value >= footprint)) latency.l2.getOrElse(latency.dram)
     else latency.dram
   }
 
   private def memoryTier(
       architecture: Architecture,
-      counters: Profile.Counters
+      counters: Profile.Counters,
+      footprint: Long
   ): Option[Architecture.Sourced[Double]] = {
     val spaces = counters.memory.keys.map(_._1).toSet - Space.Constant
-    val moved  = counters.memory.collect { case ((Space.Global, _), memory) => memory.bytes }.sum
     val tiers  = Vec(
       Option.when(spaces.contains(Space.Shared))(architecture.latency.shared),
-      Option.when(spaces.contains(Space.Global))(globalTier(architecture, moved))
+      Option.when(spaces.contains(Space.Global))(globalTier(architecture, footprint))
     ).flatten
     tiers.maxByOption(_.value)
   }
@@ -267,13 +335,14 @@ object BlockAnalysis {
   private def tableLatency(
       architecture: Architecture,
       instruction: ProfileStream.Instruction,
-      counters: Profile.Counters
+      counters: Profile.Counters,
+      footprint: Long
   ): Option[Architecture.Sourced[Int]] = {
     def whole(latency: Architecture.Sourced[Double]) =
       Architecture.Sourced(math.round(latency.value).toInt, latency.source)
     val producer = NvidiaLatency.producer(instruction.text)
     val sm       = NvidiaLatency.sm(architecture)
-    memoryTier(architecture, counters).map(whole(_))
+    memoryTier(architecture, counters, footprint).map(whole(_))
       .orElse(for {
         sm      <- sm
         p       <- producer
@@ -292,8 +361,9 @@ object BlockAnalysis {
       address: Long,
       instruction: ProfileStream.Instruction,
       counters: Profile.Counters,
-      schedule: Schedule
-  ): Either[String, Architecture.Sourced[Int]] = tableLatency(architecture, instruction, counters) match {
+      schedule: Schedule,
+      footprint: Long
+  ): Either[String, Architecture.Sourced[Int]] = tableLatency(architecture, instruction, counters, footprint) match {
     case Some(latency)                     => Right(latency)
     case None if variableLatency(schedule) => Left(s"variable latency at ${hex(address)} has no table latency")
     case None                              =>

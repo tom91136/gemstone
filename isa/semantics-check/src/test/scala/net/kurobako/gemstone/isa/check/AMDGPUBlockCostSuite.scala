@@ -112,6 +112,34 @@ class AMDGPUBlockCostSuite extends Suite {
     }
   }
 
+  test("a load re-reading one line is charged the tier of its footprint, not the traffic it moved") {
+    val source =
+      """s_load_dword s16, s[4:5], 0x10
+        |s_load_dwordx4 s[0:3], s[4:5], 0x0
+        |s_waitcnt lgkmcnt(0)
+        |loop:
+        |s_load_dwordx8 s[8:15], s[0:1], 0x0
+        |s_waitcnt lgkmcnt(0)
+        |v_fma_f32 v6, v6, s8, s6
+        |global_store_dword v0, v6, s[2:3]
+        |s_add_i32 s16, s16, -1
+        |s_cmp_lg_u32 s16, 0
+        |s_cbranch_scc1 loop
+        |s_endpgm
+        |""".stripMargin
+    val image          = WindowFixtures.assembled(source, WindowFixtures.streaming)
+    val kernel         = WindowFixtures.streaming.raw
+    val arguments      = LaunchFixtures.arguments("buffer:4096,buffer:4096,i32:16384")
+    val stream         = launched(image, kernel, arguments)
+    val (window, code) = spanning(image, kernel, "s_load_dwordx8", "s_cbranch_scc1")
+    val cost           = AMDGPUBlockCost.of(image, kernel, target, recorded(stream)).flatMap(_.cost(window, code))
+    val l2             = Architecture.gfx1036.latency.l2.getOrElse(fail("no l2 latency")).value
+    cost match {
+      case Right(found) => assert(found.cycles < l2, s"${found.cycles} cycles against the L2 latency $l2")
+      case Left(reason) => fail(reason)
+    }
+  }
+
   test("a dependent load chain costs the probed tier latency of its working set") {
     val image          = WindowFixtures.compiled
     val kernel         = WindowFixtures.streaming.raw
