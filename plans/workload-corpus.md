@@ -1,6 +1,6 @@
 # Workload corpus
 
-Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, the hardware rerun classifies 478 of 535 programs as pass or completion, and the emulation rerun of those 478 is partial (shards 0 to 3). Step 3 has the HIP model built (486 of 554 selected benchmarks) and hardware-classified on gfx1036 (186 pass, 102 completion, 198 fail), and the SYCL model built (517 of 543); the OpenMP model and the emulated classification are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before.
+Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, and the emulation rerun of all 536 built programs is complete and classified (33 pass, 29 completion only, 66 fail, 408 time limit) against a hardware rerun of the same set, with 17 emulator defects recorded. Step 3 has the HIP model built (486 of 554 selected benchmarks) and hardware-classified on gfx1036 (186 pass, 102 completion, 198 fail), and the SYCL model built (517 of 543); the OpenMP model and the emulated classification are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before.
 
 ## Goal
 
@@ -73,13 +73,39 @@ That replaces the earlier 369 benchmark failures. 478 programs pass or complete 
 
 Emulation rerun with the corrected manifest:
 
-The 478 hardware pass/completion programs were split into 48 interleaved shards. Shards 0 to 3 are complete (38 cases); the rest are not rerun. Of the 38, 5 pass, 6 complete, 6 fail, and 21 hit the 600 s limit. The time-limit fraction is too high to finish the full rerun in the time available: the emulator is 20 to 200 times slower than the RTX 4060 Ti, and the Makefile run targets are sized for hardware. The old emulator classifications for the other 440 programs are invalid because they ran without arguments.
+All 536 built HeCBench CUDA programs were rerun on `cuda-sass/sm_89` in 48 interleaved shards (`CONFORMANCE_CASE_SHARD`) across the CI nodes, with the 600 s case limit. A case that exceeds the limit is a time limit, one whose own output reports failure is a fail, and a program with no pass or fail marker is a completion.
 
-New or confirmed emulator defects in the 38 rerun cases, compared with hardware:
+| Result | Cases |
+| --- | --- |
+| Pass | 33 |
+| Completion only | 29 |
+| Fail | 66 |
+| Time limit | 408 |
 
-- `abacus` still fails with `operation not supported`; the reduced `abacus 4 1 4 0.04 1` case reproduces it in 2.3 s.
-- `blas-dot`, `fsm`, `sddmm-batch`, and `sdma` fail under emulation but pass on hardware. `streamcluster` fails under emulation and completes on hardware.
-- The first classification's defect list was built on the broken harness and is superseded by this list until the full emulation rerun is done.
+The time limits dominate because the emulator is 20 to 200 times slower than the RTX 4060 Ti and the Makefile run targets are sized for hardware. Shrinking a program's arguments is the bounded workload's per-program job (T42) and is not repeated across the whole corpus.
+
+Against the RTX 4060 Ti: 326 cases pass or complete on hardware, 29 time out there, and 181 fail there. The first hardware rerun ran cases in parallel, so its failures can be contention; every failure used for triage was rechecked serially (`CONFORMANCE_JOB_COUNT=1`), and a hardware pass is trusted either way. Of the hardware passes, 59 also pass or complete under emulation, 250 hit the emulation time limit, and 17 fail under emulation. 131 more hit the emulation time limit while also failing on hardware, 47 fail on both, 27 time out on both, and 5 differ otherwise.
+
+New or confirmed emulator defects (fail under emulation, pass on hardware; the shipped invocation is the reduced case and each reproduces in seconds):
+
+- `asyncAllocation 2000 50`: `CUDA Error = 801: operation not supported` at the memory pool API (`cudaDeviceGetDefaultMemPool`, `cudaMemPoolSetAttribute`).
+- `atomicSystemWide 1000`: `Unified Memory not supported on this device`.
+- `ssm`, `stiff-ode` and `vdi`: `cudaFuncSetAttribute` with `cudaFuncAttributeMaxDynamicSharedMemorySize` is not supported, so kernels that opt in to more than 48 KiB of dynamic shared memory cannot run (`operation not supported`; `vdi` reports the local memory query failing).
+- `blas-groupgemm` and `megablocks`: `cuBLAS error 13` from the emulated cuBLAS.
+- `bm3d noised-bufferfly-20.png denoised.png 20 color bufferfly.png`: CImg cannot recognise the input PNG, which exists in the data tree.
+- `collision`: assertion `(numDups > 0) == dup` fails.
+- `flame 1000`: `Cuda error: kernel_initialize: device kernel image is invalid.`
+- `gc ../mis-cuda/internet.egr 100`: wrong colouring reported (`found adjacent nodes with same color 0`).
+- `graphB_`: `free(): invalid size`, heap corruption.
+- `hungarian output.txt`: empty output log and a quick failure.
+- `mlaDecode`: `cuBLAS error 13` at kernel.h:129.
+- `perlin`: `CUDA error: out of memory` at main.cu:19.
+- `sps2d`: `CUDA API failed at line 126 with error: invalid argument`.
+- `ssm2 100 8 2048 80 1 64 128`: fails after printing the OpenMP reference time, before its check table.
+
+The bounded workload is green under emulation on `cuda-sass/sm_89`: 8 passed (2 completion only), 0 failed, 0 time limit in 154.2 s, so the earlier defects in `abacus`, `sdma`, `fsm` and `streamcluster` no longer reproduce with the bounded arguments.
+
+The first classification's defect list was built on the broken harness and is superseded by this one.
 
 Argument changes and measured times:
 
@@ -88,7 +114,7 @@ Argument changes and measured times:
 - `minimod`: no arguments, overriding the Makefile run target, 4.4 s completion.
 - `softmax`: `repeat` 100 to 32, keeping the shipped slice count and size, 439.9 s. The shipped arguments exceed 600 s under emulation and pass on hardware.
 - `mdh`: not bounded; see above.
-- The time limits in the 38 rerun cases keep their shipped arguments in this pass. Shrinking them needs a per-program measured search; the current set is dominated by the large neural, BLAS, and stencil kernels.
+- The time limits keep their shipped arguments in this pass. Shrinking them needs a per-program measured search; the current set is dominated by the large neural, BLAS, and stencil kernels.
 - The `cuda-ptx` artifact does not carry HeCBench because `BUILD_HECBENCH` is fatbin-only, so the PTX comparison compiled the same sources with `-gencode arch=compute_89,code=compute_89` and ran them through `GEMSTONE_CUDA_CODE_MODE=ptx`.
 
 ### 3. Other models
