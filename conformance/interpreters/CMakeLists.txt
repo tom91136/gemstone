@@ -83,6 +83,7 @@ if("python" IN_LIST languages)
     "${CMAKE_CURRENT_LIST_DIR}/python/pytest.ini"
     "${CMAKE_CURRENT_LIST_DIR}/python/triton_cases.py"
     "${CMAKE_CURRENT_LIST_DIR}/python/pytest-triton.ini"
+    "${CMAKE_CURRENT_LIST_DIR}/python/torch_cases.py"
     DESTINATION data/interpreters/python COMPONENT architecture)
   if("cupy" IN_LIST CONFORMANCE_INTERPRETER_PACKAGES)
     install(FILES
@@ -125,6 +126,14 @@ if(triton_packages)
   endforeach()
   install(FILES "${triton}/LICENSE"
     DESTINATION licences RENAME Triton.txt COMPONENT support)
+endif()
+if("torch" IN_LIST CONFORMANCE_INTERPRETER_PACKAGES)
+  set(torchTestCuda "${DEPENDENCY_CACHE}/torch_test_cuda")
+  if(NOT EXISTS "${torchTestCuda}/test_cuda.py")
+    message(FATAL_ERROR "The PyTorch CUDA test source is missing from ${torchTestCuda}")
+  endif()
+  install(FILES "${torchTestCuda}/test_cuda.py"
+    DESTINATION data/interpreters/python/torch COMPONENT architecture)
 endif()
 if("julia" IN_LIST languages)
   install(FILES

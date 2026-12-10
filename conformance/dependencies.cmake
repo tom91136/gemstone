@@ -52,6 +52,9 @@ pinned_dependency(babelstream SOURCE_ONLY
 pinned_dependency(triton SOURCE_ONLY
   URL https://github.com/triton-lang/triton/archive/refs/tags/v3.9.0.tar.gz
   URL_HASH SHA256=78fc9ff4403a856dce609c8529b6f341a7aaf331c2582ed7167949b40f864cd5)
+pinned_dependency(torch_test_cuda DOWNLOAD_NO_EXTRACT
+  URL https://raw.githubusercontent.com/pytorch/pytorch/v2.15.0/test/test_cuda.py
+  URL_HASH SHA256=60abbbb355d4641fd0e3be1a93ab67bf1961b4891481185166b81ea6f811adeb)
 pinned_dependency(cupy_tests SOURCE_ONLY
   URL https://files.pythonhosted.org/packages/dc/10/059a92d40b161ea24607c9e41a75098812ca7021f2b565524f87beba15c9/cupy-14.2.0.tar.gz
   URL_HASH SHA256=cfed725e612178cfbdbf62f4a3a598b60edecbbca718c0d4580c21a16ae4a62c)

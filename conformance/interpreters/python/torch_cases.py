@@ -1,0 +1,561 @@
+"""PyTorch conformance cases for gemstone.
+
+The program speaks the conformance `cases` protocol: --list prints one case per line, --case runs one of them.
+Cases are a driver entry-point inventory, small forward/backward, torch.compile and kernel programs, and the
+CUDA test module of the same PyTorch release. Every failure prints a conformance-classification
+marker derived from its output. Upstream test cases list `test_cuda` as their batch group, and --batch runs the
+cases named in a file in one process, bracketing each with conformance-case-begin and conformance-case-end
+markers.
+"""
+
+import argparse
+import ctypes
+import importlib.util
+import os
+import re
+import struct
+import sys
+import traceback
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TEST_MODULE = "test_cuda"
+TEST_FILE = os.path.join(HERE, "torch", TEST_MODULE + ".py")
+SKIP_STATUS = 4
+
+EMULATOR_ERRORS = (
+    re.compile(r"CUDA error: [^\n]*\(code \d+"),
+    re.compile(r"CUDA_ERROR_[A-Z_]+"),
+    re.compile(r"HIP error: [^\n]*\(code \d+"),
+    re.compile(r"ZE_RESULT_ERROR_[A-Z_]+"),
+)
+MISSING_CODE = (
+    re.compile(r"no kernel image is available"),
+    re.compile(r"invalid device function"),
+    re.compile(r"no kernel image was found"),
+)
+MISSING_ENTRY = (
+    re.compile(r"CUDA_ERROR_NOT_FOUND"),
+    re.compile(r"SYMBOL_NOT_FOUND"),
+    re.compile(r"undefined symbol: cu"),
+)
+PACKAGE_MISMATCH = (
+    re.compile(r"Torch not compiled with CUDA enabled"),
+    re.compile(r"NVIDIA driver on your system is too old"),
+    re.compile(r"requires? (?:CUDA|cuDNN) (?:version|>=)"),
+    re.compile(r"CUDA driver version is insufficient"),
+)
+
+
+def classify(text):
+    if any(pattern.search(text) for pattern in MISSING_CODE):
+        return "missing code for the target"
+    if any(pattern.search(text) for pattern in MISSING_ENTRY):
+        return "missing entry point"
+    if any(pattern.search(text) for pattern in EMULATOR_ERRORS):
+        return "emulator defect"
+    if any(pattern.search(text) for pattern in PACKAGE_MISMATCH):
+        return "package mismatch"
+    return "unclassified"
+
+
+def report(kind):
+    print(f"conformance-classification: {kind}", flush=True)
+
+
+def elf_dynamic_symbols(path):
+    with open(path, "rb") as handle:
+        header = handle.read(64)
+        if header[:4] != b"\x7fELF" or header[4] != 2:
+            return []
+        endian = "<" if header[5] == 1 else ">"
+        (shoff,) = struct.unpack_from(endian + "Q", header, 0x28)
+        (shentsize,) = struct.unpack_from(endian + "H", header, 0x3A)
+        (shnum,) = struct.unpack_from(endian + "H", header, 0x3C)
+        handle.seek(shoff)
+        table = handle.read(shentsize * shnum)
+        sections = []
+        for index in range(shnum):
+            offset = index * shentsize
+            name, kind, _, _, section_offset, size, link, _, _, entry_size = struct.unpack_from(
+                endian + "IIQQQQIIQQ", table, offset
+            )
+            sections.append((name, kind, section_offset, size, link, entry_size))
+        names = []
+        for name, kind, section_offset, size, link, entry_size in sections:
+            if kind != 11 or entry_size == 0:
+                continue
+            handle.seek(section_offset)
+            symbols = handle.read(size)
+            strings = sections[link]
+            handle.seek(strings[2])
+            string_table = handle.read(strings[3])
+            for offset in range(0, size, entry_size):
+                (symbol_name, _, _, shndx) = struct.unpack_from(endian + "IBBH", symbols, offset)
+                if shndx != 0 or symbol_name == 0:
+                    continue
+                end = string_table.find(b"\0", symbol_name)
+                names.append(string_table[symbol_name:end].decode("ascii", "replace"))
+        return names
+
+
+def driver_entry_points():
+    import torch
+
+    library_directory = os.path.join(os.path.dirname(torch.__file__), "lib")
+    referenced = set()
+    for name in sorted(os.listdir(library_directory)):
+        if ".so" not in name:
+            continue
+        for symbol in elf_dynamic_symbols(os.path.join(library_directory, name)):
+            if re.match(r"^cu[A-Z]", symbol):
+                referenced.add(symbol)
+    return sorted(referenced)
+
+
+def loaded_libraries():
+    patterns = re.compile(
+        r"(libcuda\.so|libnvidia|libcublas|libcudnn|libnvrtc|libcufft|libcurand|libcusparse|libcusolver"
+        r"|libnccl|libnvJitLink|libcupti|/torch/lib/libtorch|/torch/lib/libc10|/torch/lib/libtorch_cuda)"
+    )
+    libraries = set()
+    with open("/proc/self/maps") as handle:
+        for line in handle:
+            fields = line.split()
+            if len(fields) < 6 or not fields[5].startswith("/"):
+                continue
+            path = fields[5]
+            if patterns.search(path):
+                libraries.add(os.path.basename(path))
+    return sorted(libraries)
+
+
+def inventory():
+    import torch
+
+    print(f"torch: {torch.__version__}, cuda {torch.version.cuda}")
+    if not torch.cuda.is_available():
+        report("package mismatch")
+        raise SystemExit("torch.cuda.is_available() is false")
+    torch.cuda.init()
+    library = ctypes.CDLL("libcuda.so.1")
+    version = ctypes.c_int()
+    status = library.cuDriverGetVersion(ctypes.byref(version))
+    if status != 0:
+        report("emulator defect")
+        raise SystemExit(f"cuDriverGetVersion failed: {status}")
+    print(f"libcuda: driver API {version.value}")
+    for name in loaded_libraries():
+        print(f"loaded: {name}")
+    referenced = driver_entry_points()
+    # cuFile is libcufile's API, shipped in the wheel beside the driver, not an entry point of libcuda.
+    cufile = [name for name in referenced if name.startswith("cuFile")]
+    driver = [name for name in referenced if not name.startswith("cuFile")]
+    missing = [name for name in driver if not hasattr(library, name)]
+    print(f"driver entry points referenced by torch: {len(driver)}")
+    print(f"cuFile entry points referenced by torch: {len(cufile)}")
+    print(f"missing driver entry points referenced by torch: {len(missing)}")
+    for name in missing:
+        print(f"  {name}")
+    if missing:
+        report("missing entry point")
+        raise SystemExit(1)
+
+
+def compare(name, actual, expected, atol=1e-4, rtol=1e-4):
+    import torch
+
+    torch.testing.assert_close(actual, expected, atol=atol, rtol=rtol, check_device=False)
+    print(f"{name}: ok")
+
+
+def small_model_forward_backward():
+    import torch
+    from torch import nn
+
+    torch.manual_seed(0)
+    model = nn.Sequential(
+        nn.Conv2d(3, 8, 3, padding=1),
+        nn.BatchNorm2d(8),
+        nn.ReLU(),
+        nn.MaxPool2d(2),
+        nn.Flatten(),
+        nn.Linear(8 * 8 * 8, 32),
+        nn.LayerNorm(32),
+        nn.GELU(),
+        nn.Linear(32, 10),
+    )
+    import copy
+
+    cpu = copy.deepcopy(model)
+    gpu = copy.deepcopy(model).cuda()
+    inputs = torch.randn(4, 3, 16, 16)
+    targets = torch.randint(0, 10, (4,))
+    loss = nn.CrossEntropyLoss()
+    cpu_logits = cpu(inputs)
+    gpu_logits = gpu(inputs.cuda())
+    compare("forward", gpu_logits.cpu(), cpu_logits)
+    cpu_loss = loss(cpu_logits, targets)
+    gpu_loss = loss(gpu_logits, targets.cuda())
+    compare("loss", gpu_loss.cpu(), cpu_loss)
+    cpu_loss.backward()
+    gpu_loss.backward()
+    for (cpu_name, cpu_parameter), (gpu_name, gpu_parameter) in zip(
+        cpu.named_parameters(), gpu.named_parameters()
+    ):
+        assert cpu_name == gpu_name
+        compare(f"grad {gpu_name}", gpu_parameter.grad.cpu(), cpu_parameter.grad)
+
+
+def compiled_elementwise():
+    import torch
+
+    def function(x):
+        return torch.sin(x) * x + x.sum() - torch.exp(-x).max()
+
+    compiled = torch.compile(function)
+    x = torch.randn(4096, device="cuda")
+    compare("torch.compile", compiled(x), function(x), atol=1e-5, rtol=1e-5)
+
+
+def kernel_matmul():
+    import torch
+
+    for dtype, tolerance in ((torch.float32, 1e-4), (torch.float16, 1e-2), (torch.bfloat16, 1e-2)):
+        a = torch.randn(256, 512, device="cuda", dtype=dtype)
+        b = torch.randn(512, 256, device="cuda", dtype=dtype)
+        compare(f"mm {dtype}", torch.mm(a, b), (a.cpu().to(torch.float32) @ b.cpu().to(torch.float32)).to(dtype), atol=tolerance, rtol=tolerance)
+        batched = torch.randn(8, 64, 64, device="cuda", dtype=dtype)
+        compare(f"bmm {dtype}", torch.bmm(batched, batched), torch.bmm(batched.cpu(), batched.cpu()), atol=tolerance, rtol=tolerance)
+
+
+def kernel_conv():
+    import copy
+
+    import torch
+
+    torch.backends.cudnn.allow_tf32 = False
+    convolution = torch.nn.Conv2d(4, 8, 3, padding=1)
+    gpu = copy.deepcopy(convolution).cuda()
+    inputs_cpu = torch.randn(2, 4, 32, 32, requires_grad=True)
+    inputs_gpu = inputs_cpu.detach().clone().cuda().requires_grad_(True)
+    output = gpu(inputs_gpu)
+    output.sum().backward()
+    expected = convolution(inputs_cpu)
+    expected.sum().backward()
+    compare("conv2d", output.cpu(), expected.detach())
+    compare("conv2d grad input", inputs_gpu.grad.cpu(), inputs_cpu.grad)
+    compare("conv2d grad weight", gpu.weight.grad.cpu(), convolution.weight.grad)
+    compare("conv2d grad bias", gpu.bias.grad.cpu(), convolution.bias.grad)
+
+
+def kernel_softmax_norm():
+    import torch
+    import torch.nn.functional as F
+
+    x = torch.randn(32, 64, 128, device="cuda")
+    compare("softmax", F.softmax(x, dim=-1), F.softmax(x.cpu(), dim=-1))
+    compare("log_softmax", F.log_softmax(x, dim=1), F.log_softmax(x.cpu(), dim=1))
+    compare("layer_norm", F.layer_norm(x, (128,)), F.layer_norm(x.cpu(), (128,)))
+    compare("batch_norm", F.batch_norm(x, None, None, training=True), F.batch_norm(x.cpu(), None, None, training=True))
+    compare("group_norm", F.group_norm(x, 8), F.group_norm(x.cpu(), 8))
+
+
+def kernel_reduction():
+    import torch
+
+    x = torch.randn(64, 128, device="cuda")
+    compare("sum", x.sum(), x.cpu().sum())
+    compare("mean dim", x.mean(dim=1), x.cpu().mean(dim=1))
+    compare("max", x.max(), x.cpu().max())
+    compare("argmax", x.argmax(), x.cpu().argmax())
+    compare("cumsum", x.cumsum(dim=1), x.cpu().cumsum(dim=1))
+
+
+def kernel_attention():
+    import torch
+    import torch.nn.functional as F
+
+    query = torch.randn(2, 4, 16, 32, device="cuda")
+    key = torch.randn(2, 4, 16, 32, device="cuda")
+    value = torch.randn(2, 4, 16, 32, device="cuda")
+    compare(
+        "scaled_dot_product_attention",
+        F.scaled_dot_product_attention(query, key, value),
+        F.scaled_dot_product_attention(query.cpu(), key.cpu(), value.cpu()),
+        atol=1e-4,
+        rtol=1e-4,
+    )
+
+
+def kernel_streams():
+    import torch
+
+    stream = torch.cuda.Stream()
+    with torch.cuda.stream(stream):
+        x = torch.randn(1024, device="cuda")
+        y = x * 2
+    event = torch.cuda.Event()
+    event.record(stream)
+    event.synchronize()
+    compare("stream", y, x.cpu() * 2)
+    pinned = torch.empty(1024, pin_memory=True)
+    pinned.copy_(y)
+    compare("pinned copy", pinned.cuda(), y)
+    torch.cuda.synchronize()
+    print("streams and events: ok")
+
+
+def kernel_memory():
+    import torch
+
+    x = torch.randn(1024, 1024, device="cuda")
+    y = x.to("cpu")
+    compare("device to host", y, x.cpu())
+    z = y.to("cuda", non_blocking=True)
+    compare("host to device", z, x)
+    del x, y, z
+    torch.cuda.empty_cache()
+    print("allocator: ok")
+
+
+def kernel_autograd():
+    import torch
+
+    x = torch.randn(64, 64, device="cuda", requires_grad=True)
+    weights = torch.randn(64, 64, device="cuda", requires_grad=True)
+    loss = (torch.tanh(x @ weights) ** 2).sum()
+    loss.backward()
+    reference = x.detach().cpu().clone().requires_grad_(True)
+    reference_weights = weights.detach().cpu().clone().requires_grad_(True)
+    reference_loss = (torch.tanh(reference @ reference_weights) ** 2).sum()
+    reference_loss.backward()
+    compare("autograd loss", loss.cpu(), reference_loss)
+    compare("autograd grad x", x.grad.cpu(), reference.grad)
+    compare("autograd grad weight", weights.grad.cpu(), reference_weights.grad)
+
+
+OWN_CASES = {
+    "inventory": inventory,
+    "smoke/forward_backward": small_model_forward_backward,
+    "compile/elementwise": compiled_elementwise,
+    "kernels/matmul": kernel_matmul,
+    "kernels/conv": kernel_conv,
+    "kernels/softmax_norm": kernel_softmax_norm,
+    "kernels/reduction": kernel_reduction,
+    "kernels/attention": kernel_attention,
+    "kernels/streams": kernel_streams,
+    "kernels/memory": kernel_memory,
+    "kernels/autograd": kernel_autograd,
+}
+
+
+def load_test_module():
+    directory = os.path.dirname(TEST_FILE)
+    if directory not in sys.path:
+        sys.path.insert(0, directory)
+    specification = importlib.util.spec_from_file_location(TEST_MODULE, TEST_FILE)
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def iter_tests(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from iter_tests(test)
+        else:
+            yield test
+
+
+def upstream_tests(module):
+    # The module carries common_utils.load_tests, which checks the tests came from the running script; the
+    # vendored module is loaded by this program instead, so the classes are collected directly.
+    loader = unittest.TestLoader()
+    tests = {}
+    for name in dir(module):
+        value = getattr(module, name)
+        if isinstance(value, type) and issubclass(value, unittest.TestCase):
+            for test in iter_tests(loader.loadTestsFromTestCase(value)):
+                tests[normalise(test.id())] = test
+    return tests
+
+
+def normalise(identity):
+    return identity.removeprefix(TEST_MODULE + ".")
+
+
+class Result(unittest.TextTestResult):
+    def __init__(self, stream):
+        super().__init__(unittest.runner._WritelnDecorator(stream), descriptions=True, verbosity=2)
+        self.failed = False
+        self.skipped_all = True
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self.failed = True
+        self.skipped_all = False
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self.failed = True
+        self.skipped_all = False
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.skipped_all = False
+
+    def addExpectedFailure(self, test, err):
+        super().addExpectedFailure(test, err)
+        self.skipped_all = False
+
+    def addUnexpectedSuccess(self, test):
+        super().addUnexpectedSuccess(test)
+        self.failed = True
+
+    def flat(self):
+        entries = self.failures + self.errors
+        return "\n".join(self._exc_info_to_string(err, test) for test, err in entries)
+
+
+def emit_case(identity, run):
+    print(f"conformance-case-begin: {identity}", flush=True)
+    stream = sys.stdout
+    try:
+        status = run(stream)
+    except BaseException:
+        text = traceback.format_exc()
+        sys.stdout.write(text)
+        sys.stdout.flush()
+        report(classify(text))
+        print("conformance-case-end: 1", flush=True)
+        return False
+    print(f"conformance-case-end: {status}", flush=True)
+    return status == 0 or status == SKIP_STATUS
+
+
+def own_case(identity):
+    def run(stream):
+        try:
+            OWN_CASES[identity]()
+        except SystemExit as exit:
+            return exit.code if isinstance(exit.code, int) else 1
+        except BaseException:
+            text = traceback.format_exc()
+            stream.write(text)
+            report(classify(text))
+            return 1
+        return 0
+
+    return run
+
+
+def upstream_case(test):
+    def run(stream):
+        result = Result(stream)
+        unittest.TestSuite([test]).run(result)
+        if result.failed:
+            report(classify(result.flat()))
+            return 1
+        if result.skipped_all and result.skipped:
+            return SKIP_STATUS
+        return 0
+
+    return run
+
+
+def cases():
+    module = load_test_module()
+    return upstream_tests(module)
+
+
+DISCOVERY = TEST_MODULE + "/discovery"
+
+
+def run_discovery(stream):
+    try:
+        cases()
+    except BaseException:
+        text = traceback.format_exc()
+        stream.write(text)
+        report(classify(text))
+        return 1
+    return 0
+
+
+def list_cases():
+    for identity in OWN_CASES:
+        print(f"{identity}\ttorch")
+    try:
+        upstream = cases()
+    except BaseException:
+        print(f"{DISCOVERY}\t{TEST_MODULE}")
+        return
+    for identity in upstream:
+        print(f"{identity}\t{TEST_MODULE}")
+
+
+def run_one(identity):
+    if identity in OWN_CASES:
+        status = emit_case(identity, own_case(identity))
+        raise SystemExit(0 if status else 1)
+    if identity == DISCOVERY:
+        status = emit_case(identity, run_discovery)
+        raise SystemExit(0 if status else 1)
+    upstream = cases()
+    if identity not in upstream:
+        print(f"unknown case: {identity}", file=sys.stderr)
+        raise SystemExit(2)
+    status = emit_case(identity, upstream_case(upstream[identity]))
+    raise SystemExit(0 if status else 1)
+
+
+def run_batch(path):
+    with open(path) as handle:
+        identities = [line.rstrip("\n") for line in handle if line.strip()]
+    own = [identity for identity in identities if identity in OWN_CASES]
+    upstream_names = [identity for identity in identities if identity not in OWN_CASES]
+    for identity in own:
+        if not emit_case(identity, own_case(identity)):
+            return
+    if upstream_names:
+        if DISCOVERY in upstream_names:
+            if not emit_case(DISCOVERY, run_discovery):
+                return
+            upstream_names.remove(DISCOVERY)
+        if not upstream_names:
+            return
+        upstream = cases()
+        for identity in upstream_names:
+            if identity not in upstream:
+                print(f"conformance-case-begin: {identity}")
+                print(f"unknown case: {identity}")
+                print("conformance-case-end: 2", flush=True)
+                return
+            if not emit_case(identity, upstream_case(upstream[identity])):
+                return
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--list", action="store_true")
+    parser.add_argument("--case")
+    parser.add_argument("--batch")
+    arguments = parser.parse_args()
+    try:
+        if arguments.list:
+            list_cases()
+        elif arguments.batch is not None:
+            run_batch(arguments.batch)
+        elif arguments.case is not None:
+            run_one(arguments.case)
+        else:
+            parser.error("--case is required unless --list or --batch is given")
+    except BrokenPipeError:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        raise SystemExit(0)
+
+
+if __name__ == "__main__":
+    main()

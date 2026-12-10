@@ -1,6 +1,6 @@
 # Interpreter-hosted packages. An environment is keyed by its lock file and shared by every route with a matching
 # backend; a package contributes one `cases` test program per entry in its program list.
-set(conformance_interpreter_packages numba nvml triton triton-amd cupy amdsmi julia-cuda julia-amdgpu julia-oneapi)
+set(conformance_interpreter_packages numba nvml triton triton-amd cupy amdsmi julia-cuda julia-amdgpu julia-oneapi torch)
 
 set(conformance_interpreter_package_numba_language python)
 set(conformance_interpreter_package_numba_backend cuda)
@@ -69,6 +69,14 @@ set(conformance_interpreter_package_julia-oneapi_backend levelzero)
 set(conformance_interpreter_package_julia-oneapi_environment julia/oneapi)
 set(conformance_interpreter_package_julia-oneapi_programs julia_babelstream_oneapi julia_tests_oneapi)
 
+set(conformance_interpreter_package_torch_language python)
+set(conformance_interpreter_package_torch_backend cuda)
+set(conformance_interpreter_package_torch_environment python/requirements-torch.txt)
+set(conformance_interpreter_package_torch_python_directory "cpython-${conformance_python_release}")
+set(conformance_interpreter_package_torch_programs python_torch)
+set(conformance_interpreter_package_torch_minimum_capability 75)
+set(conformance_interpreter_package_torch_capability_script python/torch_lowest_capability.py)
+
 set(conformance_julia_tests_timeout 1200)
 
 set(conformance_interpreter_program_python_numba_script python/numba_cases.py)
@@ -115,12 +123,16 @@ set(conformance_interpreter_program_julia_tests_oneapi_project tests)
 set(conformance_interpreter_program_julia_tests_oneapi_arguments oneAPI)
 set(conformance_interpreter_program_julia_tests_oneapi_timeout ${conformance_julia_tests_timeout})
 
+set(conformance_interpreter_program_python_torch_script python/torch_cases.py)
+set(conformance_interpreter_program_python_torch_timeout 1800)
+
 # Programs are listed in the order their cases run: an inventory first, then the benchmark, then package suites.
 set(conformance_interpreter_programs
   python_numba python_nvml python_triton python_triton_amd python_cupy python_amdsmi
   julia_babelstream_cuda julia_tests_cuda
   julia_babelstream_amdgpu julia_tests_amdgpu
-  julia_babelstream_oneapi julia_tests_oneapi)
+  julia_babelstream_oneapi julia_tests_oneapi
+  python_torch)
 
 function(conformance_interpreter_package_of_program program output)
   foreach(package IN LISTS conformance_interpreter_packages)
