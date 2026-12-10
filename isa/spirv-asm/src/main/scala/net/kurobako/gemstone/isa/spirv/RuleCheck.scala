@@ -471,6 +471,37 @@ object RuleCheck {
           case None    => Truth.True
           case Some(_) => Truth.False
         }
+      case Predicate.DecorationTarget(decoration, subjects) =>
+        decorationTarget(instruction, Operand.unsigned(instruction.operands(position)), decoration, subjects, facts)
+      case Predicate.DecorationExclusive(group) =>
+        decorationExclusive(instruction, Operand.unsigned(instruction.operands(position)), group, facts)
+      case Predicate.PositiveStride(decoration)           => positiveStride(instruction.operands(position), decoration)
+      case Predicate.ExplicitMemberDecoration(decoration) =>
+        structMember(instruction, position, facts)((struct, member, _) =>
+          truth(facts.decorations.hasMember(struct, member, decoration))
+        )
+      case Predicate.ExplicitMatrixStride =>
+        structMember(instruction, position, facts)((struct, member, memberType) =>
+          if (memberType <= 0) Truth.Unknown
+          else if (!facts.isMatrixMember(memberType)) Truth.True
+          else truth(facts.decorations.hasMember(struct, member, Decoration.MatrixStride))
+        )
+      case Predicate.ExplicitMatrixMajor =>
+        structMember(instruction, position, facts)((struct, member, memberType) =>
+          if (memberType <= 0) Truth.Unknown
+          else if (!facts.isMatrixMember(memberType)) Truth.True
+          else
+            truth(
+              facts.decorations.hasMember(struct, member, Decoration.RowMajor) ||
+                facts.decorations.hasMember(struct, member, Decoration.ColMajor)
+            )
+        )
+      case Predicate.ExplicitArrayStride     => explicitArrayStride(instruction, facts)
+      case Predicate.ExplicitLayoutNoOverlap => noOverlap(instruction, position, facts)
+      case Predicate.ExplicitDistinctOffsets => distinctOffsets(instruction, position, facts)
+      case Predicate.BlockPointerArrayStride => blockPointerArrayStride(instruction, facts)
+      case Predicate.BlockNotNested          =>
+        blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
     }
 
   private final val UnknownType = -1
@@ -990,4 +1021,163 @@ object RuleCheck {
     case SPIRVType.Image(_, _, _, _, _, _, _) => true
     case _                                    => false
   }
+  private def decoratedTarget(instruction: Instruction): Int = instruction match {
+    case Instruction.MemberDecorate(structure, _, _)       => Operand.id(structure)
+    case Instruction.MemberDecorateIdEXT(structure, _, _)  => Operand.id(structure)
+    case Instruction.MemberDecorateString(structure, _, _) => Operand.id(structure)
+    case Instruction.Decorate(target, _)                   => Operand.id(target)
+    case Instruction.DecorateId(target, _)                 => Operand.id(target)
+    case Instruction.DecorateString(target, _)             => Operand.id(target)
+    case _                                                 => -1
+  }
+
+  private def decoratedMember(instruction: Instruction): Int = instruction match {
+    case Instruction.MemberDecorate(_, member, _)       => Operand.unsigned(member).toInt
+    case Instruction.MemberDecorateIdEXT(_, member, _)  => Operand.unsigned(member).toInt
+    case Instruction.MemberDecorateString(_, member, _) => Operand.unsigned(member).toInt
+    case _                                              => -1
+  }
+
+  private def isDecorationGroup(facts: ModuleFacts, id: Int): Boolean = facts.definition(id) match {
+    case Instruction.DecorationGroup(_) => true
+    case _                              => false
+  }
+
+  private def decorationTarget(
+      instruction: Instruction,
+      decoration: Long,
+      expected: Long,
+      subjects: Vec[DecorationSubject],
+      facts: ModuleFacts
+  ): Truth =
+    if (decoration != expected) Truth.True
+    else {
+      val target = decoratedTarget(instruction)
+      val member = decoratedMember(instruction)
+      if (target < 0 || isDecorationGroup(facts, target)) Truth.Unknown
+      else
+        subjects.foldLeft(Truth.False: Truth)((found, subject) =>
+          found.or(matchesSubject(facts, target, member, subject))
+        )
+    }
+
+  private def matchesSubject(facts: ModuleFacts, target: Int, member: Int, subject: DecorationSubject): Truth =
+    subject match {
+      case DecorationSubject.StructType =>
+        if (member >= 0) Truth.False else definedType(facts, target, facts.typeOf(target).isStruct)
+      case DecorationSubject.ArrayType =>
+        if (member >= 0) Truth.False else definedType(facts, target, facts.typeOf(target).isArray)
+      case DecorationSubject.PointerType =>
+        if (member >= 0) Truth.False else definedType(facts, target, facts.typeOf(target).isPointer)
+      case DecorationSubject.Member =>
+        if (!facts.isDefined(target)) Truth.Unknown
+        else
+          facts.typeOf(target) match {
+            case SPIRVType.Struct(members) => truth(member >= 0 && member < members.length)
+            case _                         => Truth.False
+          }
+      case DecorationSubject.MatrixMember =>
+        if (!facts.isDefined(target)) Truth.Unknown
+        else
+          facts.typeOf(target) match {
+            case SPIRVType.Struct(members) if member >= 0 && member < members.length =>
+              val memberType = members(member)
+              if (!facts.isType(memberType)) Truth.Unknown else truth(facts.isMatrixMember(memberType))
+            case _ => Truth.False
+          }
+    }
+
+  private def definedType(facts: ModuleFacts, target: Int, holds: Boolean): Truth =
+    if (!facts.isDefined(target)) Truth.Unknown else truth(holds)
+
+  private def decorationExclusive(
+      instruction: Instruction,
+      decoration: Long,
+      group: Vec[Long],
+      facts: ModuleFacts
+  ): Truth =
+    if (!group.contains(decoration)) Truth.True
+    else {
+      val target = decoratedTarget(instruction)
+      val member = decoratedMember(instruction)
+      if (target < 0 || isDecorationGroup(facts, target)) Truth.Unknown
+      else {
+        val exclusive = facts.decorations
+          .of(target)
+          .exists(applied =>
+            applied.member == member && applied.decoration != decoration && group.contains(applied.decoration)
+          )
+        truth(!exclusive)
+      }
+    }
+
+  private def positiveStride(operand: Operand, decoration: Long): Truth =
+    if (Operand.unsigned(operand) != decoration) Truth.True
+    else if (operand.words.length < 2) Truth.False
+    else truth(operand.words(1).toUnsigned.toLong > 0L)
+
+  private def structMember(
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  )(test: (Int, Int, Int) => Truth): Truth = instruction match {
+    case Instruction.TypeStruct(dest, members) =>
+      val struct = Operand.id(dest)
+      val member = position - 1
+      if (member < 0 || member >= members.length) Truth.Unknown
+      else if (!facts.isExplicit(struct)) Truth.True
+      else test(struct, member, Operand.id(members(member)))
+    case _ => Truth.True
+  }
+
+  private def explicitArrayStride(instruction: Instruction, facts: ModuleFacts): Truth =
+    instruction match {
+      case Instruction.TypeArray(dest, element, _) =>
+        arrayStrideLayout(Operand.id(dest), Operand.id(element), facts)
+      case Instruction.TypeRuntimeArray(dest, element) =>
+        arrayStrideLayout(Operand.id(dest), Operand.id(element), facts)
+      case _ => Truth.True
+    }
+
+  private def arrayStrideLayout(array: Int, element: Int, facts: ModuleFacts): Truth =
+    if (!facts.isExplicit(array)) Truth.True
+    else {
+      val hasStride = facts.decorations.has(array, Decoration.ArrayStride)
+      truth(if (facts.containsBlock(element)) !hasStride else hasStride)
+    }
+
+  private def noOverlap(instruction: Instruction, position: Int, facts: ModuleFacts): Truth =
+    structMember(instruction, position, facts)((struct, member, _) =>
+      if (facts.memberOverlaps(struct, member)) Truth.False
+      else if (facts.memberLayoutDecided(struct, member)) Truth.True
+      else Truth.Unknown
+    )
+
+  private def distinctOffsets(instruction: Instruction, position: Int, facts: ModuleFacts): Truth =
+    structMember(instruction, position, facts)((struct, member, _) =>
+      if (facts.duplicateOffset(struct, member)) Truth.False
+      else if (facts.memberLayoutDecided(struct, member)) Truth.True
+      else Truth.Unknown
+    )
+
+  private def blockPointerArrayStride(instruction: Instruction, facts: ModuleFacts): Truth =
+    instruction match {
+      case Instruction.TypePointer(dest, _, dataType) =>
+        val pointee = Operand.id(dataType)
+        if (!facts.isType(pointee)) Truth.Unknown
+        else {
+          val block = facts.typeOf(pointee).isStruct &&
+            (facts.decorations.has(pointee, Decoration.Block) || facts.decorations.has(pointee, Decoration.BufferBlock))
+          truth(!block || !facts.decorations.has(Operand.id(dest), Decoration.ArrayStride))
+        }
+      case _ => Truth.True
+    }
+
+  private def blockNotNested(instruction: Instruction, decoration: Long, facts: ModuleFacts): Truth =
+    if (decoration != Decoration.Block.toLong && decoration != Decoration.BufferBlock.toLong) Truth.True
+    else {
+      val target = decoratedTarget(instruction)
+      if (target < 0 || isDecorationGroup(facts, target)) Truth.Unknown
+      else truth(!facts.isNestedBlock(target))
+    }
 }

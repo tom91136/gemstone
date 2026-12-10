@@ -37,6 +37,22 @@ enum TypeAspect derives CanEqual {
   }
 }
 
+enum DecorationSubject derives CanEqual {
+  case StructType
+  case ArrayType
+  case PointerType
+  case Member
+  case MatrixMember
+
+  def describe: String = this match {
+    case StructType   => "a structure type"
+    case ArrayType    => "an array type"
+    case PointerType  => "a pointer type"
+    case Member       => "a structure-type member"
+    case MatrixMember => "a structure-type member whose type is a matrix or an array of matrices"
+  }
+}
+
 enum Predicate derives CanEqual {
   case IsType
   case Declares(opcodes: Vec[String])
@@ -95,6 +111,17 @@ enum Predicate derives CanEqual {
   case Implies(condition: Predicate, consequence: Predicate)
   case VersionAtLeast(major: Int, minor: Int)
   case AcyclicCallGraph
+  case DecorationTarget(decoration: Long, subjects: Vec[DecorationSubject])
+  case DecorationExclusive(group: Vec[Long])
+  case PositiveStride(decoration: Long)
+  case ExplicitMemberDecoration(decoration: Long)
+  case ExplicitArrayStride
+  case ExplicitMatrixStride
+  case ExplicitMatrixMajor
+  case ExplicitLayoutNoOverlap
+  case ExplicitDistinctOffsets
+  case BlockPointerArrayStride
+  case BlockNotNested
 
   def describe: String = this match {
     case IsType               => "a type"
@@ -171,11 +198,24 @@ enum Predicate derives CanEqual {
     case MaskExcludes(bit)                        => s"without bit $bit"
     case MaskedPointerStorageClass(_, _, classes) =>
       s"a pointer to storage class ${classes.mkString(" or ")}"
-    case DecorationIs(values)            => s"decoration ${values.mkString(" or ")}"
-    case Not(predicate)                  => s"not ${predicate.describe}"
-    case Implies(condition, consequence) => s"${consequence.describe} when ${condition.describe}"
-    case VersionAtLeast(major, minor)    => s"SPIR-V $major.$minor or later"
-    case AcyclicCallGraph                => "a call graph without cycles"
+    case DecorationIs(values)                   => s"decoration ${values.mkString(" or ")}"
+    case Not(predicate)                         => s"not ${predicate.describe}"
+    case Implies(condition, consequence)        => s"${consequence.describe} when ${condition.describe}"
+    case VersionAtLeast(major, minor)           => s"SPIR-V $major.$minor or later"
+    case AcyclicCallGraph                       => "a call graph without cycles"
+    case DecorationTarget(decoration, subjects) =>
+      s"applied to ${subjects.map(_.describe).mkString(" or ")} when it is decoration $decoration"
+    case DecorationExclusive(group) =>
+      s"the only decoration of ${group.mkString(", ")} on its target"
+    case PositiveStride(decoration)           => s"a positive stride when it is decoration $decoration"
+    case ExplicitMemberDecoration(decoration) => s"decorated with $decoration in an explicitly laid out type"
+    case ExplicitArrayStride                  => "an array type with the stride its explicit layout requires"
+    case ExplicitMatrixStride                 => "a matrix member with a MatrixStride in an explicitly laid out type"
+    case ExplicitMatrixMajor     => "a matrix member with RowMajor or ColMajor in an explicitly laid out type"
+    case ExplicitLayoutNoOverlap => "a member that does not overlap another member"
+    case ExplicitDistinctOffsets => "a member whose Offset differs from every other member's"
+    case BlockPointerArrayStride => "a pointer to a block without an ArrayStride decoration"
+    case BlockNotNested          => "a block structure type that is not nested in another block structure type"
   }
 }
 

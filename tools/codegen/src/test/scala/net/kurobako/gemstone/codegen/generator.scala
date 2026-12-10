@@ -10,8 +10,16 @@ import scala.util.Using
 private object generator {
   def inDirectory[A](body: Path => A): A = files.temporary(directory => output.onFailure(body(directory)))
 
+  def decorationKind: String =
+    """{"kind":"Decoration","category":"ValueEnum","enumerants":[
+      |{"enumerant":"Block","value":2},{"enumerant":"BufferBlock","value":3},
+      |{"enumerant":"RowMajor","value":4},{"enumerant":"ColMajor","value":5},
+      |{"enumerant":"ArrayStride","value":6},{"enumerant":"MatrixStride","value":7},
+      |{"enumerant":"Offset","value":35}]}""".stripMargin
+
   private val ruleEntries: Vector[(String, Vector[SPIRVRules.Rule])] =
-    (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families)
+    (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families ++
+      SPIRVRulesL4Layout.families)
       .flatMap(_._2)
       .groupBy(_.opcode)
       .toVector

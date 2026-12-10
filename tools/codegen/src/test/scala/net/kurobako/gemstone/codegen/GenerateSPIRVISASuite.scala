@@ -27,7 +27,8 @@ class GenerateSPIRVISASuite extends Suite {
         s"""{"enumerant":"$name","value":${index + 1}}"""
       }.mkString(",")}]},
         {"kind":"Scope","category":"ValueEnum","enumerants":[
-          {"enumerant":"Second","value":2},{"enumerant":"First","value":1}]}]
+          {"enumerant":"Second","value":2},{"enumerant":"First","value":1}]},
+        ${generator.decorationKind}]
     }"""
 
   private val extended = generator.extendedInstructions("GLSL.std.450")

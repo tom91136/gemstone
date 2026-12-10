@@ -830,12 +830,18 @@ object GenerateSPIRVISA {
           }
       }
     }
+    val decorations = grammarKinds.get("Decoration").fold(Map.empty[String, Long])(operandKind =>
+      operandKind.enumerants.flatMap(enumerant =>
+        (enumerant.name +: enumerant.aliases).map(_.raw -> enumerant.value)
+      ).toMap
+    )
+    val known = enumerants ++ decorations.map((name, value) => s"Decoration.$name" -> value)
     val kinds = SPIRVRules.kinds.collect {
-      case (kind, predicate, citation) if kindNames(kind) =>
+      case (id, kind, predicate, citation) if kindNames(kind) =>
         renderRule(
-          s"$kind",
+          id,
           s"Rule.Target.Kind(OperandKind.$kind)",
-          renderPredicate(predicate, None, enumerants),
+          renderPredicate(predicate, None, known),
           citation.text
         )
     }
@@ -843,12 +849,12 @@ object GenerateSPIRVISA {
     val families    = allFamilies.map { (family, rules) =>
       val rows = rules.map { rule =>
         require(entries.contains(rule.opcode), s"${rule.opcode} is not in the grammar")
-        renderOperandRule(parametricKinds, entries(rule.opcode), rule, enumerants)
+        renderOperandRule(parametricKinds, entries(rule.opcode), rule, known)
       }
       familyRows(family, rows)
     }
     val extendedFamilies = SPIRVRules.extended.map { (family, rules) =>
-      familyRows(family, rules.map(rule => renderExtendedRule(extended, rule, enumerants)))
+      familyRows(family, rules.map(rule => renderExtendedRule(extended, rule, known)))
     }
     val rules = (allFamilies.map(_._1) ++ SPIRVRules.extended.map(_._1)).mkString("kinds ++ ", " ++ ", "")
     GeneratedHeader.scala("from the pinned Khronos SPIR-V core grammar") +
@@ -933,8 +939,9 @@ object GenerateSPIRVISA {
       case Some(_)                         => "Optional"
       case None                            => "One"
     }
+    val id = if (rule.name.nonEmpty) rule.name else ruleId(rule.opcode, rule.operand, rule.detail)
     renderRule(
-      ruleId(rule.opcode, rule.operand, rule.detail),
+      id,
       s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
         s"OperandQuantifier.$quantifier)",
       renderPredicate(rule.predicate, Some((entry, index)), enumerants),
@@ -952,11 +959,11 @@ object GenerateSPIRVISA {
   }
 
   private def checkCitations(documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]): Unit = {
-    val kindRules    = SPIRVRules.kinds.map((kind, _, citation) => kind -> citation)
+    val kindRules    = SPIRVRules.kinds.map((id, _, _, citation) => id -> citation)
     val operandRules =
       (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families).flatMap(_._2).map {
         rule =>
-          ruleId(rule.opcode, rule.operand, rule.detail) -> rule.citation
+          (if (rule.name.nonEmpty) rule.name else ruleId(rule.opcode, rule.operand, rule.detail)) -> rule.citation
       }
     val extendedRules = SPIRVRules.extended.flatMap(_._2).map(rule => extendedRuleId(rule) -> rule.citation)
     val errors        = SPIRVSpecification.verify(kindRules ++ operandRules ++ extendedRules, documents)
@@ -1138,9 +1145,32 @@ object GenerateSPIRVISA {
         s"Predicate.Not(${renderPredicate(predicate, operands, enumerants)})"
       case SPIRVRules.Predicate.Implies(condition, consequence) =>
         s"Predicate.Implies(${renderPredicate(condition, operands, enumerants)}, ${renderPredicate(consequence, operands, enumerants)})"
-      case SPIRVRules.Predicate.VersionAtLeast(major, minor) => s"Predicate.VersionAtLeast($major, $minor)"
-      case SPIRVRules.Predicate.AcyclicCallGraph             => "Predicate.AcyclicCallGraph"
+      case SPIRVRules.Predicate.VersionAtLeast(major, minor)     => s"Predicate.VersionAtLeast($major, $minor)"
+      case SPIRVRules.Predicate.AcyclicCallGraph                 => "Predicate.AcyclicCallGraph"
+      case SPIRVRules.Predicate.DecorationTarget(name, subjects) =>
+        s"Predicate.DecorationTarget(${decoration(name, enumerants)}, " +
+          s"${Emission.collection("Vec", subjects.map(subject => s"DecorationSubject.$subject"))})"
+      case SPIRVRules.Predicate.DecorationExclusive(group) =>
+        s"Predicate.DecorationExclusive(${Emission.collection("Vec", group.map(decoration(_, enumerants)))})"
+      case SPIRVRules.Predicate.PositiveStride(name) => s"Predicate.PositiveStride(${decoration(name, enumerants)})"
+      case SPIRVRules.Predicate.ExplicitMemberDecoration(name) =>
+        s"Predicate.ExplicitMemberDecoration(${decoration(name, enumerants)})"
+      case SPIRVRules.Predicate.ExplicitArrayStride     => "Predicate.ExplicitArrayStride"
+      case SPIRVRules.Predicate.ExplicitMatrixStride    => "Predicate.ExplicitMatrixStride"
+      case SPIRVRules.Predicate.ExplicitMatrixMajor     => "Predicate.ExplicitMatrixMajor"
+      case SPIRVRules.Predicate.ExplicitLayoutNoOverlap => "Predicate.ExplicitLayoutNoOverlap"
+      case SPIRVRules.Predicate.ExplicitDistinctOffsets => "Predicate.ExplicitDistinctOffsets"
+      case SPIRVRules.Predicate.BlockPointerArrayStride => "Predicate.BlockPointerArrayStride"
+      case SPIRVRules.Predicate.BlockNotNested          => "Predicate.BlockNotNested"
     }
+
+  private def decoration(name: String, enumerants: Map[String, Long]): String = {
+    val _ = enumerants.getOrElse(
+      s"Decoration.$name",
+      throw IllegalArgumentException(s"no Decoration $name in the grammar")
+    )
+    s"Decoration.${Identifiers.upperCamel(name, "Value", "Value")}.toLong"
+  }
 
   private def renderRelation(relation: SPIRVRules.TypeRelation): String = relation match {
     case SPIRVRules.TypeRelation.SameAs(position)          => s"TypeRelation.SameAs($position)"

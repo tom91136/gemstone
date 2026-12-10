@@ -13,8 +13,8 @@ object RuleTable {
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
-    l2RelationalLogical ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++
-    l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
+    l2RelationalLogical ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
+    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -76,6 +76,93 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.25 Memory Operands: \"Requires NonPrivatePointer to also be set.\""
+    ),
+    Rule(
+      "Decoration.Block.Target",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationTarget(Decoration.Block.toLong, Vec(DecorationSubject.StructType)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Apply only to a structure type to establish it is a memory interface block.\""
+    ),
+    Rule(
+      "Decoration.BufferBlock.Target",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationTarget(Decoration.BufferBlock.toLong, Vec(DecorationSubject.StructType)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Apply only to a structure type to establish it is a memory interface block.\""
+    ),
+    Rule(
+      "Decoration.Offset.Target",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationTarget(Decoration.Offset.toLong, Vec(DecorationSubject.Member)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Apply only to a structure-type member.\""
+    ),
+    Rule(
+      "Decoration.ArrayStride.Target",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationTarget(
+        Decoration.ArrayStride.toLong,
+        Vec(DecorationSubject.ArrayType, DecorationSubject.PointerType)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Apply to an array type to specify the stride, in bytes, of the array\u2019s elements. Can also apply to a pointer type to an array element.\""
+    ),
+    Rule(
+      "Decoration.MatrixStride.Target",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationTarget(Decoration.MatrixStride.toLong, Vec(DecorationSubject.MatrixMember)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Applies only to a member of a structure type. Only valid on a matrix or array whose most basic element is a matrix.\""
+    ),
+    Rule(
+      "Decoration.RowMajor.Target",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationTarget(Decoration.RowMajor.toLong, Vec(DecorationSubject.MatrixMember)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Applies only to a member of a structure type. Only valid on a matrix or array whose most basic element is a matrix.\""
+    ),
+    Rule(
+      "Decoration.ColMajor.Target",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationTarget(Decoration.ColMajor.toLong, Vec(DecorationSubject.MatrixMember)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Applies only to a member of a structure type. Only valid on a matrix or array whose most basic element is a matrix.\""
+    ),
+    Rule(
+      "Decoration.Block.BufferBlock.Exclusive",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationExclusive(Vec(Decoration.Block.toLong, Decoration.BufferBlock.toLong)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.2 Validation Rules for Shader Capabilities: \"It is invalid to apply more than one of Block and BufferBlock decorations to a structure type.\""
+    ),
+    Rule(
+      "Decoration.RowMajor.ColMajor.Exclusive",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.DecorationExclusive(Vec(Decoration.RowMajor.toLong, Decoration.ColMajor.toLong)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Must not be used with ColMajor on the same matrix or matrix aggregate.\""
+    ),
+    Rule(
+      "Decoration.Block.Nested",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.BlockNotNested,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.2 Validation Rules for Shader Capabilities: \"Block and BufferBlock decorations must not decorate a structure type that is nested at any level inside another structure type decorated with Block or BufferBlock.\""
+    ),
+    Rule(
+      "Decoration.ArrayStride.Positive",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.PositiveStride(Decoration.ArrayStride.toLong),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each ArrayStride and MatrixStride must be greater than zero.\""
+    ),
+    Rule(
+      "Decoration.MatrixStride.Positive",
+      Rule.Target.Kind(OperandKind.Decoration),
+      Predicate.PositiveStride(Decoration.MatrixStride.toLong),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each ArrayStride and MatrixStride must be greater than zero.\""
     )
   )
 
@@ -3812,6 +3899,65 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsInf: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    )
+  )
+
+  private def explicitLayout: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeStruct.MemberOffset",
+      Rule.Target.Operand("OpTypeStruct", 1, "Member 0 type, member 1 type, ...", OperandQuantifier.Repeated),
+      Predicate.ExplicitMemberDecoration(Decoration.Offset.toLong),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each structure-type member must have an Offset decoration.\""
+    ),
+    Rule(
+      "OpTypeArray.ArrayStride",
+      Rule.Target.Operand("OpTypeArray", 1, "Element Type", OperandQuantifier.One),
+      Predicate.ExplicitArrayStride,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each array type must have an ArrayStride decoration, unless it is an array that contains a structure decorated with Block or BufferBlock, in which case it must not have an ArrayStride decoration.\""
+    ),
+    Rule(
+      "OpTypeRuntimeArray.ArrayStride",
+      Rule.Target.Operand("OpTypeRuntimeArray", 1, "Element Type", OperandQuantifier.One),
+      Predicate.ExplicitArrayStride,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each array type must have an ArrayStride decoration, unless it is an array that contains a structure decorated with Block or BufferBlock, in which case it must not have an ArrayStride decoration.\""
+    ),
+    Rule(
+      "OpTypeStruct.MemberMatrixStride",
+      Rule.Target.Operand("OpTypeStruct", 1, "Member 0 type, member 1 type, ...", OperandQuantifier.Repeated),
+      Predicate.ExplicitMatrixStride,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each structure-type member that is a matrix or array-of-matrices must be decorated with a MatrixStride decoration\""
+    ),
+    Rule(
+      "OpTypeStruct.MemberMatrixMajor",
+      Rule.Target.Operand("OpTypeStruct", 1, "Member 0 type, member 1 type, ...", OperandQuantifier.Repeated),
+      Predicate.ExplicitMatrixMajor,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"and one of the RowMajor or ColMajor decorations.\""
+    ),
+    Rule(
+      "OpTypeStruct.MemberOverlap",
+      Rule.Target.Operand("OpTypeStruct", 1, "Member 0 type, member 1 type, ...", OperandQuantifier.Repeated),
+      Predicate.ExplicitLayoutNoOverlap,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"ArrayStride, MatrixStride, and Offset decorations must not cause overlap between elements or with other members.\""
+    ),
+    Rule(
+      "OpTypeStruct.MemberDistinctOffset",
+      Rule.Target.Operand("OpTypeStruct", 1, "Member 0 type, member 1 type, ...", OperandQuantifier.Repeated),
+      Predicate.ExplicitDistinctOffsets,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"All members of a given structure must have distinct Offset decorations.\""
+    ),
+    Rule(
+      "OpTypePointer.BlockArrayStride",
+      Rule.Target.Operand("OpTypePointer", 2, "Type", OperandQuantifier.One),
+      Predicate.BlockPointerArrayStride,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"A pointer to a structure decorated with Block or BufferBlock must not have an ArrayStride decoration\""
     )
   )
 

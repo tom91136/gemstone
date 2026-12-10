@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.spirv
 
 import assembly.*
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.testing.*
@@ -1604,12 +1605,426 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
   ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ relationalCases
 
+  private case class ModuleCase(rule: String, valid: String, broken: String)
+
+  private val decorationTypes =
+    """%void = OpTypeVoid
+      |%int = OpTypeInt 32 0
+      |%float = OpTypeFloat 32
+      |%two = OpConstant %int 2
+      |%v2 = OpTypeVector %float 2
+      |%m2 = OpTypeMatrix %v2 2
+      |%block = OpTypeStruct %int
+      |%matrixBlock = OpTypeStruct %m2 %int
+      |%arr = OpTypeArray %int %two
+      |""".stripMargin
+
+  private def decorated(annotations: String): String = decorationTypes + annotations
+
+  private val layoutTypes =
+    """%void = OpTypeVoid
+      |%int = OpTypeInt 32 0
+      |%float = OpTypeFloat 32
+      |%two = OpConstant %int 2
+      |%v2 = OpTypeVector %float 2
+      |%m2 = OpTypeMatrix %v2 2
+      |""".stripMargin
+
+  private def explicit(body: String, block: String = "%block"): String =
+    s"""$layoutTypes$body
+       |%ptr = OpTypePointer Uniform $block
+       |%var = OpVariable %ptr Uniform
+       |""".stripMargin
+
+  private def deepModule(offset: Boolean): String = {
+    val depth = 40
+    val head  =
+      "%inner = OpTypeStruct %int\n" + (if (offset) "OpMemberDecorate %inner 0 Offset 0\n" else "") +
+        "OpDecorate %a0 ArrayStride 4\n%a0 = OpTypeArray %inner %two\n"
+    val levels = (1 until depth).map(level =>
+      s"OpDecorate %a$level ArrayStride 4\n%a$level = OpTypeArray %a${level - 1} %two\n"
+    )
+    val tail = s"%ptr = OpTypePointer Uniform %a${depth - 1}\n%var = OpVariable %ptr Uniform\n"
+    layoutTypes + head + levels.mkString + tail
+  }
+
+  private val offsetModule: String =
+    explicit("""%arr = OpTypeArray %int %two
+               |OpDecorate %arr ArrayStride 8
+               |OpMemberDecorate %block 0 Offset 0
+               |OpMemberDecorate %block 1 Offset 8
+               |%block = OpTypeStruct %int %arr
+               |""".stripMargin)
+
+  private val matrixModule: String =
+    explicit("""%block = OpTypeStruct %m2
+               |OpMemberDecorate %block 0 Offset 0
+               |OpMemberDecorate %block 0 MatrixStride 8
+               |OpMemberDecorate %block 0 ColMajor
+               |""".stripMargin)
+
+  private val twoIntsModule: String =
+    explicit("""%block = OpTypeStruct %int %int
+               |OpMemberDecorate %block 0 Offset 0
+               |OpMemberDecorate %block 1 Offset 4
+               |""".stripMargin)
+
+  private val moduleCases: Vector[ModuleCase] = Vector(
+    ModuleCase(
+      "Decoration.Block.Target",
+      decorated("OpDecorate %block Block\n"),
+      decorated("OpDecorate %int Block\n")
+    ),
+    ModuleCase(
+      "Decoration.BufferBlock.Target",
+      decorated("OpDecorate %block BufferBlock\n"),
+      decorated("OpDecorate %int BufferBlock\n")
+    ),
+    ModuleCase(
+      "Decoration.Offset.Target",
+      decorated("OpMemberDecorate %block 0 Offset 0\n"),
+      decorated("OpMemberDecorate %block 4 Offset 0\n")
+    ),
+    ModuleCase(
+      "Decoration.ArrayStride.Target",
+      decorated("OpDecorate %arr ArrayStride 8\n"),
+      decorated("OpDecorate %block ArrayStride 8\n")
+    ),
+    ModuleCase(
+      "Decoration.MatrixStride.Target",
+      decorated("OpMemberDecorate %matrixBlock 0 MatrixStride 8\n"),
+      decorated("OpMemberDecorate %matrixBlock 1 MatrixStride 8\n")
+    ),
+    ModuleCase(
+      "Decoration.RowMajor.Target",
+      decorated("OpMemberDecorate %matrixBlock 0 RowMajor\n"),
+      decorated("OpMemberDecorate %matrixBlock 1 RowMajor\n")
+    ),
+    ModuleCase(
+      "Decoration.ColMajor.Target",
+      decorated("OpMemberDecorate %matrixBlock 0 ColMajor\n"),
+      decorated("OpMemberDecorate %matrixBlock 1 ColMajor\n")
+    ),
+    ModuleCase(
+      "Decoration.ArrayStride.Positive",
+      decorated("OpDecorate %arr ArrayStride 8\n"),
+      decorated("OpDecorate %arr ArrayStride 0\n")
+    ),
+    ModuleCase(
+      "Decoration.MatrixStride.Positive",
+      decorated("OpMemberDecorate %matrixBlock 0 MatrixStride 8\n"),
+      decorated("OpMemberDecorate %matrixBlock 0 MatrixStride 0\n")
+    ),
+    ModuleCase(
+      "Decoration.Block.BufferBlock.Exclusive",
+      decorated("OpDecorate %block Block\n"),
+      decorated("OpDecorate %block Block\nOpDecorate %block BufferBlock\n")
+    ),
+    ModuleCase(
+      "Decoration.RowMajor.ColMajor.Exclusive",
+      decorated("OpMemberDecorate %matrixBlock 0 MatrixStride 8\nOpMemberDecorate %matrixBlock 0 ColMajor\n"),
+      decorated(
+        "OpMemberDecorate %matrixBlock 0 MatrixStride 8\nOpMemberDecorate %matrixBlock 0 ColMajor\n" +
+          "OpMemberDecorate %matrixBlock 0 RowMajor\n"
+      )
+    ),
+    ModuleCase(
+      "Decoration.Block.Nested",
+      decorated("%inner = OpTypeStruct %int\nOpDecorate %inner Block\n%outer = OpTypeStruct %inner\n"),
+      decorated(
+        "%inner = OpTypeStruct %int\nOpDecorate %inner Block\n%outer = OpTypeStruct %inner\n" +
+          "OpDecorate %outer Block\n"
+      )
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOffset",
+      offsetModule,
+      offsetModule.replace("OpMemberDecorate %block 0 Offset 0\n", "")
+    ),
+    ModuleCase(
+      "OpTypeArray.ArrayStride",
+      offsetModule,
+      offsetModule.replace("OpDecorate %arr ArrayStride 8\n", "")
+    ),
+    ModuleCase(
+      "OpTypeArray.ArrayStride",
+      explicit(
+        """%inner = OpTypeStruct %int
+                 |OpMemberDecorate %inner 0 Offset 0
+                 |OpDecorate %inner Block
+                 |%arrBlock = OpTypeArray %inner %two
+                 |""".stripMargin,
+        "%arrBlock"
+      ),
+      explicit(
+        """%inner = OpTypeStruct %int
+          |OpMemberDecorate %inner 0 Offset 0
+          |OpDecorate %inner Block
+          |%arrBlock = OpTypeArray %inner %two
+          |OpDecorate %arrBlock ArrayStride 16
+          |""".stripMargin,
+        "%arrBlock"
+      )
+    ),
+    ModuleCase(
+      "OpTypeRuntimeArray.ArrayStride",
+      explicit("""%runtime = OpTypeRuntimeArray %int
+                 |OpDecorate %runtime ArrayStride 4
+                 |%block = OpTypeStruct %runtime
+                 |OpMemberDecorate %block 0 Offset 0
+                 |""".stripMargin),
+      explicit("""%runtime = OpTypeRuntimeArray %int
+                 |%block = OpTypeStruct %runtime
+                 |OpMemberDecorate %block 0 Offset 0
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberMatrixStride",
+      matrixModule,
+      matrixModule.replace("OpMemberDecorate %block 0 MatrixStride 8\n", "")
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberMatrixMajor",
+      matrixModule,
+      matrixModule.replace("OpMemberDecorate %block 0 ColMajor\n", "")
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOverlap",
+      explicit("""%block = OpTypeStruct %int %int
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 1 Offset 4
+                 |""".stripMargin),
+      explicit("""%block = OpTypeStruct %int %int
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 1 Offset 2
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberDistinctOffset",
+      twoIntsModule,
+      twoIntsModule.replace("OpMemberDecorate %block 1 Offset 4\n", "OpMemberDecorate %block 1 Offset 0\n")
+    ),
+    ModuleCase(
+      "OpTypePointer.BlockArrayStride",
+      explicit("""%block = OpTypeStruct %int
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpDecorate %block Block
+                 |""".stripMargin),
+      explicit("""%block = OpTypeStruct %int
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpDecorate %block Block
+                 |OpDecorate %ptr ArrayStride 8
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOverlap",
+      explicit("""%v4 = OpTypeVector %float 4
+                 |%m4 = OpTypeMatrix %v4 2
+                 |%block = OpTypeStruct %m4 %int
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 0 RowMajor
+                 |OpMemberDecorate %block 0 MatrixStride 8
+                 |OpMemberDecorate %block 1 Offset 32
+                 |""".stripMargin),
+      explicit("""%v4 = OpTypeVector %float 4
+                 |%m4 = OpTypeMatrix %v4 2
+                 |%block = OpTypeStruct %m4
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 0 RowMajor
+                 |OpMemberDecorate %block 0 MatrixStride 7
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOverlap",
+      explicit("""%mWide = OpTypeMatrix %v2 4
+                 |%block = OpTypeStruct %mWide
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 0 RowMajor
+                 |OpMemberDecorate %block 0 MatrixStride 16
+                 |""".stripMargin),
+      explicit("""%mWide = OpTypeMatrix %v2 4
+                 |%block = OpTypeStruct %mWide
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 0 RowMajor
+                 |OpMemberDecorate %block 0 MatrixStride 8
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOverlap",
+      explicit("""%v4 = OpTypeVector %float 4
+                 |%runtime = OpTypeRuntimeArray %v4
+                 |OpDecorate %runtime ArrayStride 16
+                 |%block = OpTypeStruct %runtime
+                 |OpMemberDecorate %block 0 Offset 0
+                 |""".stripMargin),
+      explicit("""%v4 = OpTypeVector %float 4
+                 |%runtime = OpTypeRuntimeArray %v4
+                 |OpDecorate %runtime ArrayStride 4
+                 |%block = OpTypeStruct %runtime
+                 |OpMemberDecorate %block 0 Offset 0
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOverlap",
+      explicit("""%v4 = OpTypeVector %float 4
+                 |%runtime = OpTypeRuntimeArray %v4
+                 |OpDecorate %runtime ArrayStride 16
+                 |%block = OpTypeStruct %runtime
+                 |OpMemberDecorate %block 0 Offset 0
+                 |""".stripMargin),
+      explicit("""%v4 = OpTypeVector %float 4
+                 |%runtime = OpTypeRuntimeArray %v4
+                 |OpDecorate %runtime ArrayStride 16
+                 |%block = OpTypeStruct %runtime %int
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 1 Offset 8
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOverlap",
+      explicit("""%mArr = OpTypeArray %m2 %two
+                 |OpDecorate %mArr ArrayStride 16
+                 |%block = OpTypeStruct %mArr
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 0 ColMajor
+                 |OpMemberDecorate %block 0 MatrixStride 8
+                 |""".stripMargin),
+      explicit("""%mArr = OpTypeArray %m2 %two
+                 |OpDecorate %mArr ArrayStride 16
+                 |%block = OpTypeStruct %mArr
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 0 ColMajor
+                 |OpMemberDecorate %block 0 MatrixStride 4
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOverlap",
+      explicit("""%length = OpSpecConstant %int 2
+                 |%ints = OpTypeArray %int %length
+                 |OpDecorate %ints ArrayStride 4
+                 |%block = OpTypeStruct %ints
+                 |OpMemberDecorate %block 0 Offset 0
+                 |""".stripMargin),
+      explicit("""%length = OpSpecConstant %int 2
+                 |%ints = OpTypeArray %int %length
+                 |OpDecorate %ints ArrayStride 4
+                 |%block = OpTypeStruct %ints %int
+                 |OpMemberDecorate %block 0 Offset 0
+                 |OpMemberDecorate %block 1 Offset 4
+                 |""".stripMargin)
+    ),
+    ModuleCase(
+      "Decoration.Block.Target",
+      decorated("OpDecorate %block Block\n"),
+      decorated("OpMemberDecorate %block 0 Block\n")
+    ),
+    ModuleCase(
+      "Decoration.BufferBlock.Target",
+      decorated("OpDecorate %block BufferBlock\n"),
+      decorated("OpMemberDecorate %block 0 BufferBlock\n")
+    ),
+    ModuleCase(
+      "OpTypeStruct.MemberOffset",
+      deepModule(offset = true),
+      deepModule(offset = false)
+    )
+  )
+
+  private def bounded[A](millis: Long)(body: => A): A = {
+    val result =
+      new java.util.concurrent.atomic.AtomicReference[Either[Throwable, A]](Left(new IllegalStateException("not run")))
+    val done   = new java.util.concurrent.CountDownLatch(1)
+    val thread = new Thread(() => {
+      result.set(try Right(body)
+      catch { case error: Throwable => Left(error) })
+      done.countDown()
+    })
+    thread.setDaemon(true)
+    thread.start()
+    assert(done.await(millis, java.util.concurrent.TimeUnit.MILLISECONDS), s"did not return within $millis ms")
+    result.get() match {
+      case Right(value) => value
+      case Left(error)  => throw error
+    }
+  }
+
+  private val cyclicPrefix = "%int = OpTypeInt 32 0\n%two = OpConstant %int 2\n"
+  private val cyclicSuffix = "%ptr = OpTypePointer Uniform %block\n%var = OpVariable %ptr Uniform\n"
+  private val cyclicBodies = Vector(
+    "array of itself"     -> "OpMemberDecorate %block 0 Offset 0\n%a = OpTypeArray %a %two\n%block = OpTypeStruct %a\n",
+    "structure of itself" -> "OpMemberDecorate %block 0 Offset 0\n%block = OpTypeStruct %block\n",
+    "two structures"      ->
+      "OpMemberDecorate %block 0 Offset 0\nOpMemberDecorate %b 0 Offset 0\n%b = OpTypeStruct %block\n%block = OpTypeStruct %b\n",
+    "runtime array of itself" ->
+      "OpMemberDecorate %block 0 Offset 0\n%ra = OpTypeRuntimeArray %ra\n%block = OpTypeStruct %ra\n"
+  )
+
+  test("cyclic type references return without looping") {
+    val environment = Validation.Environment.VulkanCompute
+    cyclicBodies.foreach { (name, body) =>
+      val module = assemble(cyclicPrefix + body + cyclicSuffix)
+      val _      = bounded(10000)(RuleCheck.violations(module, environment))
+      val _      = bounded(10000)(Validation.check(module, environment, Validation.Policy.Compatible))
+      val _      = bounded(10000)(Validation.check(module, environment, Validation.Policy.Strict))
+      val _      = name
+    }
+  }
+
+  private def fromWords(words: Seq[Long]): Module = {
+    val bytes = words.flatMap(word =>
+      Seq(word & 0xffL, (word >> 8) & 0xffL, (word >> 16) & 0xffL, (word >> 24) & 0xffL).map(_.toByte)
+    )
+    net.kurobako.gemstone.isa.spirv.ISA.decode(Vec.from(bytes)).fold(error => fail(error.toString), identity)
+  }
+
+  test("a member id above the signed range does not hide a cycle") {
+    val words = Seq(
+      0x07230203L,
+      0x00010000L,
+      0L,
+      6L,
+      0L,
+      (4L << 16) | 21L,
+      1L,
+      32L,
+      0L,
+      (4L << 16) | 43L,
+      1L,
+      2L,
+      2L,
+      (4L << 16) | 30L,
+      3L,
+      0x80000001L,
+      3L,
+      (4L << 16) | 32L,
+      4L,
+      2L,
+      3L,
+      (4L << 16) | 59L,
+      4L,
+      5L,
+      2L
+    )
+    bounded(10000)(RuleCheck.violations(fromWords(words), Validation.Environment.VulkanCompute))
+  }
+
+  test("a deep acyclic type chain does not overflow the stack") {
+    val depth = 10000
+    val head  =
+      "%int = OpTypeInt 32 0\n%two = OpConstant %int 2\nOpMemberDecorate %inner 0 Offset 0\n" +
+        "%inner = OpTypeStruct %int\n%t0 = OpTypeArray %inner %two\n"
+    val levels = (1 until depth).map(level => s"%t$level = OpTypeArray %t${level - 1} %two\n")
+    val tail   = s"%ptr = OpTypePointer Uniform %t${depth - 1}\n%var = OpVariable %ptr Uniform\n"
+    val module = assemble(head + levels.mkString + tail)
+    bounded(30000)(RuleCheck.violations(module, Validation.Environment.VulkanCompute))
+  }
+
   test("every rule has a valid module and a module that breaks it") {
     val failures = Vector.newBuilder[String]
     val ids      = RuleTable.rules.map(_.id)
     if (ids.distinct.size != ids.size) failures += s"duplicate rule ids ${ids.diff(ids.distinct)}"
     val live    = RuleTable.rules.map(rule => rule.id -> rule).toMap
-    val covered = cases.flatMap(_.expected).toSet
+    val covered = cases.flatMap(_.expected).toSet ++ moduleCases.map(_.rule)
 
     live.keys.foreach(id => if (!covered.contains(id)) failures += s"$id: no test case")
     covered.foreach(id => if (!live.contains(id)) failures += s"$id: not a rule of the table")
@@ -1632,6 +2047,17 @@ class RuleCoverageSuite extends Suite {
             failures += s"${testCase.opcode} ${testCase.changes}: expected ${testCase.expected.sorted}, " +
               s"reported ${reported.sorted}"
       }
+    }
+
+    moduleCases.foreach { moduleCase =>
+      if (!live.contains(moduleCase.rule)) failures += s"${moduleCase.rule}: not a rule of the table"
+      val environment     = Validation.Environment.OpenCLLibrary
+      val validViolations = RuleCheck.violations(assemble(moduleCase.valid), environment)
+      if (validViolations.nonEmpty) failures +=
+        s"${moduleCase.rule}: valid module reports ${validViolations.map(_.rule)}"
+      val reported = RuleCheck.violations(assemble(moduleCase.broken), environment).map(_.rule).distinct
+      if (reported != Vector(moduleCase.rule))
+        failures += s"${moduleCase.rule}: broken module reports ${reported.sorted}"
     }
 
     assertEquals(failures.result(), Vector.empty[String])

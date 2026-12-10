@@ -24,7 +24,8 @@ class GenerateSPIRVConstantsSuite extends Suite {
           {"kind":"BuiltIn", "category":"ValueEnum", "enumerants":[{"enumerant":"Position","value":0}]},
           {"kind":"Dim", "category":"ValueEnum", "enumerants":[${generator.dimensions}]},
           {"kind":"StorageClass", "category":"ValueEnum", "enumerants":[$storageClasses]},
-          {"kind":"ImageOperands", "category":"BitEnum", "enumerants":[{"enumerant":"HighBit","value":"0x80000000"}]}
+          {"kind":"ImageOperands", "category":"BitEnum", "enumerants":[{"enumerant":"HighBit","value":"0x80000000"}]},
+          ${generator.decorationKind}
         ]
       }"""
       )

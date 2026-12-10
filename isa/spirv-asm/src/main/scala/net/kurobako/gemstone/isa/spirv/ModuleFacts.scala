@@ -46,6 +46,22 @@ private[spirv] object CapabilitySet {
   }
 }
 
+private[spirv] final class StructLayout(
+    private val overlaps: Array[Boolean],
+    private val duplicates: Array[Boolean],
+    private val decided: Array[Boolean]
+) {
+  def overlapsMember(member: Int): Boolean = member >= 0 && member < overlaps.length && overlaps(member)
+
+  def duplicatesOffset(member: Int): Boolean = member >= 0 && member < duplicates.length && duplicates(member)
+
+  def memberDecided(member: Int): Boolean = member >= 0 && member < decided.length && decided(member)
+}
+
+private[spirv] object StructLayout {
+  val Empty: StructLayout = StructLayout(Array.empty[Boolean], Array.empty[Boolean], Array.empty[Boolean])
+}
+
 /** What the checks of one module consult, built once: its version, declared capabilities and extensions, the
   * instruction that defines each id, the ids declared by `OpTypeForwardPointer`, and the integer widths the decoder
   * needs to split operands.
@@ -62,7 +78,12 @@ private[spirv] final class ModuleFacts private (
     val scopes: Long,
     val memorySemanticsBits: Long,
     val memoryModel: Int,
-    val addressingModel: Int
+    val addressingModel: Int,
+    val decorations: DecorationIndex,
+    private val explicitTypes: Array[Boolean],
+    private val nestedBlockTypes: Array[Boolean],
+    private val blockContainingTypes: Array[Boolean],
+    private val unsafeType: Array[Boolean]
 ) {
   def hasAnyExtension(names: Vec[String]): Boolean = names.exists(extensions.contains)
 
@@ -151,11 +172,235 @@ private[spirv] final class ModuleFacts private (
     case SPIRVType.Integer(32, _) => true
     case _                        => false
   }
+  def isExplicit(id: Int): Boolean = id >= 0 && id < explicitTypes.length && explicitTypes(id)
+
+  def isNestedBlock(id: Int): Boolean = id >= 0 && id < nestedBlockTypes.length && nestedBlockTypes(id)
+
+  def containsBlock(id: Int): Boolean = id >= 0 && id < blockContainingTypes.length && blockContainingTypes(id)
+
+  def memberOverlaps(structId: Int, member: Int): Boolean = layout(structId).overlapsMember(member)
+
+  def duplicateOffset(structId: Int, member: Int): Boolean = layout(structId).duplicatesOffset(member)
+
+  def memberLayoutDecided(structId: Int, member: Int): Boolean = layout(structId).memberDecided(member)
+
+  private def layout(structId: Int): StructLayout =
+    if (structId >= 0 && structId < structLayouts.length) structLayouts(structId) else StructLayout.Empty
+
+  private lazy val structLayouts: Array[StructLayout] = {
+    val computed = Array.fill(types.length)(StructLayout.Empty)
+    types.indices.foreach { id =>
+      types(id) match {
+        case SPIRVType.Struct(members) => computed(id) = structLayout(id, members)
+        case _                         =>
+      }
+    }
+    computed
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def structLayout(structId: Int, members: Vec[Int]): StructLayout = {
+    val count      = members.length
+    val overlaps   = Array.fill(count)(false)
+    val duplicates = Array.fill(count)(false)
+    val decided    = Array.fill(count)(false)
+    val starts     = Array.fill(count)(-1L)
+    val ends       = Array.fill(count)(-1L)
+    var member     = 0
+    while (member < count) {
+      starts(member) = decorations.memberParameter(structId, member, Decoration.Offset)
+      if (starts(member) >= 0) ends(member) = memberEnd(structId, member, members(member))
+      member += 1
+    }
+    member = 0
+    while (member < count) {
+      if (starts(member) >= 0) {
+        if (!memberStrideFits(structId, member, members(member))) overlaps(member) = true
+        var earlier = 0
+        var known   = ends(member) >= 0
+        while (earlier < member) {
+          if (starts(earlier) == starts(member)) duplicates(member) = true
+          else if (
+            ends(member) >= 0 && ends(earlier) >= 0 && starts(member) < ends(earlier) &&
+            starts(earlier) < ends(member)
+          ) overlaps(member) = true
+          if (starts(earlier) < 0 || ends(earlier) < 0) known = false
+          earlier += 1
+        }
+        decided(member) = known
+      }
+      member += 1
+    }
+    StructLayout(overlaps, duplicates, decided)
+  }
+
+  private def memberEnd(structId: Int, member: Int, memberTypeId: Int): Long = {
+    val offset = decorations.memberParameter(structId, member, Decoration.Offset)
+    if (offset < 0) -1L
+    else {
+      val extent = memberExtent(structId, member, memberTypeId)
+      if (extent == Long.MaxValue) Long.MaxValue
+      else if (extent < 0) -1L
+      else add(offset, extent)
+    }
+  }
+
+  private def memberExtent(structId: Int, member: Int, typeId: Int): Long =
+    if (typeId < 0 || typeId >= types.length || unsafeType(typeId)) -1L
+    else
+      types(typeId) match {
+        case SPIRVType.RuntimeArray(_)        => Long.MaxValue
+        case SPIRVType.Array(element, length) =>
+          val count       = constantValue(length)
+          val elementSize = memberExtent(structId, member, element)
+          val stride      = decorations.parameter(typeId, Decoration.ArrayStride)
+          if (count < 0 || elementSize < 0) -1L
+          else if (elementSize == Long.MaxValue) Long.MaxValue
+          else if (stride >= 0) if (count > 1) add(multiply(stride, count - 1), elementSize) else elementSize
+          else multiply(elementSize, count)
+        case SPIRVType.Matrix(column, count) =>
+          val columnSize = typeSize(column)
+          val stride     = decorations.memberParameter(structId, member, Decoration.MatrixStride)
+          if (columnSize < 0) -1L
+          else if (stride >= 0) {
+            if (decorations.hasMember(structId, member, Decoration.ColMajor))
+              add(multiply(count - 1, stride), columnSize)
+            else if (decorations.hasMember(structId, member, Decoration.RowMajor))
+              types(column) match {
+                case SPIRVType.Vector(component, rows) =>
+                  val componentSize = typeSize(component)
+                  if (componentSize < 0) -1L
+                  else add(multiply(rows - 1, stride), multiply(count, componentSize))
+                case _ => -1L
+              }
+            else multiply(columnSize, count)
+          } else multiply(columnSize, count)
+        case _ => typeSize(typeId)
+      }
+
+  private val typeSizes: Array[Long] = Array.fill(types.length)(-2L)
+
+  private def typeSize(id: Int): Long =
+    if (id < 0 || id >= types.length || unsafeType(id)) -1L
+    else if (typeSizes(id) != -2L) typeSizes(id)
+    else {
+      val size = computeTypeSize(id)
+      typeSizes(id) = size
+      size
+    }
+
+  private def computeTypeSize(id: Int): Long =
+    types(id) match {
+      case SPIRVType.Integer(width, _) if width > 0 && width  % 8 == 0 => width / 8
+      case SPIRVType.Floating(width, _) if width > 0 && width % 8 == 0 => width / 8
+      case SPIRVType.Vector(component, count) =>
+        val size = typeSize(component)
+        if (size < 0) -1L else multiply(size, count)
+      case SPIRVType.Matrix(column, count) =>
+        val size = typeSize(column)
+        if (size < 0) -1L else multiply(size, count)
+      case SPIRVType.Array(element, length) =>
+        val count       = constantValue(length)
+        val elementSize = typeSize(element)
+        if (count < 0 || elementSize < 0) -1L
+        else {
+          val stride = decorations.parameter(id, Decoration.ArrayStride)
+          if (stride >= 0 && count > 1) add(multiply(stride, count - 1), elementSize)
+          else multiply(elementSize, count)
+        }
+      case SPIRVType.Struct(members) =>
+        (0 until members.length).foldLeft(0L) { (total, member) =>
+          val end = memberEnd(id, member, members(member))
+          if (total < 0 || end < 0) -1L else math.max(total, end)
+        }
+      case _ => -1L
+    }
+
+  private def constantValue(id: Int): Long = definition(id) match {
+    case Instruction.Constant(_, _, value)     => literal(value)
+    case Instruction.SpecConstant(_, _, value) => literal(value)
+    case _                                     => -1L
+  }
+
+  private def literal(value: Operand): Long = {
+    val words = value.words
+    if (words.length > 1) words(0).toUnsigned.toLong | (words(1).toUnsigned.toLong << 32)
+    else words(0).toUnsigned.toLong
+  }
+
+  private def memberStrideFits(structId: Int, member: Int, memberTypeId: Int): Boolean =
+    arrayStrideFits(structId, member, memberTypeId) && matrixStrideFits(structId, member, memberTypeId)
+
+  private def arrayStrideFits(structId: Int, member: Int, typeId: Int): Boolean =
+    if (typeId < 0 || typeId >= types.length || unsafeType(typeId)) true
+    else
+      types(typeId) match {
+        case SPIRVType.Array(element, _) =>
+          elementStrideFits(structId, member, typeId, element) && arrayStrideFits(structId, member, element)
+        case SPIRVType.RuntimeArray(element) => elementStrideFits(structId, member, typeId, element)
+        case _                               => true
+      }
+
+  private def elementStrideFits(structId: Int, member: Int, typeId: Int, elementTypeId: Int): Boolean = {
+    val stride      = decorations.parameter(typeId, Decoration.ArrayStride)
+    val elementSize = memberExtent(structId, member, elementTypeId)
+    stride <= 0 || elementSize < 0 || elementSize == Long.MaxValue || stride >= elementSize
+  }
+
+  private def matrixStrideFits(structId: Int, member: Int, memberTypeId: Int): Boolean =
+    basicType(memberTypeId) match {
+      case SPIRVType.Matrix(column, count) =>
+        val stride = decorations.memberParameter(structId, member, Decoration.MatrixStride)
+        val needed =
+          if (decorations.hasMember(structId, member, Decoration.ColMajor)) typeSize(column)
+          else if (decorations.hasMember(structId, member, Decoration.RowMajor))
+            types(column) match {
+              case SPIRVType.Vector(component, _) =>
+                val componentSize = typeSize(component)
+                if (componentSize < 0) -1L else multiply(componentSize, count)
+              case _ => -1L
+            }
+          else -1L
+        stride <= 0 || needed < 0 || stride >= needed
+      case _ => true
+    }
+
+  def isMatrixMember(memberTypeId: Int): Boolean = basicType(memberTypeId) match {
+    case SPIRVType.Matrix(_, _) => true
+    case _                      => false
+  }
+
+  private def basicType(id: Int): SPIRVType =
+    if (id < 0 || id >= types.length || unsafeType(id)) SPIRVType.Unknown
+    else
+      types(id) match {
+        case SPIRVType.Array(element, _)     => basicType(element)
+        case SPIRVType.RuntimeArray(element) => basicType(element)
+        case other                           => other
+      }
+
+  private def add(left: Long, right: Long): Long =
+    if (left < 0 || right < 0) -1L
+    else if (left > Long.MaxValue - right) Long.MaxValue
+    else left + right
+
+  private def multiply(left: Long, right: Long): Long =
+    if (left < 0 || right < 0) -1L
+    else if (left == 0 || right == 0) 0L
+    else if (left > Long.MaxValue / right) Long.MaxValue
+    else left * right
 }
 
 private[spirv] object ModuleFacts {
 
   val NoConstant: Long = Long.MinValue
+
+  private val explicitLayoutStorageClasses: Set[Long] = Set(
+    StorageClass.Uniform.toLong,
+    StorageClass.PushConstant.toLong,
+    StorageClass.StorageBuffer.toLong,
+    StorageClass.PhysicalStorageBuffer.toLong
+  )
 
   private lazy val scopes: Long = mask(
     Instruction.operandKinds.get(OperandKind.Scope).fold(Vec.empty[Long])(_.enumerants.map(_.value))
@@ -245,6 +490,12 @@ private[spirv] object ModuleFacts {
       index += 1
     }
 
+    val decorations     = DecorationIndex.of(module.instructions, size)
+    val unsafe          = unsafeTypes(types)
+    val explicit        = explicitTypes(types, module.instructions, unsafe)
+    val nestedBlock     = nestedBlockTypes(types, decorations, unsafe)
+    val blockContaining = blockContainingTypes(types, decorations, unsafe)
+
     ModuleFacts(
       version(module),
       CapabilitySet.of(declaredCapabilities),
@@ -257,7 +508,12 @@ private[spirv] object ModuleFacts {
       scopes,
       memorySemanticsBits,
       memoryModel,
-      addressingModel
+      addressingModel,
+      decorations,
+      explicit,
+      nestedBlock,
+      blockContaining,
+      unsafe
     )
   }
 
@@ -272,6 +528,178 @@ private[spirv] object ModuleFacts {
       index += 1
     }
     result
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def unsafeTypes(types: Array[SPIRVType]): Array[Boolean] = {
+    val size   = types.length
+    val state  = Array.fill(size)(0)
+    val unsafe = Array.fill(size)(false)
+    val stack  = Array.fill(size)(0)
+    val next   = Array.fill(size)(0)
+    var root   = 0
+    while (root < size) {
+      if (state(root) == 0) {
+        stack(0) = root
+        next(root) = 0
+        state(root) = 1
+        var top = 1
+        while (top > 0) {
+          val node = stack(top - 1)
+          val tpe  = types(node)
+          if (next(node) >= childCount(tpe)) {
+            if (reachesUnsafe(tpe, unsafe, size)) unsafe(node) = true
+            state(node) = 2
+            top -= 1
+          } else {
+            val child = childAt(tpe, next(node))
+            next(node) += 1
+            if (child >= 0 && child < size) {
+              if (state(child) == 1) {
+                var index   = top - 1
+                var marking = true
+                while (index >= 0 && marking) {
+                  unsafe(stack(index)) = true
+                  if (stack(index) == child) marking = false
+                  index -= 1
+                }
+              } else if (state(child) == 0) {
+                state(child) = 1
+                next(child) = 0
+                stack(top) = child
+                top += 1
+              }
+            }
+          }
+        }
+      }
+      root += 1
+    }
+    unsafe
+  }
+
+  private def childCount(tpe: SPIRVType): Int = tpe match {
+    case SPIRVType.Struct(members) => members.length
+    case SPIRVType.Array(_, _)     => 1
+    case SPIRVType.RuntimeArray(_) => 1
+    case SPIRVType.Matrix(_, _)    => 1
+    case SPIRVType.Vector(_, _)    => 1
+    case _                         => 0
+  }
+
+  private def childAt(tpe: SPIRVType, index: Int): Int = tpe match {
+    case SPIRVType.Struct(members)       => if (index < members.length) members(index) else -1
+    case SPIRVType.Array(element, _)     => if (index == 0) element else -1
+    case SPIRVType.RuntimeArray(element) => if (index == 0) element else -1
+    case SPIRVType.Matrix(column, _)     => if (index == 0) column else -1
+    case SPIRVType.Vector(component, _)  => if (index == 0) component else -1
+    case _                               => -1
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def reachesUnsafe(tpe: SPIRVType, unsafe: Array[Boolean], size: Int): Boolean = {
+    var index = 0
+    var found = false
+    val count = childCount(tpe)
+    while (index < count) {
+      val child = childAt(tpe, index)
+      if (child >= 0 && child < size && unsafe(child)) found = true
+      index += 1
+    }
+    found
+  }
+
+  private def explicitTypes(
+      types: Array[SPIRVType],
+      instructions: Vec[Instruction],
+      unsafe: Array[Boolean]
+  ): Array[Boolean] = {
+    val explicit            = Array.fill(types.length)(false)
+    def mark(id: Int): Unit =
+      if (id >= 0 && id < types.length && !unsafe(id) && !explicit(id)) {
+        explicit(id) = true
+        types(id) match {
+          case SPIRVType.Struct(members)       => members.foreach(mark)
+          case SPIRVType.Array(element, _)     => mark(element)
+          case SPIRVType.RuntimeArray(element) => mark(element)
+          case SPIRVType.Matrix(column, _)     => mark(column)
+          case _                               => ()
+        }
+      }
+    instructions.foreach {
+      case Instruction.Variable(resultType, _, storageClass, _)
+          if explicitLayoutStorageClasses(Operand.unsigned(storageClass)) =>
+        val typeId = Operand.id(resultType)
+        if (typeId >= 0 && typeId < types.length) {
+          types(typeId) match {
+            case SPIRVType.Pointer(_, pointee) => mark(pointee)
+            case _                             => ()
+          }
+        }
+      case _ =>
+    }
+    explicit
+  }
+
+  private def nestedBlockTypes(
+      types: Array[SPIRVType],
+      decorations: DecorationIndex,
+      unsafe: Array[Boolean]
+  ): Array[Boolean] = {
+    val nested              = Array.fill(types.length)(false)
+    val walked              = Array.fill(types.length)(false)
+    def mark(id: Int): Unit =
+      if (id >= 0 && id < types.length && !unsafe(id) && !walked(id)) {
+        walked(id) = true
+        types(id) match {
+          case SPIRVType.Struct(members) =>
+            if (decorations.has(id, Decoration.Block) || decorations.has(id, Decoration.BufferBlock)) nested(id) = true
+            members.foreach(mark)
+          case SPIRVType.Array(element, _)     => mark(element)
+          case SPIRVType.RuntimeArray(element) => mark(element)
+          case _                               => ()
+        }
+      }
+    types.indices.foreach { id =>
+      if (decorations.has(id, Decoration.Block) || decorations.has(id, Decoration.BufferBlock)) {
+        types(id) match {
+          case SPIRVType.Struct(members) => members.foreach(mark)
+          case _                         => ()
+        }
+      }
+    }
+    nested
+  }
+
+  private def blockContainingTypes(
+      types: Array[SPIRVType],
+      decorations: DecorationIndex,
+      unsafe: Array[Boolean]
+  ): Array[Boolean] = {
+    val containing              = Array.fill(types.length)(false)
+    val state                   = Array.fill(types.length)(0)
+    def visit(id: Int): Boolean =
+      if (id < 0 || id >= types.length || unsafe(id)) false
+      else if (state(id) == 2) containing(id)
+      else if (state(id) == 1) false
+      else {
+        state(id) = 1
+        val found = types(id) match {
+          case SPIRVType.Struct(members) =>
+            decorations.has(id, Decoration.Block) || decorations.has(id, Decoration.BufferBlock) ||
+            members.exists(visit)
+          case SPIRVType.Array(element, _)     => visit(element)
+          case SPIRVType.RuntimeArray(element) => visit(element)
+          case _                               => false
+        }
+        containing(id) = found
+        state(id) = 2
+        found
+      }
+    types.indices.foreach { id =>
+      val _ = visit(id)
+    }
+    containing
   }
 
   private def resolve(instruction: Instruction): SPIRVType = instruction match {

@@ -30,6 +30,10 @@ object SPIRVRules {
     case Type, ComponentCount, ComponentWidth, TotalBits
   }
 
+  enum DecorationSubject derives CanEqual {
+    case StructType, ArrayType, PointerType, Member, MatrixMember
+  }
+
   enum TypeRelation derives CanEqual {
     case SameAs(position: Int)
     case PointeeOf(position: Int)
@@ -107,6 +111,17 @@ object SPIRVRules {
     case Implies(condition: Predicate, consequence: Predicate)
     case VersionAtLeast(major: Int, minor: Int)
     case AcyclicCallGraph
+    case DecorationTarget(decoration: String, subjects: Vector[DecorationSubject])
+    case DecorationExclusive(group: Vector[String])
+    case PositiveStride(decoration: String)
+    case ExplicitMemberDecoration(decoration: String)
+    case ExplicitArrayStride
+    case ExplicitMatrixStride
+    case ExplicitMatrixMajor
+    case ExplicitLayoutNoOverlap
+    case ExplicitDistinctOffsets
+    case BlockPointerArrayStride
+    case BlockNotNested
   }
 
   enum Document derives CanEqual {
@@ -168,7 +183,8 @@ object SPIRVRules {
       predicate: Predicate,
       citation: Citation,
       detail: String = "",
-      environments: Vector[String] = Vector.empty
+      environments: Vector[String] = Vector.empty,
+      name: String = ""
   )
 
   object Rule {
@@ -178,8 +194,9 @@ object SPIRVRules {
         predicate: Predicate,
         citation: Citation,
         detail: String = "",
-        environments: Vector[String] = Vector.empty
-    ): Rule = new Rule(opcode, operand, predicate, citation, detail, environments)
+        environments: Vector[String] = Vector.empty,
+        name: String = ""
+    ): Rule = new Rule(opcode, operand, predicate, citation, detail, environments, name)
 
     def apply(opcode: String, operand: String, predicate: Predicate, reference: String): Rule =
       new Rule(opcode, operand, predicate, Citation.Reference(reference))
@@ -233,8 +250,9 @@ object SPIRVRules {
     Predicate.MaskImplies("MakePointerVisible", "NonPrivatePointer")
   )
 
-  val kinds: Vector[(String, Predicate, Citation)] = Vector(
+  val kinds: Vector[(String, String, Predicate, Citation)] = Vector(
     (
+      "IdResultType",
       "IdResultType",
       Predicate.IsType,
       Citation.core(
@@ -245,6 +263,7 @@ object SPIRVRules {
     ),
     (
       "IdScope",
+      "IdScope",
       scopeRule,
       Citation.core(
         "3.2.26 Scope <id>",
@@ -253,6 +272,7 @@ object SPIRVRules {
       )
     ),
     (
+      "IdMemorySemantics",
       "IdMemorySemantics",
       memorySemanticsRule,
       Citation.core(
@@ -263,6 +283,7 @@ object SPIRVRules {
     ),
     (
       "MemoryAccess",
+      "MemoryAccess",
       memoryAccessRule,
       Citation.core(
         "3.2.25 Memory Operands",
@@ -270,7 +291,7 @@ object SPIRVRules {
         "Requires NonPrivatePointer to also be set."
       )
     )
-  )
+  ) ++ SPIRVRulesL4Layout.kinds
 
   private val typeSource      = "SPIRV-Tools validate_type.cpp"
   private val imageSource     = "SPIRV-Tools validate_image.cpp ValidateTypeImage"
@@ -394,7 +415,7 @@ object SPIRVRules {
       Rule("OpGroupAll", "Predicate", Predicate.ValueOf(Vector(TypeClass.Bool)), groupSource)
     )
   ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++ SPIRVRulesL6Memory.families ++
-    SPIRVRulesL2Relational.families
+    SPIRVRulesL2Relational.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] = SPIRVRulesL2GroupsImages.extended
 }

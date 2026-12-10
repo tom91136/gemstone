@@ -231,7 +231,7 @@ class TypeLayoutSuite extends Suite {
 
   test("zero array strides are rejected at the decoration boundary") {
     assert(
-      load(module("OpDecorate %target ArrayStride 0\n%target = OpTypeInt 32 0")).leftValue.message
+      loadUnchecked(module("OpDecorate %target ArrayStride 0\n%target = OpTypeInt 32 0")).leftValue.message
         .contains("array stride")
     )
   }
@@ -249,7 +249,7 @@ class TypeLayoutSuite extends Suite {
     assertEquals(matrix.stride.raw, 16)
     assert(matrix.rowMajor)
     assertEquals(layout.typeSize(4).raw, 32)
-    assert(load(module("OpMemberDecorate %target 0 MatrixStride 0\n%target = OpTypeStruct")).leftValue.message
+    assert(loadUnchecked(module("OpMemberDecorate %target 0 MatrixStride 0\n%target = OpTypeStruct")).leftValue.message
       .contains("matrix stride"))
   }
 

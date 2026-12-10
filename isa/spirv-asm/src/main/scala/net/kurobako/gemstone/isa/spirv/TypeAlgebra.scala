@@ -30,6 +30,16 @@ enum SPIRVType derives CanEqual {
     case Pointer(_, _) | UntypedPointer(_) => true
     case _                                 => false
   }
+
+  def isStruct: Boolean = this match {
+    case Struct(_) => true
+    case _         => false
+  }
+
+  def isArray: Boolean = this match {
+    case Array(_, _) | RuntimeArray(_) => true
+    case _                             => false
+  }
 }
 
 enum TypeClass derives CanEqual {
