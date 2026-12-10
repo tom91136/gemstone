@@ -24,6 +24,7 @@ inline std::optional<TargetMemory> targetMemory(std::string_view target) noexcep
   if (target == "gfx1012") return TargetMemory{.busWidthBits = 128, .l2Bytes = 2097152};
   if (target == "gfx1030") return TargetMemory{.busWidthBits = 256, .l2Bytes = 4194304};
   if (target == "gfx1031") return TargetMemory{.busWidthBits = 192, .l2Bytes = 3145728};
+  if (target == "gfx1036") return TargetMemory{.busWidthBits = 128, .l2Bytes = 262144};
   if (target == "gfx1100") return TargetMemory{.busWidthBits = 384, .l2Bytes = 6291456};
   if (target == "gfx1101") return TargetMemory{.busWidthBits = 256, .l2Bytes = 4194304};
   if (target == "gfx1102") return TargetMemory{.busWidthBits = 128, .l2Bytes = 2097152};
