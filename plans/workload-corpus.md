@@ -91,14 +91,14 @@ New or confirmed emulator defects (fail under emulation, pass on hardware; the s
 - `asyncAllocation 2000 50`: `CUDA Error = 801: operation not supported` at the memory pool API (`cudaDeviceGetDefaultMemPool`, `cudaMemPoolSetAttribute`).
 - `atomicSystemWide 1000`: `Unified Memory not supported on this device`.
 - `ssm`, `stiff-ode` and `vdi`: `cudaFuncSetAttribute` with `cudaFuncAttributeMaxDynamicSharedMemorySize` is not supported, so kernels that opt in to more than 48 KiB of dynamic shared memory cannot run (`operation not supported`; `vdi` reports the local memory query failing).
-- `blas-groupgemm` and `megablocks`: `cuBLAS error 13` from the emulated cuBLAS.
+- `blas-groupgemm` and `megablocks`: fixed. The SASS VM's `LDGSTS` lowering did not admit the `CONSTANT` modifier used by libcublas' `ampere_fp16_s16816gemm_fp16_64x64_ldg8_f2f_stages_64x6_nn` and `ampere_bf16_s16816gemm_bf16_64x64_sliced1x2_ldg8_f2f_stages_64x6_nn` (`LDGSTS.E.BYPASS.LTC128B.128.CONSTANT`), so the kernel build failed and cuBLAS returned `CUBLAS_STATUS_EXECUTION_FAILED` (13). `CONSTANT` is a memory semantic that the VM already accepts and ignores for `LDG`/`STG`, because every access shares one coherent memory image; `b6f6ce19` admits it for `LDGSTS` too (failing test `sharedUniformCopyConstantSm86` in `isa/sass-vm` `SharedMemorySuite`). Both cases now run on `cuda-sass/sm_89` and hit the 600 s case limit with one repeat, as they do with the shipped arguments.
 - `bm3d noised-bufferfly-20.png denoised.png 20 color bufferfly.png`: CImg cannot recognise the input PNG, which exists in the data tree.
 - `collision`: assertion `(numDups > 0) == dup` fails.
 - `flame 1000`: `Cuda error: kernel_initialize: device kernel image is invalid.`
 - `gc ../mis-cuda/internet.egr 100`: wrong colouring reported (`found adjacent nodes with same color 0`).
 - `graphB_`: `free(): invalid size`, heap corruption.
 - `hungarian output.txt`: empty output log and a quick failure.
-- `mlaDecode`: `cuBLAS error 13` at kernel.h:129.
+- `mlaDecode`: fixed, the same `LDGSTS` `CONSTANT` defect in `ampere_s16816gemm_bf16_128x64_ldg8_tn` (kernel.h:129). It now runs on `cuda-sass/sm_89` and hits the 600 s case limit.
 - `perlin`: `CUDA error: out of memory` at main.cu:19.
 - `sps2d`: `CUDA API failed at line 126 with error: invalid argument`.
 - `ssm2 100 8 2048 80 1 64 128`: fails after printing the OpenMP reference time, before its check table.
