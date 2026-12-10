@@ -17,6 +17,9 @@ class FragmentQuadSuite extends Suite {
         %merge        = OpLabel
       """
     case "loop" | "break" | "continue" =>
+      val running =
+        if (flow == "break") ""
+        else "%running = OpFOrdLessThan %bool %i %x"
       val exit =
         if (flow == "break") """
           OpBranch %body
@@ -27,7 +30,6 @@ class FragmentQuadSuite extends Suite {
           %guarded      = OpLabel
         """
         else """
-          %running      = OpFOrdLessThan %bool %i %x
           OpBranchConditional %running %body %merge
           %body         = OpLabel
         """
@@ -43,6 +45,7 @@ class FragmentQuadSuite extends Suite {
         OpBranch %header
         %header       = OpLabel
         %i            = OpPhi %float %float_0 %entry %next %continue
+        $running
         OpLoopMerge %merge %continue None
         $exit
         $skip

@@ -227,9 +227,9 @@ class PointerCompositeSuite extends Suite {
     check(
       kernel(
         """
+        %slot = OpVariable %julia_ptr Function
         %dimensions = OpCompositeConstruct %dims %uint_2 %uint_3
         %array = OpCompositeConstruct %julia %in %dimensions
-        %slot = OpVariable %julia_ptr Function
         OpStore %slot %array
         %element = OpFunctionCall %uint %index %slot %uint_1
         OpStore %out %element

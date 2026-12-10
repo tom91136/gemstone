@@ -285,8 +285,8 @@ class ExecutionControlFlowSuite extends Suite {
       OpBranch %header
       %header = OpLabel
       %index = OpPhi %uint %zero %entry %next %body
-      OpLoopMerge %merge %body None
       %continue = OpULessThan %bool %index %bound
+      OpLoopMerge %merge %body None
       OpBranchConditional %continue %body %merge
       %body = OpLabel
       %element = OpPtrAccessChain %uint_ptr %out %index
