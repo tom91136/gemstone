@@ -61,6 +61,8 @@ Shard 3/4: 5109 passed, 221 skipped, 1 failed, 0 not run of 5331 in 4447.8 s. Th
 
 Shard 0/4: 5091 passed, 240 skipped, 1 failed, 0 not run of 5332 in 4481.1 s, again only `levelzero/julia_tests_oneapi/discovery` (same relocation limit). Every Level Zero kernel case in this quarter passes, which also covers the 161 cases the capped 0/2 run left not run.
 
+Shard 2/4: 5114 passed, 217 skipped, 0 failed of 5331 in 4225.2 s. With 0/4, 1/4 and 3/4, the whole `all` tier has now run across quarter shards on the complete-profile package. The three kernel failures from 1/4 (event mapped timestamp timeout, empty copy signal/wait, image resident multithread) are still to classify.
+
 ## 2. Level Zero 1 GB SVM case cost
 
 Done. The host mirror fetches page windows with sequential readahead up to 1 MiB (clamped to registered allocations), is sharded by page into 64 locks, batches `prepareReads`, and keeps workgroup-or-narrower atomics on host memory in the mirror (`HostMemoryMirror.scala`, `HostCoherence.scala`, `AddressSpace.atomicModifyLocalValue`). The client replies with the readable runs of what the server requested (`readableExtent`, `native/rpc/completion.cpp`); unreadable bytes fault. `svm_to_usm_non_atomic`, `svm_to_usm_atomic` and `usm_to_svm_non_atomic` (1 GB) pass in 149 to 161 s at load 11 to 20. The other `_1GB` variants (immediate, 2KB tails, advised or prefetched, `svm_to_svm`) are part of the owed `all` run.
