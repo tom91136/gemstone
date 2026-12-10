@@ -5,6 +5,7 @@ fstatat	libc
 fstatat64	libc
 gemstone_hsa_executable_write_global	boundary
 gemstone_hsa_memory_copy_pitched	boundary
+gemstone_hsa_revoke_allocation_access	boundary
 hsa_agent_extension_supported	boundary
 hsa_agent_get_exception_policies	stub
 hsa_agent_get_info	boundary

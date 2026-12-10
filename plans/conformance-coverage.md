@@ -17,6 +17,8 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 - `cuda-ptx/sm_70` emulated.
 - A wide emulated pass over SASS programs after the warp partition changes (item 13) and the legacy address rewrite (item 8).
 - One report mentioned a `hip/gfx908` complete-profile failure at `conformance/artifacts/Assemble.cmake:263` (`artifacts/hip/gfx908/artifact.toml`) without a log. Checked: hip/gfx908 builds in shard `amd-4` (`Shards.cmake`), and in CI run 48251395005 that job succeeded, as did all 27 amd build shards; the failure is not reproducible in the current CI build.
+- The multi-device conformance cases of item 7 after the peer-access change of item 14: the native ctests and the core suites cover the shims and the session, but the Level Zero and HIP vendor cases were not re-run.
+
 
 ## Items
 
@@ -35,7 +37,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 11 | Device-lost and fault stickiness outside HIP | `native/levelzero`, `native/opencl` | S | done |
 | 12 | Smaller items | various | XS | done; verification below |
 | 13 | Labeled partition ballot on emulated SASS | `isa/nvidia`, `isa/sass-vm` | M | done |
-| 14 | Known shim and test-harness limits | various | S | open |
+| 14 | Known shim and test-harness limits | various | S | done |
 | 15 | Workgroup skew and the cuSPARSE `find_colors_ker` race | `core/.../vm/Pacing.scala`, NVIDIA and AMDGPU interpreters | M | done |
 | 16 | Level Zero module failures on the `all` tier | `native/levelzero`, `conformance/cts/levelzero` | S | open, unclassified |
 
@@ -62,7 +64,7 @@ Speculative window bytes may be older than a later first use without an acquire 
 
 `GEMSTONE_DEVICE_COUNT` (1 to 16, `native/include/gemstone/devices.hpp`) sets the device count for CUDA, HIP, HSA, Level Zero, OpenCL and Vulkan, with per-device ownership, peer access queries and identity. Level Zero honours `ZE_AFFINITY_MASK`. The conformance driver passes two devices to the cases in `LevelzeroMultiDeviceCases` and to the HIP vendor cases in `conformance_vendor_environment` (`rocFFT/multi_gpu`, `HIP-Basic/multi_gpu_data_transfer`). The ten Level Zero cases pass, except the sub-device affinity case, which skips because no sub-devices are modelled. rocFFT `multi_gpu` passes on two emulated devices; the upstream example's brick strides (`{1, 64, 8, 512}` for a 4x8x8 brick) read past each device buffer, so `conformance/vendor/hip.cmake` patches them to the compact layout, and the example's result check (also patched in) now holds.
 
-Limits, see item 14.
+Peer access and allocation visibility follow each API's own rules; see item 14.
 
 ## 8. Legacy `LEA.HI.X` auxiliary predicate
 
@@ -84,8 +86,14 @@ Verified: rocFFT `callback` passes emulated on gfx1030 and gfx90a. With a pertur
 
 ## 14. Known shim and test-harness limits
 
-- An 8- or 16-bit host atomic whose aligned 32-bit word extends past its allocation faults.
-- Peer access is enforced at the memory access only for HSA and hsakmt allocations: each launch names its device and the session faults an access outside the allocation's device set, which the HSA shim aborts like a ROCm page fault. CUDA, OpenCL, Level Zero, and Vulkan allocations stay open to every device, and `hipDeviceDisablePeerAccess` does not revoke a grant.
+Done. Neither limit remains.
+
+- 8- and 16-bit host atomics used to fault when their aligned 32-bit word extended past the allocation. Host atomics now keep the atomic's own width (1, 2, 4 or 8 bytes) through the host mirror and the native compare-exchange, so an atomic at the end of an allocation stays inside it (`HostSubwordAtomicSuite`).
+- Peer access used to be enforced at the memory access only for HSA and hsakmt allocations, and `hipDeviceDisablePeerAccess` did not revoke a grant. Every shim now names its launch device and registers each allocation's device set, following each API's own rule:
+  - CUDA and HIP device memory belongs to its device until `cuCtxEnablePeerAccess`, `cudaDeviceEnablePeerAccess` or `hipDeviceEnablePeerAccess` grants a peer access, and `cuCtxDisablePeerAccess`, `cudaDeviceDisablePeerAccess` or `hipDeviceDisablePeerAccess` revokes it (CUDA C Programming Guide, peer-to-peer memory access; HIP peer access API). A grant is directed from the calling device to the peer device. Managed, host-pinned and registered system memory stays visible to every device, as those APIs specify.
+  - OpenCL memory objects are visible to every device of their context (OpenCL specification: memory objects are created in a context and used by the devices associated with it), and a launch names its command queue's device.
+  - Level Zero memory is visible to every device of its context (Level Zero specification: `zeMemAllocDevice` allocates memory accessible by all devices in the context), and a launch names its kernel's device.
+  - Vulkan has no cross-device access in core, so memory belongs to the physical device of its `VkDevice`, and a dispatch names that device.
 
 ## 15. Workgroup skew and the cuSPARSE `find_colors_ker` race
 

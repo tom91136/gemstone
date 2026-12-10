@@ -119,11 +119,11 @@ std::vector<uint8_t> ptxFatbin() {
 // A fixture-backed context with one loaded module whose kernel takes a single allocation parameter.
 class FailureSession {
 public:
-  FailureSession()
+  explicit FailureSession(int device = 0)
       : endpoint(fixture.endpoint()), rpcEndpoint(gemstone::environment::RpcEndpoint, endpoint.c_str()),
         rpcClient(gemstone::environment::RpcClientId, "42"), targetArch(gemstone::environment::TargetArch, "compute_89") {
     REQUIRE(cuInit(0) == CUDA_SUCCESS);
-    REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+    REQUIRE(cuCtxCreate_v2(&context, 0, device) == CUDA_SUCCESS);
     REQUIRE(cuMemAlloc_v2(&allocation, 16) == CUDA_SUCCESS);
     fixture.kernelMetadata(8, 1, {{.width = 8, .offset = 0, .kind = 2, .containsPointers = 0}});
     fixture.expectAllocationArguments({{.alias = 0, .offset = 0}});
@@ -1141,6 +1141,22 @@ TEST_CASE("CUDA runtime cooperative launches go through the registered host stub
   CHECK(cudaLaunchCooperativeKernel(&hostProbe, dim3(1U << 20), dim3(1024), arguments, 0, nullptr) == cudaErrorCooperativeLaunchTooLarge);
   char unregistered = 0;
   CHECK(cudaLaunchCooperativeKernel(&unregistered, dim3(1), dim3(1), arguments, 0, nullptr) == cudaErrorInvalidValue);
+  __cudaUnregisterFatBinary(handle);
+}
+
+TEST_CASE("CUDA launches name the device of their context", "[cuda][multi-device]") {
+  const gemstone_test::Environment deviceCount(gemstone::environment::DeviceCount, "2");
+  FailureSession session(1);
+  auto fatbin = ptxFatbin();
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  char hostProbe = 0;
+  __cudaRegisterFunction(handle, &hostProbe, nullptr, "probe", 0, nullptr, nullptr, nullptr, nullptr, nullptr);
+  void *arguments[]{&session.allocation};
+  session.fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  CHECK(cudaLaunchKernel(&hostProbe, dim3(1), dim3(1), arguments, 0, nullptr) == cudaSuccess);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(session.fixture.lastLaunch().device.value == 1);
   __cudaUnregisterFatBinary(handle);
 }
 

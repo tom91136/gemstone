@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -320,6 +321,34 @@ TEST_CASE("Level Zero device lost is per device child", "[.]") {
   CHECK(launchOn(context, node.devices[0], kernels[0]) == ZE_RESULT_ERROR_DEVICE_LOST);
   CHECK(launchOn(context, node.devices[0], kernels[0]) == ZE_RESULT_ERROR_DEVICE_LOST);
   CHECK(launchOn(context, node.devices[1], kernels[1]) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero context memory and launches belong to every device in the context", "[level-zero][multi-device]") {
+  const auto node = enumerate();
+  auto *const context = createContext(node.driver);
+  ze_device_mem_alloc_desc_t allocationDesc{};
+  allocationDesc.stype = ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC;
+  void *output = nullptr;
+  REQUIRE(zeMemAllocDevice(context, &allocationDesc, 64, 64, node.devices[1], &output) == ZE_RESULT_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(output) == std::optional<uint32_t>(0b11U));
+
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  auto *const module = loadModule(context, node.devices[1]);
+  ze_kernel_desc_t kernelDesc{};
+  kernelDesc.stype = ZE_STRUCTURE_TYPE_KERNEL_DESC;
+  kernelDesc.pKernelName = "kernel";
+  ze_kernel_handle_t kernel = nullptr;
+  REQUIRE(zeKernelCreate(module, &kernelDesc, &kernel) == ZE_RESULT_SUCCESS);
+  const uint32_t seed = 0;
+  REQUIRE(zeKernelSetArgumentValue(kernel, 0, sizeof(output), &output) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeKernelSetArgumentValue(kernel, 1, sizeof(seed), &seed) == ZE_RESULT_SUCCESS);
+  REQUIRE(launchOn(context, node.devices[1], kernel) == ZE_RESULT_SUCCESS);
+  CHECK(fixture.lastLaunch().device.value == 1);
+
+  REQUIRE(zeKernelDestroy(kernel) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeModuleDestroy(module) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeMemFree(context, output) == ZE_RESULT_SUCCESS);
   REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
 }
 

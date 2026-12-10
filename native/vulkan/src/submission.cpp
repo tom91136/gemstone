@@ -20,7 +20,7 @@ using namespace aspartame;
 
 namespace gemstone::vulkan {
 namespace gx = execution;
-SubmissionResources::SubmissionResources(std::mutex &mutex) : executionLock(mutex) {}
+SubmissionResources::SubmissionResources(std::mutex &mutex, uint32_t device) : executionLock(mutex), deviceOrdinal(device) {}
 SubmissionResources::~SubmissionResources() {
   if (!client) return;
   for (const auto &allocation : allocations)
@@ -41,7 +41,7 @@ gx::GraphicsRange SubmissionResources::memory(uint8_t *data, size_t size, bool h
   }
   // Reserve before acquiring a remote resource so local allocation failure cannot leak it.
   allocations.reserve(allocations.size() + 1);
-  const auto allocated = gx::registerAllocation(*client, size, data, hostBacked);
+  const auto allocated = gx::registerAllocation(*client, size, data, hostBacked, uint32_t{1} << deviceOrdinal);
   if (!allocated) {
     fail();
     return {};

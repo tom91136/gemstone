@@ -32,9 +32,10 @@ template <typename Region> gx::GraphicsImageCopy graphicsCopy(const Region &copy
           graphicsOffset(copy.dstOffset), graphicsExtent(copy.extent)};
 }
 class GraphicsTransfer {
-  SubmissionResources resources{rpcExecutionMutex};
+  SubmissionResources resources;
 
 public:
+  explicit GraphicsTransfer(uint32_t device) : resources(rpcExecutionMutex, device) {}
   gx::GraphicsRange range(VkDeviceMemory handle, VkDeviceSize offset, size_t size) {
     const auto &bytes = memories.at(handle)->bytes;
     if (!size || offset > bytes.size() || size > bytes.size() - offset) {

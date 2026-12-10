@@ -262,6 +262,36 @@ TEST_CASE("OpenCL keeps each device's program from a multi-device program binary
   REQUIRE((clReleaseContext(context) == CL_SUCCESS));
 }
 
+TEST_CASE("OpenCL memory and launches belong to every device of the context", "[opencl][multi-device]") {
+  const auto node = enumerate();
+  cl_int error = CL_SUCCESS;
+  auto *context = clCreateContext(nullptr, 2, node.devices.data(), nullptr, nullptr, &error);
+  REQUIRE((context && error == CL_SUCCESS));
+  auto *buffer = clCreateBuffer(context, CL_MEM_READ_WRITE, 64, nullptr, &error);
+  REQUIRE((buffer && error == CL_SUCCESS));
+  const auto registered = fixture.registeredDeviceSets();
+  REQUIRE(!registered.empty());
+  CHECK(registered.back() == 0b11U);
+
+  fixture.programCatalogue({{.name = "step", .linkageName = "step"}}, {});
+  const char *source = "kernel void step(global int *out) { out[0] = 7; }";
+  auto *program = clCreateProgramWithSource(context, 1, &source, nullptr, &error);
+  REQUIRE((program && error == CL_SUCCESS));
+  REQUIRE((clBuildProgram(program, 2, node.devices.data(), "", nullptr, nullptr) == CL_SUCCESS));
+  auto *kernel = clCreateKernel(program, "step", &error);
+  REQUIRE((kernel && error == CL_SUCCESS));
+  fixture.opaqueLaunches();
+  (void)launchedImage(context, node.devices[0], kernel);
+  CHECK(fixture.lastLaunch().device.value == 0);
+  (void)launchedImage(context, node.devices[1], kernel);
+  CHECK(fixture.lastLaunch().device.value == 1);
+
+  REQUIRE((clReleaseKernel(kernel) == CL_SUCCESS));
+  REQUIRE((clReleaseProgram(program) == CL_SUCCESS));
+  REQUIRE((clReleaseMemObject(buffer) == CL_SUCCESS));
+  REQUIRE((clReleaseContext(context) == CL_SUCCESS));
+}
+
 TEST_CASE("OpenCL program binds only the devices it was created for", "[opencl][multi-device]") {
   const auto node = enumerate();
   cl_int error = CL_SUCCESS;

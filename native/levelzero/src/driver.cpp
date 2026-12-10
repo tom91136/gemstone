@@ -329,6 +329,14 @@ template <class T, class H> T *cast(H handle) {
 
 uint32_t deviceOrdinal(const Device *device) { return device ? static_cast<uint32_t>(device - globalDevices.data()) : 0; }
 
+// Level Zero memory is allocated from a context and is accessible by every device in it.
+uint32_t contextDevices(const Context *context) {
+  uint32_t devices = 0;
+  for (const auto *device : context->devices)
+    devices |= uint32_t{1} << deviceOrdinal(device);
+  return devices;
+}
+
 ze_result_t checkVersion(ze_api_version_t version, const void *table) {
   if (!table) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   if (ZE_MAJOR_VERSION(version) != ZE_MAJOR_VERSION(ZE_API_VERSION_CURRENT)) return ZE_RESULT_ERROR_UNSUPPORTED_VERSION;
@@ -1635,7 +1643,8 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
                                                                       .privateSegmentBytes = {0},
                                                                       .groupSegmentBytes = {0},
                                                                       .arguments = std::move(arguments),
-                                                                      .pointerRelocations = std::move(launchRelocations)},
+                                                                      .pointerRelocations = std::move(launchRelocations),
+                                                                      .device = {static_cast<int32_t>(deviceOrdinal(kernel.device))}},
                                                                result, completionError, [&] { rpcLock.unlock(); });
   if (!rpcLock.owns_lock()) rpcLock.lock();
   if (!collected) {
@@ -1917,7 +1926,7 @@ ze_result_t allocate(Context *context, Device *device, size_t size, size_t align
   if (remote.mode() == ClientMode::Ready) {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
     gemstone::execution::Error failure;
-    const auto registered = registerAllocation(*remote.client(), size, *result, true, AllDevices, &failure);
+    const auto registered = registerAllocation(*remote.client(), size, *result, true, contextDevices(context), &failure);
     if (!registered) {
       recordRemoteError(remote.error());
       std::free(*result);
@@ -2432,7 +2441,7 @@ ze_result_t ZE_APICALL virtualReserve(ze_context_handle_t contextHandle, const v
   std::optional<uint64_t> allocationId;
   if (remote.mode() == ClientMode::Ready) {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
-    const auto registered = registerAllocation(*remote.client(), size, address);
+    const auto registered = registerAllocation(*remote.client(), size, address, false, contextDevices(context));
     if (!registered) {
       recordRemoteError(remote.error());
       munmap(address, size);

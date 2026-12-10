@@ -460,6 +460,7 @@ hsa_system_major_extension_supported""")
           Extra.of(
             "hsa_status_t gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t)"
           ),
+          Extra.of("hsa_status_t gemstone_hsa_revoke_allocation_access(void *, uint32_t)"),
           Extra.libc("int gemstone_access(const char *, int)", Some("access")),
           Extra.libc("int gemstone_faccessat(int, const char *, int, int)", Some("faccessat")),
           Extra.libc("int gemstone_fstatat(int, const char *, struct stat *, int)", Some("fstatat")),

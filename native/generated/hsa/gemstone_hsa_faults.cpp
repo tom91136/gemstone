@@ -24,6 +24,8 @@ hsa_status_t gemstone_fault_gemstone_hsa_executable_write_global(hsa_executable_
 hsa_status_t gemstone_fault_gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t) __asm__(GEMSTONE_FAULT_LABEL "gemstone_hsa_memory_copy_pitched");
 hsa_status_t gemstone_fault_gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t) { gemstone::fault::raise(); }
+hsa_status_t gemstone_fault_gemstone_hsa_revoke_allocation_access(void *, uint32_t) __asm__(GEMSTONE_FAULT_LABEL "gemstone_hsa_revoke_allocation_access");
+hsa_status_t gemstone_fault_gemstone_hsa_revoke_allocation_access(void *, uint32_t) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_hsa_agent_extension_supported(uint16_t, hsa_agent_t, uint16_t, uint16_t, bool *) __asm__(GEMSTONE_FAULT_LABEL "hsa_agent_extension_supported");
 hsa_status_t gemstone_fault_hsa_agent_extension_supported(uint16_t, hsa_agent_t, uint16_t, uint16_t, bool *) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_hsa_agent_get_info(hsa_agent_t, hsa_agent_info_t, void *) __asm__(GEMSTONE_FAULT_LABEL "hsa_agent_get_info");

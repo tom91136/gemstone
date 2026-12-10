@@ -1031,6 +1031,7 @@ TEST_CASE("Vulkan dispatch uses persistent memory and preserves descriptor alias
   const gemstone_test::RpcEnvironment environment(fixture);
   fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
   fixture.kernelWorkGroup({1, 1, 1});
+  const auto registrationsBefore = fixture.registeredDeviceSets().size();
   fixture.shaderDescriptors({{.set = {0}, .binding = {0}, .element = {0}, .resource = gemstone::execution::ShaderResourceKind::Buffer},
                              {.set = {0}, .binding = {1}, .element = {0}, .resource = gemstone::execution::ShaderResourceKind::Buffer}});
   fixture.expectAllocationArguments({{.alias = 0, .offset = 0, .range = 16}, {.alias = 0, .offset = 4, .range = 16}});
@@ -1179,6 +1180,10 @@ TEST_CASE("Vulkan dispatch uses persistent memory and preserves descriptor alias
   REQUIRE(vkEndCommandBuffer(command) == VK_SUCCESS);
   REQUIRE(submitAndWait(runtime.queue, command) == VK_SUCCESS);
   fixture.check();
+  const auto registrations = fixture.registeredDeviceSets();
+  REQUIRE(registrations.size() > registrationsBefore);
+  for (auto index = registrationsBefore; index < registrations.size(); ++index)
+    CHECK(registrations[index] == 1U);
 
   REQUIRE(vkMapMemory(VK_NULL_HANDLE, memory, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS);
   REQUIRE(static_cast<uint32_t *>(mapped)[1] == deviceWrite);

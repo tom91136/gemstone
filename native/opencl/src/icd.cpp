@@ -473,7 +473,8 @@ void copyPointerRelocations(const std::shared_ptr<Allocation> &source, size_t so
 
 size_t allocationOffset(const _cl_mem *mem, size_t offset) { return mem->origin + offset; }
 
-std::shared_ptr<Allocation> allocate(size_t size, cl_int *error, size_t requestedAlignment = 128, bool hostBacked = false) {
+std::shared_ptr<Allocation> allocate(size_t size, cl_int *error, size_t requestedAlignment = 128, bool hostBacked = false,
+                                     uint32_t devices = gemstone::execution::AllDevices) {
   if (size == 0) {
     if (error) *error = CL_INVALID_BUFFER_SIZE;
     return {};
@@ -504,7 +505,7 @@ std::shared_ptr<Allocation> allocate(size_t size, cl_int *error, size_t requeste
   auto &state = remote;
   if (state.ready()) {
     std::scoped_lock const lock(remoteMutex);
-    const auto registered = registerAllocation(*state.client(), size, base, hostBacked);
+    const auto registered = registerAllocation(*state.client(), size, base, hostBacked, devices);
     if (!registered) {
       if (gemstone::traceEnabled("opencl")) std::fprintf(stderr, "Gemstone OpenCL allocation failed: %s\n", remote.error().c_str());
       if (error) *error = CL_OUT_OF_RESOURCES;
@@ -663,6 +664,14 @@ bool validPlatform(cl_platform_id value) { return checked(value) == &platform; }
 bool validDevice(cl_device_id value) { return checked(value) != nullptr; }
 
 uint32_t deviceOrdinal(cl_device_id value) { return value->ordinal; }
+
+// A context's memory objects are accessible by every device in the context.
+uint32_t contextDevices(const _cl_context *value) {
+  uint32_t devices = 0;
+  for (const auto *device : value->devices)
+    devices |= uint32_t{1} << device->ordinal;
+  return devices;
+}
 
 bool coveredBy(const _cl_device_id *device, cl_uint count, const cl_device_id *devices) {
   if (count == 0) return true;
@@ -1239,7 +1248,8 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
                                                                .groupSegmentBytes = {0},
                                                                .arguments = std::move(arguments),
                                                                .pointerRelocations = std::move(relocations),
-                                                               .discoverArgumentRelocations = true},
+                                                               .discoverArgumentRelocations = true,
+                                                               .device = {static_cast<int32_t>(deviceOrdinal(queue->device))}},
                                                         result, failureMessage, [&] {
                                                           lock.unlock();
                                                           submissionLock.unlock();
@@ -1948,7 +1958,7 @@ CL_API_ENTRY cl_mem CL_API_CALL clCreateBuffer(cl_context value, cl_mem_flags fl
   if (aliasesRuntimeAllocation && !validRange(allocation, hostOffset, size)) return fail(error, CL_INVALID_BUFFER_SIZE);
   if (!aliasesRuntimeAllocation) {
     hostOffset = 0;
-    allocation = allocate(size, error);
+    allocation = allocate(size, error, 128, false, contextDevices(context));
   }
   if (!allocation) return nullptr;
   if (!aliasesRuntimeAllocation && host && (flags & (CL_MEM_USE_HOST_PTR | CL_MEM_COPY_HOST_PTR)))
@@ -1998,7 +2008,7 @@ CL_API_ENTRY cl_mem CL_API_CALL clCreatePipe(cl_context value, cl_mem_flags flag
   if (packetSize == 0 || packetSize > PipeMaxPacketSize || packets == 0 || bytes > maxMemAllocSize())
     return fail(error, CL_INVALID_PIPE_SIZE);
   cl_int status = CL_SUCCESS;
-  auto allocation = allocate(bytes, &status);
+  auto allocation = allocate(bytes, &status, 128, false, contextDevices(context));
   if (!allocation) return fail(error, status);
   const std::array<uint32_t, 4> header{0, 0, packets, packetSize};
   if (writeAllocation(allocation, pipe::ReadIndex, header.data(), sizeof(header)) != CL_SUCCESS) {
@@ -2273,7 +2283,7 @@ cl_mem createImage(_cl_context *context, cl_mem_flags flags, const cl_image_form
     origin = source->origin;
   } else {
     cl_int status = CL_SUCCESS;
-    texels = allocate(bytes, &status);
+    texels = allocate(bytes, &status, 128, false, contextDevices(context));
     if (!texels) return fail(error, status);
     if (host) {
       auto *packed = static_cast<uint8_t *>(texels->data());
@@ -2290,7 +2300,7 @@ cl_mem createImage(_cl_context *context, cl_mem_flags flags, const cl_image_form
     }
   }
   cl_int status = CL_SUCCESS;
-  shape.record = allocate(ImageRecordBytes, &status);
+  shape.record = allocate(ImageRecordBytes, &status, 128, false, contextDevices(context));
   const auto record = imageRecord(*desc, *info, reinterpret_cast<uintptr_t>(texels->data()) + origin, bytes, shape.rowPitch);
   if (!shape.record || writeAllocation(shape.record, 0, record.data(), record.size()) != CL_SUCCESS) {
     if (shape.record) releaseAllocation(shape.record);
@@ -2346,7 +2356,7 @@ cl_sampler createSampler(_cl_context *context, cl_bool normalised, cl_addressing
   words[descriptor::SamplerWord::BorderColour] = descriptor::BorderColour::FloatTransparentBlack;
   std::memcpy(&words[descriptor::SamplerWord::MaxLod], &maxLod, sizeof(maxLod));
   cl_int status = CL_SUCCESS;
-  auto record = allocate(SamplerRecordBytes, &status);
+  auto record = allocate(SamplerRecordBytes, &status, 128, false, contextDevices(context));
   if (!record) return fail(error, status);
   if (writeAllocation(record, 0, words.data(), SamplerRecordBytes) != CL_SUCCESS) {
     releaseAllocation(record);
@@ -2700,7 +2710,7 @@ cl_int bindProgramGlobals(ProgramBuild &build, const std::vector<GlobalSymbol> &
     }
     if (bytes == 0) continue;
     cl_int error = CL_SUCCESS;
-    const auto allocation = allocate(bytes, &error);
+    const auto allocation = allocate(bytes, &error, 128, false, uint32_t{1} << build.device->ordinal);
     if (!allocation) return error;
     build.globals.push_back(allocation);
     build.globalBytes += bytes;
@@ -4616,7 +4626,7 @@ CL_API_ENTRY void *CL_API_CALL clSVMAlloc(cl_context contextValue, cl_svm_mem_fl
       || ((flags & CL_MEM_SVM_ATOMICS) && !(flags & CL_MEM_SVM_FINE_GRAIN_BUFFER)))
     return nullptr;
   cl_int error = CL_SUCCESS;
-  const auto allocation = allocate(size, &error, alignment, true);
+  const auto allocation = allocate(size, &error, alignment, true, contextDevices(context));
   if (allocation) {
     allocation->runtimeOwnsBase = true;
     allocation->svmContextIdentity = context->identity;
@@ -4845,7 +4855,7 @@ void *allocateUSM(cl_context contextValue, cl_device_id deviceValue, cl_unified_
   if (!context) return fail(error, CL_INVALID_CONTEXT);
   if (type != CL_MEM_TYPE_HOST_INTEL && (deviceValue || type == CL_MEM_TYPE_DEVICE_INTEL) && !contextHasDevice(context, deviceValue))
     return fail(error, CL_INVALID_DEVICE);
-  const auto allocation = allocate(size, error, alignment, type != CL_MEM_TYPE_DEVICE_INTEL);
+  const auto allocation = allocate(size, error, alignment, type != CL_MEM_TYPE_DEVICE_INTEL, contextDevices(context));
   if (allocation) {
     allocation->runtimeOwnsBase = true;
     allocation->svmContextIdentity = context->identity;

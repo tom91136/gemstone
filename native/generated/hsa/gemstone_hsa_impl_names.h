@@ -11,6 +11,7 @@ int gemstone_fstatat(int, const char *, struct stat *, int) __asm__("gemstone_im
 int gemstone_fstatat64(int, const char *, struct stat64 *, int) __asm__("gemstone_impl_fstatat64");
 hsa_status_t gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t) __asm__("gemstone_impl_gemstone_hsa_executable_write_global");
 hsa_status_t gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t) __asm__("gemstone_impl_gemstone_hsa_memory_copy_pitched");
+hsa_status_t gemstone_hsa_revoke_allocation_access(void *, uint32_t) __asm__("gemstone_impl_gemstone_hsa_revoke_allocation_access");
 hsa_status_t hsa_agent_extension_supported(uint16_t, hsa_agent_t, uint16_t, uint16_t, bool *) __asm__("gemstone_impl_hsa_agent_extension_supported");
 hsa_status_t hsa_agent_get_info(hsa_agent_t, hsa_agent_info_t, void *) __asm__("gemstone_impl_hsa_agent_get_info");
 hsa_status_t hsa_agent_iterate_isas(hsa_agent_t, hsa_status_t (*)(hsa_isa_t, void *), void *) __asm__("gemstone_impl_hsa_agent_iterate_isas");

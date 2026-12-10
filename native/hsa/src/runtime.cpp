@@ -2577,6 +2577,19 @@ extern "C" GEMSTONE_HSA_EXTENSION_API hsa_status_t gemstone_hsa_executable_write
   return upload(runtime, global->storage->allocation, relative, size) == 0 ? HSA_STATUS_SUCCESS : HSA_STATUS_ERROR;
 }
 
+extern "C" GEMSTONE_HSA_EXTENSION_API hsa_status_t gemstone_hsa_revoke_allocation_access(void *pointer, uint32_t devices) {
+  auto &runtime = state();
+  if (const auto status = requireInitialised(runtime); status != HSA_STATUS_SUCCESS) return status;
+  std::scoped_lock const guard(runtime.lock);
+  const auto allocation = findAllocation(runtime, pointer);
+  if (!allocation) return HSA_STATUS_ERROR_INVALID_ALLOCATION;
+  if (allocation->pool == CpuPool) return HSA_STATUS_SUCCESS;
+  allocation->accessMask &= ~devices;
+  return setAllocationDevices(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, allocation->accessMask)
+             ? HSA_STATUS_SUCCESS
+             : HSA_STATUS_ERROR;
+}
+
 extern "C" hsa_status_t hsa_executable_get_symbol_by_name(hsa_executable_t executableHandle, const char *name, const hsa_agent_t *agent,
                                                           hsa_executable_symbol_t *symbol) {
   auto &runtime = state();

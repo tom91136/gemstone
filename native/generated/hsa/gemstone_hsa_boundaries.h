@@ -16,6 +16,7 @@ int gemstone_boundary_fstatat(int, const char *, struct stat *, int) noexcept __
 int gemstone_boundary_fstatat64(int, const char *, struct stat64 *, int) noexcept __asm__(GEMSTONE_LIBC_PREFIX "fstatat64") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t) noexcept __asm__("gemstone_hsa_executable_write_global") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t) noexcept __asm__("gemstone_hsa_memory_copy_pitched") GEMSTONE_PUBLIC_API;
+hsa_status_t gemstone_boundary_gemstone_hsa_revoke_allocation_access(void *, uint32_t) noexcept __asm__("gemstone_hsa_revoke_allocation_access") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_hsa_agent_extension_supported(uint16_t, hsa_agent_t, uint16_t, uint16_t, bool *) noexcept __asm__("hsa_agent_extension_supported") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_hsa_agent_get_info(hsa_agent_t, hsa_agent_info_t, void *) noexcept __asm__("hsa_agent_get_info") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_hsa_agent_iterate_isas(hsa_agent_t, hsa_status_t (*)(hsa_isa_t, void *), void *) noexcept __asm__("hsa_agent_iterate_isas") GEMSTONE_PUBLIC_API;

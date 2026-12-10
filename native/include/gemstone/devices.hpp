@@ -70,6 +70,14 @@ public:
     for (uint32_t other = 0; other < MaximumDeviceCount; ++other)
       granted[device][other] = granted[other][device] = false;
   }
+  /** The devices that may access memory of `device`: itself, and every device granted access to it. */
+  uint32_t mask(uint32_t device) const {
+    std::scoped_lock const lock(mutex);
+    uint32_t result = uint32_t{1} << device;
+    for (uint32_t from = 0; from < MaximumDeviceCount; ++from)
+      if (granted[from][device]) result |= uint32_t{1} << from;
+    return result;
+  }
 
 private:
   mutable std::mutex mutex;

@@ -62,6 +62,7 @@ VkImageAspectFlags attachmentAspects(const AttachmentReference &ref, VkFormat fo
     return aspects & VK_IMAGE_ASPECT_STENCIL_BIT;
   return aspects;
 }
+uint32_t deviceOf(const Execution &execution) { return execution.device ? execution.device->physicalOrdinal : 0; }
 // One recorded clear may cover many views. Retain their alias identity and
 // execute the ordered clears together, with one transfer and completion.
 class ClearBatch {
@@ -69,6 +70,7 @@ class ClearBatch {
   std::vector<gx::GraphicsCommand> commands;
 
 public:
+  explicit ClearBatch(uint32_t device) : transfer(device) {}
   void colour(Image &image, const VkRect2D &area, const VkClearColorValue &value) {
     std::vector<int32_t> bits(4);
     std::memcpy(bits.data(), value.uint32, 16);
@@ -85,8 +87,8 @@ public:
   }
   bool submit() { return commands.empty() || transfer.submit(std::move(commands)); }
 };
-bool resolveImageRect(const Image &source, const Image &destination, const VkRect2D &area) {
-  GraphicsTransfer transfer;
+bool resolveImageRect(uint32_t device, const Image &source, const Image &destination, const VkRect2D &area) {
+  GraphicsTransfer transfer(device);
   gx::GraphicsLayers const layers{
       .level = {0}, .baseLayer = {0}, .layers = {static_cast<int32_t>(source.layers)}, .colour = true, .depth = false, .stencil = false};
   gx::GraphicsOffset const offset{.x = area.offset.x, .y = area.offset.y, .z = 0};
@@ -123,7 +125,7 @@ bool drawView(Execution &execution, uint32_t viewIndex, const GraphicsCommandSta
   const auto vertexResources = descriptorResources(pipeline.vertex.descriptors, state.descriptors, state.dynamicOffsets, viewIndex);
   const auto fragmentResources = descriptorResources(pipeline.fragment.descriptors, state.descriptors, state.dynamicOffsets, viewIndex);
   if (!vertexResources || !fragmentResources) return false;
-  GraphicsTransfer transfer;
+  GraphicsTransfer transfer(deviceOf(execution));
   draw.vertex = transfer.shader(pipeline.vertex, *vertexResources, state.vertexPush);
   if (!pipeline.fragment.image.empty()) draw.fragment = transfer.shader(pipeline.fragment, *fragmentResources, state.fragmentPush);
   for (const auto &binding : pipeline.bindings) {
@@ -193,7 +195,7 @@ bool drawView(Execution &execution, uint32_t viewIndex, const GraphicsCommandSta
 }
 
 bool beginSubpass(Execution &execution) {
-  ClearBatch batch;
+  ClearBatch batch(deviceOf(execution));
   const auto &rp = renderPasses.at(execution.renderScope.pass);
   if (execution.renderScope.subpass >= rp.subpasses.size()) return false;
   const auto &fb = framebuffers.at(execution.renderScope.framebuffer);
@@ -247,12 +249,13 @@ bool finishSubpass(Execution &execution) {
     if (subpass.viewMask) {
       if (!forEachView(subpass.viewMask, [&](uint32_t view) {
             return view < source.layers && view < destination.layers
-                   && resolveImageRect(attachmentLayer(source, view), attachmentLayer(destination, view), execution.renderScope.area);
+                   && resolveImageRect(deviceOf(execution), attachmentLayer(source, view), attachmentLayer(destination, view),
+                                       execution.renderScope.area);
           }))
         return false;
     } else {
       source.layers = destination.layers = fb.layers;
-      if (!resolveImageRect(source, destination, execution.renderScope.area)) return false;
+      if (!resolveImageRect(deviceOf(execution), source, destination, execution.renderScope.area)) return false;
     }
   }
   if (subpass.depthResolve.attachment != VK_ATTACHMENT_UNUSED && (subpass.depthResolveMode || subpass.stencilResolveMode)) {
@@ -269,7 +272,7 @@ bool finishSubpass(Execution &execution) {
           || static_cast<uint64_t>(area.offset.x) + area.extent.width > std::min(src.extent.width, dst.extent.width)
           || static_cast<uint64_t>(area.offset.y) + area.extent.height > std::min(src.extent.height, dst.extent.height))
         return false;
-      GraphicsTransfer transfer;
+      GraphicsTransfer transfer(deviceOf(execution));
       return transfer.submit(gx::GraphicsCommandResolveAttachment{
           .source = transfer.image(src),
           .destination = transfer.image(dst),
@@ -287,9 +290,10 @@ bool finishSubpass(Execution &execution) {
   return true;
 }
 
-template <typename Clear> bool clearImage(VkImage handle, const std::vector<VkImageSubresourceRange> &regions, Clear clear) {
+template <typename Clear>
+bool clearImage(VkImage handle, const std::vector<VkImageSubresourceRange> &regions, uint32_t device, Clear clear) {
   std::scoped_lock const guard(stateMutex);
-  ClearBatch batch;
+  ClearBatch batch(device);
   const auto &image = images.at(handle);
   for (const auto &range : regions) {
     if (!validAspects(image.format, range.aspectMask) || range.baseMipLevel >= image.mipLevels || !range.levelCount
@@ -323,7 +327,7 @@ static bool apply(Execution &, const recorded::FillBuffer &command) {
   return true;
 }
 static bool apply(Execution &, const recorded::ResetEvent &command) { return vkResetEvent(VK_NULL_HANDLE, command.event) == VK_SUCCESS; }
-static bool apply(Execution &execution, const recorded::DispatchIndirect &command) {
+static bool apply(const Execution &execution, const recorded::DispatchIndirect &command) {
   auto invocation = command.dispatch;
   {
     std::scoped_lock const guard(stateMutex);
@@ -360,31 +364,33 @@ static bool apply(Execution &execution, const recorded::WaitEvents &command) {
 }
 static bool apply(Execution &, const recorded::SetEvent &command) { return vkSetEvent(VK_NULL_HANDLE, command.event) == VK_SUCCESS; }
 static bool apply(Execution &, const recorded::Invalid &) { return false; }
-static bool apply(Execution &, const recorded::CopyImage &command) {
+static bool apply(const Execution &execution, const recorded::CopyImage &command) {
   std::scoped_lock const guard(stateMutex);
-  GraphicsTransfer transfer;
+  GraphicsTransfer transfer(deviceOf(execution));
   return transfer.submit(gx::GraphicsCommandCopyImage{.source = transfer.image(images.at(command.source)),
                                                       .destination = transfer.image(images.at(command.destination)),
                                                       .regions = command.copies});
 }
-static bool apply(Execution &, const recorded::ClearDepthStencil &command) {
-  return clearImage(command.handle, command.regions, [&](ClearBatch &batch, Image &image, VkRect2D area, VkImageAspectFlags aspects) {
-    if (!depthStencilFormat(image.format)) return false;
-    batch.depthStencil(image, area, aspects, command.clear);
-    return true;
-  });
+static bool apply(const Execution &execution, const recorded::ClearDepthStencil &command) {
+  return clearImage(command.handle, command.regions, deviceOf(execution),
+                    [&](ClearBatch &batch, Image &image, VkRect2D area, VkImageAspectFlags aspects) {
+                      if (!depthStencilFormat(image.format)) return false;
+                      batch.depthStencil(image, area, aspects, command.clear);
+                      return true;
+                    });
 }
-static bool apply(Execution &, const recorded::ClearColour &command) {
-  return clearImage(command.handle, command.regions, [&](ClearBatch &batch, Image &image, VkRect2D area, VkImageAspectFlags aspects) {
-    if (aspects != VK_IMAGE_ASPECT_COLOR_BIT) return false;
-    batch.colour(image, area, command.value);
-    return true;
-  });
+static bool apply(const Execution &execution, const recorded::ClearColour &command) {
+  return clearImage(command.handle, command.regions, deviceOf(execution),
+                    [&](ClearBatch &batch, Image &image, VkRect2D area, VkImageAspectFlags aspects) {
+                      if (aspects != VK_IMAGE_ASPECT_COLOR_BIT) return false;
+                      batch.colour(image, area, command.value);
+                      return true;
+                    });
 }
 static bool apply(const Execution &execution, const recorded::ClearAttachments &command) {
   const auto &[clears, rects] = command;
   std::scoped_lock const guard(stateMutex);
-  ClearBatch batch;
+  ClearBatch batch(deviceOf(execution));
   const auto pass = renderPasses.find(execution.renderScope.pass);
   const auto fb = framebuffers.find(execution.renderScope.framebuffer);
   if (pass == renderPasses.end() || fb == framebuffers.end()) return false;
@@ -416,9 +422,9 @@ static bool apply(const Execution &execution, const recorded::ClearAttachments &
   }
   return batch.submit();
 }
-static bool apply(Execution &, const recorded::CopyBufferImage &command) {
+static bool apply(const Execution &execution, const recorded::CopyBufferImage &command) {
   std::scoped_lock const guard(stateMutex);
-  GraphicsTransfer transfer;
+  GraphicsTransfer transfer(deviceOf(execution));
   return transfer.submit(gx::GraphicsCommandCopyBufferImage{.buffer = transfer.buffer(command.bufferHandle),
                                                             .image = transfer.image(images.at(command.imageHandle)),
                                                             .regions = command.copies,
@@ -522,17 +528,17 @@ static bool apply(Execution &execution, const recorded::BeginQuery &command) {
   return true;
 }
 static bool apply(Execution &, const recorded::ResetQuery &command) { return resetQueryPool(command.pool, command.first, command.count); }
-static bool apply(Execution &, const recorded::Blit &command) {
+static bool apply(const Execution &execution, const recorded::Blit &command) {
   std::scoped_lock const guard(stateMutex);
-  GraphicsTransfer transfer;
+  GraphicsTransfer transfer(deviceOf(execution));
   return transfer.submit(gx::GraphicsCommandBlit{.source = transfer.image(images.at(command.source)),
                                                  .destination = transfer.image(images.at(command.destination)),
                                                  .regions = command.copies,
                                                  .linear = command.filter == VK_FILTER_LINEAR});
 }
-static bool apply(Execution &, const recorded::Resolve &command) {
+static bool apply(const Execution &execution, const recorded::Resolve &command) {
   std::scoped_lock const guard(stateMutex);
-  GraphicsTransfer transfer;
+  GraphicsTransfer transfer(deviceOf(execution));
   return transfer.submit(gx::GraphicsCommandResolve{.source = transfer.image(images.at(command.source)),
                                                     .destination = transfer.image(images.at(command.destination)),
                                                     .regions = command.copies});

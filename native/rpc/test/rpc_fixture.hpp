@@ -308,6 +308,19 @@ public:
     GEMSTONE_RPC_REQUIRE(found != allocationAddresses.end());
     GEMSTONE_RPC_REQUIRE(hostBacked.at(found->first));
   }
+  /** The device set registered for the allocation containing `pointer`, if one is registered. */
+  std::optional<uint32_t> allocationDevicesOf(const void *pointer) {
+    std::scoped_lock const lock(stateMutex);
+    const auto found = allocationAt(pointer);
+    if (found == allocationAddresses.end()) return std::nullopt;
+    const auto devices = allocationDevices.find(found->first);
+    return devices == allocationDevices.end() ? std::nullopt : std::optional<uint32_t>(devices->second);
+  }
+  /** The device set of every RegisterAllocationAddress request so far, in order. */
+  std::vector<uint32_t> registeredDeviceSets() {
+    std::scoped_lock const lock(stateMutex);
+    return registrationDevices;
+  }
   void checkAllocationWord(const void *base, size_t offset, uint64_t expected) {
     GEMSTONE_RPC_REQUIRE(allocationWord(base, offset) == expected);
   }
@@ -618,6 +631,7 @@ private:
         GEMSTONE_RPC_REQUIRE(allocationAddresses.emplace(id, base).second);
         hostBacked[id] = request.hostBacked;
         allocationDevices[id] = static_cast<uint32_t>(request.devices);
+        registrationDevices.push_back(static_cast<uint32_t>(request.devices));
         encodePayload(result, Unit{});
       } else if (operationTag == operation::SetAllocationDevices) {
         const auto request = decodePayload<SetAllocationDevices>(payload);
@@ -1166,6 +1180,7 @@ private:
   std::map<uint64_t, bool> hostBacked;
   std::set<uint64_t> importedAllocations;
   std::map<uint64_t, uint32_t> allocationDevices;
+  std::vector<uint32_t> registrationDevices;
   uint32_t launchDevice = 0;
   uint32_t deviceGrants = 0;
   bool accessDenied = false;

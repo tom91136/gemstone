@@ -15,6 +15,7 @@ class SubmissionResources {
   std::unique_lock<std::mutex> executionLock;
   execution::ClientManager connection;
   execution::Client *client = connection.client();
+  uint32_t deviceOrdinal = 0;
   struct Allocation {
     uint8_t *data{};
     size_t size{};
@@ -26,11 +27,12 @@ class SubmissionResources {
   bool okay = client != nullptr;
 
 public:
-  explicit SubmissionResources(std::mutex &mutex);
+  explicit SubmissionResources(std::mutex &mutex, uint32_t device);
   ~SubmissionResources();
   SubmissionResources(const SubmissionResources &) = delete;
   SubmissionResources &operator=(const SubmissionResources &) = delete;
   [[nodiscard]] execution::Client *get() const { return okay ? client : nullptr; }
+  [[nodiscard]] uint32_t device() const { return deviceOrdinal; }
   void fail() { okay = false; }
   execution::GraphicsRange memory(uint8_t *data, size_t size, bool hostBacked);
   std::optional<execution::ProgramId> load(const std::vector<uint8_t> &image);

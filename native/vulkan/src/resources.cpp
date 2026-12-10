@@ -270,7 +270,7 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
   return result;
 }
 
-bool apply(Execution &, const recorded::Dispatch &dispatch) {
+bool apply(const Execution &execution, const recorded::Dispatch &dispatch) {
   // Vulkan permits zero workgroups in any axis; this performs no work.
   if (!dispatch.x || !dispatch.y || !dispatch.z) return true;
   gx::PreparedShader pipeline;
@@ -299,7 +299,7 @@ bool apply(Execution &, const recorded::Dispatch &dispatch) {
   if (trace)
     std::fprintf(stderr, "Gemstone Vulkan dispatch: %s bindings=%zu groups=%u,%u,%u local=%u,%u,%u\n", pipeline.entry.value.c_str(),
                  pipeline.descriptors.size(), dispatch.x, dispatch.y, dispatch.z, local[0], local[1], local[2]);
-  SubmissionResources submission(rpcExecutionMutex);
+  SubmissionResources submission(rpcExecutionMutex, execution.device ? execution.device->physicalOrdinal : 0);
   auto *client = submission.get();
   if (!client) return false;
   const auto program = submission.load(pipeline.image);
@@ -350,7 +350,8 @@ bool apply(Execution &, const recorded::Dispatch &dispatch) {
                                           .arguments = std::move(arguments),
                                           .pointerRelocations = {},
                                           .discoverArgumentRelocations = false,
-                                          .descriptorBindings = std::move(bound->descriptorBindings)});
+                                          .descriptorBindings = std::move(bound->descriptorBindings),
+                                          .device = {static_cast<int32_t>(submission.device())}});
   if (!launched) {
     std::fprintf(stderr, "Gemstone Vulkan: launch request failed: %s\n", launched.error().detail.c_str());
     return failed();

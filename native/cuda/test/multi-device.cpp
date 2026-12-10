@@ -1,5 +1,6 @@
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -156,6 +157,34 @@ TEST_CASE("CUDA peer access is directed and reports the driver's errors", "[cuda
   REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
   CHECK(cuCtxDisablePeerAccess(second) == CUDA_SUCCESS);
   CHECK(cuCtxDisablePeerAccess(second) == CUDA_ERROR_PEER_ACCESS_NOT_ENABLED);
+  CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA allocations carry their device and peer grants", "[cuda][multi-device]") {
+  auto *const first = createContext(0);
+  auto *const second = createContext(1);
+
+  REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
+  CUdeviceptr device = 0;
+  REQUIRE(cuMemAlloc_v2(&device, 4096) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(device)) == std::optional<uint32_t>(1U << 1));
+  CUdeviceptr managed = 0;
+  REQUIRE(cuMemAllocManaged(&managed, 4096, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(managed)) == std::optional<uint32_t>(UINT32_MAX));
+  void *host = nullptr;
+  REQUIRE(cuMemHostAlloc(&host, 4096, CU_MEMHOSTALLOC_PORTABLE) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(host) == std::optional<uint32_t>(UINT32_MAX));
+
+  REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
+  REQUIRE(cuCtxEnablePeerAccess(second, 0) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(device)) == std::optional<uint32_t>((1U << 0) | (1U << 1)));
+  REQUIRE(cuCtxDisablePeerAccess(second) == CUDA_SUCCESS);
+  CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(device)) == std::optional<uint32_t>(1U << 1));
+
+  REQUIRE(cuMemFreeHost(host) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(managed) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(device) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
 }

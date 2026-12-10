@@ -339,3 +339,19 @@ TEST_CASE("HIP kernels fault on a peer pointer stored in device memory without p
   CHECK(outcome.output.contains("inactivated due to async error"));
   CHECK(outcome.output.contains("cannot access an allocation"));
 }
+
+TEST_CASE("HIP revoked peer launch child", "[.]") {
+  PeerLaunch session;
+  REQUIRE(hipDeviceEnablePeerAccess(0, 0) == hipSuccess);
+  REQUIRE(hipDeviceDisablePeerAccess(0) == hipSuccess);
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = session.seed});
+  (void)session.launch();
+  (void)hipDeviceSynchronize();
+}
+
+TEST_CASE("HIP kernels fault on a peer device's memory once peer access is disabled", "[hip][multi-device]") {
+  const auto outcome = gemstone_test::runChildTest("HIP revoked peer launch child");
+  CHECK(outcome.signal == SIGABRT);
+  CHECK(outcome.output.contains("inactivated due to async error"));
+  CHECK(outcome.output.contains("cannot access an allocation"));
+}

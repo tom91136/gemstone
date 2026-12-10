@@ -33,6 +33,10 @@ hsa_status_t gemstone_boundary_gemstone_hsa_memory_copy_pitched(void * p0, size_
   try { return gemstone_hsa_memory_copy_pitched(p0, p1, p2, p3, p4, p5, p6, p7, p8); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
 }
 
+hsa_status_t gemstone_boundary_gemstone_hsa_revoke_allocation_access(void * p0, uint32_t p1) noexcept {
+  try { return gemstone_hsa_revoke_allocation_access(p0, p1); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
+}
+
 hsa_status_t gemstone_boundary_hsa_agent_extension_supported(uint16_t p0, hsa_agent_t p1, uint16_t p2, uint16_t p3, bool * p4) noexcept {
   try { return hsa_agent_extension_supported(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
 }

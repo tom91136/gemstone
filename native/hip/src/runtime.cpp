@@ -44,6 +44,7 @@
 #include "gemstone/amd_device.hpp"
 #include "gemstone/devices.hpp"
 #include "gemstone/environment.hpp"
+#include "gemstone/hsa/access.hpp"
 #include "gemstone/hsa/aql_execution.hpp"
 #include "gemstone/hsa/device_heap.hpp"
 #include "gemstone/hsa/device_model.hpp"
@@ -1218,8 +1219,12 @@ extern "C" hipError_t hipDeviceEnablePeerAccess(int peer, unsigned flags) {
 
 extern "C" hipError_t hipDeviceDisablePeerAccess(int peer) {
   if (!validDevice(peer) || peer == currentDevice) return remember(hipErrorInvalidDevice);
-  if (!state().peers.disable(static_cast<uint32_t>(currentDevice), static_cast<uint32_t>(peer)))
+  auto &runtime = state();
+  if (!runtime.peers.disable(static_cast<uint32_t>(currentDevice), static_cast<uint32_t>(peer)))
     return remember(hipErrorPeerAccessNotEnabled);
+  std::scoped_lock const guard(runtime.lock);
+  for (const auto &[pointer, allocation] : runtime.deviceAllocations)
+    if (allocation.device == peer) (void)gemstone_hsa_revoke_allocation_access(pointer, uint32_t{1} << currentDevice);
   return remember(hipSuccess);
 }
 

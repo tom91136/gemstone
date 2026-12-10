@@ -972,15 +972,56 @@ CUresult executionReady() noexcept {
   }
 }
 
-std::optional<uint64_t> bindAllocation(size_t size, uintptr_t address, bool hostBacked,
+std::optional<uint64_t> bindAllocation(size_t size, uintptr_t address, bool hostBacked, uint32_t devices = AllDevices,
                                        gemstone::execution::Error *failure = nullptr) noexcept {
   try {
-    if (const auto id = registerAllocation(*client, size, reinterpret_cast<const void *>(address), hostBacked, AllDevices, failure))
+    if (const auto id = registerAllocation(*client, size, reinterpret_cast<const void *>(address), hostBacked, devices, failure))
       return static_cast<uint64_t>(id->value);
     return std::nullopt;
   } catch (...) {
     return std::nullopt;
   }
+}
+
+uint32_t peerDevices(int device) { return peerAccess.mask(static_cast<uint32_t>(device)); }
+
+// Grants are directed: memory of `to` becomes accessible to dispatches of `from`.
+void refreshPeerDevices(uint32_t device) {
+  if (!client) return;
+  std::vector<uint64_t> allocations;
+  {
+    std::scoped_lock const lock{pointerMutex};
+    for (const auto &pointer : pointers)
+      if (!pointer.host && !pointer.managed && !pointer.imported && physicalDevice(pointer.device) == device)
+        allocations.push_back(pointer.id);
+  }
+  const auto devices = peerDevices(static_cast<int>(device));
+  for (const auto id : allocations)
+    (void)client->call(
+        SetAllocationDevices{.allocation = AllocationId{static_cast<int64_t>(id)}, .devices = static_cast<int32_t>(devices)});
+}
+
+std::mutex peerAccessMutex;
+
+CUresult enablePeerAccess(int from, int to) {
+  std::scoped_lock const guard{peerAccessMutex};
+  if (!peerAccess.enable(physicalDevice(from), physicalDevice(to))) return CUDA_ERROR_PEER_ACCESS_ALREADY_ENABLED;
+  refreshPeerDevices(physicalDevice(to));
+  return CUDA_SUCCESS;
+}
+
+CUresult disablePeerAccess(int from, int to) {
+  std::scoped_lock const guard{peerAccessMutex};
+  if (!peerAccess.disable(physicalDevice(from), physicalDevice(to))) return CUDA_ERROR_PEER_ACCESS_NOT_ENABLED;
+  refreshPeerDevices(physicalDevice(to));
+  return CUDA_SUCCESS;
+}
+
+void clearPeerAccess(uint32_t device) {
+  std::scoped_lock const guard{peerAccessMutex};
+  peerAccess.clear(device);
+  for (int other = 0; other < deviceCountValue(); ++other)
+    refreshPeerDevices(physicalDevice(other));
 }
 
 bool releaseAllocation(uint64_t id) noexcept {
@@ -1045,8 +1086,8 @@ CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
   if (!pointer || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   const size_t bytes = size == 0 ? 1 : size;
-  if (!deviceLedger.fits(physicalDevice(std::max(activeDevice(), 0)), bytes, deviceSpec().totalGlobalMemoryBytes))
-    return CUDA_ERROR_OUT_OF_MEMORY;
+  const auto owner = physicalDevice(std::max(activeDevice(), 0));
+  if (!deviceLedger.fits(owner, bytes, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
   if (bytes > UINT64_MAX - 255) return CUDA_ERROR_INVALID_VALUE;
   const uint64_t span = (static_cast<uint64_t>(bytes) + 255) & ~uint64_t{255};
   CUdeviceptr address = 0;
@@ -1057,8 +1098,8 @@ CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
     address = nextDeviceAddress;
     nextDeviceAddress += span;
   }
-  auto id = bindAllocation(span, address, false);
-  if (!id && span != bytes) id = bindAllocation(bytes, address, false);
+  auto id = bindAllocation(span, address, false, peerDevices(static_cast<int>(owner)));
+  if (!id && span != bytes) id = bindAllocation(bytes, address, false, peerDevices(static_cast<int>(owner)));
   if (!id) return CUDA_ERROR_UNKNOWN;
   if (const auto status = trackPointer(address, bytes, *id, module, false, false); status != CUDA_SUCCESS) {
     (void)releaseAllocation(*id);
@@ -1072,7 +1113,7 @@ CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
 CUresult registerMirror(uintptr_t pointer, size_t size, bool hostMemory) {
   if (pointer == 0 || size == 0 || executionReady() != CUDA_SUCCESS) return CUDA_ERROR_INVALID_VALUE;
   gemstone::execution::Error failure;
-  const auto id = bindAllocation(size, pointer, true, &failure);
+  const auto id = bindAllocation(size, pointer, true, AllDevices, &failure);
   if (!id) return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
   const auto status = trackPointer(pointer, size, *id, nullptr, hostMemory, !hostMemory);
   if (status != CUDA_SUCCESS) (void)releaseAllocation(*id);
@@ -4632,14 +4673,14 @@ CUresult cuCtxEnablePeerAccess(CUcontext peerContext, unsigned flags) {
   const auto device = activeDevice();
   if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
   if (peer < 0 || !contextIsLive(activeContext()) || peer == device) return CUDA_ERROR_INVALID_DEVICE;
-  return peerAccess.enable(physicalDevice(device), physicalDevice(peer)) ? CUDA_SUCCESS : CUDA_ERROR_PEER_ACCESS_ALREADY_ENABLED;
+  return enablePeerAccess(device, peer);
 }
 
 CUresult cuCtxDisablePeerAccess(CUcontext peerContext) {
   const auto peer = contextDevice(peerContext);
   const auto device = activeDevice();
   if (peer < 0 || !contextIsLive(activeContext()) || peer == device) return CUDA_ERROR_INVALID_DEVICE;
-  return peerAccess.disable(physicalDevice(device), physicalDevice(peer)) ? CUDA_SUCCESS : CUDA_ERROR_PEER_ACCESS_NOT_ENABLED;
+  return disablePeerAccess(device, peer);
 }
 
 CUresult cuMemcpyPeer(CUdeviceptr destination, CUcontext destinationContext, CUdeviceptr source, CUcontext sourceContext, size_t size) {
@@ -4932,7 +4973,7 @@ CUresult cuDevicePrimaryCtxRelease_v2(CUdevice device) {
   CUcontext context = std::exchange(primary.context, nullptr);
   CUcontext implicit = context;
   implicitContext.compare_exchange_strong(implicit, nullptr, std::memory_order_acq_rel);
-  peerAccess.clear(physicalDevice(device));
+  clearPeerAccess(physicalDevice(device));
   return cuCtxDestroy_v2(context);
 }
 
@@ -4965,7 +5006,7 @@ CUresult cuDevicePrimaryCtxReset_v2(CUdevice device) {
   }
   CUcontext implicit = context;
   implicitContext.compare_exchange_strong(implicit, nullptr, std::memory_order_acq_rel);
-  peerAccess.clear(physicalDevice(device));
+  clearPeerAccess(physicalDevice(device));
   return cuCtxDestroy_v2(context);
 }
 
@@ -6872,6 +6913,7 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
       launch.clusterSize = Dimensions{.x = {static_cast<int32_t>(x)}, .y = {static_cast<int32_t>(y)}, .z = {static_cast<int32_t>(z)}};
     }
     if (const auto status = deviceHeapFor(launch.deviceHeap); status != CUDA_SUCCESS) return status;
+    launch.device = IntInterval0To15{static_cast<int32_t>(physicalDevice(std::max(contextDevice(entry->module->context), 0)))};
     if (const auto status = buildFunction(*entry); status != CUDA_SUCCESS) return status;
     const bool observed = !entry->module->cubin.empty() || !entry->module->ptxImage.empty();
     const bool instrumented = observed && toolsCallbackEnabled(ToolsLaunchDomain, ToolsLaunchBegin);
@@ -7728,13 +7770,13 @@ cudaError_t cudaDeviceEnablePeerAccess(int peer, unsigned flags) {
   if (flags != 0) return cudaErrorInvalidValue;
   const auto device = activeDevice();
   if (!validDevice(peer) || peer == device) return cudaErrorInvalidDevice;
-  return peerAccess.enable(physicalDevice(device), physicalDevice(peer)) ? cudaSuccess : cudaErrorPeerAccessAlreadyEnabled;
+  return runtimeStatus(enablePeerAccess(device, peer));
 }
 
 cudaError_t cudaDeviceDisablePeerAccess(int peer) {
   const auto device = activeDevice();
   if (!validDevice(peer) || peer == device) return cudaErrorInvalidDevice;
-  return peerAccess.disable(physicalDevice(device), physicalDevice(peer)) ? cudaSuccess : cudaErrorPeerAccessNotEnabled;
+  return runtimeStatus(disablePeerAccess(device, peer));
 }
 
 cudaError_t cudaMemcpyPeer(void *destination, int destinationDevice, const void *source, int sourceDevice, size_t size) {
