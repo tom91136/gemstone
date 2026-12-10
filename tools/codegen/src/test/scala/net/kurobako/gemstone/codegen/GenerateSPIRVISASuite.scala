@@ -19,7 +19,12 @@ class GenerateSPIRVISASuite extends Suite {
         {"opname":"OpNop","opcode":0,"class":"Miscellaneous"},
         ${generator.ruleInstructions(omitted)}],
       "operand_kinds":[{"kind":"IdResult","category":"Id"},{"kind":"IdRef","category":"Id"},
+        {"kind":"IdResultType","category":"Id"},
         {"kind":"IdScope","category":"Id"},{"kind":"IdMemorySemantics","category":"Id"},
+        {"kind":"StorageClass","category":"ValueEnum","enumerants":[
+          ${generator.storageClasses.zipWithIndex.map { case (name, index) =>
+        s"""{"enumerant":"$name","value":${index + 1}}"""
+      }.mkString(",")}]},
         {"kind":"Scope","category":"ValueEnum","enumerants":[
           {"enumerant":"Second","value":2},{"enumerant":"First","value":1}]}]
     }"""

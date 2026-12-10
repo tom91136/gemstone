@@ -39,6 +39,18 @@ class OperandConstraintSuite extends Suite {
 
   private def declared(extra: String)(using munit.Location): Module = assemble(s"$declarations\n$extra")
 
+  private def inFunctionWith(types: String, body: String)(using munit.Location): Module =
+    assemble(
+      s"""$declarations
+         |$types
+         |%main = OpFunction %void None %fn
+         |%entry = OpLabel
+         |$body
+         |OpReturn
+         |OpFunctionEnd
+         |""".stripMargin
+    )
+
   /** The (opcode, operand) pairs of the operands that break the table, in module order. */
   private def broken(module: Module): Vec[(String, String)] =
     RuleCheck
@@ -51,7 +63,7 @@ class OperandConstraintSuite extends Suite {
         |%loaded = OpLoad %int %var
         |%sum = OpIAdd %int %loaded %one
         |OpStore %var %sum
-        |%pick = OpAccessChain %ptr %var %one
+        |%pick = OpAccessChain %ptr %var
         |OpControlBarrier %scope %scope %sem
         |OpMemoryBarrier %scope %sem
         |%all = OpGroupAll %bool %scope %yes
@@ -160,7 +172,12 @@ class OperandConstraintSuite extends Suite {
 
   test("access chain indexes are scalar integers, checked one at a time") {
     assertEquals(
-      broken(inFunction("%var = OpVariable %ptr Function\n%ac = OpAccessChain %ptr %var %one %fval %one")),
+      broken(
+        inFunctionWith(
+          "%struct = OpTypeStruct %int %float\n%sptr = OpTypePointer Function %struct\n",
+          "%svar = OpVariable %sptr Function\n%ac = OpAccessChain %sptr %svar %zero %fval %zero"
+        )
+      ),
       Vec("OpAccessChain" -> "Indexes")
     )
   }

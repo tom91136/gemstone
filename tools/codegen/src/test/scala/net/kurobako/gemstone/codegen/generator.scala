@@ -11,7 +11,10 @@ private object generator {
   def inDirectory[A](body: Path => A): A = files.temporary(directory => output.onFailure(body(directory)))
 
   private val ruleEntries: Vector[(String, Vector[SPIRVRules.Rule])] =
-    SPIRVRules.families.flatMap(_._2).groupBy(_.opcode).toVector.sortBy(_._1)
+    (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families).flatMap(_._2).groupBy(_.opcode).toVector.sortBy(_._1)
+
+  def storageClasses: Vector[String] =
+    ruleEntries.flatMap(_._2).flatMap(rule => GenerateSPIRVISA.storageClasses(rule.predicate)).distinct.sorted
 
   private def requiredOperands(opcode: String): Int =
     SPIRVForwardReferences.byOpcode.collectFirst {
@@ -21,9 +24,11 @@ private object generator {
 
   def ruleInstructions(omitted: Set[String] = Set.empty): String =
     ruleEntries.zipWithIndex.filterNot(pair => omitted(pair._1._1)).map { case ((opcode, rules), index) =>
-      val named    = rules.map(rule => s"""{"kind":"IdRef","name":"${rule.operand}"}""")
-      val padding  = Vector.fill(math.max(0, requiredOperands(opcode) - named.size - 1))("""{"kind":"IdRef"}""")
-      val operands = (Vector("""{"kind":"IdResult"}""") ++ named ++ padding).mkString(",")
+      val named    = rules.map(_.operand).distinct.filterNot(_ == "IdResultType")
+      val operands =
+        (Vector("""{"kind":"IdResultType"}""", """{"kind":"IdResult"}""") ++
+          named.map(name => s"""{"kind":"IdRef","name":"$name"}""") ++
+          Vector.fill(math.max(0, requiredOperands(opcode) - named.size - 2))("""{"kind":"IdRef"}""")).mkString(",")
       s"""{"opname":"$opcode","opcode":${index + 20},"class":"Miscellaneous","operands":[$operands]}"""
     }.mkString(",\n")
 

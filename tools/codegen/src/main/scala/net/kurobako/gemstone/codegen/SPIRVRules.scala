@@ -2,7 +2,8 @@ package net.kurobako.gemstone.codegen
 
 object SPIRVRules {
   enum TypeClass derives CanEqual {
-    case Void, Bool, Integer, Floating, FloatingWithoutEncoding, Scalar, Vector, Matrix, Pointer, Function
+    case Void, Bool, Integer, Floating, FloatingWithoutEncoding, Scalar, Vector, Matrix, Pointer, TypedPointer,
+      UntypedPointer, Composite, NonPointer, Function
     case OneOf(classes: Vector[TypeClass])
     case VectorOf(component: TypeClass)
     case MatrixOf(column: TypeClass)
@@ -29,6 +30,24 @@ object SPIRVRules {
     case Type, ComponentCount, ComponentWidth, TotalBits
   }
 
+  enum TypeRelation derives CanEqual {
+    case SameAs(position: Int)
+    case PointeeOf(position: Int)
+    case PointsToSame(position: Int)
+    case ComponentOf(position: Int)
+    case SameAsPointeeOf(position: Int)
+    case StorageClassIs(position: Int)
+    case StorageClassIn(names: Vector[String])
+    case OneTyped(position: Int)
+  }
+
+  enum TypeWalk derives CanEqual {
+    case Member(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
+    case PointerMember(base: Int, pointee: Boolean, indexesFrom: Int)
+    case Index(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
+    case LastMember(base: Int)
+  }
+
   enum Predicate derives CanEqual {
     case IsType
     case Declares(opcodes: Vector[String])
@@ -49,9 +68,19 @@ object SPIRVRules {
     case ComponentWidth(values: Vector[Long])
     case PointerStorageClass(values: Vector[String])
     case StorageClassIs(values: Vector[String])
+    case NotOneOf(values: Vector[Long])
+    case EnumerantNot(kind: String, names: Vector[String])
+    case Relation(relation: TypeRelation)
+    case Walk(walk: TypeWalk)
+    case FixedSize
+    case PointeeFixedSize
+    case ComponentRange(first: Int, second: Int)
+    case ComponentCount(resultType: Int, componentsFrom: Int)
+    case CopySize
+    case IntegerType(width: Long, signedness: Long)
   }
 
-  case class Rule(opcode: String, operand: String, predicate: Predicate, source: String)
+  case class Rule(opcode: String, operand: String, predicate: Predicate, source: String, suffix: String = "")
 
   val kinds: Vector[(String, Predicate, String)] = Vector(
     ("IdResultType", Predicate.IsType, "SPIRV-Tools validate_id.cpp IdPass"),

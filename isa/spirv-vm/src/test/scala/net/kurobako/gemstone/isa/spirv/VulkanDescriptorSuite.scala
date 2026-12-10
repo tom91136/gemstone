@@ -408,6 +408,7 @@ class VulkanDescriptorSuite extends Suite {
       %texel_ptr = OpTypePointer Image %uint
       %result = OpTypeStruct %uint4
       %result_ptr = OpTypePointer StorageBuffer %result
+      %vector_ptr = OpTypePointer StorageBuffer %uint4
       %fn = OpTypeFunction %void
       %writer = OpVariable %image_ptr UniformConstant
       %reader = OpVariable %image_ptr UniformConstant
@@ -429,7 +430,8 @@ class VulkanDescriptorSuite extends Suite {
       %read = OpLoad %image %reader
       %value = OpImageRead %uint4 %read %where
       %result_value = OpCompositeInsert %uint4 %previous %value 3
-      OpStore %out %result_value
+      %slot = OpAccessChain %vector_ptr %out %int_0
+      OpStore %slot %result_value
       OpReturn
       OpFunctionEnd
     """

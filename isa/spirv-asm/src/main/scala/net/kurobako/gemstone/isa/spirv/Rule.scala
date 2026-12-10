@@ -57,6 +57,15 @@ enum Predicate derives CanEqual {
   case ComponentWidth(values: Vec[Long])
   case PointerStorageClass(values: Vec[Long])
   case StorageClassIs(values: Vec[Long])
+  case NotOneOf(values: Vec[Long])
+  case Relation(relation: TypeRelation)
+  case Walk(walk: TypeWalk)
+  case FixedSize
+  case PointeeFixedSize
+  case ComponentRange(first: Int, second: Int)
+  case ComponentCount(resultType: Int, componentsFrom: Int)
+  case CopySize
+  case IntegerType(width: Long, signedness: Long)
 
   def describe: String = this match {
     case IsType               => "a type"
@@ -80,7 +89,52 @@ enum Predicate derives CanEqual {
     case ComponentWidth(values)      => s"a component width of ${values.mkString(" or ")}"
     case PointerStorageClass(values) =>
       s"a pointer to storage class ${values.mkString(" or ")}"
-    case StorageClassIs(values) => s"storage class ${values.mkString(" or ")}"
+    case StorageClassIs(values)         => s"storage class ${values.mkString(" or ")}"
+    case NotOneOf(values)               => s"none of ${values.mkString(", ")}"
+    case Relation(relation)             => relation.describe
+    case Walk(walk)                     => walk.describe
+    case FixedSize                      => "a type with fixed size"
+    case PointeeFixedSize               => "a pointer to a type with fixed size"
+    case ComponentRange(_, _)           => "a component of the logical vector"
+    case ComponentCount(_, _)           => "a vector whose component count matches the Component operands"
+    case CopySize                       => "a non-zero size, unsigned unless its sign bit is clear"
+    case IntegerType(width, signedness) => s"a $width-bit integer type with signedness $signedness"
+  }
+}
+
+enum TypeRelation derives CanEqual {
+  case SameAs(position: Int)
+  case PointeeOf(position: Int)
+  case PointsToSame(position: Int)
+  case ComponentOf(position: Int)
+  case SameAsPointeeOf(position: Int)
+  case StorageClassIs(position: Int)
+  case StorageClassIn(values: Vec[Long])
+  case OneTyped(position: Int)
+
+  def describe: String = this match {
+    case SameAs(_)          => "the same type as the referenced operand"
+    case PointeeOf(_)       => "a pointer whose pointee is the referenced operand's type"
+    case PointsToSame(_)    => "a pointer to the same type as the referenced pointer"
+    case ComponentOf(_)     => "a vector with the referenced vector's component type"
+    case SameAsPointeeOf(_) => "the type the referenced pointer points to"
+    case StorageClassIs(_)  => "a pointer in the referenced operand's storage class"
+    case StorageClassIn(_)  => "a pointer in an allowed storage class"
+    case OneTyped(_)        => "a pair of pointers of which at least one is typed"
+  }
+}
+
+enum TypeWalk derives CanEqual {
+  case Member(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
+  case PointerMember(base: Int, pointee: Boolean, indexesFrom: Int)
+  case Index(base: Int, pointee: Boolean, indexesFrom: Int, strict: Boolean)
+  case LastMember(base: Int)
+
+  def describe: String = this match {
+    case Member(_, _, _, _)     => "the type selected by the indexes"
+    case PointerMember(_, _, _) => "a pointer to the type selected by the indexes"
+    case Index(_, _, _, _)      => "an index in bounds of the type it walks"
+    case LastMember(_)          => "the index of the last member of the type"
   }
 }
 

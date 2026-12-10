@@ -198,7 +198,319 @@ object RuleCheck {
           case _                                 => true
         }
       case Predicate.StorageClassIs(values) => values.contains(Operand.unsigned(instruction.operands(position)))
+      case Predicate.NotOneOf(values)       => !values.contains(Operand.unsigned(instruction.operands(position)))
+      case Predicate.Relation(relation)     => relationHolds(relation, instruction.operands, position, facts)
+      case Predicate.Walk(walk)             => walkHolds(walk, instruction.operands, position, facts)
+      case Predicate.FixedSize              =>
+        val id = Operand.id(instruction.operands(position))
+        facts.definition(id) == null || fixedSize(facts, id)
+      case Predicate.PointeeFixedSize =>
+        val typeId = typeIdOf(facts, Operand.id(instruction.operands(position)))
+        if (typeId < 0) true
+        else
+          facts.typeOf(typeId) match {
+            case SPIRVType.Pointer(_, pointee) => fixedSize(facts, pointee)
+            case _                             => true
+          }
+      case Predicate.ComponentRange(first, second) =>
+        val total = componentCount(facts, instruction.operands, first) +
+          componentCount(facts, instruction.operands, second)
+        val value = Operand.unsigned(instruction.operands(position))
+        total < 0 || value == 0xffffffffL || value < total.toLong
+      case Predicate.ComponentCount(resultType, componentsFrom) =>
+        val typeId = typeIdOf(facts, idAt(instruction.operands, resultType))
+        facts.typeOf(typeId) match {
+          case SPIRVType.Vector(_, count) => instruction.operands.length - componentsFrom == count.toInt
+          case _                          => true
+        }
+      case Predicate.CopySize                       => copySizeHolds(facts, Operand.id(instruction.operands(position)))
+      case Predicate.IntegerType(width, signedness) =>
+        val id = Operand.id(instruction.operands(position))
+        facts.definition(id) == null ||
+        (facts.typeOf(id) match {
+          case SPIRVType.Integer(actualWidth, actualSignedness) =>
+            actualWidth == width && actualSignedness == signedness
+          case _ => false
+        })
     }
+
+  private final val UnknownType = -1
+  private final val InvalidWalk = -2
+
+  private def idAt(operands: Vec[Operand], position: Int): Int =
+    if (position >= 0 && position < operands.length) Operand.id(operands(position)) else 0
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def typeIdOf(facts: ModuleFacts, id: Int): Int =
+    if (id <= 0) UnknownType
+    else if (facts.isType(id)) id
+    else {
+      val definition = facts.definition(id)
+      if (definition == null) UnknownType else resultTypeOf(definition)
+    }
+
+  private def sameType(facts: ModuleFacts, left: Int, right: Int): Boolean =
+    left < 0 || right < 0 || left == right || facts.typeOf(left) == facts.typeOf(right)
+
+  private def relationHolds(
+      relation: TypeRelation,
+      operands: Vec[Operand],
+      position: Int,
+      facts: ModuleFacts
+  ): Boolean = {
+    val mine = typeIdOf(facts, idAt(operands, position))
+    relation match {
+      case TypeRelation.SameAs(other) =>
+        sameType(facts, mine, typeIdOf(facts, idAt(operands, other)))
+      case TypeRelation.PointeeOf(other) =>
+        facts.typeOf(mine) match {
+          case SPIRVType.Pointer(_, pointee) => sameType(facts, pointee, typeIdOf(facts, idAt(operands, other)))
+          case _                             => true
+        }
+      case TypeRelation.PointsToSame(other) =>
+        val theirs = facts.typeOf(typeIdOf(facts, idAt(operands, other)))
+        facts.typeOf(mine) match {
+          case SPIRVType.Pointer(_, left) =>
+            theirs match {
+              case SPIRVType.Pointer(_, right) => left == right && facts.typeOf(left) != SPIRVType.Void
+              case _                           => facts.typeOf(left) != SPIRVType.Void
+            }
+          case SPIRVType.UntypedPointer(_) =>
+            theirs match {
+              case SPIRVType.Pointer(_, right) => facts.typeOf(right) != SPIRVType.Void
+              case _                           => true
+            }
+          case _ => true
+        }
+      case TypeRelation.ComponentOf(other) =>
+        val theirs = facts.typeOf(typeIdOf(facts, idAt(operands, other)))
+        facts.typeOf(mine) match {
+          case SPIRVType.Vector(left, _) =>
+            theirs match {
+              case SPIRVType.Vector(right, _) => left == right
+              case _                          => true
+            }
+          case SPIRVType.Unknown => true
+          case _                 => false
+        }
+      case TypeRelation.SameAsPointeeOf(other) =>
+        facts.typeOf(typeIdOf(facts, idAt(operands, other))) match {
+          case SPIRVType.Pointer(_, pointee) => sameType(facts, mine, pointee)
+          case _                             => true
+        }
+      case TypeRelation.StorageClassIs(other) =>
+        val theirs = storageClassAt(facts, operands, other)
+        val here   = storageClassAt(facts, operands, position)
+        here < 0 || theirs < 0 || here == theirs
+      case TypeRelation.StorageClassIn(values) =>
+        val here = storageClassAt(facts, operands, position)
+        here < 0 || values.contains(here.toLong)
+      case TypeRelation.OneTyped(other) =>
+        val theirs = facts.typeOf(typeIdOf(facts, idAt(operands, other)))
+        facts.typeOf(mine) match {
+          case SPIRVType.Pointer(_, _)     => true
+          case SPIRVType.UntypedPointer(_) =>
+            theirs match {
+              case SPIRVType.Pointer(_, _)     => true
+              case SPIRVType.UntypedPointer(_) => false
+              case _                           => true
+            }
+          case _ => true
+        }
+    }
+  }
+
+  private def storageClassAt(facts: ModuleFacts, operands: Vec[Operand], position: Int): Int =
+    if (position < 0 || position >= operands.length) -1
+    else {
+      val operand = operands(position)
+      if (operand.kind == OperandKind.StorageClass) Operand.unsigned(operand).toInt
+      else
+        facts.typeOf(typeIdOf(facts, Operand.id(operand))) match {
+          case SPIRVType.Pointer(storageClass, _)     => storageClass.toInt
+          case SPIRVType.UntypedPointer(storageClass) => storageClass.toInt
+          case _                                      => -1
+        }
+    }
+
+  private def walkHolds(walk: TypeWalk, operands: Vec[Operand], position: Int, facts: ModuleFacts): Boolean =
+    walk match {
+      case TypeWalk.Member(base, pointee, indexesFrom, strict) =>
+        val start = startType(facts, operands, base, pointee)
+        if (start < 0) true
+        else {
+          val reached = walkType(facts, operands, start, indexesFrom, operands.length, strict)
+          if (reached < 0) true
+          else sameType(facts, typeIdOf(facts, idAt(operands, position)), reached)
+        }
+      case TypeWalk.PointerMember(base, pointee, indexesFrom) =>
+        val start = startType(facts, operands, base, pointee)
+        if (start < 0) true
+        else {
+          val reached = walkType(facts, operands, start, indexesFrom, operands.length, strict = false)
+          if (reached < 0) true
+          else
+            facts.typeOf(typeIdOf(facts, idAt(operands, position))) match {
+              case SPIRVType.Pointer(_, resultPointee) => sameType(facts, resultPointee, reached)
+              case _                                   => true
+            }
+        }
+      case TypeWalk.Index(base, pointee, indexesFrom, strict) =>
+        val start = startType(facts, operands, base, pointee)
+        if (start < 0) true
+        else {
+          val reached = walkType(facts, operands, start, indexesFrom, position, strict)
+          if (reached < 0) true
+          else indexHolds(facts, operands(position), reached, strict)
+        }
+      case TypeWalk.LastMember(base) =>
+        facts.typeOf(typeIdOf(facts, idAt(operands, base))) match {
+          case SPIRVType.Struct(members) => Operand.unsigned(operands(position)) == members.length - 1
+          case SPIRVType.Unknown         => true
+          case SPIRVType.Opaque(_)       => true
+          case _                         => false
+        }
+    }
+
+  private def startType(facts: ModuleFacts, operands: Vec[Operand], base: Int, pointee: Boolean): Int = {
+    val baseType = typeIdOf(facts, idAt(operands, base))
+    if (baseType < 0 || !pointee) baseType
+    else
+      facts.typeOf(baseType) match {
+        case SPIRVType.Pointer(_, pointeeId) => pointeeId
+        case _                               => UnknownType
+      }
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def walkType(
+      facts: ModuleFacts,
+      operands: Vec[Operand],
+      start: Int,
+      indexesFrom: Int,
+      end: Int,
+      strict: Boolean
+  ): Int = {
+    var current = start
+    var index   = indexesFrom
+    var outcome = 0
+    while (index < end && outcome == 0) {
+      val operand = operands(index)
+      if (!indexIsInteger(facts, operand)) outcome = UnknownType
+      else
+        facts.typeOf(current) match {
+          case SPIRVType.Vector(component, count) =>
+            if (strict && !indexInRange(facts, operand, count)) outcome = InvalidWalk else current = component
+          case SPIRVType.Matrix(column, count) =>
+            if (strict && !indexInRange(facts, operand, count)) outcome = InvalidWalk else current = column
+          case SPIRVType.Array(element, length) =>
+            if (strict && !indexInArray(facts, operand, length)) outcome = InvalidWalk
+            else current = element
+          case SPIRVType.RuntimeArray(element) => current = element
+          case SPIRVType.Opaque(_)             => outcome = UnknownType
+          case SPIRVType.Struct(members)       =>
+            if (!indexIsConstant(facts, operand)) outcome = UnknownType
+            else {
+              val value = indexValue(facts, operand)
+              if (value >= 0 && value < members.length) current = members(value.toInt) else outcome = InvalidWalk
+            }
+          case _ => outcome = InvalidWalk
+        }
+      index += 1
+    }
+    if (outcome == 0) current else outcome
+  }
+
+  private def indexHolds(facts: ModuleFacts, operand: Operand, currentType: Int, strict: Boolean): Boolean =
+    if (!indexIsInteger(facts, operand)) true
+    else
+      facts.typeOf(currentType) match {
+        case SPIRVType.Struct(members) =>
+          indexIsConstant(facts, operand) && {
+            val value = indexValue(facts, operand)
+            value >= 0 && value < members.length
+          }
+        case SPIRVType.Vector(_, count) => !strict || indexInRange(facts, operand, count)
+        case SPIRVType.Matrix(_, count) => !strict || indexInRange(facts, operand, count)
+        case SPIRVType.Array(_, length) => !strict || indexInArray(facts, operand, length)
+        case SPIRVType.RuntimeArray(_)  => true
+        case SPIRVType.Opaque(_)        => true
+        case SPIRVType.Unknown          => true
+        case _                          => false
+      }
+
+  private def indexIsInteger(facts: ModuleFacts, operand: Operand): Boolean =
+    if (operand.kind == OperandKind.LiteralInteger) true
+    else
+      facts.typeOf(typeIdOf(facts, Operand.id(operand))) match {
+        case SPIRVType.Integer(_, _) => true
+        case _                       => false
+      }
+
+  private def indexIsConstant(facts: ModuleFacts, operand: Operand): Boolean =
+    operand.kind == OperandKind.LiteralInteger || hasConstantValue(facts, Operand.id(operand))
+
+  private def indexValue(facts: ModuleFacts, operand: Operand): Long =
+    if (operand.kind == OperandKind.LiteralInteger) Operand.unsigned(operand)
+    else constantValue(facts, Operand.id(operand))
+
+  private def indexInRange(facts: ModuleFacts, operand: Operand, limit: Long): Boolean =
+    !indexIsConstant(facts, operand) || {
+      val value = indexValue(facts, operand)
+      value >= 0 && value < limit
+    }
+
+  private def indexInArray(facts: ModuleFacts, operand: Operand, length: Int): Boolean =
+    !hasConstantValue(facts, length) || indexInRange(facts, operand, constantValue(facts, length))
+
+  private def hasConstantValue(facts: ModuleFacts, id: Int): Boolean = facts.definition(id) match {
+    case Instruction.Constant(_, _, _) => true
+    case _                             => false
+  }
+
+  private def constantValue(facts: ModuleFacts, id: Int): Long = facts.definition(id) match {
+    case Instruction.Constant(_, _, value) =>
+      Operand.unsigned(value) | (if (value.words.length > 1) value.words(1).toUnsigned.toLong << 32 else 0L)
+    case _ => 0L
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def fixedSize(facts: ModuleFacts, typeId: Int): Boolean =
+    facts.typeOf(typeId) match {
+      case SPIRVType.RuntimeArray(_)      => false
+      case SPIRVType.Array(element, _)    => fixedSize(facts, element)
+      case SPIRVType.Vector(component, _) => fixedSize(facts, component)
+      case SPIRVType.Matrix(column, _)    => fixedSize(facts, column)
+      case SPIRVType.Struct(members)      =>
+        var index = 0
+        var fixed = true
+        while (index < members.length && fixed) {
+          fixed = fixedSize(facts, members(index))
+          index += 1
+        }
+        fixed
+      case _ => true
+    }
+
+  private def componentCount(facts: ModuleFacts, operands: Vec[Operand], position: Int): Int =
+    facts.typeOf(typeIdOf(facts, idAt(operands, position))) match {
+      case SPIRVType.Vector(_, count) => count.toInt
+      case _                          => -1
+    }
+
+  private def copySizeHolds(facts: ModuleFacts, id: Int): Boolean =
+    facts.typeOf(typeIdOf(facts, id)) match {
+      case SPIRVType.Integer(width, signedness) =>
+        if (!hasConstantValue(facts, id)) true
+        else {
+          val value = constantValue(facts, id)
+          value != 0L && !(signedness == 1L && signBitSet(value, width))
+        }
+      case _ => true
+    }
+
+  private def signBitSet(value: Long, width: Long): Boolean =
+    if (width >= 64L) value < 0L else ((value >>> (width - 1).toInt) & 1L) != 0L
 
   private def operandTypeId(operand: Operand, facts: ModuleFacts): Int =
     if (operand.kind == OperandKind.IdResultType) Operand.id(operand)

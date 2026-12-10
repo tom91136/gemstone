@@ -9,7 +9,8 @@ import net.kurobako.gemstone.collection.*
 object RuleTable {
   val rules: Vec[Rule] = kinds ++ typeDeclarations ++ controlFlow ++ memory ++ atomics ++ composites ++
     l2ArithmeticInteger ++ l2ArithmeticFloating ++ l2ConversionNumeric ++ l2ConversionWidth ++
-    l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer
+    l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer ++ l2Composite ++
+    l2Memory ++ l2AccessChain ++ l2UntypedPointers
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -1597,6 +1598,480 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpBitcast: \"Operand must have a type of OpTypePointer, or a scalar or vector of numerical-type. It must be a different type than Result Type.\""
+    )
+  )
+
+  private def l2Composite: Vec[Rule] = Vec(
+    Rule(
+      "OpCompositeConstruct.IdResultType.Type",
+      Rule.Target.Operand("OpCompositeConstruct", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpCompositeConstruct: \"Result Type must be a composite type\""
+    ),
+    Rule(
+      "OpCompositeExtract.IdResultType.Walk",
+      Rule.Target.Operand("OpCompositeExtract", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Walk(TypeWalk.Member(2, false, 3, true)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpCompositeExtract: \"Result Type must be the type of object selected by the last provided index\""
+    ),
+    Rule(
+      "OpCompositeExtract.Indexes.Bounds",
+      Rule.Target.Operand("OpCompositeExtract", 3, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, false, 3, true)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpCompositeExtract: \"All indexes must be in bounds\""
+    ),
+    Rule(
+      "OpCompositeInsert.IdResultType.Same",
+      Rule.Target.Operand("OpCompositeInsert", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAs(3)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpCompositeInsert: \"Result Type must be the same type as Composite\""
+    ),
+    Rule(
+      "OpCompositeInsert.Object.Selected",
+      Rule.Target.Operand("OpCompositeInsert", 2, "Object", OperandQuantifier.One),
+      Predicate.Walk(TypeWalk.Member(3, false, 4, true)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpCompositeInsert: \"The type of the part selected to modify must match the type of Object\""
+    ),
+    Rule(
+      "OpCompositeInsert.Indexes.Bounds",
+      Rule.Target.Operand("OpCompositeInsert", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(3, false, 4, true)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpCompositeInsert: \"All indexes must be in bounds\""
+    ),
+    Rule(
+      "OpVectorShuffle.IdResultType.Type",
+      Rule.Target.Operand("OpVectorShuffle", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Vector)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpVectorShuffle: \"Result Type must be an OpTypeVector\""
+    ),
+    Rule(
+      "OpVectorShuffle.Vector1.Component",
+      Rule.Target.Operand("OpVectorShuffle", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.ComponentOf(0)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpVectorShuffle: \"Vector 1 and Vector 2 must both have vector types, with the same Component Type as Result Type\""
+    ),
+    Rule(
+      "OpVectorShuffle.Vector2.Component",
+      Rule.Target.Operand("OpVectorShuffle", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.ComponentOf(0)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpVectorShuffle: \"Vector 1 and Vector 2 must both have vector types, with the same Component Type as Result Type\""
+    ),
+    Rule(
+      "OpVectorShuffle.Components.Range",
+      Rule.Target.Operand("OpVectorShuffle", 4, "Components", OperandQuantifier.Repeated),
+      Predicate.ComponentRange(2, 3),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpVectorShuffle: \"All Component literals must either be FFFFFFFF or in [0, N - 1]\""
+    ),
+    Rule(
+      "OpVectorShuffle.IdResultType.Count",
+      Rule.Target.Operand("OpVectorShuffle", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentCount(0, 4),
+      Environments.All,
+      "SPIR-V 1.6 3.3.12 OpVectorShuffle: \"The number of components in Result Type must be the same as the number of Component operands\""
+    )
+  )
+
+  private def l2Memory: Vec[Rule] = Vec(
+    Rule(
+      "OpLoad.IdResultType.Fixed",
+      Rule.Target.Operand("OpLoad", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.FixedSize,
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpLoad: \"It must be a type with fixed size; i.e., it must not be, nor include, any OpTypeRuntimeArray types\""
+    ),
+    Rule(
+      "OpLoad.Pointer.Pointee",
+      Rule.Target.Operand("OpLoad", 2, "Pointer", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.PointeeOf(0)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpLoad: \"Its type must be an OpTypePointer whose Type operand is the same as Result Type\""
+    ),
+    Rule(
+      "OpStore.Pointer.Pointee",
+      Rule.Target.Operand("OpStore", 0, "Pointer", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.PointeeOf(1)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpStore: \"Its type must be an OpTypePointer whose Type operand is the same as the type of Object\""
+    ),
+    Rule(
+      "OpCopyMemory.Target.Pointee",
+      Rule.Target.Operand("OpCopyMemory", 0, "Target", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.PointsToSame(1)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpCopyMemory: \"Both operands must be non-void pointers and having the same <id> Type operand in their OpTypePointer type declaration\""
+    ),
+    Rule(
+      "OpCopyMemory.Target.Typed",
+      Rule.Target.Operand("OpCopyMemory", 0, "Target", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.OneTyped(1)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpCopyMemory: \"Both operands must be pointers and at least one must be an OpTypePointer type\""
+    ),
+    Rule(
+      "OpCopyMemory.Target.Fixed",
+      Rule.Target.Operand("OpCopyMemory", 0, "Target", OperandQuantifier.One),
+      Predicate.PointeeFixedSize,
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpCopyMemory: \"The copied type must have a fixed size; i.e., it must not be, nor include, any OpTypeRuntimeArray types\""
+    ),
+    Rule(
+      "OpCopyMemorySized.Size.Type",
+      Rule.Target.Operand("OpCopyMemorySized", 2, "Size", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpCopyMemorySized: \"It must have a scalar integer type\""
+    ),
+    Rule(
+      "OpCopyMemorySized.Size.Constant",
+      Rule.Target.Operand("OpCopyMemorySized", 2, "Size", OperandQuantifier.One),
+      Predicate.CopySize,
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpCopyMemorySized: \"the constant value must not be 0. It is invalid for both the constant\u2019s type to have Signedness of 1 and to have the sign bit set\""
+    ),
+    Rule(
+      "OpVariable.StorageClass.Storage",
+      Rule.Target.Operand("OpVariable", 2, "StorageClass", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(0)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpVariable: \"It must be the same as the Storage Class operand of the Result Type\""
+    ),
+    Rule(
+      "OpVariable.StorageClass.Generic",
+      Rule.Target.Operand("OpVariable", 2, "StorageClass", OperandQuantifier.One),
+      Predicate.NotOneOf(Vec(StorageClass.Generic.toLong)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpVariable: \"It must not be Generic\""
+    ),
+    Rule(
+      "OpVariable.Initializer.Type",
+      Rule.Target.Operand("OpVariable", 3, "Initializer", OperandQuantifier.Optional),
+      Predicate.Relation(TypeRelation.SameAsPointeeOf(0)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpVariable: \"Initializer must have the same type as the type pointed to by Result Type\""
+    )
+  )
+
+  private def l2AccessChain: Vec[Rule] = Vec(
+    Rule(
+      "OpAccessChain.IdResultType.Type",
+      Rule.Target.Operand("OpAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.TypedPointer)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Result Type must be an OpTypePointer\""
+    ),
+    Rule(
+      "OpAccessChain.IdResultType.Storage",
+      Rule.Target.Operand("OpAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(2)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Storage Class operand must be the same as the Storage Class of Base\""
+    ),
+    Rule(
+      "OpAccessChain.IdResultType.Walk",
+      Rule.Target.Operand("OpAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Walk(TypeWalk.PointerMember(2, true, 3)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
+    ),
+    Rule(
+      "OpAccessChain.Indexes.Bounds",
+      Rule.Target.Operand("OpAccessChain", 3, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, true, 3, false)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Once any non-composite type is reached, there must be no remaining (unused) indexes\""
+    ),
+    Rule(
+      "OpInBoundsAccessChain.IdResultType.Type",
+      Rule.Target.Operand("OpInBoundsAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.TypedPointer)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Result Type must be an OpTypePointer\""
+    ),
+    Rule(
+      "OpInBoundsAccessChain.IdResultType.Storage",
+      Rule.Target.Operand("OpInBoundsAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(2)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Storage Class operand must be the same as the Storage Class of Base\""
+    ),
+    Rule(
+      "OpInBoundsAccessChain.IdResultType.Walk",
+      Rule.Target.Operand("OpInBoundsAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Walk(TypeWalk.PointerMember(2, true, 3)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
+    ),
+    Rule(
+      "OpInBoundsAccessChain.Indexes.Bounds",
+      Rule.Target.Operand("OpInBoundsAccessChain", 3, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, true, 3, false)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Once any non-composite type is reached, there must be no remaining (unused) indexes\""
+    ),
+    Rule(
+      "OpPtrAccessChain.IdResultType.Type",
+      Rule.Target.Operand("OpPtrAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.TypedPointer)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Result Type must be an OpTypePointer\""
+    ),
+    Rule(
+      "OpPtrAccessChain.IdResultType.Storage",
+      Rule.Target.Operand("OpPtrAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(2)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Storage Class operand must be the same as the Storage Class of Base\""
+    ),
+    Rule(
+      "OpPtrAccessChain.IdResultType.Walk",
+      Rule.Target.Operand("OpPtrAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Walk(TypeWalk.PointerMember(2, true, 4)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
+    ),
+    Rule(
+      "OpPtrAccessChain.Indexes.Bounds",
+      Rule.Target.Operand("OpPtrAccessChain", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, true, 4, false)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Once any non-composite type is reached, there must be no remaining (unused) indexes\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.IdResultType.Type",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.TypedPointer)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Result Type must be an OpTypePointer\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.IdResultType.Storage",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(2)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Storage Class operand must be the same as the Storage Class of Base\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.IdResultType.Walk",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Walk(TypeWalk.PointerMember(2, true, 4)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Its Type operand must be the type reached by walking the Base\u2019s type hierarchy down to the last provided index in Indexes if Indexes is not empty\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.Indexes.Bounds",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, true, 4, false)),
+      Environments.All,
+      "SPIR-V 1.6 3.3.8 OpAccessChain: \"Once any non-composite type is reached, there must be no remaining (unused) indexes\""
+    )
+  )
+
+  private def l2UntypedPointers: Vec[Rule] = Vec(
+    Rule(
+      "OpUntypedVariableKHR.IdResultType.Type",
+      Rule.Target.Operand("OpUntypedVariableKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.UntypedPointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedVariableKHR: \"Result Type must be an OpTypeUntypedPointerKHR\""
+    ),
+    Rule(
+      "OpUntypedVariableKHR.StorageClass.Storage",
+      Rule.Target.Operand("OpUntypedVariableKHR", 2, "StorageClass", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(0)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedVariableKHR: \"It must be the same storage class as the Storage Class operand of the Result Type\""
+    ),
+    Rule(
+      "OpUntypedVariableKHR.StorageClass.Generic",
+      Rule.Target.Operand("OpUntypedVariableKHR", 2, "StorageClass", OperandQuantifier.One),
+      Predicate.NotOneOf(Vec(StorageClass.Generic.toLong)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedVariableKHR: \"It must not be Generic\""
+    ),
+    Rule(
+      "OpUntypedAccessChainKHR.IdResultType.Type",
+      Rule.Target.Operand("OpUntypedAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.UntypedPointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"Result Type must be an OpTypeUntypedPointerKHR\""
+    ),
+    Rule(
+      "OpUntypedAccessChainKHR.BaseType.Type",
+      Rule.Target.Operand("OpUntypedAccessChainKHR", 2, "Base Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.NonPointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"It must be a non-pointer type-declaration instruction\""
+    ),
+    Rule(
+      "OpUntypedAccessChainKHR.Base.Type",
+      Rule.Target.Operand("OpUntypedAccessChainKHR", 3, "Base", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"the type of Base must be a pointer type\""
+    ),
+    Rule(
+      "OpUntypedAccessChainKHR.IdResultType.Storage",
+      Rule.Target.Operand("OpUntypedAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
+    ),
+    Rule(
+      "OpUntypedAccessChainKHR.Indexes.Walk",
+      Rule.Target.Operand("OpUntypedAccessChainKHR", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, false, 4, false)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedAccessChainKHR: \"Indexes walk the type hierarchy of Base Type instead of Base\""
+    ),
+    Rule(
+      "OpUntypedInBoundsAccessChainKHR.IdResultType.Type",
+      Rule.Target.Operand("OpUntypedInBoundsAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.UntypedPointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsAccessChainKHR: \"Result Type must be an OpTypeUntypedPointerKHR\""
+    ),
+    Rule(
+      "OpUntypedInBoundsAccessChainKHR.BaseType.Type",
+      Rule.Target.Operand("OpUntypedInBoundsAccessChainKHR", 2, "Base Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.NonPointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsAccessChainKHR: \"It must be a non-pointer type-declaration instruction\""
+    ),
+    Rule(
+      "OpUntypedInBoundsAccessChainKHR.Base.Type",
+      Rule.Target.Operand("OpUntypedInBoundsAccessChainKHR", 3, "Base", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsAccessChainKHR: \"the type of Base must be a pointer type\""
+    ),
+    Rule(
+      "OpUntypedInBoundsAccessChainKHR.IdResultType.Storage",
+      Rule.Target.Operand("OpUntypedInBoundsAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
+    ),
+    Rule(
+      "OpUntypedInBoundsAccessChainKHR.Indexes.Walk",
+      Rule.Target.Operand("OpUntypedInBoundsAccessChainKHR", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, false, 4, false)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsAccessChainKHR: \"Indexes walk the type hierarchy of Base Type instead of Base\""
+    ),
+    Rule(
+      "OpUntypedPtrAccessChainKHR.IdResultType.Type",
+      Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.UntypedPointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Result Type must be an OpTypeUntypedPointerKHR\""
+    ),
+    Rule(
+      "OpUntypedPtrAccessChainKHR.BaseType.Type",
+      Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 2, "Base Type", OperandQuantifier.One),
+      Predicate.IsType,
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"It must be a type-declaration instruction\""
+    ),
+    Rule(
+      "OpUntypedPtrAccessChainKHR.Base.Type",
+      Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 3, "Base", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"the type of Base must be a pointer type\""
+    ),
+    Rule(
+      "OpUntypedPtrAccessChainKHR.IdResultType.Storage",
+      Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
+    ),
+    Rule(
+      "OpUntypedPtrAccessChainKHR.Indexes.Walk",
+      Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 5, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, false, 5, false)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"Indexes walk the type hierarchy of Base Type instead of Base\""
+    ),
+    Rule(
+      "OpUntypedInBoundsPtrAccessChainKHR.IdResultType.Type",
+      Rule.Target.Operand("OpUntypedInBoundsPtrAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.UntypedPointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsPtrAccessChainKHR: \"Result Type must be an OpTypeUntypedPointerKHR\""
+    ),
+    Rule(
+      "OpUntypedInBoundsPtrAccessChainKHR.BaseType.Type",
+      Rule.Target.Operand("OpUntypedInBoundsPtrAccessChainKHR", 2, "Base Type", OperandQuantifier.One),
+      Predicate.IsType,
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"It must be a type-declaration instruction\""
+    ),
+    Rule(
+      "OpUntypedInBoundsPtrAccessChainKHR.Base.Type",
+      Rule.Target.Operand("OpUntypedInBoundsPtrAccessChainKHR", 3, "Base", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsPtrAccessChainKHR: \"the type of Base must be a pointer type\""
+    ),
+    Rule(
+      "OpUntypedInBoundsPtrAccessChainKHR.IdResultType.Storage",
+      Rule.Target.Operand("OpUntypedInBoundsPtrAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsPtrAccessChainKHR: \"Its Storage Class operand must be the same Storage Class as Base\""
+    ),
+    Rule(
+      "OpUntypedInBoundsPtrAccessChainKHR.Indexes.Walk",
+      Rule.Target.Operand("OpUntypedInBoundsPtrAccessChainKHR", 5, "Indexes", OperandQuantifier.Repeated),
+      Predicate.Walk(TypeWalk.Index(2, false, 5, false)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedInBoundsPtrAccessChainKHR: \"Indexes walk the type hierarchy of Base Type instead of Base\""
+    ),
+    Rule(
+      "OpUntypedPrefetchKHR.PointerType.Storage",
+      Rule.Target.Operand("OpUntypedPrefetchKHR", 0, "Pointer Type", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIn(Vec(StorageClass.CrossWorkgroup.toLong))),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPrefetchKHR: \"The type of Pointer must be a pointer whose Storage Class is CrossWorkgroup\""
+    ),
+    Rule(
+      "OpUntypedPrefetchKHR.NumBytes.Type",
+      Rule.Target.Operand("OpUntypedPrefetchKHR", 1, "Num Bytes", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedPrefetchKHR: \"Its type must be an integer scalar\""
+    ),
+    Rule(
+      "OpUntypedArrayLengthKHR.IdResultType.Type",
+      Rule.Target.Operand("OpUntypedArrayLengthKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.IntegerType(32L, 0L),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedArrayLengthKHR: \"Result Type must be an OpTypeInt with 32-bit Width and 0 Signedness\""
+    ),
+    Rule(
+      "OpUntypedArrayLengthKHR.Pointer.Type",
+      Rule.Target.Operand("OpUntypedArrayLengthKHR", 3, "Pointer", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedArrayLengthKHR: \"The type of Pointer must be a pointer type\""
+    ),
+    Rule(
+      "OpUntypedArrayLengthKHR.Arraymember.Bounds",
+      Rule.Target.Operand("OpUntypedArrayLengthKHR", 4, "Array member", OperandQuantifier.One),
+      Predicate.Walk(TypeWalk.LastMember(2)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, OpUntypedArrayLengthKHR: \"Array member is an unsigned 32-bit integer index of the last member of Structure\""
     )
   )
 }

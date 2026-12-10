@@ -150,6 +150,29 @@ private[spirv] object ModuleFacts {
       id += 1
     }
 
+    var lastType = 0
+    index = 0
+    while (index < module.instructions.length) {
+      val instruction = module.instructions(index)
+      instruction match {
+        case Instruction.TypeStructContinuedINTEL(members) if lastType > 0 =>
+          types(lastType) match {
+            case SPIRVType.Struct(existing) =>
+              types(lastType) = SPIRVType.Struct(existing ++ members.map(Operand.id))
+            case _ =>
+          }
+        case _ =>
+      }
+      if (
+        InstructionRequirements.all.get(instruction.definition.opcodeNumber.toInt).exists(_.grammarClass ==
+          "Type-Declaration")
+      ) {
+        val result = resultId(instruction)
+        if (result > 0) lastType = result
+      }
+      index += 1
+    }
+
     ModuleFacts(
       version(module),
       CapabilitySet.of(declaredCapabilities),
@@ -162,6 +185,19 @@ private[spirv] object ModuleFacts {
       scopes,
       memorySemanticsBits
     )
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def resultId(instruction: Instruction): Int = {
+    val operands = instruction.operands
+    var index    = 0
+    var result   = 0
+    while (index < operands.length && result == 0) {
+      val operand = operands(index)
+      if (operand.kind == OperandKind.IdResult) result = Operand.id(operand)
+      index += 1
+    }
+    result
   }
 
   private def resolve(instruction: Instruction): SPIRVType = instruction match {

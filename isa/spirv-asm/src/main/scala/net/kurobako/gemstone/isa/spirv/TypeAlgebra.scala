@@ -42,6 +42,10 @@ enum TypeClass derives CanEqual {
   case Vector
   case Matrix
   case Pointer
+  case TypedPointer
+  case UntypedPointer
+  case Composite
+  case NonPointer
   case Function
   case OneOf(classes: Vec[TypeClass])
   case VectorOf(component: TypeClass)
@@ -53,8 +57,8 @@ enum TypeClass derives CanEqual {
     if (budget <= 0) true
     else
       tpe match {
-        case SPIRVType.Opaque(_) => true
-        case _                   =>
+        case SPIRVType.Opaque(_) if this != Composite => true
+        case _                                        =>
           this match {
             case Void                    => tpe == SPIRVType.Void
             case Bool                    => tpe == SPIRVType.Bool
@@ -68,6 +72,21 @@ enum TypeClass derives CanEqual {
             case Vector         => tpe match { case SPIRVType.Vector(_, _) => true; case _ => false }
             case Matrix         => tpe match { case SPIRVType.Matrix(_, _) => true; case _ => false }
             case Pointer        => tpe.isPointer
+            case TypedPointer   => tpe match { case SPIRVType.Pointer(_, _) => true; case _ => false }
+            case UntypedPointer => tpe match { case SPIRVType.UntypedPointer(_) => true; case _ => false }
+            case Composite      =>
+              tpe match {
+                case SPIRVType.Vector(_, _) | SPIRVType.Matrix(_, _) | SPIRVType.Array(_, _) |
+                    SPIRVType.RuntimeArray(_) | SPIRVType.Struct(_) =>
+                  true
+                case SPIRVType.Opaque("OpTypeOpaque") => false
+                case SPIRVType.Opaque(_)              => true
+                case _                                => false
+              }
+            case NonPointer => tpe match {
+                case SPIRVType.Pointer(_, _) | SPIRVType.UntypedPointer(_) | SPIRVType.Unknown => false
+                case _                                                                         => true
+              }
             case Function       => tpe match { case SPIRVType.Function(_, _) => true; case _ => false }
             case OneOf(classes) =>
               var index = 0
@@ -109,6 +128,10 @@ enum TypeClass derives CanEqual {
     case Vector                  => "vector"
     case Matrix                  => "matrix"
     case Pointer                 => "pointer"
+    case TypedPointer            => "typed pointer"
+    case UntypedPointer          => "untyped pointer"
+    case Composite               => "composite"
+    case NonPointer              => "non-pointer"
     case Function                => "function"
     case OneOf(classes)          => classes.map(_.typeDescription).mkString(" or ")
     case VectorOf(component)     => s"vector of ${component.typeDescription}"

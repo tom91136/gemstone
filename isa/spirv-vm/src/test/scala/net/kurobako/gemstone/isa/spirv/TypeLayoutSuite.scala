@@ -281,7 +281,9 @@ class TypeLayoutSuite extends Suite {
       """
       val memory = RegionMemory()
       val out    = memory.allocate(4L)
-      val result = run(module, "extract", memory, Vec(buffer(out)))
+      val result =
+        if (index == 1) run(module, "extract", memory, Vec(buffer(out)))
+        else loadUnchecked(module).flatMap(execute(_, task("extract", Vec(buffer(out))), memory))
       if (index == 1) {
         assertEquals(result, Right(()))
         assertEquals(word(memory, out, 0), 40L)

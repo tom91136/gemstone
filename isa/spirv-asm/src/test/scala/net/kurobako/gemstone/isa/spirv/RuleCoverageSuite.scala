@@ -24,6 +24,13 @@ class RuleCoverageSuite extends Suite {
 
   private case class Case(opcode: String, changes: Vector[(Int, String)], expected: Vector[String])
 
+  private object Case {
+    def apply(rule: String, opcode: String, index: Int, breaking: String): Case =
+      Case(opcode, Vector(index -> breaking), Vector(rule))
+    def apply(rule: String, opcode: String, changes: Vector[(Int, String)]): Case =
+      Case(opcode, changes, Vector(rule))
+  }
+
   private val base =
     """%void = OpTypeVoid
       |%bool = OpTypeBool
@@ -40,6 +47,25 @@ class RuleCoverageSuite extends Suite {
       |%notscope = OpConstant %int 9
       |%sem = OpConstant %int 264
       |%unknown_sem = OpConstant %int 65536
+      |%struct = OpTypeStruct %int %float
+      |%sptr = OpTypePointer Function %struct
+      |%elem = OpTypePointer Function %int
+      |%fptr = OpTypePointer Function %float
+      |%pptr = OpTypePointer Private %int
+      |%cptr = OpTypePointer CrossWorkgroup %int
+      |%gptr = OpTypePointer Generic %int
+      |%uptr = OpTypeUntypedPointerKHR Function
+      |%upriv = OpTypeUntypedPointerKHR Private
+      |%ugptr = OpTypeUntypedPointerKHR Generic
+      |%vivec2 = OpTypeVector %int 2
+      |%vec2f = OpTypeVector %float 2
+      |%rt = OpTypeRuntimeArray %int
+      |%rtstruct = OpTypeStruct %int %rt
+      |%rtptr = OpTypePointer Function %rt
+      |%zero = OpConstant %int 0
+      |%five = OpConstant %int 5
+      |%vsint = OpTypeInt 32 1
+      |%minus = OpConstant %vsint -1
       |""".stripMargin
 
   private val vector             = "%vec4 = OpTypeVector %float 4\n"
@@ -48,6 +74,13 @@ class RuleCoverageSuite extends Suite {
   private val variableHead       = s"$functionHead%var = OpVariable %ptr Function\n"
   private val vectorHead         = s"$base$vector%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val vectorVariableHead = s"$vectorHead%var = OpVariable %ptr Function\n%vu = OpUndef %vec4\n"
+  private val compositeHead      = s"$functionHead%sv = OpUndef %struct\n"
+  private val memoryHead         =
+    s"$variableHead%rtvar = OpVariable %rtptr Function\n%fvar = OpVariable %fptr Function\n%uvar = OpUntypedVariableKHR %uptr Function %int\n"
+  private val structHead  = s"$functionHead%svar = OpVariable %sptr Function\n"
+  private val shuffleHead = s"$vectorHead%v4a = OpUndef %vec4\n%iv2 = OpUndef %vivec2\n"
+  private val untypedHead =
+    s"$functionHead%uvar = OpUntypedVariableKHR %uptr Function %struct\n%sv = OpUndef %struct\n"
 
   private val l2Types =
     """%sint = OpTypeInt 32 1
@@ -109,19 +142,65 @@ class RuleCoverageSuite extends Suite {
     "OpBranch"            -> Witness(functionHead, "OpBranch", Vector("%entry"), functionTail),
     "OpBranchConditional" ->
       Witness(functionHead, "OpBranchConditional", Vector("%yes", "%entry", "%entry"), functionTail),
-    "OpSwitch"         -> Witness(functionHead, "OpSwitch", Vector("%one", "%entry"), functionTail),
-    "OpSelectionMerge" -> Witness(functionHead, "OpSelectionMerge", Vector("%entry", "None"), functionTail),
-    "OpLoopMerge"      -> Witness(functionHead, "OpLoopMerge", Vector("%entry", "%entry", "None"), functionTail),
-    "OpLoad"           -> Witness(variableHead, "OpLoad", Vector("%int", "%v", "%var"), functionTail),
-    "OpStore"          -> Witness(variableHead, "OpStore", Vector("%var", "%one"), functionTail),
-    "OpCopyMemory"     -> Witness(variableHead, "OpCopyMemory", Vector("%var", "%var"), functionTail),
-    "OpVariable"       -> Witness(functionHead, "OpVariable", Vector("%ptr", "%var", "Function"), functionTail),
-    "OpAccessChain"    ->
-      Witness(variableHead, "OpAccessChain", Vector("%ptr", "%ac", "%var", "%one"), functionTail),
+    "OpSwitch"          -> Witness(functionHead, "OpSwitch", Vector("%one", "%entry"), functionTail),
+    "OpSelectionMerge"  -> Witness(functionHead, "OpSelectionMerge", Vector("%entry", "None"), functionTail),
+    "OpLoopMerge"       -> Witness(functionHead, "OpLoopMerge", Vector("%entry", "%entry", "None"), functionTail),
+    "OpLoad"            -> Witness(memoryHead, "OpLoad", Vector("%int", "%v", "%var"), functionTail),
+    "OpStore"           -> Witness(memoryHead, "OpStore", Vector("%var", "%one"), functionTail),
+    "OpCopyMemory"      -> Witness(memoryHead, "OpCopyMemory", Vector("%var", "%var"), functionTail),
+    "OpCopyMemorySized" ->
+      Witness(memoryHead, "OpCopyMemorySized", Vector("%var", "%var", "%one"), functionTail),
+    "OpVariable"    -> Witness(functionHead, "OpVariable", Vector("%ptr", "%var", "Function", "%one"), functionTail),
+    "OpAccessChain" ->
+      Witness(structHead, "OpAccessChain", Vector("%elem", "%ac", "%svar", "%zero"), functionTail),
     "OpInBoundsAccessChain" ->
-      Witness(variableHead, "OpInBoundsAccessChain", Vector("%ptr", "%ac", "%var", "%one"), functionTail),
+      Witness(structHead, "OpInBoundsAccessChain", Vector("%elem", "%ac", "%svar", "%zero"), functionTail),
     "OpPtrAccessChain" ->
-      Witness(variableHead, "OpPtrAccessChain", Vector("%ptr", "%ac", "%var", "%one", "%one"), functionTail),
+      Witness(structHead, "OpPtrAccessChain", Vector("%elem", "%ac", "%svar", "%one", "%zero"), functionTail),
+    "OpInBoundsPtrAccessChain" ->
+      Witness(structHead, "OpInBoundsPtrAccessChain", Vector("%elem", "%ac", "%svar", "%one", "%zero"), functionTail),
+    "OpCompositeConstruct" ->
+      Witness(functionHead, "OpCompositeConstruct", Vector("%struct", "%cc", "%one", "%fval"), functionTail),
+    "OpCompositeExtract" ->
+      Witness(compositeHead, "OpCompositeExtract", Vector("%int", "%ex", "%sv", "0"), functionTail),
+    "OpCompositeInsert" ->
+      Witness(compositeHead, "OpCompositeInsert", Vector("%struct", "%ins", "%one", "%sv", "0"), functionTail),
+    "OpVectorShuffle" ->
+      Witness(shuffleHead, "OpVectorShuffle", Vector("%vec4", "%sh", "%v4a", "%v4a", "0 1 2 3"), functionTail),
+    "OpUntypedVariableKHR" ->
+      Witness(functionHead, "OpUntypedVariableKHR", Vector("%uptr", "%uvar", "Function", "%struct"), functionTail),
+    "OpUntypedAccessChainKHR" ->
+      Witness(
+        untypedHead,
+        "OpUntypedAccessChainKHR",
+        Vector("%uptr", "%uac", "%struct", "%uvar", "%zero"),
+        functionTail
+      ),
+    "OpUntypedInBoundsAccessChainKHR" ->
+      Witness(
+        untypedHead,
+        "OpUntypedInBoundsAccessChainKHR",
+        Vector("%uptr", "%uac", "%struct", "%uvar", "%zero"),
+        functionTail
+      ),
+    "OpUntypedPtrAccessChainKHR" ->
+      Witness(
+        untypedHead,
+        "OpUntypedPtrAccessChainKHR",
+        Vector("%uptr", "%uac", "%struct", "%uvar", "%one", "%zero"),
+        functionTail
+      ),
+    "OpUntypedInBoundsPtrAccessChainKHR" ->
+      Witness(
+        untypedHead,
+        "OpUntypedInBoundsPtrAccessChainKHR",
+        Vector("%uptr", "%uac", "%struct", "%uvar", "%one", "%zero"),
+        functionTail
+      ),
+    "OpUntypedPrefetchKHR" ->
+      Witness(functionHead, "OpUntypedPrefetchKHR", Vector("%cptr", "%one"), functionTail),
+    "OpUntypedArrayLengthKHR" ->
+      Witness(untypedHead, "OpUntypedArrayLengthKHR", Vector("%int", "%len", "%rtstruct", "%uvar", "1"), functionTail),
     "OpAtomicLoad" ->
       Witness(variableHead, "OpAtomicLoad", Vector("%int", "%v", "%var", "%scope", "%sem"), functionTail),
     "OpAtomicStore" ->
@@ -420,7 +499,86 @@ class RuleCoverageSuite extends Suite {
     ),
     Case("OpBitcast", Vector(0 -> "%void"), Vector("OpBitcast.IdResultType")),
     Case("OpBitcast", Vector(2 -> "%dval"), Vector("OpBitcast.Operand")),
-    Case("OpBitcast", Vector(2 -> "%one"), Vector("OpBitcast.Operand"))
+    Case("OpBitcast", Vector(2 -> "%one"), Vector("OpBitcast.Operand")),
+    Case("OpCompositeConstruct.IdResultType.Type", "OpCompositeConstruct", 0, "%int"),
+    Case("OpCompositeExtract.IdResultType.Walk", "OpCompositeExtract", 0, "%float"),
+    Case("OpCompositeExtract.Indexes.Bounds", "OpCompositeExtract", 3, "5"),
+    Case("OpCompositeInsert.IdResultType.Same", "OpCompositeInsert", 0, "%float"),
+    Case("OpCompositeInsert.Object.Selected", "OpCompositeInsert", 2, "%fval"),
+    Case("OpCompositeInsert.Indexes.Bounds", "OpCompositeInsert", 4, "5"),
+    Case("OpVectorShuffle.IdResultType.Type", "OpVectorShuffle", 0, "%int"),
+    Case("OpVectorShuffle.Vector1.Component", "OpVectorShuffle", 2, "%iv2"),
+    Case("OpVectorShuffle.Vector2.Component", "OpVectorShuffle", 3, "%iv2"),
+    Case("OpVectorShuffle.Components.Range", "OpVectorShuffle", 4, "8 1 2 3"),
+    Case("OpVectorShuffle.IdResultType.Count", "OpVectorShuffle", 0, "%vec2f"),
+    Case("OpLoad.IdResultType.Fixed", "OpLoad", Vector(0 -> "%rt", 2 -> "%rtvar")),
+    Case("OpLoad.Pointer.Pointee", "OpLoad", 2, "%fvar"),
+    Case("OpStore.Pointer.Pointee", "OpStore", 0, "%fvar"),
+    Case("OpCopyMemory.Target.Pointee", "OpCopyMemory", 0, "%fvar"),
+    Case("OpCopyMemory.Target.Fixed", "OpCopyMemory", Vector(0 -> "%rtvar", 1 -> "%rtvar")),
+    Case("OpCopyMemory.Target.Typed", "OpCopyMemory", Vector(0 -> "%uvar", 1 -> "%uvar")),
+    Case("OpCopyMemorySized.Size.Type", "OpCopyMemorySized", 2, "%fval"),
+    Case("OpCopyMemorySized.Size.Constant", "OpCopyMemorySized", 2, "%zero"),
+    Case("OpCopyMemorySized.Size.Constant", "OpCopyMemorySized", 2, "%minus"),
+    Case("OpVariable.StorageClass.Storage", "OpVariable", 2, "Private"),
+    Case("OpVariable.StorageClass.Generic", "OpVariable", Vector(0 -> "%gptr", 2 -> "Generic")),
+    Case("OpVariable.Initializer.Type", "OpVariable", 3, "%fval"),
+    Case("OpAccessChain.IdResultType.Type", "OpAccessChain", 0, "%int"),
+    Case("OpAccessChain.IdResultType.Storage", "OpAccessChain", 0, "%pptr"),
+    Case("OpAccessChain.IdResultType.Walk", "OpAccessChain", 0, "%fptr"),
+    Case("OpAccessChain.Indexes.Bounds", "OpAccessChain", 3, "%five"),
+    Case("OpInBoundsAccessChain.IdResultType.Type", "OpInBoundsAccessChain", 0, "%int"),
+    Case("OpInBoundsAccessChain.IdResultType.Storage", "OpInBoundsAccessChain", 0, "%pptr"),
+    Case("OpInBoundsAccessChain.IdResultType.Walk", "OpInBoundsAccessChain", 0, "%fptr"),
+    Case("OpInBoundsAccessChain.Indexes.Bounds", "OpInBoundsAccessChain", 3, "%five"),
+    Case("OpPtrAccessChain.IdResultType.Type", "OpPtrAccessChain", 0, "%int"),
+    Case("OpPtrAccessChain.IdResultType.Storage", "OpPtrAccessChain", 0, "%pptr"),
+    Case("OpPtrAccessChain.IdResultType.Walk", "OpPtrAccessChain", 0, "%fptr"),
+    Case("OpPtrAccessChain.Indexes.Bounds", "OpPtrAccessChain", 4, "%five"),
+    Case("OpInBoundsPtrAccessChain.IdResultType.Type", "OpInBoundsPtrAccessChain", 0, "%int"),
+    Case("OpInBoundsPtrAccessChain.IdResultType.Storage", "OpInBoundsPtrAccessChain", 0, "%pptr"),
+    Case("OpInBoundsPtrAccessChain.IdResultType.Walk", "OpInBoundsPtrAccessChain", 0, "%fptr"),
+    Case("OpInBoundsPtrAccessChain.Indexes.Bounds", "OpInBoundsPtrAccessChain", 4, "%five"),
+    Case("OpUntypedVariableKHR.IdResultType.Type", "OpUntypedVariableKHR", 0, "%ptr"),
+    Case("OpUntypedVariableKHR.StorageClass.Storage", "OpUntypedVariableKHR", 2, "Private"),
+    Case("OpUntypedVariableKHR.StorageClass.Generic", "OpUntypedVariableKHR", Vector(0 -> "%ugptr", 2 -> "Generic")),
+    Case("OpUntypedAccessChainKHR.IdResultType.Type", "OpUntypedAccessChainKHR", 0, "%ptr"),
+    Case("OpUntypedAccessChainKHR.BaseType.Type", "OpUntypedAccessChainKHR", 2, "%sv"),
+    Case("OpUntypedAccessChainKHR.Base.Type", "OpUntypedAccessChainKHR", 3, "%one"),
+    Case("OpUntypedAccessChainKHR.IdResultType.Storage", "OpUntypedAccessChainKHR", 0, "%upriv"),
+    Case("OpUntypedAccessChainKHR.Indexes.Walk", "OpUntypedAccessChainKHR", 4, "%five"),
+    Case("OpUntypedInBoundsAccessChainKHR.IdResultType.Type", "OpUntypedInBoundsAccessChainKHR", 0, "%ptr"),
+    Case("OpUntypedInBoundsAccessChainKHR.BaseType.Type", "OpUntypedInBoundsAccessChainKHR", 2, "%sv"),
+    Case("OpUntypedInBoundsAccessChainKHR.Base.Type", "OpUntypedInBoundsAccessChainKHR", 3, "%one"),
+    Case("OpUntypedInBoundsAccessChainKHR.IdResultType.Storage", "OpUntypedInBoundsAccessChainKHR", 0, "%upriv"),
+    Case("OpUntypedInBoundsAccessChainKHR.Indexes.Walk", "OpUntypedInBoundsAccessChainKHR", 4, "%five"),
+    Case("OpUntypedPtrAccessChainKHR.IdResultType.Type", "OpUntypedPtrAccessChainKHR", 0, "%ptr"),
+    Case("OpUntypedPtrAccessChainKHR.BaseType.Type", "OpUntypedPtrAccessChainKHR", 2, "%sv"),
+    Case("OpUntypedPtrAccessChainKHR.Base.Type", "OpUntypedPtrAccessChainKHR", 3, "%one"),
+    Case("OpUntypedPtrAccessChainKHR.IdResultType.Storage", "OpUntypedPtrAccessChainKHR", 0, "%upriv"),
+    Case("OpUntypedPtrAccessChainKHR.Indexes.Walk", "OpUntypedPtrAccessChainKHR", 5, "%five"),
+    Case("OpUntypedInBoundsPtrAccessChainKHR.IdResultType.Type", "OpUntypedInBoundsPtrAccessChainKHR", 0, "%ptr"),
+    Case("OpUntypedInBoundsPtrAccessChainKHR.BaseType.Type", "OpUntypedInBoundsPtrAccessChainKHR", 2, "%sv"),
+    Case("OpUntypedInBoundsPtrAccessChainKHR.Base.Type", "OpUntypedInBoundsPtrAccessChainKHR", 3, "%one"),
+    Case(
+      "OpUntypedInBoundsPtrAccessChainKHR.IdResultType.Storage",
+      "OpUntypedInBoundsPtrAccessChainKHR",
+      0,
+      "%upriv"
+    ),
+    Case("OpUntypedInBoundsPtrAccessChainKHR.Indexes.Walk", "OpUntypedInBoundsPtrAccessChainKHR", 5, "%five"),
+    Case("OpUntypedPrefetchKHR.PointerType.Storage", "OpUntypedPrefetchKHR", 0, "%ptr"),
+    Case("OpUntypedPrefetchKHR.NumBytes.Type", "OpUntypedPrefetchKHR", 1, "%fval"),
+    Case(
+      "OpUntypedArrayLengthKHR",
+      Vector(0 -> "%fval"),
+      Vector("IdResultType", "OpUntypedArrayLengthKHR.IdResultType.Type")
+    ),
+    Case("OpUntypedArrayLengthKHR.Pointer.Type", "OpUntypedArrayLengthKHR", 3, "%one"),
+    Case("OpUntypedArrayLengthKHR.Arraymember.Bounds", "OpUntypedArrayLengthKHR", 4, "0"),
+    Case("OpUntypedArrayLengthKHR.Arraymember.Bounds", "OpUntypedArrayLengthKHR", 4, "5"),
+    Case("OpUntypedArrayLengthKHR.IdResultType.Type", "OpUntypedArrayLengthKHR", 0, "%long"),
+    Case("OpUntypedArrayLengthKHR.IdResultType.Type", "OpUntypedArrayLengthKHR", 0, "%vsint")
   )
 
   test("every rule has a valid module and a module that breaks it") {

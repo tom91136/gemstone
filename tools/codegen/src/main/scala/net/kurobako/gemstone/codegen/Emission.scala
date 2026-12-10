@@ -11,6 +11,7 @@ object Emission {
     case '\r'                         => "\\r"
     case '\t'                         => "\\t"
     case character if character < ' ' => f"\\u${character.toInt}%04x"
+    case character if character > '~' => f"\\u${character.toInt}%04x"
     case character                    => character.toString
   }
 

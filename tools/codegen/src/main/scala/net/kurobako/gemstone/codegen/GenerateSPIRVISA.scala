@@ -804,7 +804,8 @@ object GenerateSPIRVISA {
       case (kind, predicate, source) if kindNames(kind) =>
         renderRule(s"$kind", s"Rule.Target.Kind(OperandKind.$kind)", renderPredicate(predicate, None), source)
     }
-    val families = SPIRVRules.families.map { (family, rules) =>
+    val allFamilies = SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families
+    val families    = allFamilies.map { (family, rules) =>
       val rows = rules.map { rule =>
         require(entries.contains(rule.opcode), s"${rule.opcode} is not in the grammar")
         renderOperandRule(parametricKinds, entries(rule.opcode), rule)
@@ -812,7 +813,7 @@ object GenerateSPIRVISA {
       if (rows.isEmpty) s"  private def $family: Vec[Rule] = Vec.empty[Rule]"
       else s"  private def $family: Vec[Rule] = Vec(\n${rows.map(row => s"    $row").mkString(",\n")}\n  )"
     }
-    val rules = SPIRVRules.families.map(_._1).mkString("kinds ++ ", " ++ ", "")
+    val rules = allFamilies.map(_._1).mkString("kinds ++ ", " ++ ", "")
     GeneratedHeader.scala("from the pinned Khronos SPIR-V core grammar") +
       s"""|package net.kurobako.gemstone.isa.spirv
         |
@@ -838,15 +839,23 @@ object GenerateSPIRVISA {
   ): String = {
     val index   = operandIndex(entry, rule.operand)
     val operand = entry.operands(index)
-    require(operand.quantifier.forall(_.raw == "*"), s"${rule.opcode} ${rule.operand} is optional")
+    require(
+      operand.quantifier.forall(_.raw == "*") ||
+        (operand.quantifier.exists(_.raw == "?") && index == entry.operands.length - 1),
+      s"${rule.opcode} ${rule.operand} is optional before another operand"
+    )
     val prior = entry.operands.take(index)
     require(
       prior.forall(earlier => earlier.quantifier.isEmpty && !parametricKinds(earlier.kind.raw)),
       s"${rule.opcode} ${rule.operand} follows an optional, repeated or parametric operand"
     )
-    val quantifier = if (operand.quantifier.isDefined) "Repeated" else "One"
+    val quantifier = operand.quantifier match {
+      case Some(value) if value.raw == "*" => "Repeated"
+      case Some(_)                         => "Optional"
+      case None                            => "One"
+    }
     renderRule(
-      ruleId(rule.opcode, rule.operand),
+      ruleId(rule.opcode, rule.operand, rule.suffix),
       s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
         s"OperandQuantifier.$quantifier)",
       renderPredicate(rule.predicate, Some((entry, index))),
@@ -864,21 +873,24 @@ object GenerateSPIRVISA {
 
   private def checkStorageClasses(grammar: Grammar): Unit =
     grammar.kinds.toVector.find(_.kind.raw == "StorageClass").foreach { kind =>
-      val names = kind.enumerants.map(_.name.raw).toSet
-      SPIRVRules.families.flatMap(_._2).flatMap(rule => storageClasses(rule.predicate)).foreach { name =>
+      val names    = kind.enumerants.map(_.name.raw).toSet
+      val families = SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families
+      families.flatMap(_._2).flatMap(rule => storageClasses(rule.predicate)).foreach { name =>
         if (!names(name)) throw IllegalArgumentException(s"StorageClass.$name is not in the grammar")
       }
     }
 
-  private def storageClasses(predicate: SPIRVRules.Predicate): Vector[String] = predicate match {
+  private[codegen] def storageClasses(predicate: SPIRVRules.Predicate): Vector[String] = predicate match {
     case SPIRVRules.Predicate.All(predicates)             => predicates.flatMap(storageClasses)
     case SPIRVRules.Predicate.AnyOf(predicates)           => predicates.flatMap(storageClasses)
     case SPIRVRules.Predicate.PointerStorageClass(values) => values
     case SPIRVRules.Predicate.StorageClassIs(values)      => values
-    case _                                                => Vector.empty
+    case SPIRVRules.Predicate.Relation(SPIRVRules.TypeRelation.StorageClassIn(names)) => names
+    case _                                                                            => Vector.empty
   }
 
-  private def ruleId(opcode: String, operand: String): String = s"$opcode.${operand.filterNot(_.isWhitespace)}"
+  private def ruleId(opcode: String, operand: String, suffix: String): String =
+    s"$opcode.${operand.filterNot(_.isWhitespace)}$suffix"
 
   private def renderRule(id: String, target: String, predicate: String, source: String): String =
     s"Rule(${Emission.literal(id)}, $target, $predicate, Environments.All, ${Emission.literal(source)})"
@@ -952,7 +964,43 @@ object GenerateSPIRVISA {
         s"Predicate.PointerStorageClass(${Emission.collection("Vec", values.map(value => s"StorageClass.$value"))})"
       case SPIRVRules.Predicate.StorageClassIs(values) =>
         s"Predicate.StorageClassIs(${Emission.collection("Vec", values.map(value => s"StorageClass.$value"))})"
+      case SPIRVRules.Predicate.NotOneOf(values) =>
+        s"Predicate.NotOneOf(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
+      case SPIRVRules.Predicate.EnumerantNot(kind, names) =>
+        s"Predicate.NotOneOf(${Emission.collection("Vec", names.map(name => s"$kind.$name.toLong"))})"
+      case SPIRVRules.Predicate.Relation(relation)            => s"Predicate.Relation(${renderRelation(relation)})"
+      case SPIRVRules.Predicate.Walk(walk)                    => s"Predicate.Walk(${renderWalk(walk)})"
+      case SPIRVRules.Predicate.FixedSize                     => "Predicate.FixedSize"
+      case SPIRVRules.Predicate.PointeeFixedSize              => "Predicate.PointeeFixedSize"
+      case SPIRVRules.Predicate.ComponentRange(first, second) => s"Predicate.ComponentRange($first, $second)"
+      case SPIRVRules.Predicate.ComponentCount(resultType, componentsFrom) =>
+        s"Predicate.ComponentCount($resultType, $componentsFrom)"
+      case SPIRVRules.Predicate.CopySize                       => "Predicate.CopySize"
+      case SPIRVRules.Predicate.IntegerType(width, signedness) =>
+        s"Predicate.IntegerType(${width}L, ${signedness}L)"
     }
+
+  private def renderRelation(relation: SPIRVRules.TypeRelation): String = relation match {
+    case SPIRVRules.TypeRelation.SameAs(position)          => s"TypeRelation.SameAs($position)"
+    case SPIRVRules.TypeRelation.PointeeOf(position)       => s"TypeRelation.PointeeOf($position)"
+    case SPIRVRules.TypeRelation.PointsToSame(position)    => s"TypeRelation.PointsToSame($position)"
+    case SPIRVRules.TypeRelation.ComponentOf(position)     => s"TypeRelation.ComponentOf($position)"
+    case SPIRVRules.TypeRelation.SameAsPointeeOf(position) => s"TypeRelation.SameAsPointeeOf($position)"
+    case SPIRVRules.TypeRelation.StorageClassIs(position)  => s"TypeRelation.StorageClassIs($position)"
+    case SPIRVRules.TypeRelation.StorageClassIn(names)     =>
+      s"TypeRelation.StorageClassIn(${Emission.collection("Vec", names.map(name => s"StorageClass.$name.toLong"))})"
+    case SPIRVRules.TypeRelation.OneTyped(position) => s"TypeRelation.OneTyped($position)"
+  }
+
+  private def renderWalk(walk: SPIRVRules.TypeWalk): String = walk match {
+    case SPIRVRules.TypeWalk.Member(base, pointee, indexesFrom, strict) =>
+      s"TypeWalk.Member($base, $pointee, $indexesFrom, $strict)"
+    case SPIRVRules.TypeWalk.PointerMember(base, pointee, indexesFrom) =>
+      s"TypeWalk.PointerMember($base, $pointee, $indexesFrom)"
+    case SPIRVRules.TypeWalk.Index(base, pointee, indexesFrom, strict) =>
+      s"TypeWalk.Index($base, $pointee, $indexesFrom, $strict)"
+    case SPIRVRules.TypeWalk.LastMember(base) => s"TypeWalk.LastMember($base)"
+  }
 
   private def renderLayout(grammar: Grammar): String = {
     val byName   = grammar.entries.toVector.flatMap(entry => (entry.name +: entry.aliases).map(_.raw -> entry)).toMap
