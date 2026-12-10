@@ -10,6 +10,23 @@ import scala.util.Using
 private object generator {
   def inDirectory[A](body: Path => A): A = files.temporary(directory => output.onFailure(body(directory)))
 
+  private val ruleEntries: Vector[(String, Vector[SPIRVRules.Rule])] =
+    SPIRVRules.families.flatMap(_._2).groupBy(_.opcode).toVector.sortBy(_._1)
+
+  private def requiredOperands(opcode: String): Int =
+    SPIRVForwardReferences.byOpcode.collectFirst {
+      case (`opcode`, SPIRVForwardReferences.Allowance.IdAt(index))     => index + 1
+      case (`opcode`, SPIRVForwardReferences.Allowance.IdsAfter(index)) => index + 2
+    }.getOrElse(0)
+
+  def ruleInstructions(omitted: Set[String] = Set.empty): String =
+    ruleEntries.zipWithIndex.filterNot(pair => omitted(pair._1._1)).map { case ((opcode, rules), index) =>
+      val named    = rules.map(rule => s"""{"kind":"IdRef","name":"${rule.operand}"}""")
+      val padding  = Vector.fill(math.max(0, requiredOperands(opcode) - named.size - 1))("""{"kind":"IdRef"}""")
+      val operands = (Vector("""{"kind":"IdResult"}""") ++ named ++ padding).mkString(",")
+      s"""{"opname":"$opcode","opcode":${index + 20},"class":"Miscellaneous","operands":[$operands]}"""
+    }.mkString(",\n")
+
   private lazy val sassRoot = sys.props.get("gemstone.codegen.sassReferences").map(Path.of(_))
     .filter(root => Files.isRegularFile(root.resolve("manifest.json")))
   private lazy val sassBundle = sassRoot.map(GenerateSASSISA.read)

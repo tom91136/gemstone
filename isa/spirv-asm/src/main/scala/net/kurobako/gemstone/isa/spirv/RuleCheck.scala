@@ -51,7 +51,7 @@ object RuleCheck {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   def violations(module: Module, environment: Validation.Environment): Vec[OperandViolation] = {
-    val facts        = ModuleFacts.build(module)
+    val facts        = ModuleFacts.of(module)
     val instructions = facts.instructions
     val result       = Vec.newBuilder[OperandViolation]
     var instIndex    = 0

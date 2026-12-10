@@ -5,18 +5,7 @@ import java.nio.file.Path
 import net.kurobako.gemstone.testing.*
 
 class GenerateSPIRVISASuite extends Suite {
-  private val ruleEntries: Vector[(String, Vector[SPIRVRules.Rule])] =
-    SPIRVRules.families.flatMap(_._2).groupBy(_.opcode).toVector.sortBy(_._1)
-
-  private def grammar(omitted: Set[String] = Set.empty): String = {
-    val entries = ruleEntries.zipWithIndex.filterNot(pair => omitted(pair._1._1)).map {
-      case ((opcode, rules), index) =>
-        val operands =
-          (Vector("""{"kind":"IdResult"}""") ++ rules.map(rule =>
-            s"""{"kind":"IdRef","name":"${rule.operand}"}"""
-          )).mkString(",")
-        s"""{"opname":"$opcode","opcode":${index + 20},"class":"Miscellaneous","operands":[$operands]}"""
-    }
+  private def grammar(omitted: Set[String] = Set.empty): String =
     s"""{
       "magic_number":"0x07230203", "major_version":1,"minor_version":6,"revision":1,
       "instructions":[
@@ -28,12 +17,12 @@ class GenerateSPIRVISASuite extends Suite {
           {"kind":"IdRef","name":"Optional","quantifier":"?"},
           {"kind":"IdRef","name":"Operands","quantifier":"*"}]},
         {"opname":"OpNop","opcode":0,"class":"Miscellaneous"},
-        ${entries.mkString(",\n")}],
+        ${generator.ruleInstructions(omitted)}],
       "operand_kinds":[{"kind":"IdResult","category":"Id"},{"kind":"IdRef","category":"Id"},
+        {"kind":"IdScope","category":"Id"},{"kind":"IdMemorySemantics","category":"Id"},
         {"kind":"Scope","category":"ValueEnum","enumerants":[
           {"enumerant":"Second","value":2},{"enumerant":"First","value":1}]}]
     }"""
-  }
 
   private val extended = """{"instructions":[{"opname":"fixture_op","opcode":17}]}"""
 

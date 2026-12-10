@@ -9,10 +9,15 @@ class GenerateSPIRVConstantsSuite extends Suite {
       val grammar = root.resolve("grammar.json")
       val _       = Files.writeString(
         grammar,
-        """{
+        s"""{
         "magic_number": "0x07230203", "major_version": 1, "minor_version": 6, "revision": 1,
-        "instructions": [{"opname":"OpNop", "opcode":0, "class":"Miscellaneous"}],
+        "instructions": [{"opname":"OpNop", "opcode":0, "class":"Miscellaneous"},
+          ${generator.ruleInstructions()}],
         "operand_kinds": [
+          {"kind":"IdResult", "category":"Id"},
+          {"kind":"IdRef", "category":"Id"},
+          {"kind":"IdScope", "category":"Id"},
+          {"kind":"IdMemorySemantics", "category":"Id"},
           {"kind":"BuiltIn", "category":"ValueEnum", "enumerants":[{"enumerant":"Position","value":0}]},
           {"kind":"Dim", "category":"ValueEnum", "enumerants":[{"enumerant":"2D","value":1}]},
           {"kind":"ImageOperands", "category":"BitEnum", "enumerants":[{"enumerant":"HighBit","value":"0x80000000"}]}

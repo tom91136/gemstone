@@ -47,8 +47,8 @@ private[spirv] object CapabilitySet {
 }
 
 /** What the checks of one module consult, built once: its version, declared capabilities and extensions, the
-  * instruction that defines each id, the ids declared by `OpTypeForwardPointer`, the integer widths the decoder needs
-  * to split operands, and the resolved type of each id.
+  * instruction that defines each id, the ids declared by `OpTypeForwardPointer`, and the integer widths the decoder
+  * needs to split operands.
   */
 private[spirv] final class ModuleFacts private (
     val version: Int,
@@ -58,7 +58,9 @@ private[spirv] final class ModuleFacts private (
     val forwardPointers: Map[Int, Int],
     val widths: Map[Word, Int],
     val instructions: Vec[Instruction],
-    private val types: Array[SPIRVType]
+    private val types: Array[SPIRVType],
+    val scopes: Long,
+    val memorySemanticsBits: Long
 ) {
   def hasAnyExtension(names: Vec[String]): Boolean = names.exists(extensions.contains)
 
@@ -151,19 +153,21 @@ private[spirv] object ModuleFacts {
       forwardPointers.toMap,
       widths,
       module.instructions,
-      types
+      types,
+      scopes,
+      memorySemanticsBits
     )
   }
 
   private def resolve(instruction: Instruction): SPIRVType = instruction match {
-    case Instruction.TypeVoid(_) => SPIRVType.Void
-    case Instruction.TypeBool(_) => SPIRVType.Bool
+    case Instruction.TypeVoid(_)                   => SPIRVType.Void
+    case Instruction.TypeBool(_)                   => SPIRVType.Bool
     case Instruction.TypeInt(_, width, signedness) =>
       SPIRVType.Integer(Operand.unsigned(width), Operand.unsigned(signedness))
-    case Instruction.TypeFloat(_, width, _) => SPIRVType.Floating(Operand.unsigned(width))
+    case Instruction.TypeFloat(_, width, _)          => SPIRVType.Floating(Operand.unsigned(width))
     case Instruction.TypeVector(_, component, count) =>
       SPIRVType.Vector(Operand.id(component), Operand.unsigned(count))
-    case Instruction.TypeMatrix(_, column, count) => SPIRVType.Matrix(Operand.id(column), Operand.unsigned(count))
+    case Instruction.TypeMatrix(_, column, count)     => SPIRVType.Matrix(Operand.id(column), Operand.unsigned(count))
     case Instruction.TypePointer(_, storage, pointee) =>
       SPIRVType.Pointer(Operand.unsigned(storage), Operand.id(pointee))
     case Instruction.TypeUntypedPointerKHR(_, storage) => SPIRVType.UntypedPointer(Operand.unsigned(storage))
@@ -186,7 +190,8 @@ private[spirv] object ModuleFacts {
       SPIRVType.Function(Operand.id(result), parameters.map(Operand.id))
     case other =>
       val declares =
-        InstructionRequirements.all.get(other.definition.opcodeNumber.toInt).exists(_.grammarClass == "Type-Declaration")
+        InstructionRequirements.all.get(other.definition.opcodeNumber.toInt).exists(_.grammarClass ==
+          "Type-Declaration")
       if (declares) SPIRVType.Opaque(other.definition.opcode.raw) else SPIRVType.Unknown
   }
 }
