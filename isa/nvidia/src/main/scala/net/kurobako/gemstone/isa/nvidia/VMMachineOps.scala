@@ -939,7 +939,9 @@ private[isa] class VMMachineOps(val context: VMContext)
   inline def mbarrierInit(lane: WorkgroupLane, barrier: Long, count: Long)(inline next: => Flow[Unit]): Flow[Unit] =
     VMMachineOps.mbarrierInit(context, barrier, count) match {
       case Left(fault) => Left(fault)
-      case _           => next
+      case _           =>
+        VMObservation.barrier(context, lane, AsyncKind.Init, barrier, count)
+        next
     }
 
   inline def mbarrierInvalidate(lane: WorkgroupLane, barrier: Long)(inline next: => Flow[Unit]): Flow[Unit] =
@@ -967,6 +969,7 @@ private[isa] class VMMachineOps(val context: VMContext)
     VMAsync.mbarrier(context, barrier).flatMap(_.arrive(count, bytes, drop, complete)) match {
       case Left(fault)  => Left(fault)
       case Right(token) =>
+        VMObservation.barrier(context, lane, AsyncKind.Arrival, barrier, count)
         VMObservation.barrier(context, lane, AsyncKind.Arrive, barrier, bytes)
         next(token)
     }

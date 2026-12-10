@@ -385,8 +385,12 @@ class ProfileSuite extends Suite {
     )
     val barrier = 256L
     assertEquals(
-      result.steps.toVector.filter(_.kind ne AsyncKind.Wait),
-      Vector(Step(0, AsyncKind.Transfer, barrier, 256L), Step(0, AsyncKind.Arrive, barrier, 256L))
+      result.steps.toVector.filter(step => step.kind != AsyncKind.Wait && step.kind != AsyncKind.Init),
+      Vector(
+        Step(0, AsyncKind.Transfer, barrier, 256L),
+        Step(0, AsyncKind.Arrival, barrier, 1L),
+        Step(0, AsyncKind.Arrive, barrier, 256L)
+      )
     )
     val waits = result.steps.toVector.filter(_.kind eq AsyncKind.Wait)
     assertEquals(waits.map(_.lane).toSet, (0 until 64).toSet)
@@ -430,7 +434,7 @@ class ProfileSuite extends Suite {
       target = "sm_90"
     )
     assertEquals(
-      result.steps.toVector.filter(_.kind ne AsyncKind.Wait),
+      result.steps.toVector.filter(step => step.kind != AsyncKind.Wait && step.kind != AsyncKind.Init),
       Vector(
         Step(0, AsyncKind.Expect, target = 0L, bytes = 128L),
         Step(0, AsyncKind.Complete, target = 0L, bytes = 64L)

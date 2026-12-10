@@ -95,6 +95,15 @@ object LaunchObserver {
       * async (asynccnt).
       */
     case WaitCounter
+
+    /** The barrier at `target` was initialised with `bytes` expected arrivals per phase. */
+    case Init
+
+    /** The lane added `bytes` arrivals to the barrier at `target`. */
+    case Arrival
+
+    /** A try-wait on the barrier at `target` gives up after `bytes` cycles. */
+    case Timeout
   }
 }
 
