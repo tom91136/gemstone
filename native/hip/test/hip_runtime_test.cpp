@@ -113,6 +113,15 @@ TEST_CASE("HIP wave size follows the selected processor", "[hip]") {
   }
 }
 
+TEST_CASE("HIP device reports the shared memory opt-in limit", "[hip]") {
+  hipDeviceProp_tR0600 properties{};
+  REQUIRE((hipGetDevicePropertiesR0600(&properties, 0) == hipSuccess));
+  CHECK((properties.sharedMemPerBlockOptin == gemstone::hsa::GroupMemoryBytes));
+  int optin = 0;
+  REQUIRE((hipDeviceGetAttribute(&optin, hipDeviceAttributeSharedMemPerBlockOptin, 0) == hipSuccess));
+  CHECK((optin == static_cast<int>(gemstone::hsa::GroupMemoryBytes)));
+}
+
 TEST_CASE("HIP module function lookups of a missing symbol report it not found", "[hip]") {
   // gfx1036 (ROCm 7.1.1): hipModuleGetFunction of a name the loaded code object lacks returns hipErrorNotFound, which
   // hipGetLastError then reports too.

@@ -1555,6 +1555,7 @@ extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t att
     case hipDeviceAttributeMaxThreadsPerMultiProcessor: *value = static_cast<int>(model.threadsPerProcessor()); break;
     case hipDeviceAttributeMultiprocessorCount: *value = static_cast<int>(model.processors()); break;
     case hipDeviceAttributeMaxSharedMemoryPerMultiprocessor: *value = static_cast<int>(model.groupMemoryPerProcessor()); break;
+    case hipDeviceAttributeSharedMemPerBlockOptin: *value = static_cast<int>(DeviceSharedMemoryPerBlock); break;
     case hipDeviceAttributeTotalGlobalMem:
       *value = static_cast<int>(std::min<size_t>(model.globalMemoryBytes, std::numeric_limits<int>::max()));
       break;
@@ -1585,6 +1586,7 @@ extern "C" hipError_t hipGetDevicePropertiesR0600(hipDeviceProp_tR0600 *properti
   std::strncpy(properties->gcnArchName, target.c_str(), sizeof(properties->gcnArchName) - 1U);
   properties->totalGlobalMem = model.globalMemoryBytes;
   properties->sharedMemPerBlock = DeviceSharedMemoryPerBlock;
+  properties->sharedMemPerBlockOptin = DeviceSharedMemoryPerBlock;
   properties->regsPerBlock = static_cast<int>(model.registersPerProcessor());
   properties->warpSize = static_cast<int>(gemstone::hsa::waveSize());
   properties->maxThreadsPerBlock = MaxBlockThreads;
