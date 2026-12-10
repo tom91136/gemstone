@@ -49,10 +49,10 @@ object RuleCheck {
 
   def rulesFor(kind: OperandKind): Vec[Rule] = kindRules(kind.ordinal)
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   def violations(module: Module, environment: Validation.Environment): Vec[OperandViolation] =
     violations(ModuleFacts.of(module), environment)
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   def violations(facts: ModuleFacts, environment: Validation.Environment): Vec[OperandViolation] = {
     val instructions = facts.instructions
     val result       = Vec.newBuilder[OperandViolation]
