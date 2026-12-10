@@ -134,7 +134,8 @@ SYCL build on the `sycl` route (icpx 2026.1):
 - 543 SYCL benchmark directories are selected after licence classification and 517 built. 26 did not: 4 miss headers (zlib.h, stb_image.h, oneapi/ccl.hpp, dpct/dpct.hpp), the blas-* and heun targets fail to link, filter, gelu and intrinsics-cast hit icpx source errors, and ge-spmm and hbc need Boost. axhelm is listed separately for the missing Fortran compiler.
 - The manifest is generated from the SYCL model's own Makefile run targets. Hardware classification and emulated runs are not done.
 
-- Emulated runs and classification are not done, and the OpenMP model is not started.
+- Emulated rerun of the 288 hardware pass/complete programs on the `hip/gfx1030` route (Gemstone emulator, 8 concurrent cases, the artifact's 600 s case limit): shard 0 of 2 ran 144 cases in 7748 s (run-1796875295469529068-0, 2026-12-10): 29 passed and 15 completed without a marker; 115 failed, 88 of them at the 600 s time limit. The other 27 failures are 13 memory-aperture violations (the kernel accesses a null or near-null address), 2 host-memory accesses outside the mirrored range, 2 silent exits, 2 `hipErrorOutOfMemory` (the emulated device reports 1 GiB of global memory), 1 missing shim symbol (`__hipRegisterManagedVar`), 1 missing runtime library (`libhiprand.so.1`), 1 thrust error, 1 host heap corruption, 1 LU tile over the device opt-in limit, 1 wrong result, and 2 exits with no message. Shard 1 of 2 is queued on the 7950x: the CI NFS store that backs the other nodes' `/srv/node` is full, so those nodes are read-only.
+- The OpenMP model is not started.
 
 ### 4. Kernel corpus
 
