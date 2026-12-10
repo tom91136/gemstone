@@ -308,6 +308,8 @@ const char *gemstone_boundary_cudaGetErrorName(cudaError_t) noexcept __asm__("cu
 const char *gemstone_boundary_cudaGetErrorString(cudaError_t) noexcept __asm__("cudaGetErrorString") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetLastError() noexcept __asm__("cudaGetLastError") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetSurfaceObjectResourceDesc(struct cudaResourceDesc *, cudaSurfaceObject_t) noexcept __asm__("cudaGetSurfaceObjectResourceDesc") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaGetSymbolAddress(void **, const void *) noexcept __asm__("cudaGetSymbolAddress") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaGetSymbolSize(size_t *, const void *) noexcept __asm__("cudaGetSymbolSize") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetTextureObjectResourceDesc(struct cudaResourceDesc *, cudaTextureObject_t) noexcept __asm__("cudaGetTextureObjectResourceDesc") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetTextureObjectTextureDesc(struct cudaTextureDesc *, cudaTextureObject_t) noexcept __asm__("cudaGetTextureObjectTextureDesc") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGraphAddDependencies(cudaGraph_t, const cudaGraphNode_t *, const cudaGraphNode_t *, const cudaGraphEdgeData *, size_t) noexcept __asm__("cudaGraphAddDependencies") GEMSTONE_PUBLIC_API;
@@ -339,8 +341,12 @@ cudaError_t gemstone_boundary_cudaMallocHost(void **, size_t) noexcept __asm__("
 cudaError_t gemstone_boundary_cudaMallocManaged(void **, size_t, unsigned int) noexcept __asm__("cudaMallocManaged") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMemcpy(void *, const void *, size_t, enum cudaMemcpyKind) noexcept __asm__("cudaMemcpy") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMemcpyAsync(void *, const void *, size_t, enum cudaMemcpyKind, cudaStream_t) noexcept __asm__("cudaMemcpyAsync") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaMemcpyFromSymbol(void *, const void *, size_t, size_t, enum cudaMemcpyKind) noexcept __asm__("cudaMemcpyFromSymbol") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaMemcpyFromSymbolAsync(void *, const void *, size_t, size_t, enum cudaMemcpyKind, cudaStream_t) noexcept __asm__("cudaMemcpyFromSymbolAsync") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMemcpyPeer(void *, int, const void *, int, size_t) noexcept __asm__("cudaMemcpyPeer") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMemcpyPeerAsync(void *, int, const void *, int, size_t, cudaStream_t) noexcept __asm__("cudaMemcpyPeerAsync") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaMemcpyToSymbol(const void *, const void *, size_t, size_t, enum cudaMemcpyKind) noexcept __asm__("cudaMemcpyToSymbol") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaMemcpyToSymbolAsync(const void *, const void *, size_t, size_t, enum cudaMemcpyKind, cudaStream_t) noexcept __asm__("cudaMemcpyToSymbolAsync") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMemset(void *, int, size_t) noexcept __asm__("cudaMemset") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMemset2D(void *, size_t, int, size_t, size_t) noexcept __asm__("cudaMemset2D") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaMemset2DAsync(void *, size_t, int, size_t, size_t, cudaStream_t) noexcept __asm__("cudaMemset2DAsync") GEMSTONE_PUBLIC_API;

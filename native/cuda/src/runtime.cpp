@@ -2259,6 +2259,7 @@ struct FatBinary {
 
 struct RegisteredVariable {
   const void *initial = nullptr;
+  const void *hostVariable = nullptr;
   std::string deviceName;
   size_t size = 0;
   FatBinary *fatBinary = nullptr;
@@ -8268,6 +8269,103 @@ cudaError_t cudaMemsetAsync(void *device, int value, size_t size, cudaStream_t s
   return runtimeStatus(cuMemsetD8Async(reinterpret_cast<uintptr_t>(device), static_cast<unsigned char>(value), size, stream));
 }
 
+namespace {
+
+CUresult registeredVariable(const void *symbol, CUdeviceptr *address, size_t *size, bool *found) {
+  std::scoped_lock const lock{registrationMutex};
+  const auto existing = registeredVariables | find_cref([symbol](const auto &entry) { return entry->hostVariable == symbol; });
+  *found = existing.has_value();
+  if (!*found) return CUDA_SUCCESS;
+  const auto &entry = *existing->get();
+  auto status = loadFatBinary(*entry.fatBinary);
+  if (status == CUDA_SUCCESS) status = cuModuleGetGlobal_v2(address, size, entry.fatBinary->module, entry.deviceName.c_str());
+  return status;
+}
+
+CUresult symbolRange(const void *symbol, size_t offset, size_t count, CUdeviceptr *address) {
+  CUdeviceptr pointer = 0;
+  size_t size = 0;
+  bool found = false;
+  const auto status = registeredVariable(symbol, &pointer, &size, &found);
+  if (!found) return CUDA_ERROR_INVALID_VALUE;
+  if (status != CUDA_SUCCESS) return status;
+  if (offset > size || count > size - offset) return CUDA_ERROR_INVALID_VALUE;
+  *address = pointer + offset;
+  return CUDA_SUCCESS;
+}
+
+} // namespace
+
+cudaError_t cudaGetSymbolAddress(void **address, const void *symbol) {
+  if (!address) return cudaErrorInvalidValue;
+  CUdeviceptr pointer = 0;
+  size_t size = 0;
+  bool found = false;
+  const auto status = registeredVariable(symbol, &pointer, &size, &found);
+  if (!found) return cudaErrorInvalidSymbol;
+  if (status != CUDA_SUCCESS) return runtimeStatus(status);
+  *address = reinterpret_cast<void *>(pointer);
+  return cudaSuccess;
+}
+
+cudaError_t cudaGetSymbolSize(size_t *size, const void *symbol) {
+  if (!size) return cudaErrorInvalidValue;
+  CUdeviceptr pointer = 0;
+  bool found = false;
+  const auto status = registeredVariable(symbol, &pointer, size, &found);
+  if (!found) return cudaErrorInvalidSymbol;
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaMemcpyToSymbol(const void *symbol, const void *source, size_t count, size_t offset, cudaMemcpyKind kind) {
+  CUdeviceptr address = 0;
+  if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
+  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return runtimeStatus(pending);
+  switch (kind) {
+    case cudaMemcpyHostToDevice:
+    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyHtoD_v2(address, source, count));
+    case cudaMemcpyDeviceToDevice: return runtimeStatus(cuMemcpyDtoD_v2(address, reinterpret_cast<uintptr_t>(source), count));
+    default: return cudaErrorInvalidMemcpyDirection;
+  }
+}
+
+cudaError_t cudaMemcpyToSymbolAsync(const void *symbol, const void *source, size_t count, size_t offset, cudaMemcpyKind kind,
+                                    cudaStream_t stream) {
+  CUdeviceptr address = 0;
+  if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
+  switch (kind) {
+    case cudaMemcpyHostToDevice:
+    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyHtoDAsync_v2(address, source, count, stream));
+    case cudaMemcpyDeviceToDevice: return runtimeStatus(cuMemcpyDtoDAsync_v2(address, reinterpret_cast<uintptr_t>(source), count, stream));
+    default: return cudaErrorInvalidMemcpyDirection;
+  }
+}
+
+cudaError_t cudaMemcpyFromSymbol(void *destination, const void *symbol, size_t count, size_t offset, cudaMemcpyKind kind) {
+  CUdeviceptr address = 0;
+  if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
+  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return runtimeStatus(pending);
+  switch (kind) {
+    case cudaMemcpyDeviceToHost:
+    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyDtoH_v2(destination, address, count));
+    case cudaMemcpyDeviceToDevice: return runtimeStatus(cuMemcpyDtoD_v2(reinterpret_cast<uintptr_t>(destination), address, count));
+    default: return cudaErrorInvalidMemcpyDirection;
+  }
+}
+
+cudaError_t cudaMemcpyFromSymbolAsync(void *destination, const void *symbol, size_t count, size_t offset, cudaMemcpyKind kind,
+                                      cudaStream_t stream) {
+  CUdeviceptr address = 0;
+  if (const auto status = symbolRange(symbol, offset, count, &address); status != CUDA_SUCCESS) return runtimeStatus(status);
+  switch (kind) {
+    case cudaMemcpyDeviceToHost:
+    case cudaMemcpyDefault: return runtimeStatus(cuMemcpyDtoHAsync_v2(destination, address, count, stream));
+    case cudaMemcpyDeviceToDevice:
+      return runtimeStatus(cuMemcpyDtoDAsync_v2(reinterpret_cast<uintptr_t>(destination), address, count, stream));
+    default: return cudaErrorInvalidMemcpyDirection;
+  }
+}
+
 cudaError_t cudaMemset2D(void *device, size_t pitch, int value, size_t width, size_t height) {
   return runtimeStatus(cuMemsetD2D8_v2(reinterpret_cast<uintptr_t>(device), pitch, static_cast<unsigned char>(value), width, height));
 }
@@ -8494,6 +8592,7 @@ void __cudaRegisterVar(void **handle, const char *hostVariable, char *, const ch
   try {
     auto entry = std::make_unique<RegisteredVariable>();
     entry->initial = hostVariable;
+    entry->hostVariable = hostVariable;
     entry->deviceName = deviceName;
     entry->size = size;
     entry->fatBinary = static_cast<FatBinary *>(*handle);

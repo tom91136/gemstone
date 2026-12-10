@@ -306,6 +306,8 @@ const char *cudaGetErrorName(cudaError_t) __asm__("gemstone_impl_cudaGetErrorNam
 const char *cudaGetErrorString(cudaError_t) __asm__("gemstone_impl_cudaGetErrorString");
 cudaError_t cudaGetLastError() __asm__("gemstone_impl_cudaGetLastError");
 cudaError_t cudaGetSurfaceObjectResourceDesc(struct cudaResourceDesc *, cudaSurfaceObject_t) __asm__("gemstone_impl_cudaGetSurfaceObjectResourceDesc");
+cudaError_t cudaGetSymbolAddress(void **, const void *) __asm__("gemstone_impl_cudaGetSymbolAddress");
+cudaError_t cudaGetSymbolSize(size_t *, const void *) __asm__("gemstone_impl_cudaGetSymbolSize");
 cudaError_t cudaGetTextureObjectResourceDesc(struct cudaResourceDesc *, cudaTextureObject_t) __asm__("gemstone_impl_cudaGetTextureObjectResourceDesc");
 cudaError_t cudaGetTextureObjectTextureDesc(struct cudaTextureDesc *, cudaTextureObject_t) __asm__("gemstone_impl_cudaGetTextureObjectTextureDesc");
 cudaError_t cudaGraphAddDependencies(cudaGraph_t, const cudaGraphNode_t *, const cudaGraphNode_t *, const cudaGraphEdgeData *, size_t) __asm__("gemstone_impl_cudaGraphAddDependencies");
@@ -337,8 +339,12 @@ cudaError_t cudaMallocHost(void **, size_t) __asm__("gemstone_impl_cudaMallocHos
 cudaError_t cudaMallocManaged(void **, size_t, unsigned int) __asm__("gemstone_impl_cudaMallocManaged");
 cudaError_t cudaMemcpy(void *, const void *, size_t, enum cudaMemcpyKind) __asm__("gemstone_impl_cudaMemcpy");
 cudaError_t cudaMemcpyAsync(void *, const void *, size_t, enum cudaMemcpyKind, cudaStream_t) __asm__("gemstone_impl_cudaMemcpyAsync");
+cudaError_t cudaMemcpyFromSymbol(void *, const void *, size_t, size_t, enum cudaMemcpyKind) __asm__("gemstone_impl_cudaMemcpyFromSymbol");
+cudaError_t cudaMemcpyFromSymbolAsync(void *, const void *, size_t, size_t, enum cudaMemcpyKind, cudaStream_t) __asm__("gemstone_impl_cudaMemcpyFromSymbolAsync");
 cudaError_t cudaMemcpyPeer(void *, int, const void *, int, size_t) __asm__("gemstone_impl_cudaMemcpyPeer");
 cudaError_t cudaMemcpyPeerAsync(void *, int, const void *, int, size_t, cudaStream_t) __asm__("gemstone_impl_cudaMemcpyPeerAsync");
+cudaError_t cudaMemcpyToSymbol(const void *, const void *, size_t, size_t, enum cudaMemcpyKind) __asm__("gemstone_impl_cudaMemcpyToSymbol");
+cudaError_t cudaMemcpyToSymbolAsync(const void *, const void *, size_t, size_t, enum cudaMemcpyKind, cudaStream_t) __asm__("gemstone_impl_cudaMemcpyToSymbolAsync");
 cudaError_t cudaMemset(void *, int, size_t) __asm__("gemstone_impl_cudaMemset");
 cudaError_t cudaMemset2D(void *, size_t, int, size_t, size_t) __asm__("gemstone_impl_cudaMemset2D");
 cudaError_t cudaMemset2DAsync(void *, size_t, int, size_t, size_t, cudaStream_t) __asm__("gemstone_impl_cudaMemset2DAsync");

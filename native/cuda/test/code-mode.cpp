@@ -701,6 +701,41 @@ TEST_CASE("CUDA host shadows absent from the device image do not block function 
   __cudaUnregisterFatBinary(handle);
 }
 
+TEST_CASE("CUDA symbol queries and copies reach a registered device variable", "[cuda][code-mode]") {
+  FailureSession session;
+  auto fatbin = ptxFatbin();
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  alignas(16) int hostShadow[4]{};
+  __cudaRegisterVar(handle, reinterpret_cast<const char *>(hostShadow), nullptr, "device_values", 0, sizeof(hostShadow), 0, 0);
+  session.fixture.describeGlobal("device_values", sizeof(hostShadow));
+  session.fixture.expectGlobalBinding("device_values", 0, {});
+
+  void *address = nullptr;
+  REQUIRE(cudaGetSymbolAddress(&address, hostShadow) == cudaSuccess);
+  CHECK(address != nullptr);
+  size_t size = 0;
+  REQUIRE(cudaGetSymbolSize(&size, hostShadow) == cudaSuccess);
+  const size_t shadowBytes = sizeof(hostShadow);
+  CHECK(size == shadowBytes);
+
+  alignas(16) int source[4] = {1, -2, 3, -4};
+  REQUIRE(cudaMemcpyToSymbol(hostShadow, source, sizeof(source), 0, cudaMemcpyHostToDevice) == cudaSuccess);
+  alignas(16) int destination[4]{};
+  REQUIRE(cudaMemcpyFromSymbol(destination, hostShadow, sizeof(destination), 0, cudaMemcpyDeviceToHost) == cudaSuccess);
+  for (int i = 0; i < 4; i++)
+    CHECK(destination[i] == source[i]);
+
+  alignas(16) int partial[2]{};
+  REQUIRE(cudaMemcpyFromSymbol(partial, hostShadow, sizeof(partial), 2 * sizeof(int), cudaMemcpyDeviceToHost) == cudaSuccess);
+  CHECK(partial[0] == source[2]);
+  CHECK(partial[1] == source[3]);
+
+  CHECK(cudaMemcpyFromSymbol(destination, hostShadow, sizeof(destination), 8, cudaMemcpyDeviceToHost) == cudaErrorInvalidValue);
+
+  __cudaUnregisterFatBinary(handle);
+}
+
 TEST_CASE("CUDA host stubs launch through the runtime entry point", "[cuda][code-mode]") {
   FailureSession session;
   auto fatbin = ptxFatbin();
