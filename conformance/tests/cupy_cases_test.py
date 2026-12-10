@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import types
 import unittest
 
 SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "interpreters", "python", "cupy_cases.py")
@@ -22,6 +23,11 @@ if os.environ.get("CONFORMANCE_CUPY_CASES_FILE"):
     with open(os.environ["CONFORMANCE_CUPY_CASES_FILE"], "w") as handle:
         for case in json.loads(os.environ.get("FAKE_PYTEST_CASES", "[]")):
             handle.write(json.dumps(case) + "\\n")
+if os.environ.get("CONFORMANCE_CUPY_SELECTED"):
+    with open(os.environ["CONFORMANCE_CUPY_SELECTED"]) as handle:
+        selected = handle.read()
+    with open(os.environ["FAKE_PYTEST_ARGV"] + ".selected", "w") as handle:
+        handle.write(selected)
 sys.stdout.write(os.environ["FAKE_PYTEST_OUTPUT"] + "\\n")
 sys.exit(int(os.environ["FAKE_PYTEST_STATUS"]))
 """
@@ -33,21 +39,39 @@ import sys
 import types
 
 
+def hookimpl(*args, **kwargs):
+    if args and callable(args[0]) and not kwargs:
+        return args[0]
+    return lambda function: function
+
+
 def main(args, plugins=()):
     with open(os.environ["FAKE_PYTEST_ARGV"], "w") as handle:
         json.dump(list(args), handle)
     if "no:terminal" in args and ("-q" in args or "--no-header" in args):
         sys.stderr.write("ERROR: usage: unrecognized arguments: -q --no-header\\n")
         return 4
+    items = [types.SimpleNamespace(nodeid=case) for case in json.loads(os.environ.get("FAKE_PYTEST_ITEMS", "[]"))]
+    deselected = []
+    for plugin in plugins:
+        if hasattr(plugin, "pytest_collection_modifyitems"):
+            config = types.SimpleNamespace(
+                hook=types.SimpleNamespace(pytest_deselected=lambda items: deselected.extend(items))
+            )
+            plugin.pytest_collection_modifyitems(config, items)
+    with open(os.environ["FAKE_PYTEST_ARGV"] + ".kept", "w") as handle:
+        json.dump([item.nodeid for item in items], handle)
+    with open(os.environ["FAKE_PYTEST_ARGV"] + ".dropped", "w") as handle:
+        json.dump([item.nodeid for item in deselected], handle)
     session = types.SimpleNamespace(shouldstop=False)
     for plugin in plugins:
         if hasattr(plugin, "pytest_sessionstart"):
             plugin.pytest_sessionstart(session)
     for event in json.loads(os.environ.get("FAKE_PYTEST_EVENTS", "[]")):
         for plugin in plugins:
-            if event["event"] == "start":
+            if event["event"] == "start" and hasattr(plugin, "pytest_runtest_logstart"):
                 plugin.pytest_runtest_logstart(event["nodeid"], None)
-            else:
+            elif event["event"] == "report" and hasattr(plugin, "pytest_runtest_logreport"):
                 report = types.SimpleNamespace(
                     when=event["when"],
                     passed=event["outcome"] == "passed",
@@ -71,6 +95,24 @@ def load_script():
     spec = importlib.util.spec_from_file_location("cupy_cases", SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
+    return module
+
+
+def load_pytest_plugin():
+    path = os.path.join(os.path.dirname(SCRIPT), "cupy_cases_pytest.py")
+    spec = importlib.util.spec_from_file_location("cupy_cases_pytest", path)
+    module = importlib.util.module_from_spec(spec)
+    saved = sys.modules.get("pytest")
+    sys.modules["pytest"] = types.SimpleNamespace(
+        hookimpl=lambda *args, **kwargs: args[0] if args and callable(args[0]) and not kwargs else (lambda function: function)
+    )
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        if saved is None:
+            del sys.modules["pytest"]
+        else:
+            sys.modules["pytest"] = saved
     return module
 
 
@@ -144,7 +186,18 @@ class CupyCases(unittest.TestCase):
         self.assertEqual(status, 0, output)
         arguments = self.pytest_arguments()
         self.assertUsesShippedConfiguration(arguments)
-        self.assertEqual(arguments[-1], "cupy_tests/test_x.py::T::test")
+        self.assertEqual(arguments[-1], "cupy_tests/test_x.py")
+
+    def test_single_case_selects_by_node_id_through_the_plugin(self):
+        identity = "cupy_tests/test_x.py::TestNdarrayTakeWithInt_param_1_{axis=None, indices=[0, 1]}::test_take"
+        status, output = self.run_case(identity, "1 passed in 0.01s")
+        self.assertEqual(status, 0, output)
+        arguments = self.pytest_arguments()
+        self.assertIn("cupy_cases_pytest", arguments)
+        self.assertEqual(arguments[-1], "cupy_tests/test_x.py")
+        self.assertNotIn(identity, arguments)
+        with open(os.path.join(self.directory.name, "argv.json.selected")) as handle:
+            self.assertEqual(handle.read(), identity + "\n")
 
     def test_listing_collects_with_the_shipped_configuration(self):
         status, output = self.run_script(["--list"], cases=["cupy_tests/test_x.py::T::test"])
@@ -195,6 +248,18 @@ class CupyCases(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertEqual(self.classification(output), "emulator defect")
 
+    def test_both_error_name_spellings_classify_the_same(self):
+        module = load_script()
+        self.assertEqual(module.error_name("CUDA_ERROR_NOT_SUPPORTED"), module.error_name("cudaErrorNotSupported"))
+        self.assertEqual(module.error_name("cudaErrorNotSupported"), "NOT_SUPPORTED")
+        self.assertIsNone(module.error_name("cudaError_t status"))
+        for text in (
+            "cupy_backends.cuda.api.runtime.CUDARuntimeError: cudaErrorInvalidValue: invalid argument",
+            "CUDA_ERROR_INVALID_VALUE",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(module.classify(text), "emulator defect")
+
     def test_missing_symbol_is_a_missing_entry_point(self):
         status, output = self.run_case("cupy_tests/test_x.py::T::test", "CUDA_ERROR_NOT_FOUND\n1 failed", 1)
         self.assertEqual(self.classification(output), "missing entry point")
@@ -219,11 +284,16 @@ class CupyCases(unittest.TestCase):
         self.assertEqual(status, 1, output)
         self.assertEqual(self.classification(output), "unclassified")
 
-    def run_batch(self, cases, events):
+    def run_batch(self, cases, events, items=None):
         path = os.path.join(self.directory.name, "cases.txt")
+        module = load_script()
         with open(path, "w") as handle:
-            handle.write("".join(case + "\n" for case in cases))
-        environment = dict(self.environment, FAKE_PYTEST_EVENTS=json.dumps(events))
+            handle.write("".join(module.encode(case) + "\n" for case in cases))
+        environment = dict(
+            self.environment,
+            FAKE_PYTEST_EVENTS=json.dumps(events),
+            FAKE_PYTEST_ITEMS=json.dumps(cases if items is None else items),
+        )
         completed = subprocess.run(
             [sys.executable, SCRIPT, "--batch", path],
             stdout=subprocess.PIPE,
@@ -232,6 +302,10 @@ class CupyCases(unittest.TestCase):
             env=environment,
         )
         return completed.returncode, completed.stdout
+
+    def kept(self):
+        with open(os.path.join(self.directory.name, "argv.json.kept")) as handle:
+            return json.load(handle)
 
     def batch_records(self, output):
         records = []
@@ -262,11 +336,25 @@ class CupyCases(unittest.TestCase):
         self.assertEqual(status, 0, output)
         arguments = self.pytest_arguments()
         self.assertUsesShippedConfiguration(arguments)
-        self.assertEqual(arguments[-2:], cases)
+        self.assertEqual(arguments[-1], "cupy_tests/test_x.py")
         self.assertIn("no:terminal", arguments)
+        self.assertEqual(self.kept(), cases)
         self.assertEqual(
             [(name, code) for name, _, code in self.batch_records(output)], [(cases[0], 0), (cases[1], 0)]
         )
+
+    def test_batch_escapes_begin_markers_and_decodes_the_case_list(self):
+        case = "cupy_tests/test_x.py::T::test[value=array([[1.,\n 2.]]), path='a\\b']"
+        events = self.phases(case)
+        status, output = self.run_batch([case], events, items=[case])
+        self.assertEqual(status, 0, output)
+        module = load_script()
+        encoded = module.encode(case)
+        self.assertNotIn("\n", encoded)
+        record = self.batch_records(output)[0]
+        self.assertEqual(record[0], encoded)
+        self.assertEqual(record[2], 0)
+        self.assertEqual(self.kept(), [case])
 
     def test_batch_failure_prints_its_text_and_classification_before_its_end_marker(self):
         cases = ["cupy_tests/test_x.py::T::a", "cupy_tests/test_x.py::T::b"]
@@ -295,9 +383,68 @@ class CupyCases(unittest.TestCase):
         )
         self.assertTrue(self.stopped())
 
+    def test_batch_failure_includes_captured_sections_without_other_cases_text(self):
+        case = "cupy_tests/test_x.py::T::c"
+        events = self.phases(case, call="failed", text="AssertionError: 3 != 4", sections=[("Captured stdout call", "noise")])
+        status, output = self.run_batch([case], events)
+        self.assertEqual(status, 0, output)
+        (record,) = self.batch_records(output)
+        self.assertEqual(record[2], 1)
+        self.assertIn("noise", "\n".join(record[1]))
+        self.assertNotIn("CUDA_ERROR", "\n".join(record[1]))
+        self.assertEqual(self.classification("\n".join(record[1])), "unclassified")
+
+    def test_batch_skips_report_the_skip_status_and_xfails_pass(self):
+        cases = ["cupy_tests/test_x.py::T::a", "cupy_tests/test_x.py::T::b", "cupy_tests/test_x.py::T::c"]
+        events = (
+            self.phases(cases[0], setup="skipped")
+            + self.phases(cases[1], call="skipped", xfail=True)
+            + self.phases(cases[2], call="skipped")
+        )
+        status, output = self.run_batch(cases, events)
+        self.assertEqual(status, 0, output)
+        self.assertEqual([code for _, _, code in self.batch_records(output)], [SKIP_STATUS, 0, SKIP_STATUS])
+
+    def test_batch_failure_in_teardown_fails_the_case(self):
+        case = "cupy_tests/test_x.py::T::a"
+        events = [
+            {"event": "start", "nodeid": case},
+            {"event": "report", "when": "setup", "outcome": "passed"},
+            {"event": "report", "when": "call", "outcome": "passed"},
+            {"event": "report", "when": "teardown", "outcome": "failed", "text": "RuntimeError: teardown"},
+        ]
+        status, output = self.run_batch([case], events)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.batch_records(output)[0][2], 1)
+
     def stopped(self):
         with open(os.path.join(self.directory.name, "argv.json.stop")) as handle:
             return handle.read() != "False"
+
+    def test_selector_keeps_ids_pytest_cannot_resolve(self):
+        plugin = load_pytest_plugin()
+        identities = [
+            "cupy_tests/core_tests/test_ndarray.py::TestNdarrayTakeWithInt_param_1_{axis=None, indices=[0, 1]}::test_take",
+            "cupy_tests/logic_tests/test_type_test.py::TestIsFortran_param_0_{value=array([[1., 1.],\n       [1., 1.]])}::test",
+            "cupy_tests/core_tests/test_ndarray.py::TestSize::test_size_with_axis",
+        ]
+        selector = plugin.CaseSelector(identities[:2])
+        items = [types.SimpleNamespace(nodeid=identity) for identity in identities]
+        dropped = []
+        config = types.SimpleNamespace(hook=types.SimpleNamespace(pytest_deselected=lambda items: dropped.extend(items)))
+        selector.pytest_collection_modifyitems(config, items)
+        self.assertEqual([item.nodeid for item in items], identities[:2])
+        self.assertEqual([item.nodeid for item in dropped], identities[2:])
+
+    def test_unreported_entry_points_names_the_api_gap(self):
+        module = load_script()
+        absent, unreported = module.unreported_entry_points(
+            ["cuCtxCreate", "cuGraphMemTrim", "cuLaunchKernel"],
+            ["cuCtxCreate_v2", "cuLaunchKernel"],
+            ["cuGraphMemTrim"],
+        )
+        self.assertEqual(absent, ["cuGraphMemTrim"])
+        self.assertEqual(unreported, [])
 
     def test_inventory_log_parses_libcuda_entry_points(self):
         module = load_script()

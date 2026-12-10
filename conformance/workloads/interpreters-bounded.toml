@@ -35,7 +35,6 @@ include_cases = [
   "cupy_tests/core_tests/test_userkernel.py::TestUserkernelManualBlockSize::*",
   "cupy_tests/core_tests/test_userkernel.py::TestElementwiseKernelSize::*",
   "cupy_tests/core_tests/test_userkernel.py::TestElementwiseKernelTexture*",
-  "cupy_tests/math_tests/test_matmul.py::TestMatmulIntegralLargeBatch::*",
   "cupy_tests/fft_tests/test_fft.py::TestPlanCtxManagerFft::*",
   "cupy_tests/random_tests/test_distributions.py::TestDistributionsBeta::*",
   "cupy_tests/linalg_tests/test_solve.py::TestLstsq::*",

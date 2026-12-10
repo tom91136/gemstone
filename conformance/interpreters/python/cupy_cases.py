@@ -30,12 +30,25 @@ PACKAGE_MISMATCHES = (
 )
 
 
+ERROR_NAME = re.compile(r"(?:CUDA_ERROR_|cudaError(?=[A-Z]))([A-Za-z0-9_]+)")
+
+
+def error_name(text):
+    match = ERROR_NAME.search(text)
+    if not match:
+        return None
+    name = match.group(1)
+    if name.isupper() or "_" in name:
+        return name.upper()
+    return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", name).upper()
+
+
 def classify(text):
     if "no kernel image is available" in text or "invalid device function" in text:
         return "missing code for the target"
     if "CUDA_ERROR_NOT_FOUND" in text or "SYMBOL_NOT_FOUND" in text:
         return "missing entry point"
-    if re.search(r"CUDA_ERROR_[A-Z_]+", text):
+    if error_name(text):
         return "emulator defect"
     if any(pattern.search(text) for pattern in PACKAGE_MISMATCHES):
         return "package mismatch"
@@ -161,6 +174,32 @@ def parse_load_log(text):
     return sorted(resolved), sorted(missing)
 
 
+def driver_entry_points():
+    from cupy_backends.cuda.api import driver
+
+    helpers = {"check_status", "get_build_version"}
+    functions = [
+        name
+        for name in dir(driver)
+        if not name.startswith("_")
+        and name not in helpers
+        and callable(getattr(driver, name))
+        and not isinstance(getattr(driver, name), type)
+    ]
+    return sorted(f"cu{name[0].upper()}{name[1:]}" for name in functions)
+
+
+def unreported_entry_points(expected, resolved, missing):
+    def base(name):
+        return re.sub(r"_v[0-9]+$", "", name)
+
+    resolved = {base(name) for name in resolved}
+    missing = {base(name) for name in missing}
+    absent = sorted(set(expected) & missing)
+    unreported = sorted(set(expected) - resolved - missing)
+    return absent, unreported
+
+
 def loaded_libraries():
     pattern = re.compile(r"^lib(cuda|cudart|nvrtc|nvJitLink|cublas|cufft|curand|cusparse|cusolver|nvml)\b")
     names = set()
@@ -191,13 +230,23 @@ def inventory():
             print(f"{name}: {outcome}")
 
     resolved, missing = parse_load_log(log.getvalue())
+    expected = driver_entry_points()
+    absent, unreported = unreported_entry_points(expected, resolved, missing)
     libraries = loaded_libraries()
     print(f"driver libraries loaded: {', '.join(libraries) if libraries else 'none'}")
     print(f"entry points resolved by libcuda: {len(resolved)}")
     print(f"missing entry points resolved by libcuda: {len(missing)}")
     for name in missing:
         print(f"  {name}")
-    if missing:
+    print(f"driver entry points of the cupy API: {len(expected)}")
+    print(f"missing entry points of the cupy API: {len(absent)}")
+    for name in absent:
+        print(f"  {name}")
+    if unreported:
+        print(f"entry points of the cupy API that libcuda did not report: {len(unreported)}")
+        for name in unreported:
+            print(f"  {name}")
+    if absent:
         report("missing entry point")
         raise SystemExit(1)
 
@@ -269,26 +318,47 @@ class CaseMarkers:
             self.emit(f"conformance-case-end: {status}")
 
 
+def module_of(identity):
+    return identity.split("::", 1)[0]
+
+
+def selected_identities(path):
+    with open(path) as handle:
+        return [decode(line.rstrip("\n")) for line in handle if line.strip()]
+
+
 def run_batch(root, cases_path):
     import pytest
 
-    with open(cases_path) as handle:
-        identities = [decode(line.rstrip("\n")) for line in handle if line.strip()]
+    from cupy_cases_pytest import CaseSelector
+
+    identities = selected_identities(cases_path)
     stream = os.fdopen(os.dup(sys.stdout.fileno()), "w")
     os.chdir(root)
     plugins = ["-p", "no:cacheprovider", "-p", "no:terminal"]
-    pytest.main(["-c", PYTEST_CONFIG, "--rootdir", root, *plugins, *identities], plugins=[CaseMarkers(stream)])
+    modules = sorted({module_of(identity) for identity in identities})
+    pytest.main(
+        ["-c", PYTEST_CONFIG, "--rootdir", root, *plugins, *modules],
+        plugins=[CaseMarkers(stream), CaseSelector(identities)],
+    )
 
 
 def run_pytest(root, identity):
-    completed = subprocess.run(
-        pytest_command(root, "-q", "--no-header", decode(identity)),
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        env=pytest_environment(),
-        cwd=root,
-    )
+    identity = decode(identity)
+    descriptor, path = tempfile.mkstemp(prefix="cupy-selected-", suffix=".txt")
+    with os.fdopen(descriptor, "w") as handle:
+        handle.write(identity + "\n")
+    try:
+        completed = subprocess.run(
+            pytest_command(root, "-q", "--no-header", "-p", "cupy_cases_pytest", module_of(identity)),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            env=pytest_environment(CONFORMANCE_CUPY_SELECTED=path),
+            cwd=root,
+        )
+    finally:
+        os.unlink(path)
     sys.stdout.write(completed.stdout)
     if completed.returncode == 0:
         outcomes = pytest_outcomes(completed.stdout)
