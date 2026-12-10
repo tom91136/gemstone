@@ -148,7 +148,6 @@ def inventory():
     for name in loaded_libraries():
         print(f"loaded: {name}")
     referenced = driver_entry_points()
-    # cuFile is libcufile's API, shipped in the wheel beside the driver, not an entry point of libcuda.
     cufile = [name for name in referenced if name.startswith("cuFile")]
     driver = [name for name in referenced if not name.startswith("cuFile")]
     missing = [name for name in driver if not hasattr(library, name)]
@@ -369,8 +368,6 @@ def iter_tests(suite):
 
 
 def upstream_tests(module):
-    # The module carries common_utils.load_tests, which checks the tests came from the running script; the
-    # vendored module is loaded by this program instead, so the classes are collected directly.
     loader = unittest.TestLoader()
     tests = {}
     for name in dir(module):
