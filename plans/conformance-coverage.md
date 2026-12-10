@@ -16,6 +16,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 - The release tier `all` on emulated targets: the Level Zero CTS from about case 8896 (the earlier families are fixed, see item 1), the remaining 1 GB SVM variants (item 2), all `[release]` CUDA samples on `cuda-sass/sm_70`, `cuda-sass/sm_50` and metal `cuda-sass` (metal is a host with an RTX 5070 and gfx1150 that this lane cannot reach: blocked).
   2026-12-10: the `[release]` vendor CUDA sample workload (`vendor_cuda_*`, specs `[release]`) passed 27 of 27 on `cuda-sass/sm_50` in 969 s and 28 of 29 on `cuda-sass/sm_70` in 1550.4 s; `vendor_cuda_sample_globalToShmemAsyncCopy` timed out after 1200 s and needs triage.
 - `cuda-ptx/sm_70` emulated.
+  2026-12-10: the `[release]` vendor CUDA sample workload on `cuda-ptx/sm_70`, shard 0/2, passed 11 of 11 cases in 214.1 s.
 - A wide emulated pass over SASS programs after the warp partition changes (item 13) and the legacy address rewrite (item 8).
 - One report mentioned a `hip/gfx908` complete-profile failure at `conformance/artifacts/Assemble.cmake:263` (`artifacts/hip/gfx908/artifact.toml`) without a log. Checked: hip/gfx908 builds in shard `amd-4` (`Shards.cmake`), and in CI run 48251395005 that job succeeded, as did all 27 amd build shards; the failure is not reproducible in the current CI build.
 
