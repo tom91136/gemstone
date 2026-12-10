@@ -38,7 +38,6 @@ private object OperandDecoder {
     if (kind == OperandKind.LiteralString) stringEnd(opcode, words, offset)
     else if (kind == OperandKind.LiteralContextDependentNumber) words.size
     else if (kind == OperandKind.PairLiteralIntegerIdRef) {
-      // The literal's width is the selector's type width; the pair ends with its id.
       widths.get(selector) match {
         case None        => throw Invalid(InstructionDecodeError.UnknownSelectorWidth(opcode, selector.raw))
         case Some(width) =>

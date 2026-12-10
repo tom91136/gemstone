@@ -150,6 +150,49 @@ class StructureSuite extends Suite {
       Endianness.Little
     )
     assert(rules(module).contains("L0.id.bound"))
+    val negative = Module(
+      header(2),
+      Vec(Instruction.TypeVoid(operand(OperandKind.IdResult, Int.MinValue))),
+      Endianness.Little
+    )
+    assert(rules(negative).contains("L0.id.bound"))
+  }
+
+  test("a line instruction between functions is accepted") {
+    accepted(
+      moduleOf(
+        Seq(
+          "OpCapability Shader",
+          "OpMemoryModel Logical GLSL450",
+          """%file = OpString "file"""",
+          "%void = OpTypeVoid",
+          "%fn = OpTypeFunction %void",
+          "%first = OpFunction %void None %fn",
+          "%first_entry = OpLabel",
+          "OpReturn",
+          "OpFunctionEnd",
+          "OpLine %file 0 0",
+          "%second = OpFunction %void None %fn",
+          "%second_entry = OpLabel",
+          "OpReturn",
+          "OpFunctionEnd"
+        )
+      )
+    )
+  }
+
+  test("a graph constant may appear in the types section") {
+    accepted(
+      moduleOf(
+        Seq(
+          "OpCapability GraphARM",
+          "OpExtension \"SPV_ARM_graph\"",
+          "OpMemoryModel Logical GLSL450",
+          "%int = OpTypeInt 32 0",
+          "%constant = OpGraphConstantARM %int 7"
+        )
+      )
+    )
   }
 
   test("an id must be defined somewhere in the module") {

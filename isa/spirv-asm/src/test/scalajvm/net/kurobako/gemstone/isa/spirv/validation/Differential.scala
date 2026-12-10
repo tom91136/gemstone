@@ -118,10 +118,11 @@ object Differential {
       if (declares(module, Capability.Linkage)) Verdict.GemstoneWrong else Verdict.SpirvValMisses
     case Validation.Issue.MissingOpenCLMemoryModel | Validation.Issue.MissingGLSL450MemoryModel =>
       Verdict.SpirvValMisses
-    case Validation.Issue.InvalidHeader(_)      => Verdict.SpirvValMisses
-    case Validation.Issue.UnsupportedVersion(_) => Verdict.SpecificationAmbiguous
-    case Validation.Issue.InvalidOperand(_)     => Verdict.SpecificationAmbiguous
-    case Validation.Issue.InvalidRule(_)        => Verdict.SpirvValMisses
+    case Validation.Issue.InvalidHeader(_)       => Verdict.SpirvValMisses
+    case Validation.Issue.UnsupportedVersion(_)  => Verdict.SpecificationAmbiguous
+    case Validation.Issue.InvalidOperand(_)      => Verdict.SpecificationAmbiguous
+    case Validation.Issue.InvalidRule(violation) =>
+      if (violation.rule.startsWith("L1.")) Verdict.SpirvValMisses else Verdict.GemstoneWrong
   }
 
   private def capability(module: Module, capability: Int): Verdict = {

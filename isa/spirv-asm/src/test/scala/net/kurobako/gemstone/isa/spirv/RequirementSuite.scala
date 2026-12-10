@@ -135,8 +135,6 @@ class RequirementSuite extends Suite {
   }
 
   test("a ClipDistance builtin needs its capability, which spirv-val 2026.2 misses") {
-    // cuda_samples_11_8/Samples/5_Domain_Specific/simpleVulkan/vert.spv is accepted by spirv-val and
-    // rejected here for this requirement
     val text =
       """OpCapability Shader
         |OpMemoryModel Logical GLSL450

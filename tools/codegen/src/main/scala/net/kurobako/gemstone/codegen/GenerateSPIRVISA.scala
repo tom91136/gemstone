@@ -862,22 +862,32 @@ object GenerateSPIRVISA {
       s"OperandConstraint.OneOf(Vec(${values.map(value => s"${value}L").mkString(", ")}))"
   }
 
-  /** Instructions that declare a type or constant, whatever class the grammar files them under. */
-  private def constantOrTypeSection(entry: Entry): Option[String] =
-    Option.when(
-      entry.name.startsWith("OpType") || entry.name.startsWith("OpConstant") ||
-        entry.name.startsWith("OpSpecConstant")
-    )("Types")
-
   private def renderLayout(grammar: Grammar): String = {
     val byName   = grammar.entries.toVector.flatMap(entry => (entry.name +: entry.aliases).map(_.raw -> entry)).toMap
     val explicit = SPIRVLayout.sections.foldLeft(Map.empty[String, String]) { (placed, section) =>
       section.opcodes.foldLeft(placed) { (placed, name) =>
-        val entry = byName.getOrElse(name, throw IllegalArgumentException(s"unknown layout opcode $name"))
-        placed.get(entry.name.raw).foreach(previous =>
-          throw IllegalArgumentException(s"${entry.name} is in both $previous and ${section.caseName}")
-        )
-        placed.updated(entry.name.raw, section.caseName)
+        byName.get(name) match {
+          case None        => placed
+          case Some(entry) =>
+            placed.get(entry.name.raw).foreach(previous =>
+              throw IllegalArgumentException(s"${entry.name} is in both $previous and ${section.caseName}")
+            )
+            placed.updated(entry.name.raw, section.caseName)
+        }
+      }
+    }
+    val typeOrConstant = SPIRVLayout.typeOrConstantOpcodes.foldLeft(Map.empty[String, String]) { (placed, name) =>
+      byName.get(name) match {
+        case None        => placed
+        case Some(entry) =>
+          require(
+            entry.grammarClass != "Type-Declaration" && entry.grammarClass != "Constant-Creation",
+            s"${entry.name} is already placed by its grammar class"
+          )
+          placed.get(entry.name.raw).foreach(previous =>
+            throw IllegalArgumentException(s"${entry.name} is in both $previous and Types")
+          )
+          placed.updated(entry.name.raw, "Types")
       }
     }
     val inFunction = Set("OpLine", "OpNoLine")
@@ -888,7 +898,7 @@ object GenerateSPIRVISA {
     val rows = grammar.entries.toVector.flatMap { entry =>
       explicit.get(entry.name.raw)
         .orElse(SPIRVLayout.sectionByClass.get(entry.grammarClass))
-        .orElse(constantOrTypeSection(entry))
+        .orElse(typeOrConstant.get(entry.name.raw))
         .map(section => s"${entry.opcode} -> Section.$section")
     }
     val cases = SPIRVLayout.sections.map(section => s"    case ${section.caseName}").mkString("\n")
@@ -912,18 +922,19 @@ object GenerateSPIRVISA {
 
   private def renderForwardReferences(grammar: Grammar): String = {
     val byName = grammar.entries.toVector.flatMap(entry => (entry.name +: entry.aliases).map(_.raw -> entry)).toMap
-    val rows   = SPIRVForwardReferences.byOpcode.map { (name, allowance) =>
-      val entry   = byName.getOrElse(name, throw IllegalArgumentException(s"unknown forward reference opcode $name"))
-      val written = allowance match {
-        case SPIRVForwardReferences.Allowance.AllIds          => "Allowance.AllIds"
-        case SPIRVForwardReferences.Allowance.IdsAfter(index) =>
-          require(index >= 0 && index < entry.operands.size, s"$name has no operand $index")
-          s"Allowance.IdsAfter($index)"
-        case SPIRVForwardReferences.Allowance.IdAt(index) =>
-          require(index >= 0 && index < entry.operands.size, s"$name has no operand $index")
-          s"Allowance.IdAt($index)"
+    val rows   = SPIRVForwardReferences.byOpcode.flatMap { (name, allowance) =>
+      byName.get(name).map { entry =>
+        val written = allowance match {
+          case SPIRVForwardReferences.Allowance.AllIds          => "Allowance.AllIds"
+          case SPIRVForwardReferences.Allowance.IdsAfter(index) =>
+            require(index >= 0 && index < entry.operands.size, s"$name has no operand $index")
+            s"Allowance.IdsAfter($index)"
+          case SPIRVForwardReferences.Allowance.IdAt(index) =>
+            require(index >= 0 && index < entry.operands.size, s"$name has no operand $index")
+            s"Allowance.IdAt($index)"
+        }
+        s"${entry.opcode} -> $written"
       }
-      s"${entry.opcode} -> $written"
     }
     GeneratedHeader.scala("from SPIR-V specification 2.4 and SPIRV-Tools source/operand.cpp") +
       s"""|package net.kurobako.gemstone.isa.spirv

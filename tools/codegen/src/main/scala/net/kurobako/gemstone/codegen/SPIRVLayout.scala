@@ -41,4 +41,20 @@ object SPIRVLayout {
     "Type-Declaration"  -> "Types",
     "Constant-Creation" -> "Types"
   )
+
+  /** Instructions SPIRV-Tools places in the types section as types or constants although the grammar files them under
+    * another class (`spvOpcodeGeneratesType` and `spvOpcodeIsConstant` in `source/opcode.cpp`), and
+    * `OpConstantPipeStorage`, which the specification files under constant creation but SPIRV-Tools' layout switch
+    * misses.
+    */
+  val typeOrConstantOpcodes: Vector[String] = Vector(
+    "OpTypeNodePayloadArrayAMDX",
+    "OpAsmTargetINTEL",
+    "OpAsmINTEL",
+    "OpConstantFunctionPointerINTEL",
+    "OpConstantPipeStorage",
+    "OpConstantStringAMDX",
+    "OpGraphConstantARM",
+    "OpSpecConstantStringAMDX"
+  )
 }

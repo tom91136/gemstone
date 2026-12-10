@@ -17,12 +17,69 @@ private[spirv] object RequirementCheck {
       _.enumerants.map(enumerant => enumerant.value.toInt -> enumerant.name.raw).toMap
     )
 
+  private val enumerantsByKind: Array[Vec[OperandEnumerant]] =
+    OperandKind.values.map(kind =>
+      Instruction.operandKinds.get(kind).fold(Vec.empty[OperandEnumerant])(_.enumerants)
+    )
+
   private def detail(value: String): NonEmpty[String] = value.unsafe[NonEmpty[String]]
 
   private def capabilityList(values: Vec[Int]): String =
     values.map(value => capabilityNames.getOrElse(value, value.toString)).mkString(" or ")
 
   private def versionText(value: Int): String = s"${value / 256}.${value % 256}"
+
+  private enum Failure derives CanEqual {
+    case Capability(capabilities: Vec[Int])
+    case Extension(minVersion: Int, extensions: Vec[String])
+    case Version(minVersion: Int)
+    case Removed(lastVersion: Int)
+  }
+
+  private def failure(
+      minVersion: Int,
+      lastVersion: Int,
+      capabilities: Vec[Int],
+      extensions: Vec[String],
+      capabilitySuffices: Boolean,
+      enforceCapabilities: Boolean,
+      facts: ModuleFacts
+  ): Option[Failure] = {
+    val hasCapability = capabilities.isEmpty || facts.capabilities.any(capabilities)
+    if (enforceCapabilities && !hasCapability) Some(Failure.Capability(capabilities))
+    else if (lastVersion < facts.version) Some(Failure.Removed(lastVersion))
+    else if (!(capabilitySuffices && capabilities.nonEmpty && hasCapability)) {
+      if (minVersion > facts.version && !facts.hasAnyExtension(extensions)) {
+        if (extensions.nonEmpty) Some(Failure.Extension(minVersion, extensions))
+        else Some(Failure.Version(minVersion))
+      } else if (minVersion == -1 && extensions.nonEmpty && !facts.hasAnyExtension(extensions))
+        Some(Failure.Extension(-1, extensions))
+      else None
+    } else None
+  }
+
+  private def report(
+      result: mutable.Builder[RuleViolation, Vec[RuleViolation]],
+      index: Int,
+      opcode: String,
+      operand: String,
+      failure: Failure
+  ): Unit = {
+    val target          = if (operand.isEmpty) opcode else s"$opcode $operand"
+    val (rule, message) = failure match {
+      case Failure.Capability(capabilities) =>
+        "L1.capability" -> s"requires one of these capabilities: ${capabilityList(capabilities)}"
+      case Failure.Extension(minVersion, extensions) if minVersion == -1 =>
+        "L1.extension" -> s"requires one of these extensions: ${extensions.mkString(" or ")}"
+      case Failure.Extension(minVersion, extensions) =>
+        "L1.extension" ->
+          (s"requires SPIR-V ${versionText(minVersion)} or later, or one of these extensions: " +
+            extensions.mkString(" or "))
+      case Failure.Version(minVersion)  => "L1.version" -> s"requires SPIR-V ${versionText(minVersion)} or later"
+      case Failure.Removed(lastVersion) => "L1.version" -> s"requires SPIR-V ${versionText(lastVersion)} or earlier"
+    }
+    result += RuleViolation(index, rule, source, detail(s"$target $message"))
+  }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private final class Visitor(
@@ -38,43 +95,39 @@ private[spirv] object RequirementCheck {
       index = at
     }
 
-    private def checkEnumerant(kind: OperandKind, enumerant: OperandEnumerant): Unit =
-      check(
-        index,
-        instruction.opcode.raw,
-        s"$kind.${enumerant.name}",
-        enumerant.minVersion,
-        enumerant.lastVersionValue,
-        if (kind == OperandKind.Capability) Vec.empty[Int] else enumerant.capabilities,
-        enumerant.extensions,
-        capabilitySuffices = false,
-        enforceCapabilities,
-        facts,
-        result
-      )
-
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-    def apply(kind: OperandKind, words: Vec[Word], offset: Int, position: Int): Unit =
-      Instruction.operandKinds.get(kind).foreach { info =>
-        val word = words(offset).toUnsigned.toLong
-        if (kind.category == OperandKind.Category.ValueEnum) {
-          var enumerantIndex = 0
-          while (enumerantIndex < info.enumerants.length) {
-            val enumerant = info.enumerants(enumerantIndex)
-            if (enumerant.value == word) checkEnumerant(kind, enumerant)
-            enumerantIndex += 1
-          }
-        } else if (kind.category == OperandKind.Category.BitEnum) {
-          var enumerantIndex = 0
-          while (enumerantIndex < info.enumerants.length) {
-            val enumerant = info.enumerants(enumerantIndex)
-            val selected  =
-              if (enumerant.value == 0) word == 0 else (word & enumerant.value) == enumerant.value
-            if (selected) checkEnumerant(kind, enumerant)
-            enumerantIndex += 1
+    def apply(kind: OperandKind, words: Vec[Word], offset: Int, position: Int): Unit = {
+      val enumerants     = enumerantsByKind(kind.ordinal)
+      val word           = words(offset).toUnsigned.toLong
+      val valueEnum      = kind.category == OperandKind.Category.ValueEnum
+      val bitEnum        = kind.category == OperandKind.Category.BitEnum
+      var enumerantIndex = 0
+      while (enumerantIndex < enumerants.length) {
+        val enumerant = enumerants(enumerantIndex)
+        val selected  =
+          if (valueEnum) enumerant.value == word
+          else if (bitEnum) {
+            if (enumerant.value == 0) word == 0 else (word & enumerant.value) == enumerant.value
+          } else false
+        if (selected) {
+          val capabilities =
+            if (kind == OperandKind.Capability) Vec.empty[Int] else enumerant.capabilities
+          failure(
+            enumerant.minVersion,
+            enumerant.lastVersionValue,
+            capabilities,
+            enumerant.extensions,
+            capabilitySuffices = false,
+            enforceCapabilities,
+            facts
+          ) match {
+            case Some(found) => report(result, index, instruction.opcode.raw, s"$kind.${enumerant.name}", found)
+            case None        =>
           }
         }
+        enumerantIndex += 1
       }
+    }
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -91,21 +144,22 @@ private[spirv] object RequirementCheck {
       val instruction  = instructions(index)
       val opcode       = instruction.opcode.raw
       val opcodeNumber = instruction.opcodeNumber.toInt
-      InstructionRequirements.all.get(opcodeNumber).foreach { requirements =>
-        check(
-          index,
-          opcode,
-          "",
-          requirements.minVersion,
-          requirements.lastVersionValue,
-          requirements.capabilityValues,
-          requirements.extensions,
-          capabilitySuffices =
-            opcodeNumber != Instruction.Definition.TerminateInvocation.opcodeNumber.toInt,
-          enforceCapabilities,
-          facts,
-          result
-        )
+      InstructionRequirements.all.get(opcodeNumber) match {
+        case Some(requirements) =>
+          failure(
+            requirements.minVersion,
+            requirements.lastVersionValue,
+            requirements.capabilityValues,
+            requirements.extensions,
+            capabilitySuffices =
+              opcodeNumber != Instruction.Definition.TerminateInvocation.opcodeNumber.toInt,
+            enforceCapabilities,
+            facts
+          ) match {
+            case Some(found) => report(result, index, opcode, "", found)
+            case None        =>
+          }
+        case None =>
       }
       visitor.start(instruction, index)
       val operands = instruction.operands
@@ -132,40 +186,5 @@ private[spirv] object RequirementCheck {
       index += 1
     }
     result.result()
-  }
-
-  private def check(
-      index: Int,
-      opcode: String,
-      operand: String,
-      minVersion: Int,
-      lastVersion: Int,
-      capabilities: Vec[Int],
-      extensions: Vec[String],
-      capabilitySuffices: Boolean,
-      enforceCapabilities: Boolean,
-      facts: ModuleFacts,
-      result: mutable.Builder[RuleViolation, Vec[RuleViolation]]
-  ): Unit = {
-    def target: String                              = if (operand.isEmpty) opcode else s"$opcode $operand"
-    def report(rule: String, message: String): Unit =
-      result += RuleViolation(index, rule, source, detail(message))
-    val hasCapability = capabilities.isEmpty || facts.capabilities.any(capabilities)
-    if (enforceCapabilities && !hasCapability)
-      report("L1.capability", s"$target requires one of these capabilities: ${capabilityList(capabilities)}")
-    else if (lastVersion < facts.version)
-      report("L1.version", s"$target requires SPIR-V ${versionText(lastVersion)} or earlier")
-    else if (!(capabilitySuffices && capabilities.nonEmpty && hasCapability)) {
-      if (minVersion > facts.version && !facts.hasAnyExtension(extensions)) {
-        if (extensions.nonEmpty)
-          report(
-            "L1.extension",
-            s"$target requires SPIR-V ${versionText(minVersion)} or later, or one of these extensions: " +
-              extensions.mkString(" or ")
-          )
-        else report("L1.version", s"$target requires SPIR-V ${versionText(minVersion)} or later")
-      } else if (minVersion == -1 && extensions.nonEmpty && !facts.hasAnyExtension(extensions))
-        report("L1.extension", s"$target requires one of these extensions: ${extensions.mkString(" or ")}")
-    }
   }
 }

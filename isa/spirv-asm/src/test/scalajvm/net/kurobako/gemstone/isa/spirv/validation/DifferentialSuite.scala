@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv.validation
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.isa.spirv.*
 import net.kurobako.gemstone.isa.spirv.asm.Parser
@@ -123,6 +124,16 @@ class DifferentialSuite extends Suite {
       Verdict.SpecificationAmbiguous
     )
     assertEquals(Differential.rejection(module, Vec(Validation.Issue.MissingKernelCapability)), Verdict.GemstoneWrong)
+  }
+
+  test("rule verdicts follow the rule's backing") {
+    val module                             = parse(compute)
+    def rule(id: String): Validation.Issue =
+      Validation.Issue.InvalidRule(Validation.RuleViolation(0, id, "test", "detail".unsafe[NonEmpty[String]]))
+    assertEquals(Differential.rejection(module, Vec(rule("L1.capability"))), Verdict.SpirvValMisses)
+    assertEquals(Differential.rejection(module, Vec(rule("L1.version"))), Verdict.SpirvValMisses)
+    assertEquals(Differential.rejection(module, Vec(rule("L0.layout.section"))), Verdict.GemstoneWrong)
+    assertEquals(Differential.rejection(module, Vec(rule("L0.id.forward"))), Verdict.GemstoneWrong)
   }
 
   test("the mutation cap spreads across mutation kinds") {
