@@ -119,7 +119,7 @@ TEST_CASE("HIP device reports the shared memory opt-in limit", "[hip]") {
   CHECK((properties.sharedMemPerBlockOptin == gemstone::hsa::GroupMemoryBytes));
   int optin = 0;
   REQUIRE((hipDeviceGetAttribute(&optin, hipDeviceAttributeSharedMemPerBlockOptin, 0) == hipSuccess));
-  CHECK((optin == static_cast<int>(gemstone::hsa::GroupMemoryBytes)));
+  CHECK((std::cmp_equal(optin, gemstone::hsa::GroupMemoryBytes)));
 }
 
 TEST_CASE("HIP module function lookups of a missing symbol report it not found", "[hip]") {
