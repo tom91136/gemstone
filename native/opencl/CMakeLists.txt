@@ -26,6 +26,10 @@ set_target_properties(gemstone_opencl PROPERTIES
   SOVERSION 1
 )
 
+set(gemstone_opencl_vendors "${CMAKE_BINARY_DIR}/opencl/vendors")
+file(MAKE_DIRECTORY "${gemstone_opencl_vendors}")
+file(GENERATE OUTPUT "${gemstone_opencl_vendors}/gemstone.icd" CONTENT "$<TARGET_SONAME_FILE_NAME:gemstone_opencl>\n")
+
 if(BUILD_TESTING)
   gemstone_boundary_test(PLATFORM opencl CASES openclCases INCLUDE_DIRECTORIES "${OPENCL_INCLUDE_DIR}"
     DEFINITIONS CL_TARGET_OPENCL_VERSION=300)
@@ -80,6 +84,10 @@ if(BUILD_TESTING)
 
   gemstone_opencl_test(gemstone_opencl_partition test/partition.cpp)
   gemstone_discover_tests(gemstone_opencl_partition TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 60 ${gemstone_opencl_test_environment})
+
+  gemstone_opencl_test(gemstone_opencl_icd_vendors test/icd_vendors.cpp ${CMAKE_DL_LIBS})
+  target_compile_definitions(gemstone_opencl_icd_vendors PRIVATE GEMSTONE_OPENCL_VENDORS_DIRECTORY="${gemstone_opencl_vendors}")
+  gemstone_discover_tests(gemstone_opencl_icd_vendors TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 30)
 
   add_executable(gemstone_opencl_concurrent_atomics test/concurrent_atomics.cpp)
   target_include_directories(gemstone_opencl_concurrent_atomics SYSTEM PRIVATE "${OPENCL_INCLUDE_DIR}")

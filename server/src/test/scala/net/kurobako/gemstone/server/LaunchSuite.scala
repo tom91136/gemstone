@@ -93,10 +93,18 @@ class LaunchSuite extends Suite {
     assertEquals(environment.set("LD_PRELOAD"), preload.mkString(":"))
     assertEquals(environment.set("LD_LIBRARY_PATH"), s"$root:${root.resolve("vulkan")}:/vendor/lib")
     assertEquals(environment.set("OCL_ICD_FILENAMES"), library(API.OpenCL).toString)
-    assertEquals(environment.set("OCL_ICD_VENDORS"), library(API.OpenCL).toString)
+    assertEquals(environment.set("OCL_ICD_VENDORS"), s"${root.resolve("opencl").resolve("vendors")}/")
     assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(API.LevelZero).toString)
     assertEquals(environment.set(env.RpcEndpoint), s"$endpoint")
     assertEquals(environment.set(env.RpcClientId), s"$client")
+  }
+
+  test("the OpenCL environment serves both ICD loader conventions") {
+    val environment = Launch.prepareEnvironment(selected(API.OpenCL), root, endpoint, client, Map.empty)
+    assertEquals(environment.set("OCL_ICD_FILENAMES"), library(API.OpenCL).toString)
+    val vendors = environment.set("OCL_ICD_VENDORS")
+    assert(vendors.endsWith("/"))
+    assertEquals(Path.of(vendors), root.resolve("opencl").resolve("vendors"))
   }
 
   test("Vulkan loader directory is absent when Vulkan is not selected") {
