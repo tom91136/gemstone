@@ -52,6 +52,13 @@ class SharedMemorySuite extends Suite {
     )
   }
 
+  test("sm_86 LDGSTS accepts the constant cache policy modifier") {
+    wraps("sharedUniformCopyConstantSm86", 86, shared = 256, output = 256, wrap = -128, Some(range(2100, 32)))(
+      wrapped =>
+        if (wrapped) range(2100, 32) ++ range(1100, 32) else range(100, 32) ++ range(2100, 32)
+    )
+  }
+
   for (
     (store, listing, sm) <- Vec(
       ("STS.U8", "sharedUniformStoreSm86Patched", 86),

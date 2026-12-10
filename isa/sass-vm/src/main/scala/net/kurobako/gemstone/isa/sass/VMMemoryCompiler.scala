@@ -21,6 +21,7 @@ private object VMMemoryCompiler {
     Modifier.`128`,
     Modifier.`64`,
     Modifier.LTC128B,
+    Modifier.CONSTANT,
     Modifier.ZFILL
   )
   private val prefetchModifiers     = Set(Modifier.E, Modifier.PF1, Modifier.PF2)

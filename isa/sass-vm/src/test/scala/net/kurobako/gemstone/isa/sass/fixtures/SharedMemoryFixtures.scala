@@ -621,6 +621,44 @@ object SharedMemoryFixtures {
         |        /*0180*/                   EXIT ;
         |.L_x_1:
         |""".stripMargin,
+    "sharedUniformCopyConstantSm86" ->
+      """//--------------------- .text.probe               --------------------------
+        |	.section	.text.probe,"ax",@progbits
+        |	.sectioninfo	@"SHI_REGISTERS=16"
+        |	.align	128
+        |        .global         probe
+        |        .type           probe,@function
+        |        .size           probe,(.L_x_1 - probe)
+        |        .other          probe,@"STO_CUDA_ENTRY STV_DEFAULT"
+        |probe:
+        |.text.probe:
+        |        /*0000*/                   ULDC.64 UR6, c[0x0][0x170] ;
+        |        /*0010*/                   S2R R13, SR_TID.X ;
+        |        /*0020*/                   MOV R4, 0x4 ;
+        |        /*0030*/                   ULDC.64 UR4, c[0x0][0x118] ;
+        |        /*0040*/                   IADD3 R0, R13, 0x64, RZ ;
+        |        /*0050*/                   IMAD.WIDE.U32 R2, R13.reuse, R4.reuse, c[0x0][0x168] ;
+        |        /*0060*/                   IADD3 R6, R13.reuse, 0x44c, RZ ;
+        |        /*0070*/                   SHF.L.U32 R7, R13.reuse, 0x2, RZ ;
+        |        /*0080*/                   STS [R13.X4], R0 ;
+        |        /*0090*/                   IMAD.WIDE.U32 R4, R13, R4, c[0x0][0x160] ;
+        |        /*00a0*/                   STS [R13.X4+0x80], R6 ;
+        |        /*00b0*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+        |        /*00c0*/              @!PT LDS RZ, [RZ] ;
+        |        /*00d0*/              @!PT LDS RZ, [RZ] ;
+        |        /*00e0*/              @!PT LDS RZ, [RZ] ;
+        |        /*00f0*/                   LDGSTS.E.BYPASS.LTC128B.CONSTANT [R7+UR6+0x80], [R2.64] ;
+        |        /*0100*/                   LDGDEPBAR ;
+        |        /*0110*/                   LDGDEPBAR ;
+        |        /*0120*/                   DEPBAR.LE SB0, 0x0 ;
+        |        /*0130*/                   BAR.SYNC.DEFER_BLOCKING 0x0 ;
+        |        /*0140*/                   LDS R9, [R13.X4] ;
+        |        /*0150*/                   LDS R11, [R13.X4+0x80] ;
+        |        /*0160*/                   STG.E [R4.64], R9 ;
+        |        /*0170*/                   STG.E [R4.64+0x80], R11 ;
+        |        /*0180*/                   EXIT ;
+        |.L_x_1:
+        |""".stripMargin,
     "sharedUniformStoreSm86Patched" ->
       """//--------------------- .text.probe               --------------------------
         |	.section	.text.probe,"ax",@progbits
