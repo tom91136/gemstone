@@ -473,7 +473,7 @@ private[isa] class NvidiaMachineRender(names: Names, guard: Option[Term])
       )
     ) ++ next
 
-  inline def mbarrierTest(lane: Unit, barrier: Term, phase: Term, parity: Boolean)(
+  inline def mbarrierTest(lane: Unit, barrier: Term, phase: Term, blocking: Boolean, parity: Boolean)(
       inline next: Term => Term.Steps
   ): Term.Steps = {
     val completed = names.temporary()

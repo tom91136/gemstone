@@ -9,7 +9,7 @@ import net.kurobako.gemstone.string.*
   */
 object TimingReport {
 
-  val Schema: Int = 1
+  val Schema: Int = 2
 
   private def located(instruction: ProfileStream.Instruction): String =
     instruction.function.fold("")(name => s"${name.raw} ") +
@@ -45,7 +45,11 @@ object TimingReport {
       )
     }
     if (counters.waits > 0L)
-      launch("waits") = ujson.Obj("count" -> counters.waits.toDouble, "blockedCycles" -> counters.waitCycles.toDouble)
+      launch("waits") = ujson.Obj(
+        "count"         -> counters.waits.toDouble,
+        "blockedCycles" -> counters.waitCycles.toDouble,
+        "timeouts"      -> counters.timeouts.toDouble
+      )
     if (counters.truncated) launch("truncated") = true
     val instructions = result.instructions.zipWithIndex.collect {
       case (value, index) if value.issues > 0L =>
@@ -78,8 +82,10 @@ object TimingReport {
       lines += f"async: ${counters.transfers}%d transfers, ${counters.transferBytes}%d bytes, overlap " +
         f"${counters.overlap * 100.0}%.1f%% of ${counters.asyncCycles}%d async cycles, at most " +
         s"${counters.concurrency} in flight over ${counters.buffers} buffers"
-    if (counters.waits > 0L)
-      lines += f"waits: ${counters.waits}%d, ${counters.waitCycles}%d cycles blocked"
+    if (counters.waits > 0L) {
+      val timedOut = if (counters.timeouts > 0L) s", ${counters.timeouts} timed out" else ""
+      lines += f"waits: ${counters.waits}%d, ${counters.waitCycles}%d cycles blocked$timedOut"
+    }
     if (counters.truncated) lines += "truncated: the replay hit its cycle limit"
     counters.ranked.foreach((stall, cycles) => lines += f"stall ${stallName(stall)}: $cycles%d cycles")
     val held = result.ranked

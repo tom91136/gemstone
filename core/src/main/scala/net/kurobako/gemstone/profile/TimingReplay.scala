@@ -95,6 +95,7 @@ object TimingReplay {
       transferBytes: Long,
       waits: Long,
       waitCycles: Long,
+      timeouts: Long,
       concurrency: Int,
       buffers: Int,
       truncated: Boolean
@@ -144,8 +145,7 @@ object TimingReplay {
 
   private val PipeCount = Pipe.values.length
 
-  /** Wait-counter classes a memory operation can belong to: the nine of [[AsyncKind.WaitCounter]]. */
-  private val CounterClasses = 9
+  private val CounterClasses = WaitCounter.values.length
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class Warp(val index: Int, val partition: Int, val workgroup: Coordinates, val steps: Vec[Step]) {
@@ -164,8 +164,8 @@ object TimingReplay {
   private sealed trait Block
   private case class WaitBarrier(target: Long, phase: Long, deadline: Long) extends Block
   private case class WaitGroups(count: Long)                                extends Block
-  private case class WaitCounter(counter: Int, count: Long)                 extends Block
-  private case class Parked(target: Long)                                   extends Block
+  private case class WaitingCounter(counter: WaitCounter, count: Long)      extends Block
+  private case class Parked(target: Long, phase: Long)                      extends Block
 
   /** One mbarrier's state: the arrival count a phase expects (from `mbarrier.init`), the arrivals and transaction bytes
     * it has seen, and the phases it completed. A phase completes when its arrivals and its transaction bytes are both
@@ -179,7 +179,13 @@ object TimingReplay {
     var completed: Long        = 0L
     var phase: Long            = 0L
 
-    def init(count: Long): Unit = expectedArrivals = math.max(1L, count)
+    def init(count: Long): Unit = {
+      expectedArrivals = math.max(1L, count)
+      arrivals = 0L
+      expected = 0L
+      completed = 0L
+      phase = 0L
+    }
 
     def arrive(count: Long, bytes: Long): Unit = {
       arrivals += count
@@ -205,22 +211,31 @@ object TimingReplay {
         phase += 1L
       }
 
-    /** Whether a wait for `waiting` has been satisfied: a parity wait passes once the phase of that parity completed,
-      * and a plain phase wait once that phase completed.
+    /** Whether a wait for the parity `waiting` has been satisfied: the current phase parity differs from it, whether
+      * the parity came from the `.parity` form or from an mbarrier state token.
       */
-    def satisfied(waiting: Long): Boolean =
-      if (waiting < 2L) phase > waiting && phase % 2L != waiting else phase > waiting
+    def satisfied(waiting: Long): Boolean = phase % 2L != waiting
   }
 
-  /** One workgroup barrier: the warps that arrived in each phase. A phase releases when every warp of the workgroup
-    * still running has arrived, and the next arrival starts the next phase.
+  /** One workgroup barrier: the phase and the warps that arrived in it. A phase releases when every warp of the
+    * workgroup still running has arrived; a warp that arrives once a phase is complete starts the next one, and waiters
+    * of the completed phase are released by their phase number, not by the arrival set.
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class ParkState {
+    var phase: Long       = 0L
     var arrived: Set[Int] = Set.empty
 
-    def arrive(warp: Int, complete: Boolean): Unit =
-      arrived = if (complete) Set(warp) else arrived + warp
+    def complete(live: Set[Int]): Boolean = arrived.nonEmpty && live.subsetOf(arrived)
+
+    def arrive(warp: Int, live: Set[Int]): Long = {
+      if (complete(live)) {
+        phase += 1L
+        arrived = Set.empty
+      }
+      arrived += warp
+      phase
+    }
   }
 
   private final class Demand(val resource: Int, val cycles: Long, val source: Architecture.Source)
@@ -445,12 +460,11 @@ object TimingReplay {
     val barriers: mutable.Map[(Coordinates, Long), BarrierState] = mutable.Map.empty
     val parks: mutable.Map[(Coordinates, Long), ParkState]       = mutable.Map.empty
 
-    val barrierDone: mutable.ArrayBuffer[(Long, Coordinates, Long, Long, Long)] = mutable.ArrayBuffer.empty
-    val transferEnds: mutable.ArrayBuffer[Long]                                 = mutable.ArrayBuffer.empty
+    val barrierDone: mutable.PriorityQueue[(Long, Coordinates, Long, Long, Long)] =
+      mutable.PriorityQueue.empty(using Ordering.by[(Long, Coordinates, Long, Long, Long), Long](_._1).reverse)
+    val transferEnds: mutable.PriorityQueue[Long]     = mutable.PriorityQueue.empty(using Ordering.Long.reverse)
     val groupFlight: Array[mutable.ArrayBuffer[Long]] = Array.fill(warps.size)(mutable.ArrayBuffer.empty)
     val groupDone: Array[mutable.ArrayBuffer[Long]]   = Array.fill(warps.size)(mutable.ArrayBuffer.empty)
-    var barrierHead                                   = 0
-    var transferHead                                  = 0
     var asyncBusy                                     = 0L
 
     val entries        = mutable.ArrayBuffer.empty[Entry]
@@ -464,6 +478,7 @@ object TimingReplay {
     var transferBytes  = 0L
     var waits          = 0L
     var waitCycles     = 0L
+    var timeouts       = 0L
     var concurrency    = 0
     var buffers        = Set.empty[(Long, Long)]
     var carry          = 0.0
@@ -518,17 +533,27 @@ object TimingReplay {
     def blockedNow(block: Block, warp: Warp, t: Long): Boolean = block match {
       case WaitBarrier(target, phase, deadline) =>
         t < deadline && !barrier((warp.workgroup, target)).satisfied(phase)
-      case WaitGroups(count)                  => groupDone(warp.index).count(_ > t) > count
-      case WaitCounter(classOfCounter, count) => warp.outstanding(classOfCounter).count(_ > t) > count
-      case Parked(target)                     =>
-        val arrived = park((warp.workgroup, target)).arrived
-        warps.exists(other => !other.done && same(other.workgroup, warp.workgroup) && !arrived.contains(other.index))
+      case WaitGroups(count)              => groupDone(warp.index).count(_ > t) > count
+      case WaitingCounter(counter, count) => warp.outstanding(counter.ordinal).count(_ > t) > count
+      case Parked(target, phase)          =>
+        val state = park((warp.workgroup, target))
+        val live  = warps.filter(other => !other.done && same(other.workgroup, warp.workgroup)).map(_.index).toSet
+        state.phase == phase && !state.complete(live)
     }
 
     def blocks(warp: Warp, t: Long): Option[Stall] = {
-      warp.block = warp.block.filter(block => blockedNow(block, warp, t))
+      warp.block = warp.block.filter { block =>
+        val keep = blockedNow(block, warp, t)
+        if (!keep) block match {
+          case WaitBarrier(target, phase, deadline)
+              if deadline <= t && !barrier((warp.workgroup, target)).satisfied(phase) =>
+            timeouts += 1L
+          case _ => ()
+        }
+        keep
+      }
       warp.block match {
-        case Some(Parked(_))       => Some(Stall.Barrier)
+        case Some(Parked(_, _))    => Some(Stall.Barrier)
         case Some(_)               => Some(Stall.AsyncWait)
         case None if warp.next > t => Some(Stall.Scheduled)
         case None                  =>
@@ -543,16 +568,15 @@ object TimingReplay {
     }
 
     def processBarrierDone(t: Long): Unit =
-      while (barrierHead < barrierDone.size && barrierDone(barrierHead)._1 <= t) {
-        val (_, workgroup, target, bytes, phase) = barrierDone(barrierHead)
-        barrierHead += 1
-        val state = barrier((workgroup, target))
+      while (barrierDone.nonEmpty && barrierDone.head._1 <= t) {
+        val (_, workgroup, target, bytes, phase) = barrierDone.dequeue()
+        val state                                = barrier((workgroup, target))
         if (state.phase == phase) state.complete(bytes)
       }
 
     def liveTransfers(t: Long): Int = {
-      while (transferHead < transferEnds.size && transferEnds(transferHead) <= t) transferHead += 1
-      transferEnds.size - transferHead
+      while (transferEnds.nonEmpty && transferEnds.head <= t) transferEnds.dequeue()
+      transferEnds.size
     }
 
     def transfer(warp: Warp, step: Step, target: Long, bytes: Long, t: Long): Long = {
@@ -615,8 +639,10 @@ object TimingReplay {
             if (groupDone(warp.index).count(_ > t) > bytes) warp.block = Some(WaitGroups(bytes))
           case AsyncKind.WaitCounter =>
             waits += 1L
-            val counter = math.min(CounterClasses - 1, math.max(0, target.toInt))
-            if (warp.outstanding(counter).count(_ > t) > bytes) warp.block = Some(WaitCounter(counter, bytes))
+            WaitCounter.values.toVector.lift(target.toInt).foreach { counter =>
+              if (warp.outstanding(counter.ordinal).count(_ > t) > bytes)
+                warp.block = Some(WaitingCounter(counter, bytes))
+            }
           case AsyncKind.Wait =>
             waits += 1L
             if (!barrier((warp.workgroup, target)).satisfied(bytes))
@@ -638,8 +664,7 @@ object TimingReplay {
           val key   = (warp.workgroup, id.hashCode.toLong)
           val state = park(key)
           val live  = warps.filter(other => !other.done && same(other.workgroup, warp.workgroup)).map(_.index).toSet
-          state.arrive(warp.index, live.subsetOf(state.arrived))
-          warp.block = Some(Parked(key._2))
+          warp.block = Some(Parked(key._2, state.arrive(warp.index, live)))
         case _ => ()
       }
     }
@@ -650,12 +675,12 @@ object TimingReplay {
           buffers += ((access.addresses.min, access.addresses.max))
       }
 
-    def counterClass(access: Access): Option[Int] = access.space match {
-      case Space.Shared   => Some(2)
-      case Space.Global   => Some(if (access.kind == AccessKind.Read) 0 else 3)
-      case Space.Local    => Some(0)
+    def counterClass(access: Access): Option[WaitCounter] = access.space match {
+      case Space.Shared   => Some(WaitCounter.Lgkm)
+      case Space.Global   => Some(if (access.kind == AccessKind.Read) WaitCounter.Vm else WaitCounter.Vs)
+      case Space.Local    => Some(WaitCounter.Vm)
       case Space.Constant => None
-      case _              => Some(0)
+      case _              => Some(WaitCounter.Vm)
     }
 
     def issue(warp: Warp, t: Long): Unit = {
@@ -678,7 +703,7 @@ object TimingReplay {
       val latency = math.max(pipeStart, memoryStart) - t + table
       instruction.use.writes.foreach(name => warp.ready(name) = t + latency)
       step.accesses.foreach { access =>
-        counterClass(access).foreach(counter => warp.outstanding(counter) += memoryStart + table)
+        counterClass(access).foreach(counter => warp.outstanding(counter.ordinal) += memoryStart + table)
       }
       sources += instruction.schedule.fold(Architecture.Source.Estimate("no schedule recorded"))(schedule =>
         scheduleSource(schedule)
@@ -766,6 +791,7 @@ object TimingReplay {
       transferBytes = transferBytes,
       waits = waits,
       waitCycles = waitCycles,
+      timeouts = timeouts,
       concurrency = concurrency,
       buffers = buffers.size,
       truncated = truncated

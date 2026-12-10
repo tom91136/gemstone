@@ -442,6 +442,35 @@ class ProfileSuite extends Suite {
     )
   }
 
+  test("a wait on an mbarrier state token does not block past its phase") {
+    val result = run(
+      """setp.eq.u32 %p0, %r0, 0;
+        |@%p0 mbarrier.init.shared::cta.b64 [bar], 1;
+        |fence.mbarrier_init.release.cluster;
+        |bar.sync 0;
+        |@%p0 mbarrier.arrive.shared::cta.b64 %state, [bar];
+        |@%p0 mbarrier.try_wait.shared::cta.b64 %p1, [bar], %state;""".stripMargin,
+      declarations = ".shared .align 8 .b64 bar;\n.reg .b64 %state;",
+      target = "sm_90"
+    )
+    val timing = TimingReplay.replay(result.stream, Architecture.sm89)
+    assert(!timing.counters.truncated)
+  }
+
+  test("test_wait does not block the replay") {
+    val result = run(
+      """setp.eq.u32 %p0, %r0, 0;
+        |@%p0 mbarrier.init.shared::cta.b64 [bar], 1;
+        |fence.mbarrier_init.release.cluster;
+        |bar.sync 0;
+        |mbarrier.test_wait.parity.shared::cta.b64 %p1, [bar], 0;""".stripMargin,
+      declarations = ".shared .align 8 .b64 bar;",
+      target = "sm_80"
+    )
+    val timing = TimingReplay.replay(result.stream, Architecture.sm89)
+    assert(!timing.counters.truncated)
+  }
+
   test("a PTX launch reports static and dynamic shared bytes with no registers") {
     val result = run("", declarations = ".shared .align 4 .b8 smem[512];", dynamicShared = 256)
     assertEquals(result.stream.resources, Some(KernelResources(32, 32, None, 768L)))

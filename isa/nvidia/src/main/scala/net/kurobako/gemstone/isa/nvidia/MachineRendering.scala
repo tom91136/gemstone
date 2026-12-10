@@ -77,8 +77,8 @@ private[isa] object MachineRendering {
         Some(mbarrierArrive(machine)(destination, address, count, bytes, drop, complete))
       case Instruction.MBarrierTransaction(address, bytes, complete) =>
         Some(mbarrierTransaction(machine)(address, bytes, complete))
-      case Instruction.MBarrierTest(destination, address, phase, parity) =>
-        Some(mbarrierTest(machine)(destination, address, phase, parity))
+      case Instruction.MBarrierTest(destination, address, phase, parity, blocking) =>
+        Some(mbarrierTest(machine)(destination, address, phase, blocking, parity))
       case Instruction.MBarrierPending(destination, token) => Some(mbarrierPending(Render, machine)(destination, token))
       case _                                               => None
     }

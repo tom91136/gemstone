@@ -1009,10 +1009,11 @@ private[isa] object MachineSemantics {
         destination: Predicate,
         address: Value,
         phase: Value,
+        blocking: Boolean,
         parity: Boolean
     ): F[Step] = machine.everyLane { lane =>
-      machine.mbarrierTest(lane, machine.read(lane, address), machine.read(lane, phase), parity) { completed =>
-        machine.writePredicate(lane, destination, completed)(machine.done)
+      machine.mbarrierTest(lane, machine.read(lane, address), machine.read(lane, phase), blocking, parity) {
+        completed => machine.writePredicate(lane, destination, completed)(machine.done)
       }
     }(machine.advance)
   }

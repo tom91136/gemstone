@@ -195,7 +195,7 @@ private[isa] object MachineDefinitions {
     rendered("mbarrier.transaction")(MachineSemantics.mbarrierTransaction(_)(barrier, size, complete))
 
   def mbarrierTest(parity: Boolean): Either[String, Definition] =
-    rendered("mbarrier.test_wait")(MachineSemantics.mbarrierTest(_)(done, barrier, source, parity))
+    rendered("mbarrier.test_wait")(MachineSemantics.mbarrierTest(_)(done, barrier, source, blocking = false, parity))
 
   def mbarrierPending(): Either[String, Definition] =
     rendered("mbarrier.pending_count")(machine =>

@@ -187,9 +187,11 @@ private[isa] trait NvidiaMachine[V, L, D, C, F[_]] extends Any
   inline def mbarrierTransaction(lane: L, barrier: V, bytes: V, complete: Boolean)(inline next: => F[Unit]): F[Unit]
 
   /** Whether the phase of the mbarrier at the shared address `barrier` that `phase` names has completed, then `next`.
-    * Where `parity` holds, `phase` is a parity rather than a token.
+    * Where `parity` holds, `phase` is a parity rather than a token; where `blocking` holds, the wait may block.
     */
-  inline def mbarrierTest(lane: L, barrier: V, phase: V, parity: Boolean)(inline next: V => F[Unit]): F[Unit]
+  inline def mbarrierTest(lane: L, barrier: V, phase: V, blocking: Boolean, parity: Boolean)(
+      inline next: V => F[Unit]
+  ): F[Unit]
 
   /** Writes `value` to the predicate `target` on `lane`, then `next`. */
   inline def writePredicate(lane: L, target: Predicate, value: V)(inline next: => F[Unit]): F[Unit]

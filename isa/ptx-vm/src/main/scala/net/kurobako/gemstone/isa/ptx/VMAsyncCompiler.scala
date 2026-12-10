@@ -109,7 +109,7 @@ private object VMAsyncCompiler {
         Some(transaction(address, count, complete = true))
       case Form.MbarrierTestWait(destination, None, address, phase)
           if mbarrierForm(Modifier.TestWait, Modifier.Parity, Modifier.B64) =>
-        Some(test(destination, address, phase, has(Modifier.Parity)))
+        Some(test(destination, address, phase, blocking = false, has(Modifier.Parity)))
       case Form.MbarrierTryWait(
             completion = destination,
             reportValue = None,
@@ -117,7 +117,7 @@ private object VMAsyncCompiler {
             stateOrPhase = phase
           )
           if mbarrierForm(Modifier.TryWait, Modifier.Parity, Modifier.B64) =>
-        Some(test(destination, address, phase, has(Modifier.Parity)))
+        Some(test(destination, address, phase, blocking = true, has(Modifier.Parity)))
       case Form.MbarrierPendingCount(destination, state) =>
         Some((scope.register(destination), scope.value(state)).mapN(VMIR.Instruction.MBarrierPending(_, _)))
       case Form.CpAsyncMbarrierArrive(address) =>
@@ -428,12 +428,11 @@ private object VMAsyncCompiler {
   private def transaction(address: Operand, count: Operand, complete: Boolean)(using scope: Scope): Lowered =
     (scope.address(address), scope.value(count)).mapN(VMIR.Instruction.MBarrierTransaction(_, _, complete))
 
-  private def test(destination: Operand, address: Operand, phase: Operand, parity: Boolean)(using
+  private def test(destination: Operand, address: Operand, phase: Operand, blocking: Boolean, parity: Boolean)(using
       scope: Scope
-  )
-      : Lowered =
+  ): Lowered =
     (scope.predicate(destination), scope.address(address), scope.value(phase))
-      .mapN(VMIR.Instruction.MBarrierTest(_, _, _, parity))
+      .mapN(VMIR.Instruction.MBarrierTest(_, _, _, parity, blocking))
 
   private def bulkCopy(instruction: Instruction, copy: Form.CpAsyncBulkMBarrier, modifiers: Vec[Modifier])(using
       scope: Scope

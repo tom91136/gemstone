@@ -298,8 +298,11 @@ private[isa] object VMMachineOps {
   def mbarrierInvalidate(context: VMContext, address: Long): Either[Fault, Unit] =
     VMAsync.mbarrier(context, address).flatMap(_.invalidate())
 
-  def mbarrierLoad(context: VMContext, address: Long): Either[Fault, Unit] =
-    sharedBarrier(context, address).flatMap((owner, canonical) => owner.mbarrier(canonical).map(_ => ()))
+  def mbarrierLoad(context: VMContext, address: Long): Either[Fault, Option[Long]] =
+    sharedBarrier(context, address).flatMap { (owner, canonical) =>
+      val existed = owner.mbarriers.contains(canonical)
+      owner.mbarrier(canonical).map(barrier => if (existed) None else Some(barrier.expectedArrivals))
+    }
 
   def mbarrierTransaction(context: VMContext, address: Long, bytes: Long, complete: Boolean): Either[Fault, Unit] =
     VMAsync.mbarrier(context, address).flatMap(found =>
@@ -952,8 +955,10 @@ private[isa] class VMMachineOps(val context: VMContext)
 
   inline def mbarrierLoad(lane: WorkgroupLane, barrier: Long)(inline next: => Flow[Unit]): Flow[Unit] =
     VMMachineOps.mbarrierLoad(context, barrier) match {
-      case Left(fault) => Left(fault)
-      case _           => next
+      case Left(fault)    => Left(fault)
+      case Right(created) =>
+        created.foreach(count => VMObservation.barrier(context, lane, AsyncKind.Init, barrier, count))
+        next
     }
 
   @SuppressWarnings(Array("scalafix:PublicSignatures.primitive-run"))
@@ -987,10 +992,11 @@ private[isa] class VMMachineOps(val context: VMContext)
     }
   }
 
-  inline def mbarrierTest(lane: WorkgroupLane, barrier: Long, phase: Long, parity: Boolean)(
+  inline def mbarrierTest(lane: WorkgroupLane, barrier: Long, phase: Long, blocking: Boolean, parity: Boolean)(
       inline next: Long => Flow[Unit]
   ): Flow[Unit] = {
-    VMObservation.barrier(context, lane, AsyncKind.Wait, barrier, phase)
+    if (blocking)
+      VMObservation.barrier(context, lane, AsyncKind.Wait, barrier, if (parity) phase else MBarrier.tokenParity(phase))
     VMMachineOps.mbarrierTest(context, barrier, phase, parity) match {
       case Left(fault)     => Left(fault)
       case Right(complete) =>

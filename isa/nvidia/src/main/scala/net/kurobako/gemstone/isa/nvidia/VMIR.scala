@@ -1671,7 +1671,13 @@ private[isa] object VMIR {
 
     /** Transaction bytes the current phase expects more of or, where `complete`, has received. */
     case MBarrierTransaction(address: Value, bytes: Value, complete: Boolean)
-    case MBarrierTest(destination: Predicate, address: Value, phase: Value, parity: Boolean)
+    case MBarrierTest(
+        destination: Predicate,
+        address: Value,
+        phase: Value,
+        parity: Boolean,
+        blocking: Boolean = true
+    )
     case MBarrierInvalidate(address: Value)
 
     /** Commits each active lane's transfers since its last commit to a group of the class `bulk` names, which is

@@ -70,6 +70,9 @@ private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
       (((MaximumCount + 1L - pendingArrivals) & MaximumCount) << PendingShift) |
       ((phase & 1L) << 63)
 
+  /** The arrivals this phase expects, the count `mbarrier.init` gave it. */
+  def expectedArrivals: Long = expected
+
   /** Arrives `count` times with `expectedBytes` more transaction bytes and returns the token. `drop` also lowers the
     * arrivals later phases expect; without `complete` the arrivals must leave the phase incomplete.
     */

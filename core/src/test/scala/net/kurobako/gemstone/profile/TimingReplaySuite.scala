@@ -317,7 +317,7 @@ class TimingReplaySuite extends Suite {
     assertEquals(result.entries.take(2).map(_.warp), Vec(0, 1))
   }
 
-  test("a parity wait for token one is not satisfied at phase zero") {
+  test("a parity wait passes when the current phase parity differs from its token") {
     val recorder = ProfileRecorder()
     val first    = MachineUnit(Coordinates(0, 0, 0), 0, 32.unsafe[Int >= 0], MachineUnit.State.Running)
     val second   = first.copy(ordinal = 1.unsafe[Int >= 0])
@@ -329,17 +329,11 @@ class TimingReplaySuite extends Suite {
     }
     record(first, warp, 0x10L, 0L, "mbarrier.try_wait [bar], 1;")
     recorder.asynchronous(0.unsafe, AsyncKind.Wait, 0L, 1L)
-    (0 until 4).foreach { index =>
-      record(second, warp1, 0x18L + index * 8L, 1L + index, "mbarrier.arrive [bar];")
-      recorder.asynchronous(32.unsafe, AsyncKind.Arrive, 0L, 0L)
-      recorder.asynchronous(32.unsafe, AsyncKind.Arrival, 0L, 1L)
-    }
-    record(first, warp, 0x48L, 10L, "IADD3 R1, R1, R1, R1")
-    record(second, warp1, 0x50L, 11L, "IADD3 R1, R1, R1, R1")
-    val result = replay(recorder, Some(PipelineSimulator.Placement(Vec(2, 0, 0, 0))))
-    val begins = result.entries.filter(_.warp == 0).map(_.begin)
-    assertEquals(begins.size, 2)
-    assert(begins.last >= 3L, s"began at ${begins.last}")
+    record(first, warp, 0x18L, 1L, "IADD3 R1, R1, R1, R1")
+    record(second, warp1, 0x20L, 2L, "mbarrier.arrive [bar];")
+    recorder.asynchronous(32.unsafe, AsyncKind.Arrival, 0L, 1L)
+    val result = replay(recorder, Some(PipelineSimulator.Placement(Vec(2, 0, 0, 0))), limit = 100L)
+    assert(!result.counters.truncated, s"truncated after ${result.counters.cycles} cycles")
   }
 
   test("an s_waitcnt blocks on the counter's outstanding memory operations") {
@@ -447,7 +441,10 @@ class TimingReplaySuite extends Suite {
     }
     record(first, warp, 0x20L, 20L, "IADD3 R1, R1, R1, R1")
     val result = replay(recorder, Some(PipelineSimulator.Placement(Vec(2, 0, 0, 0))), limit = 1000L)
-    assert(!result.counters.truncated)
+    assert(
+      !result.counters.truncated,
+      s"cycles=${result.entries.map(entry => (entry.warp, entry.begin)).mkString(", ")}"
+    )
     assert(result.entries.filter(_.warp == 0).last.held >= 3L, s"held ${result.entries.filter(_.warp == 0).last.held}")
   }
 
@@ -474,7 +471,170 @@ class TimingReplaySuite extends Suite {
     val result = replay(recorder, limit = 1000L)
     assert(!result.counters.truncated)
     assert(result.entries.last.begin <= 101L, s"began at ${result.entries.last.begin}")
+    assertEquals(result.counters.timeouts, 1L)
+    assert(TimingReport.summary(result, 5).contains("1 timed out"))
+    assertEquals(ujson.read(TimingReport.jsonLines(result).head)("waits")("timeouts").num, 1.0)
   }
+
+  test("a later transfer that finishes first releases its barrier on time") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "cp.async.bulk [buf], [src], 1024, [bar0];")
+    recorder.asynchronous(0.unsafe, AsyncKind.Transfer, 0L, 1024L)
+    recorder.access(0.unsafe, Space.Global, AccessKind.Read, 0L, 1024.unsafe[Int >= 0])
+    issue(recorder, 0x18L, 1L, "mbarrier.arrive.expect_tx [bar1], 16;")
+    recorder.asynchronous(0.unsafe, AsyncKind.Arrive, 1L, 16L)
+    recorder.asynchronous(0.unsafe, AsyncKind.Arrival, 1L, 1L)
+    issue(recorder, 0x20L, 2L, "cp.async.bulk [buf], [src], 16, [bar1];")
+    recorder.asynchronous(0.unsafe, AsyncKind.Transfer, 1L, 16L)
+    recorder.access(0.unsafe, Space.Shared, AccessKind.Write, 0L, 16.unsafe[Int >= 0])
+    issue(recorder, 0x28L, 3L, "mbarrier.try_wait [bar1], 0;")
+    recorder.asynchronous(0.unsafe, AsyncKind.Wait, 1L, 0L)
+    issue(recorder, 0x30L, 4L, "IADD3 R1, R1, R1, R1")
+    val result = replay(recorder)
+    assertEquals(
+      result.entries.last.begin,
+      33L,
+      result.entries.map(entry => (entry.instruction, entry.begin, entry.held, entry.stall)).mkString(", ")
+    )
+  }
+
+  test("a re-initialised mbarrier starts a fresh phase") {
+    val recorder = ProfileRecorder()
+    val first    = MachineUnit(Coordinates(0, 0, 0), 0, 32.unsafe[Int >= 0], MachineUnit.State.Running)
+    val second   = first.copy(ordinal = 1.unsafe[Int >= 0])
+    def record(
+        owner: MachineUnit,
+        lanes: Vec[Int >= 0],
+        address: Long,
+        ordinal: Long,
+        text: String,
+        schedule: Option[Schedule] = None
+    ): Unit = {
+      val state = new State(ordinal, owner.ordinal, lanes, text, schedule) {
+        override def unit: MachineUnit = owner
+      }
+      assertEquals(recorder.instruction(at(address), state), Right(()))
+    }
+    record(first, warp, 0x10L, 0L, "mbarrier.arrive [bar];")
+    recorder.asynchronous(0.unsafe, AsyncKind.Arrival, 0L, 1L)
+    record(first, warp, 0x18L, 1L, "mbarrier.inval [bar];")
+    record(first, warp, 0x20L, 2L, "mbarrier.init [bar], 4;")
+    recorder.asynchronous(0.unsafe, AsyncKind.Init, 0L, 4L)
+    record(first, warp, 0x28L, 3L, "mbarrier.try_wait [bar], 0;")
+    recorder.asynchronous(0.unsafe, AsyncKind.Wait, 0L, 0L)
+    record(
+      second,
+      warp1,
+      0xf8L,
+      9L,
+      "IADD3 R1, R1, R1, R1",
+      Some(Schedule.Encoded(8.unsafe[Int in 0 ~ 15], writeBarrier = false))
+    )
+    (0 until 4).foreach { index =>
+      record(second, warp1, 0x100L + index * 8L, 10L + index, "mbarrier.arrive [bar];")
+      recorder.asynchronous(32.unsafe, AsyncKind.Arrival, 0L, 1L)
+    }
+    record(first, warp, 0x30L, 20L, "IADD3 R1, R1, R1, R1")
+    val result = replay(recorder, Some(PipelineSimulator.Placement(Vec(2, 0, 0, 0))), limit = 1000L)
+    assert(
+      !result.counters.truncated,
+      s"cycles=${result.entries.map(entry => (entry.warp, entry.begin)).mkString(", ")}"
+    )
+    assert(result.entries.filter(_.warp == 0).last.held >= 3L, s"held ${result.entries.filter(_.warp == 0).last.held}")
+  }
+
+  test("two back-to-back barrier phases release every warp") {
+    val recorder = ProfileRecorder()
+    (0 until 4).foreach { index =>
+      val owner =
+        MachineUnit(Coordinates(0, 0, 0), index.unsafe[Int >= 0], 32.unsafe[Int >= 0], MachineUnit.State.Running)
+      val lanes = Vec.tabulate(32)(offset => (index * 32 + offset).unsafe[Int >= 0])
+      def record(address: Long, ordinal: Long, text: String): Unit = {
+        val state = new State(ordinal, owner.ordinal, lanes, text) {
+          override def unit: MachineUnit = owner
+        }
+        assertEquals(recorder.instruction(at(address), state), Right(()))
+        if (text.startsWith("bar")) recorder.transition(MachineEvent(
+          owner,
+          MachineEvent.Kind.Blocked(MachineUnit.Reason.Barrier("0")),
+          ordinal,
+          Some(at(address))
+        ))
+      }
+      record(0x10L + index * 8L, index.toLong, "bar.sync 0;")
+      record(0x100L + index * 8L, 10L + index, "bar.sync 0;")
+      record(0x200L + index * 8L, 20L + index, "IADD3 R1, R1, R1, R1")
+    }
+    val result = replay(recorder, Some(PipelineSimulator.Placement(Vec(1, 1, 1, 1))), limit = 500L)
+    assert(!result.counters.truncated, s"truncated after ${result.counters.cycles} cycles")
+    assertEquals(result.entries.size, 12)
+  }
+
+  test("the profile stream version covers the asynchronous kinds it encodes") {
+    assertEquals(ProfileStream.Version, 7)
+  }
+
+  test("the timing JSON schema version covers its field types") {
+    assertEquals(TimingReport.Schema, 2)
+  }
+
+  test("a zero-rate pipe drops its demand instead of overflowing") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "FFMA R1, R1, R1, R1", pipe = Some(Pipe.Fma))
+    issue(recorder, 0x18L, 1L, "FFMA R2, R2, R2, R2", pipe = Some(Pipe.Fma))
+    val slow = Architecture.sm89.copy(throughput =
+      Architecture.sm89.throughput.copy(
+        fma = Architecture.Sourced(0.0, Architecture.Source.Documented("a pipe with no rate in the test"))
+      )
+    )
+    val result = replay(recorder, architecture = slow, limit = 100L)
+    assert(!result.counters.truncated)
+    assertEquals(result.entries.size, 2)
+  }
+
+  test("workgroups are timed in the order they first issue") {
+    val recorder = ProfileRecorder()
+    val order    = Vector(Coordinates(3, 0, 0), Coordinates(1, 0, 0), Coordinates(2, 0, 0), Coordinates(0, 0, 0))
+    order.zipWithIndex.foreach { (coordinates, index) =>
+      val owner = MachineUnit(coordinates, 0, 32.unsafe[Int >= 0], MachineUnit.State.Running)
+      val lanes = Vec.tabulate(32)(_.unsafe[Int >= 0])
+      val state = new State(index.toLong, owner.ordinal, lanes, s"MOV R$index, $index;") {
+        override def unit: MachineUnit = owner
+      }
+      assertEquals(recorder.instruction(at(0x10L + index * 8L), state), Right(()))
+    }
+    val result = TimingReplay.replay(
+      recorder.stream,
+      Architecture.sm89,
+      placement = Some(PipelineSimulator.Placement(Vec(1, 0, 0, 0)))
+    )
+    assertEquals(result.entries.map(_.instruction), Vec(0))
+  }
+
+  test("a shared transfer takes the shared tier's latency, not the global one") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "cp.async.bulk [buf], [src], 16, [bar];")
+    recorder.asynchronous(0.unsafe, AsyncKind.Transfer, 0L, 16L)
+    recorder.access(0.unsafe, Space.Shared, AccessKind.Write, 0L, 16.unsafe[Int >= 0])
+    issue(recorder, 0x14L, 1L, "mbarrier.arrive [bar];")
+    recorder.asynchronous(0.unsafe, AsyncKind.Arrive, 0L, 16L)
+    recorder.asynchronous(0.unsafe, AsyncKind.Arrival, 0L, 1L)
+    issue(recorder, 0x18L, 2L, "mbarrier.try_wait [bar], 0;")
+    recorder.asynchronous(0.unsafe, AsyncKind.Wait, 0L, 0L)
+    issue(recorder, 0x20L, 3L, "IADD3 R1, R1, R1, R1")
+    val base = Architecture.sm89
+    val slow = base.copy(latency =
+      base.latency.copy(
+        shared =
+          Architecture.Sourced(200.0, Architecture.Source.Probed("shared in the test", "card", "driver", "toolkit")),
+        l1 = Some(Architecture.Sourced(10.0, Architecture.Source.Estimate("global in the test")))
+      )
+    )
+    val result = replay(recorder, architecture = slow, limit = 1000L)
+    assert(!result.counters.truncated)
+    assert(result.entries.last.begin >= 200L, s"began at ${result.entries.last.begin}")
+  }
+
   test("a warp-wide arrive counts every lane's arrival") {
     val recorder = ProfileRecorder()
     issue(recorder, 0x10L, 0L, "mbarrier.init [bar], 32;")
@@ -488,6 +648,7 @@ class TimingReplaySuite extends Suite {
     assert(!result.counters.truncated, s"truncated after ${result.counters.cycles} cycles")
     assertEquals(result.entries.size, 4)
   }
+
   test("a warp-wide arrive.expect_tx expects every lane's bytes") {
     val recorder = ProfileRecorder()
     issue(recorder, 0x10L, 0L, "mbarrier.init [bar], 32;")

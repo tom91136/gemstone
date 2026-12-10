@@ -9,9 +9,12 @@ import net.kurobako.gemstone.isa.nvidia.fixtures.*
 import net.kurobako.gemstone.isa.sass.Harness.*
 import net.kurobako.gemstone.isa.sass.fixtures.*
 import net.kurobako.gemstone.memory.*
+import net.kurobako.gemstone.profile.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchObserver.*
+import scala.collection.mutable
 
 // ptxas 13.3 output for the PTX the PTX VM suites run: SYNCS mbarriers, UBLKCP/UBLKRED bulk copies, UTMALDG/UTMASTG/
 // UTMAREDG tensor copies, STAS/REDAS and cluster shared memory through SR_SWINHI and the c0 cluster fields.
@@ -33,7 +36,8 @@ class AsyncSuite extends Suite {
       parameters: Vec[Parameter],
       blocks: Int,
       threads: Int,
-      cluster: Int = 1
+      cluster: Int = 1,
+      observer: Option[LaunchObserver] = None
   )(using munit.Location): Either[Fault, Unit] = {
     val function = Listing.function(Fixture.listing(listing), kernel, sm).value
     val base     = parameterBase(sm)
@@ -86,7 +90,7 @@ class AsyncSuite extends Suite {
           case Parameter.Bytes(bytes)   => KernelTask.Argument.Scalar(bytes.unsafe[NonEmpty[Vec[Byte]]])
         }
       ).left.map(Fault.InvalidRequest(_))
-      _ <- memory.run(program, task)
+      _ <- memory.run(program, task, TaskControl(observer = observer))
     } yield ()
   }
 
@@ -318,6 +322,24 @@ class AsyncSuite extends Suite {
     assertEquals(run("formsSm100a", "forms", 100, Vec(0), memory, Vec(Parameter.Buffer(out)), 1, 1), Right(()))
     assertEquals(words(memory, out, from = 0, count = 9), Vec(3, 2, 2, 0, 0, 0, 1, 1, 0))
     assertEquals(words(memory, out, from = 64, count = 3), Vec(7, 7, 15))
+  }
+
+  test("sm_100 mbarrier init is recorded from the state it stores") {
+    val memory = Harness.Memory()
+    val out    = memory.allocate(Vec.fill(76)(0.toByte))
+    memory.putInt(out, 64.unsafe[Int >= 0], 7)
+    memory.putInt(out, 72.unsafe[Int >= 0], 10)
+    val recorder = ProfileRecorder()
+    assertEquals(
+      run("formsSm100a", "forms", 100, Vec(0), memory, Vec(Parameter.Buffer(out)), 1, 1, observer = Some(recorder)),
+      Right(())
+    )
+    val steps = mutable.ArrayBuffer.empty[(AsyncKind, Long)]
+    recorder.stream.foreach(new ProfileStream.Visitor {
+      override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
+        steps += ((kind, bytes))
+    })
+    assertEquals(steps.filter(_._1 == AsyncKind.Init).map(_._2).toVector, Vector(3L))
   }
 
   test("UGETNEXTWORKID.BROADCAST writes every CTA's response and completes each CTA's mbarrier") {

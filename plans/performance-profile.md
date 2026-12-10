@@ -154,6 +154,7 @@ Validated by timing rather than Nsight Compute: ncu 2022.1.1 on this host does n
 Open in this phase:
 - `mbarrier.try_wait`'s timeout operand is parsed by the PTX frontend but not carried into VMIR, so the VM cannot record it. The stream and the replay already carry a `Timeout` record and model a bounded wait (`TimingReplaySuite`), but nothing emits it until the operand is threaded through the form, VMIR, the machine algebra and observation.
 - `Architecture.issueOrder` is read by the replay. `branchRedirect`, `pipeRestart` and `waveIssueCycles` stay unused there: the recorded stream does not mark back-edges, loop extents or waves, so only the static block analysis can apply them.
+- The wait-counter classes come from one enum in `LaunchObserver`, but the AMDGPU VM reports scalar memory accesses as vector global accesses, so an `s_waitcnt lgkmcnt(0)` after a scalar load does not block the replay although it does on hardware. Telling them apart needs a scalar-access fact in the observation and the stream.
 
 ### F5: more architectures and polish
 

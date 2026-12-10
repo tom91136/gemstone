@@ -50,8 +50,8 @@ object ProfileStream {
     def transition(event: MachineEvent): Unit                                                        = ()
   }
 
-  private val Magic   = 0x47454d50524f4631L
-  private val Version = 6
+  private val Magic            = 0x47454d50524f4631L
+  private[profile] val Version = 7
 
   private val spaces = Space.values
   private val kinds  = AccessKind.values

@@ -90,10 +90,7 @@ object LaunchObserver {
     /** `bytes` of transfers complete on the barrier at `target`. */
     case Complete
 
-    /** The lane waits until the counter `target` names is at most `bytes`: 0 vm (vmcnt, loadcnt), 1 exp (expcnt), 2
-      * lgkm (lgkmcnt, dscnt), 3 vs (vscnt, storecnt), 4 km (kmcnt), 5 sample (samplecnt), 6 bvh (bvhcnt), 7 x (xcnt), 8
-      * async (asynccnt).
-      */
+    /** The lane waits until the counter `target` names is at most `bytes`, a [[WaitCounter]]. */
     case WaitCounter
 
     /** The barrier at `target` was initialised with `bytes` expected arrivals per phase. */
@@ -104,6 +101,11 @@ object LaunchObserver {
 
     /** A try-wait on the barrier at `target` gives up after `bytes` cycles. */
     case Timeout
+  }
+
+  /** The hardware counter an [[AsyncKind.WaitCounter]] names, in its encoding order. */
+  enum WaitCounter derives CanEqual {
+    case Vm, Exp, Lgkm, Vs, Km, Sample, Bvh, X, Async
   }
 }
 
