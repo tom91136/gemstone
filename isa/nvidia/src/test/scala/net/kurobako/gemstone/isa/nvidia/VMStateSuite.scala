@@ -7,6 +7,7 @@ import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
 import programs.*
+import scala.collection.mutable
 
 class VMStateSuite extends Suite {
   import ConditionCodeReads.*
@@ -218,5 +219,39 @@ class VMStateSuite extends Suite {
 
   test("workgroups that check nothing strictly share one empty local shadow array") {
     assert(VMWorkgroup(4).localInit eq VMWorkgroup(8).localInit)
+  }
+
+  test("a frame tracks defined registers only when it checks strictly") {
+    val pool                      = VMFramePool(1)
+    val plain                     = pool.acquire(emptyRoutine)
+    val before                    = VMStrictLane.created
+    val checker: VMLane.Undefined = (_, _) => ()
+    plain(0).setRegister(r(0), 1L)
+    assertEquals(plain(0).register(r(0)), 1L)
+    assertEquals(VMStrictLane.created, before, "a lane of a frame that checks nothing kept defined bits")
+    val checked = pool.acquire(emptyRoutine, checking = checker)
+    checked(0).setRegister(r(0), 2L)
+    assertEquals(checked(0).register(r(0)), 2L)
+    assert(VMStrictLane.created > before, "a strict frame kept no defined bits")
+    pool.release(plain)
+    pool.release(checked)
+  }
+
+  test("a strict lane reports the lane and register of an unwritten read and forgets it when released") {
+    val seen                      = mutable.ArrayBuffer.empty[(WorkgroupLane, VMIR.Register)]
+    val checker: VMLane.Undefined = (lane, register) => seen += ((lane, register))
+    val pool                      = VMFramePool(4)
+    val lane                      = WorkgroupLane.fromIndex(2)
+    val lanes                     = pool.acquire(emptyRoutine, checking = checker)
+    lanes(lane).register(r(7))
+    assertEquals(seen.toVector, Vector((lane, r(7))))
+    lanes(lane).setRegister(r(7), 9L)
+    lanes(lane).register(r(7))
+    assertEquals(seen.size, 1)
+    pool.release(lanes)
+    val again = pool.acquire(emptyRoutine, checking = checker)
+    again(lane).register(r(7))
+    assertEquals(seen.size, 2, "a reused lane kept a defined bit from its last frame")
+    pool.release(again)
   }
 }

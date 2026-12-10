@@ -1839,6 +1839,9 @@ private[isa] object VMIR {
   ) {
     def describe(predicate: Predicate): String =
       predicateNames.lift(predicate.raw).fold(s"predicate ${predicate.raw}")(name => s"register $name")
+
+    def describeRegister(register: Register): String =
+      registerNames.lift(register.raw).fold(s"register ${register.raw}")(name => s"register $name")
   }
 
   case class DeviceFunction(routine: Routine, parameters: Vec[Parameter], returnParameters: Vec[Parameter])

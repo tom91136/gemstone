@@ -11,6 +11,11 @@ private object VMLane {
   private val NoParameters = Array.empty[Array[Byte] | Null]
   private val DefinedTrue  = Some(true)
   private val DefinedFalse = Some(false)
+
+  /** Reports a read by `lane` of a register that no write in its frame defined. */
+  trait Undefined {
+    def undefined(lane: WorkgroupLane, register: Register): Unit
+  }
 }
 
 /** Registers, predicates and `.param` storage of one thread within one frame. Storage grows on first write; unwritten

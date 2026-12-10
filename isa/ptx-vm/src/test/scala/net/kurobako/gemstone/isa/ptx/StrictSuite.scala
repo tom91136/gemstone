@@ -7,6 +7,7 @@ import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
+import scala.collection.mutable
 
 class StrictSuite extends Suite {
 
@@ -35,11 +36,16 @@ class StrictSuite extends Suite {
       _.startsWith(text)
     ).toLong
 
-  private def run(lines: Vector[String], strict: Option[StrictMonitor], threads: Int = 64): Either[Fault, Unit] = {
+  private def run(
+      lines: Vector[String],
+      strict: Option[StrictMonitor],
+      threads: Int = 64,
+      observer: Option[LaunchObserver] = None
+  ): Either[Fault, Unit] = {
     val memory  = DeviceMemory(16)
     val kernel  = compileKernel(lines.mkString("\n"))
     val args    = Map(("out": NonEmpty[String]) -> Argument.fromLong(memory.start.raw))
-    val control = TaskControl(strict = strict)
+    val control = TaskControl(strict = strict, observer = observer)
     if (threads == 32) execute(kernel, 1, 32, args, memory, control)
     else execute(kernel, 1, 64, args, memory, control)
   }
@@ -434,5 +440,124 @@ class StrictSuite extends Suite {
     val before = GlobalInitCheck.created
     assertEquals(buffers.launch(globalRead, None), Right(()))
     assertEquals(GlobalInitCheck.created, before)
+  }
+
+  private def registerKernel(declarations: Vector[String], body: Vector[String]): Vector[String] = Vector(
+    ".version 8.0",
+    ".target sm_80",
+    ".address_size 64",
+    ".visible .entry strict(.param .u64 out) {",
+    ".reg .u64 %out;",
+    ".reg .u32 %t;",
+    "ld.param.u64 %out,[out];",
+    "mov.u32 %t,%tid.x;"
+  ) ++ declarations ++ body ++ Vector("ret;", "}")
+
+  private def registerFindings(lines: Vector[String], threads: Int = 32): Vector[StrictMonitor.Finding] =
+    findings(lines, threads)._2
+
+  private def onlyRegister(at: Long)(found: Vector[StrictMonitor.Finding]): Unit =
+    assertEquals(
+      found.map(finding => (finding.kind, finding.instruction)),
+      Vector((StrictMonitor.Kind.Uninitialised, at))
+    )
+
+  test("a read of a register that nothing wrote reports it at the reading instruction") {
+    val lines = registerKernel(
+      Vector(".reg .u32 %value;"),
+      Vector("add.u32 %value,%value,1;", "st.global.u32 [%out],%value;")
+    )
+    onlyRegister(ordinal(lines, "add.u32"))(registerFindings(lines))
+  }
+
+  test("a register the thread wrote before reading reports nothing") {
+    val lines = registerKernel(
+      Vector(".reg .u32 %value;"),
+      Vector("mov.u32 %value,7;", "add.u32 %value,%value,1;", "st.global.u32 [%out],%value;")
+    )
+    assertEquals(registerFindings(lines), Vector.empty)
+  }
+
+  test("a vector move defines every register it writes") {
+    val lines = registerKernel(
+      Vector(".reg .u32 %a,%b,%c,%d;"),
+      Vector("mov.v4.u32 {%a,%b,%c,%d},{%t,%t,%t,%t};", "st.global.v4.u32 [%out],{%a,%b,%c,%d};")
+    )
+    assertEquals(registerFindings(lines), Vector.empty)
+  }
+
+  test("a split defines both halves it writes") {
+    val lines = registerKernel(
+      Vector(".reg .u64 %pair;", ".reg .u32 %lo,%hi;"),
+      Vector(
+        "mov.u64 %pair,1;",
+        "mov.b64 {%lo,%hi},%pair;",
+        "st.global.u32 [%out],%lo;",
+        "st.global.u32 [%out+4],%hi;"
+      )
+    )
+    assertEquals(registerFindings(lines), Vector.empty)
+  }
+
+  test("a split reports the pair it reads but not the halves it writes") {
+    val lines = registerKernel(
+      Vector(".reg .u64 %pair;", ".reg .u32 %lo,%hi;"),
+      Vector("mov.b64 {%lo,%hi},%pair;", "add.u32 %lo,%lo,1;", "add.u32 %hi,%hi,1;")
+    )
+    onlyRegister(ordinal(lines, "mov.b64"))(registerFindings(lines))
+  }
+
+  test("a split that discards one half leaves the discarded half undefined") {
+    val lines = registerKernel(
+      Vector(".reg .u64 %pair;", ".reg .u32 %lo,%hi;"),
+      Vector("mov.u64 %pair,1;", "mov.b64 {_,%hi},%pair;", "add.u32 %hi,%hi,1;", "add.u32 %lo,%lo,1;")
+    )
+    onlyRegister(ordinal(lines, "add.u32 %lo"))(registerFindings(lines))
+  }
+
+  test("a combine defines the register it writes") {
+    val lines = registerKernel(
+      Vector(".reg .u64 %pair;", ".reg .u32 %lo,%hi;"),
+      Vector("mov.u32 %lo,1;", "mov.u32 %hi,2;", "mov.b64 %pair,{%lo,%hi};", "st.global.u64 [%out],%pair;")
+    )
+    assertEquals(registerFindings(lines), Vector.empty)
+  }
+
+  test("a predicated write defines the register only on the lanes that executed it") {
+    val lines = registerKernel(
+      Vector(".reg .u32 %value;", ".reg .pred %p;"),
+      Vector("setp.ge.u32 %p,%t,32;", "@%p mov.u32 %value,1;", "st.global.u32 [%out],%value;")
+    )
+    val found = registerFindings(lines, threads = 64)
+    assertEquals(found.map(_.kind), Vector(StrictMonitor.Kind.Uninitialised))
+    assert(found.head.thread < 32, found.head.describe)
+  }
+
+  test("a register written on only one branch arm is undefined on the other") {
+    val lines = registerKernel(
+      Vector(".reg .u32 %value;", ".reg .pred %p;"),
+      Vector("setp.eq.u32 %p,%t,0;", "@%p bra SKIP;", "mov.u32 %value,1;", "SKIP:", "st.global.u32 [%out],%value;")
+    )
+    val found = registerFindings(lines)
+    assertEquals(found.map(_.kind), Vector(StrictMonitor.Kind.Uninitialised))
+    assertEquals(found.head.thread, 0)
+  }
+
+  test("with strict off an uninitialised register read reports nothing") {
+    val lines = registerKernel(Vector(".reg .u32 %value;"), Vector("add.u32 %value,%value,1;"))
+    assertEquals(run(lines, None), Right(()))
+  }
+
+  test("an observed launch that checks strictly keeps both its register recording and its strict findings") {
+    val lines    = registerKernel(Vector(".reg .u32 %value;"), Vector("add.u32 %value,%value,1;"))
+    val checked  = monitor()
+    val uses     = mutable.ArrayBuffer.empty[RegisterUse]
+    val observer = new LaunchObserver {
+      def instruction(at: Fault.Location, state: ArchitecturalState): Either[Fault, Unit] = Right(())
+      override def registers(issued: Long, use: => RegisterUse): Unit                     = uses += use
+    }
+    assertEquals(run(lines, Some(checked), observer = Some(observer)), Right(()))
+    assert(uses.exists(_.reads.nonEmpty), uses.toString)
+    onlyRegister(ordinal(lines, "add.u32"))(checked.reports)
   }
 }

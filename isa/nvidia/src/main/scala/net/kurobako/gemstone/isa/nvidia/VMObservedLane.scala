@@ -9,7 +9,7 @@ import net.kurobako.gemstone.constraint.*
 @SuppressWarnings(Array("scalafix:DisableSyntax.null", "scalafix:DisableSyntax.var"))
 private class VMObservedLane(registerCount: Int >= 0, predicateCount: Int >= 0)
     extends VMLane(registerCount, predicateCount) {
-  private var owner: VMLanes | Null = null
+  protected var owner: VMLanes | Null = null
 
   def ownedBy(lanes: VMLanes): Unit = owner = lanes
 

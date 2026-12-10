@@ -862,7 +862,7 @@ private[isa] object VMInterpreter {
       sync: ClusterSync = ClusterSync(),
       pace: Pace = Pace.Free,
       gridSync: ClusterSync = ClusterSync()
-  ) {
+  ) extends VMLane.Undefined {
     private val workgroup   = block.workgroup
     private val effects     = block.effects
     private val sharedBytes = math.min(kernel.staticSharedBytes.raw + dynamicSharedBytes.raw, Int.MaxValue.toLong).toInt
@@ -899,10 +899,12 @@ private[isa] object VMInterpreter {
     }
     private val globalInit: GlobalInitCheck | Null =
       GlobalInitCheck(device.control.strict, device.memory, kernel.name.raw, group)
-    private val observing = device.observer != null
-    private val root      = VMFrame(
+    private val observing                         = device.observer != null
+    private val checking: VMLane.Undefined | Null =
+      if (device.control.strict.isDefined && kernel.isaName.raw == "PTX") this else null
+    private val root = VMFrame(
       kernel.entry.routine,
-      block.frames.acquire(kernel.entry.routine, observing),
+      block.frames.acquire(kernel.entry.routine, observing, checking),
       0L,
       None,
       initialLive
@@ -926,6 +928,15 @@ private[isa] object VMInterpreter {
       globalInit
     )
     context.spin = SpinWatch((workgroup.laneCount + 31) >> 5, pace)
+
+    def undefined(lane: WorkgroupLane, register: Register): Unit =
+      context.finding(
+        StrictMonitor.Kind.Uninitialised,
+        lane,
+        context.frame,
+        context.pc,
+        s"${context.frame.routine.describeRegister(register)} was read before any write defined it"
+      )
     private val schedule     = device.schedule.forWorkgroup(group)
     private val seeded       = device.schedule.seeded
     private var following    = -1
@@ -1086,7 +1097,7 @@ private[isa] object VMInterpreter {
         fail(Fault.Backend(
           s"device function ${function.routine.name} returns ${function.returnParameters.size} parameters, found ${returnParameters.size}"
         ))
-      val lanes = block.frames.acquire(function.routine, observing)
+      val lanes = block.frames.acquire(function.routine, observing, checking)
       call.lanes.foreachLane { lane =>
         val source = caller.lanes(lane)
         val target = lanes(lane)
