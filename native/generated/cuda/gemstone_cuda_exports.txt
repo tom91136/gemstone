@@ -646,8 +646,8 @@ cudaGetDevice	boundary
 cudaGetDeviceCount	boundary
 cudaGetDeviceFlags	stub
 cudaGetDeviceProperties	boundary
-cudaGetDriverEntryPoint	stub
-cudaGetDriverEntryPointByVersion	stub
+cudaGetDriverEntryPoint	boundary
+cudaGetDriverEntryPointByVersion	boundary
 cudaGetErrorName	boundary
 cudaGetErrorString	boundary
 cudaGetExportTable	stub

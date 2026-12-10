@@ -8128,6 +8128,38 @@ CUresult cuGetProcAddress(const char *symbol, void **function, int cudaVersion, 
   return CUDA_SUCCESS;
 }
 
+namespace {
+
+cudaDriverEntryPointQueryResult runtimeEntryPointStatus(CUdriverProcAddressQueryResult status) {
+  switch (status) {
+    case CU_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT: return cudaDriverEntryPointVersionNotSufficent;
+    case CU_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND: return cudaDriverEntryPointSymbolNotFound;
+    default: return cudaDriverEntryPointSuccess;
+  }
+}
+
+} // namespace
+
+cudaError_t cudaGetDriverEntryPointByVersion(const char *symbol, void **function, unsigned int cudaVersion, unsigned long long flags,
+                                             cudaDriverEntryPointQueryResult *driverStatus) {
+  if (!symbol || !function) return cudaErrorInvalidValue;
+  if (flags & ~static_cast<unsigned long long>(cudaEnableLegacyStream | cudaEnablePerThreadDefaultStream)) return cudaErrorInvalidValue;
+  cuuint64_t addressFlags = 0;
+  if (flags & cudaEnableLegacyStream) addressFlags |= CU_GET_PROC_ADDRESS_LEGACY_STREAM;
+  if (flags & cudaEnablePerThreadDefaultStream) addressFlags |= CU_GET_PROC_ADDRESS_PER_THREAD_DEFAULT_STREAM;
+  CUdriverProcAddressQueryResult status{};
+  if (const auto result = cuGetProcAddress_v2(symbol, function, static_cast<int>(cudaVersion), addressFlags, &status);
+      result != CUDA_SUCCESS)
+    return runtimeStatus(result);
+  if (driverStatus) *driverStatus = runtimeEntryPointStatus(status);
+  return cudaSuccess;
+}
+
+cudaError_t cudaGetDriverEntryPoint(const char *symbol, void **function, unsigned long long flags,
+                                    cudaDriverEntryPointQueryResult *driverStatus) {
+  return cudaGetDriverEntryPointByVersion(symbol, function, CUDA_VERSION, flags, driverStatus);
+}
+
 cudaError_t cudaGetDeviceCount(int *count) {
   if (!count) return cudaErrorInvalidValue;
   *count = deviceCountValue();

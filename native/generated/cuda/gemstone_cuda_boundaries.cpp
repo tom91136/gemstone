@@ -3794,6 +3794,14 @@ cudaError_t gemstone_boundary_cudaGetDeviceProperties(struct cudaDeviceProp * p0
   try { return cudaGetDeviceProperties(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaGetDriverEntryPoint(const char * p0, void ** p1, unsigned long long p2, enum cudaDriverEntryPointQueryResult * p3) noexcept {
+  try { return cudaGetDriverEntryPoint(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaGetDriverEntryPointByVersion(const char * p0, void ** p1, unsigned int p2, unsigned long long p3, enum cudaDriverEntryPointQueryResult * p4) noexcept {
+  try { return cudaGetDriverEntryPointByVersion(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 const char *gemstone_boundary_cudaGetErrorName(cudaError_t p0) noexcept {
   try { return cudaGetErrorName(p0); } catch (...) { return gemstone::boundary::UnknownFailureText; }
 }

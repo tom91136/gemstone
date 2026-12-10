@@ -309,6 +309,8 @@ cudaError_t gemstone_boundary_cudaGetChannelDesc(struct cudaChannelFormatDesc *,
 cudaError_t gemstone_boundary_cudaGetDevice(int *) noexcept __asm__("cudaGetDevice") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetDeviceCount(int *) noexcept __asm__("cudaGetDeviceCount") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetDeviceProperties(struct cudaDeviceProp *, int) noexcept __asm__("cudaGetDeviceProperties") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaGetDriverEntryPoint(const char *, void **, unsigned long long, enum cudaDriverEntryPointQueryResult *) noexcept __asm__("cudaGetDriverEntryPoint") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaGetDriverEntryPointByVersion(const char *, void **, unsigned int, unsigned long long, enum cudaDriverEntryPointQueryResult *) noexcept __asm__("cudaGetDriverEntryPointByVersion") GEMSTONE_PUBLIC_API;
 const char *gemstone_boundary_cudaGetErrorName(cudaError_t) noexcept __asm__("cudaGetErrorName") GEMSTONE_PUBLIC_API;
 const char *gemstone_boundary_cudaGetErrorString(cudaError_t) noexcept __asm__("cudaGetErrorString") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaGetLastError() noexcept __asm__("cudaGetLastError") GEMSTONE_PUBLIC_API;

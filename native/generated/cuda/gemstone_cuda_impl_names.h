@@ -307,6 +307,8 @@ cudaError_t cudaGetChannelDesc(struct cudaChannelFormatDesc *, cudaArray_const_t
 cudaError_t cudaGetDevice(int *) __asm__("gemstone_impl_cudaGetDevice");
 cudaError_t cudaGetDeviceCount(int *) __asm__("gemstone_impl_cudaGetDeviceCount");
 cudaError_t cudaGetDeviceProperties(struct cudaDeviceProp *, int) __asm__("gemstone_impl_cudaGetDeviceProperties");
+cudaError_t cudaGetDriverEntryPoint(const char *, void **, unsigned long long, enum cudaDriverEntryPointQueryResult *) __asm__("gemstone_impl_cudaGetDriverEntryPoint");
+cudaError_t cudaGetDriverEntryPointByVersion(const char *, void **, unsigned int, unsigned long long, enum cudaDriverEntryPointQueryResult *) __asm__("gemstone_impl_cudaGetDriverEntryPointByVersion");
 const char *cudaGetErrorName(cudaError_t) __asm__("gemstone_impl_cudaGetErrorName");
 const char *cudaGetErrorString(cudaError_t) __asm__("gemstone_impl_cudaGetErrorString");
 cudaError_t cudaGetLastError() __asm__("gemstone_impl_cudaGetLastError");

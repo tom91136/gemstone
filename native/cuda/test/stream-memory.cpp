@@ -234,6 +234,27 @@ TEST_CASE("zero byte device allocations return a null runtime pointer and fail i
   CHECK(cuMemAlloc_v2(&driverPointer, 0) == CUDA_ERROR_INVALID_VALUE);
 }
 
+TEST_CASE("the runtime resolves driver entry points by name", "[cuda][driver-entry]") {
+  createContext();
+  void *function = nullptr;
+  cudaDriverEntryPointQueryResult status = cudaDriverEntryPointSymbolNotFound;
+  REQUIRE(cudaGetDriverEntryPointByVersion("cuMemAlloc", &function, CUDA_VERSION, cudaEnableDefault, &status) == cudaSuccess);
+  CHECK(status == cudaDriverEntryPointSuccess);
+  CHECK(function != nullptr);
+
+  function = nullptr;
+  REQUIRE(cudaGetDriverEntryPointByVersion("cuMemAlloc", &function, 12000, cudaEnableDefault, &status) == cudaSuccess);
+  CHECK(status == cudaDriverEntryPointSuccess);
+  CHECK(function != nullptr);
+
+  function = reinterpret_cast<void *>(1);
+  REQUIRE(cudaGetDriverEntryPointByVersion("cuNoSuchEntryPoint", &function, CUDA_VERSION, cudaEnableDefault, &status) == cudaSuccess);
+  CHECK(status == cudaDriverEntryPointSymbolNotFound);
+  CHECK(function == nullptr);
+
+  CHECK(cudaGetDriverEntryPointByVersion(nullptr, &function, CUDA_VERSION, cudaEnableDefault, &status) == cudaErrorInvalidValue);
+}
+
 TEST_CASE("stream context reports the context that created the stream", "[cuda][stream]") {
   auto *const first = createContext();
   CUcontext owner = nullptr;

@@ -612,6 +612,10 @@ cudaError_t gemstone_fault_cudaGetDeviceCount(int *) __asm__(GEMSTONE_FAULT_LABE
 cudaError_t gemstone_fault_cudaGetDeviceCount(int *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaGetDeviceProperties(struct cudaDeviceProp *, int) __asm__(GEMSTONE_FAULT_LABEL "cudaGetDeviceProperties");
 cudaError_t gemstone_fault_cudaGetDeviceProperties(struct cudaDeviceProp *, int) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaGetDriverEntryPoint(const char *, void **, unsigned long long, enum cudaDriverEntryPointQueryResult *) __asm__(GEMSTONE_FAULT_LABEL "cudaGetDriverEntryPoint");
+cudaError_t gemstone_fault_cudaGetDriverEntryPoint(const char *, void **, unsigned long long, enum cudaDriverEntryPointQueryResult *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaGetDriverEntryPointByVersion(const char *, void **, unsigned int, unsigned long long, enum cudaDriverEntryPointQueryResult *) __asm__(GEMSTONE_FAULT_LABEL "cudaGetDriverEntryPointByVersion");
+cudaError_t gemstone_fault_cudaGetDriverEntryPointByVersion(const char *, void **, unsigned int, unsigned long long, enum cudaDriverEntryPointQueryResult *) { gemstone::fault::raise(); }
 const char *gemstone_fault_cudaGetErrorName(cudaError_t) __asm__(GEMSTONE_FAULT_LABEL "cudaGetErrorName");
 const char *gemstone_fault_cudaGetErrorName(cudaError_t) { gemstone::fault::raise(); }
 const char *gemstone_fault_cudaGetErrorString(cudaError_t) __asm__(GEMSTONE_FAULT_LABEL "cudaGetErrorString");
