@@ -201,8 +201,9 @@ object Validation {
     val structure  = StructureCheck.check(module, facts)
     val ruleIssues = Vec.from(
       (if (kernelEnvironment) entryIssue else Chain.empty).toVector.view ++
-        RuleCheck.violations(module, environment).view.map(Issue.InvalidOperand(_)) ++
+        RuleCheck.violations(facts, environment).view.map(Issue.InvalidOperand(_)) ++
         structure.violations.view.map(Issue.InvalidRule(_)) ++
+        ControlFlowCheck.violations(facts).view.map(Issue.InvalidRule(_)) ++
         RequirementCheck.violations(module, facts).view.map(Issue.InvalidRule(_))
     )
     val (invalidIssues, warnings) = policy match {

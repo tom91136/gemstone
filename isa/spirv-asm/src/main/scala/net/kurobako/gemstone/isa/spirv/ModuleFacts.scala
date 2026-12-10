@@ -84,6 +84,8 @@ private[spirv] final class ModuleFacts private (
   def idBound: Int = definitions.length
 
   def isType(id: Int): Boolean = typeOf(id) != SPIRVType.Unknown
+
+  lazy val controlFlow: ControlFlowFacts = ControlFlowFacts.of(instructions, definitions.length)
 }
 
 private[spirv] object ModuleFacts {
