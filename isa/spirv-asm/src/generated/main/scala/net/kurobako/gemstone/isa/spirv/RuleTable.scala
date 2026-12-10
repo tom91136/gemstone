@@ -9,8 +9,8 @@ import net.kurobako.gemstone.collection.*
 object RuleTable {
   val rules: Vec[Rule] = kinds ++ typeDeclarations ++ controlFlow ++ memory ++ atomics ++ composites ++
     l2ArithmeticInteger ++ l2ArithmeticFloating ++ l2ConversionNumeric ++ l2ConversionWidth ++
-    l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer ++ l2Composite ++
-    l2Memory ++ l2AccessChain ++ l2UntypedPointers
+    l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer ++ groups ++
+    images ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -1601,6 +1601,369 @@ object RuleTable {
     )
   )
 
+  private def groups: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupAll.IdResultType",
+      Rule.Target.Operand("OpGroupAll", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupAll: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupBroadcast.IdResultType",
+      Rule.Target.Operand("OpGroupBroadcast", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Scalar, TypeClass.Vector), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupBroadcast: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupBroadcast.Value",
+      Rule.Target.Operand("OpGroupBroadcast", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 OpGroupBroadcast: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupBroadcast.LocalId",
+      Rule.Target.Operand("OpGroupBroadcast", 4, "LocalId", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupBroadcast: \"LocalId must be an integer datatype. It must be a scalar, a vector with 2 components, or a vector with 3 components.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcast.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBroadcast", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Scalar, TypeClass.Vector), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformBroadcast: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcast.Value",
+      Rule.Target.Operand("OpGroupNonUniformBroadcast", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformBroadcast: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcast.InvocationId",
+      Rule.Target.Operand("OpGroupNonUniformBroadcast", 4, "Invocation Id", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformBroadcast: \"Invocation Id must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallot.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBallot", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), 0L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformBallot: \"Result Type must be a vector of four components of integer type scalar, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallot.Predicate",
+      Rule.Target.Operand("OpGroupNonUniformBallot", 3, "Predicate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformBallot: \"Predicate must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffle.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformShuffle", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Scalar, TypeClass.Vector), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformShuffle: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffle.Value",
+      Rule.Target.Operand("OpGroupNonUniformShuffle", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformShuffle: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffle.InvocationId",
+      Rule.Target.Operand("OpGroupNonUniformShuffle", 4, "Invocation Id", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformShuffle: \"Invocation Id must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadSwap.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformQuadSwap", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Scalar, TypeClass.Vector), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformQuadSwap: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadSwap.Value",
+      Rule.Target.Operand("OpGroupNonUniformQuadSwap", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformQuadSwap: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadSwap.Direction",
+      Rule.Target.Operand("OpGroupNonUniformQuadSwap", 4, "Direction", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupNonUniformQuadSwap: \"Direction must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupIAdd.IdResultType",
+      Rule.Target.Operand("OpGroupIAdd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupIAdd: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupIAdd.X",
+      Rule.Target.Operand("OpGroupIAdd", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 OpGroupIAdd: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupFMin.IdResultType",
+      Rule.Target.Operand("OpGroupFMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpGroupFMin: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpGroupFMin.X",
+      Rule.Target.Operand("OpGroupFMin", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 OpGroupFMin: \"The type of X must be the same as Result Type.\""
+    )
+  )
+
+  private def images: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeSampledImage.ImageType",
+      Rule.Target.Operand("OpTypeSampledImage", 1, "Image Type", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L, 4L, 5L), Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 OpTypeSampledImage: \"Image Type must be an OpTypeImage. It is the type of the image in the combined sampler and image type. It must not have a Dim of SubpassData.\""
+    ),
+    Rule(
+      "OpSampledImage.IdResultType",
+      Rule.Target.Operand("OpSampledImage", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 OpSampledImage: \"Result Type must be OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpSampledImage.Image",
+      Rule.Target.Operand("OpSampledImage", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L, 4L, 5L), Vec(0L, 1L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 OpSampledImage: \"Image is an object whose type is an OpTypeImage, whose Sampled operand is 0 or 1, and whose Dim operand is not SubpassData.\""
+    ),
+    Rule(
+      "OpSampledImage.Sampler",
+      Rule.Target.Operand("OpSampledImage", 3, "Sampler", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Sampler)),
+      Environments.All,
+      "SPIR-V 1.6 OpSampledImage: \"Sampler must be an object whose type is OpTypeSampler.\""
+    ),
+    Rule(
+      "OpImage.IdResultType",
+      Rule.Target.Operand("OpImage", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Image)),
+      Environments.All,
+      "SPIR-V 1.6 OpImage: \"Result Type must be OpTypeImage.\""
+    ),
+    Rule(
+      "OpImage.SampledImage.Class",
+      Rule.Target.Operand("OpImage", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 OpImage: \"Sampled Image must have type OpTypeSampledImage whose Image Type is the same as Result Type.\""
+    ),
+    Rule(
+      "OpImage.SampledImage.ImageType",
+      Rule.Target.Operand("OpImage", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ImageOfResult(2),
+      Environments.All,
+      "SPIR-V 1.6 OpImage: \"Sampled Image must have type OpTypeSampledImage whose Image Type is the same as Result Type.\""
+    ),
+    Rule(
+      "OpImageTexelPointer.IdResultType",
+      Rule.Target.Operand("OpImageTexelPointer", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Pointer(Vec(11L), Vec(TypeClass.Integer, TypeClass.Floating, TypeClass.Void)),
+      Environments.All,
+      "SPIR-V 1.6 OpImageTexelPointer: \"Result Type must be an OpTypePointer whose Storage Class operand is Image. Its Type operand must be a scalar numerical type or OpTypeVoid.\""
+    ),
+    Rule(
+      "OpImageTexelPointer.Image",
+      Rule.Target.Operand("OpImageTexelPointer", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L, 4L, 5L), Vec.empty, Vec.empty, Vec.empty, true),
+      Environments.All,
+      "SPIR-V 1.6 OpImageTexelPointer: \"Image must have a type of OpTypePointer with Type OpTypeImage. The Sampled Type of the type of Image must be the same as the Type pointed to by Result Type. The Dim operand of Type must not be SubpassData.\""
+    ),
+    Rule(
+      "OpImageTexelPointer.Image.SampledType",
+      Rule.Target.Operand("OpImageTexelPointer", 2, "Image", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 OpImageTexelPointer: \"The Sampled Type of the type of Image must be the same as the Type pointed to by Result Type.\""
+    ),
+    Rule(
+      "OpImageTexelPointer.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageTexelPointer", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinate(imageIndex = 2, integer = true, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 OpImageTexelPointer: \"It must have the number of components specified below, given the following Arrayed and Dim operands of the type of the OpTypeImage.\""
+    ),
+    Rule(
+      "OpImageTexelPointer.Sample",
+      Rule.Target.Operand("OpImageTexelPointer", 4, "Sample", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageTexelPointer: \"Sample must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpImageSampleImplicitLod.IdResultType.Components",
+      Rule.Target.Operand("OpImageSampleImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageSampleImplicitLod: \"Result Type must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSampleImplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 OpImageSampleImplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleImplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 OpImageSampleImplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSampleImplicitLod.Coordinate",
+      Rule.Target.Operand("OpImageSampleImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageSampleImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+    ),
+    Rule(
+      "OpImageSampleImplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 OpImageSampleImplicitLod: \"Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageFetch.IdResultType.Components",
+      Rule.Target.Operand("OpImageFetch", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageFetch: \"Result Type must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageFetch.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageFetch", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 OpImageFetch: \"Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageFetch.Image",
+      Rule.Target.Operand("OpImageFetch", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 4L, 5L, 6L), Vec(1L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 OpImageFetch: \"Image must be an object whose type is OpTypeImage. Its Dim operand must not be Cube, and its Sampled operand must be 1.\""
+    ),
+    Rule(
+      "OpImageFetch.Coordinate",
+      Rule.Target.Operand("OpImageFetch", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageFetch: \"Coordinate must be a 32-bit scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpImageRead.IdResultType.Shape",
+      Rule.Target.Operand("OpImageRead", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageRead: \"Result Type must be a scalar or vector of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageRead.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageRead", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 OpImageRead: \"It must be a scalar or vector with component type the same as Sampled Type of the OpTypeImage (unless that Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageRead.Image",
+      Rule.Target.Operand("OpImageRead", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec(0L, 2L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 OpImageRead: \"Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2.\""
+    ),
+    Rule(
+      "OpImageRead.Coordinate",
+      Rule.Target.Operand("OpImageRead", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageRead: \"Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type.\""
+    ),
+    Rule(
+      "OpImageWrite.Image",
+      Rule.Target.Operand("OpImageWrite", 0, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L, 4L, 5L), Vec(0L, 2L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 OpImageWrite: \"Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2. If the Arrayed operand is 1, then additional capabilities may be required; e.g., ImageCubeArray, or ImageMSArray. Its Dim operand must not be SubpassData.\""
+    ),
+    Rule(
+      "OpImageWrite.Coordinate",
+      Rule.Target.Operand("OpImageWrite", 1, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageWrite: \"Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type.\""
+    ),
+    Rule(
+      "OpImageWrite.Texel.Shape",
+      Rule.Target.Operand("OpImageWrite", 2, "Texel", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageWrite: \"Texel is the data to write. It must be a scalar or vector with component type the same as Sampled Type of the OpTypeImage (unless that Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageWrite.Texel.SampledType",
+      Rule.Target.Operand("OpImageWrite", 2, "Texel", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = 2, imageIndex = 0),
+      Environments.All,
+      "SPIR-V 1.6 OpImageWrite: \"Texel is the data to write. It must be a scalar or vector with component type the same as Sampled Type of the OpTypeImage (unless that Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageQuerySizeLod.IdResultType",
+      Rule.Target.Operand("OpImageQuerySizeLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageQuerySizeLod: \"Result Type must be an integer type scalar or vector.\""
+    ),
+    Rule(
+      "OpImageQuerySizeLod.Image",
+      Rule.Target.Operand("OpImageQuerySizeLod", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 OpImageQuerySizeLod: \"Image must be an object whose type is OpTypeImage. Its Dim operand must be one of 1D, 2D, 3D, or Cube, and its MS must be 0.\""
+    ),
+    Rule(
+      "OpImageQuerySizeLod.LevelofDetail",
+      Rule.Target.Operand("OpImageQuerySizeLod", 3, "Level of Detail", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 OpImageQuerySizeLod: \"Level of Detail is used to compute which mipmap level to query and must be a 32-bit integer type scalar.\""
+    )
+  )
+
   private def l2Composite: Vec[Rule] = Vec(
     Rule(
       "OpCompositeConstruct.IdResultType.Type",
@@ -2072,6 +2435,114 @@ object RuleTable {
       Predicate.Walk(TypeWalk.LastMember(2)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, OpUntypedArrayLengthKHR: \"Array member is an unsigned 32-bit integer index of the last member of Structure\""
+    )
+  )
+
+  private def extendedGlsl: Vec[Rule] = Vec(
+    Rule(
+      "GLSL.std.450.FAbs.x.Component",
+      Rule.Target.ExtInst("GLSL.std.450", "FAbs", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450 FAbs: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.FAbs.x.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "FAbs", 0, "x", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "GLSL.std.450 FAbs: \"Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.SAbs.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "SAbs", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450 SAbs: \"Result Type and the type of x must both be integer scalar or integer vector types.\""
+    ),
+    Rule(
+      "GLSL.std.450.SAbs.x.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "SAbs", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450 SAbs: \"Result Type and the type of x must both be integer scalar or integer vector types.\""
+    ),
+    Rule(
+      "GLSL.std.450.SAbs.x.SameShape",
+      Rule.Target.ExtInst("GLSL.std.450", "SAbs", 0, "x", OperandQuantifier.One),
+      Predicate.SameShapeAsResult,
+      Environments.All,
+      "GLSL.std.450 SAbs: \"Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.Sqrt.x.Component",
+      Rule.Target.ExtInst("GLSL.std.450", "Sqrt", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450 Sqrt: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.Sqrt.x.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "Sqrt", 0, "x", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "GLSL.std.450 Sqrt: \"Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackSnorm4x8.v.Components",
+      Rule.Target.ExtInst("GLSL.std.450", "PackSnorm4x8", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(4L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450 PackSnorm4x8: \"The v operand must be a vector of 4 components whose type is a 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackSnorm4x8.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "PackSnorm4x8", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450 PackSnorm4x8: \"Result Type must be a 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackDouble2x32.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackDouble2x32", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450 UnpackDouble2x32: \"Result Type must be a vector of 2 components whose type is a 32-bit integer.\""
+    ),
+    Rule(
+      "GLSL.std.450.FClamp.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FClamp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450 FClamp: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FClamp.minVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FClamp", 1, "minVal", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450 FClamp: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FClamp.maxVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FClamp", 2, "maxVal", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450 FClamp: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Step.edge.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Step", 0, "edge", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450 Step: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Step.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Step", 1, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450 Step: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
     )
   )
 }

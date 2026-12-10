@@ -6,8 +6,11 @@ import net.kurobako.gemstone.testing.*
 class GenerateSPIRVConstantsSuite extends Suite {
   test("grammar constants preserve wire bits and regenerate both languages deterministically") {
     generator.inDirectory { root =>
-      val grammar = root.resolve("grammar.json")
-      val _       = Files.writeString(
+      val grammar        = root.resolve("grammar.json")
+      val storageClasses = generator.storageClasses.zipWithIndex
+        .map { case (name, index) => s"""{"enumerant":"$name","value":${index + 1}}""" }
+        .mkString(",")
+      val _ = Files.writeString(
         grammar,
         s"""{
         "magic_number": "0x07230203", "major_version": 1, "minor_version": 6, "revision": 1,
@@ -19,14 +22,20 @@ class GenerateSPIRVConstantsSuite extends Suite {
           {"kind":"IdScope", "category":"Id"},
           {"kind":"IdMemorySemantics", "category":"Id"},
           {"kind":"BuiltIn", "category":"ValueEnum", "enumerants":[{"enumerant":"Position","value":0}]},
-          {"kind":"Dim", "category":"ValueEnum", "enumerants":[{"enumerant":"2D","value":1}]},
+          {"kind":"Dim", "category":"ValueEnum", "enumerants":[${generator.dimensions}]},
+          {"kind":"StorageClass", "category":"ValueEnum", "enumerants":[$storageClasses]},
           {"kind":"ImageOperands", "category":"BitEnum", "enumerants":[{"enumerant":"HighBit","value":"0x80000000"}]}
         ]
       }"""
       )
-      Vector("extinst.glsl.std.450.grammar.json", "extinst.opencl.std.100.grammar.json").foreach { name =>
-        val _ = Files.writeString(root.resolve(name), """{"instructions":[{"opname":"Abs","opcode":1}]}""")
-      }
+      Files.writeString(
+        root.resolve("extinst.glsl.std.450.grammar.json"),
+        generator.extendedInstructions("GLSL.std.450")
+      )
+      Files.writeString(
+        root.resolve("extinst.opencl.std.100.grammar.json"),
+        """{"instructions":[{"opname":"Abs","opcode":1}]}"""
+      )
       val scalaRoot  = root.resolve("scala")
       val nativeRoot = root.resolve("native")
       val arguments  =
@@ -37,7 +46,7 @@ class GenerateSPIRVConstantsSuite extends Suite {
       val scalaSource = Files.readString(scalaRoot.resolve("net/kurobako/gemstone/isa/spirv/Dim.scala")) +
         Files.readString(scalaRoot.resolve("net/kurobako/gemstone/isa/spirv/ImageOperands.scala"))
       val nativeSource = Files.readString(nativeFile)
-      assert(scalaSource.contains("final val Value2D: Int = 1"))
+      assert(scalaSource.linesIterator.exists(_.trim.replaceAll("\\s+", " ") == "final val Value2D: Int = 1"))
       assert(scalaSource.contains("final val HighBit: Int = -2147483648"))
       assert(nativeSource.contains("uint32_t _2D = 1u"))
       assert(nativeSource.contains("uint32_t HighBit = 2147483648u"))

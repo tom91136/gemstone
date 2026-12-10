@@ -25,8 +25,14 @@ class RuleCoverageSuite extends Suite {
   private case class Case(opcode: String, changes: Vector[(Int, String)], expected: Vector[String])
 
   private object Case {
-    def apply(rule: String, opcode: String, index: Int, breaking: String): Case =
-      Case(opcode, Vector(index -> breaking), Vector(rule))
+    def apply(
+        rule: String,
+        opcode: String,
+        index: Int,
+        breaking: String,
+        also: Vector[(Int, String)] = Vector.empty
+    ): Case =
+      Case(opcode, also :+ (index -> breaking), Vector(rule))
     def apply(rule: String, opcode: String, changes: Vector[(Int, String)]): Case =
       Case(opcode, changes, Vector(rule))
   }
@@ -116,6 +122,53 @@ class RuleCoverageSuite extends Suite {
        |%mat = OpUndef %mat4
        |%mat3val = OpUndef %mat3
        |""".stripMargin
+
+  private val imageBase =
+    s"""$base%v2int = OpTypeVector %int 2
+       |%v3int = OpTypeVector %int 3
+       |%v4int = OpTypeVector %int 4
+       |%v2float = OpTypeVector %float 2
+       |%v3float = OpTypeVector %float 3
+       |%v4float = OpTypeVector %float 4
+       |%double = OpTypeFloat 64
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%imgBuffer = OpTypeImage %float Buffer 0 0 0 1 Unknown
+       |%imgStorage = OpTypeImage %float 2D 0 0 0 2 Unknown
+       |%si = OpTypeSampledImage %img
+       |%siBuffer = OpTypeSampledImage %imgBuffer
+       |%sampler = OpTypeSampler
+       |%imagePtr = OpTypePointer UniformConstant %img
+       |%texelPtr = OpTypePointer Image %float
+       |%imgVal = OpUndef %img
+       |%imgStorageVal = OpUndef %imgStorage
+       |%siVal = OpUndef %si
+       |%siBufferVal = OpUndef %siBuffer
+       |%sampVal = OpUndef %sampler
+       |%imagePtrVal = OpUndef %imagePtr
+       |%imgInt = OpTypeImage %int 2D 0 0 0 1 Unknown
+       |%imageIntPtr = OpTypePointer UniformConstant %imgInt
+       |%imageIntPtrVal = OpUndef %imageIntPtr
+       |%intPtr = OpTypePointer UniformConstant %int
+       |%intPtrVal = OpUndef %intPtr
+       |%ptrVal = OpUndef %ptr
+       |%texelPtrVal = OpUndef %texelPtr
+       |%v2intVal = OpUndef %v2int
+       |%v3intVal = OpUndef %v3int
+       |%v4intVal = OpUndef %v4int
+       |%v2floatVal = OpUndef %v2float
+       |%v3floatVal = OpUndef %v3float
+       |%v4floatVal = OpUndef %v4float
+       |%longVal = OpUndef %long
+       |%doubleVal = OpUndef %double
+       |""".stripMargin
+
+  private val extendedHead =
+    s"""%glsl = OpExtInstImport "GLSL.std.450"
+       |$imageBase%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |""".stripMargin
+
+  private val extendedTail = "\nOpReturn\nOpFunctionEnd\n"
 
   private val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -281,7 +334,92 @@ class RuleCoverageSuite extends Suite {
       Witness(l2Head, "OpGenericCastToPtr", Vector("%ptr", "%r", "%genval"), functionTail),
     "OpGenericCastToPtrExplicit" ->
       Witness(l2Head, "OpGenericCastToPtrExplicit", Vector("%ptr", "%r", "%genval", "Function"), functionTail),
-    "OpBitcast" -> Witness(l2Head, "OpBitcast", Vector("%int", "%r", "%fval"), functionTail)
+    "OpBitcast"        -> Witness(l2Head, "OpBitcast", Vector("%int", "%r", "%fval"), functionTail),
+    "OpGroupBroadcast" -> Witness(
+      imageBase,
+      "OpGroupBroadcast",
+      Vector("%float", "%r", "%scope", "%fval", "%one"),
+      ""
+    ),
+    "OpGroupIAdd" -> Witness(imageBase, "OpGroupIAdd", Vector("%int", "%r", "%scope", "Reduce", "%one"), ""),
+    "OpGroupFMin" -> Witness(imageBase, "OpGroupFMin", Vector("%float", "%r", "%scope", "Reduce", "%fval"), ""),
+    "OpGroupNonUniformBroadcast" -> Witness(
+      imageBase,
+      "OpGroupNonUniformBroadcast",
+      Vector("%int", "%r", "%scope", "%one", "%one"),
+      ""
+    ),
+    "OpGroupNonUniformBallot" -> Witness(
+      imageBase,
+      "OpGroupNonUniformBallot",
+      Vector("%v4int", "%r", "%scope", "%yes"),
+      ""
+    ),
+    "OpGroupNonUniformShuffle" -> Witness(
+      imageBase,
+      "OpGroupNonUniformShuffle",
+      Vector("%int", "%r", "%scope", "%one", "%one"),
+      ""
+    ),
+    "OpGroupNonUniformQuadSwap" -> Witness(
+      imageBase,
+      "OpGroupNonUniformQuadSwap",
+      Vector("%int", "%r", "%scope", "%one", "%one"),
+      ""
+    ),
+    "OpTypeSampledImage"  -> Witness(imageBase, "OpTypeSampledImage", Vector("%si2", "%img"), ""),
+    "OpSampledImage"      -> Witness(imageBase, "OpSampledImage", Vector("%si", "%r", "%imgVal", "%sampVal"), ""),
+    "OpImage"             -> Witness(imageBase, "OpImage", Vector("%img", "%r", "%siVal"), ""),
+    "OpImageTexelPointer" -> Witness(
+      imageBase,
+      "OpImageTexelPointer",
+      Vector("%texelPtr", "%r", "%imagePtrVal", "%v2intVal", "%one"),
+      ""
+    ),
+    "OpImageFetch" -> Witness(imageBase, "OpImageFetch", Vector("%v4float", "%r", "%imgVal", "%v2intVal"), ""),
+    "OpImageSampleImplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleImplicitLod",
+      Vector("%v4float", "%r", "%siVal", "%v2floatVal"),
+      ""
+    ),
+    "OpImageRead"  -> Witness(imageBase, "OpImageRead", Vector("%v4float", "%r", "%imgStorageVal", "%v2intVal"), ""),
+    "OpImageWrite" -> Witness(imageBase, "OpImageWrite", Vector("%imgStorageVal", "%v2intVal", "%v4float"), ""),
+    "OpImageQuerySizeLod" -> Witness(
+      imageBase,
+      "OpImageQuerySizeLod",
+      Vector("%v2int", "%r", "%imgVal", "%one"),
+      ""
+    ),
+    "OpExtInst.Sqrt" ->
+      Witness(extendedHead, "OpExtInst", Vector("%float", "%r", "%glsl", "Sqrt", "%fval"), extendedTail),
+    "OpExtInst.FAbs" ->
+      Witness(extendedHead, "OpExtInst", Vector("%float", "%r", "%glsl", "FAbs", "%fval"), extendedTail),
+    "OpExtInst.SAbs" -> Witness(extendedHead, "OpExtInst", Vector("%int", "%r", "%glsl", "SAbs", "%one"), extendedTail),
+    "OpExtInst.FClamp" -> Witness(
+      extendedHead,
+      "OpExtInst",
+      Vector("%float", "%r", "%glsl", "FClamp", "%fval", "%fval", "%fval"),
+      extendedTail
+    ),
+    "OpExtInst.Step" -> Witness(
+      extendedHead,
+      "OpExtInst",
+      Vector("%float", "%r", "%glsl", "Step", "%fval", "%fval"),
+      extendedTail
+    ),
+    "OpExtInst.PackSnorm4x8" -> Witness(
+      extendedHead,
+      "OpExtInst",
+      Vector("%int", "%r", "%glsl", "PackSnorm4x8", "%v4floatVal"),
+      extendedTail
+    ),
+    "OpExtInst.UnpackDouble2x32" -> Witness(
+      extendedHead,
+      "OpExtInst",
+      Vector("%v2int", "%r", "%glsl", "UnpackDouble2x32", "%doubleVal"),
+      extendedTail
+    )
   )
 
   private val cases: Vector[Case] = Vector(
@@ -578,7 +716,85 @@ class RuleCoverageSuite extends Suite {
     Case("OpUntypedArrayLengthKHR.Arraymember.Bounds", "OpUntypedArrayLengthKHR", 4, "0"),
     Case("OpUntypedArrayLengthKHR.Arraymember.Bounds", "OpUntypedArrayLengthKHR", 4, "5"),
     Case("OpUntypedArrayLengthKHR.IdResultType.Type", "OpUntypedArrayLengthKHR", 0, "%long"),
-    Case("OpUntypedArrayLengthKHR.IdResultType.Type", "OpUntypedArrayLengthKHR", 0, "%vsint")
+    Case("OpUntypedArrayLengthKHR.IdResultType.Type", "OpUntypedArrayLengthKHR", 0, "%vsint"),
+    Case("OpGroupAll.IdResultType", "OpGroupAll", 0, "%int"),
+    Case("OpGroupBroadcast.IdResultType", "OpGroupBroadcast", 0, "%ptr", also = Vector(3 -> "%ptrVal")),
+    Case("OpGroupIAdd.IdResultType", "OpGroupIAdd", 0, "%float", also = Vector(4 -> "%fval")),
+    Case("OpGroupFMin.IdResultType", "OpGroupFMin", 0, "%int", also = Vector(4 -> "%one")),
+    Case(
+      "OpGroupNonUniformBroadcast.IdResultType",
+      "OpGroupNonUniformBroadcast",
+      0,
+      "%ptr",
+      also = Vector(3 -> "%ptrVal")
+    ),
+    Case("OpGroupNonUniformShuffle.IdResultType", "OpGroupNonUniformShuffle", 0, "%ptr", also = Vector(3 -> "%ptrVal")),
+    Case(
+      "OpGroupNonUniformQuadSwap.IdResultType",
+      "OpGroupNonUniformQuadSwap",
+      0,
+      "%ptr",
+      also = Vector(3 -> "%ptrVal")
+    ),
+    Case("OpGroupBroadcast.Value", "OpGroupBroadcast", 3, "%one"),
+    Case("OpGroupBroadcast.LocalId", "OpGroupBroadcast", 4, "%fval"),
+    Case("OpGroupIAdd.X", "OpGroupIAdd", 4, "%fval"),
+    Case("OpGroupFMin.X", "OpGroupFMin", 4, "%one"),
+    Case("OpGroupNonUniformBroadcast.Value", "OpGroupNonUniformBroadcast", 3, "%fval"),
+    Case("OpGroupNonUniformBroadcast.InvocationId", "OpGroupNonUniformBroadcast", 4, "%fval"),
+    Case("OpGroupNonUniformBallot.IdResultType", "OpGroupNonUniformBallot", 0, "%v4float"),
+    Case("OpGroupNonUniformBallot.Predicate", "OpGroupNonUniformBallot", 3, "%one"),
+    Case("OpGroupNonUniformShuffle.Value", "OpGroupNonUniformShuffle", 3, "%fval"),
+    Case("OpGroupNonUniformShuffle.InvocationId", "OpGroupNonUniformShuffle", 4, "%fval"),
+    Case("OpGroupNonUniformQuadSwap.Value", "OpGroupNonUniformQuadSwap", 3, "%fval"),
+    Case("OpGroupNonUniformQuadSwap.Direction", "OpGroupNonUniformQuadSwap", 4, "%fval"),
+    Case("OpTypeSampledImage.ImageType", "OpTypeSampledImage", 1, "%float"),
+    Case("OpSampledImage.IdResultType", "OpSampledImage", 0, "%img"),
+    Case("OpSampledImage.Image", "OpSampledImage", 2, "%sampVal"),
+    Case("OpSampledImage.Sampler", "OpSampledImage", 3, "%imgVal"),
+    Case("OpImage.IdResultType", "OpImage", 0, "%si"),
+    Case("OpImage.SampledImage.Class", "OpImage", 2, "%imgVal"),
+    Case("OpImage.SampledImage.ImageType", "OpImage", 2, "%siBufferVal"),
+    Case("OpImageTexelPointer.IdResultType", "OpImageTexelPointer", 0, "%ptr", also = Vector(2 -> "%imageIntPtrVal")),
+    Case("OpImageTexelPointer.Image", "OpImageTexelPointer", 2, "%intPtrVal"),
+    Case("OpImageTexelPointer.Image.SampledType", "OpImageTexelPointer", 2, "%imageIntPtrVal"),
+    Case("OpImageTexelPointer.Coordinate.Dimensions", "OpImageTexelPointer", 3, "%v3intVal"),
+    Case("OpImageTexelPointer.Sample", "OpImageTexelPointer", 4, "%fval"),
+    Case("OpImageFetch.IdResultType.Components", "OpImageFetch", 0, "%float"),
+    Case("OpImageFetch.IdResultType.SampledType", "OpImageFetch", 0, "%v4int"),
+    Case("OpImageFetch.Image", "OpImageFetch", 2, "%siVal"),
+    Case("OpImageFetch.Coordinate", "OpImageFetch", 3, "%fval"),
+    Case("OpImageSampleImplicitLod.IdResultType.Components", "OpImageSampleImplicitLod", 0, "%float"),
+    Case("OpImageSampleImplicitLod.IdResultType.SampledType", "OpImageSampleImplicitLod", 0, "%v4int"),
+    Case("OpImageSampleImplicitLod.SampledImage.Class", "OpImageSampleImplicitLod", 2, "%imgVal"),
+    Case("OpImageSampleImplicitLod.SampledImage.Constraints", "OpImageSampleImplicitLod", 2, "%siBufferVal"),
+    Case("OpImageSampleImplicitLod.Coordinate", "OpImageSampleImplicitLod", 3, "%v2intVal"),
+    Case("OpImageRead.IdResultType.Shape", "OpImageRead", 0, "%texelPtr"),
+    Case("OpImageRead.IdResultType.SampledType", "OpImageRead", 0, "%v4int"),
+    Case("OpImageRead.Image", "OpImageRead", 2, "%siVal"),
+    Case("OpImageRead.Coordinate", "OpImageRead", 3, "%yes"),
+    Case("OpImageWrite.Image", "OpImageWrite", 0, "%siVal"),
+    Case("OpImageWrite.Coordinate", "OpImageWrite", 1, "%yes"),
+    Case("OpImageWrite.Texel.Shape", "OpImageWrite", 2, "%texelPtrVal"),
+    Case("OpImageWrite.Texel.SampledType", "OpImageWrite", 2, "%v4int"),
+    Case("OpImageQuerySizeLod.IdResultType", "OpImageQuerySizeLod", 0, "%float"),
+    Case("OpImageQuerySizeLod.Image", "OpImageQuerySizeLod", 2, "%siVal"),
+    Case("OpImageQuerySizeLod.LevelofDetail", "OpImageQuerySizeLod", 3, "%fval"),
+    Case("GLSL.std.450.Sqrt.x.Component", "OpExtInst.Sqrt", 4, "%one", also = Vector(0 -> "%int")),
+    Case("GLSL.std.450.Sqrt.x.SameType", "OpExtInst.Sqrt", 4, "%v2floatVal"),
+    Case("GLSL.std.450.FAbs.x.Component", "OpExtInst.FAbs", 4, "%one", also = Vector(0 -> "%int")),
+    Case("GLSL.std.450.FAbs.x.SameType", "OpExtInst.FAbs", 4, "%v2floatVal"),
+    Case("GLSL.std.450.SAbs.ResultType.Integer", "OpExtInst.SAbs", 0, "%float"),
+    Case("GLSL.std.450.SAbs.x.Integer", "OpExtInst.SAbs", 4, "%fval"),
+    Case("GLSL.std.450.SAbs.x.SameShape", "OpExtInst.SAbs", 4, "%longVal"),
+    Case("GLSL.std.450.FClamp.x.Type", "OpExtInst.FClamp", 4, "%one"),
+    Case("GLSL.std.450.FClamp.minVal.Type", "OpExtInst.FClamp", 5, "%one"),
+    Case("GLSL.std.450.FClamp.maxVal.Type", "OpExtInst.FClamp", 6, "%one"),
+    Case("GLSL.std.450.Step.edge.Type", "OpExtInst.Step", 4, "%one"),
+    Case("GLSL.std.450.Step.x.Type", "OpExtInst.Step", 5, "%one"),
+    Case("GLSL.std.450.PackSnorm4x8.v.Components", "OpExtInst.PackSnorm4x8", 4, "%v2floatVal"),
+    Case("GLSL.std.450.PackSnorm4x8.ResultType.ResultType", "OpExtInst.PackSnorm4x8", 0, "%v2int"),
+    Case("GLSL.std.450.UnpackDouble2x32.ResultType.ResultType", "OpExtInst.UnpackDouble2x32", 0, "%int")
   )
 
   test("every rule has a valid module and a module that breaks it") {

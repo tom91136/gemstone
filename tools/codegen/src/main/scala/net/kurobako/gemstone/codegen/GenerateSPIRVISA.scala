@@ -135,7 +135,7 @@ object GenerateSPIRVISA {
           base.resolve("InstructionRequirements.scala") -> renderRequirements(grammar),
           base.resolve("InstructionLayout.scala")       -> renderLayout(grammar),
           base.resolve("ForwardReferences.scala")       -> renderForwardReferences(grammar),
-          base.resolve("RuleTable.scala")               -> renderRuleTable(grammar),
+          base.resolve("RuleTable.scala")               -> renderRuleTable(grammar, extended),
           base.resolve("Instruction.scala")             -> renderInstructions(grammar)
         ) ++ enumerants
       )
@@ -793,49 +793,110 @@ object GenerateSPIRVISA {
           |""".stripMargin
   }
 
-  private def renderRuleTable(grammar: Grammar): String = {
+  private def renderRuleTable(grammar: Grammar, extended: Vector[ExtendedInstructionSet]): String = {
     val entries   = grammar.entries.toVector.map(entry => entry.name.raw -> entry).toMap
     val kindNames = grammar.kinds.toVector.map(_.kind.raw).toSet
     checkStorageClasses(grammar)
     val parametricKinds = grammar.kinds.collect {
       case value if value.enumerants.exists(_.parameters.nonEmpty) => value.kind.raw
     }.toSet
+    val grammarKinds = grammar.kinds.toVector.map(operandKind => operandKind.kind.raw -> operandKind).toMap
+    val enumerants   = Vector("Dim", "StorageClass").foldLeft(Map.empty[String, Long]) { (values, kind) =>
+      grammarKinds.get(kind) match {
+        case None              => values
+        case Some(operandKind) =>
+          operandKind.enumerants.foldLeft(values) { (values, enumerant) =>
+            (enumerant.name +: enumerant.aliases).foldLeft(values) { (values, name) =>
+              values.get(name.raw).foreach(previous =>
+                require(previous == enumerant.value, s"$kind ${name.raw} repeats another enumerant's name")
+              )
+              values.updated(name.raw, enumerant.value)
+            }
+          }
+      }
+    }
     val kinds = SPIRVRules.kinds.collect {
       case (kind, predicate, source) if kindNames(kind) =>
-        renderRule(s"$kind", s"Rule.Target.Kind(OperandKind.$kind)", renderPredicate(predicate, None), source)
+        renderRule(
+          s"$kind",
+          s"Rule.Target.Kind(OperandKind.$kind)",
+          renderPredicate(predicate, None, enumerants),
+          source
+        )
     }
     val allFamilies = SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families
     val families    = allFamilies.map { (family, rules) =>
       val rows = rules.map { rule =>
         require(entries.contains(rule.opcode), s"${rule.opcode} is not in the grammar")
-        renderOperandRule(parametricKinds, entries(rule.opcode), rule)
+        renderOperandRule(parametricKinds, entries(rule.opcode), rule, enumerants)
       }
-      if (rows.isEmpty) s"  private def $family: Vec[Rule] = Vec.empty[Rule]"
-      else s"  private def $family: Vec[Rule] = Vec(\n${rows.map(row => s"    $row").mkString(",\n")}\n  )"
+      familyRows(family, rows)
     }
-    val rules = allFamilies.map(_._1).mkString("kinds ++ ", " ++ ", "")
+    val extendedFamilies = SPIRVRules.extended.map { (family, rules) =>
+      familyRows(family, rules.map(rule => renderExtendedRule(extended, rule, enumerants)))
+    }
+    val rules = (allFamilies.map(_._1) ++ SPIRVRules.extended.map(_._1)).mkString("kinds ++ ", " ++ ", "")
     GeneratedHeader.scala("from the pinned Khronos SPIR-V core grammar") +
       s"""|package net.kurobako.gemstone.isa.spirv
-        |
-        |import net.kurobako.gemstone.collection.*
-        |
-        |${GeneratedHeader.annotation()}object RuleTable {
-        |  val rules: Vec[Rule] = $rules
-        |
-        |  private def kinds: Vec[Rule] = Vec(
-        |${kinds.map(row => s"    $row").mkString(",\n")}
-        |  )
-        |
-        |${families.mkString("\n\n")}
-        |}
-        |""".stripMargin
+          |
+          |import net.kurobako.gemstone.collection.*
+          |
+          |${GeneratedHeader.annotation()}object RuleTable {
+          |  val rules: Vec[Rule] = $rules
+          |
+          |  private def kinds: Vec[Rule] = Vec(
+          |${kinds.map(row => s"    $row").mkString(",\n")}
+          |  )
+          |
+          |${(families ++ extendedFamilies).mkString("\n\n")}
+          |}
+          |""".stripMargin
+  }
+
+  private def familyRows(family: String, rows: Vector[String]): String =
+    if (rows.isEmpty) s"  private def $family: Vec[Rule] = Vec.empty[Rule]"
+    else s"  private def $family: Vec[Rule] = Vec(\n${rows.map(row => s"    $row").mkString(",\n")}\n  )"
+
+  private def renderExtendedRule(
+      sets: Vector[ExtendedInstructionSet],
+      rule: SPIRVRules.ExtInstRule,
+      enumerants: Map[String, Long]
+  ): String = {
+    val set = sets
+      .find(_.name == rule.set)
+      .getOrElse(throw IllegalArgumentException(s"${rule.set} is not an extended instruction set"))
+    val operands = set.grammar
+      .find(_._1 == rule.instruction)
+      .map(_._3)
+      .getOrElse(throw IllegalArgumentException(s"${rule.set} has no ${rule.instruction}"))
+    if (rule.index < 0) {
+      require(rule.operand == "Result Type", s"${rule.set} ${rule.instruction} has no ${rule.operand}")
+    } else {
+      require(
+        rule.index < operands.length,
+        s"${rule.set} ${rule.instruction} has ${operands.length} operands, not ${rule.index + 1}"
+      )
+      require(
+        operands(rule.index) == rule.operand,
+        s"${rule.set} ${rule.instruction} operand ${rule.index} is ${operands(rule.index)}, not ${rule.operand}"
+      )
+    }
+    renderRule(
+      s"${rule.set}.${rule.instruction}.${rule.operand.filterNot(_.isWhitespace)}" +
+        (if (rule.detail.isEmpty) "" else s".${rule.detail}"),
+      s"Rule.Target.ExtInst(${Emission.literal(rule.set)}, ${Emission.literal(rule.instruction)}, " +
+        s"${rule.index}, ${Emission.literal(rule.operand)}, OperandQuantifier.${rule.quantifier})",
+      renderPredicate(rule.predicate, None, enumerants),
+      rule.source
+    )
   }
 
   /** The row `RuleTable` holds for `rule`. */
   private def renderOperandRule(
       parametricKinds: Set[String],
       entry: Entry,
-      rule: SPIRVRules.Rule
+      rule: SPIRVRules.Rule,
+      enumerants: Map[String, Long]
   ): String = {
     val index   = operandIndex(entry, rule.operand)
     val operand = entry.operands(index)
@@ -855,10 +916,10 @@ object GenerateSPIRVISA {
       case None                            => "One"
     }
     renderRule(
-      ruleId(rule.opcode, rule.operand, rule.suffix),
+      ruleId(rule.opcode, rule.operand, rule.detail),
       s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
         s"OperandQuantifier.$quantifier)",
-      renderPredicate(rule.predicate, Some((entry, index))),
+      renderPredicate(rule.predicate, Some((entry, index)), enumerants),
       rule.source
     )
   }
@@ -886,11 +947,17 @@ object GenerateSPIRVISA {
     case SPIRVRules.Predicate.PointerStorageClass(values) => values
     case SPIRVRules.Predicate.StorageClassIs(values)      => values
     case SPIRVRules.Predicate.Relation(SPIRVRules.TypeRelation.StorageClassIn(names)) => names
+    case SPIRVRules.Predicate.Pointer(storageClasses, _)                              => storageClasses
     case _                                                                            => Vector.empty
   }
 
-  private def ruleId(opcode: String, operand: String, suffix: String): String =
+  private def ruleId(opcode: String, operand: String, detail: String): String = {
+    val suffix =
+      if (detail.isEmpty) ""
+      else if (detail.startsWith(".")) detail
+      else s".$detail"
     s"$opcode.${operand.filterNot(_.isWhitespace)}$suffix"
+  }
 
   private def renderRule(id: String, target: String, predicate: String, source: String): String =
     s"Rule(${Emission.literal(id)}, $target, $predicate, Environments.All, ${Emission.literal(source)})"
@@ -928,7 +995,11 @@ object GenerateSPIRVISA {
       s"TypeRef.OperandPointee(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
   }
 
-  private def renderPredicate(predicate: SPIRVRules.Predicate, operands: Option[(Entry, Int)]): String =
+  private def renderPredicate(
+      predicate: SPIRVRules.Predicate,
+      operands: Option[(Entry, Int)],
+      enumerants: Map[String, Long]
+  ): String =
     predicate match {
       case SPIRVRules.Predicate.IsType            => "Predicate.IsType"
       case SPIRVRules.Predicate.Declares(opcodes) =>
@@ -944,9 +1015,9 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.OneOf(values)   =>
         s"Predicate.OneOf(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
       case SPIRVRules.Predicate.All(predicates) =>
-        s"Predicate.All(${Emission.collection("Vec", predicates.map(renderPredicate(_, operands)))})"
+        s"Predicate.All(${Emission.collection("Vec", predicates.map(renderPredicate(_, operands, enumerants)))})"
       case SPIRVRules.Predicate.AnyOf(predicates) =>
-        s"Predicate.AnyOf(${Emission.collection("Vec", predicates.map(renderPredicate(_, operands)))})"
+        s"Predicate.AnyOf(${Emission.collection("Vec", predicates.map(renderPredicate(_, operands, enumerants)))})"
       case SPIRVRules.Predicate.HasCapability(name) =>
         s"Predicate.HasCapability(Capability.$name.toLong)"
       case SPIRVRules.Predicate.Relates(left, right, aspect, equal) =>
@@ -978,6 +1049,31 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.CopySize                       => "Predicate.CopySize"
       case SPIRVRules.Predicate.IntegerType(width, signedness) =>
         s"Predicate.IntegerType(${width}L, ${signedness}L)"
+      case SPIRVRules.Predicate.SameAsResult                                   => "Predicate.SameAsResult"
+      case SPIRVRules.Predicate.SameShapeAsResult                              => "Predicate.SameShapeAsResult"
+      case SPIRVRules.Predicate.Shape(classes, components, widths, signedness) =>
+        s"Predicate.Shape(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
+          s"${Emission.collection("Vec", components.map(value => s"${value}L"))}, " +
+          s"${Emission.collection("Vec", widths.map(value => s"${value}L"))}, ${signedness}L)"
+      case SPIRVRules.Predicate.Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
+        val resolved = dims.map(name =>
+          enumerants.getOrElse(name, throw IllegalArgumentException(s"Dim has no enumerant $name"))
+        )
+        s"Predicate.Image($sampledImage, ${Emission.collection("Vec", resolved.map(value => s"${value}L"))}, " +
+          s"${Emission.collection("Vec", sampled.map(value => s"${value}L"))}, " +
+          s"${Emission.collection("Vec", ms.map(value => s"${value}L"))}, " +
+          s"${Emission.collection("Vec", arrayed.map(value => s"${value}L"))}, $pointer)"
+      case SPIRVRules.Predicate.ImageCoordinate(imageIndex, integer, extra) =>
+        s"Predicate.ImageCoordinate(imageIndex = $imageIndex, integer = $integer, extra = $extra)"
+      case SPIRVRules.Predicate.ComponentOfImage(valueIndex, imageIndex) =>
+        s"Predicate.ComponentOfImage(valueIndex = $valueIndex, imageIndex = $imageIndex)"
+      case SPIRVRules.Predicate.ImageOfResult(imageIndex)               => s"Predicate.ImageOfResult($imageIndex)"
+      case SPIRVRules.Predicate.Pointer(storageClasses, pointeeClasses) =>
+        val storage = storageClasses.map(name =>
+          enumerants.getOrElse(name, throw IllegalArgumentException(s"StorageClass has no enumerant $name"))
+        )
+        s"Predicate.Pointer(${Emission.collection("Vec", storage.map(value => s"${value}L"))}, " +
+          s"${Emission.collection("Vec", pointeeClasses.map(renderTypeClass))})"
     }
 
   private def renderRelation(relation: SPIRVRules.TypeRelation): String = relation match {

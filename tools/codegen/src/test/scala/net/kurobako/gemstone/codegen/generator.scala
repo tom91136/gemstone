@@ -32,6 +32,29 @@ private object generator {
       s"""{"opname":"$opcode","opcode":${index + 20},"class":"Miscellaneous","operands":[$operands]}"""
     }.mkString(",\n")
 
+  def dimensions: String = {
+    val values = Vector(
+      "1D"          -> 0,
+      "2D"          -> 1,
+      "3D"          -> 2,
+      "Cube"        -> 3,
+      "Rect"        -> 4,
+      "Buffer"      -> 5,
+      "SubpassData" -> 6
+    )
+    values.map { case (name, value) => s"""{"enumerant":"$name","value":$value}""" }.mkString(",")
+  }
+
+  def extendedInstructions(set: String): String = {
+    val rows         = SPIRVRules.extended.flatMap(_._2).filter(_.set == set)
+    val instructions = rows.groupBy(_.instruction).toVector.sortBy(_._1).zipWithIndex.map {
+      case ((name, rules), index) =>
+        val operands = rules.filter(_.index >= 0).map(rule => s"""{"kind":"IdRef","name":"${rule.operand}"}""").distinct
+        s"""{"opname":"$name","opcode":${index + 1},"operands":[${operands.mkString(",")}]}"""
+    }
+    s"""{"instructions":[${instructions.mkString(",")}]}"""
+  }
+
   private lazy val sassRoot = sys.props.get("gemstone.codegen.sassReferences").map(Path.of(_))
     .filter(root => Files.isRegularFile(root.resolve("manifest.json")))
   private lazy val sassBundle = sassRoot.map(GenerateSASSISA.read)

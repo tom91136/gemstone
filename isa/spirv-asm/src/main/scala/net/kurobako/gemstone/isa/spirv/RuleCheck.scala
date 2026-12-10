@@ -10,8 +10,20 @@ object RuleCheck {
       rule.target match {
         case Rule.Target.Operand(opcode, _, _, _) => Some(opcode -> rule)
         case Rule.Target.Kind(_)                  => None
+        case Rule.Target.ExtInst(_, _, _, _, _)   => None
       }
     ).groupBy(_._1).foreach { case (opcode, rows) => rules.put(opcode, rows.map(_._2).toArray) }
+    rules
+  }
+
+  private val extendedRules: java.util.HashMap[(String, String), Array[Rule]] = {
+    val rules = new java.util.HashMap[(String, String), Array[Rule]]
+    RuleTable.rules.flatMap(rule =>
+      rule.target match {
+        case Rule.Target.ExtInst(set, instruction, _, _, _) => Some((set, instruction) -> rule)
+        case _                                              => None
+      }
+    ).groupBy(_._1).foreach { case (key, rows) => rules.put(key, rows.map(_._2).toArray) }
     rules
   }
 
@@ -19,8 +31,8 @@ object RuleCheck {
     val rules = Array.fill(OperandKind.values.length)(Vec.empty[Rule])
     RuleTable.rules.foreach(rule =>
       rule.target match {
-        case Rule.Target.Kind(kind)          => rules(kind.ordinal) = rules(kind.ordinal) :+ rule
-        case Rule.Target.Operand(_, _, _, _) =>
+        case Rule.Target.Kind(kind) => rules(kind.ordinal) = rules(kind.ordinal) :+ rule
+        case _                      =>
       }
     )
     rules
@@ -35,7 +47,7 @@ object RuleCheck {
         rules.find(rule =>
           rule.target match {
             case Rule.Target.Operand(_, at, _, _) => at == index
-            case Rule.Target.Kind(_)              => false
+            case _                                => false
           }
         )
     byPosition.orElse(kindRules(kind.ordinal).headOption)
@@ -87,23 +99,68 @@ object RuleCheck {
         }
         position += 1
       }
+      instruction match {
+        case Instruction.ExtInst(_, _, set, inst, srcs) =>
+          extendedRulesFor(facts, set, inst).foreach { rules =>
+            var r = 0
+            while (r < rules.length) {
+              val rule = rules(r)
+              if (rule.environments.contains(environment)) {
+                rule.target match {
+                  case Rule.Target.ExtInst(_, _, index, _, _) if index < 0 =>
+                    if (!holds(rule.predicate, instruction, 0, facts))
+                      result += violation(instIndex, opcode, rule, 0)
+                  case Rule.Target.ExtInst(_, _, index, _, _) =>
+                    var source = index
+                    while (source < srcs.length) {
+                      if (covers(rule, source) && !holds(rule.predicate, instruction, 4 + source, facts))
+                        result += violation(instIndex, opcode, rule, 4 + source)
+                      source += 1
+                    }
+                  case _ =>
+                }
+              }
+              r += 1
+            }
+          }
+        case _ =>
+      }
       instIndex += 1
     }
     result.result()
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def extendedRulesFor(facts: ModuleFacts, set: Operand, inst: Operand): Option[Array[Rule]] = {
+    val imported = facts.definition(Operand.id(set))
+    if (imported == null) None
+    else
+      imported match {
+        case Instruction.ExtInstImport(_, name) =>
+          val setName = LiteralString.decode(name.words)
+          val number  = Operand.unsigned(inst).toInt
+          ExtendedInstruction.names.get(setName).flatMap(_.find(_._2 == number)).map(_._1).flatMap { name =>
+            Option(extendedRules.get((setName, name)))
+          }
+        case _ => None
+      }
+  }
+
   private def violation(instruction: Int, opcode: String, rule: Rule, index: Int): OperandViolation = {
     val operand = rule.target match {
-      case Rule.Target.Operand(_, _, name, _) => name
-      case Rule.Target.Kind(kind)             => kind.toString
+      case Rule.Target.Operand(_, _, name, _)    => name
+      case Rule.Target.Kind(kind)                => kind.toString
+      case Rule.Target.ExtInst(_, _, _, name, _) => name
     }
     OperandViolation(instruction, opcode, operand, index, rule.describe, rule.id, rule.citation)
   }
 
   private def covers(rule: Rule, position: Int): Boolean = rule.target match {
-    case Rule.Target.Operand(_, index, _, OperandQuantifier.Repeated) => position >= index
-    case Rule.Target.Operand(_, index, _, _)                          => position == index
-    case Rule.Target.Kind(_)                                          => false
+    case Rule.Target.Operand(_, index, _, OperandQuantifier.Repeated)    => position >= index
+    case Rule.Target.Operand(_, index, _, _)                             => position == index
+    case Rule.Target.ExtInst(_, _, index, _, OperandQuantifier.Repeated) => position >= index
+    case Rule.Target.ExtInst(_, _, index, _, _)                          => position == index
+    case Rule.Target.Kind(_)                                             => false
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null", "scalafix:DisableSyntax.var"))
@@ -232,6 +289,91 @@ object RuleCheck {
             actualWidth == width && actualSignedness == signedness
           case _ => false
         })
+      case Predicate.SameAsResult =>
+        val value  = denotedType(facts, instruction.operands(position))
+        val result = resultType(facts, instruction)
+        value == SPIRVType.Unknown || result == SPIRVType.Unknown || value == result
+      case Predicate.SameShapeAsResult =>
+        val value  = denotedType(facts, instruction.operands(position))
+        val result = resultType(facts, instruction)
+        if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) true
+        else
+          shapeCount(value) == shapeCount(result) &&
+          componentWidth(shapeComponent(facts, value), facts) ==
+            componentWidth(shapeComponent(facts, result), facts)
+      case Predicate.Shape(classes, components, widths, signedness) =>
+        val tpe = denotedType(facts, instruction.operands(position))
+        if (tpe == SPIRVType.Unknown) true
+        else {
+          val component = shapeComponent(facts, tpe)
+          anyMatches(classes, component, facts) &&
+          (components.isEmpty || components.contains(shapeCount(tpe))) &&
+          (widths.isEmpty || widths.contains(componentWidth(component, facts))) &&
+          (signedness < 0 ||
+            (component match {
+              case SPIRVType.Integer(_, sign) => sign == signedness
+              case _                          => true
+            }))
+        }
+      case Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer) =>
+        val tpe = denotedType(facts, instruction.operands(position))
+        if (tpe == SPIRVType.Unknown) true
+        else {
+          val base =
+            if (!pointer) tpe
+            else
+              tpe match {
+                case SPIRVType.Pointer(_, target) => facts.typeOf(target)
+                case _                            => SPIRVType.Unknown
+              }
+          val image = imageType(facts, base, throughSampledImage)
+          image != null &&
+          (dims.isEmpty || dims.contains(image.dim)) &&
+          (sampled.isEmpty || sampled.contains(image.sampled)) &&
+          (ms.isEmpty || ms.contains(image.ms)) &&
+          (arrayed.isEmpty || arrayed.contains(image.arrayed))
+        }
+      case Predicate.ImageCoordinate(imageIndex, integer, extra) =>
+        val coordinate = denotedType(facts, instruction.operands(position))
+        val image      = operandImage(facts, instruction, imageIndex)
+        if (coordinate == SPIRVType.Unknown || image == null) true
+        else {
+          val component = shapeComponent(facts, coordinate)
+          val classOk   = component match {
+            case SPIRVType.Integer(_, _)  => true
+            case SPIRVType.Floating(_, _) => !integer
+            case _                        => false
+          }
+          classOk && shapeCount(coordinate) == dimensionComponents(image) + extra
+        }
+      case Predicate.ComponentOfImage(valueIndex, imageIndex) =>
+        val value =
+          if (valueIndex < 0) resultType(facts, instruction)
+          else if (valueIndex < instruction.operands.length) denotedType(facts, instruction.operands(valueIndex))
+          else SPIRVType.Unknown
+        val image = operandImage(facts, instruction, imageIndex)
+        if (value == SPIRVType.Unknown || image == null) true
+        else {
+          val sampled = facts.typeOf(image.sampledType)
+          sampled == SPIRVType.Unknown || sampled == SPIRVType.Void || componentType(facts, value) == sampled
+        }
+      case Predicate.ImageOfResult(imageIndex) =>
+        val result = resultTypeOf(instruction)
+        if (result == 0 || imageIndex < 0 || imageIndex >= instruction.operands.length) true
+        else if (!isImageType(facts.typeOf(result))) true
+        else
+          denotedType(facts, instruction.operands(imageIndex)) match {
+            case SPIRVType.SampledImage(image) => image == result
+            case _                             => true
+          }
+      case Predicate.Pointer(storageClasses, pointeeClasses) =>
+        denotedType(facts, instruction.operands(position)) match {
+          case SPIRVType.Pointer(storageClass, target) =>
+            (storageClasses.isEmpty || storageClasses.contains(storageClass)) &&
+            (pointeeClasses.isEmpty || anyMatches(pointeeClasses, facts.typeOf(target), facts))
+          case SPIRVType.Unknown => true
+          case _                 => false
+        }
     }
 
   private final val UnknownType = -1
@@ -674,5 +816,83 @@ object RuleCheck {
     case Instruction.Constant(_, _, value) =>
       Operand.unsigned(value) | (if (value.words.length > 1) value.words(1).toUnsigned.toLong << 32 else 0L)
     case _ => 0L
+  }
+
+  private def denotedType(facts: ModuleFacts, operand: Operand): SPIRVType = {
+    val id = Operand.id(operand)
+    if (facts.isType(id)) facts.typeOf(id) else valueType(facts, operand)
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def valueType(facts: ModuleFacts, operand: Operand): SPIRVType = {
+    val definition = facts.definition(Operand.id(operand))
+    if (definition == null) SPIRVType.Unknown
+    else {
+      val typeId = resultTypeOf(definition)
+      if (typeId <= 0 || facts.definition(typeId) == null) SPIRVType.Unknown else facts.typeOf(typeId)
+    }
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def resultType(facts: ModuleFacts, instruction: Instruction): SPIRVType = {
+    val id = resultTypeOf(instruction)
+    if (id == 0 || facts.definition(id) == null) SPIRVType.Unknown else facts.typeOf(id)
+  }
+
+  private def shapeComponent(facts: ModuleFacts, tpe: SPIRVType): SPIRVType = tpe match {
+    case SPIRVType.Vector(component, _) => facts.typeOf(component)
+    case scalar                         => scalar
+  }
+
+  private def shapeCount(tpe: SPIRVType): Long = tpe match {
+    case SPIRVType.Vector(_, count) => count
+    case _                          => 1L
+  }
+
+  private def componentType(facts: ModuleFacts, tpe: SPIRVType): SPIRVType = tpe match {
+    case SPIRVType.Vector(component, _) => facts.typeOf(component)
+    case SPIRVType.Pointer(_, pointee)  => facts.typeOf(pointee)
+    case scalar                         => scalar
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def imageType(facts: ModuleFacts, tpe: SPIRVType, throughSampledImage: Boolean): SPIRVType.Image =
+    tpe match {
+      case image: SPIRVType.Image                               => image
+      case SPIRVType.SampledImage(inner) if throughSampledImage =>
+        facts.typeOf(inner) match {
+          case image: SPIRVType.Image => image
+          case _                      => null
+        }
+      case _ => null
+    }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def operandImage(facts: ModuleFacts, instruction: Instruction, index: Int): SPIRVType.Image =
+    if (index < 0 || index >= instruction.operands.length) null
+    else
+      denotedType(facts, instruction.operands(index)) match {
+        case SPIRVType.Pointer(_, pointee) => imageType(facts, facts.typeOf(pointee), throughSampledImage = true)
+        case tpe                           => imageType(facts, tpe, throughSampledImage = true)
+      }
+
+  private def dimensionComponents(image: SPIRVType.Image): Long = image.dim match {
+    case Dim.Cube => 3L
+    case dim      =>
+      val base = dim match {
+        case Dim.Value1D     => 1L
+        case Dim.Value2D     => 2L
+        case Dim.Value3D     => 3L
+        case Dim.Rect        => 2L
+        case Dim.Buffer      => 1L
+        case Dim.SubpassData => 2L
+        case _               => 1L
+      }
+      if (image.arrayed == 1L) base + 1L else base
+  }
+
+  private def isImageType(tpe: SPIRVType): Boolean = tpe match {
+    case SPIRVType.Image(_, _, _, _, _, _, _) => true
+    case _                                    => false
   }
 }

@@ -3,7 +3,7 @@ package net.kurobako.gemstone.codegen
 object SPIRVRules {
   enum TypeClass derives CanEqual {
     case Void, Bool, Integer, Floating, FloatingWithoutEncoding, Scalar, Vector, Matrix, Pointer, TypedPointer,
-      UntypedPointer, Composite, NonPointer, Function
+      UntypedPointer, Composite, NonPointer, Function, Image, SampledImage, Sampler
     case OneOf(classes: Vector[TypeClass])
     case VectorOf(component: TypeClass)
     case MatrixOf(column: TypeClass)
@@ -78,9 +78,35 @@ object SPIRVRules {
     case ComponentCount(resultType: Int, componentsFrom: Int)
     case CopySize
     case IntegerType(width: Long, signedness: Long)
+    case SameAsResult
+    case SameShapeAsResult
+    case Shape(classes: Vector[TypeClass], components: Vector[Long], widths: Vector[Long], signedness: Long)
+    case Image(
+        sampledImage: Boolean,
+        dims: Vector[String],
+        sampled: Vector[Long],
+        ms: Vector[Long],
+        arrayed: Vector[Long],
+        pointer: Boolean
+    )
+    case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
+    case ComponentOfImage(valueIndex: Int, imageIndex: Int)
+    case ImageOfResult(imageIndex: Int)
+    case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])
   }
 
-  case class Rule(opcode: String, operand: String, predicate: Predicate, source: String, suffix: String = "")
+  case class Rule(opcode: String, operand: String, predicate: Predicate, source: String, detail: String = "")
+
+  case class ExtInstRule(
+      set: String,
+      instruction: String,
+      index: Int,
+      operand: String,
+      quantifier: String,
+      predicate: Predicate,
+      source: String,
+      detail: String = ""
+  )
 
   val kinds: Vector[(String, Predicate, String)] = Vector(
     ("IdResultType", Predicate.IsType, "SPIRV-Tools validate_id.cpp IdPass"),
@@ -209,5 +235,7 @@ object SPIRVRules {
       ),
       Rule("OpGroupAll", "Predicate", Predicate.ValueOf(Vector(TypeClass.Bool)), groupSource)
     )
-  ) ++ SPIRVRulesL2Arithmetic.families
+  ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families
+
+  val extended: Vector[(String, Vector[ExtInstRule])] = SPIRVRulesL2GroupsImages.extended
 }

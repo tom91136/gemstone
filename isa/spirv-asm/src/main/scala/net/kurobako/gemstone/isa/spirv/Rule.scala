@@ -66,6 +66,21 @@ enum Predicate derives CanEqual {
   case ComponentCount(resultType: Int, componentsFrom: Int)
   case CopySize
   case IntegerType(width: Long, signedness: Long)
+  case SameAsResult
+  case SameShapeAsResult
+  case Shape(classes: Vec[TypeClass], components: Vec[Long], widths: Vec[Long], signedness: Long)
+  case Image(
+      sampledImage: Boolean,
+      dims: Vec[Long],
+      sampled: Vec[Long],
+      ms: Vec[Long],
+      arrayed: Vec[Long],
+      pointer: Boolean
+  )
+  case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
+  case ComponentOfImage(valueIndex: Int, imageIndex: Int)
+  case ImageOfResult(imageIndex: Int)
+  case Pointer(storageClasses: Vec[Long], pointeeClasses: Vec[TypeClass])
 
   def describe: String = this match {
     case IsType               => "a type"
@@ -99,6 +114,39 @@ enum Predicate derives CanEqual {
     case ComponentCount(_, _)           => "a vector whose component count matches the Component operands"
     case CopySize                       => "a non-zero size, unsigned unless its sign bit is clear"
     case IntegerType(width, signedness) => s"a $width-bit integer type with signedness $signedness"
+    case SameAsResult                   => "the same type as Result Type"
+    case SameShapeAsResult              => "the same shape as Result Type"
+    case Shape(classes, components, widths, signedness) =>
+      val component = classes.map(_.valueDescription).mkString(" or ")
+      val shape     =
+        if (components.isEmpty) s"a scalar or vector of $component"
+        else if (components == Vec(1L)) s"a scalar of $component"
+        else s"a vector of ${components.mkString(" or ")} components of $component"
+      val sized = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
+      val sign  = if (signedness >= 0) if (signedness == 0) " unsigned" else " signed" else ""
+      s"$shape type$sized$sign"
+    case Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
+      val base        = if (sampledImage) "an OpTypeSampledImage of an OpTypeImage" else "an OpTypeImage"
+      val dimText     = if (dims.isEmpty) "" else s" with Dim ${dims.mkString(" or ")}"
+      val sampledText = if (sampled.isEmpty) "" else s" and Sampled ${sampled.mkString(" or ")}"
+      val msText      = if (ms.isEmpty) "" else s" and MS ${ms.mkString(" or ")}"
+      val arrayedText = if (arrayed.isEmpty) "" else s" and Arrayed ${arrayed.mkString(" or ")}"
+      val pointerText = if (pointer) " behind a pointer" else ""
+      s"$base$dimText$sampledText$msText$arrayedText$pointerText"
+    case ImageCoordinate(imageIndex, integer, extra) =>
+      val component = if (integer) "integer" else "floating-point"
+      val more      = if (extra > 0) s" plus $extra" else ""
+      s"a scalar or vector of $component type covering the dimensions of operand $imageIndex$more"
+    case ImageOfResult(imageIndex) =>
+      s"an OpTypeSampledImage whose Image Type is the Result Type of operand $imageIndex"
+    case Pointer(storageClasses, pointeeClasses) =>
+      val storage =
+        if (storageClasses.isEmpty) "pointer" else s"pointer of storage class ${storageClasses.mkString(" or ")}"
+      val target = if (pointeeClasses.isEmpty) "" else s" to ${pointeeClasses.map(_.typeDescription).mkString(" or ")}"
+      s"a $storage$target type"
+    case ComponentOfImage(valueIndex, imageIndex) =>
+      val value = if (valueIndex < 0) "Result Type" else s"operand $valueIndex"
+      s"a type whose component type is the Sampled Type of operand $imageIndex, for $value"
   }
 }
 
@@ -162,5 +210,6 @@ object Rule {
   enum Target derives CanEqual {
     case Operand(opcode: String, index: Int, name: String, quantifier: OperandQuantifier)
     case Kind(kind: OperandKind)
+    case ExtInst(set: String, instruction: String, index: Int, name: String, quantifier: OperandQuantifier)
   }
 }

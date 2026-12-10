@@ -21,6 +21,7 @@ class GenerateSPIRVISASuite extends Suite {
       "operand_kinds":[{"kind":"IdResult","category":"Id"},{"kind":"IdRef","category":"Id"},
         {"kind":"IdResultType","category":"Id"},
         {"kind":"IdScope","category":"Id"},{"kind":"IdMemorySemantics","category":"Id"},
+        {"kind":"Dim","category":"ValueEnum","enumerants":[${generator.dimensions}]},
         {"kind":"StorageClass","category":"ValueEnum","enumerants":[
           ${generator.storageClasses.zipWithIndex.map { case (name, index) =>
         s"""{"enumerant":"$name","value":${index + 1}}"""
@@ -29,16 +30,21 @@ class GenerateSPIRVISASuite extends Suite {
           {"enumerant":"Second","value":2},{"enumerant":"First","value":1}]}]
     }"""
 
-  private val extended = """{"instructions":[{"opname":"fixture_op","opcode":17}]}"""
+  private val extended = generator.extendedInstructions("GLSL.std.450")
+
+  private def withFixtureOp(grammar: String): String =
+    grammar.replace("\"instructions\":[", "\"instructions\":[{\"opname\":\"fixture_op\",\"opcode\":17},")
+
+  private val fixtureExtended =
+    """{"instructions":[{"opname":"fixture_op","opcode":17}]}"""
 
   private def fixture[A](text: String)(body: (Path, Path, Path) => A): A = generator.inDirectory { directory =>
     val input  = directory.resolve("grammar.json")
     val ext    = Files.createDirectory(directory.resolve("ext"))
     val output = directory.resolve("output")
     Files.writeString(input, text)
-    Seq("extinst.glsl.std.450.grammar.json", "extinst.opencl.std.100.grammar.json").foreach { name =>
-      val _ = Files.writeString(ext.resolve(name), extended)
-    }
+    Files.writeString(ext.resolve("extinst.glsl.std.450.grammar.json"), withFixtureOp(extended))
+    Files.writeString(ext.resolve("extinst.opencl.std.100.grammar.json"), fixtureExtended)
     body(input, ext, output)
   }
 
@@ -69,7 +75,9 @@ class GenerateSPIRVISASuite extends Suite {
       assert(modes.contains("final val First: Int = 1"))
       assert(modes.contains("final val Second: Int = 2"))
       assert(modes.indexOf("First") < modes.indexOf("Second"))
-      assertEquals(source(output, "ExtendedInstruction.scala").split("final val FixtureOp = 17", -1).length, 3)
+      val fixtureOps = source(output, "ExtendedInstruction.scala").linesIterator
+        .count(_.trim.replaceAll("\\s+", " ") == "final val FixtureOp = 17")
+      assertEquals(fixtureOps, 2)
       val before = source(output, "Instruction.scala")
       generate(input, ext, output)
       assertEquals(source(output, "Instruction.scala"), before)

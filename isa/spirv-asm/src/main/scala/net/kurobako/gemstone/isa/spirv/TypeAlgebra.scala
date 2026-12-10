@@ -47,6 +47,9 @@ enum TypeClass derives CanEqual {
   case Composite
   case NonPointer
   case Function
+  case Image
+  case SampledImage
+  case Sampler
   case OneOf(classes: Vec[TypeClass])
   case VectorOf(component: TypeClass)
   case MatrixOf(column: TypeClass)
@@ -88,6 +91,9 @@ enum TypeClass derives CanEqual {
                 case _                                                                         => true
               }
             case Function       => tpe match { case SPIRVType.Function(_, _) => true; case _ => false }
+            case Image          => tpe match { case SPIRVType.Image(_, _, _, _, _, _, _) => true; case _ => false }
+            case SampledImage   => tpe match { case SPIRVType.SampledImage(_) => true; case _ => false }
+            case Sampler        => tpe == SPIRVType.Sampler
             case OneOf(classes) =>
               var index = 0
               var found = false
@@ -133,6 +139,9 @@ enum TypeClass derives CanEqual {
     case Composite               => "composite"
     case NonPointer              => "non-pointer"
     case Function                => "function"
+    case Image                   => "image"
+    case SampledImage            => "sampled image"
+    case Sampler                 => "sampler"
     case OneOf(classes)          => classes.map(_.typeDescription).mkString(" or ")
     case VectorOf(component)     => s"vector of ${component.typeDescription}"
     case MatrixOf(column)        => s"matrix of ${column.typeDescription}"
