@@ -931,7 +931,7 @@ private[isa] object VMInterpreter {
 
     def undefined(lane: WorkgroupLane, register: Register): Unit =
       context.finding(
-        StrictMonitor.Kind.Uninitialised,
+        StrictMonitor.Kind.UninitialisedRegister,
         lane,
         context.frame,
         context.pc,

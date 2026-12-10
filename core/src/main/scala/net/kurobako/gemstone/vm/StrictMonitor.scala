@@ -8,9 +8,10 @@ object StrictMonitor {
 
   /** The undefined behaviour a strict-mode check found. */
   enum Kind(val label: String) derives CanEqual {
-    case Uninitialised extends Kind("read of uninitialised memory")
-    case InactiveLane  extends Kind("read of an inactive lane")
-    case MaskMismatch  extends Kind("warp mask does not match the arriving lanes")
+    case Uninitialised         extends Kind("read of uninitialised memory")
+    case UninitialisedRegister extends Kind("read of an uninitialised register")
+    case InactiveLane          extends Kind("read of an inactive lane")
+    case MaskMismatch          extends Kind("warp mask does not match the arriving lanes")
   }
 
   /** One finding. `instruction` is the ISA's own instruction address within `function`, or within the kernel when no

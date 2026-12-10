@@ -459,8 +459,15 @@ class StrictSuite extends Suite {
   private def onlyRegister(at: Long)(found: Vector[StrictMonitor.Finding]): Unit =
     assertEquals(
       found.map(finding => (finding.kind, finding.instruction)),
-      Vector((StrictMonitor.Kind.Uninitialised, at))
+      Vector((StrictMonitor.Kind.UninitialisedRegister, at))
     )
+
+  test("a register finding is labelled as a register read, not as memory") {
+    val lines   = registerKernel(Vector(".reg .u32 %value;"), Vector("add.u32 %value,%value,1;"))
+    val checked = monitor()
+    assertEquals(run(lines, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.kind.label), Vector("read of an uninitialised register"))
+  }
 
   test("a read of a register that nothing wrote reports it at the reading instruction") {
     val lines = registerKernel(
@@ -529,7 +536,7 @@ class StrictSuite extends Suite {
       Vector("setp.ge.u32 %p,%t,32;", "@%p mov.u32 %value,1;", "st.global.u32 [%out],%value;")
     )
     val found = registerFindings(lines, threads = 64)
-    assertEquals(found.map(_.kind), Vector(StrictMonitor.Kind.Uninitialised))
+    assertEquals(found.map(_.kind), Vector(StrictMonitor.Kind.UninitialisedRegister))
     assert(found.head.thread < 32, found.head.describe)
   }
 
@@ -539,7 +546,7 @@ class StrictSuite extends Suite {
       Vector("setp.eq.u32 %p,%t,0;", "@%p bra SKIP;", "mov.u32 %value,1;", "SKIP:", "st.global.u32 [%out],%value;")
     )
     val found = registerFindings(lines)
-    assertEquals(found.map(_.kind), Vector(StrictMonitor.Kind.Uninitialised))
+    assertEquals(found.map(_.kind), Vector(StrictMonitor.Kind.UninitialisedRegister))
     assertEquals(found.head.thread, 0)
   }
 
