@@ -8,8 +8,10 @@
 
 #include "../../rpc/test/rpc_fixture.hpp"
 
+namespace {
 gemstone_test::RpcFixture fixture;
 gemstone_test::RpcEnvironment environment{fixture};
+} // namespace
 
 TEST_CASE("the ICD vendor file names the OpenCL provider", "[opencl][icd]") {
   std::ifstream file(std::string(GEMSTONE_OPENCL_VENDORS_DIRECTORY) + "/gemstone.icd");
