@@ -212,7 +212,7 @@ TEST_CASE("CUDA driver peer grants are per context pair", "[cuda][multi-device]"
   CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(buffer)) == std::optional<uint32_t>((1U << 0) | (1U << 1)));
 
   REQUIRE(cuCtxSetCurrent(sibling) == CUDA_SUCCESS);
-  REQUIRE(cuCtxEnablePeerAccess(peer, 0) == CUDA_SUCCESS);
+  CHECK(cuCtxEnablePeerAccess(peer, 0) == CUDA_SUCCESS);
   REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
   REQUIRE(cuCtxDisablePeerAccess(peer) == CUDA_SUCCESS);
   CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(buffer)) == std::optional<uint32_t>((1U << 0) | (1U << 1)));
@@ -229,23 +229,34 @@ TEST_CASE("CUDA driver peer grants are per context pair", "[cuda][multi-device]"
 TEST_CASE("CUDA pool reuse rebinds a block to the allocating device", "[cuda][multi-device]") {
   auto *const first = createContext(0);
   auto *const second = createContext(1);
-  constexpr size_t Size = 0x4321;
+  constexpr size_t size = 0x4321;
+
+  CUmemLocation location{};
+  location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  location.id = 0;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemGetDefaultMemPool(&pool, &location, CU_MEM_ALLOCATION_TYPE_PINNED) == CUDA_SUCCESS);
+  uint64_t threshold = 1 << 20;
+  REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_SUCCESS);
 
   REQUIRE(cuCtxSetCurrent(first) == CUDA_SUCCESS);
   CUdeviceptr block = 0;
-  REQUIRE(cuMemAllocAsync(&block, Size, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuMemAllocAsync(&block, size, nullptr) == CUDA_SUCCESS);
   CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(block)) == std::optional<uint32_t>(1U << 0));
   REQUIRE(cuMemFreeAsync(block, nullptr) == CUDA_SUCCESS);
   REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
 
   REQUIRE(cuCtxSetCurrent(second) == CUDA_SUCCESS);
   CUdeviceptr reused = 0;
-  REQUIRE(cuMemAllocAsync(&reused, Size, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuMemAllocAsync(&reused, size, nullptr) == CUDA_SUCCESS);
   CHECK(reused == block);
   CHECK(fixture.allocationDevicesOf(reinterpret_cast<const void *>(reused)) == std::optional<uint32_t>(1U << 1));
   REQUIRE(cuMemFreeAsync(reused, nullptr) == CUDA_SUCCESS);
   REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
 
+  threshold = 0;
+  REQUIRE(cuMemPoolSetAttribute(pool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &threshold) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(second) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(first) == CUDA_SUCCESS);
 }

@@ -863,9 +863,9 @@ struct PointerMetadata {
   const void *module;
   AllocationKind kind;
   int device;
-  bool host() const { return kind == AllocationKind::Host; }
-  bool managed() const { return kind == AllocationKind::Managed; }
-  bool imported() const { return kind == AllocationKind::Imported; }
+  [[nodiscard]] bool host() const { return kind == AllocationKind::Host; }
+  [[nodiscard]] bool managed() const { return kind == AllocationKind::Managed; }
+  [[nodiscard]] bool imported() const { return kind == AllocationKind::Imported; }
 };
 std::mutex pointerMutex;
 std::vector<PointerMetadata> pointers;
@@ -983,7 +983,7 @@ uint32_t peerDevicesLocked(int device) {
     for (const auto &[from, peers] : contextPeerGrants) {
       const auto fromDevice = contextDeviceLocked(from);
       if (fromDevice < 0) continue;
-      for (const auto to : peers) {
+      for (auto *const to : peers) {
         const auto toDevice = contextDeviceLocked(to);
         if (toDevice >= 0 && physicalDevice(toDevice) == static_cast<uint32_t>(device))
           devices |= uint32_t{1} << physicalDevice(fromDevice);

@@ -97,8 +97,8 @@ public:
   bool submit(std::vector<gx::GraphicsCommand> commands, uint64_t *samples = nullptr) {
     auto *client = resources.get();
     if (!client) return false;
-    auto submitted = client->call(
-        gx::SubmitGraphics{gx::GraphicsSubmission{std::move(commands)}, gx::IntInterval0To15{static_cast<int32_t>(resources.device())}});
+    auto submitted = client->call(gx::SubmitGraphics{.submission = gx::GraphicsSubmission{std::move(commands)},
+                                                     .device = gx::IntInterval0To15{static_cast<int32_t>(resources.device())}});
     if (!submitted) {
       std::fprintf(stderr, "Vulkan graphics submission: %s\n", submitted.error().detail.c_str());
       return false;

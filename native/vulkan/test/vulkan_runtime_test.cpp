@@ -1263,7 +1263,7 @@ TEST_CASE("Vulkan graphics submissions name the queue's device") {
   REQUIRE(vkAllocateMemory(device, &memoryInfo, nullptr, &memory) == VK_SUCCESS);
   REQUIRE(vkBindImageMemory(device, image, memory, 0) == VK_SUCCESS);
 
-  VkClearColorValue clear{};
+  const VkClearColorValue clear{};
   const VkImageSubresourceRange range{
       .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .baseMipLevel = 0, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1};
   vkCmdClearColorImage(command, image, VK_IMAGE_LAYOUT_GENERAL, &clear, 1, &range);

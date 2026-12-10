@@ -50,7 +50,7 @@ private:
 
 template <typename Handles, typename Ordinal> uint32_t deviceMask(const Handles &devices, Ordinal ordinal) {
   uint32_t mask = 0;
-  for (const auto *device : devices)
+  for (const auto &device : devices)
     mask |= uint32_t{1} << ordinal(device);
   return mask;
 }
