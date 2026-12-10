@@ -557,6 +557,19 @@ function(hecbench_invocation_data source benchmark directory tree output_paths o
   set(${output_missing} "${missing}" PARENT_SCOPE)
 endfunction()
 
+# Build.cmake runs as its own CMake process, so model flags set in this project's cache reach it only as -D arguments.
+function(hecbench_model_script_arguments output)
+  set(arguments)
+  foreach(variable IN ITEMS CONFORMANCE_HECBENCH_SYCL_TARGET CONFORMANCE_HECBENCH_SYCL_TARGET_BACKEND
+      CONFORMANCE_HECBENCH_OMP_TARGET CONFORMANCE_HECBENCH_OMP_TARGET_BACKEND)
+    if(DEFINED ${variable} AND NOT "${${variable}}" STREQUAL "")
+      string(REPLACE ";" "\\;" escaped "${${variable}}")
+      list(APPEND arguments "-D${variable}=${escaped}")
+    endif()
+  endforeach()
+  set(${output} "${arguments}" PARENT_SCOPE)
+endfunction()
+
 function(hecbench_nested_configure_arguments source build model arch cxxopts fmt output)
   set(c_flags "-O3")
   set(cxx_flags "-O3")

@@ -137,6 +137,7 @@ list(JOIN prerequisite_failures "\n" prerequisite_text)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/prerequisites.txt" "${prerequisite_text}\n")
 
 set(CONFORMANCE_HECBENCH_JOBS 8 CACHE STRING "Concurrent HeCBench compiler jobs")
+hecbench_model_script_arguments(hecbench_script_arguments)
 add_custom_target(conformance_hecbench_artifact
   COMMAND "${CMAKE_COMMAND}"
     "-DSOURCE=${staging}"
@@ -153,6 +154,7 @@ add_custom_target(conformance_hecbench_artifact
     "-DARCH=${hecbench_architecture}"
     "-DJOBS=${CONFORMANCE_HECBENCH_JOBS}"
     "-DTIMEOUT=${CONFORMANCE_TIMEOUT_HECBENCH}"
+    ${hecbench_script_arguments}
     -P "${CMAKE_CURRENT_LIST_DIR}/Build.cmake"
   COMMENT "Building HeCBench ${hecbench_model} benchmarks"
   VERBATIM)
