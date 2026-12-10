@@ -24,7 +24,7 @@ class HostSubwordAtomicSuite extends Suite {
   private val base     = 0x10000000L
   private val seed     = Vec[Byte](0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88.toByte)
 
-  private class NativeMemory {
+  private class NativeMemory(limit: Option[Int] = None) {
     private val lock    = ReentrantLock()
     private val storage = Array.tabulate[Byte](4096)(index => if (index < seed.size) seed(index) else 0.toByte)
 
@@ -44,7 +44,12 @@ class HostSubwordAtomicSuite extends Suite {
 
     def exchange(atom: HostMemoryAtomic): Long = lock.withLock {
       assertEquals(atom.address.raw % atom.size, 0L)
-      assert(atom.size >= 4, s"sub-word native exchange of ${atom.size} bytes")
+      limit.foreach { size =>
+        assert(
+          atom.address.raw >= base && atom.address.raw + atom.size <= base + size,
+          s"native exchange of ${atom.size} bytes at ${atom.address.show} leaves the allocation"
+        )
+      }
       val observed = value(atom.address.raw, atom.size.widen[Int in 0 ~ 8])
       val applies  = atom.operation match {
         case HostMemoryAtomicOperation.CompareExchange => observed == atom.expected
@@ -63,7 +68,7 @@ class HostSubwordAtomicSuite extends Suite {
     val failure = AtomicReference(Option.empty[Fault])
     val arrived = AtomicInteger()
     val barrier = CountDownLatch(bodies.size)
-    val memory  = NativeMemory()
+    val memory  = NativeMemory(tracked)
     val count   = bodies.size.unsafe[Int > 0]
     class FakeProgram extends Backend.Program {
       override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
@@ -217,7 +222,7 @@ class HostSubwordAtomicSuite extends Suite {
       }
   }
 
-  test("sub-word atomic whose containing word leaves the allocation faults") {
+  test("sub-word atomic at the end of an allocation succeeds within it") {
     val outcomes    = AtomicReference(Vector.empty[Either[Fault, Long]])
     val (memory, _) = single(
       { context =>
@@ -234,8 +239,8 @@ class HostSubwordAtomicSuite extends Suite {
     )
     val results = outcomes.get()
     assertEquals(results(0), Right(0x44L))
-    assert(results(1).left.exists(_.message.contains("outside the allocation")), s"${results(1)}")
-    assert(results(2).left.exists(_.message.contains("outside the allocation")), s"${results(2)}")
-    assertEquals(memory.read(base, 8), Vec[Byte](0x11, 0x22, 0x33, 0x45, 0x55, 0x66, 0x77, 0x88.toByte))
+    assertEquals(results(1), Right(0x66L))
+    assertEquals(results(2), Right(0x6755L))
+    assertEquals(memory.read(base, 8), Vec[Byte](0x11, 0x22, 0x33, 0x45, 0x56, 0x67, 0x77, 0x88.toByte))
   }
 }

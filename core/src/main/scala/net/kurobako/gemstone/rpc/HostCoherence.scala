@@ -156,26 +156,7 @@ private class HostCoherence(
   )(update: Long => Long): Either[Fault, Long] =
     if ((size != 1 && size != 2 && size != 4 && size != 8) || address.raw % size != 0)
       Left(Fault.Memory("host atomics require aligned 8-, 16-, 32- or 64-bit storage"))
-    else if (size < 4) subword(completion, address, size)(update)
     else exchange(completion, address, size)(update)
-
-  // 8- and 16-bit atomics compare-exchange the aligned 32-bit word containing them, keeping the neighbouring bytes
-  private def subword(completion: Completion, address: GuestAddress, size: Int in 1 ~ 8)(
-      update: Long => Long
-  ): Either[Fault, Long] = {
-    val word  = GuestAddress(address.raw & ~3L)
-    val shift = ((address.raw - word.raw) * 8).toInt
-    val mask  = ((1L << (size * 8)) - 1) << shift
-    if (
-      allocationAt(address).exists(range =>
-        word.raw < range.address.raw || word.raw + 4 > range.address.raw + range.size.raw
-      )
-    )
-      Left(Fault.Memory("host atomic storage shares its 32-bit word with bytes outside the allocation"))
-    else
-      exchange(completion, word, 4)(old => (old & ~mask) | ((update((old & mask) >>> shift) << shift) & mask))
-        .map(old => (old & mask) >>> shift)
-  }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def exchange(
@@ -188,8 +169,8 @@ private class HostCoherence(
     else {
       engage(completion)
       syncLock.withLock {
-        val atomicSize: Int in (1, 2, 4, 8) = if (size == 4) 4 else 8
-        val mask                            = if (size == 4) 0xffffffffL else -1L
+        val atomicSize: Int in (1, 2, 4, 8) = size.refine[Int in (1, 2, 4, 8)].toOption.get
+        val mask                            = if (size == 8) -1L else (1L << (size * 8)) - 1
         var expected                        =
           lastAtomic.filter(request => request.address == address && request.size == size).fold(0L)(_.desired) &
             mask
