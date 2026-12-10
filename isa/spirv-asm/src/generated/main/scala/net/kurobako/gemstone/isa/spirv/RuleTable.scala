@@ -7,7 +7,9 @@ import net.kurobako.gemstone.collection.*
 
 @Generated(Array("sbt codegen"))
 object RuleTable {
-  val rules: Vec[Rule] = kinds ++ typeDeclarations ++ controlFlow ++ memory ++ atomics ++ composites
+  val rules: Vec[Rule] = kinds ++ typeDeclarations ++ controlFlow ++ memory ++ atomics ++ composites ++
+    l2ArithmeticInteger ++ l2ArithmeticFloating ++ l2ConversionNumeric ++ l2ConversionWidth ++
+    l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -367,6 +369,1234 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Bool)),
       Environments.All,
       "SPIRV-Tools validate_group.cpp ValidateGroupAnyAll"
+    )
+  )
+
+  private def l2ArithmeticInteger: Vec[Rule] = Vec(
+    Rule(
+      "OpSNegate.IdResultType",
+      Rule.Target.Operand("OpSNegate", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSNegate: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSNegate.Operand",
+      Rule.Target.Operand("OpSNegate", 2, "Operand", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSNegate: \"Operand's type must be a scalar or vector of integer type. It must have the same number of components as Result Type. The component width must equal the component width in Result Type.\""
+    ),
+    Rule(
+      "OpIAdd.IdResultType",
+      Rule.Target.Operand("OpIAdd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIAdd: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpIAdd.Operand1",
+      Rule.Target.Operand("OpIAdd", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIAdd: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpIAdd.Operand2",
+      Rule.Target.Operand("OpIAdd", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIAdd: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpISub.IdResultType",
+      Rule.Target.Operand("OpISub", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpISub: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpISub.Operand1",
+      Rule.Target.Operand("OpISub", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpISub: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpISub.Operand2",
+      Rule.Target.Operand("OpISub", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpISub: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpIMul.IdResultType",
+      Rule.Target.Operand("OpIMul", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIMul: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpIMul.Operand1",
+      Rule.Target.Operand("OpIMul", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIMul: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpIMul.Operand2",
+      Rule.Target.Operand("OpIMul", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIMul: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpSDiv.IdResultType",
+      Rule.Target.Operand("OpSDiv", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDiv: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSDiv.Operand1",
+      Rule.Target.Operand("OpSDiv", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDiv: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpSDiv.Operand2",
+      Rule.Target.Operand("OpSDiv", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDiv: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpSRem.IdResultType",
+      Rule.Target.Operand("OpSRem", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSRem: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSRem.Operand1",
+      Rule.Target.Operand("OpSRem", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSRem: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpSRem.Operand2",
+      Rule.Target.Operand("OpSRem", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSRem: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpSMod.IdResultType",
+      Rule.Target.Operand("OpSMod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSMod: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSMod.Operand1",
+      Rule.Target.Operand("OpSMod", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSMod: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpSMod.Operand2",
+      Rule.Target.Operand("OpSMod", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSMod: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpUDiv.IdResultType",
+      Rule.Target.Operand("OpUDiv", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDiv: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUDiv.Operand1",
+      Rule.Target.Operand("OpUDiv", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDiv: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUDiv.Operand2",
+      Rule.Target.Operand("OpUDiv", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDiv: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUMod.IdResultType",
+      Rule.Target.Operand("OpUMod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUMod: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUMod.Operand1",
+      Rule.Target.Operand("OpUMod", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUMod: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUMod.Operand2",
+      Rule.Target.Operand("OpUMod", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUMod: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    )
+  )
+
+  private def l2ArithmeticFloating: Vec[Rule] = Vec(
+    Rule(
+      "OpFNegate.IdResultType",
+      Rule.Target.Operand("OpFNegate", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFNegate: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFNegate.Operand",
+      Rule.Target.Operand("OpFNegate", 2, "Operand", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFNegate: \"The type of Operand must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFAdd.IdResultType",
+      Rule.Target.Operand("OpFAdd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFAdd: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFAdd.Operand1",
+      Rule.Target.Operand("OpFAdd", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFAdd: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFAdd.Operand2",
+      Rule.Target.Operand("OpFAdd", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFAdd: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFSub.IdResultType",
+      Rule.Target.Operand("OpFSub", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFSub: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFSub.Operand1",
+      Rule.Target.Operand("OpFSub", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFSub: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFSub.Operand2",
+      Rule.Target.Operand("OpFSub", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFSub: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFMul.IdResultType",
+      Rule.Target.Operand("OpFMul", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFMul: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFMul.Operand1",
+      Rule.Target.Operand("OpFMul", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFMul: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFMul.Operand2",
+      Rule.Target.Operand("OpFMul", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFMul: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFDiv.IdResultType",
+      Rule.Target.Operand("OpFDiv", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFDiv: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFDiv.Operand1",
+      Rule.Target.Operand("OpFDiv", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFDiv: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFDiv.Operand2",
+      Rule.Target.Operand("OpFDiv", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFDiv: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFRem.IdResultType",
+      Rule.Target.Operand("OpFRem", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFRem: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFRem.Operand1",
+      Rule.Target.Operand("OpFRem", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFRem: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFRem.Operand2",
+      Rule.Target.Operand("OpFRem", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFRem: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFMod.IdResultType",
+      Rule.Target.Operand("OpFMod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFMod: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFMod.Operand1",
+      Rule.Target.Operand("OpFMod", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFMod: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFMod.Operand2",
+      Rule.Target.Operand("OpFMod", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFMod: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
+    )
+  )
+
+  private def l2ConversionNumeric: Vec[Rule] = Vec(
+    Rule(
+      "OpConvertFToU.IdResultType",
+      Rule.Target.Operand("OpConvertFToU", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertFToU: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpConvertFToU.FloatValue",
+      Rule.Target.Operand("OpConvertFToU", 2, "Float Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertFToU: \"Float Value must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpConvertFToS.IdResultType",
+      Rule.Target.Operand("OpConvertFToS", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertFToS: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpConvertFToS.FloatValue",
+      Rule.Target.Operand("OpConvertFToS", 2, "Float Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertFToS: \"Float Value must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpConvertSToF.IdResultType",
+      Rule.Target.Operand("OpConvertSToF", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertSToF: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpConvertSToF.SignedValue",
+      Rule.Target.Operand("OpConvertSToF", 2, "Signed Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertSToF: \"Signed Value must be a scalar or vector of integer type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpConvertUToF.IdResultType",
+      Rule.Target.Operand("OpConvertUToF", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertUToF: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpConvertUToF.UnsignedValue",
+      Rule.Target.Operand("OpConvertUToF", 2, "Unsigned Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertUToF: \"Unsigned Value must be a scalar or vector of integer type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSatConvertSToU.IdResultType",
+      Rule.Target.Operand("OpSatConvertSToU", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpSatConvertSToU: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSatConvertSToU.SignedValue",
+      Rule.Target.Operand("OpSatConvertSToU", 2, "Signed Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpSatConvertSToU: \"Signed Value must be a scalar or vector of integer type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSatConvertUToS.IdResultType",
+      Rule.Target.Operand("OpSatConvertUToS", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpSatConvertUToS: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSatConvertUToS.UnsignedValue",
+      Rule.Target.Operand("OpSatConvertUToS", 2, "Unsigned Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpSatConvertUToS: \"Unsigned Value must be a scalar or vector of integer type. It must have the same number of components as Result Type.\""
+    )
+  )
+
+  private def l2ConversionWidth: Vec[Rule] = Vec(
+    Rule(
+      "OpUConvert.IdResultType",
+      Rule.Target.Operand("OpUConvert", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpUConvert: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUConvert.UnsignedValue",
+      Rule.Target.Operand("OpUConvert", 2, "Unsigned Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+          Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+        )),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, false)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpUConvert: \"Unsigned Value must be a scalar or vector of integer type. It must have the same number of components as Result Type. The component width must not equal the component width in Result Type.\""
+    ),
+    Rule(
+      "OpSConvert.IdResultType",
+      Rule.Target.Operand("OpSConvert", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpSConvert: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSConvert.SignedValue",
+      Rule.Target.Operand("OpSConvert", 2, "Signed Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+          Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+        )),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, false)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpSConvert: \"Signed Value must be a scalar or vector of integer type. It must have the same number of components as Result Type. The component width must not equal the component width in Result Type.\""
+    ),
+    Rule(
+      "OpFConvert.IdResultType",
+      Rule.Target.Operand("OpFConvert", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpFConvert: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFConvert.FloatValue",
+      Rule.Target.Operand("OpFConvert", 2, "Float Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, false)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpFConvert: \"Float Value must be a scalar or vector of floating-point type. It must have the same number of components as Result Type. The component type must not equal the component type in Result Type.\""
+    ),
+    Rule(
+      "OpQuantizeToF16.IdResultType",
+      Rule.Target.Operand("OpQuantizeToF16", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.FloatingWithoutEncoding, TypeClass.VectorOf(TypeClass.FloatingWithoutEncoding))),
+        Predicate.ComponentWidth(Vec(32L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpQuantizeToF16: \"Result Type must be a scalar or vector of floating-point type. The component width must be 32 bits and must not have a Floating Point Encoding operand.\""
+    ),
+    Rule(
+      "OpQuantizeToF16.Value",
+      Rule.Target.Operand("OpQuantizeToF16", 2, "Value", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpQuantizeToF16: \"The type of Value must be the same as Result Type.\""
+    )
+  )
+
+  private def l2ArithmeticLinearAlgebra: Vec[Rule] = Vec(
+    Rule(
+      "OpVectorTimesScalar.IdResultType",
+      Rule.Target.Operand("OpVectorTimesScalar", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpVectorTimesScalar: \"Result Type must be a vector of floating-point type.\""
+    ),
+    Rule(
+      "OpVectorTimesScalar.Vector",
+      Rule.Target.Operand("OpVectorTimesScalar", 2, "Vector", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpVectorTimesScalar: \"The type of Vector must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpVectorTimesScalar.Scalar",
+      Rule.Target.Operand("OpVectorTimesScalar", 3, "Scalar", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.ResultComponent, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpVectorTimesScalar: \"Scalar must have the same type as the Component Type in Result Type.\""
+    ),
+    Rule(
+      "OpMatrixTimesScalar.IdResultType",
+      Rule.Target.Operand("OpMatrixTimesScalar", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesScalar: \"Result Type must be an OpTypeMatrix whose Column Type is a vector of floating-point type.\""
+    ),
+    Rule(
+      "OpMatrixTimesScalar.Matrix",
+      Rule.Target.Operand("OpMatrixTimesScalar", 2, "Matrix", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesScalar: \"The type of Matrix must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpMatrixTimesScalar.Scalar",
+      Rule.Target.Operand("OpMatrixTimesScalar", 3, "Scalar", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.ResultScalar, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesScalar: \"Scalar must have the same type as the Component Type in Result Type.\""
+    ),
+    Rule(
+      "OpVectorTimesMatrix.IdResultType",
+      Rule.Target.Operand("OpVectorTimesMatrix", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpVectorTimesMatrix: \"Result Type must be a vector of floating-point type.\""
+    ),
+    Rule(
+      "OpVectorTimesMatrix.Vector",
+      Rule.Target.Operand("OpVectorTimesMatrix", 2, "Vector", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.OperandComponent(2), TypeRef.ResultComponent, TypeAspect.Type, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.OperandComponent(3), TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpVectorTimesMatrix: \"Vector must be a vector with the same Component Type as the Component Type in Result Type. Its number of components must equal the number of components in each column in Matrix.\""
+    ),
+    Rule(
+      "OpVectorTimesMatrix.Matrix",
+      Rule.Target.Operand("OpVectorTimesMatrix", 3, "Matrix", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
+        Predicate.Relates(TypeRef.OperandScalar(3), TypeRef.ResultComponent, TypeAspect.Type, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpVectorTimesMatrix: \"Matrix must be a matrix with the same Component Type as the Component Type in Result Type. Its number of columns must equal the number of components in Result Type.\""
+    ),
+    Rule(
+      "OpMatrixTimesVector.IdResultType",
+      Rule.Target.Operand("OpMatrixTimesVector", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesVector: \"Result Type must be a vector of floating-point type.\""
+    ),
+    Rule(
+      "OpMatrixTimesVector.Matrix",
+      Rule.Target.Operand("OpMatrixTimesVector", 2, "Matrix", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
+        Predicate.Relates(TypeRef.OperandComponent(2), TypeRef.Result, TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesVector: \"Matrix must be an OpTypeMatrix whose Column Type is Result Type.\""
+    ),
+    Rule(
+      "OpMatrixTimesVector.Vector",
+      Rule.Target.Operand("OpMatrixTimesVector", 3, "Vector", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.OperandComponent(3), TypeRef.ResultComponent, TypeAspect.Type, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesVector: \"Vector must be a vector with the same Component Type as the Component Type in Result Type. Its number of components must equal the number of columns in Matrix.\""
+    ),
+    Rule(
+      "OpMatrixTimesMatrix.IdResultType",
+      Rule.Target.Operand("OpMatrixTimesMatrix", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesMatrix: \"Result Type must be an OpTypeMatrix whose Column Type is a vector of floating-point type.\""
+    ),
+    Rule(
+      "OpMatrixTimesMatrix.LeftMatrix",
+      Rule.Target.Operand("OpMatrixTimesMatrix", 2, "LeftMatrix", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
+        Predicate.Relates(TypeRef.OperandComponent(2), TypeRef.ResultComponent, TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesMatrix: \"LeftMatrix must be a matrix whose Column Type is the same as the Column Type in Result Type.\""
+    ),
+    Rule(
+      "OpMatrixTimesMatrix.RightMatrix",
+      Rule.Target.Operand("OpMatrixTimesMatrix", 3, "RightMatrix", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
+        Predicate.Relates(TypeRef.OperandScalar(3), TypeRef.ResultScalar, TypeAspect.Type, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.OperandComponent(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpMatrixTimesMatrix: \"RightMatrix must be a matrix with the same Component Type as the Component Type in Result Type. Its number of columns must equal the number of columns in Result Type. Its columns must have the same number of components as the number of columns in LeftMatrix.\""
+    ),
+    Rule(
+      "OpOuterProduct.IdResultType",
+      Rule.Target.Operand("OpOuterProduct", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpOuterProduct: \"Result Type must be an OpTypeMatrix whose Column Type is a vector of floating-point type.\""
+    ),
+    Rule(
+      "OpOuterProduct.Vector1",
+      Rule.Target.Operand("OpOuterProduct", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.ResultComponent, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpOuterProduct: \"Vector 1 must have the same type as the Column Type in Result Type.\""
+    ),
+    Rule(
+      "OpOuterProduct.Vector2",
+      Rule.Target.Operand("OpOuterProduct", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.OperandComponent(3), TypeRef.ResultScalar, TypeAspect.Type, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpOuterProduct: \"Vector 2 must be a vector with the same Component Type as the Component Type in Result Type. Its number of components must equal the number of columns in Result Type.\""
+    ),
+    Rule(
+      "OpDot.IdResultType",
+      Rule.Target.Operand("OpDot", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Floating)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpDot: \"Result Type must be a floating-point type scalar.\""
+    ),
+    Rule(
+      "OpDot.Vector1",
+      Rule.Target.Operand("OpDot", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.Type, true),
+        Predicate.Relates(TypeRef.OperandComponent(2), TypeRef.Result, TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpDot: \"Vector 1 and Vector 2 must be vectors of the same type, and their component type must be Result Type.\""
+    ),
+    Rule(
+      "OpDot.Vector2",
+      Rule.Target.Operand("OpDot", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Floating))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpDot: \"Vector 1 and Vector 2 must be vectors of the same type, and their component type must be Result Type.\""
+    )
+  )
+
+  private def l2ArithmeticExtended: Vec[Rule] = Vec(
+    Rule(
+      "OpIAddCarry.IdResultType",
+      Rule.Target.Operand("OpIAddCarry", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.StructOf(
+          2L,
+          TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer)))
+        ))),
+        Predicate.IntegerSignedness(Vec(0L)),
+        Predicate.Relates(TypeRef.ResultStructMember(0), TypeRef.ResultStructMember(1), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIAddCarry: \"Result Type must be from OpTypeStruct. The struct must have two members, and the two members must be the same type. The member type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpIAddCarry.Operand1",
+      Rule.Target.Operand("OpIAddCarry", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIAddCarry: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    ),
+    Rule(
+      "OpIAddCarry.Operand2",
+      Rule.Target.Operand("OpIAddCarry", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpIAddCarry: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    ),
+    Rule(
+      "OpISubBorrow.IdResultType",
+      Rule.Target.Operand("OpISubBorrow", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.StructOf(
+          2L,
+          TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer)))
+        ))),
+        Predicate.IntegerSignedness(Vec(0L)),
+        Predicate.Relates(TypeRef.ResultStructMember(0), TypeRef.ResultStructMember(1), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpISubBorrow: \"Result Type must be from OpTypeStruct. The struct must have two members, and the two members must be the same type. The member type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpISubBorrow.Operand1",
+      Rule.Target.Operand("OpISubBorrow", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpISubBorrow: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    ),
+    Rule(
+      "OpISubBorrow.Operand2",
+      Rule.Target.Operand("OpISubBorrow", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpISubBorrow: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    ),
+    Rule(
+      "OpUMulExtended.IdResultType",
+      Rule.Target.Operand("OpUMulExtended", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.StructOf(
+          2L,
+          TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer)))
+        ))),
+        Predicate.IntegerSignedness(Vec(0L)),
+        Predicate.Relates(TypeRef.ResultStructMember(0), TypeRef.ResultStructMember(1), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUMulExtended: \"Result Type must be from OpTypeStruct. The struct must have two members, and the two members must be the same type. The member type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUMulExtended.Operand1",
+      Rule.Target.Operand("OpUMulExtended", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUMulExtended: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    ),
+    Rule(
+      "OpUMulExtended.Operand2",
+      Rule.Target.Operand("OpUMulExtended", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUMulExtended: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    ),
+    Rule(
+      "OpSMulExtended.IdResultType",
+      Rule.Target.Operand("OpSMulExtended", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.StructOf(
+          2L,
+          TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer)))
+        ))),
+        Predicate.Relates(TypeRef.ResultStructMember(0), TypeRef.ResultStructMember(1), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSMulExtended: \"Result Type must be from OpTypeStruct. The struct must have two members, and the two members must be the same type. The member type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpSMulExtended.Operand1",
+      Rule.Target.Operand("OpSMulExtended", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSMulExtended: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    ),
+    Rule(
+      "OpSMulExtended.Operand2",
+      Rule.Target.Operand("OpSMulExtended", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.ResultStructMember(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSMulExtended: \"Operand 1 and Operand 2 must have the same type as the members of Result Type.\""
+    )
+  )
+
+  private def l2ArithmeticDotProduct: Vec[Rule] = Vec(
+    Rule(
+      "OpSDot.IdResultType",
+      Rule.Target.Operand("OpSDot", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDot: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
+    ),
+    Rule(
+      "OpSDot.Vector1",
+      Rule.Target.Operand("OpSDot", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDot: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpSDot.Vector2",
+      Rule.Target.Operand("OpSDot", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDot: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpUDot.IdResultType",
+      Rule.Target.Operand("OpUDot", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+        )),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDot: \"Result Type must be an scalar integer type with Signedness of 0 whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
+    ),
+    Rule(
+      "OpUDot.Vector1",
+      Rule.Target.Operand("OpUDot", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDot: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpUDot.Vector2",
+      Rule.Target.Operand("OpUDot", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDot: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpSDotAccSat.IdResultType",
+      Rule.Target.Operand("OpSDotAccSat", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDotAccSat: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
+    ),
+    Rule(
+      "OpSDotAccSat.Vector1",
+      Rule.Target.Operand("OpSDotAccSat", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDotAccSat: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpSDotAccSat.Vector2",
+      Rule.Target.Operand("OpSDotAccSat", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDotAccSat: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpSDotAccSat.Accumulator",
+      Rule.Target.Operand("OpSDotAccSat", 4, "Accumulator", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(4), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDotAccSat: \"The type of Accumulator must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUDotAccSat.IdResultType",
+      Rule.Target.Operand("OpUDotAccSat", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+        )),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDotAccSat: \"Result Type must be an scalar integer type with Signedness of 0 whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
+    ),
+    Rule(
+      "OpUDotAccSat.Vector1",
+      Rule.Target.Operand("OpUDotAccSat", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDotAccSat: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpUDotAccSat.Vector2",
+      Rule.Target.Operand("OpUDotAccSat", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDotAccSat: \"Vector 1 and Vector 2 must have the same type.\""
+    ),
+    Rule(
+      "OpUDotAccSat.Accumulator",
+      Rule.Target.Operand("OpUDotAccSat", 4, "Accumulator", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(4), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpUDotAccSat: \"The type of Accumulator must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSUDot.IdResultType",
+      Rule.Target.Operand("OpSUDot", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDot: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
+    ),
+    Rule(
+      "OpSUDot.Vector1",
+      Rule.Target.Operand("OpSUDot", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDot: \"Vector 1 and Vector 2 must be either 32-bit integers (enabled by the DotProductInput4x8BitPacked capability) or vectors of integer type with the same number of components and same component Width (enabled by the DotProductInput4x8Bit or DotProductInputAll capability).\""
+    ),
+    Rule(
+      "OpSUDot.Vector2",
+      Rule.Target.Operand("OpSUDot", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDot: \"Vector 1 and Vector 2 must be either 32-bit integers (enabled by the DotProductInput4x8BitPacked capability) or vectors of integer type with the same number of components and same component Width (enabled by the DotProductInput4x8Bit or DotProductInputAll capability).\""
+    ),
+    Rule(
+      "OpSUDotAccSat.IdResultType",
+      Rule.Target.Operand("OpSUDotAccSat", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDotAccSat: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
+    ),
+    Rule(
+      "OpSUDotAccSat.Vector1",
+      Rule.Target.Operand("OpSUDotAccSat", 2, "Vector 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Operand(3), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDotAccSat: \"Vector 1 and Vector 2 must be either 32-bit integers (enabled by the DotProductInput4x8BitPacked capability) or vectors of integer type with the same number of components and same component Width (enabled by the DotProductInput4x8Bit or DotProductInputAll capability).\""
+    ),
+    Rule(
+      "OpSUDotAccSat.Vector2",
+      Rule.Target.Operand("OpSUDotAccSat", 3, "Vector 2", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDotAccSat: \"Vector 1 and Vector 2 must be either 32-bit integers (enabled by the DotProductInput4x8BitPacked capability) or vectors of integer type with the same number of components and same component Width (enabled by the DotProductInput4x8Bit or DotProductInputAll capability).\""
+    ),
+    Rule(
+      "OpSUDotAccSat.Accumulator",
+      Rule.Target.Operand("OpSUDotAccSat", 4, "Accumulator", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(4), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDotAccSat: \"The type of Accumulator must be the same as Result Type.\""
+    )
+  )
+
+  private def l2ConversionPointer: Vec[Rule] = Vec(
+    Rule(
+      "OpConvertPtrToU.IdResultType",
+      Rule.Target.Operand("OpConvertPtrToU", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.AnyOf(Vec(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.All(Vec(
+            Predicate.HasCapability(Capability.MaskedGatherScatterINTEL.toLong),
+            Predicate.TypeOf(Vec(TypeClass.VectorOf(TypeClass.Integer)))
+          ))
+        )),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertPtrToU: \"Result Type must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpConvertPtrToU.Pointer",
+      Rule.Target.Operand("OpConvertPtrToU", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Pointer)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.MaskedGatherScatterINTEL.toLong),
+          Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Pointer)))
+        ))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertPtrToU: \"Pointer must be a physical pointer type.\""
+    ),
+    Rule(
+      "OpConvertUToPtr.IdResultType",
+      Rule.Target.Operand("OpConvertUToPtr", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Pointer)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.MaskedGatherScatterINTEL.toLong),
+          Predicate.TypeOf(Vec(TypeClass.VectorOf(TypeClass.Pointer)))
+        ))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertUToPtr: \"Result Type must be a physical pointer type.\""
+    ),
+    Rule(
+      "OpConvertUToPtr.IntegerValue",
+      Rule.Target.Operand("OpConvertUToPtr", 2, "Integer Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.AnyOf(Vec(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.All(Vec(
+            Predicate.HasCapability(Capability.MaskedGatherScatterINTEL.toLong),
+            Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Integer)))
+          ))
+        )),
+        Predicate.IntegerSignedness(Vec(0L))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpConvertUToPtr: \"Integer Value must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpPtrCastToGeneric.IdResultType",
+      Rule.Target.Operand("OpPtrCastToGeneric", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Pointer)),
+        Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpPtrCastToGeneric: \"Result Type must be an OpTypePointer. Its Storage Class must be Generic.\""
+    ),
+    Rule(
+      "OpPtrCastToGeneric.Pointer",
+      Rule.Target.Operand("OpPtrCastToGeneric", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Pointer)),
+        Predicate.PointerStorageClass(Vec(StorageClass.Workgroup, StorageClass.CrossWorkgroup, StorageClass.Function)),
+        Predicate.Relates(TypeRef.OperandPointee(2), TypeRef.ResultPointee, TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpPtrCastToGeneric: \"Pointer must point to the Workgroup, CrossWorkgroup, or Function Storage Class. Result Type and Pointer must point to the same type.\""
+    ),
+    Rule(
+      "OpGenericCastToPtr.IdResultType",
+      Rule.Target.Operand("OpGenericCastToPtr", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Pointer)),
+        Predicate.PointerStorageClass(Vec(StorageClass.Workgroup, StorageClass.CrossWorkgroup, StorageClass.Function))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpGenericCastToPtr: \"Result Type must be an OpTypePointer. Its Storage Class must be Workgroup, CrossWorkgroup, or Function.\""
+    ),
+    Rule(
+      "OpGenericCastToPtr.Pointer",
+      Rule.Target.Operand("OpGenericCastToPtr", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Pointer)),
+        Predicate.PointerStorageClass(Vec(StorageClass.Generic)),
+        Predicate.Relates(TypeRef.OperandPointee(2), TypeRef.ResultPointee, TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpGenericCastToPtr: \"Pointer must point to the Generic Storage Class. Result Type and Pointer must point to the same type.\""
+    ),
+    Rule(
+      "OpGenericCastToPtrExplicit.IdResultType",
+      Rule.Target.Operand("OpGenericCastToPtrExplicit", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.TypeOf(Vec(TypeClass.Pointer)), Predicate.PointerStorageClassMatches(3))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpGenericCastToPtrExplicit: \"Result Type must be an OpTypePointer. Its Storage Class must be Storage.\""
+    ),
+    Rule(
+      "OpGenericCastToPtrExplicit.Pointer",
+      Rule.Target.Operand("OpGenericCastToPtrExplicit", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Pointer)),
+        Predicate.PointerStorageClass(Vec(StorageClass.Generic)),
+        Predicate.Relates(TypeRef.OperandPointee(2), TypeRef.ResultPointee, TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpGenericCastToPtrExplicit: \"Pointer must have a type of OpTypePointer whose Type is the same as the Type of Result Type. Pointer must point to the Generic Storage Class.\""
+    ),
+    Rule(
+      "OpGenericCastToPtrExplicit.Storage",
+      Rule.Target.Operand("OpGenericCastToPtrExplicit", 3, "Storage", OperandQuantifier.One),
+      Predicate.StorageClassIs(Vec(StorageClass.Workgroup, StorageClass.CrossWorkgroup, StorageClass.Function)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpGenericCastToPtrExplicit: \"Storage must be one of the following literal values from Storage Class: Workgroup, CrossWorkgroup, or Function.\""
+    ),
+    Rule(
+      "OpBitcast.IdResultType",
+      Rule.Target.Operand("OpBitcast", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(
+        TypeClass.Pointer,
+        TypeClass.Integer,
+        TypeClass.Floating,
+        TypeClass.VectorOf(TypeClass.Integer),
+        TypeClass.VectorOf(TypeClass.Floating)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpBitcast: \"Result Type must be an OpTypePointer, or a scalar or vector of numerical-type.\""
+    ),
+    Rule(
+      "OpBitcast.Operand",
+      Rule.Target.Operand("OpBitcast", 2, "Operand", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(
+          TypeClass.Pointer,
+          TypeClass.Integer,
+          TypeClass.Floating,
+          TypeClass.VectorOf(TypeClass.Integer),
+          TypeClass.VectorOf(TypeClass.Floating)
+        )),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.TotalBits, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, false)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions, OpBitcast: \"Operand must have a type of OpTypePointer, or a scalar or vector of numerical-type. It must be a different type than Result Type.\""
     )
   )
 }

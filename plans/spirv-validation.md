@@ -1,6 +1,6 @@
 # SPIR-V Validation
 
-Status: V0, V1 and V2 are done. The differential harness and its triage file are committed; L0 and L1 are generated from the grammar and enforced by `Validation`, and the SPIR-V test corpus is valid against them; V2 added the type algebra and rule engine that enforce the operand rules. A validation policy now separates the two modes: the compatible default reports broken rules as warnings and loads the module, and strict mode rejects them. V3a to V8 have not started. Everything this work needs to know about the repository is in this file.
+Status: V0, V1, V2 and V3a are done. The differential harness and its triage file are committed; L0 and L1 are generated from the grammar and enforced by `Validation`, and the SPIR-V test corpus is valid against them; V2 added the type algebra and rule engine that enforce the operand rules; V3a added the L2 type rules for the arithmetic and conversion instruction classes. A validation policy now separates the two modes: the compatible default reports broken rules as warnings and loads the module, and strict mode rejects them. V3b to V8 have not started. Everything this work needs to know about the repository is in this file.
 
 ## Goal
 
@@ -32,7 +32,7 @@ spirv-val (from SPIRV-Tools) is the reference, not the oracle. It is incomplete 
 - **One engine, rules as data.** A rule is a predicate over a small set of module facts: types, decorations, definitions and uses, the dominator tree and constructs. Rules do not walk the module themselves.
 - **Environment as data.** OpenCL and Vulkan differ by rule sets and parameters selected by `Validation.Environment`, never by branches through the checker.
 - **No cost on execution.** Validation runs in `LoadedProgram.load` (`isa/spirv-vm/src/main/scala/net/kurobako/gemstone/isa/spirv/LoadedProgram.scala`), before the program executes. `loadUnchecked` in the same file skips it and stays as it is. Facts are built once per module. The check allocates nothing per operand unless a rule breaks: precompute rule tables in object-level `val`s, iterate with index loops, and build messages only on a violation. A first version of the operand constraint check that used nested `flatMap`/`collect` over every operand allocated about 120 MiB per OpenCL CTS benchmark run; the loop form allocates nothing.
-- **Every rule is tested both ways.** Each rule has a valid module and a module with exactly that one rule broken.
+- **Every rule is tested both ways.** Each rule has a valid module and a case whose expected set is exactly the rules a change breaks. A type relation shared by two rules makes an exact one-rule case impossible for one of them; the pair is then recorded together in one case (the dot product and matrix rules do this).
 
 ## What already exists
 
@@ -56,7 +56,7 @@ The checker runs in layers. Each layer consumes the facts of the layers below it
 | L5 environment | Vulkan rules (allowed capabilities, storage classes, execution models and modes, VUIDs) and OpenCL rules (addressing models, `Kernel` restrictions, `OpenCL.std` use) | Vulkan environment appendix and VUIDs; OpenCL SPIR-V environment specification |
 | L6 memory model | scope and memory semantics operands per instruction and environment, atomics, `Volatile`, the Vulkan memory model | specification 3.25, 3.26 and the memory model appendix |
 
-The facts are built once per module: a type table, decoration sets per id, definition and use indexes, per-function CFG, dominator trees (O(n log n)) and the construct tree. A rule row names the instruction or operand kind it applies to, the predicate over facts, the environments it holds in, its citation and its message. `Issue` gains a rule id and a citation, and the explorer shows both.
+The facts are built once per module: a type table, decoration sets per id, definition and use indexes, per-function CFG, dominator trees (O(n log n)) and the construct tree. A rule row names the instruction or operand kind it applies to, the predicate over facts, the environments it holds in, its citation and its message. `Issue` gains a rule id and a citation, and the explorer shows both. Type resolution follows the type graph with a budget of the module's id bound, so a malformed cyclic type graph terminates; the structural layer rejects the cycle.
 
 Under the compatible policy a broken rule is a warning and the module loads. A forward reference the policy tolerated is still marked in the lowered program: a read of an id whose definition has not executed in the invocation faults with the id and the instruction instead of returning a zero-initialised register, and every other instruction keeps its lowered cost.
 
@@ -67,7 +67,7 @@ Task classes: **H** is transcription from a written source into tables and tests
 | Task | Class | Work |
 |---|---|---|
 | V2 (done) | S | Type algebra and the rule engine; move the existing operand constraint rows onto it. `SPIRVType` resolves each declared id, `ModuleFacts` indexes definitions, types and capabilities once per module, and `RuleCheck` interprets `RuleTable` rows (id, target, predicate, environments, citation); the 46 operand rows and 3 kind rows are migrated, each with a valid module and a one-violation module test. |
-| V3a, V3b, V3c | H | L2 type rules transcribed with quotes, one task per instruction class (arithmetic and conversion; composite, memory and pointer; group, image and extended instruction sets). |
+| V3a (done), V3b, V3c | H | L2 type rules transcribed with quotes, one task per instruction class (arithmetic and conversion; composite, memory and pointer; group, image and extended instruction sets). V3a adds rows for every core arithmetic and conversion instruction in `SPIRVRulesL2Arithmetic.scala`: result and operand type shapes, component count and width relations, signedness, struct members and pointer storage classes, each citing SPIR-V 1.6 revision 8 with a verbatim quote. |
 | V4 | S | L3 control flow: CFG, dominance, structured control flow and `OpPhi`. |
 | V5 | H | L4 decorations and layout rules. |
 | V6a | S | L5 Vulkan: rule set from the environment appendix and the SPIR-V VUIDs, per Vulkan version. |
@@ -76,6 +76,14 @@ Task classes: **H** is transcription from a written source into tables and tests
 | V8 | H | Coverage check in the default test run, in the style of `CoverageSuite`: every instruction and operand kind has its rules, or a reason why none apply. The explorer shows the rules for each form. |
 
 About 13 tasks. V0 runs first, and its triage file guides every later task.
+
+The V3a rows are transcribed from the SPIR-V 1.6 revision 8 unified specification. Some rules it states are not rows, listed here rather than guessed:
+
+- OpBitcast: the pointer and integer pairing before and after SPIR-V 1.5, the shared storage class of two pointer types, and the bit mapping when the component counts differ. The row checks the type classes, equal total bit width and that the operand type differs from Result Type; a comparison that involves an untyped pointer is not judged, because the extension defines it by storage class only and the VM casts an untyped pointer to the same untyped pointer type.
+- OpConvertPtrToU and OpConvertUToPtr: "physical pointer type" depends on the module's addressing model, which ModuleFacts does not record. The vector forms are accepted only when the module declares `MaskedGatherScatterINTEL`, the capability that enables them.
+- A type the algebra does not model, such as a cooperative matrix or vector, is not judged: a rule holds for it, as it does for an undefined id, so validation never rejects what the VM executes.
+- OpSDot, OpUDot, OpSUDot and their AccSat forms: the 32-bit condition on scalar inputs, the vector-only signedness conditions, and Packed Vector Format being present when the inputs are scalar.
+- Where the specification says "Component Type" of a matrix Result Type, it means the scalar element for OpMatrixTimesScalar and the column type for OpOuterProduct; each row follows the sentence it quotes.
 
 ## Checks for every task
 

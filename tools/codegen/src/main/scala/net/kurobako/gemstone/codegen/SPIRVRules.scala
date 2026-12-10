@@ -2,7 +2,31 @@ package net.kurobako.gemstone.codegen
 
 object SPIRVRules {
   enum TypeClass derives CanEqual {
-    case Void, Bool, Integer, Floating, Scalar, Vector, Matrix, Pointer, Function
+    case Void, Bool, Integer, Floating, FloatingWithoutEncoding, Scalar, Vector, Matrix, Pointer, Function
+    case OneOf(classes: Vector[TypeClass])
+    case VectorOf(component: TypeClass)
+    case MatrixOf(column: TypeClass)
+    case StructOf(count: Long, member: TypeClass)
+  }
+
+  enum TypeRef derives CanEqual {
+    case Result
+    case ResultComponent
+    case ResultScalar
+    case ResultStructMember(index: Int)
+    case ResultPointee
+    case Target
+    case TargetComponent
+    case TargetScalar
+    case TargetPointee
+    case Operand(name: String)
+    case OperandComponent(name: String)
+    case OperandScalar(name: String)
+    case OperandPointee(name: String)
+  }
+
+  enum TypeAspect derives CanEqual {
+    case Type, ComponentCount, ComponentWidth, TotalBits
   }
 
   enum Predicate derives CanEqual {
@@ -15,6 +39,16 @@ object SPIRVRules {
     case ScalarComponent
     case WholeBytes
     case OneOf(values: Vector[Long])
+    case All(predicates: Vector[Predicate])
+    case AnyOf(predicates: Vector[Predicate])
+    case HasCapability(name: String)
+    case Relates(left: TypeRef, right: TypeRef, aspect: TypeAspect, equal: Boolean)
+    case AtLeast(left: TypeRef, right: TypeRef, aspect: TypeAspect)
+    case PointerStorageClassMatches(operand: String)
+    case IntegerSignedness(values: Vector[Long])
+    case ComponentWidth(values: Vector[Long])
+    case PointerStorageClass(values: Vector[String])
+    case StorageClassIs(values: Vector[String])
   }
 
   case class Rule(opcode: String, operand: String, predicate: Predicate, source: String)
@@ -146,5 +180,5 @@ object SPIRVRules {
       ),
       Rule("OpGroupAll", "Predicate", Predicate.ValueOf(Vector(TypeClass.Bool)), groupSource)
     )
-  )
+  ) ++ SPIRVRulesL2Arithmetic.families
 }

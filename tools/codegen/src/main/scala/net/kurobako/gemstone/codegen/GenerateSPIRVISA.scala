@@ -794,14 +794,15 @@ object GenerateSPIRVISA {
   }
 
   private def renderRuleTable(grammar: Grammar): String = {
-    val entries         = grammar.entries.toVector.map(entry => entry.name.raw -> entry).toMap
-    val kindNames       = grammar.kinds.toVector.map(_.kind.raw).toSet
+    val entries   = grammar.entries.toVector.map(entry => entry.name.raw -> entry).toMap
+    val kindNames = grammar.kinds.toVector.map(_.kind.raw).toSet
+    checkStorageClasses(grammar)
     val parametricKinds = grammar.kinds.collect {
       case value if value.enumerants.exists(_.parameters.nonEmpty) => value.kind.raw
     }.toSet
     val kinds = SPIRVRules.kinds.collect {
       case (kind, predicate, source) if kindNames(kind) =>
-        renderRule(s"$kind", s"Rule.Target.Kind(OperandKind.$kind)", predicate, source)
+        renderRule(s"$kind", s"Rule.Target.Kind(OperandKind.$kind)", renderPredicate(predicate, None), source)
     }
     val families = SPIRVRules.families.map { (family, rules) =>
       val rows = rules.map { rule =>
@@ -835,11 +836,7 @@ object GenerateSPIRVISA {
       entry: Entry,
       rule: SPIRVRules.Rule
   ): String = {
-    val positions = entry.operands.zipWithIndex.collect {
-      case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == rule.operand => index
-    }
-    require(positions.size == 1, s"${rule.opcode} has ${positions.size} operands named ${rule.operand}")
-    val index   = positions.head
+    val index   = operandIndex(entry, rule.operand)
     val operand = entry.operands(index)
     require(operand.quantifier.forall(_.raw == "*"), s"${rule.opcode} ${rule.operand} is optional")
     val prior = entry.operands.take(index)
@@ -852,31 +849,110 @@ object GenerateSPIRVISA {
       ruleId(rule.opcode, rule.operand),
       s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
         s"OperandQuantifier.$quantifier)",
-      rule.predicate,
+      renderPredicate(rule.predicate, Some((entry, index))),
       rule.source
     )
   }
 
+  private def operandIndex(entry: Entry, name: String): Int = {
+    val positions = entry.operands.zipWithIndex.collect {
+      case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == name => index
+    }
+    require(positions.size == 1, s"${entry.name} has ${positions.size} operands named $name")
+    positions.head
+  }
+
+  private def checkStorageClasses(grammar: Grammar): Unit =
+    grammar.kinds.toVector.find(_.kind.raw == "StorageClass").foreach { kind =>
+      val names = kind.enumerants.map(_.name.raw).toSet
+      SPIRVRules.families.flatMap(_._2).flatMap(rule => storageClasses(rule.predicate)).foreach { name =>
+        if (!names(name)) throw IllegalArgumentException(s"StorageClass.$name is not in the grammar")
+      }
+    }
+
+  private def storageClasses(predicate: SPIRVRules.Predicate): Vector[String] = predicate match {
+    case SPIRVRules.Predicate.All(predicates)             => predicates.flatMap(storageClasses)
+    case SPIRVRules.Predicate.AnyOf(predicates)           => predicates.flatMap(storageClasses)
+    case SPIRVRules.Predicate.PointerStorageClass(values) => values
+    case SPIRVRules.Predicate.StorageClassIs(values)      => values
+    case _                                                => Vector.empty
+  }
+
   private def ruleId(opcode: String, operand: String): String = s"$opcode.${operand.filterNot(_.isWhitespace)}"
 
-  private def renderRule(id: String, target: String, predicate: SPIRVRules.Predicate, source: String): String =
-    s"Rule(${Emission.literal(id)}, $target, ${renderPredicate(predicate)}, Environments.All, ${Emission.literal(source)})"
+  private def renderRule(id: String, target: String, predicate: String, source: String): String =
+    s"Rule(${Emission.literal(id)}, $target, $predicate, Environments.All, ${Emission.literal(source)})"
 
-  private def renderPredicate(predicate: SPIRVRules.Predicate): String = predicate match {
-    case SPIRVRules.Predicate.IsType            => "Predicate.IsType"
-    case SPIRVRules.Predicate.Declares(opcodes) =>
-      s"Predicate.Declares(${Emission.collection("Vec", opcodes.map(Emission.literal))})"
-    case SPIRVRules.Predicate.ValueOf(classes) =>
-      s"Predicate.ValueOf(${Emission.collection("Vec", classes.map(value => s"TypeClass.$value"))})"
-    case SPIRVRules.Predicate.TypeOf(classes) =>
-      s"Predicate.TypeOf(${Emission.collection("Vec", classes.map(value => s"TypeClass.$value"))})"
-    case SPIRVRules.Predicate.Scope           => "Predicate.Scope"
-    case SPIRVRules.Predicate.MemorySemantics => "Predicate.MemorySemantics"
-    case SPIRVRules.Predicate.ScalarComponent => "Predicate.ScalarComponent"
-    case SPIRVRules.Predicate.WholeBytes      => "Predicate.WholeBytes"
-    case SPIRVRules.Predicate.OneOf(values)   =>
-      s"Predicate.OneOf(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
+  private def renderTypeClass(value: SPIRVRules.TypeClass): String = value match {
+    case SPIRVRules.TypeClass.OneOf(classes) =>
+      s"TypeClass.OneOf(${Emission.collection("Vec", classes.map(renderTypeClass))})"
+    case SPIRVRules.TypeClass.VectorOf(component)     => s"TypeClass.VectorOf(${renderTypeClass(component)})"
+    case SPIRVRules.TypeClass.MatrixOf(column)        => s"TypeClass.MatrixOf(${renderTypeClass(column)})"
+    case SPIRVRules.TypeClass.StructOf(count, member) => s"TypeClass.StructOf(${count}L, ${renderTypeClass(member)})"
+    case other                                        => s"TypeClass.$other"
   }
+
+  private def renderTypeRef(ref: SPIRVRules.TypeRef, operands: Option[(Entry, Int)]): String = ref match {
+    case SPIRVRules.TypeRef.Result                    => "TypeRef.Result"
+    case SPIRVRules.TypeRef.ResultComponent           => "TypeRef.ResultComponent"
+    case SPIRVRules.TypeRef.ResultScalar              => "TypeRef.ResultScalar"
+    case SPIRVRules.TypeRef.ResultStructMember(index) => s"TypeRef.ResultStructMember($index)"
+    case SPIRVRules.TypeRef.ResultPointee             => "TypeRef.ResultPointee"
+    case SPIRVRules.TypeRef.Target                    =>
+      s"TypeRef.Operand(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.TargetComponent =>
+      s"TypeRef.OperandComponent(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.TargetScalar =>
+      s"TypeRef.OperandScalar(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.TargetPointee =>
+      s"TypeRef.OperandPointee(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.Operand(name) =>
+      s"TypeRef.Operand(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+    case SPIRVRules.TypeRef.OperandComponent(name) =>
+      s"TypeRef.OperandComponent(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+    case SPIRVRules.TypeRef.OperandScalar(name) =>
+      s"TypeRef.OperandScalar(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+    case SPIRVRules.TypeRef.OperandPointee(name) =>
+      s"TypeRef.OperandPointee(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+  }
+
+  private def renderPredicate(predicate: SPIRVRules.Predicate, operands: Option[(Entry, Int)]): String =
+    predicate match {
+      case SPIRVRules.Predicate.IsType            => "Predicate.IsType"
+      case SPIRVRules.Predicate.Declares(opcodes) =>
+        s"Predicate.Declares(${Emission.collection("Vec", opcodes.map(Emission.literal))})"
+      case SPIRVRules.Predicate.ValueOf(classes) =>
+        s"Predicate.ValueOf(${Emission.collection("Vec", classes.map(renderTypeClass))})"
+      case SPIRVRules.Predicate.TypeOf(classes) =>
+        s"Predicate.TypeOf(${Emission.collection("Vec", classes.map(renderTypeClass))})"
+      case SPIRVRules.Predicate.Scope           => "Predicate.Scope"
+      case SPIRVRules.Predicate.MemorySemantics => "Predicate.MemorySemantics"
+      case SPIRVRules.Predicate.ScalarComponent => "Predicate.ScalarComponent"
+      case SPIRVRules.Predicate.WholeBytes      => "Predicate.WholeBytes"
+      case SPIRVRules.Predicate.OneOf(values)   =>
+        s"Predicate.OneOf(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
+      case SPIRVRules.Predicate.All(predicates) =>
+        s"Predicate.All(${Emission.collection("Vec", predicates.map(renderPredicate(_, operands)))})"
+      case SPIRVRules.Predicate.AnyOf(predicates) =>
+        s"Predicate.AnyOf(${Emission.collection("Vec", predicates.map(renderPredicate(_, operands)))})"
+      case SPIRVRules.Predicate.HasCapability(name) =>
+        s"Predicate.HasCapability(Capability.$name.toLong)"
+      case SPIRVRules.Predicate.Relates(left, right, aspect, equal) =>
+        s"Predicate.Relates(${renderTypeRef(left, operands)}, ${renderTypeRef(right, operands)}, " +
+          s"TypeAspect.$aspect, $equal)"
+      case SPIRVRules.Predicate.AtLeast(left, right, aspect) =>
+        s"Predicate.AtLeast(${renderTypeRef(left, operands)}, ${renderTypeRef(right, operands)}, TypeAspect.$aspect)"
+      case SPIRVRules.Predicate.PointerStorageClassMatches(operand) =>
+        s"Predicate.PointerStorageClassMatches(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), operand)})"
+      case SPIRVRules.Predicate.IntegerSignedness(values) =>
+        s"Predicate.IntegerSignedness(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
+      case SPIRVRules.Predicate.ComponentWidth(values) =>
+        s"Predicate.ComponentWidth(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
+      case SPIRVRules.Predicate.PointerStorageClass(values) =>
+        s"Predicate.PointerStorageClass(${Emission.collection("Vec", values.map(value => s"StorageClass.$value"))})"
+      case SPIRVRules.Predicate.StorageClassIs(values) =>
+        s"Predicate.StorageClassIs(${Emission.collection("Vec", values.map(value => s"StorageClass.$value"))})"
+    }
 
   private def renderLayout(grammar: Grammar): String = {
     val byName   = grammar.entries.toVector.flatMap(entry => (entry.name +: entry.aliases).map(_.raw -> entry)).toMap

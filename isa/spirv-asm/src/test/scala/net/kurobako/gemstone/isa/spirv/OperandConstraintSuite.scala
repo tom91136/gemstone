@@ -209,7 +209,7 @@ class OperandConstraintSuite extends Suite {
       RuleCheck.of("OpTypeVector", 2, OperandKind.LiteralInteger).map(_.predicate),
       Some(Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)))
     )
-    assertEquals(RuleCheck.of("OpIAdd", 0, OperandKind.IdResultType).map(_.predicate), Some(Predicate.IsType))
-    assertEquals(RuleCheck.of("OpIAdd", 2, OperandKind.IdRef), None)
+    assertEquals(RuleCheck.of("OpUndef", 0, OperandKind.IdResultType).map(_.predicate), Some(Predicate.IsType))
+    assertEquals(RuleCheck.of("OpUndef", 1, OperandKind.IdRef), None)
   }
 }

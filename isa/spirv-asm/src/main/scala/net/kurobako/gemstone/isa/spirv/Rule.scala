@@ -2,6 +2,41 @@ package net.kurobako.gemstone.isa.spirv
 
 import net.kurobako.gemstone.collection.*
 
+enum TypeRef derives CanEqual {
+  case Result
+  case ResultComponent
+  case ResultScalar
+  case ResultStructMember(index: Int)
+  case ResultPointee
+  case Operand(index: Int)
+  case OperandComponent(index: Int)
+  case OperandScalar(index: Int)
+  case OperandPointee(index: Int)
+
+  def description: String = this match {
+    case Result                    => "Result Type"
+    case ResultComponent           => "the Component Type of Result Type"
+    case ResultScalar              => "the scalar component type of Result Type"
+    case ResultStructMember(index) => s"member $index of Result Type"
+    case ResultPointee             => "the Type pointed to by Result Type"
+    case Operand(index)            => s"operand $index"
+    case OperandComponent(index)   => s"the Component Type of operand $index"
+    case OperandScalar(index)      => s"the scalar component type of operand $index"
+    case OperandPointee(index)     => s"the Type pointed to by operand $index"
+  }
+}
+
+enum TypeAspect derives CanEqual {
+  case Type, ComponentCount, ComponentWidth, TotalBits
+
+  def description: String = this match {
+    case Type           => "type"
+    case ComponentCount => "component count"
+    case ComponentWidth => "component width"
+    case TotalBits      => "total bit width"
+  }
+}
+
 enum Predicate derives CanEqual {
   case IsType
   case Declares(opcodes: Vec[String])
@@ -12,17 +47,40 @@ enum Predicate derives CanEqual {
   case ScalarComponent
   case WholeBytes
   case OneOf(values: Vec[Long])
+  case All(predicates: Vec[Predicate])
+  case AnyOf(predicates: Vec[Predicate])
+  case HasCapability(capability: Long)
+  case Relates(left: TypeRef, right: TypeRef, aspect: TypeAspect, equal: Boolean)
+  case AtLeast(left: TypeRef, right: TypeRef, aspect: TypeAspect)
+  case PointerStorageClassMatches(operand: Int)
+  case IntegerSignedness(values: Vec[Long])
+  case ComponentWidth(values: Vec[Long])
+  case PointerStorageClass(values: Vec[Long])
+  case StorageClassIs(values: Vec[Long])
 
   def describe: String = this match {
-    case IsType            => "a type"
-    case Declares(opcodes) => if (opcodes.size == 1) s"an ${opcodes.head}" else s"one of ${opcodes.mkString(", ")}"
-    case ValueOf(classes)  => s"a ${classes.map(_.valueDescription).mkString(" or ")} value"
-    case TypeOf(classes)   => s"a ${classes.map(_.typeDescription).mkString(" or ")} type"
-    case Scope             => "a 32-bit integer naming a Scope"
-    case MemorySemantics   => "a 32-bit integer naming MemorySemantics"
-    case ScalarComponent   => "a scalar type"
-    case WholeBytes        => "a whole number of bytes"
-    case OneOf(values)     => s"one of ${values.mkString(", ")}"
+    case IsType               => "a type"
+    case Declares(opcodes)    => if (opcodes.size == 1) s"an ${opcodes.head}" else s"one of ${opcodes.mkString(", ")}"
+    case ValueOf(classes)     => s"a ${classes.map(_.valueDescription).mkString(" or ")} value"
+    case TypeOf(classes)      => s"a ${classes.map(_.typeDescription).mkString(" or ")} type"
+    case Scope                => "a 32-bit integer naming a Scope"
+    case MemorySemantics      => "a 32-bit integer naming MemorySemantics"
+    case ScalarComponent      => "a scalar type"
+    case WholeBytes           => "a whole number of bytes"
+    case OneOf(values)        => s"one of ${values.mkString(", ")}"
+    case All(predicates)      => predicates.map(_.describe).mkString(" and ")
+    case AnyOf(predicates)    => predicates.map(_.describe).mkString(" or ")
+    case HasCapability(value) => s"capability $value"
+    case Relates(_, right, aspect, equal) =>
+      s"${if (equal) "the same" else "a different"} ${aspect.description} as ${right.description}"
+    case AtLeast(_, right, aspect)           => s"at least the ${aspect.description} of ${right.description}"
+    case PointerStorageClassMatches(operand) =>
+      s"a pointer to the storage class of operand $operand"
+    case IntegerSignedness(values)   => s"an integer with signedness ${values.mkString(" or ")}"
+    case ComponentWidth(values)      => s"a component width of ${values.mkString(" or ")}"
+    case PointerStorageClass(values) =>
+      s"a pointer to storage class ${values.mkString(" or ")}"
+    case StorageClassIs(values) => s"storage class ${values.mkString(" or ")}"
   }
 }
 

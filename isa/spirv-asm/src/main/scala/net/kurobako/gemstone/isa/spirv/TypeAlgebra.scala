@@ -7,7 +7,7 @@ enum SPIRVType derives CanEqual {
   case Void
   case Bool
   case Integer(width: Long, signedness: Long)
-  case Floating(width: Long)
+  case Floating(width: Long, encoding: Option[Long])
   case Vector(component: Int, count: Long)
   case Matrix(column: Int, count: Long)
   case Pointer(storageClass: Long, pointee: Int)
@@ -22,8 +22,8 @@ enum SPIRVType derives CanEqual {
   case Opaque(opcode: String)
 
   def isScalar: Boolean = this match {
-    case Bool | Integer(_, _) | Floating(_) => true
-    case _                                  => false
+    case Bool | Integer(_, _) | Floating(_, _) => true
+    case _                                     => false
   }
 
   def isPointer: Boolean = this match {
@@ -37,34 +37,83 @@ enum TypeClass derives CanEqual {
   case Bool
   case Integer
   case Floating
+  case FloatingWithoutEncoding
   case Scalar
   case Vector
   case Matrix
   case Pointer
   case Function
+  case OneOf(classes: Vec[TypeClass])
+  case VectorOf(component: TypeClass)
+  case MatrixOf(column: TypeClass)
+  case StructOf(count: Long, member: TypeClass)
 
-  def matches(tpe: SPIRVType): Boolean = this match {
-    case Void     => tpe == SPIRVType.Void
-    case Bool     => tpe == SPIRVType.Bool
-    case Integer  => tpe match { case SPIRVType.Integer(_, _) => true; case _ => false }
-    case Floating => tpe match { case SPIRVType.Floating(_) => true; case _ => false }
-    case Scalar   => tpe.isScalar
-    case Vector   => tpe match { case SPIRVType.Vector(_, _) => true; case _ => false }
-    case Matrix   => tpe match { case SPIRVType.Matrix(_, _) => true; case _ => false }
-    case Pointer  => tpe.isPointer
-    case Function => tpe match { case SPIRVType.Function(_, _) => true; case _ => false }
-  }
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  def matches(tpe: SPIRVType, typeOf: Int => SPIRVType, budget: Int): Boolean =
+    if (budget <= 0) true
+    else
+      tpe match {
+        case SPIRVType.Opaque(_) => true
+        case _                   =>
+          this match {
+            case Void                    => tpe == SPIRVType.Void
+            case Bool                    => tpe == SPIRVType.Bool
+            case Integer                 => tpe match { case SPIRVType.Integer(_, _) => true; case _ => false }
+            case Floating                => tpe match { case SPIRVType.Floating(_, _) => true; case _ => false }
+            case FloatingWithoutEncoding => tpe match {
+                case SPIRVType.Floating(_, None) => true
+                case _                           => false
+              }
+            case Scalar         => tpe.isScalar
+            case Vector         => tpe match { case SPIRVType.Vector(_, _) => true; case _ => false }
+            case Matrix         => tpe match { case SPIRVType.Matrix(_, _) => true; case _ => false }
+            case Pointer        => tpe.isPointer
+            case Function       => tpe match { case SPIRVType.Function(_, _) => true; case _ => false }
+            case OneOf(classes) =>
+              var index = 0
+              var found = false
+              while (index < classes.length && !found) {
+                found = classes(index).matches(tpe, typeOf, budget)
+                index += 1
+              }
+              found
+            case VectorOf(component) => tpe match {
+                case SPIRVType.Vector(element, _) => component.matches(typeOf(element), typeOf, budget - 1)
+                case _                            => false
+              }
+            case MatrixOf(column) => tpe match {
+                case SPIRVType.Matrix(element, _) => column.matches(typeOf(element), typeOf, budget - 1)
+                case _                            => false
+              }
+            case StructOf(count, member) => tpe match {
+                case SPIRVType.Struct(members) =>
+                  var index = 0
+                  var held  = members.length.toLong == count
+                  while (index < members.length && held) {
+                    held = member.matches(typeOf(members(index)), typeOf, budget - 1)
+                    index += 1
+                  }
+                  held
+                case _ => false
+              }
+          }
+      }
 
   def typeDescription: String = this match {
-    case Void     => "void"
-    case Bool     => "boolean"
-    case Integer  => "integer"
-    case Floating => "floating-point"
-    case Scalar   => "scalar"
-    case Vector   => "vector"
-    case Matrix   => "matrix"
-    case Pointer  => "pointer"
-    case Function => "function"
+    case Void                    => "void"
+    case Bool                    => "boolean"
+    case Integer                 => "integer"
+    case Floating                => "floating-point"
+    case FloatingWithoutEncoding => "floating-point without an encoding"
+    case Scalar                  => "scalar"
+    case Vector                  => "vector"
+    case Matrix                  => "matrix"
+    case Pointer                 => "pointer"
+    case Function                => "function"
+    case OneOf(classes)          => classes.map(_.typeDescription).mkString(" or ")
+    case VectorOf(component)     => s"vector of ${component.typeDescription}"
+    case MatrixOf(column)        => s"matrix of ${column.typeDescription}"
+    case StructOf(count, member) => s"struct of $count ${member.typeDescription}"
   }
 
   def valueDescription: String = this match {

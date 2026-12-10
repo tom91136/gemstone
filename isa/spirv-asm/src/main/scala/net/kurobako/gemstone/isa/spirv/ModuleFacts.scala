@@ -80,6 +80,9 @@ private[spirv] final class ModuleFacts private (
   def typeOf(id: Int): SPIRVType =
     if (id >= 0 && id < types.length) types(id) else SPIRVType.Unknown
 
+  /** The number of ids the module header allows; a type reference chain can be no longer than this. */
+  def idBound: Int = definitions.length
+
   def isType(id: Int): Boolean = typeOf(id) != SPIRVType.Unknown
 }
 
@@ -164,7 +167,8 @@ private[spirv] object ModuleFacts {
     case Instruction.TypeBool(_)                   => SPIRVType.Bool
     case Instruction.TypeInt(_, width, signedness) =>
       SPIRVType.Integer(Operand.unsigned(width), Operand.unsigned(signedness))
-    case Instruction.TypeFloat(_, width, _)          => SPIRVType.Floating(Operand.unsigned(width))
+    case Instruction.TypeFloat(_, width, encoding) =>
+      SPIRVType.Floating(Operand.unsigned(width), encoding.map(Operand.unsigned))
     case Instruction.TypeVector(_, component, count) =>
       SPIRVType.Vector(Operand.id(component), Operand.unsigned(count))
     case Instruction.TypeMatrix(_, column, count)     => SPIRVType.Matrix(Operand.id(column), Operand.unsigned(count))
