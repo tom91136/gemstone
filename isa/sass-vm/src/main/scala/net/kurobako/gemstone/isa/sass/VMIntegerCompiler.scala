@@ -1029,7 +1029,7 @@ private object VMIntegerCompiler {
     val consumer = modifiers == Vec(Modifier.X)
     val plain    = modifiers.isEmpty && !producer
     requireOperands(4, "legacy IADD3 requires 4 operands")
-    if (!OperandQueries.isRegister(operands.head, allowZero = plain))
+    if (!OperandQueries.isRegister(operands.head, allowZero = true))
       unsupported("IADD3 destination must be a general register")
     val destinationSelectors = OperandQueries.selectors(operands.head).filterNot(_ == OperandSelector.reuse)
     if (producer && destinationSelectors != Vec(OperandSelector.CC))
@@ -1085,8 +1085,9 @@ private object VMIntegerCompiler {
       if (producer && operands.drop(1).count(OperandQueries.negative) > 2)
         unsupported("legacy IADD3.CC supports at most two negated sources")
       val sources = operands.drop(1).map(operand => (legacyAddThreeSource(operand), OperandQueries.negative(operand)))
+      val target  = OperandQueries.without(operands.head, OperandSelector.CC)
       emit(IntegerAddThree(
-        destination(OperandQueries.without(operands.head, OperandSelector.CC)).slot,
+        if (OperandQueries.isZero(target)) temp().slot else destination(target).slot,
         sources(0)._1,
         sources(1)._1,
         sources(2)._1,
