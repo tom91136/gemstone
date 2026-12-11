@@ -79,6 +79,7 @@ object Cubin {
     val MaxwellCall              = 0x2aL
     val VoltaCall                = 0x3aL
     val HopperCall               = 0x4bL
+    val SharedDisplacement       = 0x4aL
     val FunctionDescriptorLow32  = 0x3eL
     val FunctionDescriptorHigh32 = 0x3fL
 
@@ -242,9 +243,9 @@ object Cubin {
               globals <- if (entries.isEmpty) Right((_: Long >= 0) => Left[NonEmpty[String], Global]("no symbols"))
               else relocationGlobals(module, table)
               resolved <- entries.traverse { relocation =>
-                val symbol =
+                val entry =
                   Option.when(relocation.symbol < symbols.size.toLong)(symbols(relocation.symbol.toInt))
-                    .filter(_.kind.raw == SymbolKind.Function)
+                val symbol                              = entry.filter(_.kind.raw == SymbolKind.Function)
                 def inImage(found: elf.Symbol): Boolean = found.section > 0 && linked.bases.contains(found.section)
                 def address(found: elf.Symbol): Long    =
                   linked.bases(found.section) + found.value + relocation.addend.getOrElse(0L)
@@ -258,6 +259,26 @@ object Cubin {
                   instruction <- instructions.get(offset)
                     .toRight[NonEmpty[String]]("cubin text relocation has no decoded instruction")
                   found <- symbol.flatMap(found => found.name.map(found -> _)) match {
+                    case _ if relocation.kind.raw == RelocationKind.SharedDisplacement =>
+                      for {
+                        shared <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
+                        _      <- module.sections.lift(shared.section)
+                          .filter(_.name.startsWith(".nv.shared"))
+                          .toRight[NonEmpty[String]]("cubin address relocation requires a shared target")
+                        _ <- check(
+                          instruction.operands.exists {
+                            case _: Operand.Address => true
+                            case _                  => false
+                          },
+                          "cubin address relocation requires an address operand"
+                        )
+                      } yield TextRelocation(
+                        kernel.name,
+                        0L,
+                        high = false,
+                        displacement = Some(shared.value + relocation.addend.getOrElse(0L)),
+                        replace = relocation.addend.nonEmpty
+                      )
                     case Some((found, _)) if call(relocation.kind) && inImage(found) =>
                       check(calling(instruction), "cubin call relocation requires a call instruction")
                         .map(_ => TextRelocation(kernel.name, address(found), high = false, call = true))
@@ -321,7 +342,9 @@ object Cubin {
       addend: Long,
       high: Boolean,
       call: Boolean = false,
-      descriptor: Boolean = false
+      descriptor: Boolean = false,
+      displacement: Option[Long] = None,
+      replace: Boolean = false
   )
 
   private val ConstantSection = "\\.nv\\.constant[1-9][0-9]*(?:\\..*)?".r

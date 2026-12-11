@@ -171,8 +171,21 @@ private object VMCompiler {
         instruction.rewrite(operands = instruction.operands.init :+ Operand.Integer(call.addend))
       )
     })
+    val displaced = original.copy(instructions = original.instructions.map { instruction =>
+      relocations.get(instruction.address).flatMap(relocation =>
+        relocation.displacement.map(value => (value, relocation.replace))
+      ).fold(instruction) { (value, replace) =>
+        instruction.rewrite(operands = instruction.operands.map {
+          case address: Operand.Address =>
+            address.copy(displacement =
+              if (replace) BigInt(value) else address.displacement + BigInt(value)
+            )
+          case operand => operand
+        })
+      }
+    })
     val externalCalls = textRelocations.collect { case (address, relocation) if relocation.call => address.raw }.toSet
-    val function      = LegacyAddressRewrite(module.sm, resolveLegacyTargets(generation, original, externalCalls))
+    val function      = LegacyAddressRewrite(module.sm, resolveLegacyTargets(generation, displaced, externalCalls))
     val instructions  = function.instructions
     val layout        = VMRegisters.Layout.of(kernel, functions)
     val reductions    = LegacyRangeReduction.inputs(module.sm, function, layout)

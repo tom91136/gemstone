@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.sass
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
+import net.kurobako.gemstone.vm.*
 
 class CubinInputSuite extends Suite {
   private def cubin(name: String): Vec[Byte] = Vec.unsafeWrapArray(
@@ -24,5 +25,15 @@ class CubinInputSuite extends Suite {
     val global = module.globals.find(_.name == "result_buffer").getOrElse(fail("missing result_buffer"))
     assertEquals(global.extent.raw, 0x753000L)
     assert(global.bytes.size < global.extent.raw)
+  }
+
+  test("a shared-address text relocation resolves to the symbol's shared offset") {
+    val module  = Cubin.decode(cubin("hecbench_reverse.0.sm_89.cubin")).value
+    val program = new LoadedProgram(module, Map.empty, Workgroups.Sequential, _ => None)
+    try
+      module.kernels.foreach(kernel =>
+        program.staticCode(kernel.name).fold(error => fail(error.message.raw), identity)
+      )
+    finally program.close()
   }
 }
