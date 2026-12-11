@@ -570,6 +570,8 @@ cudaError_t gemstone_fault_cudaDeviceGetLimit(size_t *, enum cudaLimit) __asm__(
 cudaError_t gemstone_fault_cudaDeviceGetLimit(size_t *, enum cudaLimit) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceGetMemPool(cudaMemPool_t *, int) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceGetMemPool");
 cudaError_t gemstone_fault_cudaDeviceGetMemPool(cudaMemPool_t *, int) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaDeviceGetStreamPriorityRange(int *, int *) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceGetStreamPriorityRange");
+cudaError_t gemstone_fault_cudaDeviceGetStreamPriorityRange(int *, int *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceSetLimit(enum cudaLimit, size_t) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceSetLimit");
 cudaError_t gemstone_fault_cudaDeviceSetLimit(enum cudaLimit, size_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceSetMemPool(int, cudaMemPool_t) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceSetMemPool");

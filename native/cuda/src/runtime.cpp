@@ -8230,6 +8230,12 @@ cudaError_t cudaDeviceGetLimit(size_t *value, cudaLimit limit) {
   return runtimeStatus(cuCtxGetLimit(value, static_cast<CUlimit>(limit)));
 }
 
+cudaError_t cudaDeviceGetStreamPriorityRange(int *leastPriority, int *greatestPriority) {
+  if (!leastPriority || !greatestPriority) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  return runtimeStatus(cuCtxGetStreamPriorityRange(leastPriority, greatestPriority));
+}
+
 cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int device) {
   if (!value || !validDevice(device)) return cudaErrorInvalidValue;
   using namespace device_limits;

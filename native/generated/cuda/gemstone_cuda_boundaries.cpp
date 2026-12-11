@@ -3710,6 +3710,10 @@ cudaError_t gemstone_boundary_cudaDeviceGetMemPool(cudaMemPool_t * p0, int p1) n
   try { return cudaDeviceGetMemPool(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaDeviceGetStreamPriorityRange(int * p0, int * p1) noexcept {
+  try { return cudaDeviceGetStreamPriorityRange(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaDeviceSetLimit(enum cudaLimit p0, size_t p1) noexcept {
   try { return cudaDeviceSetLimit(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }

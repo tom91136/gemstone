@@ -598,7 +598,7 @@ cudaDeviceGetP2PAtomicCapabilities	stub
 cudaDeviceGetP2PAttribute	stub
 cudaDeviceGetPCIBusId	stub
 cudaDeviceGetSharedMemConfig	stub
-cudaDeviceGetStreamPriorityRange	stub
+cudaDeviceGetStreamPriorityRange	boundary
 cudaDeviceGetTexture1DLinearMaxWidth	stub
 cudaDeviceGraphMemTrim	stub
 cudaDeviceRegisterAsyncNotification	stub

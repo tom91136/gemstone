@@ -234,6 +234,17 @@ TEST_CASE("zero byte device allocations return a null runtime pointer and fail i
   CHECK(cuMemAlloc_v2(&driverPointer, 0) == CUDA_ERROR_INVALID_VALUE);
 }
 
+TEST_CASE("the runtime reports the stream priority range", "[cuda][stream]") {
+  createContext();
+  int least = -1;
+  int greatest = -1;
+  REQUIRE(cudaDeviceGetStreamPriorityRange(&least, &greatest) == cudaSuccess);
+  CHECK(least == 0);
+  CHECK(greatest == 0);
+  CHECK(cudaDeviceGetStreamPriorityRange(nullptr, &greatest) == cudaErrorInvalidValue);
+  CHECK(cudaDeviceGetStreamPriorityRange(&least, nullptr) == cudaErrorInvalidValue);
+}
+
 TEST_CASE("the runtime resolves driver entry points by name", "[cuda][driver-entry]") {
   createContext();
   void *function = nullptr;

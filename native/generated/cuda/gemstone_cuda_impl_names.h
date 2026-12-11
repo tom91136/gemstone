@@ -286,6 +286,7 @@ cudaError_t cudaDeviceGetAttribute(int *, enum cudaDeviceAttr, int) __asm__("gem
 cudaError_t cudaDeviceGetDefaultMemPool(cudaMemPool_t *, int) __asm__("gemstone_impl_cudaDeviceGetDefaultMemPool");
 cudaError_t cudaDeviceGetLimit(size_t *, enum cudaLimit) __asm__("gemstone_impl_cudaDeviceGetLimit");
 cudaError_t cudaDeviceGetMemPool(cudaMemPool_t *, int) __asm__("gemstone_impl_cudaDeviceGetMemPool");
+cudaError_t cudaDeviceGetStreamPriorityRange(int *, int *) __asm__("gemstone_impl_cudaDeviceGetStreamPriorityRange");
 cudaError_t cudaDeviceSetLimit(enum cudaLimit, size_t) __asm__("gemstone_impl_cudaDeviceSetLimit");
 cudaError_t cudaDeviceSetMemPool(int, cudaMemPool_t) __asm__("gemstone_impl_cudaDeviceSetMemPool");
 cudaError_t cudaDeviceSynchronize() __asm__("gemstone_impl_cudaDeviceSynchronize");

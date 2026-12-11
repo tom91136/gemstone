@@ -288,6 +288,7 @@ cudaError_t gemstone_boundary_cudaDeviceGetAttribute(int *, enum cudaDeviceAttr,
 cudaError_t gemstone_boundary_cudaDeviceGetDefaultMemPool(cudaMemPool_t *, int) noexcept __asm__("cudaDeviceGetDefaultMemPool") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceGetLimit(size_t *, enum cudaLimit) noexcept __asm__("cudaDeviceGetLimit") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceGetMemPool(cudaMemPool_t *, int) noexcept __asm__("cudaDeviceGetMemPool") GEMSTONE_PUBLIC_API;
+cudaError_t gemstone_boundary_cudaDeviceGetStreamPriorityRange(int *, int *) noexcept __asm__("cudaDeviceGetStreamPriorityRange") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceSetLimit(enum cudaLimit, size_t) noexcept __asm__("cudaDeviceSetLimit") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceSetMemPool(int, cudaMemPool_t) noexcept __asm__("cudaDeviceSetMemPool") GEMSTONE_PUBLIC_API;
 cudaError_t gemstone_boundary_cudaDeviceSynchronize() noexcept __asm__("cudaDeviceSynchronize") GEMSTONE_PUBLIC_API;
