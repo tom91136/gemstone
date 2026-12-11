@@ -18,7 +18,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 - `cuda-ptx/sm_70` emulated.
   2026-12-10: the `[release]` vendor CUDA sample workload on `cuda-ptx/sm_70`, shard 0/2, passed 11 of 11 cases in 214.1 s. Shard 1/2: 9 passed, 1 failed of 10 in 1321.6 s; `vendor_cuda_sample_globalToShmemAsyncCopy` timed out after 1200 s, the same case that times out on `cuda-sass/sm_70` (it passes on `sm_50`).
 - A wide emulated pass over SASS programs after the warp partition changes (item 13) and the legacy address rewrite (item 8).
-- One report mentioned a `hip/gfx908` complete-profile failure at `conformance/artifacts/Assemble.cmake:263` (`artifacts/hip/gfx908/artifact.toml`) without a log. Checked: hip/gfx908 builds in shard `amd-4` (`Shards.cmake`), and in CI run 48251395005 that job succeeded, as did all 27 amd build shards; the failure is not reproducible in the current CI build.
+- One report mentioned a `hip/gfx908` complete-profile failure at `conformance/artifacts/Assemble.cmake:263` (`artifacts/hip/gfx908/artifact.toml`) without a log. Checked in CI run 48251395005 (now finished, so its logs are available): shard `amd-4` builds `hip-gfx908 hsa-gfx908 hsa-gcc-gfx908`, and its log shows `[5/8] Building hip-gfx908 conformance artifact` and `-- Relocation verified: /output/hip/gfx908 with /output/hip/support-gfx908` with the job concluding success. The reported failure is not reproducible.
 
 
 ## Items
@@ -66,7 +66,7 @@ Shard 2/4: 5114 passed, 217 skipped, 0 failed of 5331 in 4225.2 s. With 0/4, 1/4
 Classification of the three 1/4 failures (2026-12-10), all still open:
 - `VerifyEventMappedTimestampProfilingTests/EventMappedTimestampProfilingTests.GivenEventMappedTimestampWhenCommandCompletesThenTimestampsAreRelationallyCorrect/0`: `zeCommandListAppendLaunchKernel` returns `ZE_RESULT_ERROR_INVALID_ARGUMENT`, and the test then hangs until it is killed at 960 s.
 - `EmptyCopySignalAndWaitCheckParam/EmptyCopySignalAndWaitCheck.GivenEmptyCopyWhenSignalEventIsSetWhenSecondCommandIsExecutedThenWorkFinishes/2`: the fill check counts 128 mismatching bytes where 0 are expected.
-- `zeDeviceMakeImageResidentTests.GivenMultipleThreadsWhenMakingImageResidentFollowedByEvictThenSuccessIsReturned`: `zeContextMakeImageResident` and `zeContextEvictImage` return `ZE_RESULT_ERROR_UNSUPPORTED_FEATURE`; neither is implemented in the shim.
+- `zeDeviceMakeImageResidentTests.GivenMultipleThreadsWhenMakingImageResidentFollowedByEvictThenSuccessIsReturned`: `zeContextMakeImageResident` and `zeContextEvictImage` returned `ZE_RESULT_ERROR_UNSUPPORTED_FEATURE` because neither was in the context DDI table. Fixed 2026-12-11: both are implemented (`contextImageResident`, `contextImageEvict`) and covered by a native test; red before the fix (null DDI entries and `ZE_RESULT_ERROR_UNSUPPORTED_FEATURE`), green after (686/686 native tests).
 
 ## 2. Level Zero 1 GB SVM case cost
 
