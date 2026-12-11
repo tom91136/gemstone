@@ -80,10 +80,10 @@ Done in `e8b1f15c`: tables for sm_50 to sm_121 and GFX6 to GFX12, one rate per p
 
 ### 5. Anchors on hardware we own
 
-Done locally: sm_89 (RTX 4060 Ti) rows in `NvidiaLatency` and gfx1036 rows in `Architecture.scala` are `Source.Probed` (`3f24e5e6`, `99c250c2`, `2cf2a8d3`, `7b46fa49`, `ef6bb864`, `3f41d428`), and the card confirmed regenerated control words (`cc249a04`). Open: no framework16 (sm_120, gfx1150) or 3900X (gfx803, gfx906) probe is recorded in the repository; those targets rest on the other tiers.
+Done locally: sm_89 (RTX 4060 Ti) rows in `NvidiaLatency` and gfx1036 rows in `Architecture.scala` are `Source.Probed` (`3f24e5e6`, `99c250c2`, `2cf2a8d3`, `7b46fa49`, `ef6bb864`, `3f41d428`), and the card confirmed regenerated control words (`cc249a04`). Open: no framework16 sm_120 probe is recorded in the repository, so that target rests on the published RTX 5080 row and estimates. The gfx1150 timing, chain and rate rows are recorded from framework16 probes (`Architecture.gfx1150Timing`). The 3900X box (gfx803, gfx906) is unprobed. framework16's sm_120 probe is deferred because the host is reserved for the user: `node-slot fw16` refuses it on 2026-12-11. The 3900X, x1e, bc250 and z16 cards have no CUDA or HIP toolchain installed, so they cannot be probed either.
 
 Published values come first. Hardware runs need the user's agreement each time, and a family gets a probe only where the probe would change a finding.
-- framework16: sm_120 and gfx1150. Run the existing `profile/` probes (`occupancy.cu`, `profile_memory.cu`, `profile_memory.hip`, `profile_timing.hip`, and `run.sh` with ncu metrics where ncu supports the card), plus latency chains for each pipe.
+- framework16: sm_120 and gfx1150. Run the existing `profile/` probes (`occupancy.cu`, `profile_memory.cu`, `profile_memory.hip`, `profile_timing.hip`, and `run.sh` with ncu metrics where ncu supports the card), plus latency chains for each pipe. The gfx1150 timing, chain and rate rows are already recorded from earlier framework16 probes; the sm_120 ones are deferred because the host is reserved for the user (`node-slot fw16` refuses it, 2026-12-11).
 - 3900X box: gfx803 and gfx906, the same HIP probes. Check whether rocprofv3 exposes counters there; if not, use timing as on gfx1036.
 - Local: add per-pipe latency chains and peak rates on sm_89 and gfx1036.
 - Each run becomes committed golden rows. Results stay in the Nextcloud kit (`probes/profile-<host>-<target>-<what>.tar.gz`, with `NOTES.txt`).

@@ -355,6 +355,28 @@ class ArchitectureSuite extends Suite {
     assert(Architecture.sm100.throughput.fma.source.detail.contains("Best Practices Guide 13, Table 5"))
   }
 
+  test("sm_90 arithmetic rates cite a document or a publication") {
+    val sm90 = Architecture.sm90
+    Vec(sm90.throughput.fma, sm90.throughput.alu, sm90.throughput.mufu, sm90.throughput.fp64, sm90.throughput.tensor)
+      .foreach(value => assert(Set("documented", "published").contains(value.source.kind), value.source.detail))
+  }
+
+  test("sm_100 tensor rate and latency stay estimates naming the B200 peak and the H800 row") {
+    val sm100 = Architecture.sm100
+    assertEquals(sm100.throughput.tensor.source.kind, "estimate")
+    assert(sm100.throughput.tensor.source.detail.contains("B200"))
+    assert(sm100.throughput.tensor.source.detail.contains("recalled and not checked"))
+    assertEquals(sm100.latency.dram.source.kind, "estimate")
+    assert(sm100.latency.dram.source.detail.contains("H800"))
+  }
+
+  test("sm_101, sm_103 and sm_110 inherit the sm_100 tensor rate") {
+    Vec(Architecture.sm101, Architecture.sm103, Architecture.sm110).foreach { a =>
+      assertEquals(a.throughput.tensor.value, Architecture.sm100.throughput.tensor.value)
+      assertEquals(a.throughput.tensor.source.kind, "inherited")
+    }
+  }
+
   test("kepler shared memory banks are 8 bytes wide") {
     assertEquals(
       Vec(Architecture.sm35, Architecture.sm37).map(a => a.name -> a.shared.bankBytes.value),

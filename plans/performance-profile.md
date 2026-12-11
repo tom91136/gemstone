@@ -164,6 +164,7 @@ Open in this phase:
 - Tables for other AMDGPU targets as probes allow.
   Open: the node cards (gfx1034 and gfx1103 on z16, gfx1010 on bc250) have no HIP toolchain or runtime outside this workstation, so the timing probe cannot be built or run there; the workstation's gfx1036 is already probed.
   The old NVIDIA cards are in the same position: the nodes have no CUDA toolkit, the GT 710 needs the 7950x's single slot and an R470 driver, and ac922 is ppc64le so it must build on the box.
+  framework16 (sm_120 and gfx1150) is deferred too: the gfx1150 rows are recorded from earlier probes, and the user has taken the laptop, so `node-slot fw16` refuses it on 2026-12-11.
 - CLI and JSON schema stabilisation. Done: `profile` and `timing` take the same target and output flags (`--architecture`, `--stream`, `--replay`, `--json <file>`), both reports document their JSON field list, and each is pinned by a golden JSON test.
 - Documentation of every simplification. Done: see Simplifications below.
 
