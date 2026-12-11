@@ -15,4 +15,4 @@ environment="$base/@PACKAGE@-@KEY@"
 PYTHONNOUSERSITE=1
 CUDA_HOME="$environment/cuda"
 export PYTHONNOUSERSITE CUDA_HOME
-exec "$environment/bin/python" "$root/data/interpreters/@SCRIPT@" "$@"
+exec "$environment/bin/python" "$root/data/interpreters/@SCRIPT@" @ARGUMENTS@ "$@"
