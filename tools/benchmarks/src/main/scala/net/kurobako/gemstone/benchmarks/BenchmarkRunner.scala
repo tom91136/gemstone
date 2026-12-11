@@ -52,12 +52,21 @@ object BenchmarkRunner {
       json: Option[Path]
   )
 
+  case class ImageOptions(
+      architecture: Option[Architecture],
+      image: Path,
+      kernel: Option[String],
+      block: Option[String],
+      json: Boolean
+  )
+
   enum Action derives CanEqual {
     case List
     case Run(options: Options, benchmark: LaunchControl => BenchmarkSample)
     case Profile(options: ProfileOptions, benchmark: LaunchControl => BenchmarkSample)
     case Analyse(options: AnalyseOptions, benchmark: LaunchControl => BenchmarkSample)
     case Timing(options: TimingOptions, benchmark: LaunchControl => BenchmarkSample)
+    case AnalyseImage(options: ImageOptions)
   }
 
   private val Top = 10
@@ -94,8 +103,13 @@ object BenchmarkRunner {
         selectProfile(name, architecture, stream, replay, json, arguments.toVector).toValidatedNel
       }),
       Command("analyse", "Analyse the basic blocks and loops of one launch of a benchmark case")((
-        Opts.argument[String]("case"),
-        Opts.option[String]("architecture", help = s"Architecture: $ArchitectureNames"),
+        Opts.argument[String]("case").orNone,
+        Opts.option[String]("architecture", help = s"Architecture: $ArchitectureNames").orNone,
+        Opts.option[String](
+          "image",
+          help = "Analyse the kernels of this cubin, code object or executable instead of a case"
+        ).map(Path.of(_)).orNone,
+        Opts.option[String]("kernel", help = "Analyse only the kernel with this name").orNone,
         Opts.option[String]("stream", help = "Write the profile stream to this file").map(Path.of(_)).orNone,
         Opts.option[String](
           "replay",
@@ -104,8 +118,9 @@ object BenchmarkRunner {
         Opts.option[String]("block", help = "Report only the region with this label").orNone,
         Opts.flag("json", help = "Print the analysis as JSON").orFalse,
         Opts.arguments[String]("case-argument").orEmpty
-      ).tupled.mapValidated { (name, architecture, stream, replay, block, json, arguments) =>
-        selectAnalyse(name, architecture, stream, replay, block, json, arguments.toVector).toValidatedNel
+      ).tupled.mapValidated { (name, architecture, image, kernel, stream, replay, block, json, arguments) =>
+        selectAnalyse(name, architecture, image, kernel, stream, replay, block, json, arguments.toVector)
+          .toValidatedNel
       }),
       Command("timing", "Replay one launch of a benchmark case through the timing model")((
         Opts.argument[String]("case"),
@@ -179,6 +194,13 @@ object BenchmarkRunner {
               Files.writeString(path, TimingReport.jsonLines(result).map(_ + "\n").mkString)
             )
         }
+      case Right(Action.AnalyseImage(options)) =>
+        KernelAnalysis.run(options.architecture, options.image, options.kernel, options.block, options.json) match {
+          case Left(error) =>
+            Console.err.println(error)
+            sys.exit(1)
+          case Right(lines) => lines.foreach(Console.out.println)
+        }
     }
   }
 
@@ -229,16 +251,40 @@ object BenchmarkRunner {
     }
 
   private def selectAnalyse(
-      name: String,
-      architecture: String,
+      name: Option[String],
+      architecture: Option[String],
+      image: Option[Path],
+      kernel: Option[String],
       stream: Option[Path],
       replay: Option[Path],
       block: Option[String],
       json: Boolean,
       arguments: Vector[String]
   ): Either[String, Action] =
-    selectCase(name, Some(architecture), stream, replay, arguments).map { (resolved, benchmark) =>
-      Action.Analyse(AnalyseOptions(resolved, stream, replay, block, json), benchmark)
+    image match {
+      case Some(path) =>
+        for {
+          _ <- Either.cond(name.isEmpty, (), "give either a case or --image, not both")
+          _ <- Either.cond(
+            stream.isEmpty && replay.isEmpty,
+            (),
+            "--image cannot be combined with --stream or --replay"
+          )
+          _        <- Either.cond(arguments.isEmpty, (), "case arguments need a case")
+          resolved <- architecture match {
+            case Some(requested) =>
+              Architecture.named(requested).toRight(s"unknown architecture: $requested").map(Some(_))
+            case None => Right(None)
+          }
+        } yield Action.AnalyseImage(ImageOptions(resolved, path, kernel, block, json))
+      case None =>
+        for {
+          caseName  <- name.toRight("a case is required without --image")
+          requested <- architecture.toRight("--architecture is required for a case")
+          action    <- selectCase(caseName, Some(requested), stream, replay, arguments).map { (resolved, benchmark) =>
+            Action.Analyse(AnalyseOptions(resolved, stream, replay, block, json), benchmark)
+          }
+        } yield action
     }
 
   private def selectTiming(

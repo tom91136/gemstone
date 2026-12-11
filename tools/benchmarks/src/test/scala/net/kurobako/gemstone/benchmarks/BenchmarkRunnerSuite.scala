@@ -155,6 +155,49 @@ class BenchmarkRunnerSuite extends Suite {
     )
   }
 
+  test("analyse takes an embedded kernel image and an optional kernel name without a case") {
+    parse("analyse", "--image", "kernels.cubin", "--kernel", "k", "--architecture", "sm_89") match {
+      case BenchmarkRunner.Action.AnalyseImage(options) =>
+        assertEquals(options.image.toString, "kernels.cubin")
+        assertEquals(options.kernel, Some("k"))
+        assertEquals(options.architecture.map(_.name), Some("sm_89"))
+        assert(!options.json)
+      case action => fail(s"unexpected action $action")
+    }
+    parse("analyse", "--image", "kernels.hsaco") match {
+      case BenchmarkRunner.Action.AnalyseImage(options) =>
+        assertEquals(options.kernel, None)
+        assertEquals(options.architecture, None)
+      case action => fail(s"unexpected action $action")
+    }
+    assert(
+      BenchmarkRunner.command
+        .parse(Vector("analyse", "--image", "a", "ptx-vector-add", "--architecture", "sm_89"))
+        .isLeft
+    )
+    assert(
+      BenchmarkRunner.command
+        .parse(Vector("analyse", "--image", "a", "--replay", "b", "--architecture", "sm_89"))
+        .isLeft
+    )
+    assert(BenchmarkRunner.command.parse(Vector("analyse", "--kernel", "k", "--architecture", "sm_89")).isLeft)
+  }
+
+  test("analyse reads the kernels of an embedded code object") {
+    val file = java.nio.file.Files.createTempFile("cloverleaf-flux", ".hsaco")
+    try {
+      java.nio.file.Files.write(file, benchmarkFixtures.hex(benchmarkFixtures.cloverleafFluxHsaco))
+      val lines = KernelAnalysis.run(None, file, None, None, json = true).fold(fail(_), identity)
+      assert(lines.nonEmpty, lines)
+      lines.foreach { line =>
+        val result = ujson.read(line)
+        assertEquals(result("target").str, "gfx1030")
+        assert(result("kernel").str.nonEmpty)
+        assert(Vector("analysed", "withheld").contains(result("status").str), result("status").str)
+      }
+    } finally java.nio.file.Files.deleteIfExists(file)
+  }
+
   test("results serialise measured work and keep unavailable allocation counts null") {
     val options = BenchmarkRunner.Options(2, 3, "ptx-vector-add", Vector.empty, true, false)
     val sample  = BenchmarkSample(9007199254740993L, 37L, Some(12345L), BenchmarkSample.AllocationScope.Workers)
