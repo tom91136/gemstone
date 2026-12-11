@@ -49,7 +49,7 @@ object BenchmarkRunner {
       architecture: Architecture,
       stream: Option[Path],
       replay: Option[Path],
-      json: Boolean
+      json: Option[Path]
   )
 
   enum Action derives CanEqual {
@@ -109,13 +109,13 @@ object BenchmarkRunner {
       }),
       Command("timing", "Replay one launch of a benchmark case through the timing model")((
         Opts.argument[String]("case"),
-        Opts.option[String]("architecture", help = s"Architecture: $ArchitectureNames"),
+        Opts.option[String]("architecture", help = s"Architecture: $ArchitectureNames").orNone,
         Opts.option[String]("stream", help = "Write the profile stream to this file").map(Path.of(_)).orNone,
         Opts.option[String](
           "replay",
           help = "Read a profile stream instead of running the case"
         ).map(Path.of(_)).orNone,
-        Opts.flag("json", help = "Print the timing as JSON lines").orFalse,
+        Opts.option[String]("json", help = "Write the timing as JSON lines to this file").map(Path.of(_)).orNone,
         Opts.arguments[String]("case-argument").orEmpty
       ).tupled.mapValidated { (name, architecture, stream, replay, json, arguments) =>
         selectTiming(name, architecture, stream, replay, json, arguments.toVector).toValidatedNel
@@ -174,8 +174,10 @@ object BenchmarkRunner {
           case Right(recorded) =>
             persist(options.stream, recorded)
             val result = TimingReplay.replay(recorded, options.architecture)
-            if (options.json) TimingReport.jsonLines(result).foreach(Console.out.println(_))
-            else Console.out.println(TimingReport.summary(result, Top))
+            Console.out.println(TimingReport.summary(result, Top))
+            options.json.foreach(path =>
+              Files.writeString(path, TimingReport.jsonLines(result).map(_ + "\n").mkString)
+            )
         }
     }
   }
@@ -241,13 +243,13 @@ object BenchmarkRunner {
 
   private def selectTiming(
       name: String,
-      architecture: String,
+      architecture: Option[String],
       stream: Option[Path],
       replay: Option[Path],
-      json: Boolean,
+      json: Option[Path],
       arguments: Vector[String]
   ): Either[String, Action] =
-    selectCase(name, Some(architecture), stream, replay, arguments).map { (resolved, benchmark) =>
+    selectCase(name, architecture, stream, replay, arguments).map { (resolved, benchmark) =>
       Action.Timing(TimingOptions(resolved, stream, replay, json), benchmark)
     }
 

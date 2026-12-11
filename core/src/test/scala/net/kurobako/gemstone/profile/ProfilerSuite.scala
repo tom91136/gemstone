@@ -302,4 +302,18 @@ class ProfilerSuite extends Suite {
     )
     assertEquals(sources(Architecture.gfx1036).map(_._2).distinct, Vec("estimate"))
   }
+
+  test("the profile JSON is the pinned schema") {
+    val launch = Launch()
+    launch.issue(0L, warp)(lane => Some((Space.Global, AccessKind.Read, 0x1000L + 4L * lane, 4)))
+    launch.issue(1L, warp)(lane => Some((Space.Shared, AccessKind.Write, 4L * lane, 4)))
+    assertEquals(
+      ProfileReport.jsonLines(launch.profile),
+      Vec(
+        """{"issues":2,"activeLanes":64,"subgroupLanes":64,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Global","kind":"Read","requests":1,"bytes":128,"sectors":4,"idealSectors":4,"lines":1,"wavefronts":0,"idealWavefronts":0},{"space":"Shared","kind":"Write","requests":1,"bytes":128,"sectors":0,"idealSectors":0,"lines":0,"wavefronts":1,"idealWavefronts":1}],"record":"launch","schema":3,"architecture":"sm_89","findings":[]}""",
+        """{"issues":1,"activeLanes":32,"subgroupLanes":32,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Global","kind":"Read","requests":1,"bytes":128,"sectors":4,"idealSectors":4,"lines":1,"wavefronts":0,"idealWavefronts":0}],"record":"instruction","index":0,"kernel":"k","address":0,"text":"op0","findings":[],"cost":{"cycles":2,"bound":2,"path":null,"binds":"loads","floor":null,"source":{"kind":"documented","detail":"CUDA C++ Best Practices Guide 13, coalesced access to global memory"},"dramIfMissed":38.306666666666665}}""",
+        """{"issues":1,"activeLanes":32,"subgroupLanes":32,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Shared","kind":"Write","requests":1,"bytes":128,"sectors":0,"idealSectors":0,"lines":0,"wavefronts":1,"idealWavefronts":1}],"record":"instruction","index":1,"kernel":"k","address":1,"text":"op1","findings":[],"cost":{"cycles":1,"bound":1,"path":null,"binds":"shared","floor":null,"source":{"kind":"documented","detail":"CUDA C++ Programming Guide 13, technical specifications for 8.9"}}}"""
+      )
+    )
+  }
 }

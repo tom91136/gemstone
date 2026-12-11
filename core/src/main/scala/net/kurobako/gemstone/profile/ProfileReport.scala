@@ -10,6 +10,15 @@ import net.kurobako.gemstone.vm.LaunchObserver.*
   * one `instruction` line for each static instruction that issued. Register pressure counts 32-bit register units, and
   * every line carries its `findings`: what it wastes, as a count in its own unit and as estimated cycles of the
   * resource it wastes, which the architecture's [[Architecture.Throughput]] bounds.
+  *
+  * The `launch` line has `record`, `schema`, `architecture`, `issues`, `activeLanes`, `subgroupLanes`,
+  * `laneEfficiency`, `divergent`, `reconverging`, `memory` (per space and kind: `requests`, `bytes`, `sectors`,
+  * `idealSectors`, `lines`, `wavefronts`, `idealWavefronts`) and `findings`. Where the launch stated the resources it
+  * adds `occupancy` (`workgroups`, `subgroups`, `maxSubgroups`, `limiters`) and `registerPressure` (`peak`, `mean`,
+  * `unit`), and where the stream carries a schedule it adds `plannedCycles` and `plannedCyclesSource`. Each
+  * `instruction` line repeats the counters with `record`, `index`, `kernel`, `text`, `findings`, `function` and
+  * `address` where the stream has them, and `cost` (`cycles`, `bound`, `path`, `binds`, `floor`, `source`, and
+  * `dramIfMissed` when a miss would reach DRAM) when the architecture can price it.
   */
 object ProfileReport {
   val Schema: Int = 3

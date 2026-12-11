@@ -667,4 +667,18 @@ class TimingReplaySuite extends Suite {
     assert(!result.counters.truncated, s"truncated after ${result.counters.cycles} cycles")
     assertEquals(result.entries.size, 5)
   }
+
+  test("the timing JSON is the pinned schema") {
+    val recorder = ProfileRecorder()
+    issue(recorder, 0x10L, 0L, "FFMA R1, R1, R1, R1", RegisterUse(Vec.empty[String], Vec("%r1")))
+    issue(recorder, 0x18L, 1L, "FFMA R2, R1, R1, R1", RegisterUse(Vec("%r1"), Vec("%r2")))
+    assertEquals(
+      TimingReport.jsonLines(replay(recorder)),
+      Vec(
+        """{"record":"timing","schema":2,"cycles":5,"issueCycles":2,"issueDensity":0.4,"stalls":{"dependency":3},"source":{"kind":"inherited","detail":"from compiler encoding, the compiler's encoded issue stalls"}}""",
+        """{"record":"instruction","index":0,"issues":1,"held":0,"stalls":{},"kernel":"k","text":"FFMA R1, R1, R1, R1","function":"k","address":"16"}""",
+        """{"record":"instruction","index":1,"issues":1,"held":3,"stalls":{"dependency":3},"kernel":"k","text":"FFMA R2, R1, R1, R1","function":"k","address":"24"}"""
+      )
+    )
+  }
 }

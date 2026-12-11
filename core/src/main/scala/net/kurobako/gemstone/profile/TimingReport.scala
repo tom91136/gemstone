@@ -6,6 +6,13 @@ import net.kurobako.gemstone.string.*
 /** A [[TimingReplay]] as JSON lines and as a text summary. The JSON schema is versioned by `schema`: one `timing` line
   * for the launch, then one `instruction` line for each static instruction that issued, ranked the way a sampling
   * profiler ranks them, by the cycles each spent stalled.
+  *
+  * The `timing` line has `record`, `schema`, `cycles`, `issueCycles`, `issueDensity` (issues per cycle), `stalls` (a
+  * reason to cycles object) and `source` (the `kind` and `detail` of the weakest architecture value the model used). It
+  * adds `async` (`transfers`, `bytes`, `cycles`, `overlap`, `overlapRate`, `concurrency`, `buffers`) when a transfer
+  * ran, `waits` (`count`, `blockedCycles`, `timeouts`) when a unit waited, and `truncated` when the replay hit its
+  * cycle limit. Each `instruction` line has `record`, `index`, `issues`, `held`, `stalls`, `kernel` and `text`, plus
+  * `function` and `address` where the stream has them.
   */
 object TimingReport {
 

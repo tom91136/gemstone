@@ -83,6 +83,30 @@ class BenchmarkRunnerSuite extends Suite {
     )
   }
 
+  test("timing defaults the architecture from the platform like profile") {
+    parse("timing", "amdgpu-atomic", "--", "--iterations", "1") match {
+      case BenchmarkRunner.Action.Timing(options, _) => assertEquals(options.architecture.name, "gfx1036")
+      case action                                    => fail(s"unexpected action $action")
+    }
+    parse("timing", "ptx-vector-add", "--", "--iterations", "1") match {
+      case BenchmarkRunner.Action.Timing(options, _) => assertEquals(options.architecture.name, "sm_89")
+      case action                                    => fail(s"unexpected action $action")
+    }
+  }
+
+  test("timing and profile take the same json output option") {
+    parse("timing", "ptx-vector-add", "--json", "timing.json", "--", "--iterations", "1") match {
+      case BenchmarkRunner.Action.Timing(options, _) =>
+        assertEquals(options.json, Some(java.nio.file.Path.of("timing.json")))
+      case action => fail(s"unexpected action $action")
+    }
+    parse("profile", "ptx-vector-add", "--json", "profile.json", "--", "--iterations", "1") match {
+      case BenchmarkRunner.Action.Profile(options, _) =>
+        assertEquals(options.json, Some(java.nio.file.Path.of("profile.json")))
+      case action => fail(s"unexpected action $action")
+    }
+  }
+
   test("analyse takes an architecture, an optional block label and a json flag") {
     parse("analyse", "ptx-vector-add", "--architecture", "sm_89", "--block", "k/loop@0x20", "--json") match {
       case BenchmarkRunner.Action.Analyse(options, _) =>

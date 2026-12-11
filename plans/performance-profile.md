@@ -160,7 +160,7 @@ Open in this phase:
 
 - Tables for sm_90 and sm_100 from documented values and any lab data already collected. New lab runs only by agreement.
 - Tables for other AMDGPU targets as probes allow.
-- CLI and JSON schema stabilisation.
+- CLI and JSON schema stabilisation. Done: `profile` and `timing` take the same target and output flags (`--architecture`, `--stream`, `--replay`, `--json <file>`), both reports document their JSON field list, and each is pinned by a golden JSON test.
 - Documentation of every simplification.
 
 ## Checks for every task
