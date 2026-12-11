@@ -1,6 +1,6 @@
 # Workload corpus
 
-Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, and the emulation rerun of all 536 built programs is complete and classified (33 pass, 29 completion only, 66 fail, 408 time limit) against a hardware rerun of the same set, with 17 emulator defects recorded (the collision symbol-copy defect is fixed). Step 3 has the HIP model built (486 of 554 selected benchmarks) and hardware-classified on gfx1036 (186 pass, 102 completion, 198 fail), and the emulated HIP rerun of the 288 hardware pass/complete programs is done (53 pass or complete, 235 fail, 193 of them at the 600 s time limit), the SYCL model built (517 of 543), hardware-classified on the Arc A750 (187 pass, 119 completion, 129 fail) and run on Intel's CPU OpenCL runtime as a reference without Gemstone (163 pass, 105 completion, 22 fail, 16 time limit), and the OpenMP model built (345 of 363), hardware-classified on the RTX 4060 Ti (163 pass, 93 completion, 71 fail) and run on the host CPU without offload as a reference (89 pass, 68 completion, 50 fail, 49 time limit); the Gemstone-emulated SYCL and OpenMP runs are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before.
+Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, and the emulation rerun of all 536 built programs is complete and classified (33 pass, 29 completion only, 66 fail, 408 time limit) against a hardware rerun of the same set, with 17 emulator defects recorded (the collision symbol-copy defect is fixed). Step 3 has the HIP model built (486 of 554 selected benchmarks) and hardware-classified on gfx1036 (186 pass, 102 completion, 198 fail), and the emulated HIP rerun of the 288 hardware pass/complete programs is done (53 pass or complete, 235 fail, 193 of them at the 600 s time limit), the SYCL model built (517 of 543), hardware-classified on the Arc A750 (187 pass, 119 completion, 129 fail) and run on Intel's CPU OpenCL runtime as a reference without Gemstone (163 pass, 105 completion, 22 fail, 16 time limit), and the OpenMP model built (345 of 363), hardware-classified on the RTX 4060 Ti (163 pass, 93 completion, 71 fail) and run on the host CPU without offload as a reference (89 pass, 68 completion, 50 fail, 49 time limit); the Gemstone-emulated SYCL and OpenMP runs are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before. Step 4's static analysis is done: 4751 CUDA sm_89 kernels and 3991 HIP gfx1030 kernels have a recorded result, none of the CUDA kernels is fully analysed against 3967 of the HIP ones, and the reasons are grouped in step 4; its hardware sample remains.
 
 ## Goal
 
@@ -147,7 +147,41 @@ OpenMP build on the `cuda/sm_89/clang` route (clang OpenMP offload to the RTX 40
 
 ### 4. Kernel corpus
 
-- Feed the compiled kernels to `BenchmarkRunner analyse` and the hardware validation loops, and report kernels the static pipeline model cannot handle.
+The static analysis is done; the hardware sample on the RTX 4060 Ti is not (see the end of this step).
+
+`BenchmarkRunner analyse` now takes an embedded kernel image as well as a benchmark case: `--image <path>` reads a cubin, a code object, an executable carrying either, or a directory of them, `--kernel <name>` narrows to one kernel, and `--architecture` is optional for an image because the target it names selects the model. For each kernel it decodes the code with the loader the VM uses (`Cubin` and `LoadedProgram` for SASS, `CodeObject` and `LoadedProgram` for AMDGPU), issues every instruction once in layout order through `StaticProfile.stream`, and reports every region's status and steady-state cycles from `BlockAnalysis`, or the first reason it was withheld.
+
+The corpus is the HeCBench artifact of step 1 for CUDA and step 3 for HIP. The CUDA executables hold their cubins in zstd-compressed fatbin entries, so the 1368 sm_89 cubins of the 600 programs that carry one were extracted first (`/var/tmp/gs/t380/extract-cuda.py`). The 486 HIP gfx1030 executables are read directly; their clang offload bundles carry 510 code objects. The HIP code is costed with the gfx1036 model, the only calibrated AMDGPU model, because gfx1030 has no probed front end of its own.
+
+| Corpus | Kernels | Fully analysed | Partly analysed | Not analysed | Skipped images |
+| --- | --- | --- | --- | --- | --- |
+| CUDA sm_89 | 4751 | 0 | 2915 | 1836 | 78 |
+| HIP gfx1030 | 3991 | 3967 | 24 | 0 | 7 |
+
+"Fully analysed" means every region of the kernel executed. Raw results are in `/var/tmp/gs/t380/results/cuda.jsonl` and `hip.jsonl`, grouped by `/var/tmp/gs/t380/group.py`.
+
+CUDA regions withheld (31461), by the instruction named in the reason:
+
+- `DSETP` 12275, `LDG` 6370, `NOP` 4755, `FCHK` 2809, `SHFL` 1107, `MUFU` 1033, then `LDL` 378, `F2F` 361, `LD` 311, `LDC` 282, `ATOMS` 173, `S2R` 157, `ATOMG` 149, `ATOM` 124 and `REDUX` 101.
+- The first two groups are model gaps. `NvidiaLatency` has no producer for `DSETP`, `FCHK`, `SHFL`, `MUFU` or `F2F`, and a load gets no memory tier because a static view records no accesses, so `BlockAnalysis.latencyOf` withholds it. An `LDG` is the first withheld reason of 1902 kernels.
+- `NOP` has no pipe and no encoded stall, so `StaticTiming` gives it no schedule and `BlockAnalysis.opOf` withholds every block that holds one; every withheld CUDA kernel has such a region, and 493 kernels withhold only NOPs. A one-cycle estimate for a pipeless instruction without a schedule is the trivial fix.
+- `@!PT LDS` and the other scheduled-memory rows are the same schedule gap on a real memory instruction.
+
+CUDA kernels not analysed (1836):
+
+- 1177 have an unbound constant or text relocation target in a bare cubin (`unbound ... relocation target`, for example `__cudart_i2opi_f` or `$str$35`): a real launch binds globals and links the device runtime, which the standalone path lacks. Input-path gap in `isa/sass-vm/.../LoadedProgram.scala` and `isa/sass-asm/.../Cubin.scala`.
+- 504 fail with `unsupported cubin text relocation kind 0x4a`: decoder gap in `isa/sass-asm/.../Cubin.scala`.
+- 130 cubins list no kernels, and 25 fail elsewhere (for example `unsupported I2F source selectors B3`).
+- 78 cubins are skipped before that because `Cubin.decode` rejects a section: 74 have a `0x7000000a` and 2 a `0x70000007` CUDA-specific section whose recorded file extent runs past the image, and 2 fail for another reason. Decoder gap in `core/.../elf.scala`, whose section check exempts only `SHT_NOBITS`.
+
+HIP:
+
+- 3967 of 3991 kernels are fully analysed, over 134359 executed regions.
+- 16 kernels are withheld for irreducible control flow (812 regions): `BlockAnalysis` analyses only reducible graphs.
+- 8 kernels are withheld for a missing schedule on `VBinary` and `VMadF32` rows (13 regions).
+- 7 executables carry no code object.
+
+Hardware sample: not done. The card is on the workstation, but the repository has no probe for a new sm_89 loop. `HardwareValidationSuite` compares committed `HardwareLoops` rows with the simulator; the probe kernels and their launcher came from an external probe kit and no source for them survives under `/var/tmp/gs`. The local CUDA toolkit is 11.6: its nvcc has no sm_89 target and its Nsight Compute 2022.1 reports `Profiling is not supported on device 0` on the RTX 4060 Ti, so a HeCBench loop cannot be recompiled or profiled on the card here either. Measuring one needs a generator that rewrites a ptxas cubin with the SASS assembler and regenerated control words around `clock64`, plus a driver launcher; that is a follow-up.
 
 ### 5. Seeded runs
 
