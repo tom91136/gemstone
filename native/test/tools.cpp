@@ -128,6 +128,12 @@ public:
         rocmSmiLib("ROCM_SMI_LIB_PATH", GEMSTONE_TOOL_ROCM_SMI_LIB) {}
 };
 
+void requireVendorTool(const char *path) {
+  if (path[0] != '\0') return;
+  if (GEMSTONE_VENDOR_TOOLS_SUPPORTED) FAIL("vendor discovery tool is not configured");
+  SKIP("the vendor discovery tools are x86_64 only");
+}
+
 std::string memoryKilobytes(const gemstone::DevicePreset &preset) { return std::to_string(preset.memoryBytes / 1024); }
 
 std::string memoryMegabytes(const gemstone::DevicePreset &preset) { return std::to_string(preset.memoryBytes / (1024ULL * 1024ULL)); }
@@ -135,6 +141,7 @@ std::string memoryMegabytes(const gemstone::DevicePreset &preset) { return std::
 } // namespace
 
 TEST_CASE("rocminfo reports the preset identity and capacity", "[tools][rocminfo]") {
+  requireVendorTool(GEMSTONE_TOOL_ROCMINFO);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_ROCMINFO, {});
@@ -148,6 +155,7 @@ TEST_CASE("rocminfo reports the preset identity and capacity", "[tools][rocminfo
 }
 
 TEST_CASE("clinfo reports the preset identity and capacity", "[tools][clinfo]") {
+  requireVendorTool(GEMSTONE_TOOL_CLINFO);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_CLINFO, {});
@@ -164,6 +172,7 @@ TEST_CASE("clinfo reports the preset identity and capacity", "[tools][clinfo]") 
 }
 
 TEST_CASE("vulkaninfo reports the preset identity and memory", "[tools][vulkaninfo]") {
+  requireVendorTool(GEMSTONE_TOOL_VULKANINFO);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto summary = runTool(GEMSTONE_TOOL_VULKANINFO, {"--summary"});
@@ -195,6 +204,7 @@ TEST_CASE("sycl-ls reports the preset identity", "[tools][sycl-ls]") {
 }
 
 TEST_CASE("nvidia-smi reports the preset identity and capacity", "[tools][nvidia-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_NVIDIA_SMI);
   const auto preset = nvidiaPreset();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_NVIDIA_SMI, {});
@@ -206,6 +216,7 @@ TEST_CASE("nvidia-smi reports the preset identity and capacity", "[tools][nvidia
 }
 
 TEST_CASE("nvidia-smi -q reports product name, memory, and UUID", "[tools][nvidia-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_NVIDIA_SMI);
   const auto preset = nvidiaPreset();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_NVIDIA_SMI, {"-q"});
@@ -218,6 +229,7 @@ TEST_CASE("nvidia-smi -q reports product name, memory, and UUID", "[tools][nvidi
 }
 
 TEST_CASE("nvidia-smi --query-gpu formats identity as CSV", "[tools][nvidia-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_NVIDIA_SMI);
   const auto preset = nvidiaPreset();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_NVIDIA_SMI, {"--query-gpu=name,uuid,pci.bus_id,memory.total", "--format=csv,noheader,nounits"});
@@ -230,6 +242,7 @@ TEST_CASE("nvidia-smi --query-gpu formats identity as CSV", "[tools][nvidia-smi]
 }
 
 TEST_CASE("nvtop draws the preset identity", "[tools][nvtop]") {
+  requireVendorTool(GEMSTONE_TOOL_NVTOP);
   const auto preset = nvidiaPreset();
   const ToolEnvironment environment(preset);
   char memory[32];
@@ -244,6 +257,7 @@ TEST_CASE("nvtop draws the preset identity", "[tools][nvtop]") {
 }
 
 TEST_CASE("rocm-smi reports the preset identity and capacity", "[tools][rocm-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_ROCM_SMI, {});
@@ -253,6 +267,7 @@ TEST_CASE("rocm-smi reports the preset identity and capacity", "[tools][rocm-smi
 }
 
 TEST_CASE("rocm-smi --showproductname --showbus --showuniqueid reports preset details", "[tools][rocm-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_ROCM_SMI, {"--showproductname", "--showbus", "--showuniqueid"});
@@ -265,6 +280,7 @@ TEST_CASE("rocm-smi --showproductname --showbus --showuniqueid reports preset de
 }
 
 TEST_CASE("amd-smi list reports the preset identity", "[tools][amd-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_AMD_SMI);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_AMD_SMI, {"list"});
@@ -275,6 +291,7 @@ TEST_CASE("amd-smi list reports the preset identity", "[tools][amd-smi]") {
 }
 
 TEST_CASE("amd-smi static reports market name and capacity", "[tools][amd-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_AMD_SMI);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_AMD_SMI, {"static"});
@@ -288,6 +305,7 @@ TEST_CASE("amd-smi static reports market name and capacity", "[tools][amd-smi]")
 }
 
 TEST_CASE("xpu-smi discovery reports the preset identity and capacity", "[tools][xpu-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_XPU_SMI);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_XPU_SMI, {"discovery", "-d", "0"});
@@ -303,6 +321,9 @@ TEST_CASE("xpu-smi discovery reports the preset identity and capacity", "[tools]
 }
 
 TEST_CASE("AMD tools agree on the device unique ID", "[tools][rocminfo][rocm-smi][amd-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_ROCMINFO);
+  requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
+  requireVendorTool(GEMSTONE_TOOL_AMD_SMI);
   const auto preset = radeon();
   const ToolEnvironment environment(preset);
   const auto rocminfo = runTool(GEMSTONE_TOOL_ROCMINFO, {});
