@@ -18,6 +18,8 @@ ARG NVHPC_IMAGE=nvhpc-image-not-supplied
 ARG CUDA_PACKAGE_VERSION
 ARG CMAKE_VERSION=3.31.10
 ARG CMAKE_LINUX_X86_64_SHA256=3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7
+ARG CMAKE_LINUX_AARCH64_SHA256=a343c6294f770742904e6a6792e0956b5ff8212abfb63cac99237de2e210fa0f
+ARG TARGET_ARCH=x86_64
 ARG ROCM_VERSION
 ARG ROCM_DISTRIBUTION=noble
 
@@ -60,11 +62,16 @@ RUN curl -fsSL https://codeload.github.com/ninja-build/ninja/tar.gz/refs/tags/v1
     && cmake --build /tmp/ninja-build --parallel 2
 
 FROM jobserver-ninja AS cmake-release
+ARG TARGET_ARCH
 ARG CMAKE_VERSION
 ARG CMAKE_LINUX_X86_64_SHA256
-RUN archive="cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz" \
+ARG CMAKE_LINUX_AARCH64_SHA256
+RUN case "${TARGET_ARCH}" in \
+      aarch64) archive="cmake-${CMAKE_VERSION}-linux-aarch64.tar.gz"; sha="${CMAKE_LINUX_AARCH64_SHA256}" ;; \
+      *) archive="cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"; sha="${CMAKE_LINUX_X86_64_SHA256}" ;; \
+    esac \
     && curl -fsSLO "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/${archive}" \
-    && echo "${CMAKE_LINUX_X86_64_SHA256}  ${archive}" | sha256sum --check --strict \
+    && echo "${sha}  ${archive}" | sha256sum --check --strict \
     && mkdir -p /opt/cmake \
     && tar -xzf "${archive}" --strip-components=1 -C /opt/cmake \
     && rm "${archive}"
@@ -177,13 +184,19 @@ RUN zstd -dc --long=30 /tmp/llvm-offload.tar.zst | tar -xf - -C / \
 # SYCL toolchain uses keeps OpenCL artifacts self-contained.
 FROM ${SYCL_IMAGE} AS oneapi-opencl-compiler
 
-FROM ubuntu-build-base AS native-toolchain
+FROM ubuntu-build-base AS native-toolchain-base
 ARG LLVM_TOOLS_RELEASE
 ARG LLVM_TOOLS_RELEASE_SHA256
 ARG LLVM_TOOLS_SOURCE_SHA256
+ARG LLVM_ARCHIVE=Linux-X64
+ARG LLVM_TARGET_TRIPLE=x86_64-unknown-linux-gnu
+ARG GNU_TRIPLE=x86_64-linux-gnu
 RUN apt-install xz-utils curl
-RUN curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_TOOLS_RELEASE}/LLVM-${LLVM_TOOLS_RELEASE}-Linux-X64.tar.xz" \
-       -o /tmp/llvm.tar.xz \
+RUN for attempt in 1 2 3 4 5 6 7 8; do \
+      curl -fsSL -C - --retry 0 "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_TOOLS_RELEASE}/LLVM-${LLVM_TOOLS_RELEASE}-${LLVM_ARCHIVE}.tar.xz" \
+        -o /tmp/llvm.tar.xz && break; \
+      sleep 15; \
+    done \
     && echo "${LLVM_TOOLS_RELEASE_SHA256}  /tmp/llvm.tar.xz" | sha256sum --check --strict \
     && mkdir /opt/llvm \
     && tar -xJf /tmp/llvm.tar.xz --strip-components=1 -C /opt/llvm \
@@ -193,12 +206,15 @@ RUN curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-$
              lld ld.lld llvm-ar llvm-ranlib llvm-nm llvm-objdump llvm-readelf llvm-readobj llvm-objcopy llvm-strip llvm-cxxfilt" \
     && for tool in *; do case " $keep " in *" $tool "*) ;; *) rm -f "$tool" ;; esac; done \
     && rm -rf /opt/llvm/include /opt/llvm/share /opt/llvm/libexec \
-    && find /opt/llvm/lib -mindepth 1 -maxdepth 1 -not -name clang -not -name x86_64-unknown-linux-gnu -exec rm -rf {} +
+    && find /opt/llvm/lib -mindepth 1 -maxdepth 1 -not -name clang -not -name "${LLVM_TARGET_TRIPLE}" -exec rm -rf {} +
 ENV PATH=/opt/llvm/bin:${PATH}
 COPY --from=sysroot /opt/sysroot /opt/sysroot
 # Hermetic static PIC libc++ keeps DSOs off the host libstdc++ and its locale registry.
-RUN curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_TOOLS_RELEASE}/llvm-project-${LLVM_TOOLS_RELEASE}.src.tar.xz" \
-       -o /tmp/llvm-src.tar.xz \
+RUN for attempt in 1 2 3 4 5 6 7 8; do \
+      curl -fsSL -C - --retry 0 "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_TOOLS_RELEASE}/llvm-project-${LLVM_TOOLS_RELEASE}.src.tar.xz" \
+        -o /tmp/llvm-src.tar.xz && break; \
+      sleep 15; \
+    done \
     && echo "${LLVM_TOOLS_SOURCE_SHA256}  /tmp/llvm-src.tar.xz" | sha256sum --check --strict \
     && mkdir /tmp/llvm-src \
     && tar -xJf /tmp/llvm-src.tar.xz --strip-components=1 -C /tmp/llvm-src \
@@ -206,7 +222,7 @@ RUN curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-$
     && cmake -S /tmp/llvm-src/runtimes -B /tmp/runtimes-build -G Ninja \
        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/libcxx \
        -DCMAKE_C_COMPILER=/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/llvm/bin/clang++ \
-       -DCMAKE_C_COMPILER_TARGET=x86_64-linux-gnu -DCMAKE_CXX_COMPILER_TARGET=x86_64-linux-gnu \
+       -DCMAKE_C_COMPILER_TARGET=${GNU_TRIPLE} -DCMAKE_CXX_COMPILER_TARGET=${GNU_TRIPLE} \
        -DCMAKE_SYSROOT=/opt/sysroot -DCMAKE_AR=/opt/llvm/bin/llvm-ar -DCMAKE_RANLIB=/opt/llvm/bin/llvm-ranlib \
        -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DLLVM_USE_LINKER=lld -DLLVM_INCLUDE_TESTS=OFF \
        -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind" \
@@ -221,6 +237,7 @@ RUN curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-$
     && ninja -C /tmp/runtimes-build -j16 install \
     && rm -rf /tmp/llvm-src /tmp/runtimes-build
 
+FROM native-toolchain-base AS native-toolchain-x86_64
 COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/compiler/latest/bin/compiler/clang /opt/intel/oneapi/compiler/latest/bin/compiler/clang
 COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/compiler/latest/bin/compiler/llvm-spirv /opt/intel/oneapi/compiler/latest/bin/compiler/llvm-spirv
 COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/compiler/latest/bin/compiler/llvm-link /opt/intel/oneapi/compiler/latest/bin/compiler/llvm-link
@@ -236,6 +253,8 @@ COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/compiler/2026.1/lib/libsvml
 COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/compiler/2026.1/lib/libirng.so /opt/intel/oneapi/compiler/latest/lib/libirng.so
 COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/compiler/2026.1/lib/libintlc.so.5 /opt/intel/oneapi/compiler/latest/lib/libintlc.so.5
 COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/umf/1.1/lib/libumf.so.1.1.0 /opt/intel/oneapi/compiler/latest/lib/libumf.so.1
+
+FROM native-toolchain-base AS native-toolchain-aarch64
 
 FROM jobserver-ninja AS cccl
 ARG CCCL_VERSION

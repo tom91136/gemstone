@@ -568,7 +568,7 @@ jobs:
         run: |
           tools=~/.local/lint-tools
           tools_release=$(sed -n 's/^set(conformance_clang_tools_release \([0-9.]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
-          tools_sha256=$(sed -n 's/^set(conformance_clang_tools_release_sha256 \([0-9a-f]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
+          tools_sha256=$(sed -n 's/^set(conformance_clang_tools_release_sha256_x86_64 \([0-9a-f]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
           llvm_tools="$tools/llvm-tools-$tools_release"
           if [ ! -x "$llvm_tools/bin/clang-tidy" ]; then
             archive="LLVM-$tools_release-Linux-X64"

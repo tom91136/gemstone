@@ -46,7 +46,8 @@ endfunction()
 set(conformance_clang_release 23.1.5)
 set(conformance_clang_release_sha256 f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a)
 set(conformance_clang_tools_release 23.1.5)
-set(conformance_clang_tools_release_sha256 f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a)
+set(conformance_clang_tools_release_sha256_x86_64 f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a)
+set(conformance_clang_tools_release_sha256_aarch64 44f1e4b7a125b2763d56386a199928dd57ec32e151cc6042dce2f7b0da7bb651)
 set(conformance_clang_tools_source_sha256 fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e)
 set(conformance_clang_source_sha256 fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e)
 string(REGEX MATCH "^[0-9]+" conformance_clang_version "${conformance_clang_release}")
@@ -55,16 +56,50 @@ set(conformance_clang_build_arguments
   --build-arg "LLVM_RELEASE=${conformance_clang_release}"
   --build-arg "LLVM_RELEASE_SHA256=${conformance_clang_release_sha256}"
   --build-arg "LLVM_SOURCE_SHA256=${conformance_clang_source_sha256}")
+
+if(NOT CMAKE_HOST_SYSTEM_PROCESSOR)
+  execute_process(COMMAND uname -m OUTPUT_VARIABLE CMAKE_HOST_SYSTEM_PROCESSOR OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+string(TOLOWER "${CMAKE_HOST_SYSTEM_PROCESSOR}" conformance_native_processor)
+if(conformance_native_processor MATCHES "^(x86_64|amd64)$")
+  set(conformance_native_architecture x86_64)
+elseif(conformance_native_processor MATCHES "^(aarch64|arm64)$")
+  set(conformance_native_architecture aarch64)
+else()
+  message(FATAL_ERROR "The native toolchain has no support for host architecture '${CMAKE_HOST_SYSTEM_PROCESSOR}'")
+endif()
+if(conformance_native_architecture STREQUAL "aarch64")
+  set(conformance_native_sysroot_rhel_triple aarch64-redhat-linux)
+  set(conformance_native_sysroot_gnu_triple aarch64-linux-gnu)
+  set(conformance_native_llvm_archive Linux-ARM64)
+  set(conformance_native_llvm_target_triple aarch64-unknown-linux-gnu)
+  set(conformance_native_ubuntu_image
+    "docker.io/library/ubuntu@sha256:0441d7a15b4d567b3e581c598cea45bd2f38cb2834c3b706550c8bebf075064f")
+else()
+  set(conformance_native_sysroot_rhel_triple x86_64-redhat-linux)
+  set(conformance_native_sysroot_gnu_triple x86_64-linux-gnu)
+  set(conformance_native_llvm_archive Linux-X64)
+  set(conformance_native_llvm_target_triple x86_64-unknown-linux-gnu)
+  set(conformance_native_ubuntu_image "")
+endif()
 set(conformance_native_toolchain_build_arguments
+  --build-arg "TARGET_ARCH=${conformance_native_architecture}"
+  --build-arg "RHEL_TRIPLE=${conformance_native_sysroot_rhel_triple}"
+  --build-arg "GNU_TRIPLE=${conformance_native_sysroot_gnu_triple}"
+  --build-arg "LLVM_ARCHIVE=${conformance_native_llvm_archive}"
+  --build-arg "LLVM_TARGET_TRIPLE=${conformance_native_llvm_target_triple}"
   --build-arg "LLVM_TOOLS_RELEASE=${conformance_clang_tools_release}"
-  --build-arg "LLVM_TOOLS_RELEASE_SHA256=${conformance_clang_tools_release_sha256}"
+  --build-arg "LLVM_TOOLS_RELEASE_SHA256=${conformance_clang_tools_release_sha256_${conformance_native_architecture}}"
   --build-arg "LLVM_TOOLS_SOURCE_SHA256=${conformance_clang_tools_source_sha256}")
+if(conformance_native_ubuntu_image)
+  list(APPEND conformance_native_toolchain_build_arguments --build-arg "UBUNTU_IMAGE=${conformance_native_ubuntu_image}")
+endif()
 set(conformance_bitwuzla_release 0.9.1)
 set(conformance_bitwuzla_release_sha256 057f1546ae2068df57beb178f3eeab1678f0e5f0c378787a05b7bb294617c9c6)
 set(conformance_native_toolchain_image
   REPOSITORY localhost/conformance-native-toolchain
   FILE "${CONFORMANCE_SOURCE_DIRECTORY}/Containerfile"
-  STAGE native-toolchain
+  STAGE "native-toolchain-${conformance_native_architecture}"
   BUILD_ARGUMENTS ${conformance_native_toolchain_build_arguments}
   INPUTS ${conformance_context_inputs})
 set(conformance_gcc_version 14)

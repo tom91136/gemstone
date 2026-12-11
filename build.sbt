@@ -134,7 +134,7 @@ lazy val nativeCompileDatabase = taskKey[Path]("Configured CMake build directory
 lazy val nativeToolchain       =
   taskKey[ToolchainContainer]("Native toolchain image and the memory fixtures built beside it.")
 lazy val openClToolchain =
-  taskKey[Path]("OpenCL C compiler extracted from the native toolchain image.")
+  taskKey[Option[Path]]("OpenCL C compiler extracted from the native toolchain image, where the image carries one.")
 lazy val nativeSourceDirectories =
   settingKey[Seq[Path]]("C and C++ source trees governed by the native codestyle checks.")
 lazy val codestyleLint             = taskKey[Unit]("Lint the project's C and C++ sources.")
@@ -148,6 +148,12 @@ Global / offlineMode          := BuildEnvironment.offline
 Global / conformanceDirectory := (LocalRootProject / baseDirectory).value.toPath / "target/conformance"
 
 lazy val containerExecutable = BuildEnvironment.containerExecutable
+
+lazy val nativeArchitecture = sys.props("os.arch") match {
+  case "x86_64" | "amd64"  => "x86_64"
+  case "aarch64" | "arm64" => "aarch64"
+  case other               => sys.error(s"the native toolchain has no support for host architecture '$other'")
+}
 
 lazy val commonSettings = Seq(
   scalacOptions ++= Seq(
@@ -655,13 +661,14 @@ lazy val server = module(projectMatrix.in(file("server")))
     Compile / scalacOptions += s"-P:publicapi:$rootPackage.server",
     Test / scalacOptions -= s"-P:publicapi:$rootPackage.server",
     Test / envVars ++= {
-      val compiler = (native / openClToolchain).value / "bin/compiler"
-      Map(
-        "GEMSTONE_NATIVE_DIR"            -> s"${(native / nativeArtifact).value}",
-        "GEMSTONE_OPENCL_COMPILER_EXE"   -> (compiler / "clang").toString,
-        "GEMSTONE_OPENCL_LLVM_SPIRV_EXE" -> (compiler / "llvm-spirv").toString,
-        "GEMSTONE_OPENCL_LLVM_LINK_EXE"  -> (compiler / "llvm-link").toString
-      )
+      val compiler = (native / openClToolchain).value.map(_ / "bin/compiler")
+      Map("GEMSTONE_NATIVE_DIR" -> s"${(native / nativeArtifact).value}") ++ compiler.toSeq.flatMap { directory =>
+        Seq(
+          "GEMSTONE_OPENCL_COMPILER_EXE"   -> (directory / "clang").toString,
+          "GEMSTONE_OPENCL_LLVM_SPIRV_EXE" -> (directory / "llvm-spirv").toString,
+          "GEMSTONE_OPENCL_LLVM_LINK_EXE"  -> (directory / "llvm-link").toString
+        )
+      }
     },
     libraryDependencies ++= Seq(
       "com.monovore"  %% "decline"   % declineVersion,
@@ -788,7 +795,7 @@ def nativeBuildArguments(
     root: Path,
     toolchain: ToolchainContainer,
     toolchainFile: Path,
-    openClCompiler: Path
+    openClCompiler: Option[Path]
 ): Seq[String] = {
   val references = root / "target/references"
   Seq(
@@ -796,7 +803,6 @@ def nativeBuildArguments(
     "-DBUILD_TESTING=ON",
     "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
     s"-DGEMSTONE_PREBUILT_MEMORY_FIXTURES=${toolchain.fixtures}",
-    s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=${openClCompiler / "bin/compiler"}",
     s"-DGEMSTONE_TOOLCHAIN_IMAGE=${toolchain.image}",
     s"-DCMAKE_BUILD_TYPE=${BuildEnvironment.buildType}",
     s"-DCUDA_INCLUDE_DIR=${references / "api-native/nvidia/cuda/include"}",
@@ -810,7 +816,7 @@ def nativeBuildArguments(
     s"-DOPENCL_INCLUDE_DIR=${references / "api-native/khronos/opencl"}",
     s"-DVULKAN_INCLUDE_DIR=${references / "api-native/khronos/vulkan/include"}",
     s"-DLEVEL_ZERO_SOURCE_DIR=${references / "level-zero"}"
-  )
+  ) ++ openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=${directory / "bin/compiler"}")
 }
 
 lazy val externalCodestyleSettings = Seq(
@@ -840,9 +846,11 @@ lazy val native = project.in(file("native"))
       )
     ),
     openClToolchain := Def.uncached {
-      val directory = (LocalRootProject / baseDirectory).value.toPath / "target/native/opencl-toolchain"
-      nativeToolchain.value.extract("/opt/intel/oneapi/compiler/latest", directory, streams.value.log.info)
-      directory
+      if (nativeArchitecture == "x86_64") {
+        val directory = (LocalRootProject / baseDirectory).value.toPath / "target/native/opencl-toolchain"
+        nativeToolchain.value.extract("/opt/intel/oneapi/compiler/latest", directory, streams.value.log.info)
+        Some(directory)
+      } else None
     },
     format        := Def.uncached(NativeCodestyle.format(nativeSourceDirectories.value, Some(nativeToolchain.value))),
     codestyleLint := Def.uncached(
@@ -868,7 +876,7 @@ lazy val native = project.in(file("native"))
         arguments = nativeBuildArguments(
           root,
           toolchain,
-          baseDirectory.value.toPath / "toolchains/linux-x86_64-libcxx.cmake",
+          baseDirectory.value.toPath / s"toolchains/linux-$nativeArchitecture-libcxx.cmake",
           openCl
         ),
         log = streams.value.log.info,
@@ -894,7 +902,7 @@ lazy val native = project.in(file("native"))
         arguments = nativeBuildArguments(
           root,
           toolchain,
-          baseDirectory.value.toPath / "toolchains/linux-x86_64-libcxx-asan.cmake",
+          baseDirectory.value.toPath / s"toolchains/linux-$nativeArchitecture-libcxx-asan.cmake",
           openCl
         ),
         log = streams.value.log.info,
