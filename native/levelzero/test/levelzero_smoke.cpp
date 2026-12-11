@@ -15,6 +15,7 @@
 #include <aspartame/vector.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <ze_api.h>
+#include <ze_ddi.h>
 
 #include <gemstone/program_binary.hpp>
 #include <gemstone/test_support.hpp>
@@ -191,6 +192,25 @@ TEST_CASE("Level Zero images copy to and from memory and between images", "[leve
   REQUIRE(zeImageDestroy(target) == ZE_RESULT_SUCCESS);
   CHECK(zeImageDestroy(nullptr) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
   REQUIRE(zeCommandListDestroy(list) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero images can be made resident and evicted", "[level-zero][image]") {
+  auto [driver, device, context] = createContext();
+  const auto desc = imageDescription(ZE_IMAGE_TYPE_2D, 4, 4, 1, 0);
+  ze_image_handle_t image = nullptr;
+  REQUIRE(zeImageCreate(context, device, &desc, &image) == ZE_RESULT_SUCCESS);
+  ze_context_dditable_t table{};
+  REQUIRE(zeGetContextProcAddrTable(ZE_API_VERSION_CURRENT, &table) == ZE_RESULT_SUCCESS);
+  CHECK(table.pfnMakeImageResident != nullptr);
+  CHECK(table.pfnEvictImage != nullptr);
+  CHECK(zeContextMakeImageResident(context, device, image) == ZE_RESULT_SUCCESS);
+  CHECK(zeContextEvictImage(context, device, image) == ZE_RESULT_SUCCESS);
+  CHECK(zeContextMakeImageResident(nullptr, device, image) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+  CHECK(zeContextMakeImageResident(context, nullptr, image) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+  CHECK(zeContextMakeImageResident(context, device, nullptr) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+  CHECK(zeContextEvictImage(nullptr, device, image) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+  REQUIRE(zeImageDestroy(image) == ZE_RESULT_SUCCESS);
   REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
 }
 

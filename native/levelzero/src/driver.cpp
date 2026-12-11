@@ -937,6 +937,11 @@ ze_result_t ZE_APICALL contextStatus(ze_context_handle_t context) {
 ze_result_t ZE_APICALL contextMemory(ze_context_handle_t context, ze_device_handle_t device, void *, size_t) {
   return cast<Context>(context) == nullptr || cast<Device>(device) == nullptr ? ZE_RESULT_ERROR_INVALID_NULL_HANDLE : ZE_RESULT_SUCCESS;
 }
+ze_result_t ZE_APICALL contextImage(ze_context_handle_t context, ze_device_handle_t device, ze_image_handle_t image) {
+  return cast<Context>(context) == nullptr || cast<Device>(device) == nullptr || cast<Image>(image) == nullptr
+             ? ZE_RESULT_ERROR_INVALID_NULL_HANDLE
+             : ZE_RESULT_SUCCESS;
+}
 
 ze_result_t ZE_APICALL queueCreate(ze_context_handle_t context, ze_device_handle_t device, const ze_command_queue_desc_t *desc,
                                    ze_command_queue_handle_t *result) {
@@ -4122,6 +4127,8 @@ table->pfnDestroy = contextDestroy;
 table->pfnGetStatus = contextStatus;
 table->pfnMakeMemoryResident = contextMemory;
 table->pfnEvictMemory = contextMemory;
+table->pfnMakeImageResident = contextImage;
+table->pfnEvictImage = contextImage;
 table->pfnSystemBarrier = contextSystemBarrier;
 TABLE_END
 TABLE_BEGIN(zeGetCommandQueueProcAddrTable, ze_command_queue_dditable_t);
