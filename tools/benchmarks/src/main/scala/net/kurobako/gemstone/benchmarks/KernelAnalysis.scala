@@ -84,17 +84,32 @@ object KernelAnalysis {
     if (images.isEmpty)
       Right(Vec(Result(file, "-", "-", "skipped", Some("no kernel image"), Vec.empty)))
     else {
-      val seen  = mutable.HashSet.empty[String]
-      val found = images.flatMap(image =>
-        analyseImage(file, image, architecture, filter, block).filter(result =>
-          result.kernel == "-" || seen.add(result.kernel)
-        )
+      val seen = mutable.HashMap.empty[String, Int]
+      val kept = mutable.ArrayBuffer.empty[Result]
+      images.foreach(image =>
+        analyseImage(file, image, architecture, filter, block).foreach { result =>
+          if (result.kernel == "-") kept += result
+          else
+            seen.get(result.kernel) match {
+              case None                                            => seen(result.kernel) = kept.size; kept += result
+              case Some(index) if rank(result) > rank(kept(index)) => kept(index) = result
+              case _                                               => ()
+            }
+        }
       )
+      val found   = Vec.from(kept.toVector)
       val missing = filter.filter(name => !found.exists(_.kernel == name))
       Right(missing.fold(found)(name =>
         found :+ Result(file, name, "-", "missing", Some("the image holds no kernel with this name"), Vec.empty)
       ))
     }
+  }
+
+  private def rank(result: Result): Int = result.status match {
+    case "analysed"           => 3
+    case "withheld" | "empty" => 2
+    case "unanalysed"         => 1
+    case _                    => 0
   }
 
   private def analyseImage(
@@ -117,21 +132,29 @@ object KernelAnalysis {
           Workgroups.Sequential,
           instruction => Printer.print(instruction).toOption
         )
-        try names(program.symbols).flatMap { name =>
-            analyseKernel(file, target, name, model, block)(analyseCuda(program, _, _))
-          }
+        try listed(program.symbols).fold(
+            reason => Vec(Result(file, "-", target, "unanalysed", Some(reason), Vec.empty)),
+            _.filter(name => filter.forall(_ == name.raw))
+              .flatMap(name => analyseKernel(file, target, name, model, block)(analyseCuda(program, _, _)))
+          )
         finally program.close()
       case KernelImages.Image.Amdgpu(codeObject) =>
         val program = AMDGPUProgram.load(codeObject)
-        try names(program.symbols).flatMap { name =>
-            analyseKernel(file, target, name, model, block)(analyseAmdgpu(program, _, _))
-          }
+        try listed(program.symbols).fold(
+            reason => Vec(Result(file, "-", target, "unanalysed", Some(reason), Vec.empty)),
+            _.filter(name => filter.forall(_ == name.raw))
+              .flatMap(name => analyseKernel(file, target, name, model, block)(analyseAmdgpu(program, _, _)))
+          )
         finally program.close()
     }
   }
 
-  private def names(symbols: Either[Fault, net.kurobako.gemstone.isa.ProgramSymbols]): Vec[NonEmpty[String]] =
-    symbols.fold(_ => Vec.empty, value => value.kernels.map(_.name))
+  private def listed(symbols: Either[Fault, net.kurobako.gemstone.isa.ProgramSymbols])
+      : Either[String, Vec[NonEmpty[String]]] =
+    symbols.left.map(fault).flatMap { value =>
+      val kernels = value.kernels.map(_.name)
+      Either.cond(kernels.nonEmpty, kernels, "the image lists no kernels")
+    }
 
   private def analyseKernel(
       file: String,
@@ -223,13 +246,12 @@ object KernelAnalysis {
       Region(region.label, region.kind.name, status, reason, cycles, binding)
     }
 
-  private val Address = raw"0x([0-9a-f]+)".r
+  private val Address = "0x([0-9a-f]+)".r
 
-  /** The reason with the instruction at the address it names, when the rows hold one. */
   private def described(reason: String, rows: Vec[StaticProfile.Row]): String =
     Address.findFirstMatchIn(reason).fold(reason) { found =>
       val address = java.lang.Long.parseUnsignedLong(found.group(1), 16)
-      rows.find(_.address == address).fold(reason)(row => s"$reason ($row.text)")
+      rows.find(_.address == address).fold(reason)(row => s"$reason (${row.text})")
     }
 
   private def renderText(result: Result): String = {
