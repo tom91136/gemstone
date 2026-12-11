@@ -63,10 +63,12 @@ Shard 0/4: 5091 passed, 240 skipped, 1 failed, 0 not run of 5332 in 4481.1 s, ag
 
 Shard 2/4: 5114 passed, 217 skipped, 0 failed of 5331 in 4225.2 s. With 0/4, 1/4 and 3/4, the whole `all` tier has now run across quarter shards on the complete-profile package. The three kernel failures from 1/4 (event mapped timestamp timeout, empty copy signal/wait, image resident multithread) are still to classify.
 
-Classification of the three 1/4 failures (2026-12-10), all still open:
+Classification of the three 1/4 failures (2026-12-10), two still open:
 - `VerifyEventMappedTimestampProfilingTests/EventMappedTimestampProfilingTests.GivenEventMappedTimestampWhenCommandCompletesThenTimestampsAreRelationallyCorrect/0`: `zeCommandListAppendLaunchKernel` returns `ZE_RESULT_ERROR_INVALID_ARGUMENT`, and the test then hangs until it is killed at 960 s.
 - `EmptyCopySignalAndWaitCheckParam/EmptyCopySignalAndWaitCheck.GivenEmptyCopyWhenSignalEventIsSetWhenSecondCommandIsExecutedThenWorkFinishes/2`: the fill check counts 128 mismatching bytes where 0 are expected.
 - `zeDeviceMakeImageResidentTests.GivenMultipleThreadsWhenMakingImageResidentFollowedByEvictThenSuccessIsReturned`: `zeContextMakeImageResident` and `zeContextEvictImage` returned `ZE_RESULT_ERROR_UNSUPPORTED_FEATURE` because neither was in the context DDI table. Fixed 2026-12-11: both are implemented (`contextImageResident`, `contextImageEvict`) and covered by a native test; red before the fix (null DDI entries and `ZE_RESULT_ERROR_UNSUPPORTED_FEATURE`), green after (686/686 native tests).
+
+2026-12-11: with the `levelzero` artifact rebuilt locally at HEAD (594 s, relocation verified), a targeted rerun of the three cases gave 8 passed, 2 failed of 10 in 960 s. The image residency cases pass; the mapped timestamp case still times out at 960 s and the empty-copy fill case still fails.
 
 ## 2. Level Zero 1 GB SVM case cost
 
