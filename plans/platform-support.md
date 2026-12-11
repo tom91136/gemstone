@@ -1,6 +1,6 @@
 # Platform support
 
-Status: feasibility study. The repository inventory is complete. The JVM side is measured on Linux aarch64 and macOS arm64, where every pure-Scala suite run passes except that `spirvVm` cannot start without the native toolchain image. The native shims configure and mostly compile on Linux aarch64 with the node's GCC, but the build stops under `-Werror` on GCC 16 warnings, and the discovery tests cannot configure without `dpkg-deb` and amd64 packages. Linux aarch64 is the first target; macOS arm64, Windows, and ppc64le follow. This plan is the port plan, not the port.
+Status: feasibility study. The repository inventory is complete. The JVM side is measured on Linux aarch64 and macOS arm64, where every pure-Scala suite run passes except that `spirvVm` cannot start without the native toolchain image. The aarch64 native toolchain image now builds on orangepi6plus and the native shims build and run with it, but 337 of 694 `native/test` cases fail because the guest address layout does not fit a 48-bit aarch64 address space, and the discovery tests report the amd64 vendor packages as a capability gap. Linux aarch64 is the first target; macOS arm64, Windows, and ppc64le follow. This plan is the port plan, not the port.
 
 ## Goal
 
@@ -114,13 +114,15 @@ The host architecture should be a parameter of the toolchain, not a fork of the 
 
 ### 2. Linux aarch64 native toolchain (medium, about 1 to 2 weeks)
 
-- Add the aarch64 sysroot, the aarch64 LLVM tools archive, the aarch64 libc++ runtime, and the `linux-aarch64-libcxx.cmake` toolchain file.
-- Blocked by: the x86_64-only `conformance/Containerfile` stages and the pinned LLVM/tools archives.
+- Done: the `conformance/Containerfile` stages take the sysroot triple (`RHEL_TRIPLE`, `GNU_TRIPLE`), the LLVM release archive (`LLVM_ARCHIVE`, `LLVM_TARGET_TRIPLE`), the libc++ compiler target, and the CMake archive (`TARGET_ARCH`) as build arguments, and `Toolchains.cmake` maps the host architecture to each of them, so the architecture keys the image tag. The oneAPI OpenCL compiler is x86_64 only, so only the x86_64 stage (`native-toolchain-x86_64`) copies it on top of `native-toolchain-base`; aarch64 uses `native-toolchain-aarch64`. `native/toolchains/linux-aarch64-libcxx{,-asan}.cmake` exist and `build.sbt` picks the toolchain file by `os.arch`.
+- Measured on orangepi6plus: the aarch64 image builds in 1141 s and is 2.25 GB (2249722690 bytes).
+- Remaining: the conformance stages are still x86_64 only, which step 4 covers.
 
 ### 3. Linux aarch64 native build and tests (medium, about 1 week)
 
-- Configure and build `native/` with the node's own compiler outside the image, then run `native/test`, and record the first failure per component.
-- Blocked by: step 2 for the shipped toolchain; the amd64 vendor tool packages for the discovery tests.
+- Done: `native/` configures, builds, and runs `native/test` with the shipped aarch64 toolchain (Clang 23, hermetic libc++, AlmaLinux 8 sysroot) on orangepi6plus. The pinned vendor discovery tools are amd64 packages, so `native/cmake/Tools.cmake` fetches them only on x86_64 and the tests report the omission as a capability gap on other architectures.
+- Measured: 694 cases, 336 passed, 21 skipped, 337 failed. The failures have one root cause, the guest address layout: the shims reserve `[0x800000000000, 0x1000000000000)`, and a 48-bit aarch64 address space places the executable itself (`0xaaaa...`), the loader and the stack inside that range, so `reserveLayout` reports `guest address range [0x800000000000, 0x1000000000000) is already mapped in this process` and every runtime test that opens an RPC connection fails. The layout assumes a larger address space (the code comments name aarch64 with 52-bit addresses); this kernel uses 48 bits.
+- Remaining: a per-architecture address layout, and an aarch64 OpenCL compiler for the `opencl-compiler` tests, which currently fall back to the image's Clang 23 SPIR-V backend.
 
 ### 4. Linux aarch64 conformance (large, about 4 to 8 weeks)
 
