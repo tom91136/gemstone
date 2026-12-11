@@ -181,12 +181,13 @@ private object VMCompiler {
     val displaced = original.copy(instructions = original.instructions.map { instruction =>
       relocations.get(instruction.address).fold(instruction) { relocation =>
         relocation.displacement.orElse(relocation.constant).fold(instruction) { value =>
-          instruction.rewrite(operands = instruction.operands.map {
-            case bank: Operand.ConstantBank if relocation.constant.nonEmpty =>
+          instruction.rewrite(operands = instruction.operands.zipWithIndex.map {
+            case (bank: Operand.ConstantBank, _) if relocation.constant.nonEmpty =>
               bank.copy(offset = adjusted(bank.offset, value, relocation.replace))
-            case address: Operand.Address if relocation.displacement.nonEmpty =>
+            case (address: Operand.Address, index)
+                if relocation.displacement.nonEmpty && relocation.operand.forall(_ == index) =>
               adjusted(address, value, relocation.replace)
-            case operand => operand
+            case (operand, _) => operand
           })
         }
       }

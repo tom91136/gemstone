@@ -80,6 +80,7 @@ object Cubin {
     val VoltaCall                = 0x3aL
     val HopperCall               = 0x4bL
     val SharedDisplacement       = 0x4aL
+    val SharedCopyDisplacement   = 0x64L
     val ConstantOffset           = 0x40L
     val ConstantDisplacement     = 0x42L
     val MovSharedImmediate       = 0x37L
@@ -263,13 +264,12 @@ object Cubin {
                   instruction <- instructions.get(offset)
                     .toRight[NonEmpty[String]]("cubin text relocation has no decoded instruction")
                   found <- symbol.flatMap(found => found.name.map(found -> _)) match {
-                    case _ if relocation.kind.raw == RelocationKind.SharedDisplacement =>
+                    case _
+                        if relocation.kind.raw == RelocationKind.SharedDisplacement ||
+                          relocation.kind.raw == RelocationKind.SharedCopyDisplacement =>
                       for {
                         shared <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
-                        _      <- module.sections.lift(shared.section)
-                          .filter(section => isSharedSection(section.name))
-                          .toRight[NonEmpty[String]]("cubin address relocation requires a shared target")
-                        _ <- check(
+                        _      <- check(
                           instruction.operands.exists {
                             case _: Operand.Address => true
                             case _                  => false
@@ -281,7 +281,8 @@ object Cubin {
                         0L,
                         high = false,
                         displacement = Some(shared.value + relocation.addend.getOrElse(0L)),
-                        replace = relocation.addend.nonEmpty
+                        replace = relocation.addend.nonEmpty,
+                        operand = Option.when(relocation.kind.raw == RelocationKind.SharedCopyDisplacement)(0)
                       )
                     case _
                         if relocation.kind.raw == RelocationKind.ConstantOffset ||
@@ -395,7 +396,8 @@ object Cubin {
       displacement: Option[Long] = None,
       constant: Option[Long] = None,
       value: Option[Long] = None,
-      replace: Boolean = false
+      replace: Boolean = false,
+      operand: Option[Int] = None
   )
 
   private val ConstantSection = "\\.nv\\.constant[1-9][0-9]*(?:\\..*)?".r
