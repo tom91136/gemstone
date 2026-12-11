@@ -40,6 +40,7 @@ object elf {
   object SymbolKind {
     inline val Object   = 1
     inline val Function = 2
+    inline val LoProc   = 13
   }
 
   case class Header(

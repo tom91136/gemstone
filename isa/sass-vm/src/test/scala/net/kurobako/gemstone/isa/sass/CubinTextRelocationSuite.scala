@@ -177,6 +177,21 @@ class CubinTextRelocationSuite extends Suite {
       .left.exists(_.raw.contains("target")))
   }
 
+  test("static analysis binds unbound text relocation targets while a launch still rejects them") {
+    val (module, function)       = fixture(70, None)
+    val kernel: NonEmpty[String] = "relocated"
+    val program                  =
+      new LoadedProgram(module, Map(kernel -> Vec(function)), Workgroups.Sequential, _ => None)
+    try {
+      program.staticCode(kernel).fold(error => fail(error.message.raw), identity)
+      program.staticTiming(kernel).fold(error => fail(error.message.raw), identity)
+      program.build(kernel).fold(
+        error => assert(error.message.raw.contains("unbound"), error.message.raw),
+        _ => fail("a launch compiled without binding the relocated global")
+      )
+    } finally program.close()
+  }
+
   private def mallocModule(sm: Int, kind: Long, listing: Vec[DecodedInstruction], call: Int): Cubin.Module = {
     val width   = if (sm < 70) 8 else 16
     val base    = Harness.module(sm, Vec(Entry("relocated", if (sm < 70) 0x140 else 0x160, Vec(8))))

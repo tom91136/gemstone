@@ -52,6 +52,7 @@ class LoadedProgram(
   private val bank             = image.bank
   private val relocations      = image.relocations
   private val compiled         = ConcurrentHashMap[NonEmpty[String], VMCompiler.Compiled]()
+  private val analysed         = ConcurrentHashMap[NonEmpty[String], VMCompiler.Compiled]()
   private val bindings         = ConcurrentHashMap[NonEmpty[String], BoundGlobal]()
   private val relocated        = ConcurrentHashMap[Cubin.ConstantRelocation, (BoundGlobal, BoundGlobal)]()
   private val relocatedGlobals = ConcurrentHashMap[Cubin.GlobalRelocation, (BoundGlobal, BoundGlobal)]()
@@ -104,9 +105,9 @@ class LoadedProgram(
 
   override def symbols: Either[Fault, ProgramSymbols] = {
     val (aliased, independent) = module.globals.partition(_.constantSection.nonEmpty)
-    val globals = independent.map(global => global.name -> global.bytes.nonNegativeSize.widen[Long >= 0]) ++
+    val globals                = independent.map(global => global.name -> global.extent) ++
       banks.collect { case (name, section) if section.size > 0 => name -> section.size.widen[Long >= 0] } ++
-      aliased.map(global => global.name -> global.bytes.nonNegativeSize.widen[Long >= 0])
+      aliased.map(global => global.name -> global.extent)
     globals.traverse((name, size) => symbol(name, size)).map(values =>
       ProgramSymbols(module.kernels.map(kernel => KernelSymbol(kernel.name, kernel.name)), values)
     )
@@ -141,7 +142,7 @@ class LoadedProgram(
       case None =>
         module.globals.find(_.name == name).toRight(Fault.NotFound(s"cubin global '$name' is not present")).flatMap {
           global =>
-            val size = global.bytes.nonNegativeSize.widen[Long >= 0]
+            val size = global.extent
             global.constantSection.fold(ProgramGlobal.validated(size, global.bytes))(section =>
               ProgramGlobal.validated(
                 size,
@@ -224,6 +225,31 @@ class LoadedProgram(
       }
     }(Right(_))
 
+  private val placeholders: Map[NonEmpty[String], GuestAddress] = {
+    val names = (module.globals.map(_.name) ++ banks.map(_._1)).distinct
+    names.zipWithIndex.map((name, index) =>
+      name -> GuestAddress((0x4000000000000000L | ((index + 1).toLong << 4)).unsafe[Long >= 0])
+    ).toMap
+  }
+
+  private def compileAnalysed(name: NonEmpty[String]): Either[Fault, VMCompiler.Compiled] =
+    if (!bindings.isEmpty) compile(name)
+    else
+      Option(analysed.get(name)).fold {
+        module.kernels.find(_.name == name).toRight(Fault.NotFound(s"cubin kernel '$name' is not present")).flatMap {
+          kernel =>
+            decoded.get(name) match {
+              case Some(functions) => lower(kernel, functions, placeholders)
+              case None            =>
+                image.functions.get(name)(decodeFunctions(kernel)).flatMap(functions =>
+                  lower(kernel, functions, placeholders)
+                )
+            }
+        }.map { kernel =>
+          Option(analysed.putIfAbsent(name, kernel)).getOrElse(kernel)
+        }
+      }(Right(_))
+
   private def launchTarget(name: NonEmpty[String]): Either[Fault, VMIR.Kernel] = compile(name).map(_.kernel)
 
   override def close(): Unit = release()
@@ -232,7 +258,7 @@ class LoadedProgram(
 
   /** The kernel's control flow, the registers each of its instructions reads and writes, and its instructions. */
   def staticCode(name: NonEmpty[String]): Either[Fault, (ControlFlowGraph, Vec[RegisterUse], Vec[DecodedInstruction])] =
-    compile(name).flatMap { lowered =>
+    compileAnalysed(name).flatMap { lowered =>
       lowered.controlFlow
         .toRight(Fault.InvalidRequest(s"${name.raw} has no single function to attribute its instructions to"))
         .map(graph =>
@@ -246,7 +272,7 @@ class LoadedProgram(
 
   /** The byte offset, pipe and planned issue cycles of each instruction, as a launch of the kernel profiles them. */
   def staticTiming(name: NonEmpty[String]): Either[Fault, Vec[StaticTiming.Row]] =
-    compile(name).map(lowered => StaticTiming.of(lowered.kernel.entry.routine.program, lowered.offsets))
+    compileAnalysed(name).map(lowered => StaticTiming.of(lowered.kernel.entry.routine.program, lowered.offsets))
 
   /** What a launch of the kernel with `workgroupLanes` lanes and `dynamicShared` further shared bytes reports. */
   def staticResources(
@@ -254,7 +280,7 @@ class LoadedProgram(
       workgroupLanes: Int > 0,
       dynamicShared: Long >= 0
   ): Either[Fault, KernelResources] =
-    compile(name).map(lowered => VMInterpreter.resources(lowered.kernel, workgroupLanes, dynamicShared))
+    compileAnalysed(name).map(lowered => VMInterpreter.resources(lowered.kernel, workgroupLanes, dynamicShared))
 
   override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] =
     compile(task.kernelName).flatMap { lowered =>

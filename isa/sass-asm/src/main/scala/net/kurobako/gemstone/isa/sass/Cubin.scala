@@ -51,9 +51,12 @@ object Cubin {
       constantSection: Option[Int >= 0] = None,
       offset: Int >= 0 = 0,
       section: Int >= 0 = 0,
-      declared: Option[NonEmpty[String]] = None
+      declared: Option[NonEmpty[String]] = None,
+      size: Option[Long >= 0] = None
   ) {
     def symbol: NonEmpty[String] = declared.getOrElse(name)
+
+    def extent: Long >= 0 = size.getOrElse(bytes.size.toLong.unsafe[Long >= 0])
   }
   case class Module(sm: Int >= 35, sections: Vec[Section], kernels: Vec[Kernel], globals: Vec[Global])
 
@@ -402,11 +405,14 @@ object Cubin {
               entry.offset.toInt.refine[Int >= 0].left.map(_ => "invalid global relocation offset": NonEmpty[String])
             destination <- module.globals.find(global =>
               global.section.raw == table.info && global.offset.raw <= offset.raw &&
-                offset.raw + 8L <= global.offset.raw.toLong + global.bytes.size
+                offset.raw + 8L <= global.offset.raw.toLong + global.extent.raw
             ).toRight[NonEmpty[String]]("global relocation lies outside every global")
             target <- globals(entry.symbol)
             within = (offset.raw - destination.offset.raw).unsafe[Int >= 0]
-            base   = entry.addend.getOrElse(LittleEndian.decodeInt64(destination.bytes, within))
+            base   = entry.addend.getOrElse(
+              if (within.raw + 8 <= destination.bytes.size) LittleEndian.decodeInt64(destination.bytes, within)
+              else 0L
+            )
           } yield Some(
             target.constantSection.fold(GlobalRelocation(destination.name, within, target.name, base))(section =>
               GlobalRelocation(destination.name, within, constantSymbol(section), base + target.offset.raw)
@@ -802,28 +808,35 @@ object Cubin {
   }
 
   private def global(symbol: elf.Symbol, sections: Vec[Section]): Either[NonEmpty[String], Option[Global]] = {
-    val target = symbol.section
-    val size   = symbol.size.raw
+    val target  = symbol.section
+    val size    = symbol.size
+    val section = sections.lift(target)
     if (
-      symbol.kind.raw == SymbolKind.Object && target > 0 && target < sections.size &&
-      (sections(target).name.startsWith(".nv.global") || isConstantSection(sections(target).name)) && size > 0
+      (symbol.kind.raw == SymbolKind.Object || symbol.kind.raw >= SymbolKind.LoProc) && target > 0 &&
+      section.exists(found => found.name.startsWith(".nv.global") || isConstantSection(found.name)) &&
+      size > 0
     ) {
       val start = symbol.value
       for {
-        _ <- check(
-          start >= 0 && start <= sections(target).size && size <= sections(target).size.raw - start,
+        found <- section.toRight[NonEmpty[String]]("invalid cubin global section")
+        _     <- check(
+          start >= 0 && start <= found.size.raw.toLong && size.raw.toLong <= found.size.raw.toLong - start,
           "invalid cubin global range"
         )
         name   <- symbol.name.filter(validName(_)).toRight[NonEmpty[String]]("invalid cubin global name")
-        _      <- check(size <= 1024 * 1024, "cubin global exceeds supported initialiser size")
         offset <- start.toInt.refine[Int >= 0]
+        available = math.max(0L, found.bytes.size.toLong - offset.raw.toLong)
+        initial   =
+          if (found.kind == SectionType.NoBits) Vec.fill(size)(0.toByte)
+          else found.bytes.slice(offset.raw, offset.raw + math.min(size.raw.toLong, available).toInt)
+        _ <- check(initial.size <= 1024 * 1024, "cubin global exceeds supported initialiser size")
       } yield Some(Global(
         name,
-        if (sections(target).kind == SectionType.NoBits) Vec.fill(size)(0.toByte)
-        else sections(target).bytes.slice(offset.raw, offset.raw + size),
-        Option.when(isConstantSection(sections(target).name))(symbol.section.widen[Int >= 0]),
+        initial,
+        Option.when(isConstantSection(found.name))(symbol.section.widen[Int >= 0]),
         offset,
-        target.widen[Int >= 0]
+        target.widen[Int >= 0],
+        size = Option.when(initial.size.toLong != size.raw.toLong)(size.widen[Long >= 0])
       ))
     } else Right(None)
   }
