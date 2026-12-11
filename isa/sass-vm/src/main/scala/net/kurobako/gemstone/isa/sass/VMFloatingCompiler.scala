@@ -397,6 +397,13 @@ private object VMFloatingCompiler {
     store(operands.head, convert(input, inputType, target, Some(rounding.conversionRounding)), bits)
   }
 
+  private def byteShift(selector: OperandSelector): Int = selector match {
+    case OperandSelector.B1 => 8
+    case OperandSelector.B2 => 16
+    case OperandSelector.B3 => 24
+    case _                  => 0
+  }
+
   private def integerHalf(operand: Operand, bits: ScalarBitWidth)(using context: VMCompilationContext): Value = {
     import context.*
     OperandQueries.qualifiers(operand) match {
@@ -404,6 +411,13 @@ private object VMFloatingCompiler {
       case Vec(OperandSelector.H0) => source(OperandQueries.base(operand), bits)
       case Vec(OperandSelector.H1) =>
         binary(IntegerOperation.ShiftRightLogical, source(OperandQueries.base(operand), bits), Value.Immediate(16L))
+      case Vec(OperandSelector.B0)                  => source(OperandQueries.base(operand), bits)
+      case Vec(selector) if byteShift(selector) > 0 =>
+        binary(
+          IntegerOperation.ShiftRightLogical,
+          source(OperandQueries.base(operand), bits),
+          Value.Immediate(byteShift(selector).toLong)
+        )
       case selectors => unsupported(s"unsupported I2F source selectors ${selectors.mkString(".")}")
     }
   }

@@ -57,4 +57,16 @@ class CubinInputSuite extends Suite {
       finally program.close()
     }
   }
+
+  test("byte-selected I2F sources resolve") {
+    for (name <- Vector("hecbench_boxfilter.1.sm_89.cubin", "hecbench_gemv.2.sm_89.cubin")) {
+      val module  = Cubin.decode(cubin(name)).value
+      val program = new LoadedProgram(module, Map.empty, Workgroups.Sequential, _ => None)
+      try
+        module.kernels.foreach(kernel =>
+          program.staticCode(kernel.name).fold(error => fail(s"$name: ${error.message.raw}"), identity)
+        )
+      finally program.close()
+    }
+  }
 }
