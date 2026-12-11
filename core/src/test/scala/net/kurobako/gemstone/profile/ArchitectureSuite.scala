@@ -539,11 +539,25 @@ class ArchitectureSuite extends Suite {
         Architecture.gfx601,
         Architecture.gfx602,
         Architecture.gfx700,
-        Architecture.gfx906,
-        Architecture.gfx1030
+        Architecture.gfx906
       ).map(a => a.name -> a.shared.bankBytes.source.kind),
-      Vec("gfx600", "gfx601", "gfx602", "gfx700", "gfx906", "gfx1030").map(_ -> "estimate")
+      Vec("gfx600", "gfx601", "gfx602", "gfx700", "gfx906").map(_ -> "estimate")
     )
+  }
+
+  test("RDNA bank geometry is the documented 32 banks of 4 bytes") {
+    assertEquals(
+      Vec(Architecture.gfx1010, Architecture.gfx1030, Architecture.gfx1036).map(a =>
+        a.name -> (a.shared.count.value, a.shared.bankBytes.value, a.shared.bankBytes.source.kind)
+      ),
+      Vec(
+        "gfx1010" -> (32, 4, "documented"),
+        "gfx1030" -> (32, 4, "documented"),
+        "gfx1036" -> (32, 4, "documented")
+      )
+    )
+    assertEquals(Architecture.gfx1010.throughput.shared.source.kind, "documented")
+    assertEquals(Architecture.gfx1030.throughput.shared.source.kind, "documented")
   }
 
   test("unreachable fp64 rates are estimates") {

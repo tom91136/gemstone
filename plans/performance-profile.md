@@ -162,6 +162,7 @@ Open in this phase:
   Done as an audit: sm_90's rates are documented or published and only its chip revision is an estimate; sm_100 and its derivatives keep the Blackwell tensor rate (a recalled B200 peak), their latencies (the H800 row of Luo et al. as a Hopper-class order), and the B200 memory row, while sm_120 and sm_121 publish their L2 and DRAM latency from the RTX 5080 and estimate shared and L1.
   Open: no document available offline settles the recalled values, and no sm_90 or sm_100 card is in the fleet.
 - Tables for other AMDGPU targets as probes allow.
+  Done: the RDNA 1.0 and RDNA 2 ISA guides are read (copies under `/var/tmp/gs/t385/docs`) and now cite the LDS geometry of gfx1010, gfx1030 and gfx1036.
   Open: the node cards (gfx1034 and gfx1103 on z16, gfx1010 on bc250) have no HIP toolchain or runtime outside this workstation, so the timing probe cannot be built or run there; the workstation's gfx1036 is already probed.
   The old NVIDIA cards are in the same position: the nodes have no CUDA toolkit, the GT 710 needs the 7950x's single slot and an R470 driver, and ac922 is ppc64le so it must build on the box.
   framework16 (sm_120 and gfx1150) is deferred too: the gfx1150 rows are recorded from earlier probes, and the user has taken the laptop, so `node-slot fw16` refuses it on 2026-12-11.

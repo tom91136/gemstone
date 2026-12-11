@@ -300,7 +300,7 @@ class ProfilerSuite extends Suite {
         ("idle lanes", "probed")
       )
     )
-    assertEquals(sources(Architecture.gfx1036).map(_._2).distinct, Vec("estimate"))
+    assertEquals(sources(Architecture.gfx1036).map(_._2).distinct, Vec("documented", "estimate"))
   }
 
   test("the profile JSON is the pinned schema") {
