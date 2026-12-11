@@ -169,9 +169,11 @@ else()
   set(conformance_hecbench_default OFF)
 endif()
 option(CONFORMANCE_BUILD_HECBENCH "Build the HeCBench corpus for this route's model" ${conformance_hecbench_default})
-# Interpreter programs are shims over an environment cache built by the artifact matrix; the cache path is embedded as
-# their default, and CONFORMANCE_INTERPRETER_DIRECTORY overrides it at run time.
+# Interpreter programs are shims over an environment cache built by the artifact matrix; the cache path relative to
+# the artifact root is embedded as their default, and CONFORMANCE_INTERPRETER_DIRECTORY overrides it at run time.
 set(CONFORMANCE_INTERPRETER_DIRECTORY "" CACHE PATH "Interpreter environment cache the shims resolve by default")
+set(CONFORMANCE_INTERPRETER_RELATIVE "" CACHE STRING
+  "Interpreter environment cache relative to the artifact root, resolved at run time")
 set(CONFORMANCE_INTERPRETER_PACKAGES "" CACHE STRING "Interpreter packages whose shims this artifact installs")
 string(REPLACE "," ";" CONFORMANCE_INTERPRETER_PACKAGES "${CONFORMANCE_INTERPRETER_PACKAGES}")
 set(CONFORMANCE_HIP_BUNDLE_FAMILIES "" CACHE STRING
@@ -302,6 +304,8 @@ if(BUILD_TESTING)
         -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterShimBoundaryTest.cmake")
     add_test(NAME conformance_interpreter_python_shim
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterPythonShimTest.cmake")
+    add_test(NAME conformance_interpreter_relocation
+      COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterRelocationTest.cmake")
     add_test(NAME conformance_interpreter_cache
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterCacheTest.cmake")
     add_test(NAME conformance_interpreter_prepare

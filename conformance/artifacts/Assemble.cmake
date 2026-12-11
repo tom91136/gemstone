@@ -203,6 +203,15 @@ if(BACKEND STREQUAL "hip")
   set(rocm_argument "-DROCM_VERSION=${ROCM_VERSION}")
 endif()
 
+set(CONFORMANCE_INTERPRETER_RELATIVE "")
+if(NOT CONFORMANCE_INTERPRETER_DIRECTORY STREQUAL "")
+  set(artifact_path "${artifact_base}")
+  if(architecture)
+    string(APPEND artifact_path "/${architecture}")
+  endif()
+  file(RELATIVE_PATH CONFORMANCE_INTERPRETER_RELATIVE "/artifacts/${artifact_path}" "/interpreters")
+endif()
+
 execute_process(
   COMMAND "${CMAKE_COMMAND}"
     -S /source/conformance
@@ -225,6 +234,7 @@ execute_process(
     "-DCONFORMANCE_DEPENDENCY_CACHE=${CONFORMANCE_DEPENDENCY_CACHE}"
     -DCONFORMANCE_OFFLINE=${CONFORMANCE_OFFLINE}
     "-DCONFORMANCE_INTERPRETER_DIRECTORY=${CONFORMANCE_INTERPRETER_DIRECTORY}"
+    "-DCONFORMANCE_INTERPRETER_RELATIVE=${CONFORMANCE_INTERPRETER_RELATIVE}"
     "-DCONFORMANCE_INTERPRETER_PACKAGES=${CONFORMANCE_INTERPRETER_PACKAGES}"
     "-DCONFORMANCE_INTERPRETER_IMAGE=${CONFORMANCE_INTERPRETER_IMAGE}"
     "-DCONFORMANCE_HIP_BUNDLE_FAMILIES=${CONFORMANCE_HIP_BUNDLE_FAMILIES}"
@@ -385,6 +395,7 @@ if(architecture)
   endif()
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -DARTIFACT=${overlay} -DSUPPORT=${support} -DSUPPLEMENT=${supplement}
+      -DINTERPRETERS=${CONFORMANCE_INTERPRETER_DIRECTORY}
       -P /source/conformance/artifacts/Verify.cmake
     COMMAND_ERROR_IS_FATAL ANY)
 else()
@@ -408,6 +419,7 @@ else()
   conformance_verify_component_notices("${artifact}")
   execute_process(
     COMMAND "${CMAKE_COMMAND}" -DARTIFACT=${artifact}
+      -DINTERPRETERS=${CONFORMANCE_INTERPRETER_DIRECTORY}
       -P /source/conformance/artifacts/Verify.cmake
     COMMAND_ERROR_IS_FATAL ANY)
 endif()
