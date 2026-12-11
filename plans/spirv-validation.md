@@ -58,6 +58,8 @@ The checker runs in layers. Each layer consumes the facts of the layers below it
 
 The facts are built once per module: a type table, decoration sets per id, definition and use indexes, per-function CFG, dominator trees (O(n log n)) and the construct tree. A rule row names the instruction or operand kind it applies to, the predicate over facts, the environments it holds in, its citation and its message. `Issue` gains a rule id and a citation, and the explorer shows both.
 
+Under the compatible policy a broken rule is a warning and the module loads. A forward reference the policy tolerated is still marked in the lowered program: a read of an id whose definition has not executed in the invocation faults with the id and the instruction instead of returning a zero-initialised register, and every other instruction keeps its lowered cost.
+
 ## Phases
 
 Task classes: **H** is transcription from a written source into tables and tests, suited to a cheaper model with every diff reviewed; **S** is engine design, which needs a stronger model.
@@ -99,6 +101,6 @@ About 13 tasks. V0 runs first, and its triage file guides every later task.
 
 ## Open questions
 
-- When the specification and spirv-val disagree and the module runs on drivers: reject (strict), or report as a warning (compatible)? Decided on 2026-12-10: warn and load by default, reject under strict checking (`GEMSTONE_CHECKS=strict`, `--checks strict`). `Validation.check` takes the policy; `Compatible` turns every rule violation into a warning and `Strict` rejects it, while the header, version and environment checks stay errors in both. Severity cannot follow spirv-val enforcement: of the ten corpus modules drivers run that V1 rejected, spirv-val also rejects eight, so keying on it would keep rejecting runnable modules. A corpus module that both reject is triaged as `invalid`, and the compatible campaign accepts all 233.
+- When the specification and spirv-val disagree and the module runs on drivers: reject (strict), or report as a warning (compatible)? Decided on 2026-12-11: under the compatible default every rule violation is a warning and the module loads, and strict checking (`GEMSTONE_CHECKS=strict`, `--checks strict`) rejects every violation. `Validation.check` takes the policy; the header, version and capability/memory-model checks stay errors in both modes, and a kernel module's missing entry point is a warning under the compatible policy (a module declaring `Linkage` needs none) and an error under strict. The default is not derived from the rule rows' spirv-val field, which stays triage information: of the ten corpus modules drivers run that V1 rejected, spirv-val 2026.2 rejects eight (one forward reference, four `ArbitraryPrecisionIntegersALTERA` capability modules, three `NoSignedWrap` decorations) and accepts the two simpleVulkan `vert.spv` modules (`ClipDistance`/`CullDistance` member decorations). A corpus module that both reject is triaged as `invalid`, and the compatible campaign accepts all 233.
 - Which SPIR-V versions (1.0 to 1.6) and Vulkan versions (1.0 to 1.4) are in scope, and which extensions beyond those Gemstone executes?
 - Should validation also run as a standalone tool (a CLI next to the explorer) for modules Gemstone cannot execute?
