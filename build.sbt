@@ -545,7 +545,14 @@ lazy val spirvVm = module(projectMatrix.in(file("isa/spirv-vm")))
   .dependsOn(spirvAsm % "compile->compile;test->test")
   .settings(
     name := "gemstone-isa-spirv-vm",
-    Test / envVars += ("GEMSTONE_NATIVE_DIR" -> s"${(native / nativeArtifact).value}")
+    Test / envVars ++= Def.uncached {
+      Def.taskDyn {
+        sys.env.get("GEMSTONE_NATIVE_DIR") match {
+          case Some(directory) => Def.task(Map("GEMSTONE_NATIVE_DIR" -> directory))
+          case None            => Def.task(Map("GEMSTONE_NATIVE_DIR" -> s"${(native / nativeArtifact).value}"))
+        }
+      }.value
+    }
   )
   .jvmPlatform(
     scalaVersions = Seq(scala3Version),
@@ -685,15 +692,29 @@ lazy val server = module(projectMatrix.in(file("server")))
     publish / skip := true,
     Compile / scalacOptions += s"-P:publicapi:$rootPackage.server",
     Test / scalacOptions -= s"-P:publicapi:$rootPackage.server",
-    Test / envVars ++= {
-      val compiler = (native / openClToolchain).value.map(_ / "bin/compiler")
-      Map("GEMSTONE_NATIVE_DIR" -> s"${(native / nativeArtifact).value}") ++ compiler.toSeq.flatMap { directory =>
-        Seq(
-          "GEMSTONE_OPENCL_COMPILER_EXE"   -> (directory / "clang").toString,
-          "GEMSTONE_OPENCL_LLVM_SPIRV_EXE" -> (directory / "llvm-spirv").toString,
-          "GEMSTONE_OPENCL_LLVM_LINK_EXE"  -> (directory / "llvm-link").toString
-        )
-      }
+    Test / envVars ++= Def.uncached {
+      Def.taskDyn {
+        sys.env.get("GEMSTONE_NATIVE_DIR") match {
+          case Some(directory) =>
+            Def.task(
+              Map("GEMSTONE_NATIVE_DIR" -> directory) ++
+                Seq("GEMSTONE_OPENCL_COMPILER_EXE", "GEMSTONE_OPENCL_LLVM_SPIRV_EXE", "GEMSTONE_OPENCL_LLVM_LINK_EXE")
+                  .flatMap(name => sys.env.get(name).map(name -> _))
+            )
+          case None =>
+            Def.task {
+              val compiler = (native / openClToolchain).value.map(_ / "bin/compiler")
+              Map("GEMSTONE_NATIVE_DIR" -> s"${(native / nativeArtifact).value}") ++ compiler.toSeq.flatMap {
+                directory =>
+                  Seq(
+                    "GEMSTONE_OPENCL_COMPILER_EXE"   -> (directory / "clang").toString,
+                    "GEMSTONE_OPENCL_LLVM_SPIRV_EXE" -> (directory / "llvm-spirv").toString,
+                    "GEMSTONE_OPENCL_LLVM_LINK_EXE"  -> (directory / "llvm-link").toString
+                  )
+              }
+            }
+        }
+      }.value
     },
     libraryDependencies ++= Seq(
       "com.monovore"  %% "decline"   % declineVersion,

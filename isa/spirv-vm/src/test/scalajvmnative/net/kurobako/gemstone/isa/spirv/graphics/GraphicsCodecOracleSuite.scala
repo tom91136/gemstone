@@ -12,8 +12,10 @@ import scala.concurrent.duration.*
 class GraphicsCodecOracleSuite extends Suite {
   test("Scala compressed and vertex codecs match the frozen native oracle across random bit patterns") {
     val directory = Path.of(sys.env(env.NativeDir))
-    val result    = process.run(
-      command = Seq(directory.resolve("gemstone_graphics_reference").toString),
+    val oracle    = directory.resolve("gemstone_graphics_reference")
+    assume(java.nio.file.Files.isExecutable(oracle), s"$oracle is not available on this host")
+    val result = process.run(
+      command = Seq(oracle.toString),
       directory = directory,
       set = Map.empty,
       unset = Set.empty,
