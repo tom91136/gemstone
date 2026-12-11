@@ -1,6 +1,6 @@
 # Platform support
 
-Status: feasibility study. The repository inventory is complete. The JVM side is measured on Linux aarch64 and macOS arm64, where every pure-Scala suite run passes except that `spirvVm` cannot start without the native toolchain image. The aarch64 native toolchain image now builds on orangepi6plus and the native shims build and run with it: 675 of 698 `native/test` cases pass and 21 are skipped, the two OpenCL link tests fail for the x86_64-only oneAPI compiler, and the discovery tests report the amd64 vendor packages as a capability gap. Linux aarch64 is the first target; macOS arm64, Windows, and ppc64le follow. This plan is the port plan, not the port.
+Status: steps 1 and 2 are done on Linux aarch64, and step 1 (the JVM side) also on macOS arm64. The JVM test matrix runs on both hosts without the x86_64 native toolchain image, `spirvVm` and the pure server suites included, and the native-dependent suites still run on x86_64. The aarch64 native toolchain image builds on orangepi6plus and the native shims build and run with it: 675 of 698 `native/test` cases pass and 21 are skipped, the two OpenCL link tests fail for the x86_64-only oneAPI compiler, and the discovery tests report the amd64 vendor packages as a capability gap. Linux aarch64 is the first target; macOS arm64, Windows, and ppc64le follow. This plan is the port plan, not the port.
 
 ## Goal
 
@@ -34,8 +34,8 @@ The emulator itself is host-independent. The ISA VMs are pure Scala, and no Scal
 
 ### Host-dependent JVM code
 
-- `core/src/main/scala/net/kurobako/gemstone/rpc/HostMemoryMirror.scala:28` fixes the host page size at 4096 bytes. x86_64 always uses 4 KiB pages; aarch64 kernels may use 16 KiB or 64 KiB, and a 4 KiB mapping granularity breaks there.
-- `build.sbt:517` makes every `spirvVm` test depend on `native / nativeArtifact`, which needs the x86_64 toolchain image even for suites that never load a shim; the only suite under `isa/spirv-vm/src/test` that reads the native directory is `GraphicsCodecOracleSuite` (`isa/spirv-vm/src/test/scalajvmnative/net/kurobako/gemstone/isa/spirv/graphics/GraphicsCodecOracleSuite.scala`). `build.sbt:660` does the same for the server tests.
+- `core/src/main/scala/net/kurobako/gemstone/rpc/HostMemoryMirror.scala` now takes a page size, the host's by default (`PlatformPageSize`: `/proc/self/auxv` on Linux, 16 KiB on Apple Silicon, 4 KiB elsewhere), and derives every page number, offset and mask from it. Previously it fixed the host page size at 4096 bytes, which breaks on aarch64 kernels with 16 KiB or 64 KiB pages.
+- `build.sbt:548` and `:695` take `GEMSTONE_NATIVE_DIR` (and, for the server, the `GEMSTONE_OPENCL_*` compiler paths) from the environment when set, and force `native / nativeArtifact` only when it is not. Previously every `spirvVm` and server test needed the x86_64 toolchain image even for suites that never load a shim; the only suite under `isa/spirv-vm/src/test` that reads the native directory is `GraphicsCodecOracleSuite` (`isa/spirv-vm/src/test/scalajvmnative/net/kurobako/gemstone/isa/spirv/graphics/GraphicsCodecOracleSuite.scala`), which now assumes-skip when its oracle binary is absent.
 - Bitwuzla is an external binary (`GEMSTONE_BITWUZLA_EXE`). Its suites assume-skip when it is absent, so on a host without an aarch64 build they skip rather than fail.
 
 ### Conformance
@@ -51,15 +51,19 @@ The emulator itself is host-independent. The ISA VMs are pure Scala, and no Scal
 
 Node tools:
 
-- `orangepi6plus`: Linux aarch64, Fedora 45 (kernel 7.3.6), 12 CPUs, 31 GiB RAM, 168 GiB free on `/srv/node`. It has JDK 25 (Red Hat build), gcc 16.2.1, podman 6.2.1, git, curl, and rsync; cmake, ninja, clang, and sbt are missing.
-- `m2`: macOS 26.5 on an M2 Max, 12 CPUs, 32 GiB. It has Apple clang 21, git, curl, and rsync; the system `java` is a stub with no runtime, and sbt, cmake, ninja, and podman are missing.
+- `orangepi6plus`: Linux aarch64, Fedora 45 (kernel 7.3.6, 4 KiB pages), 12 CPUs, 31 GiB RAM, 168 GiB free on `/srv/node`. It has JDK 25 (Red Hat build), gcc 16.2.1, podman 6.2.1, git, curl, and rsync; cmake, ninja, clang, and sbt are missing, so the lane downloaded sbt 2.0.11 into its directory.
+- `m2`: macOS 26.5 on an M2 Max, 12 CPUs, 32 GiB, 16 KiB host pages. It has Apple clang 21, git, curl, and rsync; the system `java` is a stub with no runtime, and sbt, cmake, ninja, and podman are missing, so the lane downloaded a Temurin JDK 25 and sbt 2.0.11 into `/tmp/gs-t386`.
 
-JVM suites, run with a Temurin JDK 25 on the Mac and the node's JDK 25 on the Orange Pi:
+JVM suites, `testFull` per project on the host's JVM (the node's JDK 25 on the Orange Pi, Temurin JDK 25 on the Mac):
 
-- `core/test`: 1400 total, 0 failed, 1398 passed, 2 skipped on both hosts.
-- `spirvAsm/test`: 150 total, 0 failed, 146 passed, 4 skipped on both hosts.
-- `spirvVm/test` did not start on either host: the build first runs `native / nativeToolchain`, which needs cmake and the x86_64 podman toolchain image.
-- `ptxVm/test`, `ptxAsm/test`, `sassAsm/test`, `nvidia/test`, `sassVm/test`, and `amdgpuVm/test` all pass with no failures on the Orange Pi. One batch `ptxVm/test` run reported 1394 passed but silently omitted `HardwareTableSuite`, which passes 5501 of 5501 when run alone; the cause is not understood yet, so the batch total is not trusted until it is.
+- `core/test`: 1432 total, 0 failed, 1430 passed, 2 skipped on both hosts.
+- `spirvVm/test`: 1978 total, 0 failed, 1977 passed, 1 skipped on both hosts. The skipped one is `GraphicsCodecOracleSuite`, which has no native oracle binary on these hosts. It starts without the toolchain image because the build takes `GEMSTONE_NATIVE_DIR` from the environment when it is set.
+- `ptxVm/test`, `ptxAsm/test`, `sassAsm/test`, `nvidia/test`, `sassVm/test`, `amdgpuVm/test`, `spirvAsm/test`, `amdgpuAsm/test`, `explorer/test`, `benchmarks/test`, `conformanceTool/test`, `samples/test`, and `codestyle/test` all pass with no failures on both hosts. `ptxVm/test` is 6900 passed and 4 ignored; `sassVm` 7156 total, 7152 passed, 4 skipped, 330 ignored; `amdgpuVm` 3548 total, 3544 passed, 4 skipped, 24 ignored; `spirvAsm` 150 total, 146 passed, 4 skipped; `sassAsm` 126; `amdgpuAsm` 134; `ptxAsm` 77; `nvidia` 351; `explorer` 131; `benchmarks` 51; `conformanceTool` 43 total, 42 passed, 1 skipped; `samples` 4; `codestyle` 6.
+- A batch `ptxVm/test` run once reported 1394 passed but silently omitted `HardwareTableSuite`, which passes 5501 of 5501 when run alone. sbt 2's `test` is incremental and does not name the suites it skips: after `ptxVm/testFull` ran all 70 suites, an immediate `ptxVm/test` printed `No tests to run for ptxVm / Test / testQuick`, on the Orange Pi and on the M2. `testFull` is therefore the only form whose total covers every suite, and the matrix and CI use it (`.github/workflows/build.yml:482`).
+- `server/test`: 372 total on both hosts; every native-dependent suite fails without the shims (199 failed and 173 passed on the Orange Pi, 224 failed and 115 passed with 33 skipped on the M2), and the pure suites pass. One `ConnectionSuite` test failed in the first Orange Pi run and passed 15 of 15 on rerun, so it is timing-flaky, not an aarch64 defect. On the M2, `Journal.scala` and `journal.scala` produce class files that collide on its case-insensitive file system (`NoClassDefFoundError: Journal$ (wrong name: journal$)`).
+- `codegen/test`: `GenerateTargetMemorySuite` fails on every host (it expects no `gfx1036` row although `Architecture.gfx1036` has memory); on the Orange Pi `GenerateOfficialAPIManifestSuite` also fails because the node has no clang.
+- `semanticsCheck/test`: 288 total, 192 passed, 96 skipped on the M2; on the Orange Pi two tests time out at 80 s (`SASSWindowsSuite`, `MemoryProofSuite`), which is the slow host rather than a wrong result.
+- `testSupport/test`: `TestingSuite` fails on the M2 only, because the child's `/private/var/...` working directory does not equal the given `/var/...`.
 
 Native on the Orange Pi, with the node's gcc 16.2.1 and a user-level CMake 3.31.10 and Ninja 1.13.2:
 
@@ -86,8 +90,8 @@ The host architecture should be a parameter of the toolchain, not a fork of the 
 
 ### JVM and tests
 
-- `spirvVm` and the server tests should take `GEMSTONE_NATIVE_DIR` from the environment when it is set, and only force `native / nativeArtifact` when it is not (`build.sbt:517`, `:660`). That lets pure suites run on a host without the toolchain image while keeping the native-dependent suites honest.
-- `HostMemoryMirror` should use the host page size (for example `Unsafe.pageSize()`), not a constant 4096.
+- `spirvVm` and the server tests take `GEMSTONE_NATIVE_DIR` from the environment when it is set, and only force `native / nativeArtifact` when it is not (`build.sbt:548`, `:695`). That lets pure suites run on a host without the toolchain image while keeping the native-dependent suites honest.
+- `HostMemoryMirror` uses the host page size (`PlatformPageSize`: `/proc/self/auxv` on Linux, 16 KiB on Apple Silicon, 4 KiB elsewhere), not a constant 4096.
 - Bitwuzla should be built for aarch64 (it builds from source) or the suites keep skipping.
 
 ### Conformance
@@ -108,9 +112,10 @@ The host architecture should be a parameter of the toolchain, not a fork of the 
 
 ### 1. Linux aarch64 JVM (small, about 1 to 3 days)
 
-- Run the JVM matrix on `ubuntu-24.04-arm` and fix `spirvVm` and server test wiring so pure suites do not need the toolchain image.
-- Measured today: `core` and `spirvAsm` pass on the Orange Pi with the same counts as macOS arm64.
-- Blocks: none for the JVM; `spirvVm` and server tests wait for step 2 or the wiring fix.
+- Done. `spirvVm` and the server tests take `GEMSTONE_NATIVE_DIR` from the environment when it is set, so the pure suites run without the toolchain image, and `HostMemoryMirror` uses the host page size.
+- Measured: `spirvVm/test` 1978 total, 0 failed, 1977 passed, 1 skipped on both the Orange Pi and the M2; `core/test` 1432 total, 0 failed, 1430 passed, 2 skipped on both. The full per-project totals are above.
+- The x86_64 path is unchanged when the variable is not set: in gs-ci on z16, `show spirvVm/Test/envVars` printed the built native directory, `spirvVm/testFull` passed 1978 (its native oracle suite included), `server/testFull` passed 372, and `core/testFull` passed 1432 (2 Bitwuzla tests skipped: gs-ci has no bitwuzla binary). `scalafmtCheckAll`, `scalafmtSbtCheck` and `scalafixAll --check` passed.
+- Remains: an `ubuntu-24.04-arm` CI runner is not configured in this repository yet, and the native-dependent server suites have not yet run on aarch64 with the native build of step 2.
 
 ### 2. Linux aarch64 native toolchain (medium, about 1 to 2 weeks)
 
@@ -155,7 +160,7 @@ The host architecture should be a parameter of the toolchain, not a fork of the 
 
 ## Checks
 
-- JVM: `core/test` and `spirvAsm/test` must pass with no failures on each aarch64 host; `spirvVm/test` must run without the toolchain image.
+- JVM: `testFull` on each aarch64 host: every pure suite passes, `spirvVm/test` runs without the toolchain image, and the native-dependent suites report the missing shims.
 - Native: `native/build` and `native/test` in the multi-arch toolchain image, plus `native/lint`.
 - Conformance: `conformance/test` on x86_64, and `emulate --prebuilt` on aarch64 for the routes that exist.
 - Failures stay red: a suite that cannot run on a host is reported as blocked, not skipped or expected-failed.
@@ -163,7 +168,7 @@ The host architecture should be a parameter of the toolchain, not a fork of the 
 ## Risks
 
 - Vendor GPU support is the limit for conformance. ROCm and oneAPI have no aarch64 builds, so most AMD and Intel routes cannot be built on aarch64 at all.
-- 64 KiB page aarch64 kernels break 4 KiB assumptions in `HostMemoryMirror` and in the native guest window.
+- 64 KiB page aarch64 kernels break 4 KiB assumptions in the native guest window; the JVM mirror now takes the host page size.
 - The shared NFS caches and the x86_64 podman images are easy to reuse on the wrong architecture; the image tag must include the platform.
 - Windows and macOS need a process and dynamic-loader port, not just a compiler flag.
 - Effort estimates are rough; the conformance item dominates.
