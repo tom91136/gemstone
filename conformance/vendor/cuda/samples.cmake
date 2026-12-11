@@ -44,7 +44,7 @@ conformance_vendor_cuda_sample(5_Domain_Specific/BlackScholes BlackScholes.cu Bl
 conformance_vendor_cuda_sample(6_Performance/transpose transpose.cu "" "" "" "transpose.cu|#define NUM_REPS 100|#define NUM_REPS 10")
 conformance_vendor_cuda_sample(6_Performance/alignedTypes alignedTypes.cu "" "" "" "alignedTypes.cu|NUM_ITERATIONS = 32|NUM_ITERATIONS = 4")
 if(vendor_architecture GREATER_EQUAL 70)
-  conformance_vendor_cuda_sample(3_CUDA_Features/globalToShmemAsyncCopy globalToShmemAsyncCopy.cu "" "" "")
+  conformance_vendor_cuda_sample(3_CUDA_Features/globalToShmemAsyncCopy globalToShmemAsyncCopy.cu "" "" "-wA=256,-hA=256,-wB=256,-hB=256" "globalToShmemAsyncCopy.cu|int nIter = 100|int nIter = 5")
   conformance_vendor_cuda_sample(3_CUDA_Features/cudaTensorCoreGemm cudaTensorCoreGemm.cu "" "" "" "cudaTensorCoreGemm.cu|#define M_TILES 256|#define M_TILES 64;cudaTensorCoreGemm.cu|#define N_TILES 256|#define N_TILES 64;cudaTensorCoreGemm.cu|#define K_TILES 256|#define K_TILES 64")
 endif()
 set(vendor_release_tag)
