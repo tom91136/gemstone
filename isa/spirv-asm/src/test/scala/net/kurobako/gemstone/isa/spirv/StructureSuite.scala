@@ -42,6 +42,20 @@ class StructureSuite extends Suite {
     accepted(moduleOf(prelude.map(_._2) ++ function))
   }
 
+  test("alias scope declarations share the annotations section") {
+    val lines = Seq(
+      "OpCapability Shader",
+      "OpMemoryModel Logical GLSL450",
+      "%domain = OpAliasDomainDeclINTEL",
+      "%scope = OpAliasScopeDeclINTEL %domain",
+      "%scopes = OpAliasScopeListDeclINTEL %scope",
+      "OpDecorate %domain RelaxedPrecision",
+      "%void = OpTypeVoid",
+      "%fn = OpTypeFunction %void"
+    )
+    accepted(moduleOf(lines ++ function))
+  }
+
   prelude.sliding(2).foreach {
     case Seq((before, _), (after, _)) if before != after =>
       test(s"$after before $before is rejected") {

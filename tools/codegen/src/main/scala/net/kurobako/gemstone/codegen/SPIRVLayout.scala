@@ -25,7 +25,14 @@ object SPIRVLayout {
     ),
     Section("DebugNames", Vector("OpName", "OpMemberName")),
     Section("DebugModuleProcessed", Vector("OpModuleProcessed")),
-    Section("Annotations", Vector.empty),
+    Section(
+      "Annotations",
+      Vector(
+        "OpAliasDomainDeclINTEL",
+        "OpAliasScopeDeclINTEL",
+        "OpAliasScopeListDeclINTEL"
+      )
+    ),
     Section("Types", Vector.empty),
     Section("FunctionDeclarations", Vector.empty),
     Section("FunctionDefinitions", Vector("OpFunction", "OpFunctionParameter", "OpFunctionEnd")),
