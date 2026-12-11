@@ -1,0 +1,170 @@
+# Platform support
+
+Status: feasibility study. The repository inventory is complete. The JVM side is measured on Linux aarch64 and macOS arm64, where every pure-Scala suite run passes except that `spirvVm` cannot start without the native toolchain image. The native shims configure and mostly compile on Linux aarch64 with the node's GCC, but the build stops under `-Werror` on GCC 16 warnings, and the discovery tests cannot configure without `dpkg-deb` and amd64 packages. Linux aarch64 is the first target; macOS arm64, Windows, and ppc64le follow. This plan is the port plan, not the port.
+
+## Goal
+
+Gemstone proper, meaning the emulator server, the ISA VMs, the native shims, and the CLI, should run on every major platform, as `~/polyregion` does. The conformance suite is a separate matter: it needs vendor GPU toolchains, so only parts of it will ever build on non-x86_64 hosts, and that is accepted. The JVM side and the native shims come first because everything else loads them.
+
+## Current state
+
+The emulator itself is host-independent. The ISA VMs are pure Scala, and no Scala source checks `os.arch` or `os.name`. What ties the repository to Linux and x86_64 is the build toolchain, the container images, the native test tools, codegen, and the server's launch code with its `.so` names and `LD_*` variables.
+
+### Build and toolchain
+
+- `build.sbt:871` and `build.sbt:897` pass `native/toolchains/linux-x86_64-libcxx.cmake` and its ASan variant to the native build. That file sets `CMAKE_SYSTEM_PROCESSOR x86_64` (`native/toolchains/linux-x86_64-libcxx.cmake:2`) and `--target=x86_64-linux-gnu` (`:11`).
+- The native toolchain image is the `native-toolchain` stage of `conformance/Containerfile`. It unpacks `LLVM-...-Linux-X64.tar.xz` (`conformance/Containerfile:185`) and keeps only the `x86_64-unknown-linux-gnu` target (`:196`), copies the x86_64 sysroot (`:198`), and builds hermetic libc++ with `-DCMAKE_C_COMPILER_TARGET=x86_64-linux-gnu` (`:209`).
+- The sysroot stage installs AlmaLinux 8 with `RHEL_TRIPLE=x86_64-redhat-linux` and `GNU_TRIPLE=x86_64-linux-gnu` (`conformance/Containerfile:105-106`), and the GCC links under `/opt/sysroot/usr/lib/gcc` assume those triples (`:130-133`).
+- The container CMake download is the `linux-x86_64` archive (`conformance/Containerfile:19-20`, `:65-70`).
+- `native/cmake/Tools.cmake` downloads amd64 `.deb` packages for the discovery tests, for example `rocminfo` (`:48`), `nvidia-smi` (`:57`), and `xpumanager` (`:69`), and searches `/usr/lib/x86_64-linux-gnu` (`:136`).
+- CI runs every job on `ubuntu-24.04` (`.github/workflows/build.yml:39`), and the Bitwuzla download is `Bitwuzla-Linux-x86_64-static` (`.github/workflows/build.yml:476`).
+
+### Codegen
+
+- The SASS tables are recovered by running pinned NVIDIA `nvdisasm` binaries. `tools/codegen/src/main/scala/net/kurobako/gemstone/codegen/References.scala:72` names `targets/x86_64-linux`, `:80-81` and `:91-92` pin `amd64` nvdisasm packages, and `:108-109` build every CUDA artifact name as `amd64`. `ExtractSASS.scala:83` and `:208` record the platform as `ubuntu2204/x86_64`.
+- `README.md:64-65` already states that `codegen` needs Linux x86_64 and gcc. The generated sources are checked in, so a build on another host does not need codegen; only regenerating them does.
+
+### Native shims
+
+- The C and C++ sources are portable C++23. There are no x86 intrinsics, inline assembly, or `__x86_64__` guards outside generated headers; the one `__asm__` is a symbol alias in `native/include/gemstone/unsupported.hpp:21`.
+- The Linux-specific calls are `prctl` (`native/include/gemstone/command_queue.hpp:18`, `:38`, `:51`), `/proc/self/maps` and `/proc/self/statm` (`native/rpc/guest_window.cpp:58`, `:84`), `/proc/self/stat` (`native/rpc/process_identity.hpp:38`), `memfd_create` and `SYS_newfstatat` (`native/hsa/src/amdgpu_state.cpp:48`, `:75`), `SYS_memfd_create` (`native/levelzero/src/driver.cpp:2506`), and `/proc/self/task` (`native/test/gemstone/test_support.hpp:114`).
+- `MAP_FIXED_NOREPLACE` (`native/rpc/guest_window.cpp:26`) does not exist on macOS, and the guest-window reservation reads `/proc`.
+- The server names its shims with Linux suffixes (`server/src/main/scala/net/kurobako/gemstone/server/API.scala:14-19`) and launches children with `LD_PRELOAD` and `LD_LIBRARY_PATH` (`server/src/main/scala/net/kurobako/gemstone/server/Launch.scala:164-184`).
+- The Scala Native side already guards Linux against the rest (`server/src/main/resources/scala-native/gemstone_unix.c:55`, `:96`).
+
+### Host-dependent JVM code
+
+- `core/src/main/scala/net/kurobako/gemstone/rpc/HostMemoryMirror.scala:28` fixes the host page size at 4096 bytes. x86_64 always uses 4 KiB pages; aarch64 kernels may use 16 KiB or 64 KiB, and a 4 KiB mapping granularity breaks there.
+- `build.sbt:517` makes every `spirvVm` test depend on `native / nativeArtifact`, which needs the x86_64 toolchain image even for suites that never load a shim; the only suite under `isa/spirv-vm/src/test` that reads the native directory is `GraphicsCodecOracleSuite` (`isa/spirv-vm/src/test/scalajvmnative/net/kurobako/gemstone/isa/spirv/graphics/GraphicsCodecOracleSuite.scala`). `build.sbt:660` does the same for the server tests.
+- Bitwuzla is an external binary (`GEMSTONE_BITWUZLA_EXE`). Its suites assume-skip when it is absent, so on a host without an aarch64 build they skip rather than fail.
+
+### Conformance
+
+- `conformance/Containerfile` is x86_64 throughout: the CMake archive (`:65`), the LLVM tools (`:81`, `:97`), the sysroot (`:105-106`), `LLVM_TARGETS_TO_BUILD="X86;NVPTX"` (`:156`), the oneAPI compiler copied from the Intel image (`:224-238`), the ROCm `arch=amd64` repository (`:323`), the `x86_64-linux-gnu` library paths (`:376-379`, `:644`, `:653`), the CUDA `targets/x86_64-linux` paths (`:516-521`, `:576-578`), and the NVHPC `Linux_x86_64` root (`:742-748`).
+- The CUDA and NVHPC base images are pinned by digest (`conformance/artifacts/Toolchains.cmake:23-26`, `:78-81`); the oneAPI toolkit image is x86_64-only.
+- The interpreter environments download x86_64 Python and Julia (`conformance/interpreters/Environment.cmake:4`, `:9`), and the ImGui miniapp looks for `lvp_icd.x86_64.json` (`conformance/miniapps/imgui.cmake:7`).
+- Container image tags hash the stage definition, build arguments, and context (`conformance/cmake/ContainerBuild.cmake:113-124`), with no target architecture in the tag. An aarch64 build would reuse an x86_64 image of the same tag.
+- The conformance host driver forks and executes POSIX children (`conformance/src/process.cpp:257`, `:274`, `:463`, `:484`) and reads `/proc` (`:193`, `:200`); `:33-34` uses `prctl`.
+- Vendor stack availability: on aarch64 Linux, CUDA exists for arm64 SBSA, while ROCm and oneAPI do not ship aarch64. The pinned conformance images and toolchains in this repository are all x86_64 today.
+
+### Measured on aarch64 hosts
+
+Node tools:
+
+- `orangepi6plus`: Linux aarch64, Fedora 45 (kernel 7.3.6), 12 CPUs, 31 GiB RAM, 168 GiB free on `/srv/node`. It has JDK 25 (Red Hat build), gcc 16.2.1, podman 6.2.1, git, curl, and rsync; cmake, ninja, clang, and sbt are missing.
+- `m2`: macOS 26.5 on an M2 Max, 12 CPUs, 32 GiB. It has Apple clang 21, git, curl, and rsync; the system `java` is a stub with no runtime, and sbt, cmake, ninja, and podman are missing.
+
+JVM suites, run with a Temurin JDK 25 on the Mac and the node's JDK 25 on the Orange Pi:
+
+- `core/test`: 1400 total, 0 failed, 1398 passed, 2 skipped on both hosts.
+- `spirvAsm/test`: 150 total, 0 failed, 146 passed, 4 skipped on both hosts.
+- `spirvVm/test` did not start on either host: the build first runs `native / nativeToolchain`, which needs cmake and the x86_64 podman toolchain image.
+- `ptxVm/test`, `ptxAsm/test`, `sassAsm/test`, `nvidia/test`, `sassVm/test`, and `amdgpuVm/test` all pass with no failures on the Orange Pi. One batch `ptxVm/test` run reported 1394 passed but silently omitted `HardwareTableSuite`, which passes 5501 of 5501 when run alone; the cause is not understood yet, so the batch total is not trusted until it is.
+
+Native on the Orange Pi, with the node's gcc 16.2.1 and a user-level CMake 3.31.10 and Ninja 1.13.2:
+
+- With `BUILD_TESTING=ON`, configure fails in `native/cmake/Tools.cmake:40` (`cannot extract rocminfo`): `:38` runs `dpkg-deb`, which Fedora does not have, and the pinned packages are amd64 anyway.
+- With `BUILD_TESTING=OFF`, configure succeeds and the DSO build reaches 50 of 113 compile steps before failing on the CUDA shim. GCC 16's libstdc++ triggers `-Wtemplate-body` in `/usr/include/c++/16/format` and `-Werror=maybe-uninitialized` at `native/cuda/src/runtime.cpp:1739` (`toolsSubscriber`), so `cc1plus` stops on `-Werror`. The shipped image uses Clang 23 with hermetic libc++, which does not produce these warnings, so the failure is a host-compiler difference rather than an intrinsics problem.
+
+## Design
+
+The host architecture should be a parameter of the toolchain, not a fork of the build. Three layers stay separate.
+
+### Sysroot and toolchain image
+
+- Parameterise the sysroot stage by triple, as `~/polyregion/sysroot/Dockerfile` does with `RHEL_TRIPLE` and `GNU_TRIPLE` (`~/polyregion/sysroot/build.sh:8-12` maps x86_64, aarch64, ppc64le, riscv64, and arm to their triples), and by the architecture's AlmaLinux repository. The glibc floor is a property of the sysroot, so each architecture gets its own sysroot tree in the image.
+- Unpack the LLVM release for the host architecture. LLVM publishes `Linux-X64` and `Linux-ARM64` (and other) archives; the tools pin chooses the archive per architecture, and the hermetic libc++ build targets the same triple.
+- Rename the native toolchain files to `linux-<arch>-libcxx.cmake`, set `CMAKE_SYSTEM_PROCESSOR` and `--target` from the arch, and choose the file in `build.sbt` from `sys.props("os.arch")`. Polyregion already keeps one toolchain file per target (`~/polyregion/native/toolchains/linux-clang-aarch64.cmake`, `-ppc64le`, `-riscv64`, `darwin-clang-arm64.cmake`, `windows-msvc-arm64.cmake`).
+- Add the target architecture to the container image tag, so a mixed-architecture cache cannot reuse the wrong image.
+
+### Native build
+
+- The sources need no intrinsics port. Linux aarch64 should build as it does on x86_64 once the toolchain is multi-arch.
+- `native/cmake/Tools.cmake` should select the vendor tool package by architecture, or omit the discovery tools where no package exists. The tests that exercise them should report the omission, not fail.
+- macOS needs a Darwin port of the Linux-specific code: `/proc` readers, `prctl`, `memfd_create`, `SYS_newfstatat`, `MAP_FIXED_NOREPLACE`, and the `.so` naming and `LD_*` launch variables. This is the largest native item.
+- Windows needs a DLL build and a process and socket layer. The conformance driver's `fork`/`exec` process layer (`conformance/src/process.cpp`) needs a Windows implementation.
+
+### JVM and tests
+
+- `spirvVm` and the server tests should take `GEMSTONE_NATIVE_DIR` from the environment when it is set, and only force `native / nativeArtifact` when it is not (`build.sbt:517`, `:660`). That lets pure suites run on a host without the toolchain image while keeping the native-dependent suites honest.
+- `HostMemoryMirror` should use the host page size (for example `Unsafe.pageSize()`), not a constant 4096.
+- Bitwuzla should be built for aarch64 (it builds from source) or the suites keep skipping.
+
+### Conformance
+
+- Each architecture's conformance matrix follows the vendor stacks that exist there. The emulator can run prebuilt artifacts on any host because the artifacts' GPU code is host-independent, but the host executable in each artifact is not, so only routes whose artifacts were built for that host can run.
+- Linux aarch64: CUDA arm64 SBSA is the one full vendor route; OpenCL and Vulkan may follow if arm64 ICDs and toolchains exist. ROCm, oneAPI SYCL, Level Zero, and NVHPC OpenACC have no aarch64 toolchains, so their routes stay x86_64-only.
+- macOS arm64: OpenCL (deprecated by Apple) and Vulkan through MoltenVK are the only possible routes; there is no CUDA, ROCm, SYCL, Level Zero, or OpenACC.
+- Windows x86_64: CUDA, HIP, SYCL, OpenCL, Vulkan, and Level Zero all exist, so the route matrix could match Linux once the driver and native shims build; OpenACC through NVHPC does not exist on Windows.
+- ppc64le: CUDA on Power is the only GPU stack likely to exist (the ac922 has four V100s), so only the CUDA routes, and only if the pinned CUDA release still ships ppc64le.
+
+### CI
+
+- Add an `ubuntu-24.04-arm` runner for the JVM matrix and the native build, mirroring polyregion's matrix (`~/polyregion/.github/workflows/linux-build.yaml`). Polyregion builds each architecture on its own runner (arm64 and x86_64 Linux, arm64 and x86_64 macOS, amd64 and arm64 Windows) instead of cross-compiling for the native legs, and keeps the cross builds (`cross-build.yaml`) for the architectures it has no runner for.
+- Keep the conformance matrix on x86_64 for the full profile, and give aarch64 a reduced profile with the routes that exist there.
+- macOS and Windows runners cover their JVM matrices first; native jobs follow when the ports land.
+
+## Steps
+
+### 1. Linux aarch64 JVM (small, about 1 to 3 days)
+
+- Run the JVM matrix on `ubuntu-24.04-arm` and fix `spirvVm` and server test wiring so pure suites do not need the toolchain image.
+- Measured today: `core` and `spirvAsm` pass on the Orange Pi with the same counts as macOS arm64.
+- Blocks: none for the JVM; `spirvVm` and server tests wait for step 2 or the wiring fix.
+
+### 2. Linux aarch64 native toolchain (medium, about 1 to 2 weeks)
+
+- Add the aarch64 sysroot, the aarch64 LLVM tools archive, the aarch64 libc++ runtime, and the `linux-aarch64-libcxx.cmake` toolchain file.
+- Blocked by: the x86_64-only `conformance/Containerfile` stages and the pinned LLVM/tools archives.
+
+### 3. Linux aarch64 native build and tests (medium, about 1 week)
+
+- Configure and build `native/` with the node's own compiler outside the image, then run `native/test`, and record the first failure per component.
+- Blocked by: step 2 for the shipped toolchain; the amd64 vendor tool packages for the discovery tests.
+
+### 4. Linux aarch64 conformance (large, about 4 to 8 weeks)
+
+- Add per-architecture image tags and base images, then enable the CUDA SBSA route and whatever OpenCL/Vulkan toolchains exist on arm64.
+- Blocked by: ROCm, oneAPI, Level Zero, and NVHPC not shipping aarch64; the oneAPI-based OpenCL compiler is x86_64-only.
+
+### 5. macOS arm64 (medium to large)
+
+- JVM first: the measured `core` and `spirvAsm` runs already pass on the M2; add a macOS CI job.
+- Native shims need the Darwin port described above; conformance is limited to OpenCL and MoltenVK.
+- Effort: JVM days, native about 2 to 4 weeks, conformance weeks.
+- Blocked by: the Linux-specific native code and the `.so`/`LD_*` server launch model.
+
+### 6. Windows x86_64 (large)
+
+- JVM first, then the DLL and process layer for the native shims, then the conformance driver.
+- Effort: JVM about 1 week, native about 4 to 8 weeks.
+- Blocked by: the POSIX process layer, `fork`, `/proc`, and the `.so` naming.
+- Conformance routes that can exist: CUDA, HIP, SYCL, OpenCL, Vulkan, and Level Zero (all ship Windows toolchains), once the driver runs there.
+
+### 7. ppc64le (medium)
+
+- JVM and native build on the ac922, mainly to use its four V100s for sm_70 ground truth.
+- Effort: about 2 to 4 weeks.
+- Blocked by: JDK availability, no ROCm or oneAPI, and uncertain CUDA ppc64le support in the pinned release.
+- Conformance routes that can exist: CUDA only.
+
+## Checks
+
+- JVM: `core/test` and `spirvAsm/test` must pass with no failures on each aarch64 host; `spirvVm/test` must run without the toolchain image.
+- Native: `native/build` and `native/test` in the multi-arch toolchain image, plus `native/lint`.
+- Conformance: `conformance/test` on x86_64, and `emulate --prebuilt` on aarch64 for the routes that exist.
+- Failures stay red: a suite that cannot run on a host is reported as blocked, not skipped or expected-failed.
+
+## Risks
+
+- Vendor GPU support is the limit for conformance. ROCm and oneAPI have no aarch64 builds, so most AMD and Intel routes cannot be built on aarch64 at all.
+- 64 KiB page aarch64 kernels break 4 KiB assumptions in `HostMemoryMirror` and in the native guest window.
+- The shared NFS caches and the x86_64 podman images are easy to reuse on the wrong architecture; the image tag must include the platform.
+- Windows and macOS need a process and dynamic-loader port, not just a compiler flag.
+- Effort estimates are rough; the conformance item dominates.
+
+## Non-goals
+
+- Running `codegen` on non-x86_64 hosts. The generated sources are checked in, and the SASS extraction needs x86_64 nvdisasm.
+- The full conformance matrix on aarch64, macOS, Windows, or ppc64le. Only the routes whose vendor stacks exist there are in scope.
+- 32-bit hosts and architectures without a vendor GPU stack.

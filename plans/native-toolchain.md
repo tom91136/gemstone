@@ -146,7 +146,7 @@ A false report is possible when a translation unit that mutates a container is n
 
 ## Non-goals
 
-- Architectures other than x86_64, although the polyregion recipe covers several.
+- Architectures other than x86_64 for now; `platform-support.md` covers the port plan, and the polyregion recipe covers several.
 - Raising the floor of vendor libraries.
 - A static glibc.
 
