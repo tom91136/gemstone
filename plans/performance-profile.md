@@ -1,6 +1,6 @@
 # Performance Profile Model
 
-Status: F0, F1 and F2 are done as recorded in `performance-profile-resume.md`, F3 is done in `cost-model.md`, and F4 is done as an offline timing replay (`core/.../profile/TimingReplay.scala`, `TimingReport.scala`), validated by timing pipelined cp.async kernels on the RTX 4060 Ti. Nsight Compute warp-state sampling is not available in this environment (ncu 2022.1.1 predates sm_89), so that half of the F4 validation stays open. F5 is not started. Everything this work needs to know about the repository is in this file; "What already exists" summarises the machine semantics it builds on.
+Status: F0, F1 and F2 are done as recorded in `performance-profile-resume.md`, F3 is done in `cost-model.md`, and F4 is done as an offline timing replay (`core/.../profile/TimingReplay.scala`, `TimingReport.scala`), validated by timing pipelined cp.async kernels on the RTX 4060 Ti. Nsight Compute warp-state sampling is not available in this environment (ncu 2022.1.1 predates sm_89), so that half of the F4 validation stays open. F5 is partly done: the sm_90 and sm_100 family tables are audited with their provenance recorded, `profile` and `timing` share their target and output flags with pinned JSON schemas, and every simplification of F0 to F4 is listed below; F5 stays open where no reachable hardware or offline document can settle an estimate. Everything this work needs to know about the repository is in this file; "What already exists" summarises the machine semantics it builds on.
 
 ## Goal
 
@@ -159,9 +159,37 @@ Open in this phase:
 ### F5: more architectures and polish
 
 - Tables for sm_90 and sm_100 from documented values and any lab data already collected. New lab runs only by agreement.
+  Done as an audit: sm_90's rates are documented or published and only its chip revision is an estimate; sm_100 and its derivatives keep the Blackwell tensor rate (a recalled B200 peak), their latencies (the H800 row of Luo et al. as a Hopper-class order), and the B200 memory row, while sm_120 and sm_121 publish their L2 and DRAM latency from the RTX 5080 and estimate shared and L1.
+  Open: no document available offline settles the recalled values, and no sm_90 or sm_100 card is in the fleet.
 - Tables for other AMDGPU targets as probes allow.
+  Open: the node cards (gfx1034 and gfx1103 on z16, gfx1010 on bc250) have no HIP toolchain or runtime outside this workstation, so the timing probe cannot be built or run there; the workstation's gfx1036 is already probed.
+  The old NVIDIA cards are in the same position: the nodes have no CUDA toolkit, the GT 710 needs the 7950x's single slot and an R470 driver, and ac922 is ppc64le so it must build on the box.
 - CLI and JSON schema stabilisation. Done: `profile` and `timing` take the same target and output flags (`--architecture`, `--stream`, `--replay`, `--json <file>`), both reports document their JSON field list, and each is pinned by a golden JSON test.
-- Documentation of every simplification.
+- Documentation of every simplification. Done: see Simplifications below.
+
+## Simplifications
+
+Every place where the F0 to F4 model departs from the hardware, one sentence each.
+
+- The event stream records subgroup issues and their memory accesses, not hardware performance counters, so stall reasons are the replay's inference from dependencies, issue slots, pipe occupancy and waits.
+- Tables are typed Scala data with a `Source` per value rather than the `perf/*.tsv` files this plan sketched, so provenance cannot drift from the number.
+- In the VM, asynchronous work completes at issue; overlap between a transfer and compute exists only in the offline replay.
+- Caches are modelled by sector, line and latency tier rather than as exact replacement policies, which is a stated non-goal.
+- The profiler groups lanes into subgroup issues by issue ordinal, and for SPIR-V by per-lane occurrence when every issue has one lane.
+- Occupancy follows the `cuda_occupancy.h` algorithm generalised to RDNA2, and the shared-memory limit is compared only where the driver grants the full carveout, since it shrinks the carveout when shared memory does not bind.
+- PTX occupancy counts module-level `.shared` that the entry point may not use, and SPIR-V counts every `Workgroup` variable in the module.
+- Register pressure is backward liveness over each subgroup's recorded issue sequence in 32-bit register units, a static view rather than a time-weighted hardware sample.
+- Device-side child launches are not reported, so occupancy covers top-level launches only.
+- Cost tables are per instruction class rather than per instruction form, so every form of a class costs the same.
+- Most AMDGPU cost tables are estimate-only: the issue, FMA and ALU rates are recalled from whitepapers, the MUFU rate is assumed at a quarter of FP32, and the FP64 ratios are recalled or assumed, with probed or published values only on gfx1036, gfx1150 and gfx90a.
+- A finding's cycles come from the architecture's throughput bound rather than from the replay, so they are an upper-bound estimate of the cycles the resource spends.
+- The replay's scheduler is round robin over ready units per partition rather than the hardware's exact policy, so only rankings and relative magnitudes are claimed.
+- The asynchronous copy engine is modelled with the L1 latency floor and the compute block issues one instruction per cycle, so absolute replay cycles are low; the gap is recorded rather than fitted.
+- `Architecture.issueOrder` is the only front-end control the replay uses, while `branchRedirect`, `pipeRestart` and `waveIssueCycles` apply only in the static block analysis, because the recorded stream marks no back-edges, loop extents or waves.
+- `mbarrier.try_wait`'s timeout operand is parsed but not carried into VMIR, so the replay models a bounded wait that nothing emits yet.
+- Wait counters come from one `LaunchObserver` enum, so the AMDGPU VM reports scalar memory accesses as vector global ones, and an `s_waitcnt lgkmcnt(0)` after a scalar load does not block the replay.
+- Warp-state sampling validation is unavailable because ncu 2022.1.1 predates sm_89, so F4 is validated by timing cp.async pipelines against `clock64` rows on the RTX 4060 Ti at a 25 percent tolerance.
+- The memory model serves a request at a fixed tier latency plus a bandwidth-limited service time, not a queueing model of the memory system.
 
 ## Checks for every task
 
