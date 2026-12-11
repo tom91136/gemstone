@@ -34,6 +34,13 @@ rm -rf "$target"
 PIP_DISABLE_PIP_VERSION_CHECK=1 "$target/bin/python" -m pip install --no-index --find-links "$wheels" --no-deps \
   --no-compile -r "$requirements"
 
+home=$(sed -n 's/^home = //p' "$target/pyvenv.cfg")
+executable=$(sed -n 's/^executable = //p' "$target/pyvenv.cfg")
+ln -sfn "$(realpath --relative-to="$target/bin" "$cache/$python_directory/bin/python3")" "$target/bin/python3"
+sed -i "s|^home = .*|home = $(realpath --relative-to="$target/bin" "$home")|; \
+s|^executable = .*|executable = $(realpath --relative-to="$target/bin" "$executable")|; \
+/^command = /d" "$target/pyvenv.cfg"
+
 site_packages=$("$target/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 site_packages=${site_packages#"$target"/}
 if [ -d "$target/$site_packages/nvidia/cu13/nvvm" ]; then
