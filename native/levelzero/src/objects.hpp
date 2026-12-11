@@ -125,18 +125,15 @@ struct Device final : Handle {
   Device() : Handle(HandleKind) {}
   std::atomic<bool> lost{false};
 };
-inline std::atomic<uint64_t> nextContextId{1};
 struct Context final : Handle {
   static constexpr Kind HandleKind = Kind::Context;
-  Context() : Handle(HandleKind), id(nextContextId.fetch_add(1, std::memory_order_relaxed)) {}
-  uint64_t id;
+  Context() : Handle(HandleKind) {}
   std::vector<Device *> devices;
 };
 struct EventPool final : Handle {
   static constexpr Kind HandleKind = Kind::EventPool;
   EventPool(Context *contextValue, ze_event_pool_flags_t value)
-      : Handle(HandleKind), contextId(contextValue->id), context(contextValue), flags(value) {}
-  uint64_t contextId;
+      : Handle(HandleKind), context(contextValue), flags(value) {}
   HandleUse<Context> context;
   ze_event_pool_flags_t flags;
   std::vector<Device *> devices;

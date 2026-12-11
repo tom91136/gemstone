@@ -510,16 +510,13 @@ ze_result_t append(CommandList *list, CommandAction command, std::function<void(
   return ZE_RESULT_SUCCESS;
 }
 
-ze_result_t retainCommandEvents(Context *context, ze_event_handle_t signalHandle, uint32_t waitCount, ze_event_handle_t *waitHandles,
-                                CommandSignal &signal, EventUses &waits) {
+ze_result_t retainCommandEvents(ze_event_handle_t signalHandle, uint32_t waitCount, ze_event_handle_t *waitHandles, CommandSignal &signal,
+                                EventUses &waits) {
   const auto waitResult = retainEvents(waitCount, waitHandles, waits);
   if (waitResult != ZE_RESULT_SUCCESS) return waitResult;
   const auto signalResult = retainSignal(signalHandle, signal);
   if (signalResult != ZE_RESULT_SUCCESS) return signalResult;
   signal.waits = waits;
-  if ((signal && signal.event->pool->contextId != context->id)
-      || (waits->events ^ exists([context](const HandleUse<Event> &event) { return event->pool->contextId != context->id; })))
-    return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   return ZE_RESULT_SUCCESS;
 }
 
@@ -1180,7 +1177,7 @@ ze_result_t ZE_APICALL listBarrier(ze_command_list_handle_t handle, ze_event_han
   EventUses retainedWaits;
   auto *list = cast<CommandList>(handle);
   if (!list) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   return append(list, [waits = retainedWaits] { return waitDependencies(waits); }, {}, retainedSignal);
 }
@@ -1199,7 +1196,7 @@ ze_result_t ZE_APICALL listMemoryRangesBarrier(ze_command_list_handle_t handle, 
   }
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   return append(list, [waits = retainedWaits] { return waitDependencies(waits); }, {}, retainedSignal);
 }
@@ -1216,7 +1213,7 @@ ze_result_t ZE_APICALL listWriteGlobalTimestamp(ze_command_list_handle_t handle,
   if (!destination) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   const auto lifetime = std::make_shared<std::vector<AllocationRef>>();
   if (auto allocation = retainAllocation(destination, sizeof(uint64_t))) lifetime->push_back(std::move(allocation));
@@ -1241,7 +1238,7 @@ ze_result_t ZE_APICALL listQueryKernelTimestamps(ze_command_list_handle_t handle
   handles.insert(handles.end(), waits, waits + waitCount);
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, count + waitCount, handles.data(), retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, count + waitCount, handles.data(), retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   const auto lifetime = std::make_shared<std::vector<AllocationRef>>();
   std::vector<ze_kernel_timestamp_result_t *> targets;
@@ -1277,7 +1274,7 @@ ze_result_t listCopyInContext(ze_command_list_handle_t handle, void *destination
     return ZE_RESULT_ERROR_INVALID_SIZE;
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   auto destinationAllocation = retainAllocation(destination, size);
   auto sourceAllocation = retainAllocation(source, size);
@@ -1393,7 +1390,7 @@ ze_result_t ZE_APICALL listCopyRegion(ze_command_list_handle_t handle, void *des
   }
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   const auto lifetime = std::make_shared<std::vector<AllocationRef>>();
   if (sourceAllocation) lifetime->push_back(std::move(sourceAllocation));
@@ -1423,7 +1420,7 @@ ze_result_t ZE_APICALL listFill(ze_command_list_handle_t handle, void *destinati
   std::vector<uint8_t> const copiedPattern(static_cast<const uint8_t *>(pattern), static_cast<const uint8_t *>(pattern) + patternSize);
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   const auto allocationLifetime = std::make_shared<std::vector<AllocationRef>>();
   if (destinationAllocation) allocationLifetime->push_back(std::move(destinationAllocation));
@@ -1470,7 +1467,6 @@ ze_result_t ZE_APICALL listSignal(ze_command_list_handle_t handle, ze_event_hand
   CommandSignal retainedSignal;
   const auto retained = retainSignal(signal, retainedSignal);
   if (retained != ZE_RESULT_SUCCESS) return retained;
-  if (retainedSignal && retainedSignal.event->pool->contextId != list->context->id) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   return append(list, [] { return ZE_RESULT_SUCCESS; }, {}, retainedSignal);
 }
 ze_result_t ZE_APICALL listWait(ze_command_list_handle_t handle, uint32_t count, ze_event_handle_t *events) {
@@ -1479,8 +1475,6 @@ ze_result_t ZE_APICALL listWait(ze_command_list_handle_t handle, uint32_t count,
   EventUses retainedEvents;
   const auto retained = retainEvents(count, events, retainedEvents);
   if (retained != ZE_RESULT_SUCCESS) return retained;
-  if (retainedEvents->events ^ exists([list](const HandleUse<Event> &event) { return event->pool->contextId != list->context->id; }))
-    return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   return append(
       list, [events = retainedEvents] { return waitDependencies(events); }, {}, CommandSignal{.event = {}, .waits = retainedEvents});
 }
@@ -1489,7 +1483,6 @@ ze_result_t ZE_APICALL listResetEvent(ze_command_list_handle_t handle, ze_event_
   if (!list) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   auto *event = cast<Event>(eventHandle);
   if (!event) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
-  if (event->pool->contextId != list->context->id) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   return append(list, [event = HandleUse<Event>(event)] {
     std::scoped_lock const lock(event->mutex);
     event->signalled = false;
@@ -1738,7 +1731,7 @@ ze_result_t recordLaunch(ze_command_list_handle_t handle, ze_kernel_handle_t ker
                  kernel->groupY, kernel->groupZ, copiedGroups.groupCountX, copiedGroups.groupCountY, copiedGroups.groupCountZ);
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   KernelLaunch launch = snapshotLaunch(kernel);
   const auto kernelLifetime = launch.lifetime;
@@ -1786,7 +1779,7 @@ ze_result_t ZE_APICALL listImmediateAppendCommandLists(ze_command_list_handle_t 
   }
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(target->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   // The immediate list adopts the recorded commands; cancellation must also
   // complete child events when an earlier immediate command has failed.
@@ -1825,7 +1818,7 @@ ze_result_t ZE_APICALL listLaunchMultipleIndirect(ze_command_list_handle_t handl
   if (auto allocation = retainAllocation(groups, maxCount * sizeof(*groups))) allocationLifetime->push_back(std::move(allocation));
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   const auto lifetimes = std::make_shared<std::vector<std::shared_ptr<HandleUse<Kernel>>>>();
   for (const auto &launch : launches)
@@ -2334,7 +2327,7 @@ ze_result_t appendImageCopy(ze_command_list_handle_t listHandle, const ImageCopy
     return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   CommandSignal retainedSignal;
   EventUses retainedWaits;
-  const auto retained = retainCommandEvents(list->context.get(), signal, waitCount, waits, retainedSignal, retainedWaits);
+  const auto retained = retainCommandEvents(signal, waitCount, waits, retainedSignal, retainedWaits);
   if (retained != ZE_RESULT_SUCCESS) return retained;
   const size_t pixelBytes = target ? target->pixelBytes : origin->pixelBytes;
   const size_t rowBytes = static_cast<size_t>(destinationBox.width) * pixelBytes;

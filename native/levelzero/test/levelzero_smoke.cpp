@@ -812,7 +812,7 @@ TEST_CASE("Level Zero facade smoke test", "[level-zero]") {
   staleListDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_LIST_DESC;
   ze_command_list_handle_t staleList = nullptr;
   REQUIRE((zeCommandListCreate(replacementContext, device, &staleListDesc, &staleList) == ZE_RESULT_SUCCESS));
-  REQUIRE((zeCommandListAppendSignalEvent(staleList, staleEvent) == ZE_RESULT_ERROR_INVALID_ARGUMENT));
+  REQUIRE((zeCommandListAppendSignalEvent(staleList, staleEvent) == ZE_RESULT_SUCCESS));
   REQUIRE((zeCommandListDestroy(staleList) == ZE_RESULT_SUCCESS));
   REQUIRE((zeContextDestroy(replacementContext) == ZE_RESULT_SUCCESS));
   REQUIRE((zeEventDestroy(staleEvent) == ZE_RESULT_SUCCESS));
@@ -2550,5 +2550,62 @@ TEST_CASE("Level Zero host and event timestamps share the raw monotonic clock th
 
   REQUIRE(zeEventDestroy(event) == ZE_RESULT_SUCCESS);
   REQUIRE(zeEventPoolDestroy(pool) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero accepts an event from another live context on an immediate list", "[level-zero][events]") {
+  const auto handles = createContext();
+  const auto other = createContext();
+  auto *const list = immediateListOn(handles, 0, ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS);
+  ze_event_pool_desc_t poolDesc{};
+  poolDesc.stype = ZE_STRUCTURE_TYPE_EVENT_POOL_DESC;
+  poolDesc.flags = ZE_EVENT_POOL_FLAG_HOST_VISIBLE;
+  poolDesc.count = 1;
+  ze_event_pool_handle_t pool = nullptr;
+  REQUIRE(zeEventPoolCreate(other.context, &poolDesc, 0, nullptr, &pool) == ZE_RESULT_SUCCESS);
+  auto *const event = poolEvent(pool, 0);
+  ze_host_mem_alloc_desc_t hostDesc{};
+  hostDesc.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  REQUIRE(zeMemAllocHost(handles.context, &hostDesc, 64, 1, &memory) == ZE_RESULT_SUCCESS);
+  const uint8_t pattern = 0x5a;
+  REQUIRE(zeCommandListAppendMemoryFill(list, memory, &pattern, 1, 64, event, 0, nullptr) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeEventHostSynchronize(event, 5'000'000'000ULL) == ZE_RESULT_SUCCESS);
+  for (size_t index = 0; index < 64; ++index)
+    CHECK(static_cast<uint8_t *>(memory)[index] == pattern);
+
+  REQUIRE(zeMemFree(handles.context, memory) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeEventDestroy(event) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeEventPoolDestroy(pool) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeCommandListDestroy(list) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(other.context) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero fills after waiting on an empty fill's event", "[level-zero][events]") {
+  const auto handles = createContext();
+  auto *const list = immediateListOn(handles, 0, ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS);
+  auto *const pool = hostPool(handles, 2);
+  ze_event_handle_t gate = poolEvent(pool, 0);
+  auto *const done = poolEvent(pool, 1);
+  ze_device_mem_alloc_desc_t deviceDesc{};
+  deviceDesc.stype = ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC;
+  ze_host_mem_alloc_desc_t hostDesc{};
+  hostDesc.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  REQUIRE(zeMemAllocShared(handles.context, &deviceDesc, &hostDesc, 512, 1, handles.device, &memory) == ZE_RESULT_SUCCESS);
+  std::memset(memory, 0, 512);
+  const int pattern = 0x8;
+  REQUIRE(zeCommandListAppendMemoryFill(list, memory, &pattern, sizeof(pattern), 0, gate, 0, nullptr) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeCommandListAppendMemoryFill(list, memory, &pattern, sizeof(pattern), 512, done, 1, &gate) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeEventHostSynchronize(done, 5'000'000'000ULL) == ZE_RESULT_SUCCESS);
+  for (size_t index = 0; index < 512; ++index)
+    CHECK(static_cast<uint8_t *>(memory)[index] == (index % sizeof(pattern) == 0 ? 0x8 : 0x0));
+
+  REQUIRE(zeMemFree(handles.context, memory) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeEventDestroy(done) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeEventDestroy(gate) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeEventPoolDestroy(pool) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeCommandListDestroy(list) == ZE_RESULT_SUCCESS);
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
