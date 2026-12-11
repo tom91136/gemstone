@@ -501,4 +501,83 @@ class StrictSuite extends Suite {
     buffers.launch(globalRead, "gread", None)
     assertEquals(GlobalInitCheck.created, before)
   }
+
+  private def promised(body: String): Module = spv"""
+    OpCapability Shader
+    $openCL
+    OpEntryPoint Kernel %main "promise"
+    OpExecutionMode %main LocalSize 1 1 1
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %fn = OpTypeFunction %void %uint_ptr %uint_ptr
+    %seven = OpConstant %uint 7
+    %main = OpFunction %void None %fn
+    %src = OpFunctionParameter %uint_ptr
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    $body
+    OpReturn
+    OpFunctionEnd
+  """
+
+  private def runPromised(module: Module, source: Long >= 0, target: Long >= 0, strict: Option[StrictMonitor]): Unit = {
+    val memory = RegionMemory()
+    val region = memory.allocate(8L)
+    assertEquals(
+      execute(
+        load(module).value,
+        task(
+          "promise",
+          Vec(buffer(region, source, Some(4L)), buffer(region, target, Some(4L))),
+          local = testDimensions(1)
+        ),
+        memory,
+        TaskControl(strict = strict)
+      ),
+      Right(())
+    )
+  }
+
+  private val alignedLoad = promised("""
+    %value = OpLoad %uint %src Aligned 4
+    OpStore %out %value
+  """)
+
+  private val alignedStore = promised("""
+    OpStore %out %seven Aligned 4
+  """)
+
+  private val alignedCopy = promised("""
+    OpCopyMemory %out %src Aligned 4 Aligned 4
+  """)
+
+  test("a load that breaks its Aligned memory operand reports a misaligned access") {
+    val checked = monitor()
+    runPromised(alignedLoad, 2L, 0L, Some(checked))
+    assertEquals(checked.reports.map(_.kind), Vector(StrictMonitor.Kind.Misaligned))
+  }
+
+  test("a load that meets its Aligned memory operand reports nothing") {
+    val checked = monitor()
+    runPromised(alignedLoad, 4L, 0L, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a store that breaks its Aligned memory operand reports a misaligned access") {
+    val checked = monitor()
+    runPromised(alignedStore, 0L, 2L, Some(checked))
+    assertEquals(checked.reports.map(_.kind), Vector(StrictMonitor.Kind.Misaligned))
+  }
+
+  test("a copy checks the Aligned memory operand of each pointer") {
+    val checked = monitor()
+    runPromised(alignedCopy, 2L, 2L, Some(checked))
+    assertEquals(checked.detected, 2L)
+    assertEquals(checked.reports.size, 1)
+  }
+
+  test("with strict off a misaligned access runs and reports nothing") {
+    runPromised(alignedLoad, 2L, 0L, None)
+  }
 }

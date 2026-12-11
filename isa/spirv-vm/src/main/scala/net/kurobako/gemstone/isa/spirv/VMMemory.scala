@@ -343,6 +343,21 @@ private object VMMemory {
       result
     }
 
+    /** Reports a pointer that breaks the alignment its instruction promised for it. */
+    def promisedAlignment(pointer: Pointer, alignment: Int): Unit =
+      if (strict != null && alignment > 1 && pointer.address % alignment.toLong != 0L)
+        strict.nn.report(
+          StrictMonitor.Finding(
+            StrictMonitor.Kind.Misaligned,
+            kernel,
+            group,
+            lane,
+            None,
+            pc.toLong,
+            s"address 0x${java.lang.Long.toHexString(pointer.address)} is not aligned to $alignment"
+          )
+        )
+
     private def storage(address: Long): Array[Byte] | Null = aperture(address) match {
       case PrivateAperture   => invocation.bytes
       case WorkgroupAperture => workgroup
