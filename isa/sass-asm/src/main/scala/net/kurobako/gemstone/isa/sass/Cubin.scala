@@ -85,6 +85,8 @@ object Cubin {
     val ConstantDisplacement     = 0x42L
     val MovSharedImmediate       = 0x37L
     val UMovConstantImmediate    = 0x3bL
+    val RelocatorLow             = 0x44L
+    val RelocatorHigh            = 0x45L
     val FunctionDescriptorLow32  = 0x3eL
     val FunctionDescriptorHigh32 = 0x3fL
 
@@ -285,6 +287,15 @@ object Cubin {
                         operand = Option.when(relocation.kind.raw == RelocationKind.SharedCopyDisplacement)(0)
                       )
                     case _
+                        if relocation.kind.raw == RelocationKind.RelocatorLow ||
+                          relocation.kind.raw == RelocationKind.RelocatorHigh =>
+                      for {
+                        _ <- check(
+                          instruction.mnemonic.raw == "NOP" || instruction.mnemonic.raw == "YIELD",
+                          s"cubin relocator slot holds ${instruction.mnemonic.raw}, not a NOP or YIELD"
+                        )
+                      } yield TextRelocation(kernel.name, 0L, high = false, relocator = true)
+                    case _
                         if relocation.kind.raw == RelocationKind.ConstantOffset ||
                           relocation.kind.raw == RelocationKind.ConstantDisplacement =>
                       for {
@@ -376,7 +387,8 @@ object Cubin {
               }
             } yield resolved
         }.flatMap { entries =>
-          check(entries.map(_._1).distinct.size == entries.size, "overlapping cubin text relocations")
+          val shared = entries.groupBy(_._1).filter(_._2.size > 1)
+          check(shared.values.forall(_.forall(_._2.relocator)), "overlapping cubin text relocations")
             .map(_ => entries.toMap)
         }
       }
@@ -397,7 +409,8 @@ object Cubin {
       constant: Option[Long] = None,
       value: Option[Long] = None,
       replace: Boolean = false,
-      operand: Option[Int] = None
+      operand: Option[Int] = None,
+      relocator: Boolean = false
   )
 
   private val ConstantSection = "\\.nv\\.constant[1-9][0-9]*(?:\\..*)?".r

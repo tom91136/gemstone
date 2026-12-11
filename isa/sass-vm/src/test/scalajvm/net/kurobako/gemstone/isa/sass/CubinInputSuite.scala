@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.sass
 
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.isa.sass.asm.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
@@ -68,5 +69,33 @@ class CubinInputSuite extends Suite {
         )
       finally program.close()
     }
+  }
+
+  test("a loader-selected YIELD slot is scheduling only") {
+    val module   = Cubin.decode(cubin("hecbench_threadfence.0.sm_89.cubin")).value
+    val kernel   = module.kernels.find(_.name == "_Z3sumPKfiPjPVf").getOrElse(fail("missing sum kernel"))
+    val function = Cubin.function(module, kernel).fold(fail(_), identity)
+    val slot     = function.instructions.indexWhere(_.address.raw == 0x390)
+    assert(slot >= 0, "no instruction at the relocator slot")
+    assert(Set("NOP", "YIELD")(function.instructions(slot).mnemonic.raw), function.instructions(slot).mnemonic.raw)
+    val nop     = Listing.program("NOP").value.instructions.head
+    val patched = function.copy(instructions =
+      function.instructions.updated(slot, nop.copy(address = function.instructions(slot).address))
+    )
+    def observed(decoded: DecodedFunction) = {
+      val program = new LoadedProgram(module, Map(kernel.name -> Vec(decoded)), Workgroups.Sequential, _ => None)
+      try
+        (
+          program.staticCode(kernel.name).fold(error => fail(error.message.raw), _._2),
+          program.staticTiming(kernel.name).fold(error => fail(error.message.raw), identity)
+        )
+      finally program.close()
+    }
+    val (uses, timing)               = observed(function)
+    val (patchedUses, patchedTiming) = observed(patched)
+    assertEquals(uses, patchedUses)
+    def shown(row: StaticTiming.Row): String = s"${row.offset} ${row.pipe} ${row.schedule} ${row.memory}"
+    val changed = timing.zip(patchedTiming).zipWithIndex.filter((pair, _) => shown(pair._1) != shown(pair._2))
+    assert(changed.forall((_, index) => index == 0x390 / 16), changed)
   }
 }
