@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import java.util.concurrent.locks.ReentrantLock
+import net.kurobako.gemstone.PlatformPageSize
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.concurrent.*
@@ -22,7 +23,7 @@ class HostConcurrentAtomicSuite extends Suite {
 
   private val encoding = ProgramEncoding.PTXText
   private val base     = 0x10000000L
-  private val bytes    = 4096
+  private val bytes    = PlatformPageSize.bytes
 
   private class NativeMemory {
     private val lock    = ReentrantLock()

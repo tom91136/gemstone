@@ -24,11 +24,19 @@ import scala.collection.mutable
   * read stamped with the number current when it first missed may still use them, so that no rate of acquires keeps it
   * from its bytes. A reply that an acquire overtook answers only the reads begun before its batch was issued.
   */
-private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges: Int > 0 = 1024) {
-  private val pageSize = 4096
+private class HostMemoryMirror(
+    maxBatchBytes: Int >= 8 = 1048576,
+    maxBatchRanges: Int > 0 = 1024,
+    pageSize: Int > 0 = PlatformPageSize.bytes.unsafe[Int > 0]
+) {
+  require(
+    pageSize.raw == java.lang.Integer.highestOneBit(pageSize.raw),
+    s"page size must be a power of two: ${pageSize.raw}"
+  )
+  private val pageShift = java.lang.Integer.numberOfTrailingZeros(pageSize)
 
-  private def number(address: Long): Long = address >>> 12
-  private def offset(address: Long): Int  = (address & 4095L).toInt
+  private def number(address: Long): Long = address >>> pageShift
+  private def offset(address: Long): Int  = (address & (pageSize - 1).toLong).toInt
 
   // validity is byte-exact so that a fetch never replaces a byte another lane has written
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -118,7 +126,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
         pages.get(number).foreach { bits =>
           var index = bits.nextSetBit(offset)
           while (index >= 0 && index < offset + length) {
-            into.add((number << 12) + index.toLong)
+            into.add((number << pageShift) + index.toLong)
             index = bits.nextSetBit(index + 1)
           }
         }
@@ -297,7 +305,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
       }
 
     def unreadableTo(number: Long, offset: Int, length: Int, since: Long): Boolean =
-      unreadable.containsAny((number << 12) + offset.toLong, length) || since != AddressSpace.Now &&
+      unreadable.containsAny((number << pageShift) + offset.toLong, length) || since != AddressSpace.Now &&
         withdrawn.get(number).exists { kept =>
           val lost = kept.usable(since)
           lost.and(kept.unreadable)
@@ -318,7 +326,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
     }
 
     def requestPage(number: Long, from: Int, until: Int, waiting: Boolean): Unit = {
-      val base                                = number << 12
+      val base                                = number << pageShift
       def request(start: Int, end: Int): Unit = {
         missing.add(base + start.toLong, end - start)
         if (waiting) demanded.add(base + start.toLong, end - start)
@@ -339,7 +347,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
       allocation match {
         case None        => requestPage(number, 0, pageSize, waiting = false)
         case Some(range) =>
-          val base  = number << 12
+          val base  = number << pageShift
           val from  = math.max(range.address.raw, base) - base
           val until = math.min(range.address.raw + range.size.toLong, base + pageSize) - base
           if (from < until) requestPage(number, from.toInt, until.toInt, waiting = false)
@@ -363,7 +371,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
         else if (word == 2) page.words2.set(offset / 2)
         else page.words1.set(offset)
       }
-      val address = (number << 12) + offset.toLong
+      val address = (number << pageShift) + offset.toLong
       changed.add(address, length)
       if (unreadable.nonEmpty) unreadable.remove(address, length)
       retire(address, length)
@@ -387,7 +395,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
     // `limit` bounds the reads that may use the bytes an acquire overtook
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     def accept(number: Long, offset: Int, length: Int, values: Vec[Byte], consumed: Int, limit: Long): Unit = {
-      val base      = (number << 12) + offset.toLong
+      val base      = (number << pageShift) + offset.toLong
       val wanted    = rangeBits(offset, offset + length)
       val overtaken = stale.pages.getOrNull(number)
       if (overtaken != null) {
@@ -485,13 +493,13 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
         if (!dropped.isEmpty) {
           val kept = withdrawn.getOrElseUpdate(number, Withdrawn())
           kept.unreadable.or(kept.claim(acquire, dropped))
-          unreadable.remove((number << 12) + from.toLong, until - from)
+          unreadable.remove((number << pageShift) + from.toLong, until - from)
         }
       }
     }
 
     def invalidate(number: Long, offset: Int, length: Int, acquire: Long): Unit = {
-      issued.addMatching((number << 12) + offset.toLong, length, stale)
+      issued.addMatching((number << pageShift) + offset.toLong, length, stale)
       withdraw(number, offset, offset + length, acquire)
     }
 
@@ -621,8 +629,8 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
       val last    = range.address.raw + range.size.toLong
       var address = range.address.raw
       while (address < last) {
-        val number = address >> 12
-        val base   = number << 12
+        val number = address >> pageShift
+        val base   = number << pageShift
         val end    = math.min(base + pageSize, last)
         if (shardAt(number).changed.pages.contains(number))
           masks.getOrElseUpdate(number, java.util.BitSet(pageSize)).set((address - base).toInt, (end - base).toInt)
@@ -633,7 +641,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
       val shard = shardAt(number)
       shard.changed.pages.get(number).foreach { dirty =>
         shard.pages.get(number).foreach { page =>
-          val base                                                              = number << 12
+          val base                                                              = number << pageShift
           def expand(words: java.util.BitSet, width: Int in (1, 2, 4, 8)): Unit = {
             var index = words.nextSetBit(0)
             while (index >= 0) {
@@ -916,7 +924,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
       val bits = cursor.bits(number)
       if (bits != null) {
         val page = shardAt(number).pages(number)
-        val base = number << 12
+        val base = number << pageShift
         var from = bits.nextSetBit(0)
         while (from >= 0 && !full) {
           val until = bits.nextClearBit(from)
@@ -964,7 +972,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
     def close(): Unit = { flushRun(chunks, start, size); size = 0 }
     var number        = cursor.next()
     while (number >= 0 && !full && remaining > 0) {
-      val base = number << 12
+      val base = number << pageShift
       val bits = cursor.bits(number)
       if (bits != null) {
         var from = bits.nextSetBit(0)
@@ -1028,7 +1036,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
         val result = readRanges(Cursor(populated.map(_.missing)))
         result.foreach(range =>
           spans(range.address.raw, range.size)((number, offset, length, _) =>
-            shardAt(number).issued.add((number << 12) + offset.toLong, length)
+            shardAt(number).issued.add((number << pageShift) + offset.toLong, length)
           )
         )
         result
@@ -1063,7 +1071,7 @@ private class HostMemoryMirror(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges
     }
     result.foreach(range =>
       spans(range.address.raw, range.bytes.size)((number, offset, length, _) =>
-        shardAt(number).changed.remove((number << 12) + offset.toLong, length)
+        shardAt(number).changed.remove((number << pageShift) + offset.toLong, length)
       )
     )
     result

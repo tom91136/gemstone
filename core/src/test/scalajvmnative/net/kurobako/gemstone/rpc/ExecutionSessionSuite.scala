@@ -1012,7 +1012,7 @@ class ExecutionSessionSuite extends Suite {
         val initial = service.pollHostMemory(first).toOption.get
         assertEquals(initial.reads.size, 1)
         assertEquals(
-          service.supplyHostMemory(first, Vec(HostMemoryBytes(initial.reads.head.address, Vec[Byte](11)))),
+          service.supplyHostMemory(first, Vec(HostMemoryBytes(GuestAddress(0x1000L), Vec[Byte](11)))),
           Right(())
         )
         assert(firstRead.await(2, TimeUnit.SECONDS))
@@ -1024,7 +1024,7 @@ class ExecutionSessionSuite extends Suite {
           val batch = polling.get(2, TimeUnit.SECONDS).toOption.get
           assertEquals(batch.reads.size, 1)
           assertEquals(
-            service.supplyHostMemory(second, Vec(HostMemoryBytes(batch.reads.head.address, Vec[Byte](22)))),
+            service.supplyHostMemory(second, Vec(HostMemoryBytes(GuestAddress(0x1000L), Vec[Byte](22)))),
             Right(())
           )
         } finally release.countDown()

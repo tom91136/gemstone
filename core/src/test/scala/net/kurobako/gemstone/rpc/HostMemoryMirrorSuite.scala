@@ -16,14 +16,19 @@ class HostMemoryMirrorSuite extends Suite {
 
   private def at(address: Long): GuestAddress = GuestAddress(address)
 
-  private def page(address: Long): HostMemoryRange = HostMemoryRange(at(address), 4096)
+  private val PageSize: Int > 0 = 4096
+
+  private def fourK(maxBatchBytes: Int >= 8 = 1048576, maxBatchRanges: Int > 0 = 1024): HostMemoryMirror =
+    HostMemoryMirror(maxBatchBytes, maxBatchRanges, PageSize)
+
+  private def page(address: Long): HostMemoryRange = HostMemoryRange(at(address), PageSize)
 
   private def reply(ranges: Vec[HostMemoryRange], value: Byte = 1): Vec[HostMemoryBytes] =
     ranges.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(value)))
 
   test("executions cannot share pending reads or dirty bytes") {
-    val first  = HostMemoryMirror()
-    val second = HostMemoryMirror()
+    val first  = fourK()
+    val second = fourK()
     first.write(at(0x1000), Vec[Byte](9))
     assertEquals(second.read(StampedRead(at(0x1000), 1), None), None)
     assert(!first.hasPending)
@@ -36,15 +41,25 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a miss requests its page, so lanes in one page share a range and distant pages stay apart") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     for (offset <- 0 until 32) assertEquals(mirror.read(StampedRead(at(0x1000L + offset * 4), 4), None), None)
     assertEquals(mirror.requests(), Vec(page(0x1000L)))
     for (address <- List(0x20000L, 0x20010L, 0x90000L, 0x20000L)) mirror.read(StampedRead(at(address), 4), None)
     assertEquals(mirror.requests(), Vec(page(0x1000L), page(0x20000L), page(0x90000L)))
   }
 
+  test("pages follow the injected page size, as a 64 KiB host page would") {
+    val size: Int > 0 = 65536
+    val mirror        = HostMemoryMirror(pageSize = size)
+    for (offset <- 0 until 32) assertEquals(mirror.read(StampedRead(at(0x1000L + offset * 4), 4), None), None)
+    assertEquals(mirror.requests(), Vec(HostMemoryRange(at(0x0L), size)))
+    val apart = HostMemoryMirror(pageSize = size)
+    for (address <- List(0x20000L, 0x20010L, 0x90000L)) apart.read(StampedRead(at(address), 4), None)
+    assertEquals(apart.requests(), Vec(HostMemoryRange(at(0x20000L), size), HostMemoryRange(at(0x90000L), size)))
+  }
+
   test("sequential misses double the window up to the batch budget") {
-    val mirror  = HostMemoryMirror(maxBatchBytes = 32768)
+    val mirror  = fourK(maxBatchBytes = 32768)
     val windows = (0 until 6).foldLeft((0x10000L, Vector.empty[Long])) { case ((next, sizes), _) =>
       assertEquals(mirror.read(StampedRead(at(next), 4), None), None)
       val requested = mirror.requests()
@@ -56,7 +71,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a miss that skips a few pages of a scan still continues it") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x10000L), 4), None), None)
     assert(mirror.supply(reply(mirror.requests())).isRight)
     assertEquals(mirror.read(StampedRead(at(0x12010L), 4), None), None)
@@ -64,7 +79,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a retried miss does not widen the window again") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x10000L), 4), None), None)
     assert(mirror.supply(reply(mirror.requests())).isRight)
     for (_ <- 0 until 4) assertEquals(mirror.read(StampedRead(at(0x11000L), 4), None), None)
@@ -72,7 +87,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a read waits for its own bytes, not for the rest of their page") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1010), 4), None), None)
     assert(mirror.hasPending)
     assert(mirror.supply(Vec(HostMemoryBytes(at(0x1010), Vec[Byte](1, 2, 3, 4)))).isRight)
@@ -84,10 +99,10 @@ class HostMemoryMirrorSuite extends Suite {
 
   test("a read in a registered allocation that ends mid-page requests nothing past its end") {
     val allocation = HostMemoryRange(at(0x2000L), 1000)
-    val mirror     = HostMemoryMirror()
+    val mirror     = fourK()
     assertEquals(mirror.read(StampedRead(at(0x2000L + 996), 4), Some(allocation)), None)
     assertEquals(mirror.requests(), Vec(allocation))
-    val unregistered = HostMemoryMirror()
+    val unregistered = fourK()
     assertEquals(unregistered.read(StampedRead(at(0x2000L + 996), 4), None), None)
     assertEquals(unregistered.requests(), Vec(page(0x2000L)))
   }
@@ -95,7 +110,7 @@ class HostMemoryMirrorSuite extends Suite {
   test("a window in a registered allocation stops at its end") {
     val allocation = HostMemoryRange(at(0x10000L), 3 * 4096 + 100)
     val limit      = allocation.address.raw + allocation.size.toLong
-    val mirror     = HostMemoryMirror()
+    val mirror     = fourK()
     for (index <- 0 until 4) {
       val _         = mirror.read(StampedRead(at(0x10000L + index * 4096L), 4), Some(allocation))
       val requested = mirror.requests()
@@ -110,7 +125,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a short reply forgets the bytes no read was waiting on") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1010), 4), None), None)
     assertEquals(mirror.requests(), Vec(page(0x1000L)))
     assert(mirror.supply(Vec(HostMemoryBytes(at(0x1000), Vec.fill(0x20)(7.toByte)))).isRight)
@@ -123,7 +138,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a short reply that stops before a waiting read makes its bytes unreadable until the next acquire") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1ff8), 16), None), None)
     assertEquals(mirror.requests(), Vec(HostMemoryRange(at(0x1000L), 2 * 4096)))
     assert(mirror.supply(Vec(HostMemoryBytes(at(0x1000), Vec.fill(0x1000 + 4)(1.toByte)))).isRight)
@@ -139,7 +154,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("replies that skip an unreadable hole still serve the bytes after it") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x10000L), 4), None), None)
     assert(mirror.supply(reply(mirror.requests())).isRight)
     assertEquals(mirror.read(StampedRead(at(0x12000L), 4), None), None)
@@ -152,7 +167,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a request that was never sent does not make later reads of its bytes unreadable") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1020), 4), None), None)
     assertEquals(mirror.requests(), Vec(page(0x1000L)))
     mirror.write(at(0x1020), Vec.fill(4)(2.toByte))
@@ -170,7 +185,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("an empty reply makes everything a read was waiting on unreadable") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1010), 4), None), None)
     assertEquals(mirror.requests(), Vec(page(0x1000L)))
     assert(mirror.supply(Vec(HostMemoryBytes(at(0x1000), Vec.empty))).isRight)
@@ -181,7 +196,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("linked discovery fetches only newly visited pages and shares aliases") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1000), 4), None), None)
     assert(mirror.supply(reply(Vec(page(0x1000L)), 3)).isRight)
     assertEquals(mirror.read(StampedRead(at(0x1001), 2), None), Some(Vec[Byte](3, 3)))
@@ -195,17 +210,17 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("write-only bytes need no upload and unsolicited host data is rejected atomically") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x1000), Vec[Byte](7, 8))
     assertEquals(mirror.requests(), Vec.empty[HostMemoryRange])
     assertEquals(mirror.read(StampedRead(at(0x1000), 2), None), Some(Vec[Byte](7, 8)))
     assertEquals(mirror.read(StampedRead(at(0x2000), 1), None), None)
     assert(mirror.supply(Vec(HostMemoryBytes(GuestAddress(0x5000L), Vec[Byte](1, 2)))).isLeft)
     assertEquals(mirror.read(StampedRead(at(0x2000), 1), None), None)
-    assertEquals(HostMemoryMirror().read(StampedRead(at(0x1000), 2), None), None)
+    assertEquals(fourK().read(StampedRead(at(0x1000), 2), None), None)
   }
   test("an in-flight upload cannot overwrite a later device write") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1000), 2), None), None)
     assertEquals(mirror.requests().size, 1)
     mirror.write(at(0x1001), Vec[Byte](9))
@@ -214,7 +229,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("transfers bound both bytes and sparse range count and drain all dirty bytes") {
-    val mirror = HostMemoryMirror(maxBatchBytes = 6000, maxBatchRanges = 2)
+    val mirror = fourK(maxBatchBytes = 6000, maxBatchRanges = 2)
     for (address <- List(0x10000L, 0x30000L, 0x50000L)) mirror.read(StampedRead(at(address), 4), None)
     val first = mirror.requests()
     assertEquals(first.size, 2)
@@ -223,7 +238,7 @@ class HostMemoryMirrorSuite extends Suite {
     val second = mirror.requests()
     assertEquals(second.size, 2)
     assertEquals(second.map(_.size.raw).sum, 6000)
-    val writes = HostMemoryMirror(maxBatchBytes = 8, maxBatchRanges = 2)
+    val writes = fourK(maxBatchBytes = 8, maxBatchRanges = 2)
     writes.write(at(0x4000), Vec.fill(20)(2.toByte))
     assertEquals(writes.takeDirty().map(_.bytes.size).sum, 8)
     assert(writes.hasDirty)
@@ -233,7 +248,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("fulfilled requests are retired and cannot authorise later unsolicited replies") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1000), 4), None), None)
     assertEquals(mirror.requests().size, 1)
     val reply = Vec(HostMemoryBytes(GuestAddress(0x1000L), Vec[Byte](1, 2, 3, 4)))
@@ -243,7 +258,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("acquire invalidates clean bytes but preserves unpublished device writes") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1000), 2), None), None)
     assert(mirror.supply(Vec(HostMemoryBytes(GuestAddress(0x1000L), Vec[Byte](1, 2)))).isRight)
     mirror.write(at(0x1001), Vec[Byte](9))
@@ -253,7 +268,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("system publication drains only its target and leaves unrelated dirty bytes queued") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x1000), Vec[Byte](1, 2, 3, 4))
     mirror.write(at(0x2000), Vec[Byte](5, 6, 7, 8))
     val published = mirror.takeDirty(Vec(HostMemoryRange(GuestAddress(0x2001L), 2)))
@@ -269,7 +284,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("bounded system publication keeps its acknowledgement pending until the target drains") {
-    val mirror = HostMemoryMirror(maxBatchBytes = 8)
+    val mirror = fourK(maxBatchBytes = 8)
     mirror.write(at(0x1000), Vec.fill(12)(1.toByte))
     val target = Vec(HostMemoryRange(GuestAddress(0x1000L), 12))
     assertEquals(mirror.takeDirty(target).map(_.bytes.size).sum, 8)
@@ -279,7 +294,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("publication batches retain atomic widths and do not split words at a byte budget") {
-    val mirror = HostMemoryMirror(maxBatchBytes = 10)
+    val mirror = fourK(maxBatchBytes = 10)
     mirror.write(at(0x1000), Vec.fill(4)(1.toByte), 4)
     mirror.write(at(0x1004), Vec.fill(4)(2.toByte), 4)
     mirror.write(at(0x1008), Vec.fill(8)(3.toByte), 8)
@@ -293,7 +308,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("matrix-sized writes fit a bounded heap and drain exactly") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     val block  = Vec.from((0 until 65536).map(index => (index % 251).toByte))
     val base   = 0x100003L
     // The SYCL namespace CTS writes a 24 MB matrix. Keep its memory scale while
@@ -316,7 +331,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("page boundaries preserve in-flight writes from other lanes") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     val base   = 0x1ffeL
     assertEquals(mirror.read(StampedRead(at(base), 4), None), None)
     assertEquals(mirror.requests(), Vec(HostMemoryRange(at(0x1000L), 8192)))
@@ -333,7 +348,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("dense scalar writes preserve their atomic width across publication pages") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     val word   = Vec[Byte](1, 2, 3, 4)
     for (index <- 0 until 262144) mirror.write(at(0x100000L + index.toLong * 4), word, 4)
     mirror.invalidateClean()
@@ -348,7 +363,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("overlapping stores retire wider atomic markers without merging incompatible widths") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x1ff8), Vec.fill(8)(1.toByte), 8)
     mirror.write(at(0x1ffc), Vec.fill(4)(2.toByte), 4)
     mirror.write(at(0x2000), Vec.fill(4)(3.toByte), 4)
@@ -364,7 +379,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("selected publication expands a clipped atomic store to its aligned word") {
-    val mirror = HostMemoryMirror(maxBatchBytes = 8)
+    val mirror = fourK(maxBatchBytes = 8)
     mirror.write(at(0x3000), Vec[Byte](1, 2, 3, 4), 4)
     val selection = Vec(HostMemoryRange(GuestAddress(0x3001L), 2))
     assert(mirror.hasDirty(selection))
@@ -377,7 +392,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("selected publication preserves atomic widths one through eight") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x5000), Vec[Byte](1), 1)
     mirror.write(at(0x5002), Vec[Byte](2, 3), 2)
     mirror.write(at(0x5004), Vec[Byte](4, 5, 6, 7), 4)
@@ -388,7 +403,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("an atomic observation preserves bytes dirtied while its host request was pending") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     assert(mirror.supply(Vec(HostMemoryBytes(GuestAddress(0x4000L), Vec[Byte](1, 2, 3, 4)))).isRight)
     mirror.write(at(0x4001), Vec[Byte](9))
@@ -398,7 +413,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a system invalidation refuses the reply of a read issued before it") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     val word   = HostMemoryRange(GuestAddress(0x4000L), 4)
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     assertEquals(mirror.requests(), Vec(page(0x4000L)))
@@ -414,7 +429,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a system invalidation refuses only the in-flight bytes it covers") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 8), None), None)
     assertEquals(mirror.requests(), Vec(page(0x4000L)))
     mirror.invalidateClean(Vec(HostMemoryRange(GuestAddress(0x4004L), 4)))
@@ -425,7 +440,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("an acquire refuses the reply of a read issued before it") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     assertEquals(mirror.requests(), Vec(page(0x4000L)))
     mirror.invalidateClean()
@@ -438,7 +453,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a read begun before an acquire takes the batch issued before it, and a later read does not") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     val since = mirror.generation
     assertEquals(mirror.requests(), Vec(page(0x4000L)))
@@ -450,7 +465,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a lane that keeps acquiring cannot starve a read begun before its acquires") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     val since = mirror.generation
     val sent  = mirror.requests()
@@ -463,7 +478,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("an acquire leaves delivered bytes to the reads that waited for them") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     val since = mirror.generation
     assert(mirror.supply(reply(mirror.requests())).isRight)
@@ -473,7 +488,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a system invalidation leaves the bytes it covers to reads begun before it") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     val upper  = Vec(HostMemoryRange(at(0x4004L), 4))
     assertEquals(mirror.read(StampedRead(at(0x4000), 8), None), None)
     val since = mirror.generation
@@ -487,7 +502,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a read begun after an acquire refuses a batch issued before it, whatever follows") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     val first = mirror.generation
     val sent  = mirror.requests()
@@ -502,7 +517,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a read begun before two acquires takes the newest bytes the mirror held for it") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     val since = mirror.generation
     assert(mirror.supply(reply(mirror.requests())).isRight)
@@ -514,7 +529,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("an overtaken reply does not replace a newer value that an acquire withdrew") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     val since = mirror.generation
     val sent  = mirror.requests()
@@ -527,7 +542,7 @@ class HostMemoryMirrorSuite extends Suite {
 
   test("a read begun before an acquire learns that its bytes are unreadable, and a later read asks again") {
     for (overtaken <- List(true, false)) {
-      val mirror = HostMemoryMirror()
+      val mirror = fourK()
       assertEquals(mirror.read(StampedRead(at(0x1010), 4), None), None)
       val since = mirror.generation
       assertEquals(mirror.requests(), Vec(page(0x1000L)))
@@ -542,7 +557,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("modify begun before an acquire applies to the word fetched for it") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.modify(at(0x5000), 4, None)(_ + 1), None)
     val since = mirror.generation
     val sent  = mirror.requests()
@@ -555,7 +570,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a native operation leaves no clean bytes of its word to any read") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     val word   = Vec(HostMemoryRange(at(0x4000L), 4))
     assertEquals(mirror.read(StampedRead(at(0x4000), 8), None), None)
     val since = mirror.generation
@@ -579,7 +594,7 @@ class HostMemoryMirrorSuite extends Suite {
     val base = 0x7ff8L
     val span = 16
     for (round <- 0 until 3000) {
-      val mirror = HostMemoryMirror()
+      val mirror = fourK()
       // each byte value names the reply or write it came from
       val events     = mutable.Map.empty[Byte, Event]
       val acquires   = mutable.ArrayBuffer.empty[(Long, Set[Int])]
@@ -670,7 +685,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a rejected reply consumes its batch and keeps the demand") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 4), None), None)
     assertEquals(mirror.requests(), Vec(page(0x4000L)))
     assert(mirror.awaitingReply)
@@ -681,7 +696,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a system invalidation keeps unpublished writes and clean bytes elsewhere") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x4000), 8), None), None)
     assert(mirror.supply(Vec(HostMemoryBytes(GuestAddress(0x4000L), Vec[Byte](1, 2, 3, 4, 5, 6, 7, 8)))).isRight)
     mirror.write(at(0x4001), Vec[Byte](9))
@@ -694,7 +709,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("an atomic observation begun before a system invalidation is not cached") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     val since  = mirror.generation
     mirror.invalidateClean(Vec(HostMemoryRange(GuestAddress(0x4000L), 4)))
     mirror.observeAtomic(at(0x4000), Vec[Byte](5, 6, 7, 8), since)
@@ -713,7 +728,7 @@ class HostMemoryMirrorSuite extends Suite {
     for (round <- 0 until 40) {
       val bytesBudget  = 8 + random.nextInt(200)
       val rangesBudget = 1 + random.nextInt(5)
-      val mirror       = HostMemoryMirror(bytesBudget.unsafe[Int >= 8], rangesBudget.unsafe[Int > 0])
+      val mirror       = fourK(bytesBudget.unsafe[Int >= 8], rangesBudget.unsafe[Int > 0])
       val dirty        = mutable.TreeSet.empty[Long]
       val contents     = mutable.Map.empty[Long, Byte]
       val words        =
@@ -788,7 +803,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a read spanning a shard boundary sees bytes written on both sides") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x3fffeL), Vec[Byte](1, 2))
     mirror.write(at(0x40000L), Vec[Byte](3, 4))
     assertEquals(mirror.read(StampedRead(at(0x3fffeL), 4), None), Some(Vec[Byte](1, 2, 3, 4)))
@@ -799,7 +814,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a miss spanning a shard boundary requests both pages in one range and wakes once they arrive") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x3fffeL), 4), None), None)
     assert(mirror.hasPending)
     assertEquals(mirror.requests(), Vec(HostMemoryRange(at(0x3f000L), 2 * 4096)))
@@ -814,7 +829,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("dirty bytes merge across shards in address order") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     for (index <- 69 to 60 by -1) mirror.write(at(index * 4096L), Vec.fill(4096)(index.toByte))
     val taken = mirror.takeDirty()
     assertEquals(taken.map(batch => (batch.address.raw, batch.bytes.size)).toVector, Vector((60 * 4096L, 10 * 4096)))
@@ -823,7 +838,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("a system invalidation retains dirty bytes in every shard it touches") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     for (index <- 0 until 130) mirror.write(at(index * 4096L), Vec[Byte](index.toByte))
     val before = mirror.generation
     mirror.invalidateClean()
@@ -834,7 +849,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("modify updates a present word and leaves it dirty with its width") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x1000L), Vec[Byte](5, 0, 0, 0))
     val _ = mirror.takeDirty()
     assertEquals(mirror.modify(at(0x1000L), 4, None)(previous => previous + 7), Some(5L))
@@ -847,7 +862,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("modify of an absent word demands it and applies once it arrives") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     assertEquals(mirror.modify(at(0x5008L), 8, None)(_ + 1), None)
     assert(mirror.hasPending)
     assertEquals(mirror.requests(), Vec(page(0x5000L)))
@@ -861,7 +876,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("modify of a word an acquire dropped fetches it again") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x1000L), Vec[Byte](1, 0, 0, 0))
     val _ = mirror.takeDirty()
     mirror.invalidateClean()
@@ -869,7 +884,7 @@ class HostMemoryMirrorSuite extends Suite {
   }
 
   test("stage demands every missing read in one pass and reports whether any is outstanding") {
-    val mirror = HostMemoryMirror()
+    val mirror = fourK()
     mirror.write(at(0x1000L), Vec.fill(8)(1.toByte))
     assert(!mirror.stage(Array(0x1000L, 0x1004L), Array(4, 4), 2, _ => None))
     assert(!mirror.hasPending)

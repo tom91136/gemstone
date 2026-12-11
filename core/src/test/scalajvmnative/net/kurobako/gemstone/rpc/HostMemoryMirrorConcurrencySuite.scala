@@ -17,6 +17,8 @@ class HostMemoryMirrorConcurrencySuite extends Suite {
 
   private def at(address: Long): GuestAddress = GuestAddress(address)
 
+  private def fourK(): HostMemoryMirror = HostMemoryMirror(pageSize = 4096)
+
   private def fill(mirror: HostMemoryMirror, address: Long, value: Byte): Unit =
     mirror.write(at(address), Vec.fill(8)(value))
 
@@ -31,7 +33,7 @@ class HostMemoryMirrorConcurrencySuite extends Suite {
   )
 
   test("a lane inside a shard does not hold up lanes in other shards") {
-    val mirror     = HostMemoryMirror()
+    val mirror     = fourK()
     val inside     = CountDownLatch(1)
     val release    = CountDownLatch(1)
     val failure    = AtomicReference(Option.empty[String])
@@ -71,7 +73,7 @@ class HostMemoryMirrorConcurrencySuite extends Suite {
   }
 
   test("an atomic observation cannot pass a global acquire holding the first shard") {
-    val mirror   = HostMemoryMirror()
+    val mirror   = fourK()
     val entered  = CountDownLatch(1)
     val release  = CountDownLatch(1)
     val observed = CountDownLatch(1)
@@ -110,7 +112,7 @@ class HostMemoryMirrorConcurrencySuite extends Suite {
   }
 
   test("lanes writing across shard boundaries in opposite orders neither deadlock nor lose bytes") {
-    val mirror        = HostMemoryMirror()
+    val mirror        = fourK()
     val failure       = AtomicReference(Option.empty[String])
     val start         = CountDownLatch(1)
     val pages         = 130
@@ -144,7 +146,7 @@ class HostMemoryMirrorConcurrencySuite extends Suite {
   }
 
   test("lanes updating words of their own in parallel keep every value") {
-    val mirror  = HostMemoryMirror()
+    val mirror  = fourK()
     val failure = AtomicReference(Option.empty[String])
     val lanes   = 8
     val words   = 4000
