@@ -34,7 +34,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 6 | gfx90a image capability in the device model | `native/hsa/include/gemstone/hsa/device_model.hpp` | S | done |
 | 7 | Multiple emulated devices | emulator, all shims | L | done, with limits |
 | 8 | Legacy `LEA.HI.X` auxiliary predicate | `isa/sass-vm` | M | done |
-| 9 | Legacy SASS semantics without hardware evidence | `isa/sass-vm` | M | open; sm_35 forms blocked on hardware |
+| 9 | Legacy SASS semantics without hardware evidence | `isa/sass-vm` | M | done, with the non-X `RZ,RZ` form unclassified |
 | 10 | Explorer entry for `warpPartition` | `explorer` | XS | done |
 | 11 | Device-lost and fault stickiness outside HIP | `native/levelzero`, `native/opencl` | S | done |
 | 12 | Smaller items | various | XS | done; verification below |
@@ -96,7 +96,7 @@ A wider probe across architectures found library kernels using `TEX.LZ` with a h
 
 ## 9. Legacy SASS semantics
 
-`ISETP`/`CSETP.NEU` after `ISET.CC` and `IADD3.CC` stay inferred: on the sm_61 card `ISETP.NE` with `RZ` operands follows the zero flag where the emulator compares the operands, and the emulator rejects `IADD3 RZ.CC` outright, so the model and the encoding relation need sm_35 to sm_70 hardware and the probe kit. The sm_35 trap-mode listing in the texture fixtures stays unexplained: no reachable card runs sm_35 code. Exclusive WARPSYNC groups run one at a time to the convergence barrier on hardware (RTX 4060 Ti, sm_89, driver 620.85.02), and the NVIDIA interpreter now pins a group of an exclusive partition until a convergence barrier spans it (`WarpSuite` "hardware: exclusive WARPSYNC groups run one at a time to the convergence barrier").
+Done, with one form unclassified. `IADD3` with a zero condition-code destination (`IADD3 RZ.CC, a, b, c`) is a legal encoding: ptxas emits it when only the carry of a low word is needed, and the following `IADD3.X` reads that carry. The emulator rejected it; it now accepts a zero destination in the producing and consuming forms and computes into a scratch register (`VMIntegerCompiler`). Hardware rows for that form and for the `.X` set idioms with `RZ` operands on sm_35 (GT 710, driver 470.256.02), sm_61 (TITAN X, driver 580.196.07) and sm_70 (V100, driver R550) are in `HardwareGoldenSuite` ("sm_61 hardware: IADD3 RZ.CC leaves the carry IADD3.X reads"; "sm_35/sm_61/sm_70 hardware: the 64-bit loop test follows the condition code"; "sm_35/sm_61/sm_70 hardware: a set with one RZ operand after IADD RZ.CC"). The non-X `RZ,RZ` form was patched into a cubin by hand: it read as an operand comparison, but the patched predicate consumer followed with only one slot of distance, so the result cannot be told from a stale predicate read and the emulator is unchanged. The sm_35 trap-mode listing in the texture fixtures: the GT 710 faults on a trap-mode surface reduction (CUDA_ERROR_ILLEGAL_INSTRUCTION) at in-range and out-of-range coordinates, while zero and clamp modes succeed in range and fault out of range, so the fixture's `SURED...TRAP` is a fault as the suite models. Exclusive WARPSYNC groups run one at a time to the convergence barrier on hardware (RTX 4060 Ti, sm_89, driver 620.85.02), and the NVIDIA interpreter now pins a group of an exclusive partition until a convergence barrier spans it (`WarpSuite` "hardware: exclusive WARPSYNC groups run one at a time to the convergence barrier").
 
 ## 12. Smaller items
 
