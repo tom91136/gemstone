@@ -171,17 +171,24 @@ private object VMCompiler {
         instruction.rewrite(operands = instruction.operands.init :+ Operand.Integer(call.addend))
       )
     })
+    def adjusted(operand: Operand, value: Long, replace: Boolean): Operand = operand match {
+      case Operand.Integer(current) =>
+        Operand.Integer(if (replace) BigInt(value) else current + BigInt(value))
+      case address: Operand.Address =>
+        address.copy(displacement = if (replace) BigInt(value) else address.displacement + BigInt(value))
+      case other => other
+    }
     val displaced = original.copy(instructions = original.instructions.map { instruction =>
-      relocations.get(instruction.address).flatMap(relocation =>
-        relocation.displacement.map(value => (value, relocation.replace))
-      ).fold(instruction) { (value, replace) =>
-        instruction.rewrite(operands = instruction.operands.map {
-          case address: Operand.Address =>
-            address.copy(displacement =
-              if (replace) BigInt(value) else address.displacement + BigInt(value)
-            )
-          case operand => operand
-        })
+      relocations.get(instruction.address).fold(instruction) { relocation =>
+        relocation.displacement.orElse(relocation.constant).fold(instruction) { value =>
+          instruction.rewrite(operands = instruction.operands.map {
+            case bank: Operand.ConstantBank if relocation.constant.nonEmpty =>
+              bank.copy(offset = adjusted(bank.offset, value, relocation.replace))
+            case address: Operand.Address if relocation.displacement.nonEmpty =>
+              adjusted(address, value, relocation.replace)
+            case operand => operand
+          })
+        }
       }
     })
     val externalCalls = textRelocations.collect { case (address, relocation) if relocation.call => address.raw }.toSet

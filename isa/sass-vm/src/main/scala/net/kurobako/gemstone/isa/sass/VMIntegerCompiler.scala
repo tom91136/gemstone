@@ -719,7 +719,9 @@ private object VMIntegerCompiler {
         val bits: ScalarBitWidth = if (modifiers.contains(Modifier.`64`)) 64 else 32
         textRelocation match {
           case Some(relocation) =>
-            val base    = if (relocation.descriptor) 0L else boundSymbols.get(relocation.symbol).fold(0L)(_.raw)
+            val base =
+              if (relocation.descriptor) 0L
+              else relocation.value.getOrElse(boundSymbols.get(relocation.symbol).fold(0L)(_.raw))
             val address = Value.Immediate(base + relocation.addend)
             store(
               operands.head,

@@ -80,6 +80,10 @@ object Cubin {
     val VoltaCall                = 0x3aL
     val HopperCall               = 0x4bL
     val SharedDisplacement       = 0x4aL
+    val ConstantOffset           = 0x40L
+    val ConstantDisplacement     = 0x42L
+    val MovSharedImmediate       = 0x37L
+    val UMovConstantImmediate    = 0x3bL
     val FunctionDescriptorLow32  = 0x3eL
     val FunctionDescriptorHigh32 = 0x3fL
 
@@ -263,7 +267,7 @@ object Cubin {
                       for {
                         shared <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
                         _      <- module.sections.lift(shared.section)
-                          .filter(_.name.startsWith(".nv.shared"))
+                          .filter(section => isSharedSection(section.name))
                           .toRight[NonEmpty[String]]("cubin address relocation requires a shared target")
                         _ <- check(
                           instruction.operands.exists {
@@ -278,6 +282,51 @@ object Cubin {
                         high = false,
                         displacement = Some(shared.value + relocation.addend.getOrElse(0L)),
                         replace = relocation.addend.nonEmpty
+                      )
+                    case _
+                        if relocation.kind.raw == RelocationKind.ConstantOffset ||
+                          relocation.kind.raw == RelocationKind.ConstantDisplacement =>
+                      for {
+                        target <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
+                        _      <- module.sections.lift(target.section)
+                          .filter(section => isConstantSection(section.name))
+                          .toRight[NonEmpty[String]]("cubin constant relocation requires a constant target")
+                        _ <- check(
+                          instruction.operands.exists {
+                            case _: Operand.ConstantBank => true
+                            case _                       => false
+                          },
+                          "cubin constant relocation requires a constant operand"
+                        )
+                      } yield TextRelocation(
+                        kernel.name,
+                        0L,
+                        high = false,
+                        constant = Some(target.value + relocation.addend.getOrElse(0L)),
+                        replace = relocation.addend.nonEmpty
+                      )
+                    case _
+                        if (relocation.kind.raw == RelocationKind.MovSharedImmediate ||
+                          relocation.kind.raw == RelocationKind.UMovConstantImmediate) && move(instruction) =>
+                      for {
+                        target  <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
+                        section <- module.sections.lift(target.section)
+                          .toRight[NonEmpty[String]]("invalid cubin relocation section")
+                        _ <- check(
+                          isSharedSection(section.name) || isConstantSection(section.name),
+                          "cubin immediate relocation requires a shared or constant target"
+                        )
+                        immediate <- OperandQueries.integer(instruction.operands(1))
+                          .toRight[NonEmpty[String]]("cubin text relocation requires an immediate move source")
+                        _ <- check(
+                          relocation.addend.nonEmpty || immediate == 0,
+                          "nonzero implicit cubin text relocation addend is not implemented"
+                        )
+                      } yield TextRelocation(
+                        target.name.getOrElse(kernel.name),
+                        0L,
+                        high = false,
+                        value = Some(target.value + relocation.addend.getOrElse(0L))
                       )
                     case Some((found, _)) if call(relocation.kind) && inImage(found) =>
                       check(calling(instruction), "cubin call relocation requires a call instruction")
@@ -344,10 +393,15 @@ object Cubin {
       call: Boolean = false,
       descriptor: Boolean = false,
       displacement: Option[Long] = None,
+      constant: Option[Long] = None,
+      value: Option[Long] = None,
       replace: Boolean = false
   )
 
   private val ConstantSection = "\\.nv\\.constant[1-9][0-9]*(?:\\..*)?".r
+
+  private def isSharedSection(name: String): Boolean =
+    name.startsWith(".nv.shared") || name.startsWith(".nv_debug.shared")
 
   /** CUDA ELF R_CUDA_64 data pointers stored in constant banks. */
   def constantRelocations(module: Module): Either[NonEmpty[String], Vec[ConstantRelocation]] =

@@ -36,4 +36,23 @@ class CubinInputSuite extends Suite {
       )
     finally program.close()
   }
+
+  test("constant-bank and uniform-immediate text relocations resolve") {
+    for (
+      name <- Vector(
+        "hecbench_divergence.0.sm_89.cubin",
+        "hecbench_popcount.0.sm_89.cubin",
+        "hecbench_jenkins-hash.0.sm_89.cubin",
+        "hecbench_rowwiseMoments.0.sm_89.cubin"
+      )
+    ) {
+      val module  = Cubin.decode(cubin(name)).value
+      val program = new LoadedProgram(module, Map.empty, Workgroups.Sequential, _ => None)
+      try
+        module.kernels.foreach(kernel =>
+          program.staticCode(kernel.name).fold(error => fail(s"$name: ${error.message.raw}"), identity)
+        )
+      finally program.close()
+    }
+  }
 }
