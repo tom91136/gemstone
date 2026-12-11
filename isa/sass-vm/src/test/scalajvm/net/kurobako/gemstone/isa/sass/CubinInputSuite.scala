@@ -43,7 +43,8 @@ class CubinInputSuite extends Suite {
         "hecbench_divergence.0.sm_89.cubin",
         "hecbench_popcount.0.sm_89.cubin",
         "hecbench_jenkins-hash.0.sm_89.cubin",
-        "hecbench_rowwiseMoments.0.sm_89.cubin"
+        "hecbench_rowwiseMoments.0.sm_89.cubin",
+        "hecbench_gabor.0.sm_89.cubin"
       )
     ) {
       val module  = Cubin.decode(cubin(name)).value

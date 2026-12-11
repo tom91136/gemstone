@@ -138,7 +138,7 @@ object Cubin {
         .toRight[NonEmpty[String]]("invalid cubin relocation symbol")
       name <- symbol.name.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
       _    <- check(
-        symbol.kind.raw == SymbolKind.Object && symbol.section > 0 &&
+        (symbol.kind.raw == SymbolKind.Object || symbol.kind.raw >= SymbolKind.LoProc) && symbol.section > 0 &&
           module.sections.lift(symbol.section).exists(section =>
             section.name.startsWith(".nv.global") || section.name.startsWith(".nv.constant")
           ),
