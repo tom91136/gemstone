@@ -370,7 +370,7 @@ TEST_CASE("Level Zero kernels accept cache configuration flags", "[level-zero]")
   CHECK(zeKernelSetCacheConfig(kernel, ZE_CACHE_CONFIG_FLAG_LARGE_SLM) == ZE_RESULT_SUCCESS);
   CHECK(zeKernelSetCacheConfig(kernel, ZE_CACHE_CONFIG_FLAG_LARGE_DATA) == ZE_RESULT_SUCCESS);
   CHECK(zeKernelSetCacheConfig(nullptr, 0) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
-  CHECK(zeKernelSetCacheConfig(kernel, static_cast<ze_cache_config_flags_t>(0x4)) == ZE_RESULT_ERROR_INVALID_ENUMERATION);
+  CHECK(zeKernelSetCacheConfig(kernel, ze_cache_config_flags_t{0x4}) == ZE_RESULT_ERROR_INVALID_ENUMERATION);
   REQUIRE(zeKernelDestroy(kernel) == ZE_RESULT_SUCCESS);
   REQUIRE(zeModuleDestroy(module) == ZE_RESULT_SUCCESS);
   REQUIRE(zeContextDestroy(context) == ZE_RESULT_SUCCESS);
