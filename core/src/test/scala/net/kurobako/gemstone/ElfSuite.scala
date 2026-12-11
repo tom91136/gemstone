@@ -136,6 +136,16 @@ class ElfSuite extends Suite {
     val noBits = oversized.clone()
     val _      = bytes.words(8).copyToArray(noBits, sections + 3 * 64 + 4)
     assertEquals(parse(noBits).map(_.sections(3).size.raw), Right(1 << 20))
+    val processorSpecific = oversized.clone()
+    val _                 = bytes.words(0x7000000a).copyToArray(processorSpecific, sections + 3 * 64 + 4)
+    val parsed            = parse(processorSpecific).value
+    assertEquals(parsed.sections(3).size.raw, 1 << 20)
+    val text     = parse(valid).value
+    val original = text.contents(text.sections(3))
+    assertEquals(parsed.contents(parsed.sections(3)).take(original.size), original)
+    val displaced = processorSpecific.clone()
+    val _         = bytes.longs(1L << 30).copyToArray(displaced, sections + 3 * 64 + 24)
+    assert(parse(displaced).isLeft)
     val unnamed = valid.clone()
     val _       = bytes.words(8).copyToArray(unnamed, sections + 5 * 64 + 4)
     assert(parse(unnamed).isLeft, "the section-name table must be a string table")

@@ -435,8 +435,11 @@ object elf {
           checkedOffset <- intValue(offset, "section offset")
           checkedSize   <- intValue(size, "section size")
           checkedStride <- intValue(LittleEndian.decodeInt64(bytes, start + 56), "section entry size")
-          _             <- Either.cond(
-            sectionType == SectionType.NoBits || ByteRange.contains(bytes.size, offset, size),
+          processorSpecific = sectionType >= 0x70000000 && sectionType <= 0x7fffffff
+          _ <- Either.cond(
+            sectionType == SectionType.NoBits ||
+              (processorSpecific && offset >= 0 && offset <= bytes.size.toLong) ||
+              ByteRange.contains(bytes.size, offset, size),
             (),
             s"ELF section $index exceeds the image": NonEmpty[String]
           )
