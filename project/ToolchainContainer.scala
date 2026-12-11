@@ -60,10 +60,16 @@ object ToolchainContainer {
 
   /** Builds the image and the memory fixtures it cannot build itself, which are passed to native as prebuilt. */
   def prepare(root: Path, executable: String, rocmVersion: String, log: String => Unit): ToolchainContainer = {
+    val prebuilt = BuildEnvironment.prebuiltMemoryFixtures
+    prebuilt.foreach(directory => log(s"using prebuilt memory fixtures from $directory"))
     val directory = CMake.build(
       source = root / "native/container",
       directory = root / "target/native/container",
-      arguments = Seq(s"-DCONTAINER_EXECUTABLE=$executable", s"-DROCM_VERSION=$rocmVersion"),
+      arguments = Seq(
+        s"-DCONTAINER_EXECUTABLE=$executable",
+        s"-DROCM_VERSION=$rocmVersion",
+        s"-DGEMSTONE_PREBUILT_MEMORY_FIXTURES=${prebuilt.fold("")(_.toString)}"
+      ),
       log = log,
       buildTargets = Seq("toolchain_image", "gemstone_memory_fixtures"),
       launcher = Seq.empty
@@ -72,7 +78,7 @@ object ToolchainContainer {
       executable,
       Files.readString(directory / "toolchain-image").trim,
       root.absolute,
-      directory / "rpc/memory-fixtures"
+      prebuilt.getOrElse(directory / "rpc/memory-fixtures")
     )
   }
 
