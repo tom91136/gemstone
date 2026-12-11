@@ -361,11 +361,11 @@ class ArchitectureSuite extends Suite {
       .foreach(value => assert(Set("documented", "published").contains(value.source.kind), value.source.detail))
   }
 
-  test("sm_100 tensor rate and latency stay estimates naming the B200 peak and the H800 row") {
+  test("sm_100 tensor rate cites the B200 peak and latency stays an estimate naming the H800 row") {
     val sm100 = Architecture.sm100
-    assertEquals(sm100.throughput.tensor.source.kind, "estimate")
+    assertEquals(sm100.throughput.tensor.source.kind, "documented")
     assert(sm100.throughput.tensor.source.detail.contains("B200"))
-    assert(sm100.throughput.tensor.source.detail.contains("recalled and not checked"))
+    assert(sm100.throughput.tensor.source.detail.contains("Table 3"))
     assertEquals(sm100.latency.dram.source.kind, "estimate")
     assert(sm100.latency.dram.source.detail.contains("H800"))
   }
@@ -558,6 +558,28 @@ class ArchitectureSuite extends Suite {
     )
     assertEquals(Architecture.gfx1010.throughput.shared.source.kind, "documented")
     assertEquals(Architecture.gfx1030.throughput.shared.source.kind, "documented")
+  }
+
+  test("gfx1010 issue rate cites the RDNA 1.0 ISA") {
+    val issues = Architecture.gfx1010.throughput.issues
+    assertEquals(issues.value, 4.0)
+    assertEquals(issues.source.kind, "documented")
+    assert(issues.source.detail.contains("RDNA 1.0"))
+  }
+
+  test("probed RDNA LDS latency names the card and the probe") {
+    val expected = Vec(
+      Architecture.gfx1010 -> (52.02, "AMD BC-250"),
+      Architecture.gfx1034 -> (49.0, "AMD Radeon RX 6550M"),
+      Architecture.gfx1103 -> (49.03, "AMD Radeon 780M Graphics")
+    )
+    expected.foreach { case (architecture, (cycles, card)) =>
+      val shared = architecture.latency.shared
+      assertEquals(shared.value, cycles)
+      assertEquals(shared.source.kind, "probed")
+      assert(shared.source.detail.startsWith("profile_timing.hip"), shared.source.detail)
+      assert(shared.source.detail.contains(card), shared.source.detail)
+    }
   }
 
   test("unreachable fp64 rates are estimates") {

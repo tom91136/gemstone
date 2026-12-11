@@ -784,9 +784,9 @@ object Architecture {
     luoLatency("H800 PCIe", 29.0, 40.7, 263.0, 478.8)
   ).copy(identity = Some(chip("GH100", 0x180, 0x0)))
 
-  private val blackwellTensor = Source.Estimate(
-    "dense FP16 tensor peak of the B200 (2250 TFLOPS, recalled and not checked) over 148 SMs at about 1.85 GHz, " +
-      "about 4096 multiply-accumulates per SM per cycle"
+  private val blackwellTensor = Source.Documented(
+    "NVIDIA Blackwell Architecture Technical Brief V2.1, Table 3 (HGX B200, per GPU): FP16/BF16 tensor core " +
+      "2.2 petaFLOPS dense and 4.5 with sparsity; 4096 is the rounded per-SM rate over 148 SMs at about 1.85 GHz"
   )
 
   val sm100: Architecture = {
@@ -917,6 +917,10 @@ object Architecture {
   private val rdna2Lds = Source.Documented(
     s"$rdna2Isa, section 2.3.1: 128 kB of LDS per WGP in two sets of 32 banks of 4-byte entries, one set per " +
       "pair of SIMD32s, each bank a 1R/1W per clock RAM"
+  )
+  private val rdna1Issue = Source.Documented(
+    s"$rdna1Isa, New Features of RDNA Devices: single-cycle instruction issue, one instruction per wave per " +
+      "cycle, so one per SIMD32 across the four SIMD32s of a WGP"
   )
   private val rdnaWhitepaper = "AMD RDNA architecture whitepaper, 2019"
   private val gcnWhitepaper  = "AMD Graphics Core Next architecture whitepaper, 2012"
@@ -1389,15 +1393,36 @@ object Architecture {
     rdna2("gfx1031").on(Card("Radeon RX 6700 XT", 192, 3072L, Some(384.0), Some(40), Some(2581)))
   val gfx1032: Architecture = rdna2("gfx1032")
   val gfx1033: Architecture = rdna2("gfx1033")
-  val gfx1034: Architecture = rdna2("gfx1034")
+  private val z16Gfx1034Lds = Source.Probed(
+    "profile_timing.hip on one wave32: dependent LDS read chain over 4096 hops, min of 5 launches, 2026-12-11: " +
+      "49.00 cycles at stride 1 and 33, 79.99 at stride 32 (32 banks)",
+    "AMD Radeon RX 6550M, gfx1034, 16 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  val gfx1034: Architecture = {
+    val base = rdna2("gfx1034")
+    base.copy(latency = base.latency.copy(shared = Sourced(49.0, z16Gfx1034Lds)))
+  }
   val gfx1035: Architecture = rdna2("gfx1035")
 
-  val gfx1010: Architecture = gfx1030
-    .derived("gfx1010", "RDNA1 shares the WGP, 128-byte L0 line, and LDS design with RDNA2")
-    .copy(
+  private val bc250Lds = Source.Probed(
+    "profile_timing.hip on one wave32: dependent LDS read chain over 4096 hops, min of 5 launches, 2026-12-11: " +
+      "52.02 cycles at stride 1 and 33, 83.00 at stride 32 (32 banks)",
+    "AMD BC-250, gfx1010, 40 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  val gfx1010: Architecture = {
+    val base = gfx1030
+      .derived("gfx1010", "RDNA1 shares the WGP, 128-byte L0 line, and LDS design with RDNA2")
+    base.copy(
       limits = rdnaLimits(80, 32768, 256, "gfx10.1"),
       shared = Banks(Sourced(32, rdna1Lds), Sourced(4, rdna1Lds)),
       throughput = rdna2Base.throughput.copy(
+        issues = Sourced(4.0, rdna1Issue),
         shared = Sourced(2.0, rdna1Lds),
         fp64 = Sourced(
           8.0,
@@ -1405,8 +1430,10 @@ object Architecture {
             "Wikipedia Radeon RX 5700 XT row: FP64 of 609.6 GFLOPS at 1.905 GHz over 20 WGPs gives 8 per WGP"
           )
         )
-      )
+      ),
+      latency = base.latency.copy(shared = Sourced(52.02, bc250Lds))
     )
+  }
 
   private def rdna1(name: String): Architecture = gfx1010.derived(name, "same RDNA1 WGP as gfx1010")
 
@@ -1478,13 +1505,13 @@ object Architecture {
     "gfx1100",
     registers = 49152,
     granule = 768,
-    generation = "gfx11.0 with 1.5x VGPRs"
+    generation = "gfx11.0 with Feature1536VGPRs"
   ).on(Card("Radeon RX 7900 XTX", 384, 6144L, Some(960.0), Some(96), Some(2500)))
   val gfx1101: Architecture = rdna3(
     "gfx1101",
     registers = 49152,
     granule = 768,
-    generation = "gfx11.0 with 1.5x VGPRs"
+    generation = "gfx11.0 with Feature1536VGPRs"
   ).on(Card("Radeon RX 7800 XT", 256, 4096L, Some(624.0), Some(60), Some(2430)))
   val gfx1102: Architecture = rdna3(
     "gfx1102",
@@ -1492,8 +1519,20 @@ object Architecture {
     granule = 512,
     generation = "gfx11.0"
   ).on(Card("Radeon RX 7600", 128, 2048L, Some(288.0), Some(32), Some(2655)))
-  val gfx1103: Architecture = rdna3("gfx1103", registers = 32768, granule = 512, generation = "gfx11.0")
-  val gfx1151: Architecture = rdna3("gfx1151", registers = 49152, granule = 768, generation = "gfx11.5 with 1.5x VGPRs")
+  private val z16Gfx1103Lds = Source.Probed(
+    "profile_timing.hip on one wave32: dependent LDS read chain over 4096 hops, min of 5 launches, 2026-12-11: " +
+      "49.03 cycles at stride 1 and 33, 80.02 at stride 32 (32 banks)",
+    "AMD Radeon 780M Graphics in the Ryzen 7 PRO 7840HS, gfx1103, 12 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  val gfx1103: Architecture = {
+    val base = rdna3("gfx1103", registers = 32768, granule = 512, generation = "gfx11.0")
+    base.copy(latency = base.latency.copy(shared = Sourced(49.03, z16Gfx1103Lds)))
+  }
+  val gfx1151: Architecture =
+    rdna3("gfx1151", registers = 49152, granule = 768, generation = "gfx11.5 with Feature1536VGPRs")
   val gfx1152: Architecture = rdna3("gfx1152", registers = 32768, granule = 512, generation = "gfx11.5")
   val gfx1153: Architecture = rdna3("gfx1153", registers = 32768, granule = 512, generation = "gfx11.5")
   val gfx1154: Architecture = gfx1153.derived(
