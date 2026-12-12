@@ -8,7 +8,7 @@ import scala.util.Using
 /** Scoped temporary files. Use temporary for one lexical scope, or Directory with Using for a shared lifetime. */
 object files {
   class Directory(prefix: String = "gemstone-test-") extends AutoCloseable {
-    val path: Path             = Files.createTempDirectory(prefix)
+    val path: Path             = Files.createTempDirectory(prefix).toRealPath()
     override def close(): Unit = Using.resource(Files.walk(path)) { paths =>
       paths.toList.asScala.toVector.sortBy(_.getNameCount).reverse.foreach(Files.delete(_))
     }
