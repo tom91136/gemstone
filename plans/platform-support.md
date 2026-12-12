@@ -137,8 +137,10 @@ The host architecture should be a parameter of the toolchain, not a fork of the 
 
 ### 4. Linux aarch64 conformance (large, about 4 to 8 weeks)
 
-- Add per-architecture image tags and base images, then enable the CUDA SBSA route and whatever OpenCL/Vulkan toolchains exist on arm64.
-- Blocked by: ROCm, oneAPI, Level Zero, and NVHPC not shipping aarch64; the oneAPI-based OpenCL compiler is x86_64-only.
+- Done: the conformance stages take the host platform as build arguments. `Toolchains.cmake` maps the host architecture to the Ubuntu base, the sysroot triples, the LLVM archive and host target, and the CUDA target directory (`sbsa-linux` on aarch64); x86_64 passes nothing extra, so its image keys stay as they were except where the stage text itself changed (a changed key rebuilds that image for the whole cluster). One definition per route produces the stage, the build arguments and the support key for either host, and the exported llvm-offload archive is keyed by host architecture. A route exists only when its vendor publishes for the host architecture: CUDA and Vulkan on aarch64, everything else x86_64 only. `complete` narrows to the host's routes and names each absent one with its reason; naming an absent backend is a configure error. The interpreter pins carry the aarch64 wheel hashes beside the x86_64 ones, and `miniapps/imgui.cmake` finds the lavapipe ICD by the host processor name.
+- Measured on orangepi6plus: the CUDA 13.3 SBSA image (`localhost/conformance-cuda-13-3:07a10a44881823cc`) builds in 31 minutes and is 6.77 GB; the CUDA 13.3 vendor artifact for sm_80 builds in 78 minutes and is 3.3 GB.
+- Remaining: the host driver on aarch64, the emulator run of the short workload's CUDA part, and the x86_64 comparison (the x86_64 baseline attempt ran out of disk on the 7950x). OpenCL still needs an aarch64 OpenCL C compiler: the pinned one is oneAPI's, x86_64 only, although Ubuntu arm64 has a pocl ICD and the Clang 23 SPIR-V backend. Vulkan has its distro toolchain and lavapipe ICD on arm64 but has not been built or run.
+- Blocked by: ROCm, oneAPI, Level Zero, and the pinned NVHPC not shipping aarch64; the oneAPI-based OpenCL compiler is x86_64-only.
 
 ### 5. macOS arm64 (medium to large)
 
