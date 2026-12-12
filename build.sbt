@@ -20,13 +20,16 @@ def testSlotSettings(
     link: TaskKey[?],
     frameworks: Def.Initialize[Task[Map[TestFramework, Framework]]]
 ) = Seq(
-  Test / loadedTestFrameworks :=
+  Test / loadedTestFrameworks := Def.uncached {
+    val projectId = thisProject.value.id
     frameworks
       .dependsOn(Def.uncached(Def.task {
         link.value
         TestSlots.acquire(thisProject.value.id, slots)
       }.tag(wait)))
       .value
+      .map((testFramework, framework) => (testFramework, SuiteWatch.wrapTasks(projectId, framework)))
+  }
 ) ++ Seq(Test / testResultLogger, Test / testFull / testResultLogger).map { logger =>
   // testFull reports through its own logger rather than delegating to Test / testResultLogger
   logger := {
@@ -172,9 +175,31 @@ lazy val commonSettings = Seq(
   libraryDependencies += "org.scalameta" %% "munit" % munitVersion % Test,
   Test / testOptions += Tests.Argument(TestFrameworks.MUnit, "--log=warn", "--logger=sbt"),
   Test / testListeners += new SuiteProgress(streams.value.log, (Test / definedTests).value.map(_.name)),
+  Test / testGrouping := Def.uncached {
+    val groups = (Test / testGrouping).value
+    SuiteWatch.recordDefined(thisProject.value.id, groups.flatMap(_.tests).map(_.name).toSet)
+    groups
+  },
+  Test / testResultLogger            := SuiteWatch.checking(thisProject.value.id, (Test / testResultLogger).value),
+  Test / testFull / testResultLogger :=
+    SuiteWatch.checking(thisProject.value.id, (Test / testFull / testResultLogger).value),
   Compile / exportJars  := false,
   scalafmtDetailedError := true
-) ++ ResourceSync.settings
+) ++ Seq(Test / test, Test / testOnly, Test / testSelected, Test / testQuick).flatMap(watchedExecution) ++
+  Seq(Test / testOnly, Test / testSelected, Test / testQuick).flatMap(watchedFilters) ++
+  ResourceSync.settings
+
+def watchedExecution(key: Scoped): Seq[Setting[?]] = Seq(
+  key / testExecution := Def.uncached {
+    val execution = (key / testExecution).value
+    SuiteWatch.beginRun(thisProject.value.id, execution.options)
+    execution
+  }
+)
+
+def watchedFilters(key: Scoped): Seq[Setting[?]] = Seq(
+  key / testFilter := Def.uncached(SuiteWatch.recordFilters(thisProject.value.id, (key / testFilter).value))
+)
 
 // JVM suites run in their own heap, apart from the build's compilers and linkers.
 lazy val forkedTestSettings = Seq(
