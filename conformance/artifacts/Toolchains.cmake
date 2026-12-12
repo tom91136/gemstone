@@ -123,6 +123,7 @@ if(NOT conformance_native_architecture STREQUAL "x86_64")
   list(APPEND conformance_platform_build_arguments
     --build-arg "UBUNTU_IMAGE=${conformance_native_ubuntu_image}"
     --build-arg "TARGET_ARCH=${conformance_native_architecture}"
+    --build-arg "RHEL_TRIPLE=${conformance_native_sysroot_rhel_triple}"
     --build-arg "GNU_TRIPLE=${conformance_native_sysroot_gnu_triple}"
     --build-arg "LLVM_ARCHIVE=${conformance_native_llvm_archive}"
     --build-arg "LLVM_HOST_TARGET=${conformance_native_llvm_host_target}"
