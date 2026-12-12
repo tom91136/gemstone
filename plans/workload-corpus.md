@@ -1,6 +1,6 @@
 # Workload corpus
 
-Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, and the emulation rerun of all 536 built programs is complete and classified (33 pass, 29 completion only, 66 fail, 408 time limit) against a hardware rerun of the same set, with 17 emulator defects recorded (the collision symbol-copy defect is fixed). Step 3 has the HIP model built (486 of 554 selected benchmarks) and hardware-classified on gfx1036 (186 pass, 102 completion, 198 fail), and the emulated HIP rerun of the 288 hardware pass/complete programs is done (53 pass or complete, 235 fail, 193 of them at the 600 s time limit), the SYCL model built (517 of 543), hardware-classified on the Arc A750 (187 pass, 119 completion, 129 fail) and run on Intel's CPU OpenCL runtime as a reference without Gemstone (163 pass, 105 completion, 22 fail, 16 time limit), and the OpenMP model built (345 of 363), hardware-classified on the RTX 4060 Ti (163 pass, 93 completion, 71 fail) and run on the host CPU without offload as a reference (89 pass, 68 completion, 50 fail, 49 time limit); the Gemstone-emulated SYCL and OpenMP runs are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before. Step 4's static analysis is done: 4751 CUDA sm_89 kernels and 3991 HIP gfx1030 kernels have a recorded result, none of the CUDA kernels is fully analysed against 3967 of the HIP ones, and the reasons are grouped in step 4; its hardware sample remains.
+Status: in progress. Step 1 and T42 are done. The bounded workload now meets the 300 s headroom budget (183.6 s total in the default-concurrency run). Step 2's harness is fixed: the manifest now comes from the Makefile run targets and the runtime data tree, and the emulation rerun of all 536 built programs is complete and classified (33 pass, 29 completion only, 66 fail, 408 time limit) against a hardware rerun of the same set, with 17 emulator defects recorded (the collision symbol-copy defect is fixed). Step 3 has the HIP model built (486 of 554 selected benchmarks) and hardware-classified on gfx1036 (186 pass, 102 completion, 198 fail), and the emulated HIP rerun of the 288 hardware pass/complete programs is done (53 pass or complete, 235 fail, 193 of them at the 600 s time limit), the SYCL model built (517 of 543), hardware-classified on the Arc A750 (187 pass, 119 completion, 129 fail) and run on Intel's CPU OpenCL runtime as a reference without Gemstone (163 pass, 105 completion, 22 fail, 16 time limit), and the OpenMP model built (345 of 363), hardware-classified on the RTX 4060 Ti (163 pass, 93 completion, 71 fail) and run on the host CPU without offload as a reference (89 pass, 68 completion, 50 fail, 49 time limit); the Gemstone-emulated SYCL and OpenMP runs are not started. Triage uses `concurrency-checking.md` to separate races from emulator defects. CI runs `hecbench-bounded` through `long` and `xlong`; `short` and the full `hecbench` workload run no more than before. Step 4's static analysis is done: 7939 CUDA sm_89 kernel rows and 3991 HIP gfx1030 kernels have a recorded result, none of the CUDA kernels is fully analysed against 3967 of the HIP ones, and the reasons are grouped in step 4; its hardware sample remains.
 
 ## Goal
 
@@ -155,24 +155,26 @@ The corpus is the HeCBench artifact of step 1 for CUDA and step 3 for HIP. The C
 
 | Corpus | Kernels | Fully analysed | Partly analysed | Not analysed | Skipped images |
 | --- | --- | --- | --- | --- | --- |
-| CUDA sm_89 | 4751 | 0 | 2915 | 1836 | 78 |
+| CUDA sm_89 | 7939 | 0 | 7748 | 191 | 2 |
 | HIP gfx1030 | 3991 | 3967 | 24 | 0 | 7 |
 
-"Fully analysed" means every region of the kernel executed. Raw results are in `/var/tmp/gs/t380/results/cuda.jsonl` and `hip.jsonl`, grouped by `/var/tmp/gs/t380/group.py`.
+"Fully analysed" means every region of the kernel executed. Raw results are in `/var/tmp/gs/t394/results/cuda.jsonl` (the rerun on the current input path) and `/var/tmp/gs/t380/results/cuda.jsonl` and `hip.jsonl` (the earlier run), grouped by `/var/tmp/gs/t380/group.py`.
 
-CUDA regions withheld (31461), by the instruction named in the reason:
+CUDA regions withheld (155972), by the instruction named in the reason:
 
-- `DSETP` 12275, `LDG` 6370, `NOP` 4755, `FCHK` 2809, `SHFL` 1107, `MUFU` 1033, then `LDL` 378, `F2F` 361, `LD` 311, `LDC` 282, `ATOMS` 173, `S2R` 157, `ATOMG` 149, `ATOM` 124 and `REDUX` 101.
-- The first two groups are model gaps. `NvidiaLatency` has no producer for `DSETP`, `FCHK`, `SHFL`, `MUFU` or `F2F`, and a load gets no memory tier because a static view records no accesses, so `BlockAnalysis.latencyOf` withholds it. An `LDG` is the first withheld reason of 1902 kernels.
-- `NOP` has no pipe and no encoded stall, so `StaticTiming` gives it no schedule and `BlockAnalysis.opOf` withholds every block that holds one; every withheld CUDA kernel has such a region, and 493 kernels withhold only NOPs. A one-cycle estimate for a pipeless instruction without a schedule is the trivial fix.
+- `DSETP.GEU.AND` 25571, `MUFU.LG2` 20530, `NOP` 14354, `LDG.E` 8922, `LD.E.U16` 7441, `SHFL.BFLY` 7135, `LDS` 6705, `LDG.E.64` 6192, `FCHK` 6112, `LDC.64` 4729, then `LDG.E.U16` 3232, `LDG.E.64.CONSTANT` 2971, `LDL` 2868, `MUFU.EX2` 2842 and `MUFU.SIN` 2407.
+- The first groups are model gaps. `NvidiaLatency` has no producer for `DSETP`, `FCHK`, `SHFL`, `MUFU` or `F2F`, and a load gets no memory tier because a static view records no accesses, so `BlockAnalysis.latencyOf` withholds it. An `LDG` is the first withheld reason of 5088 kernels.
+- `NOP` has no pipe and no encoded stall, so `StaticTiming` gives it no schedule and `BlockAnalysis.opOf` withholds every block that holds one; every withheld CUDA kernel has such a region, and 1117 kernels withhold only NOPs. A one-cycle estimate for a pipeless instruction without a schedule is the trivial fix.
 - `@!PT LDS` and the other scheduled-memory rows are the same schedule gap on a real memory instruction.
 
-CUDA kernels not analysed (1836):
+CUDA kernels not analysed (191):
 
-- 1177 have an unbound constant or text relocation target in a bare cubin (`unbound ... relocation target`, for example `__cudart_i2opi_f` or `$str$35`): a real launch binds globals and links the device runtime, which the standalone path lacks. Input-path gap in `isa/sass-vm/.../LoadedProgram.scala` and `isa/sass-asm/.../Cubin.scala`.
-- 504 fail with `unsupported cubin text relocation kind 0x4a`: decoder gap in `isa/sass-asm/.../Cubin.scala`.
-- 130 cubins list no kernels, and 25 fail elsewhere (for example `unsupported I2F source selectors B3`).
-- 78 cubins are skipped before that because `Cubin.decode` rejects a section: 74 have a `0x7000000a` and 2 a `0x70000007` CUDA-specific section whose recorded file extent runs past the image, and 2 fail for another reason. Decoder gap in `core/.../elf.scala`, whose section check exempts only `SHT_NOBITS`.
+- 183 cubins list no kernels (`the image lists no kernels`).
+- 4 kernels fail with an unsupported `F2I.S16.F16.TRUNC.NTZ` source selector: decoder gap in `isa/sass-asm/.../Cubin.scala`.
+- 4 kernels call a device function outside the kernel that is not linked (`_Z5mergePKmPmPK6ulong4S4_S4_`, `_Z16setUpperDiagonalR5SeedLi`, `_Z21Fresnel_Sine_Integrald`).
+- 2 cubins are skipped because the image holds no kernel image.
+
+The earlier run's input-path gaps are closed: a cubin with a CUDA-specific section whose recorded file extent runs past the image now decodes (the section keeps its memory extent and a file-backed prefix), unbound constant and text relocation targets are bound to placeholder addresses in static analysis while a launch still rejects them, and the text relocation kinds 0x37, 0x38, 0x39, 0x3a, 0x3b, 0x3e, 0x3f, 0x40, 0x42, 0x44, 0x45, 0x4a and 0x64 resolve (0x44/0x45 are a loader-selected YIELD/NOP slot, left as encoded because both candidates are scheduling-only).
 
 HIP:
 
