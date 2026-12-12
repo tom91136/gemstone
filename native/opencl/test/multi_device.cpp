@@ -13,6 +13,7 @@
 #include <gemstone_device_presets.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
+#include "session.hpp"
 #include <environment_keys.hpp>
 
 namespace {
@@ -461,6 +462,7 @@ TEST_CASE("OpenCL rejects a kernel whose definition differs between built device
 
 TEST_CASE("OpenCL links a multi-device program created from binaries", "[opencl][multi-device]") {
   const auto node = enumerate();
+  gemstone_opencl_test::requireSpirvTranslator(node.devices[0]);
   cl_int error = CL_SUCCESS;
   auto *context = clCreateContext(nullptr, 2, node.devices.data(), nullptr, nullptr, &error);
   REQUIRE((context && error == CL_SUCCESS));

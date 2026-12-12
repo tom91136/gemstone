@@ -344,6 +344,7 @@ TEST_CASE("OpenCL device and host timers share the profiling clock", "[opencl][c
 
 TEST_CASE("OpenCL libraries stay unloaded until linked into an executable", "[opencl][capability]") {
   Session session;
+  gemstone_opencl_test::requireSpirvTranslator(session.device);
   session.server.programCatalogue({{.name = "step", .linkageName = "step"}}, {});
   const char *librarySource = "int helper(int *value) { return *value + 1; }";
   const char *kernelSource = "extern int helper(int *value);\n"
