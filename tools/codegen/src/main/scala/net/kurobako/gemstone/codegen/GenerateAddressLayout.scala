@@ -4,10 +4,11 @@ import java.nio.file.Files
 import java.nio.file.Path
 
 /** The guest address layout shared by the session, the machines and the native shims. A host user-space pointer is
-  * below `HostUserLimit` (2^56 covers x86-64 with 5-level paging and aarch64 with 52-bit addresses). Windows an AMDGPU
-  * buffer descriptor must address sit in `[ReservedBase, ReservedLimit)`, inside its 48-bit base. That range lies
-  * beyond x86-64 4-level user space, and the native shims reserve it where a host process could map it. Every other
-  * window starts at or above `HostUserLimit`. Windows are disjoint by construction.
+  * below `HostUserLimit` (2^56 covers x86-64 with 5-level paging and aarch64 with 52-bit addresses). An AMDGPU buffer
+  * descriptor must address every window inside `[ReservedBase, ReservedLimit)`, inside its 48-bit base, so each host
+  * architecture gets a reserved range where its own user address space leaves room: x86-64 4-level user space ends at
+  * 2^47, and a 48-bit aarch64 kernel puts a PIE at 2/3 of 2^48. The native shims reserve the range where a host process
+  * could map it. Every other window starts at or above `HostUserLimit`. Windows are disjoint by construction.
   */
 object GenerateAddressLayout {
   case class Constant(name: String, value: Long, doc: String)
@@ -15,29 +16,49 @@ object GenerateAddressLayout {
   /** A mapped range `[base, limit)`; `limit` names a constant. */
   case class Window(name: String, base: String, limit: String)
 
+  /** One host architecture's reserved range: every window inside it is an offset from the base, so the architectures
+    * differ only in where the range starts.
+    */
+  final case class Reserved(name: String, base: Long, doc: String)
+
   val HostUserLimit: Long    = 0x0100000000000000L
   val TextureTableBase: Long = 0x3800000000000000L
 
-  val constants: Vector[Constant] = Vector(
+  /** The width of every reserved range. */
+  val ReservedSize: Long = 0x800000000000L
+
+  /** x86-64 with 4-level paging: user space ends at 2^47, so the range starts where the host cannot map it. */
+  val X86_64: Reserved =
+    Reserved("X86_64", 0x800000000000L, "x86-64 with 4-level paging, whose user space ends at 2^47")
+
+  /** aarch64 with a 48-bit address space: the kernel puts a PIE at 2/3 of 2^48, so the range ends far below it. */
+  val Aarch64: Reserved =
+    Reserved("Aarch64", 0x100000000000L, "aarch64 with a 48-bit address space, whose PIE floor is 2/3 of 2^48")
+
+  /** The reserved range of each host architecture. */
+  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64)
+
+  /** Constants inside a reserved range, as name, offset from its base and doc. */
+  val reservedConstants: Vector[(String, Long, String)] = Vector(
+    ("ReservedBase", 0L, "start of the range the native shims reserve in the host process"),
+    ("ReservedLimit", ReservedSize, "end of the reserved range"),
+    ("AllocationBase", 0x400000000000L, "allocation id n starts at AllocationBase + (n - 1) * AllocationStride"),
+    ("AllocationLimit", ReservedSize, "end of the allocation windows"),
+    ("ProgramBase", 0L, "program id n loads at ProgramBase + n * ProgramStride"),
+    ("ProgramLimit", 0x100000000000L, "end of the program code windows"),
+    ("AmdgpuKernarg", 0x100000000000L, "AMDGPU dispatch kernarg window"),
+    ("AmdgpuDispatch", 0x200000000000L, "AMDGPU dispatch packet window"),
+    ("AmdgpuQueue", 0x300000000000L, "AMDGPU queue window"),
+    ("AmdgpuDispatchLimit", 0x3f0000000000L, "end of the AMDGPU dispatch windows"),
+    ("AmdgpuScratch", 0x3f0000000000L, "AMDGPU private segment window"),
+    ("AmdgpuScratchLimit", 0x3f0080000000L, "end of the AMDGPU private segment window")
+  )
+
+  /** Constants outside every reserved range. */
+  val hostConstants: Vector[Constant] = Vector(
     Constant("HostUserLimit", HostUserLimit, "exclusive upper bound of any host user-space pointer"),
-    Constant("ReservedBase", 0x800000000000L, "start of the range the native shims reserve in the host process"),
-    Constant("ReservedLimit", 0x1000000000000L, "end of the reserved range, the 48-bit AMDGPU descriptor base limit"),
-    Constant(
-      "AllocationBase",
-      0xc00000000000L,
-      "allocation id n starts at AllocationBase + (n - 1) * AllocationStride"
-    ),
     Constant("AllocationStride", 0x80000000L, "address span reserved per allocation id"),
-    Constant("AllocationLimit", 0x1000000000000L, "end of the allocation windows"),
-    Constant("ProgramBase", 0x800000000000L, "program id n loads at ProgramBase + n * ProgramStride"),
     Constant("ProgramStride", 0x40000000L, "address span of one program's code window"),
-    Constant("ProgramLimit", 0x900000000000L, "end of the program code windows"),
-    Constant("AmdgpuKernarg", 0x900000000000L, "AMDGPU dispatch kernarg window"),
-    Constant("AmdgpuDispatch", 0xa00000000000L, "AMDGPU dispatch packet window"),
-    Constant("AmdgpuQueue", 0xb00000000000L, "AMDGPU queue window"),
-    Constant("AmdgpuDispatchLimit", 0xbf0000000000L, "end of the AMDGPU dispatch windows"),
-    Constant("AmdgpuScratch", 0xbf0000000000L, "AMDGPU private segment window"),
-    Constant("AmdgpuScratchLimit", 0xbf0080000000L, "end of the AMDGPU private segment window"),
     Constant("TextureTableBase", TextureTableBase, "device texture and surface descriptor table"),
     Constant("TextureTableLimit", 0x3800000000800000L, "end of the descriptor table"),
     Constant("NvidiaSharedWindowBase", 0x4000000000000000L, "SASS generic shared window, selected by SR_SWINHI"),
@@ -58,6 +79,11 @@ object GenerateAddressLayout {
     Constant("AmdgpuPrivateLimit", 0xfffe000100000000L, "end of the private aperture")
   )
 
+  def constants(reserved: Reserved): Vector[Constant] =
+    hostConstants ++ reservedConstants.map { case (name, offset, doc) =>
+      Constant(name, reserved.base + offset, doc)
+    }
+
   val windows: Vector[Window] = Vector(
     Window("Allocation", "AllocationBase", "AllocationLimit"),
     Window("Program", "ProgramBase", "ProgramLimit"),
@@ -74,45 +100,110 @@ object GenerateAddressLayout {
 
   private def hex(value: Long): String = s"0x${java.lang.Long.toHexString(value)}"
 
-  private val known = constants.map(_.name).toSet
+  private def lowerFirst(name: String): String = s"${name.head.toLower}${name.tail}"
 
-  require(constants.map(_.name).distinct.size == constants.size, "duplicate layout constant")
-  private val byName = constants.map(c => c.name -> c.value).toMap
-  windows.foreach { window =>
-    val (base, limit) = (byName(window.base), byName(window.limit))
-    val reserved      = java.lang.Long.compareUnsigned(base, byName("ReservedBase")) >= 0 &&
-      java.lang.Long.compareUnsigned(limit, byName("ReservedLimit")) <= 0
-    val high = java.lang.Long.compareUnsigned(base, HostUserLimit) >= 0
-    require(reserved || high, s"window ${window.name} is neither reserved nor above the host user limit")
-    require(java.lang.Long.compareUnsigned(base, limit) < 0, s"window ${window.name} is empty")
+  private def validate(reserved: Reserved): Unit = {
+    val constants = this.constants(reserved)
+    require(constants.map(_.name).distinct.size == constants.size, "duplicate layout constant")
+    val known  = constants.map(_.name).toSet
+    val byName = constants.map(c => c.name -> c.value).toMap
+    windows.foreach { window =>
+      val (base, limit) = (byName(window.base), byName(window.limit))
+      val inside        = java.lang.Long.compareUnsigned(base, byName("ReservedBase")) >= 0 &&
+        java.lang.Long.compareUnsigned(limit, byName("ReservedLimit")) <= 0
+      val high = java.lang.Long.compareUnsigned(base, HostUserLimit) >= 0
+      require(inside || high, s"window ${window.name} is neither reserved nor above the host user limit")
+      require(java.lang.Long.compareUnsigned(base, limit) < 0, s"window ${window.name} is empty")
+    }
+    windows.sortWith((a, b) => java.lang.Long.compareUnsigned(byName(a.base), byName(b.base)) < 0).sliding(2).foreach {
+      case Vector(a, b) => require(
+          java.lang.Long.compareUnsigned(byName(a.limit), byName(b.base)) <= 0,
+          s"windows ${a.name} and ${b.name} overlap"
+        )
+      case _ => ()
+    }
+    windows.foreach(window => require(known(window.base) && known(window.limit), s"unknown bound of ${window.name}"))
   }
-  windows.sortWith((a, b) => java.lang.Long.compareUnsigned(byName(a.base), byName(b.base)) < 0).sliding(2).foreach {
-    case Vector(a, b) => require(
-        java.lang.Long.compareUnsigned(byName(a.limit), byName(b.base)) <= 0,
-        s"windows ${a.name} and ${b.name} overlap"
-      )
-    case _ => ()
-  }
-  windows.foreach(window => require(known(window.base) && known(window.limit), s"unknown bound of ${window.name}"))
+
+  ReservedLayouts.foreach(validate)
 
   def scalaSource: String = {
-    val fields =
-      constants.map(c => s"  /** ${c.doc.capitalize}. */\n  inline val ${c.name} = ${hex(c.value)}L").mkString("\n")
+    val hostFields = hostConstants.map(c =>
+      s"  /** ${c.doc.capitalize}. */\n  inline val ${c.name} = ${hex(c.value)}L"
+    ).mkString("\n")
+    val layoutFields = reservedConstants.map { case (name, offset, doc) =>
+      val value = if (offset == 0L) "base" else s"base + ${hex(offset)}L"
+      s"    /** ${doc.capitalize}. */\n    val ${lowerFirst(name)}: Long = $value"
+    }.mkString("\n")
+    val layouts = ReservedLayouts.map(r =>
+      s"  /** ${r.doc}. */\n  val ${r.name}: ReservedLayout = ReservedLayout(${hex(r.base)}L)"
+    ).mkString("\n")
+    val aliases = reservedConstants.map { case (name, _, doc) =>
+      s"  /** ${doc.capitalize}. */\n  val $name = host.${lowerFirst(name)}"
+    }.mkString("\n")
     val ranges = windows.map(w => s"""    ("${w.name}", ${w.base}, ${w.limit})""").mkString(",\n")
     GeneratedHeader.scala("by GenerateAddressLayout") +
-      s"package net.kurobako.gemstone.memory\n\n${GeneratedHeader.annotation()}object AddressLayout {\n$fields\n\n" +
-      s"  /** Every mapped window as name, base and exclusive limit; compare unsigned. */\n  val Windows: List[(String, Long, Long)] = List(\n$ranges\n  )\n}\n"
+      s"""package net.kurobako.gemstone.memory
+         |
+         |import javax.annotation.processing.Generated
+         |import net.kurobako.gemstone.PlatformArchitecture
+         |
+         |${GeneratedHeader.annotation()}object AddressLayout {
+         |
+         |$hostFields
+         |
+         |  /** One host architecture's reserved range: every guest window inside it is an offset from [[base]]. */
+         |  final case class ReservedLayout(base: Long) {
+         |$layoutFields
+         |  }
+         |
+         |$layouts
+         |
+         |  private val host: ReservedLayout = if (PlatformArchitecture.aarch64) Aarch64 else X86_64
+         |
+         |$aliases
+         |
+         |  /** Every mapped window as name, base and exclusive limit; compare unsigned. */
+         |  val Windows: List[(String, Long, Long)] = List(
+         |$ranges
+         |  )
+         |}
+         |""".stripMargin
   }
 
   def nativeSource: String = {
-    val fields = constants.map(c =>
+    val base = reservedConstants.head
+    require(base._1 == "ReservedBase" && base._2 == 0L, "the reserved layout starts with its base")
+    val reservedFields = reservedConstants.tail.map { case (name, offset, doc) =>
+      s"// ${doc.capitalize}\ninline constexpr uint64_t $name = ReservedBase + ${hex(offset)}ull;"
+    }.mkString("\n")
+    val hostFields = hostConstants.map(c =>
       s"// ${c.doc.capitalize}\ninline constexpr uint64_t ${c.name} = ${hex(c.value)}ull;"
     ).mkString("\n")
     val checks = windows.map(w =>
       s"static_assert((${w.base} >= ReservedBase && ${w.limit} <= ReservedLimit) || ${w.base} >= HostUserLimit);"
     ).mkString("\n")
     GeneratedHeader.cpp("by GenerateAddressLayout") +
-      s"#pragma once\n\n#include <cstdint>\n\nnamespace gemstone::address {\n$fields\n\n$checks\n} // namespace gemstone::address\n"
+      s"""#pragma once
+         |
+         |#include <cstdint>
+         |
+         |namespace gemstone::address {
+         |
+         |#if defined(__aarch64__) || defined(_M_ARM64)
+         |// ${Aarch64.doc}
+         |inline constexpr uint64_t ReservedBase = ${hex(Aarch64.base)}ull;
+         |#else
+         |// ${X86_64.doc}
+         |inline constexpr uint64_t ReservedBase = ${hex(X86_64.base)}ull;
+         |#endif
+         |$reservedFields
+         |
+         |$hostFields
+         |
+         |$checks
+         |} // namespace gemstone::address
+         |""".stripMargin
   }
 
   val ScalaPath: String  = "core/src/generated/main/scala/net/kurobako/gemstone/memory/AddressLayout.scala"

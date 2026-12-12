@@ -2,6 +2,7 @@
 package net.kurobako.gemstone.memory
 
 import javax.annotation.processing.Generated
+import net.kurobako.gemstone.PlatformArchitecture
 
 @Generated(Array("sbt codegen"))
 object AddressLayout {
@@ -9,47 +10,11 @@ object AddressLayout {
   /** Exclusive upper bound of any host user-space pointer. */
   inline val HostUserLimit = 0x100000000000000L
 
-  /** Start of the range the native shims reserve in the host process. */
-  inline val ReservedBase = 0x800000000000L
-
-  /** End of the reserved range, the 48-bit AMDGPU descriptor base limit. */
-  inline val ReservedLimit = 0x1000000000000L
-
-  /** Allocation id n starts at AllocationBase + (n - 1) * AllocationStride. */
-  inline val AllocationBase = 0xc00000000000L
-
   /** Address span reserved per allocation id. */
   inline val AllocationStride = 0x80000000L
 
-  /** End of the allocation windows. */
-  inline val AllocationLimit = 0x1000000000000L
-
-  /** Program id n loads at ProgramBase + n * ProgramStride. */
-  inline val ProgramBase = 0x800000000000L
-
   /** Address span of one program's code window. */
   inline val ProgramStride = 0x40000000L
-
-  /** End of the program code windows. */
-  inline val ProgramLimit = 0x900000000000L
-
-  /** AMDGPU dispatch kernarg window. */
-  inline val AmdgpuKernarg = 0x900000000000L
-
-  /** AMDGPU dispatch packet window. */
-  inline val AmdgpuDispatch = 0xa00000000000L
-
-  /** AMDGPU queue window. */
-  inline val AmdgpuQueue = 0xb00000000000L
-
-  /** End of the AMDGPU dispatch windows. */
-  inline val AmdgpuDispatchLimit = 0xbf0000000000L
-
-  /** AMDGPU private segment window. */
-  inline val AmdgpuScratch = 0xbf0000000000L
-
-  /** End of the AMDGPU private segment window. */
-  inline val AmdgpuScratchLimit = 0xbf0080000000L
 
   /** Device texture and surface descriptor table. */
   inline val TextureTableBase = 0x3800000000000000L
@@ -104,6 +69,90 @@ object AddressLayout {
 
   /** End of the private aperture. */
   inline val AmdgpuPrivateLimit = 0xfffe000100000000L
+
+  /** One host architecture's reserved range: every guest window inside it is an offset from [[base]]. */
+  final case class ReservedLayout(base: Long) {
+
+    /** Start of the range the native shims reserve in the host process. */
+    val reservedBase: Long = base
+
+    /** End of the reserved range. */
+    val reservedLimit: Long = base + 0x800000000000L
+
+    /** Allocation id n starts at AllocationBase + (n - 1) * AllocationStride. */
+    val allocationBase: Long = base + 0x400000000000L
+
+    /** End of the allocation windows. */
+    val allocationLimit: Long = base + 0x800000000000L
+
+    /** Program id n loads at ProgramBase + n * ProgramStride. */
+    val programBase: Long = base
+
+    /** End of the program code windows. */
+    val programLimit: Long = base + 0x100000000000L
+
+    /** AMDGPU dispatch kernarg window. */
+    val amdgpuKernarg: Long = base + 0x100000000000L
+
+    /** AMDGPU dispatch packet window. */
+    val amdgpuDispatch: Long = base + 0x200000000000L
+
+    /** AMDGPU queue window. */
+    val amdgpuQueue: Long = base + 0x300000000000L
+
+    /** End of the AMDGPU dispatch windows. */
+    val amdgpuDispatchLimit: Long = base + 0x3f0000000000L
+
+    /** AMDGPU private segment window. */
+    val amdgpuScratch: Long = base + 0x3f0000000000L
+
+    /** End of the AMDGPU private segment window. */
+    val amdgpuScratchLimit: Long = base + 0x3f0080000000L
+  }
+
+  /** x86-64 with 4-level paging, whose user space ends at 2^47. */
+  val X86_64: ReservedLayout = ReservedLayout(0x800000000000L)
+
+  /** aarch64 with a 48-bit address space, whose PIE floor is 2/3 of 2^48. */
+  val Aarch64: ReservedLayout = ReservedLayout(0x100000000000L)
+
+  private val host: ReservedLayout = if (PlatformArchitecture.aarch64) Aarch64 else X86_64
+
+  /** Start of the range the native shims reserve in the host process. */
+  val ReservedBase = host.reservedBase
+
+  /** End of the reserved range. */
+  val ReservedLimit = host.reservedLimit
+
+  /** Allocation id n starts at AllocationBase + (n - 1) * AllocationStride. */
+  val AllocationBase = host.allocationBase
+
+  /** End of the allocation windows. */
+  val AllocationLimit = host.allocationLimit
+
+  /** Program id n loads at ProgramBase + n * ProgramStride. */
+  val ProgramBase = host.programBase
+
+  /** End of the program code windows. */
+  val ProgramLimit = host.programLimit
+
+  /** AMDGPU dispatch kernarg window. */
+  val AmdgpuKernarg = host.amdgpuKernarg
+
+  /** AMDGPU dispatch packet window. */
+  val AmdgpuDispatch = host.amdgpuDispatch
+
+  /** AMDGPU queue window. */
+  val AmdgpuQueue = host.amdgpuQueue
+
+  /** End of the AMDGPU dispatch windows. */
+  val AmdgpuDispatchLimit = host.amdgpuDispatchLimit
+
+  /** AMDGPU private segment window. */
+  val AmdgpuScratch = host.amdgpuScratch
+
+  /** End of the AMDGPU private segment window. */
+  val AmdgpuScratchLimit = host.amdgpuScratchLimit
 
   /** Every mapped window as name, base and exclusive limit; compare unsigned. */
   val Windows: List[(String, Long, Long)] = List(

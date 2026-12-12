@@ -16,9 +16,14 @@ class AddressLayoutSuite extends Suite {
   }
 
   test("the reserved range fits the 48-bit AMDGPU descriptor base and holds every window the AMDGPU route addresses") {
-    assertEquals(AddressLayout.ReservedLimit, 1L << 48)
+    assert(AddressLayout.ReservedLimit <= (1L << 48))
     for (name <- List("Allocation", "Program", "AmdgpuDispatch"))
       for ((_, base, limit) <- AddressLayout.Windows.filter(_._1 == name))
         assert(base >= AddressLayout.ReservedBase && limit <= AddressLayout.ReservedLimit, name)
+  }
+
+  test("the aarch64 reserved layout stays below the aarch64 PIE floor") {
+    val pieFloor = (2L * (1L << 48)) / 3 - (1L << 33)
+    assert(AddressLayout.Aarch64.reservedLimit <= pieFloor)
   }
 }

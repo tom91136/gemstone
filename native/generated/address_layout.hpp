@@ -4,36 +4,43 @@
 #include <cstdint>
 
 namespace gemstone::address {
+
+#if defined(__aarch64__) || defined(_M_ARM64)
+// aarch64 with a 48-bit address space, whose PIE floor is 2/3 of 2^48
+inline constexpr uint64_t ReservedBase = 0x100000000000ull;
+#else
+// x86-64 with 4-level paging, whose user space ends at 2^47
+inline constexpr uint64_t ReservedBase = 0x800000000000ull;
+#endif
+// End of the reserved range
+inline constexpr uint64_t ReservedLimit = ReservedBase + 0x800000000000ull;
+// Allocation id n starts at AllocationBase + (n - 1) * AllocationStride
+inline constexpr uint64_t AllocationBase = ReservedBase + 0x400000000000ull;
+// End of the allocation windows
+inline constexpr uint64_t AllocationLimit = ReservedBase + 0x800000000000ull;
+// Program id n loads at ProgramBase + n * ProgramStride
+inline constexpr uint64_t ProgramBase = ReservedBase + 0x0ull;
+// End of the program code windows
+inline constexpr uint64_t ProgramLimit = ReservedBase + 0x100000000000ull;
+// AMDGPU dispatch kernarg window
+inline constexpr uint64_t AmdgpuKernarg = ReservedBase + 0x100000000000ull;
+// AMDGPU dispatch packet window
+inline constexpr uint64_t AmdgpuDispatch = ReservedBase + 0x200000000000ull;
+// AMDGPU queue window
+inline constexpr uint64_t AmdgpuQueue = ReservedBase + 0x300000000000ull;
+// End of the AMDGPU dispatch windows
+inline constexpr uint64_t AmdgpuDispatchLimit = ReservedBase + 0x3f0000000000ull;
+// AMDGPU private segment window
+inline constexpr uint64_t AmdgpuScratch = ReservedBase + 0x3f0000000000ull;
+// End of the AMDGPU private segment window
+inline constexpr uint64_t AmdgpuScratchLimit = ReservedBase + 0x3f0080000000ull;
+
 // Exclusive upper bound of any host user-space pointer
 inline constexpr uint64_t HostUserLimit = 0x100000000000000ull;
-// Start of the range the native shims reserve in the host process
-inline constexpr uint64_t ReservedBase = 0x800000000000ull;
-// End of the reserved range, the 48-bit AMDGPU descriptor base limit
-inline constexpr uint64_t ReservedLimit = 0x1000000000000ull;
-// Allocation id n starts at AllocationBase + (n - 1) * AllocationStride
-inline constexpr uint64_t AllocationBase = 0xc00000000000ull;
 // Address span reserved per allocation id
 inline constexpr uint64_t AllocationStride = 0x80000000ull;
-// End of the allocation windows
-inline constexpr uint64_t AllocationLimit = 0x1000000000000ull;
-// Program id n loads at ProgramBase + n * ProgramStride
-inline constexpr uint64_t ProgramBase = 0x800000000000ull;
 // Address span of one program's code window
 inline constexpr uint64_t ProgramStride = 0x40000000ull;
-// End of the program code windows
-inline constexpr uint64_t ProgramLimit = 0x900000000000ull;
-// AMDGPU dispatch kernarg window
-inline constexpr uint64_t AmdgpuKernarg = 0x900000000000ull;
-// AMDGPU dispatch packet window
-inline constexpr uint64_t AmdgpuDispatch = 0xa00000000000ull;
-// AMDGPU queue window
-inline constexpr uint64_t AmdgpuQueue = 0xb00000000000ull;
-// End of the AMDGPU dispatch windows
-inline constexpr uint64_t AmdgpuDispatchLimit = 0xbf0000000000ull;
-// AMDGPU private segment window
-inline constexpr uint64_t AmdgpuScratch = 0xbf0000000000ull;
-// End of the AMDGPU private segment window
-inline constexpr uint64_t AmdgpuScratchLimit = 0xbf0080000000ull;
 // Device texture and surface descriptor table
 inline constexpr uint64_t TextureTableBase = 0x3800000000000000ull;
 // End of the descriptor table

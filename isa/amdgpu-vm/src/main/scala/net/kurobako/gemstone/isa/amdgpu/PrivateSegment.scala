@@ -17,7 +17,7 @@ private[isa] object PrivateSegment {
   /** The guest byte address a dispatch's scratch ring starts at. Nothing routes this address through guest memory; the
     * executor resolves accesses the descriptor places here to the workgroup's ring.
     */
-  inline val Base = AddressLayout.AmdgpuScratch
+  val Base = AddressLayout.AmdgpuScratch
 
   /** Whether `base` lies in the scratch ring's reserved window. */
   def inWindow(base: Long): Boolean =
