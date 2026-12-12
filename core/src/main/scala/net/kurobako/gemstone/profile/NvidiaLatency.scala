@@ -237,7 +237,22 @@ object NvidiaLatency {
   )
 
   def measured(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
-    if (sm == 89) measured89.get(producer) else None
+    if (sm == 89) measured89.get(producer) else if (sm == 120) measured120.get(producer) else None
+
+  private val probed120 = Architecture.Source.Probed(
+    "clock64 dependent chain, 16 unrolled operations per back-edge, min of five launches of 1024 and 2048 " +
+      "operations, one warp",
+    "RTX 5070 Laptop GPU, sm_120, sora-framework16",
+    "NVIDIA 620.73.04",
+    "CUDA 13.3"
+  )
+
+  private val measured120: Map[Producer, Architecture.Sourced[Double]] = Map(
+    Ffma32 -> Architecture.Sourced(4.63, probed120),
+    Fma64  -> Architecture.Sourced(63.12, probed120),
+    Lds32  -> Architecture.Sourced(34.0, probed120),
+    Mufu   -> Architecture.Sourced(19.82, probed120)
+  )
 
   private val inherited89: Map[Producer, Architecture.Sourced[Double]] = Map(
     Shfl -> Architecture.Sourced(

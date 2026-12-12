@@ -844,7 +844,10 @@ object Architecture {
   private val consumerBlackwellLatency = {
     val probed = Source.Probed(
       "profile_timing.cu, one warp: dependent LDS read chain and a cache-resident global load, min of 5 launches, " +
-        "2026-12-12: 34.00 LDS cycles at stride 1, 43.97 cycles for one global load",
+        "2026-12-12: 34.00 LDS cycles at stride 1, 43.97 cycles for one global load. The same probe's chase on the " +
+        "same card, warmed over the set before timing, reads L2 339.2 from 256 KiB to 16 MiB (half of its 32 MiB L2), " +
+        "396 at 32 MiB and DRAM 961.9 at 64 MiB at a steady 2.83 GHz SM clock; those are the laptop card's values, " +
+        "not the RTX 5080's rows below",
       "RTX 5070 Laptop GPU, sm_120, sora-framework16",
       "NVIDIA 620.73.04",
       "CUDA 13.3, nvcc"
@@ -946,16 +949,6 @@ object Architecture {
     Latency(cited(55), Some(cited(125)), Some(cited(310)), cited(748))
   }
 
-  private val gcnLatency = {
-    val source = Source.Estimate("AMD Instinct MI210 measurement (MT4G, Table III)")
-    Latency(
-      Sourced(mi210Latency.shared.value, source),
-      mi210Latency.l1.map(tier => Sourced(tier.value, source)),
-      mi210Latency.l2.map(tier => Sourced(tier.value, source)),
-      Sourced(mi210Latency.dram.value, source)
-    )
-  }
-
   private def rdnaProbeLatency(source: Source) = Latency(
     Sourced(54.0034, source),
     Some(Sourced(114.0037, source)),
@@ -1010,6 +1003,27 @@ object Architecture {
 
   private val gcnSectors = recalled("AMD Graphics Core Next architecture whitepaper, 2012: 64-byte L1 cache lines")
 
+  private val radeonViiLatency = Source.Probed(
+    "latency_tiers.hip, one lane pointer chase over a Fisher-Yates permutation of cache lines (64-byte lines), " +
+      "the whole cycle walked once before the clock starts so every timed hop is warm, 4096 timed hops, min of 5: " +
+      "L1 163.9 at 4 to 16 KiB; L2 plateau 293 to 299 from 32 KiB to 4 MiB, row 297.6 at 2 MiB; the step to 501 at " +
+      "8 MiB shows an effective L2 of 4 MiB even though the runtime reports 8 MiB; DRAM 664 at 64 MiB, the final " +
+      "plateau (662 to 664 from 16 MiB on). The dependent LDS read chain reads 60.00 cycles at stride 1 " +
+      "(profile_timing.hip form) at a 1801 MHz clock; the chase row's clock reads 71.6 cycles per s_memrealtime " +
+      "tick, the same ratio as the LDS row's 72.0",
+    "AMD Radeon VII, gfx906",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.1.52802, clang 20.0.0.rocm"
+  )
+
+  private val radeonViiChain = Source.Probed(
+    "t421_probe.hip dependent chains with 16 unrolled operations per back-edge, min of five launches of 1024 and " +
+      "2048 operations on one wave: v_fma_f32 7.03, v_fma_f64 18.83 and v_exp_f32 39.04 cycles per operation",
+    "AMD Radeon VII, gfx906",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.1.52802, clang 20.0.0.rocm"
+  )
+
   val gfx906: Architecture = Architecture(
     "gfx906",
     Global(Sourced(64, gcnSectors), Sourced(64, gcnSectors)),
@@ -1032,7 +1046,17 @@ object Architecture {
       ),
       Sourced(0.0, noMatrix)
     ),
-    gcnLatency
+    Latency(
+      Sourced(60.0, radeonViiLatency),
+      Some(Sourced(163.88, radeonViiLatency)),
+      Some(Sourced(297.55, radeonViiLatency)),
+      Sourced(664.08, radeonViiLatency)
+    ),
+    pipeLatency = Map(
+      Pipe.Fma  -> Sourced(7, radeonViiChain),
+      Pipe.Fp64 -> Sourced(19, radeonViiChain),
+      Pipe.Mufu -> Sourced(39, radeonViiChain)
+    )
   )
 
   private val gfx6Basis = "GFX6 keeps the GCN CU of four SIMD16s; only the LDS addressing and register file differ"
@@ -1407,13 +1431,15 @@ object Architecture {
   )
 
   private val z16Gfx1034Tiers = Source.Probed(
-    "latency_tiers.hip, one lane pointer chase over a permutation cycle, 4096 hops, five launches each starting " +
-      "further along the cycle, min of 5: L1 106 at 4 and 8 KiB; L2 302 at 512 KiB, half of the 1 MiB L2 (32 " +
-      "times the 16 KiB L1, so L1 hits are negligible, the buffer is warm in L2 across the repeats, and 302 lies " +
-      "between the L1 plateau 106 and the DRAM 658); DRAM 658 at 64 MiB, past the 16 MiB infinity cache",
+    "latency_tiers.hip, one lane pointer chase over a Fisher-Yates permutation of 128-byte cache lines, the whole " +
+      "cycle walked once before the clock starts so every timed hop is warm, 4096 timed hops, min of 5: L1 104.8 " +
+      "at 4 to 16 KiB; L2 plateau 227 to 230 from 256 KiB to 1 MiB, row 228.5 at 512 KiB, half of the 1 MiB L2; " +
+      "438 to 441 from 2 to 16 MiB, the 16 MiB infinity cache the model does not have; DRAM 814.5 at 64 MiB, the " +
+      "plateau from 32 MiB. The first-touch chase this replaces measured memory at every size above 64 KiB, so its " +
+      "L2 301.93 was a mix and its DRAM 657.51 fell between the infinity cache and DRAM",
     "AMD Radeon RX 6550M, gfx1034, 16 compute units",
     "amdgpu, Linux 7.3.8",
-    "HIP 7.2.53211, clang 22.0.0.rocm"
+    "HIP 7.1.52802, clang 20.0.0.rocm"
   )
 
   val gfx1034: Architecture = {
@@ -1446,7 +1472,7 @@ object Architecture {
       "not raise the curve), so the plateau is DRAM even though this memory-side L2 leaves only a small miss step",
     "AMD BC-250, gfx1010, 40 compute units",
     "amdgpu, Linux 7.3.8",
-    "HIP 7.2.53211, clang 22.0.0.rocm"
+    "HIP 7.1.52802, clang 20.0.0.rocm"
   )
 
   val gfx1010: Architecture = {
@@ -1478,8 +1504,42 @@ object Architecture {
 
   val gfx1011: Architecture =
     rdna1("gfx1011").on(Card("Radeon Pro 5600M", 2048, 4096L, Some(394.0), Some(40), Some(1035)))
+  private val rx5500Latency = Source.Probed(
+    "latency_tiers.hip, one lane pointer chase over a Fisher-Yates permutation of cache lines (128-byte lines), " +
+      "the whole cycle walked once before the clock starts so every timed hop is warm, 4096 timed hops, min of 5: " +
+      "L1 124.8 at 4 to 16 KiB; L2 plateau 231 to 233 from 256 KiB to 1 MiB, row 232 at 1 MiB, half of the 2 MiB " +
+      "L2 (the 2 MiB point reads 424, the step at capacity); DRAM 571 at 64 MiB, the plateau from 8 MiB on " +
+      "(571 to 580). The dependent LDS read chain reads 52.08 cycles at stride 1 (profile_timing.hip form) at a " +
+      "1900 MHz clock",
+    "AMD Radeon RX 5500 XT, gfx1012",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.1.52802, clang 20.0.0.rocm"
+  )
+
+  private val rx5500Chain = Source.Probed(
+    "t421_probe.hip dependent chains with 16 unrolled operations per back-edge, min of five launches of 1024 and " +
+      "2048 operations on one wave: v_fma_f32 6.91, v_fma_f64 22.73 and v_exp_f32 28.04 cycles per operation",
+    "AMD Radeon RX 5500 XT, gfx1012",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.1.52802, clang 20.0.0.rocm"
+  )
+
   val gfx1012: Architecture =
-    rdna1("gfx1012").on(Card("Radeon RX 5500 XT", 128, 2048L, Some(224.0), Some(22), Some(1845)))
+    rdna1("gfx1012")
+      .on(Card("Radeon RX 5500 XT", 128, 2048L, Some(224.0), Some(22), Some(1845)))
+      .copy(
+        latency = Latency(
+          Sourced(52.08, rx5500Latency),
+          Some(Sourced(124.75, rx5500Latency)),
+          Some(Sourced(232.2, rx5500Latency)),
+          Sourced(571.12, rx5500Latency)
+        ),
+        pipeLatency = Map(
+          Pipe.Fma  -> Sourced(7, rx5500Chain),
+          Pipe.Fp64 -> Sourced(23, rx5500Chain),
+          Pipe.Mufu -> Sourced(28, rx5500Chain)
+        )
+      )
   val gfx1013: Architecture = rdna1("gfx1013")
 
   private val rdna3Tensor = Source.Estimate(

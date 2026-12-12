@@ -290,15 +290,47 @@ class ArchitectureSuite extends Suite {
     assert(latency.dram.source.detail.contains("AMD Instinct MI210"))
   }
 
-  test("gcn latency is an estimate from the MI210 measurement") {
-    Vec(Architecture.gfx906, Architecture.gfx908).foreach { a =>
-      assertEquals(a.latency.shared.value, 55.0)
-      assertEquals(a.latency.l1.map(_.value), Some(125.0))
-      assertEquals(a.latency.l2.map(s => s.value -> s.source.kind), Some(310.0 -> "estimate"))
-      assertEquals(a.latency.dram.value, 748.0)
-      assertEquals(a.latency.dram.source.kind, "estimate")
-      assert(a.latency.dram.source.detail.contains("AMD Instinct MI210"))
-    }
+  test("gfx906 memory latencies are the Radeon VII probe") {
+    val latency = Architecture.gfx906.latency
+    assertMeasured(latency.shared, 60.0)
+    assertMeasured(latency.l1.getOrElse(fail("no l1 latency")), 163.88)
+    assertMeasured(latency.l2.getOrElse(fail("no l2 latency")), 297.55)
+    assertMeasured(latency.dram, 664.08)
+    assert(latency.dram.source.detail.contains("Radeon VII"), latency.dram.source.detail)
+    assert(latency.dram.source.detail.startsWith("latency_tiers.hip"), latency.dram.source.detail)
+  }
+
+  test("gfx906 pipe latencies are the Radeon VII chain probe") {
+    val latency = Architecture.gfx906.pipeLatency
+    assertEquals(latency.view.mapValues(_.value).toMap, Map(Pipe.Fma -> 7, Pipe.Fp64 -> 19, Pipe.Mufu -> 39))
+    assert(latency.values.forall(_.source.kind == "probed"))
+    assert(latency.values.forall(_.source.detail.contains("Radeon VII")))
+  }
+
+  test("gfx1012 memory latencies are the RX 5500 XT probe") {
+    val latency = Architecture.gfx1012.latency
+    assertMeasured(latency.shared, 52.08)
+    assertMeasured(latency.l1.getOrElse(fail("no l1 latency")), 124.75)
+    assertMeasured(latency.l2.getOrElse(fail("no l2 latency")), 232.2)
+    assertMeasured(latency.dram, 571.12)
+    assert(latency.dram.source.detail.contains("RX 5500 XT"), latency.dram.source.detail)
+  }
+
+  test("gfx1012 pipe latencies are the RX 5500 XT chain probe") {
+    val latency = Architecture.gfx1012.pipeLatency
+    assertEquals(latency.view.mapValues(_.value).toMap, Map(Pipe.Fma -> 7, Pipe.Fp64 -> 23, Pipe.Mufu -> 28))
+    assert(latency.values.forall(_.source.kind == "probed"))
+  }
+
+  test("gfx908 latency inherits gfx906's probe and estimates its memory tiers from it") {
+    val a = Architecture.gfx908
+    assertEquals(a.latency.shared.value, 60.0)
+    assertEquals(a.latency.shared.source.kind, "inherited")
+    assertEquals(a.latency.l1.map(_.source.kind), Some("inherited"))
+    assertEquals(a.latency.l2.map(s => s.value -> s.source.kind), Some(297.55 -> "estimate"))
+    assertEquals(a.latency.dram.value, 664.08)
+    assertEquals(a.latency.dram.source.kind, "estimate")
+    assert(a.latency.dram.source.detail.contains("Radeon VII"), a.latency.dram.source.detail)
   }
 
   test("cdna3 and cdna4 latency inherits shared and l1 and estimates l2 and dram from the MI210") {
@@ -326,6 +358,22 @@ class ArchitectureSuite extends Suite {
     assertEquals(latency.l1.map(_.source.kind), Some("probed"))
     assert(latency.shared.source.detail.contains("RTX 5070 Laptop"), latency.shared.source.detail)
     assert(latency.l1.exists(_.source.detail.contains("RTX 5070 Laptop")))
+  }
+
+  test("sm_120 records the laptop chase in its probe without taking the laptop's card rows") {
+    val latency = Architecture.sm120.latency
+    assertEquals(latency.l2.map(_.source.kind), Some("published"))
+    assertEquals(latency.dram.source.kind, "published")
+    assert(latency.dram.source.detail.contains("RTX 5080"))
+    assert(latency.shared.source.detail.contains("RTX 5070 Laptop"), latency.shared.source.detail)
+    assert(latency.shared.source.detail.contains("DRAM about 664 to 749"), latency.shared.source.detail)
+  }
+
+  test("sm_120 keeps its documented mufu and fp64 rates") {
+    assertEquals(Architecture.sm120.throughput.mufu.value, 16.0)
+    assertEquals(Architecture.sm120.throughput.fp64.value, 2.0)
+    assertEquals(Architecture.sm120.throughput.mufu.source.kind, "documented")
+    assertEquals(Architecture.sm120.throughput.fp64.source.kind, "documented")
   }
 
   test("sm_121 l2 and dram latency are estimates naming the RTX 5080") {

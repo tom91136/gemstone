@@ -190,9 +190,19 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("S2R R0;"), None)
   }
 
-  test("probed latencies exist for sm_89 only") {
+  test("probed latencies exist for the probed architectures only") {
     assertEquals(NvidiaLatency.measured(90, Lds32), None)
     assertEquals(NvidiaLatency.measured(89, Fadd32), None)
+    assertEquals(NvidiaLatency.measured(120, Fadd32), None)
+  }
+
+  test("sm_120 chains carry probed latencies") {
+    assertEquals(NvidiaLatency.measured(120, Ffma32).map(_.value), Some(4.63))
+    assertEquals(NvidiaLatency.measured(120, Fma64).map(_.value), Some(63.12))
+    assertEquals(NvidiaLatency.measured(120, Lds32).map(_.value), Some(34.0))
+    assertEquals(NvidiaLatency.measured(120, Mufu).map(_.value), Some(19.82))
+    assertEquals(NvidiaLatency.measured(120, Lds32).map(_.source.kind), Some("probed"))
+    assertEquals(NvidiaLatency.measured(89, Mufu), None)
   }
 
   test("the remaining variable-latency forms name their producer") {
