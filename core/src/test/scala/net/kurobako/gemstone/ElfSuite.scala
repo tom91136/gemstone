@@ -143,6 +143,9 @@ class ElfSuite extends Suite {
     val text     = parse(valid).value
     val original = text.contents(text.sections(3))
     assertEquals(parsed.contents(parsed.sections(3)).take(original.size), original)
+    val otherMachine = processorSpecific.clone()
+    val _            = bytes.shorts(224).copyToArray(otherMachine, 18)
+    assert(parse(otherMachine).isLeft, "a truncated processor-specific section on a non-CUDA image must fail")
     val displaced = processorSpecific.clone()
     val _         = bytes.longs(1L << 30).copyToArray(displaced, sections + 3 * 64 + 24)
     assert(parse(displaced).isLeft)

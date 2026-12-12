@@ -27,6 +27,10 @@ object elf {
     inline val DynamicSymbolTable   = 11
   }
 
+  private val CudaMachine       = 190
+  private val CudaGlobalSection = 0x70000007
+  private val CudaSharedSection = 0x7000000a
+
   object SectionFlag {
     inline val Allocate   = 2L
     inline val Executable = 4L
@@ -432,14 +436,16 @@ object elf {
         val sectionType = LittleEndian.decodeInt32(bytes, start + 4)
         val offset      = LittleEndian.decodeInt64(bytes, start + 24)
         val size        = LittleEndian.decodeInt64(bytes, start + 32)
+        val cudaExtent  =
+          LittleEndian.decodeUInt16(bytes, 18).raw == CudaMachine &&
+            (sectionType == CudaGlobalSection || sectionType == CudaSharedSection)
         for {
           checkedOffset <- intValue(offset, "section offset")
           checkedSize   <- intValue(size, "section size")
           checkedStride <- intValue(LittleEndian.decodeInt64(bytes, start + 56), "section entry size")
-          processorSpecific = sectionType >= 0x70000000 && sectionType <= 0x7fffffff
-          _ <- Either.cond(
+          _             <- Either.cond(
             sectionType == SectionType.NoBits ||
-              (processorSpecific && offset >= 0 && offset <= bytes.size.toLong) ||
+              (cudaExtent && offset >= 0 && offset <= bytes.size.toLong) ||
               ByteRange.contains(bytes.size, offset, size),
             (),
             s"ELF section $index exceeds the image": NonEmpty[String]
