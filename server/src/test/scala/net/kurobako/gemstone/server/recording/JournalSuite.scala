@@ -15,7 +15,7 @@ import net.kurobako.gemstone.testing.*
 import scala.util.Using
 
 class JournalSuite extends Suite {
-  import journal.*
+  import journals.*
   test("an archive from an older format version is refused by version, not by a missing field") {
     temporary { file =>
       Using.resource(Journal.Writer(file, Journal.Header(profile)))(_.close())

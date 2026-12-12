@@ -10,7 +10,7 @@ import net.kurobako.gemstone.server.recording.Journal.*
 import net.kurobako.gemstone.testing.*
 import scala.util.Using
 
-private object journal {
+private object journals {
   val profile: ExecutionProfile = ExecutionProfile(1000L, 1)
   val client: ClientId          = ClientId(5L)
   private val ping              = Wire.Protocol[Operation].encodePayload(Operation.Ping, ExecutionRPC.Limits)

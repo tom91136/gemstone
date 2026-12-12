@@ -26,7 +26,7 @@ import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
 class ReplaySuite extends Suite {
-  import journal.*
+  import journals.*
   // The connection loop flag is mutable state confined to this final peer fixture.
   private class Peer(handle: (Array[Byte], DataInputStream, DataOutputStream) => Unit) extends AutoCloseable {
     private val server               = ServerSocket(0, 32, InetAddress.getLoopbackAddress)
