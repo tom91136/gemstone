@@ -239,12 +239,17 @@ private object VMMemory {
         }
     }
 
-    private def watch(pointer: Pointer, size: Int, kind: LaunchObserver.AccessKind): Unit =
+    private def watch(
+        pointer: Pointer,
+        size: Int,
+        kind: LaunchObserver.AccessKind,
+        reached: Option[Space] = None
+    ): Unit =
       if (
         pointer.storageClass != StorageClass.Input && pointer.storageClass != StorageClass.Output &&
         !outsideBounds(pointer, size.toLong) && (reads(kind) || !suppressed(pointer))
       ) {
-        val resolved = space(pointer, kind)
+        val resolved = reached.getOrElse(space(pointer, kind))
         val address  =
           if (resolved == Space.Shared || resolved == Space.Local) offsetOf(pointer.address).raw else pointer.address
         observer.nn.access(lane, resolved, kind, address, size.unsafe[Int >= 0])
@@ -331,10 +336,11 @@ private object VMMemory {
     private def seen[E, A](
         pointer: Pointer,
         size: Int,
-        kind: LaunchObserver.AccessKind
+        kind: LaunchObserver.AccessKind,
+        reached: Option[Space] = None
     )(result: Either[E, A]): Either[E, A] = {
       if (result.isRight) {
-        if (observer != null) watch(pointer, size, kind)
+        if (observer != null) watch(pointer, size, kind, reached)
         if (races != null) raced(pointer, size, kind)
         if (global != null) racedGlobal(pointer, size, kind)
         if (init != null) written(pointer, size, kind)
@@ -408,7 +414,16 @@ private object VMMemory {
     }
 
     def read(pointer: Pointer, size: Int >= 0): AddressSpace.ReadResult[Array[Byte]] =
-      seen(pointer, size.raw, LaunchObserver.AccessKind.Read)(
+      read(pointer, size, None)
+
+    /** Reads `size` bytes at `pointer`, reporting the access in `reached` rather than the space its pointer's storage
+      * class names: a buffer the program hands the VM is not a parameter block, whatever class its pointer carries.
+      */
+    def read(pointer: Pointer, size: Int >= 0, reached: Space): AddressSpace.ReadResult[Array[Byte]] =
+      read(pointer, size, Some(reached))
+
+    private def read(pointer: Pointer, size: Int >= 0, reached: Option[Space]): AddressSpace.ReadResult[Array[Byte]] =
+      seen(pointer, size.raw, LaunchObserver.AccessKind.Read, reached)(
         if (outsideBounds(pointer, size.raw)) Right(Array.ofDim[Byte](size))
         else {
           val bytes = storage(pointer.address)

@@ -7,6 +7,7 @@ import cats.syntax.all.*
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.rpc.*
+import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.vm.*
 
 /** OpenCL device-side enqueue: queues, ND-ranges, events and block kernel queries. */
@@ -207,7 +208,7 @@ private object DeviceEnqueueOps {
       align    <- scalar(values, id(alignment))
       handles  <- waitList(memory, number, list)
       sizes    <- locals.toVector.traverse(operand => localSize(values, memory, id(operand)))
-      captured <- memory.read(literal, bytes.toInt.unsafe[Int >= 0])
+      captured <- memory.read(literal, bytes.toInt.unsafe[Int >= 0], Space.Global)
       status   <-
         if (target == 0L) Right(InvalidQueue)
         else if (!validRange(ndrange)) Right(InvalidNDRange)

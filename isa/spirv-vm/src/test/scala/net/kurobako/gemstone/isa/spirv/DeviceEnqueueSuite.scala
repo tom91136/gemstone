@@ -2,7 +2,13 @@ package net.kurobako.gemstone.isa.spirv
 
 import fixtures.*
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.profile.*
+import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
+import net.kurobako.gemstone.testing.either.*
+import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchObserver.*
 
 class DeviceEnqueueSuite extends Suite {
   private val header =
@@ -182,5 +188,71 @@ class DeviceEnqueueSuite extends Suite {
     val out    = memory.allocate(8L)
     assertEquals(run(module, "parent", memory, Vec(buffer(out))), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 2), Vec(41L, 42L))
+  }
+
+  test("a child-launch parameter buffer read is a global access, not a constant one") {
+    val module = spv"""
+      $header
+      OpEntryPoint Kernel %parent "parent"
+      OpEntryPoint Kernel %child "child"
+      $types
+      %literal_t = OpTypeStruct %uint_ptr %uint
+      %uniform_literal = OpTypePointer Uniform %literal_t
+      %generic_literal = OpTypePointer Generic %literal_t
+      %generic_out = OpTypePointer Generic %uint_ptr
+      %generic_uint = OpTypePointer Generic %uint
+      %parent_fn = OpTypeFunction %void %uniform_literal
+      %parent = OpFunction %void None %parent_fn
+      %literal = OpFunctionParameter %uniform_literal
+      %entry = OpLabel
+      %range = OpVariable %ndrange_ptr Function
+      %queue = OpGetDefaultQueue %queue_t
+      %built = OpBuildNDRange %ndrange_t %ulong_4 %ulong_0 %ulong_0
+      OpStore %range %built
+      %status = OpEnqueueKernel %uint %queue %uint_0 %range %uint_0 %no_event %no_event %child %literal %uint_16 %uint_8
+      OpReturn
+      OpFunctionEnd
+      %child = OpFunction %void None %block_fn
+      %block = OpFunctionParameter %generic_bytes
+      %child_entry = OpLabel
+      %view = OpBitcast %generic_literal %block
+      %out_field = OpInBoundsPtrAccessChain %generic_out %view %ulong_0 %uint_0
+      %target = OpLoad %uint_ptr %out_field
+      %value_field = OpInBoundsPtrAccessChain %generic_uint %view %ulong_0 %uint_1
+      %value = OpLoad %uint %value_field
+      %slot = OpPtrAccessChain %uint_ptr %target %ulong_9
+      OpStore %slot %value
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory  = RegionMemory()
+    val out     = memory.allocate(40L)
+    val literal = memory.allocate(16L)
+    val target  = memory.address(out, 0L).value.raw
+    writeWords(memory, literal, 0, target & 0xffffffffL, (target >>> 32) & 0xffffffffL, 41L)
+    val recorder = ProfileRecorder()
+    assertEquals(
+      load(module).flatMap(program =>
+        execute(program, task("parent", Vec(buffer(literal))), memory, TaskControl(observer = Some(recorder)))
+      ),
+      Right(())
+    )
+    assertEquals(word(memory, out, 36), 41L)
+    val at       = memory.address(literal, 0L).value.raw
+    val accesses = Vector.newBuilder[(Space, AccessKind, Long)]
+    recorder.stream.foreach(new ProfileStream.Visitor {
+      override def access(
+          lane: Int >= 0,
+          space: Space,
+          kind: AccessKind,
+          address: Long,
+          bytes: Int >= 0,
+          scalar: Boolean
+      ): Unit = accesses += ((space, kind, address))
+    })
+    assertEquals(
+      accesses.result().collect { case (space, kind, address) if kind == AccessKind.Read && address == at => space },
+      Vector(Space.Global)
+    )
   }
 }
