@@ -58,37 +58,72 @@ object GlobalRaceShadow {
     override def give(bytes: Long): Unit    = ()
   }
 
-  /** The bytes counted for each entry of a clock. */
-  private val ClockEntryBytes = 32L
+  private val ClockEntryBytes   = 32L
+  private val ClockBytes        = 40L
+  private val SyncVarShellBytes = 152L
+  private val MapEntryBytes     = 72L
+  private val TableBytes        = 40L
+
+  private val SyncVarBytes   = SyncVarShellBytes + MapEntryBytes
+  private val PageTableBytes = MapEntryBytes + TableBytes
+  private val PageNodeBytes  = MapEntryBytes
 
   /** A vector clock: the latest time of each workgroup that the owner is ordered after. Each entry is counted by the
     * clock's budget. When the budget refuses an entry the clock becomes the top clock, which is ordered after every
     * time of every workgroup and holds no entries, so it can only hide a race. Joining the top clock gives the top
     * clock, so the loss of an entry spreads to everything ordered after it and never to a clock that stays exact.
     */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private[vm] final class Clock(budget: Budget = Unbudgeted) {
-    private var times = mutable.LongMap.empty[Long]
-    private var top   = false
+    private var firstGroup                          = -1L
+    private var firstTime                           = 0L
+    private var times: mutable.LongMap[Long] | Null = null
+    private var top                                 = false
 
     def saturated: Boolean = top
 
-    def get(group: Int): Long = if (top) Long.MaxValue else times.getOrElse(group.toLong, 0L)
+    def get(group: Int): Long = at(group.toLong)
+
+    private def at(group: Long): Long =
+      if (top) Long.MaxValue
+      else {
+        val table = times
+        if (table != null) table.nn.getOrElse(group, 0L)
+        else if (firstGroup == group) firstTime
+        else 0L
+      }
 
     def set(group: Int, time: Long): Unit = put(group.toLong, time)
 
-    private def put(group: Long, time: Long): Unit =
-      if (!top) {
-        if (times.contains(group)) times.update(group, time)
-        else if (budget.take(ClockEntryBytes)) times.update(group, time)
+    private def put(group: Long, time: Long): Unit = if (!top) {
+      val table = times
+      if (table != null) {
+        if (table.nn.contains(group)) table.nn.update(group, time)
+        else if (budget.take(ClockEntryBytes)) table.nn.update(group, time)
         else saturate()
-      }
+      } else if (firstGroup == group) firstTime = time
+      else if (firstGroup < 0L) {
+        if (budget.take(ClockEntryBytes)) { firstGroup = group; firstTime = time }
+        else saturate()
+      } else if (budget.take(ClockEntryBytes)) {
+        val made = mutable.LongMap.empty[Long]
+        made.update(firstGroup, firstTime)
+        made.update(group, time)
+        times = made
+        firstGroup = -1L
+      } else saturate()
+    }
+
+    private def foreachEntry(f: (Long, Long) => Unit): Unit = {
+      val table = times
+      if (table != null) table.nn.foreachEntry(f)
+      else if (firstGroup >= 0L) f(firstGroup, firstTime)
+    }
 
     def join(other: Clock): Unit =
       if ((other ne this) && !top) {
         if (other.top) saturate()
-        else
-          other.times.foreachEntry((group, time) => if (!top && time > times.getOrElse(group, 0L)) put(group, time))
+        else other.foreachEntry((group, time) => if (!top && time > at(group)) put(group, time))
       }
 
     def copy(): Clock = { val result = Clock(budget); result.join(this); result }
@@ -100,26 +135,59 @@ object GlobalRaceShadow {
 
     /** Gives back every counted entry; a clock that is released holds nothing and is not used again. */
     def release(): Unit = {
-      budget.give(times.size.toLong * ClockEntryBytes)
-      times = mutable.LongMap.empty[Long]
+      val table   = times
+      val entries = if (table != null) table.nn.size.toLong else if (firstGroup >= 0L) 1L else 0L
+      budget.give(entries * ClockEntryBytes)
+      times = null
+      firstGroup = -1L
+      firstTime = 0L
     }
   }
 
   /** What one address published to the workgroups that reach it. A publication at cluster scope is visible only within
     * its cluster.
     */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private[vm] final class Published(budget: Budget) {
-    private val device   = Clock(budget)
-    private val clusters = mutable.LongMap.empty[Clock]
+    private val device                                  = Clock(budget)
+    private var clusters: mutable.LongMap[Clock] | Null = null
 
     def publish(from: Clock, scope: Int, cluster: Int): Unit = synchronized {
       if (scope >= Device) device.join(from)
-      if (scope >= Cluster && cluster >= 0) clusters.getOrElseUpdate(cluster.toLong, Clock(budget)).join(from)
+      if (scope >= Cluster && cluster >= 0 && !device.saturated) {
+        val table = clusterTable()
+        val key   = cluster.toLong
+        if (table.contains(key)) table(key).join(from)
+        else if (budget.take(ClockBytes)) {
+          val made = Clock(budget)
+          table.update(key, made)
+          made.join(from)
+        } else device.saturate()
+      }
+    }
+
+    private def clusterTable(): mutable.LongMap[Clock] = {
+      val have = clusters
+      if (have != null) have.nn
+      else {
+        val made = mutable.LongMap.empty[Clock]
+        clusters = made
+        made
+      }
     }
 
     def visibleTo(into: Clock, scope: Int, cluster: Int): Unit = synchronized {
-      if (scope >= Device) into.join(device)
-      if (scope >= Cluster && cluster >= 0) clusters.get(cluster.toLong).foreach(into.join(_))
+      if (scope >= Device || device.saturated) into.join(device)
+      if (scope >= Cluster && cluster >= 0) {
+        val table = clusters
+        if (table != null) table.nn.get(cluster.toLong).foreach(into.join(_))
+      }
+    }
+
+    def saturate(): Unit = synchronized {
+      device.saturate()
+      val table = clusters
+      if (table != null) table.nn.foreachValue(_.saturate())
     }
   }
 
@@ -135,6 +203,14 @@ object GlobalRaceShadow {
     def publishReads(from: Clock, scope: Int, cluster: Int): Unit = reads.publish(from, scope, cluster)
 
     def readsVisibleTo(into: Clock, scope: Int, cluster: Int): Unit = reads.visibleTo(into, scope, cluster)
+
+    def saturate(): Unit = { ordered.saturate(); reads.saturate() }
+  }
+
+  private[vm] val Top: SyncVar = {
+    val made = SyncVar(Unbudgeted)
+    made.saturate()
+    made
   }
 
   /** An access of one workgroup to a granule that no longer fits its four slots. Accesses of equal time, epoch, kind,
@@ -357,6 +433,7 @@ class GlobalRaceShadow(
   private val places           = AtomicReferenceArray[Coordinates](math.max(groups, 1))
   private val allocated        = ConcurrentHashMap[Long, ConcurrentHashMap[Long, Page]]()
   private val syncs            = ConcurrentHashMap[Long, SyncVar]()
+  private val refused          = AtomicBoolean(false)
   private val names            = mutable.ArrayBuffer.empty[String]
   private val held             = AtomicLong(0L)
   private val peak             = AtomicLong(0L)
@@ -368,6 +445,8 @@ class GlobalRaceShadow(
   /** How many pages and shadow bytes this launch held at most. */
   def pages: Long = pageCount.get().toLong
   def bytes: Long = peak.get()
+
+  private[vm] def addresses: Long = syncs.size.toLong
 
   private[vm] def isClosed: Boolean = closed
 
@@ -418,9 +497,28 @@ class GlobalRaceShadow(
       case _                                                       => null
     }
 
-  private[vm] def sync(address: Long): Option[SyncVar] = Option(syncs.get(address))
+  private[vm] def sync(address: Long): Option[SyncVar] = {
+    val found = syncs.get(address)
+    if (found != null) Some(found)
+    else if (refused.get()) Some(Top)
+    else None
+  }
 
-  private[vm] def syncFor(address: Long): SyncVar = syncs.computeIfAbsent(address, _ => SyncVar(ClockBudget))
+  private[vm] def syncFor(address: Long): SyncVar = {
+    val found = syncs.get(address)
+    if (found != null) found
+    else {
+      val made = syncs.computeIfAbsent(
+        address,
+        _ => if (!closed && charge(SyncVarBytes)) SyncVar(ClockBudget) else null
+      )
+      if (made != null) made
+      else {
+        if (!closed) { refused.set(true); limitReached() }
+        Top
+      }
+    }
+  }
 
   private def includes(scope: Int, a: Int, b: Int): Boolean =
     scope >= Device ||
@@ -435,11 +533,21 @@ class GlobalRaceShadow(
       cluster != null && cluster.intValue >= 0 && cluster == clusters.get(b)
     }
 
-  private def page(allocation: Long, index: Long): Page = {
-    val table = allocated.computeIfAbsent(allocation, _ => ConcurrentHashMap[Long, Page]())
-    val found = table.get(index)
-    if (found != null) found
-    else table.computeIfAbsent(index, _ => Page())
+  private def page(allocation: Long, index: Long): Page | Null = {
+    val table = allocated.computeIfAbsent(
+      allocation,
+      _ => if (!closed && charge(PageTableBytes)) ConcurrentHashMap[Long, Page]() else null
+    )
+    if (table == null) { if (!closed) limitReached(); null }
+    else {
+      val found = table.get(index)
+      if (found != null) found
+      else {
+        val made = table.computeIfAbsent(index, _ => if (!closed && charge(PageNodeBytes)) Page() else null)
+        if (made == null) { if (!closed) limitReached(); null }
+        else made
+      }
+    }
   }
 
   private[vm] def touch(
@@ -462,7 +570,7 @@ class GlobalRaceShadow(
       val mask   = ((1 << count) - 1) << inside
       val target = page(where.allocation, at >> PageShift)
       val slot   = ((at >> GranuleShift).toInt) & (Granules - 1)
-      target.synchronized {
+      if (target != null) target.synchronized {
         if (slot >= target.capacity && !grow(target, slot + 1)) limitReached()
         else found = granule(target, slot, by, where, at, mask, thread, site, write, strong, relaxed, scope, found)
       }

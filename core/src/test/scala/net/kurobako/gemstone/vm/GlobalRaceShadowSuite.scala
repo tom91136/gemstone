@@ -532,6 +532,112 @@ class GlobalRaceShadowSuite extends Suite {
     assertEquals(chain.monitor.reports.map(_.describe), Vector.empty)
   }
 
+  test("a launch that synchronises on many addresses stays within the limit") {
+    val limit            = 64L * 1024L
+    val printed          = ArrayBuffer.empty[Event]
+    val monitor          = RaceMonitor { event => printed += event; Right(()) }
+    val memory           = ArrayMemory(first -> (1 << 20))
+    val shadow           = GlobalRaceShadow(monitor, "k", memory, 2, limit)
+    val writer           = shadow.group(0, Coordinates(0, 0, 0), -1)
+    val reader           = shadow.group(1, Coordinates(1, 0, 0), -1)
+    def at(i: Int): Long = memory.address(first, (i * 8L).unsafe[Long >= 0]).toOption.get.raw
+    (0 until 20000).foreach { i =>
+      writer.access(0, i.toLong, at(i), 4, write = true, strong = true, Device, acquire = false, release = true)
+      reader.access(0, i.toLong, at(i), 4, write = false, strong = true, Device, acquire = true, release = false)
+    }
+    assert(shadow.bytes <= limit, s"${shadow.bytes}")
+    assert(shadow.addresses * 64L <= limit, s"${shadow.addresses} addresses")
+    assert(printed.exists(_.toString.contains("shadow limit")), printed.toString)
+  }
+
+  test("an address the limit refused counts as ordered") {
+    val monitor = RaceMonitor(_ => Right(()))
+    val memory  = ArrayMemory(first -> 64)
+    val shadow  = GlobalRaceShadow(monitor, "k", memory, 2, 1L)
+    val a       = shadow.group(0, Coordinates(0, 0, 0), -1)
+    val b       = shadow.group(1, Coordinates(1, 0, 0), -1)
+    val address = memory.address(first, 0L.unsafe[Long >= 0]).toOption.get.raw
+    a.access(0, 1L, address, 4, write = true, strong = true, Device, acquire = false, release = true)
+    b.access(0, 2L, address, 4, write = false, strong = true, Device, acquire = true, release = false)
+    assertEquals(monitor.detected, 0L)
+  }
+
+  private def plainAt(group: GroupRace, site: Long, address: Long, write: Boolean): Unit =
+    group.access(0, site, address, 4, write, strong = false, Workgroup, acquire = false, release = false)
+
+  private def clusterRelease(group: GroupRace, site: Long, address: Long): Unit =
+    group.access(0, site, address, 4, write = true, strong = true, Cluster, acquire = false, release = true)
+
+  private def clusterAcquire(group: GroupRace, site: Long, address: Long): Unit =
+    group.access(0, site, address, 4, write = false, strong = true, Cluster, acquire = true, release = false)
+
+  test("a SyncVar the limit refused still orders a cluster scoped acquire") {
+    val monitor                = RaceMonitor(_ => Right(()))
+    val memory                 = ArrayMemory(first -> (1 << 16))
+    val shadow                 = GlobalRaceShadow(monitor, "k", memory, 2, 2300L)
+    val a                      = shadow.group(0, Coordinates(0, 0, 0), 0)
+    val b                      = shadow.group(1, Coordinates(1, 0, 0), 0)
+    def at(offset: Long): Long = memory.address(first, offset.unsafe[Long >= 0]).toOption.get.raw
+    val flag                   = at(0L)
+    val data                   = at(8L)
+    plainAt(b, 0L, at(16L), write = false)
+    plainAt(a, 1L, data, write = true)
+    clusterRelease(a, 2L, flag)
+    clusterAcquire(b, 3L, flag)
+    plainAt(b, 4L, data, write = false)
+    assertEquals(shadow.addresses, 0L)
+    assertEquals(monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a cluster clock the limit refused still orders a cluster scoped acquire") {
+    val monitor                = RaceMonitor(_ => Right(()))
+    val memory                 = ArrayMemory(first -> (1 << 16))
+    val shadow                 = GlobalRaceShadow(monitor, "k", memory, 2, 2540L)
+    val a                      = shadow.group(0, Coordinates(0, 0, 0), 0)
+    val b                      = shadow.group(1, Coordinates(1, 0, 0), 0)
+    def at(offset: Long): Long = memory.address(first, offset.unsafe[Long >= 0]).toOption.get.raw
+    val flag                   = at(0L)
+    val data                   = at(8L)
+    plainAt(b, 0L, at(16L), write = false)
+    plainAt(a, 1L, data, write = true)
+    clusterRelease(a, 2L, flag)
+    clusterAcquire(b, 3L, flag)
+    plainAt(b, 4L, data, write = false)
+    assertEquals(shadow.addresses, 1L)
+    assertEquals(monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a saturated device clock still orders a later cluster scoped acquire") {
+    val monitor                = RaceMonitor(_ => Right(()))
+    val memory                 = ArrayMemory(first -> (1 << 16))
+    val shadow                 = GlobalRaceShadow(monitor, "k", memory, 2, 2530L)
+    val a                      = shadow.group(0, Coordinates(0, 0, 0), 0)
+    val b                      = shadow.group(1, Coordinates(1, 0, 0), 0)
+    def at(offset: Long): Long = memory.address(first, offset.unsafe[Long >= 0]).toOption.get.raw
+    val flag                   = at(0L)
+    val data                   = at(8L)
+    plainAt(b, 0L, at(16L), write = false)
+    plainAt(a, 1L, data, write = true)
+    a.access(0, 2L, flag, 4, write = true, strong = true, Device, acquire = false, release = true)
+    clusterRelease(a, 3L, flag)
+    clusterAcquire(b, 4L, flag)
+    plainAt(b, 5L, data, write = false)
+    assertEquals(monitor.reports.map(_.describe), Vector.empty)
+  }
+
+  test("an access that finds the launch closed prints no limit notice") {
+    val printed = ArrayBuffer.empty[Event]
+    val monitor = RaceMonitor { event => printed += event; Right(()) }
+    val memory  = ArrayMemory(first -> 64)
+    val shadow  = GlobalRaceShadow(monitor, "k", memory, 1, 1L)
+    val group   = shadow.group(0, Coordinates(0, 0, 0), -1)
+    val address = memory.address(first, 0L.unsafe[Long >= 0]).toOption.get.raw
+    shadow.close()
+    group.access(0, 1L, address, 4, write = true, strong = true, Device, acquire = false, release = true)
+    shadow.syncFor(address)
+    assert(!printed.exists(_.toString.contains("shadow limit")), printed.toString)
+  }
+
   test(
     "a clock the limit refused orders its group after everything, so no access races that did not with full clocks"
   ) {
