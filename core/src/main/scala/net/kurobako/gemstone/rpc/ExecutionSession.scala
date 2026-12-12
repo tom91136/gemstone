@@ -190,7 +190,8 @@ class ExecutionSession(
     checks: ConcurrencyChecks = ConcurrencyChecks.Off,
     ipc: IpcExports = IpcExports(),
     allocationWindows: Int > 0 = ExecutionSession.DefaultAllocationWindows,
-    programWindows: Int > 0 = ExecutionSession.DefaultProgramWindows
+    programWindows: Int > 0 = ExecutionSession.DefaultProgramWindows,
+    memory: MemoryBudget = MemoryBudget.Unlimited
 ) extends AutoCloseable {
   import ExecutionSession.*
 
@@ -242,7 +243,8 @@ class ExecutionSession(
               ExecutionFailure.OutOfResources(s"session exhausted its ${allocationWindows.raw} allocation windows")
             )
           case Some((id, reserved)) =>
-            val allocation = StoredAllocation(StoredAllocation.Storage(size, checks.strict), syntheticAddress(id))
+            val allocation =
+              StoredAllocation(StoredAllocation.Storage(size, checks.strict, memory), syntheticAddress(id))
             state.set(reserved.withAllocation(id, allocation))
             Right(id)
         }

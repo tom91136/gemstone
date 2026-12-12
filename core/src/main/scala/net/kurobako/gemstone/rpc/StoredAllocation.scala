@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.rpc
 
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReferenceArray
 import java.util.concurrent.locks.ReentrantLock
 import net.kurobako.gemstone.*
@@ -9,6 +10,9 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.vm.GlobalInitShadow
+
+private[rpc] final class GuestMemoryExhausted(bytes: Long)
+    extends OutOfMemoryError(s"guest memory budget exhausted: a $bytes byte segment was refused")
 
 // tests observe resident bytes to check allocation lifetimes
 @SuppressWarnings(Array("bonsai:test-only-member"))
@@ -40,7 +44,7 @@ private object StoredAllocation {
     * published, and an untouched one reads as zeros, so memory use follows what the program writes.
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
-  class Storage(val size: Long > 0, tracked: Boolean = false) {
+  class Storage(val size: Long > 0, tracked: Boolean = false, budget: MemoryBudget = MemoryBudget.Unlimited) {
     private val written: GlobalInitShadow | Null = if (tracked) GlobalInitShadow(size) else null
     private val segments = AtomicReferenceArray[Array[Byte]](((size - 1L) >>> SegmentShift).toInt + 1)
     for (index <- 0 until segments.length) segments.set(index, Untouched)
@@ -52,6 +56,7 @@ private object StoredAllocation {
     private var live = true
 
     private val holders = AtomicInteger(1)
+    private val charged = AtomicLong(0L)
 
     /** The first byte in `[offset, offset + length)` no write has reached, or -1 when all are written or untracked. */
     def firstUnwritten(offset: Long, length: Int): Long = {
@@ -73,7 +78,10 @@ private object StoredAllocation {
     def retain(): Unit = { val _ = holders.incrementAndGet() }
 
     /** Drops one holder; the bytes die with the last. */
-    def release(): Unit = if (holders.decrementAndGet() == 0) write(0L, locks.length * 64L)(_ => live = false)
+    def release(): Unit = if (holders.decrementAndGet() == 0) {
+      budget.release(charged.getAndSet(0L))
+      write(0L, locks.length * 64L)(_ => live = false)
+    }
 
     /** Bytes currently backed by segments. */
     def residentBytes: Long = (0 until segments.length).foldLeft(0L)((total, index) =>
@@ -172,7 +180,10 @@ private object StoredAllocation {
           val raced = segments.get(index)
           if (raced.nonEmpty) raced
           else {
-            val created = Array.ofDim[Byte](math.min(SegmentBytes.toLong, size - (index.toLong << SegmentShift)).toInt)
+            val length = math.min(SegmentBytes.toLong, size - (index.toLong << SegmentShift)).toInt
+            if (!budget.reserve(length.toLong)) throw GuestMemoryExhausted(length.toLong)
+            charged.addAndGet(length.toLong)
+            val created = Array.ofDim[Byte](length)
             segments.set(index, created)
             created
           }

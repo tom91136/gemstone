@@ -61,6 +61,28 @@ class SegmentedStorageSuite extends Suite {
     assertEquals(storage.residentBytes, 100L)
   }
 
+  test("a segment the budget refuses fails the write and charges nothing") {
+    val budget  = MemoryBudget(8L)
+    val storage = Storage(100L.unsafe[Long > 0], budget = budget)
+    val refused =
+      try {
+        stored(storage, 0L, Array[Byte](1))
+        false
+      } catch { case _: GuestMemoryExhausted => true }
+    assert(refused)
+    assertEquals(budget.used, 0L)
+    assertEquals(storage.residentBytes, 0L)
+  }
+
+  test("materialised segments are charged until the storage is released") {
+    val budget  = MemoryBudget(200L)
+    val storage = Storage(100L.unsafe[Long > 0], budget = budget)
+    stored(storage, 0L, Array[Byte](1))
+    assertEquals(budget.used, 100L)
+    storage.release()
+    assertEquals(budget.used, 0L)
+  }
+
   test("concurrent first writes to one segment all survive") {
     val threads = 8
     Using.resource(Executors.newFixedThreadPool(threads)) { pool =>

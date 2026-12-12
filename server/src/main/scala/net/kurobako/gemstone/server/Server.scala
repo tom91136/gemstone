@@ -126,6 +126,7 @@ object Server {
       val capabilities = backends(pool, settings.checks)
       // recorded handles must replay byte for byte, so a recording fixes the epoch
       val exports = if (journal.isDefined) IpcExports(0L) else IpcExports()
+      val memory  = MemoryBudget.forHeap(sys.runtime.maxMemory())
       val clients = own(Clients(
         () =>
           ExecutionSession(
@@ -137,7 +138,8 @@ object Server {
             graphics = capabilities.graphics,
             schedule = settings.schedule,
             checks = settings.checks,
-            ipc = exports
+            ipc = exports,
+            memory = memory
           ),
         client => journal.foreach(_.clientClosed(client))
       ))
