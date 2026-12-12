@@ -171,22 +171,34 @@ private object VMCompiler {
         instruction.rewrite(operands = instruction.operands.init :+ Operand.Integer(call.addend))
       )
     })
-    def adjusted(operand: Operand, value: Long, replace: Boolean): Operand = operand match {
-      case Operand.Integer(current) =>
-        Operand.Integer(if (replace) BigInt(value) else current + BigInt(value))
-      case address: Operand.Address =>
-        address.copy(displacement = if (replace) BigInt(value) else address.displacement + BigInt(value))
-      case other => other
+    def relocated(operand: Operand, relocation: Cubin.TextRelocation, value: Long): Operand = {
+      def adjusted(inner: Operand): Operand = inner match {
+        case Operand.Integer(current) =>
+          Operand.Integer(if (relocation.replace) BigInt(value) else current + BigInt(value))
+        case address: Operand.Address =>
+          address.copy(displacement =
+            if (relocation.replace) BigInt(value) else address.displacement + BigInt(value)
+          )
+        case other => other
+      }
+      operand match {
+        case bank: Operand.ConstantBank if relocation.constant.nonEmpty =>
+          bank.copy(offset = adjusted(bank.offset))
+        case address: Operand.Address if relocation.displacement.nonEmpty => adjusted(address)
+        case Operand.Qualified(inner, selectors)                          =>
+          Operand.Qualified(relocated(inner, relocation, value), selectors)
+        case Operand.Group(values)                         => Operand.Group(values.map(relocated(_, relocation, value)))
+        case Operand.Unary(inner, negative, not, absolute) =>
+          Operand.Unary(relocated(inner, relocation, value), negative, not, absolute)
+        case other => other
+      }
     }
     val displaced = original.copy(instructions = original.instructions.map { instruction =>
       relocations.get(instruction.address).fold(instruction) { relocation =>
         relocation.displacement.orElse(relocation.constant).fold(instruction) { value =>
           instruction.rewrite(operands = instruction.operands.zipWithIndex.map {
-            case (bank: Operand.ConstantBank, _) if relocation.constant.nonEmpty =>
-              bank.copy(offset = adjusted(bank.offset, value, relocation.replace))
-            case (address: Operand.Address, index)
-                if relocation.displacement.nonEmpty && relocation.operand.forall(_ == index) =>
-              adjusted(address, value, relocation.replace)
+            case (operand, index) if relocation.operand.forall(_ == index) =>
+              relocated(operand, relocation, value)
             case (operand, _) => operand
           })
         }

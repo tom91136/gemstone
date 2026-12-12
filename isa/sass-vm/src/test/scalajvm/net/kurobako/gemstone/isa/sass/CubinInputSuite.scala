@@ -1,7 +1,6 @@
 package net.kurobako.gemstone.isa.sass
 
 import net.kurobako.gemstone.collection.*
-import net.kurobako.gemstone.isa.sass.asm.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
@@ -46,7 +45,9 @@ class CubinInputSuite extends Suite {
         "hecbench_jenkins-hash.0.sm_89.cubin",
         "hecbench_rowwiseMoments.0.sm_89.cubin",
         "hecbench_gabor.0.sm_89.cubin",
-        "hecbench_scatterThrust.0.sm_89.cubin"
+        "hecbench_scatterThrust.0.sm_89.cubin",
+        "hecbench_fma.0.sm_89.cubin",
+        "hecbench_egs.1.sm_89.cubin"
       )
     ) {
       val module  = Cubin.decode(cubin(name)).value

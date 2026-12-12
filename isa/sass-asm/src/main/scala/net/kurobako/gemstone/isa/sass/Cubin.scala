@@ -272,10 +272,7 @@ object Cubin {
                       for {
                         shared <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
                         _      <- check(
-                          instruction.operands.exists {
-                            case _: Operand.Address => true
-                            case _                  => false
-                          },
+                          holds(instruction.operands)(_.isInstanceOf[Operand.Address]),
                           "cubin address relocation requires an address operand"
                         )
                       } yield TextRelocation(
@@ -304,10 +301,7 @@ object Cubin {
                           .filter(section => isConstantSection(section.name))
                           .toRight[NonEmpty[String]]("cubin constant relocation requires a constant target")
                         _ <- check(
-                          instruction.operands.exists {
-                            case _: Operand.ConstantBank => true
-                            case _                       => false
-                          },
+                          holds(instruction.operands)(_.isInstanceOf[Operand.ConstantBank]),
                           "cubin constant relocation requires a constant operand"
                         )
                       } yield TextRelocation(
@@ -325,7 +319,7 @@ object Cubin {
                         section <- module.sections.lift(target.section)
                           .toRight[NonEmpty[String]]("invalid cubin relocation section")
                         _ <- check(
-                          isSharedSection(section.name) || isConstantSection(section.name),
+                          target.section == 0 || isSharedSection(section.name) || isConstantSection(section.name),
                           "cubin immediate relocation requires a shared or constant target"
                         )
                         immediate <- OperandQueries.integer(instruction.operands(1))
@@ -417,6 +411,18 @@ object Cubin {
 
   private def isSharedSection(name: String): Boolean =
     name.startsWith(".nv.shared") || name.startsWith(".nv_debug.shared")
+
+  private def holds(operands: Vec[Operand])(selected: Operand => Boolean): Boolean = {
+    def loop(operand: Operand): Boolean =
+      selected(operand) ||
+        (operand match {
+          case Operand.Qualified(inner, _)   => loop(inner)
+          case Operand.Group(values)         => values.exists(loop)
+          case Operand.Unary(inner, _, _, _) => loop(inner)
+          case _                             => false
+        })
+    operands.exists(loop)
+  }
 
   /** CUDA ELF R_CUDA_64 data pointers stored in constant banks. */
   def constantRelocations(module: Module): Either[NonEmpty[String], Vec[ConstantRelocation]] =
