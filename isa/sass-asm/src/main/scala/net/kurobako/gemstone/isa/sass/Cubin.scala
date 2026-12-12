@@ -272,7 +272,10 @@ object Cubin {
                       for {
                         shared <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
                         _      <- check(
-                          holds(instruction.operands)(_.isInstanceOf[Operand.Address]),
+                          holds(instruction.operands) {
+                            case _: Operand.Address => true
+                            case _                  => false
+                          },
                           "cubin address relocation requires an address operand"
                         )
                       } yield TextRelocation(
@@ -301,7 +304,10 @@ object Cubin {
                           .filter(section => isConstantSection(section.name))
                           .toRight[NonEmpty[String]]("cubin constant relocation requires a constant target")
                         _ <- check(
-                          holds(instruction.operands)(_.isInstanceOf[Operand.ConstantBank]),
+                          holds(instruction.operands) {
+                            case _: Operand.ConstantBank => true
+                            case _                       => false
+                          },
                           "cubin constant relocation requires a constant operand"
                         )
                       } yield TextRelocation(
