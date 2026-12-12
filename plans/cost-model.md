@@ -90,7 +90,7 @@ Published values come first. Hardware runs need the user's agreement each time, 
 
 ### 6. Report
 
-Done: `e8b1f15c` names the binding bound and the weakest source in each finding and ranks findings by estimated cycles; the explorer heat map carries a `cycles` metric and a source column (`Heat.scala`), and `BenchmarkRunner profile` reports the same costs (`8e24c88a`). Open: the limits the model accepts still await user approval (`cost-model-decisions.md`).
+Done: `e8b1f15c` names the binding bound and the weakest source in each finding and ranks findings by estimated cycles; the explorer heat map carries a `cycles` metric and a source column (`Heat.scala`), and `BenchmarkRunner profile` reports the same costs (`8e24c88a`). The limits the model accepted were fixed on 2026-12-12 where the VM or its recorded facts decide the right charge (`cost-model-decisions.md`).
 
 - The per-instruction cost is the larger of the per-warp path and the multiprocessor bound, naming the bound and the weakest source.
 - Findings rank by estimated cycles across every cause, as today.

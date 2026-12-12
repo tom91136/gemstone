@@ -21,7 +21,9 @@ object Profile {
 
   /** The requests one kind of access to one space made, and what serving them took. A global or local request moves
     * `sectors` of the architecture's sector size across `lines` cache lines, where `idealSectors` would hold its bytes;
-    * a shared request takes `wavefronts`, where `idealWavefronts` would serve it without bank conflicts.
+    * a shared request takes `wavefronts`, where `idealWavefronts` would serve it without bank conflicts. `scalar`
+    * counts the requests a scalar instruction made through the scalar cache, and `nonUniform` those whose lanes
+    * addressed more than one place, which a uniform or constant path cannot broadcast.
     */
   case class Memory(
       requests: Long,
@@ -30,7 +32,9 @@ object Profile {
       idealSectors: Long,
       lines: Long,
       wavefronts: Long,
-      idealWavefronts: Long
+      idealWavefronts: Long,
+      scalar: Long = 0L,
+      nonUniform: Long = 0L
   ) derives CanEqual {
     @targetName("addMemory")
     def +(that: Memory): Memory = Memory(
@@ -40,7 +44,9 @@ object Profile {
       idealSectors = idealSectors + that.idealSectors,
       lines = lines + that.lines,
       wavefronts = wavefronts + that.wavefronts,
-      idealWavefronts = idealWavefronts + that.idealWavefronts
+      idealWavefronts = idealWavefronts + that.idealWavefronts,
+      scalar = scalar + that.scalar,
+      nonUniform = nonUniform + that.nonUniform
     )
 
     /** The shared-memory wavefronts bank conflicts added. */

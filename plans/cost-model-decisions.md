@@ -129,15 +129,13 @@ sm_75 `dram` keeps the T4 value of 296. An unnamed Turing figure of 434, with ca
 
 ## Limits the cost model accepts
 
-Recommendation for each limit below: accept it and state it in the report. Veto any item to change the model.
+Decided 2026-12-12 (T425): every limit below is fixed where the VM or its recorded facts can decide the right charge, rather than accepted. The approval `cost-model.md` listed as open is closed.
 
-SPIR-V charges an issue for structural instructions such as `OpLabel` and `OpFunctionParameter`. They produce no hardware instruction, yet they tie with real work at the top of `spirv-execution`. SPIR-V and PTX costs describe the VM's instruction stream, not compiled code.
-
-AMDGPU `s_load` records `Space.Global`, so its path floor uses a vector or global tier, although the access goes through the scalar cache.
-
-SPIR-V `Uniform`, `PushConstant`, and `UniformConstant` reads record `Space.Constant`, so they charge no load terms. Non-uniformly indexed uniform buffers go through the load path on hardware, so they are undercharged until the VM reports whether an index is uniform.
-
-A parent's generic read of its own child-launch parameter buffer records `Constant`, and the VM cannot tell it from `ld.param` by address.
+- AMDGPU `s_load` still records the global address space, because it reaches global memory, but the profile keeps its scalar flag and `Architecture.Latency` has a `scalar` tier. gfx1036's row is 46.9 cycles, from lane T421's dependent `s_load` chain over a 2 KiB constant working set, 16 unrolled hops per back-edge, min of five launches (2026-12-12). A target without a scalar row keeps the global tier.
+- SPIR-V structural instructions charge no issue. The VM lowering marks the ops that only move the interpreter through the module, and the profiler observes only the rest. The marked ops are the lowering's effect-free `Next`/`Skip` and the label and merge bookkeeping, so the opcode set falls out of the lowering rather than a list of names.
+- A SPIR-V read of `Uniform`, `PushConstant` or `UniformConstant` memory still records `Space.Constant`, but the profiler now reads the per-lane addresses the VM already reports for one access: if the lanes addressed more than one place, the access is charged the load path (sectors, load term and global latency), and a broadcast stays free. No static analysis is added.
+- The parent's read of its child-launch parameter buffer is fixed at fair cost. `MemoryState.read` takes the space to report, and the device-enqueue lowering, which knows the buffer is not a parameter block, reports `Space.Global`. Nothing has to tell it from `ld.param` by address.
+- SPIR-V and PTX costs describe the VM's instruction stream, not compiled code. The profile summary states it beside the numbers: this is a property of the model, not a defect.
 
 ## amd.com documents to download
 

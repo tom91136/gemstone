@@ -35,7 +35,8 @@ class ProfilerSuite extends Suite {
         begins: Boolean = true,
         use: RegisterUse = RegisterUse.empty,
         workgroup: Coordinates = Coordinates.origin,
-        schedule: Option[Schedule] = None
+        schedule: Option[Schedule] = None,
+        scalar: Boolean = false
     )(
         access: Int => Option[(Space, AccessKind, Long, Int)]
     ): Unit = {
@@ -45,7 +46,7 @@ class ProfilerSuite extends Suite {
       issued += 1L
       lanes.foreach(lane =>
         access(lane).foreach((space, kind, address, bytes) =>
-          recorder.access(lane.unsafe, space, kind, address, bytes.unsafe)
+          recorder.access(lane.unsafe, space, kind, address, bytes.unsafe, scalar)
         )
       )
     }
@@ -102,6 +103,42 @@ class ProfilerSuite extends Suite {
       memory(launch.profile, Space.Global, AccessKind.Read),
       Profile.Memory.zero.copy(requests = 1L, bytes = 128L, sectors = 4L, idealSectors = 4L, lines = 1L)
     )
+  }
+
+  test("a scalar read takes the scalar tier instead of the vector L1") {
+    val launch = Launch(Architecture.gfx1036)
+    launch.recorder.launched(KernelResources(32, 32, None, 0L))
+    val stall = Some(Schedule.Encoded(0.unsafe[Int in 0 ~ 15]))
+    launch.issue(0L, warp, schedule = stall, scalar = true)(_ => Some((Space.Global, AccessKind.Read, 0x1000L, 4)))
+    val profile  = launch.profile
+    val cost     = ProfileReport.costs(profile).head
+    val l1       = Architecture.gfx1036.latency.l1.getOrElse(fail("gfx1036 has no L1 row")).value
+    val resident = profile.occupancy.fold(1)(_.subgroups)
+    assert(cost.path.exists(_ < l1 / resident), cost.path.toString)
+  }
+
+  test("a non-uniform constant read takes the load path") {
+    val launch = Launch(Architecture.gfx1036)
+    launch.recorder.launched(KernelResources(32, 32, None, 0L))
+    val stall = Some(Schedule.Encoded(0.unsafe[Int in 0 ~ 15]))
+    launch.issue(0L, warp, schedule = stall)(lane => Some((Space.Constant, AccessKind.Read, 0x1000L + 4L * lane, 4)))
+    val cost = ProfileReport.costs(launch.profile).head
+    assert(cost.path.exists(_ > 0.0), cost.path.toString)
+  }
+
+  test("a uniform constant read stays off the path") {
+    val launch = Launch(Architecture.gfx1036)
+    launch.recorder.launched(KernelResources(32, 32, None, 0L))
+    val stall = Some(Schedule.Encoded(0.unsafe[Int in 0 ~ 15]))
+    launch.issue(0L, warp, schedule = stall)(_ => Some((Space.Constant, AccessKind.Read, 0x1000L, 4)))
+    val cost = ProfileReport.costs(launch.profile).head
+    assertEquals(cost.path, Some(0.0))
+  }
+
+  test("the summary says the costs describe the VM's instruction stream") {
+    val launch = Launch()
+    launch.issue(0L, warp, schedule = Some(Schedule.Encoded(0.unsafe[Int in 0 ~ 15])))(_ => None)
+    assert(ProfileReport.summary(launch.profile, 3).contains("SPIR-V and PTX streams are IR, not compiled code"))
   }
 
   test("a warp load strided by a line touches a sector in each of 32 lines") {
@@ -279,7 +316,7 @@ class ProfilerSuite extends Suite {
       )
     )
     val line = ProfileReport.jsonLines(launch.profile).map(ujson.read(_)).head
-    assertEquals(line("schema").num, 3.0)
+    assertEquals(line("schema").num, 4.0)
     assertEquals(line("findings")(0)("cycles").num, 31.0)
     assertEquals(line("findings")(0)("source")("kind").str, "documented")
   }
@@ -310,9 +347,9 @@ class ProfilerSuite extends Suite {
     assertEquals(
       ProfileReport.jsonLines(launch.profile),
       Vec(
-        """{"issues":2,"activeLanes":64,"subgroupLanes":64,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Global","kind":"Read","requests":1,"bytes":128,"sectors":4,"idealSectors":4,"lines":1,"wavefronts":0,"idealWavefronts":0},{"space":"Shared","kind":"Write","requests":1,"bytes":128,"sectors":0,"idealSectors":0,"lines":0,"wavefronts":1,"idealWavefronts":1}],"record":"launch","schema":3,"architecture":"sm_89","findings":[]}""",
-        """{"issues":1,"activeLanes":32,"subgroupLanes":32,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Global","kind":"Read","requests":1,"bytes":128,"sectors":4,"idealSectors":4,"lines":1,"wavefronts":0,"idealWavefronts":0}],"record":"instruction","index":0,"kernel":"k","address":0,"text":"op0","findings":[],"cost":{"cycles":2,"bound":2,"path":null,"binds":"loads","floor":null,"source":{"kind":"documented","detail":"CUDA C++ Best Practices Guide 13, coalesced access to global memory"},"dramIfMissed":38.306666666666665}}""",
-        """{"issues":1,"activeLanes":32,"subgroupLanes":32,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Shared","kind":"Write","requests":1,"bytes":128,"sectors":0,"idealSectors":0,"lines":0,"wavefronts":1,"idealWavefronts":1}],"record":"instruction","index":1,"kernel":"k","address":1,"text":"op1","findings":[],"cost":{"cycles":1,"bound":1,"path":null,"binds":"shared","floor":null,"source":{"kind":"documented","detail":"CUDA C++ Programming Guide 13, technical specifications for 8.9"}}}"""
+        """{"issues":2,"activeLanes":64,"subgroupLanes":64,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Global","kind":"Read","requests":1,"bytes":128,"sectors":4,"idealSectors":4,"lines":1,"wavefronts":0,"idealWavefronts":0,"scalar":0,"nonUniform":0},{"space":"Shared","kind":"Write","requests":1,"bytes":128,"sectors":0,"idealSectors":0,"lines":0,"wavefronts":1,"idealWavefronts":1,"scalar":0,"nonUniform":0}],"record":"launch","schema":4,"architecture":"sm_89","findings":[]}""",
+        """{"issues":1,"activeLanes":32,"subgroupLanes":32,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Global","kind":"Read","requests":1,"bytes":128,"sectors":4,"idealSectors":4,"lines":1,"wavefronts":0,"idealWavefronts":0,"scalar":0,"nonUniform":0}],"record":"instruction","index":0,"kernel":"k","address":0,"text":"op0","findings":[],"cost":{"cycles":2,"bound":2,"path":null,"binds":"loads","floor":null,"source":{"kind":"documented","detail":"CUDA C++ Best Practices Guide 13, coalesced access to global memory"},"dramIfMissed":38.306666666666665}}""",
+        """{"issues":1,"activeLanes":32,"subgroupLanes":32,"laneEfficiency":1,"divergent":0,"reconverging":0,"memory":[{"space":"Shared","kind":"Write","requests":1,"bytes":128,"sectors":0,"idealSectors":0,"lines":0,"wavefronts":1,"idealWavefronts":1,"scalar":0,"nonUniform":0}],"record":"instruction","index":1,"kernel":"k","address":1,"text":"op1","findings":[],"cost":{"cycles":1,"bound":1,"path":null,"binds":"shared","floor":null,"source":{"kind":"documented","detail":"CUDA C++ Programming Guide 13, technical specifications for 8.9"}}}"""
       )
     )
   }

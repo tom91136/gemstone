@@ -105,13 +105,15 @@ object Architecture {
   }
 
   /** Load-to-use cycles of a dependent chain at each memory tier. A tier is absent when no source gives its cycles.
-    * `l2` and `dram` describe one named card; a sibling of that card carries an estimate naming it.
+    * `l2` and `dram` describe one named card; a sibling of that card carries an estimate naming it. `scalar` is the
+    * scalar cache in front of memory, which a wave-wide scalar load reads.
     */
   case class Latency(
       shared: Sourced[Double],
       l1: Option[Sourced[Double]],
       l2: Option[Sourced[Double]],
-      dram: Sourced[Double]
+      dram: Sourced[Double],
+      scalar: Option[Sourced[Double]] = None
   ) derives CanEqual {
 
     /** The cycles of the nearest tier global loads are served from, and that tier. */
@@ -1415,10 +1417,18 @@ object Architecture {
     "rocminfo, 2026-12-10"
   )
 
+  private val gfx1036Scalar = Source.Probed(
+    "dependent s_load chain over a 2 KiB constant working set, 16 unrolled hops per back-edge, min of five launches " +
+      "(lane T421's chain_sload probe, 2026-12-12)",
+    "Ryzen 9 9950X3D integrated GPU, gfx1036, one WGP",
+    "amdgpu, ROCm 7.2 runtime",
+    "HIP 7.2 hipcc"
+  )
+
   val gfx1036: Architecture = rdna2Base.copy(
     name = "gfx1036",
     throughput = rdna2Base.throughput.copy(fp64 = Sourced(8.0, gfx1036Rate)),
-    latency = rdnaProbeLatency(gfx1036Latency),
+    latency = rdnaProbeLatency(gfx1036Latency).copy(scalar = Some(Sourced(46.9, gfx1036Scalar))),
     memory = Some(
       Architecture.Memory(
         Architecture.Sourced(128, Architecture.Source.Estimate("the 9950X3D's dual-channel DDR5 interface")),
@@ -1939,7 +1949,8 @@ case class Architecture(
         inherit(latency.shared),
         latency.l1.map(inherit(_)),
         latency.l2.map(sibling(_)),
-        sibling(latency.dram)
+        sibling(latency.dram),
+        latency.scalar.map(inherit(_))
       ),
       pipeLatency = pipeLatency.view.mapValues(inherit(_)).toMap,
       sharedPipes = sharedPipes.view.mapValues(_ => Architecture.Source.Inherited(this.name, basis)).toMap,

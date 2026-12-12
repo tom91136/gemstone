@@ -23,7 +23,7 @@ object Profiler {
   private case class SubgroupId(workgroup: Coordinates, subgroup: Int) derives CanEqual
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class Request(val space: Space, val kind: AccessKind) {
+  private class Request(val space: Space, val kind: AccessKind, val scalar: Boolean) {
     var count                  = 0
     var addresses: Array[Long] = Array.ofDim(32)
     var bytes: Array[Int]      = Array.ofDim(32)
@@ -37,6 +37,13 @@ object Profiler {
       bytes(count) = size
       count += 1
     }
+
+    /** Whether every lane of the request addressed the same place, which a uniform or constant path can broadcast. */
+    def uniform: Boolean = {
+      var at = 1
+      while (at < count && addresses(at) == addresses(0)) at += 1
+      at == count
+    }
   }
 
   /** A subgroup's issue of an instruction; one the machine made without hardware beginning it counts only its traffic.
@@ -45,11 +52,11 @@ object Profiler {
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private class SubgroupIssue(val key: SubgroupKey, val subgroupSize: Int, val begun: Boolean, val expected: Int) {
-    var lanes                                                        = 0
-    var holders                                                      = 0
-    val successors: mutable.HashSet[Int]                             = mutable.HashSet.empty
-    val predecessors: mutable.HashSet[SubgroupKey]                   = mutable.HashSet.empty
-    val requests: mutable.HashMap[(Int, Space, AccessKind), Request] = mutable.HashMap.empty
+    var lanes                                                                 = 0
+    var holders                                                               = 0
+    val successors: mutable.HashSet[Int]                                      = mutable.HashSet.empty
+    val predecessors: mutable.HashSet[SubgroupKey]                            = mutable.HashSet.empty
+    val requests: mutable.HashMap[(Int, Space, AccessKind, Boolean), Request] = mutable.HashMap.empty
 
     def instruction: Int = key.instruction
   }
@@ -189,7 +196,8 @@ object Profiler {
       current.get(lane).foreach { held =>
         val ordinal = held.ordinal
         held.ordinal = ordinal + 1
-        held.last.requests.getOrElseUpdate((ordinal, space, kind), Request(space, kind)).add(address, bytes)
+        held.last.requests.getOrElseUpdate((ordinal, space, kind, scalar), Request(space, kind, scalar))
+          .add(address, bytes)
       }
   }
 
@@ -277,6 +285,8 @@ object Profiler {
     val bytes     = request.bytes
     val count     = request.count
     val total     = (0 until count).view.map(bytes(_).toLong).sum
+    val scalar    = if (request.scalar) 1L else 0L
+    val spread    = if (request.space == Space.Constant && !request.uniform) 1L else 0L
     request.space match {
       case Space.Shared =>
         val banks     = architecture.shared.count.value
@@ -285,7 +295,9 @@ object Profiler {
           requests = 1L,
           bytes = total,
           wavefronts = MemoryModel.wavefronts(addresses, bytes, count, banks, bankBytes).toLong,
-          idealWavefronts = MemoryModel.ideal(addresses, bytes, count, banks * bankBytes).toLong
+          idealWavefronts = MemoryModel.ideal(addresses, bytes, count, banks * bankBytes).toLong,
+          scalar = scalar,
+          nonUniform = spread
         )
       case _ =>
         val sector = architecture.global.sectorBytes.value
@@ -294,7 +306,9 @@ object Profiler {
           bytes = total,
           sectors = MemoryModel.touched(addresses, bytes, count, sector).toLong,
           idealSectors = MemoryModel.ideal(addresses, bytes, count, sector).toLong,
-          lines = MemoryModel.touched(addresses, bytes, count, architecture.global.lineBytes.value).toLong
+          lines = MemoryModel.touched(addresses, bytes, count, architecture.global.lineBytes.value).toLong,
+          scalar = scalar,
+          nonUniform = spread
         )
     }
   }

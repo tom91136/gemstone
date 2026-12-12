@@ -50,7 +50,11 @@ object TimingReplay {
     * instruction made it for the whole wave.
     */
   case class Access(space: Space, kind: AccessKind, addresses: Vec[Long], bytes: Vec[Int], scalar: Boolean = false)
-      derives CanEqual
+      derives CanEqual {
+
+    /** Whether every lane addressed the same place, which a uniform or constant path can broadcast. */
+    def uniform: Boolean = addresses.forall(_ == addresses.headOption.getOrElse(0L))
+  }
 
   /** An asynchronous step of a recorded issue, aggregated over the lanes that reported the same one. */
   case class AsyncStep(kind: AsyncKind, target: Long, bytes: Long) derives CanEqual
@@ -374,9 +378,13 @@ object TimingReplay {
       instruction: ProfileStream.Instruction,
       step: Step
   ): (Long, Option[Architecture.Source]) = {
-    val spaces = step.accesses.iterator.map(_.space).filterNot(_ == Space.Constant).toSet
-    val tiers  = Vec(
+    val effective  = step.accesses.filterNot(access => access.space == Space.Constant && access.uniform)
+    val spaces     = effective.iterator.filterNot(_.scalar).map(_.space).toSet
+    val scalar     = step.accesses.exists(_.scalar)
+    val scalarTier = Option.when(scalar)(architecture.latency.scalar).flatten
+    val tiers      = Vec(
       Option.when(spaces.contains(Space.Shared))(architecture.latency.shared),
+      scalarTier.orElse(Option.when(scalar)(architecture.latency.global._1)),
       Option.when(spaces.exists(_ != Space.Shared))(architecture.latency.global._1)
     ).flatten
     val memory = tiers.maxByOption(_.value).map(tier => (math.round(tier.value), tier.source))
@@ -709,7 +717,7 @@ object TimingReplay {
           case Space.Shared   => Some(WaitCounter.Lgkm)
           case Space.Global   => Some(if (access.kind == AccessKind.Read) WaitCounter.Vm else WaitCounter.Vs)
           case Space.Local    => Some(WaitCounter.Vm)
-          case Space.Constant => None
+          case Space.Constant => if (access.uniform) None else Some(WaitCounter.Vm)
           case _              => Some(WaitCounter.Vm)
         }
 

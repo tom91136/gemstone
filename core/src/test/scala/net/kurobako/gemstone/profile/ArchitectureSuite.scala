@@ -267,6 +267,10 @@ class ArchitectureSuite extends Suite {
     assertMeasured(Architecture.gfx1036.latency.dram, 595.7363)
   }
 
+  test("gfx1036 scalar latency matches the scalar-load chain probe") {
+    assertMeasured(Architecture.gfx1036.latency.scalar, 46.9)
+  }
+
   test("gfx1150 memory latencies match the timing probe") {
     val gfx = Architecture.gfx1150
     assertMeasured(gfx.latency.shared, 49.03)

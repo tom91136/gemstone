@@ -13,15 +13,16 @@ import net.kurobako.gemstone.vm.LaunchObserver.*
   *
   * The `launch` line has `record`, `schema`, `architecture`, `issues`, `activeLanes`, `subgroupLanes`,
   * `laneEfficiency`, `divergent`, `reconverging`, `memory` (per space and kind: `requests`, `bytes`, `sectors`,
-  * `idealSectors`, `lines`, `wavefronts`, `idealWavefronts`) and `findings`. Where the launch stated the resources it
-  * adds `occupancy` (`workgroups`, `subgroups`, `maxSubgroups`, `limiters`) and `registerPressure` (`peak`, `mean`,
-  * `unit`), and where the stream carries a schedule it adds `plannedCycles` and `plannedCyclesSource`. Each
-  * `instruction` line repeats the counters with `record`, `index`, `kernel`, `text`, `findings`, `function` and
-  * `address` where the stream has them, and `cost` (`cycles`, `bound`, `path`, `binds`, `floor`, `source`, and
-  * `dramIfMissed` when a miss would reach DRAM) when the architecture can price it.
+  * `idealSectors`, `lines`, `wavefronts`, `idealWavefronts`, `scalar` and `nonUniform`) and `findings`. Where the
+  * launch stated the resources it adds `occupancy` (`workgroups`, `subgroups`, `maxSubgroups`, `limiters`) and
+  * `registerPressure` (`peak`, `mean`, `unit`), and where the stream carries a schedule it adds `plannedCycles` and
+  * `plannedCyclesSource`. Each `instruction` line repeats the counters with `record`, `index`, `kernel`, `text`,
+  * `findings`, `function` and `address` where the stream has them, and `cost` (`cycles`, `bound`, `path`, `binds`,
+  * `floor`, `source`, and `dramIfMissed` when a miss would reach DRAM) when the architecture can price it. The costs
+  * bound the VM's instruction stream, which for SPIR-V and PTX is IR rather than compiled code.
   */
 object ProfileReport {
-  val Schema: Int = 3
+  val Schema: Int = 4
 
   private def ordered(counters: Profile.Counters): Vector[((Space, AccessKind), Profile.Memory)] =
     counters.memory.toVector.sortBy((key, _) => (key._1.ordinal, key._2.ordinal))
@@ -53,7 +54,9 @@ object ProfileReport {
         "idealSectors"    -> m.idealSectors.toDouble,
         "lines"           -> m.lines.toDouble,
         "wavefronts"      -> m.wavefronts.toDouble,
-        "idealWavefronts" -> m.idealWavefronts.toDouble
+        "idealWavefronts" -> m.idealWavefronts.toDouble,
+        "scalar"          -> m.scalar.toDouble,
+        "nonUniform"      -> m.nonUniform.toDouble
       )
     }
   )
@@ -148,7 +151,7 @@ object ProfileReport {
   }
 
   enum Tier derives CanEqual {
-    case L1, L2, Dram
+    case L1, L2, Dram, Scalar
   }
 
   def bindingName(binding: Binding): String = binding match {
@@ -281,17 +284,22 @@ object ProfileReport {
     val resident = profile.occupancy.fold(0)(_.subgroups)
     profile.instructions.collect {
       case (instruction, value) if value.issues > 0L =>
-        val memory                    = value.memory.filterNot(_._1._1 == Space.Constant)
-        val issues                    = value.issues.toDouble
-        val lanes                     = value.activeLanes.toDouble
-        val sectors                   = memory.values.map(_.sectors).sum.toDouble
-        val wavefronts                = memory.values.map(_.wavefronts).sum.toDouble
-        val loads                     = if (memory.keys.exists(_._2 == AccessKind.Read)) issues else 0.0
-        val touchesShared             = memory.keys.exists(_._1 == Space.Shared)
-        val touchesGlobal             = memory.keys.exists(_._1 == Space.Global)
+        val memory  = value.memory.filterNot { case ((space, _), m) => space == Space.Constant && m.nonUniform == 0L }
+        val issues  = value.issues.toDouble
+        val lanes   = value.activeLanes.toDouble
+        val sectors = memory.values.map(_.sectors).sum.toDouble
+        val wavefronts    = memory.values.map(_.wavefronts).sum.toDouble
+        val loads         = if (memory.keys.exists(_._2 == AccessKind.Read)) issues else 0.0
+        val touchesShared = memory.keys.exists(_._1 == Space.Shared)
+        val touchesScalar = memory.values.exists(_.scalar > 0L)
+        val touchesGlobal = memory.exists { case ((space, _), m) =>
+          (space == Space.Global && m.scalar == 0L) || space == Space.Constant
+        }
         val (globalTier, globalLevel) = latency.global
+        val scalarTier                = Option.when(touchesScalar)(latency.scalar).flatten
         val tiers                     = Vec(
           Option.when(touchesShared)(latency.shared),
+          scalarTier.orElse(Option.when(touchesScalar)(globalTier)),
           Option.when(touchesGlobal)(globalTier)
         ).flatten
         val terms = Vec(
@@ -314,11 +322,18 @@ object ProfileReport {
           case Schedule.Assumed(_)   => Some(Architecture.Source.Estimate(assumedPlanning._2))
           case _                     => None
         }
-        val pathSources   = Option.when(path.exists(_ > 0.0))(tiers.map(_.source) ++ limitSources ++ scheduler)
-        val sources       = terms.map(_._3) ++ pathSources.getOrElse(Vec.empty[Architecture.Source])
-        val floor         = Option.when(path.isDefined && touchesGlobal)(globalLevel)
-        val globalSectors = memory.collect { case ((Space.Global, _), access) => access.sectors }.sum.toDouble
-        val dramIfMissed  = rates.dram.filter(_ => globalSectors > 0.0).map { rate =>
+        val pathSources = Option.when(path.exists(_ > 0.0))(tiers.map(_.source) ++ limitSources ++ scheduler)
+        val sources     = terms.map(_._3) ++ pathSources.getOrElse(Vec.empty[Architecture.Source])
+        val floor       = Option.when(path.isDefined)(
+          Vec(
+            scalarTier.map((_, Tier.Scalar)),
+            Option.when(touchesGlobal)((globalTier, globalLevel))
+          ).flatten.maxByOption(_._1.value).map(_._2)
+        ).flatten
+        val globalSectors = memory.collect {
+          case ((Space.Global | Space.Constant, _), access) => access.sectors
+        }.sum.toDouble
+        val dramIfMissed = rates.dram.filter(_ => globalSectors > 0.0).map { rate =>
           globalSectors * architecture.global.sectorBytes.value / rate.value
         }
         Cost(cycles, bound, binds, path, floor, sources.max, instruction, dramIfMissed)
@@ -333,9 +348,10 @@ object ProfileReport {
     (instruction.function.map(_.raw), instruction.address.map(_.raw), instruction.text)
 
   private def tierPhrase(tier: Tier): String = tier match {
-    case Tier.L1   => "an L1 hit"
-    case Tier.L2   => "an L2 hit"
-    case Tier.Dram => "a DRAM access"
+    case Tier.L1     => "an L1 hit"
+    case Tier.L2     => "an L2 hit"
+    case Tier.Dram   => "a DRAM access"
+    case Tier.Scalar => "a scalar-cache hit"
   }
 
   private def pathText(cost: Cost): String = (cost.path, cost.floor) match {
@@ -363,6 +379,7 @@ object ProfileReport {
     )
     lines += f"subgroup issues ${total.issues}%d, lane efficiency ${total.laneEfficiency * 100.0}%.1f%%"
     lines += s"divergent issues ${total.divergent}, reconverging issues ${total.reconverging}"
+    lines += "costs describe the VM's instruction stream: SPIR-V and PTX streams are IR, not compiled code"
     if (scheduled(profile)) {
       val sources = planning(profile).map(_._2).mkString(" and ")
       lines += s"planned cycles ${total.plannedCycles}, from $sources, not measured time"

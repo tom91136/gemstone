@@ -154,8 +154,9 @@ trait LaunchObserver derives CanEqual {
   /** Called for each lane's access to memory in any space, between [[instruction]] for the issue that makes it and the
     * next. `lane` is the lane's index within its workgroup; `space` is the space the access resolved to, never
     * [[Space.Generic]], and `address` is in that space's own addressing. PTX `ld.param` reads report
-    * [[Space.Constant]]; SASS constant-bank operands record no access. The profiler's global and shared models ignore
-    * that space. `scalar` holds where the access is a scalar instruction's, shared by the whole wave rather than issued
+    * [[Space.Constant]]; SASS constant-bank operands record no access. The profiler charges that space only when the
+    * lanes of one access addressed different places, since a uniform read is broadcast but an indexed one takes the
+    * load path. `scalar` holds where the access is a scalar instruction's, shared by the whole wave rather than issued
     * per lane.
     */
   def access(

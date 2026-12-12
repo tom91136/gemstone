@@ -402,7 +402,7 @@ object BlockAnalysis {
     }
 
   private def trafficOf(counters: Profile.Counters): Traffic = {
-    val memory = counters.memory.filterNot(_._1._1 == Space.Constant)
+    val memory = counters.memory.filterNot { case ((space, _), m) => space == Space.Constant && m.nonUniform == 0L }
     val issues = math.max(1L, counters.issues).toDouble
     Traffic(
       sectors = memory.values.map(_.sectors).sum / issues,
@@ -452,10 +452,15 @@ object BlockAnalysis {
       counters: Profile.Counters,
       footprint: Long
   ): Option[Architecture.Sourced[Double]] = {
-    val spaces = counters.memory.keys.map(_._1).toSet - Space.Constant
-    val tiers  = Vec(
-      Option.when(spaces.contains(Space.Shared))(architecture.latency.shared),
-      Option.when(spaces.contains(Space.Global))(globalTier(architecture, footprint))
+    val shared        = counters.memory.keys.exists(_._1 == Space.Shared)
+    val constantLoads = counters.memory.exists { case ((space, _), m) => space == Space.Constant && m.nonUniform > 0 }
+    val scalar        = counters.memory.values.exists(_.scalar > 0L)
+    val global        = counters.memory.exists { case ((space, _), m) => space == Space.Global && m.scalar == 0L }
+    val scalarTier    = Option.when(scalar)(architecture.latency.scalar).flatten
+    val tiers         = Vec(
+      Option.when(shared)(architecture.latency.shared),
+      scalarTier.orElse(Option.when(scalar)(architecture.latency.global._1)),
+      Option.when(global || constantLoads)(globalTier(architecture, footprint))
     ).flatten
     tiers.maxByOption(_.value)
   }
