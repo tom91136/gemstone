@@ -199,12 +199,15 @@ object Validation {
         issueWhen(!hasMemoryModel)(requirements.missingMemoryModel)).toVector.view
     )
     val structure  = StructureCheck.check(module, facts)
+    val vuidIssues = if (kernelEnvironment) Vec.empty[Issue]
+    else VulkanCheck.violations(module, facts, environment).map(Issue.InvalidRule(_))
     val ruleIssues = Vec.from(
       (if (kernelEnvironment) entryIssue else Chain.empty).toVector.view ++
         RuleCheck.violations(facts, environment).view.map(Issue.InvalidOperand(_)) ++
         structure.violations.view.map(Issue.InvalidRule(_)) ++
         ControlFlowCheck.violations(facts).view.map(Issue.InvalidRule(_)) ++
-        RequirementCheck.violations(module, facts).view.map(Issue.InvalidRule(_))
+        RequirementCheck.violations(module, facts).view.map(Issue.InvalidRule(_)) ++
+        vuidIssues.view
     )
     val (invalidIssues, warnings) = policy match {
       case Policy.Strict     => (baseIssues ++ ruleIssues, Vec.empty[Issue])

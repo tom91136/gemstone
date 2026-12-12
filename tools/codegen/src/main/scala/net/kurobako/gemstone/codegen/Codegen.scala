@@ -162,7 +162,9 @@ object Codegen {
       grammar,
       s"$unified",
       path("isa/spirv-asm/src/generated/main/scala"),
-      path("native/generated/spirv")
+      path("native/generated/spirv"),
+      "--validusage",
+      s"$api/khronos/vulkan/registry/validusage.json"
     ))
 
     announce(GenerateCuptiCallbacks)

@@ -17,7 +17,8 @@ object GenerateSPIRVISA {
       extinst: Path,
       specification: Option[Path],
       sourceRoot: Path,
-      nativeRoot: Path
+      nativeRoot: Path,
+      validusage: Option[Path]
   )
   private case class ExtendedInstructionSet(
       name: String,
@@ -113,22 +114,27 @@ object GenerateSPIRVISA {
           .map(Path.of(_))
           .orNone,
         CodegenCommand.path("generated-source-root"),
-        CodegenCommand.path("generated-native-root")
-      ).mapN(Instructions(_, _, _, _, _)))
+        CodegenCommand.path("generated-native-root"),
+        Opts
+          .option[String]("validusage", "Vulkan validusage.json for the Vulkan rule quotes")
+          .map(Path.of(_))
+          .orNone
+      ).mapN(Instructions(_, _, _, _, _, _)))
     )
   )
 
   def main(arguments: Array[String]): Unit = CodegenCommand.run(command, arguments) {
-    case Instructions(grammarPath, extinstDirectory, specification, sourceRoot, nativeRoot) =>
+    case Instructions(grammarPath, extinstDirectory, specification, sourceRoot, nativeRoot, validusage) =>
       val grammar   = readGrammar(grammarPath)
       val extended  = readExtendedInstructions(extinstDirectory)
       val documents = specification.fold(Map.empty[SPIRVRules.Document, SPIRVSpecification.DocumentText]) { root =>
-        SPIRVRules.Document.values.map(document =>
+        SPIRVRules.Document.values.filter(_ != SPIRVRules.Document.Vulkan).map(document =>
           document -> SPIRVSpecification.read(root.resolve(document.path))
         ).toMap
       }
-      val base       = sourceRoot.resolve(PackageRoot)
-      val enumerants =
+      val vulkanDocuments = validusage.map(path => SPIRVRules.Document.Vulkan -> VulkanRules.document(path)).toMap
+      val base            = sourceRoot.resolve(PackageRoot)
+      val enumerants      =
         grammar.kinds.toVector.filter(kind => kind.enumerants.nonEmpty && EnumerantObjects(kind.kind)).map { kind =>
           base.resolve(s"${kind.kind}.scala") -> renderEnumerants(kind)
         }
@@ -146,7 +152,9 @@ object GenerateSPIRVISA {
           base.resolve("InstructionLayout.scala")       -> renderLayout(grammar),
           base.resolve("ForwardReferences.scala")       -> renderForwardReferences(grammar),
           base.resolve("RuleTable.scala")               -> renderRuleTable(grammar, extended, documents),
-          base.resolve("Instruction.scala")             -> renderInstructions(grammar)
+          base.resolve("VulkanRuleTable.scala")         ->
+            renderVulkanRuleTable(VulkanRules.rules, documents ++ vulkanDocuments),
+          base.resolve("Instruction.scala") -> renderInstructions(grammar)
         ) ++ enumerants
       )
       val _ = GeneratedFiles.write(nativeRoot.resolve("gemstone_image_formats.hpp"), ImageFormats.nativeSource)
@@ -914,6 +922,72 @@ object GenerateSPIRVISA {
   private def extendedRuleId(rule: SPIRVRules.ExtInstRule): String =
     s"${rule.set}.${rule.instruction}.${rule.operand.filterNot(_.isWhitespace)}" +
       (if (rule.detail.isEmpty) "" else s".${rule.detail}")
+
+  private[codegen] def renderVulkanRuleTable(
+      rules: Vector[VulkanRules.Rule],
+      documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]
+  ): String = {
+    if (documents.contains(SPIRVRules.Document.Vulkan)) {
+      val errors = SPIRVSpecification.verify(rules.map(rule => rule.vuid -> rule.citation), documents)
+      require(errors.isEmpty, errors.mkString("the specification does not hold these quotes:\n", "\n", ""))
+    }
+    val rows = rules.map(rule =>
+      s"VulkanCheck.VulkanRule(${Emission.literal(rule.vuid)}, ${renderVulkanPredicate(rule.predicate)}, " +
+        s"Environments.of(${rule.environments.map(name => s"Validation.Environment.$name").mkString(", ")}), " +
+        s"${Emission.literal(rule.citation.text)})"
+    )
+    GeneratedHeader.scala("from the pinned Khronos Vulkan registry") +
+      s"""|package net.kurobako.gemstone.isa.spirv
+          |
+          |import net.kurobako.gemstone.collection.*
+          |
+          |${GeneratedHeader.annotation()}object VulkanRuleTable {
+          |  val rules: Vec[VulkanCheck.VulkanRule] = Vec(
+          |${rows.map(row => s"    $row").mkString(",\n")}
+          |  )
+          |}
+          |""".stripMargin
+  }
+
+  private def renderVulkanPredicate(predicate: VulkanRules.Predicate): String = {
+    import VulkanRules.Predicate as P
+    predicate match {
+      case P.EntryPointSignature         => "VulkanPredicate.EntryPointSignature"
+      case P.StorageClassAllowed(values) =>
+        s"VulkanPredicate.StorageClassAllowed(${longs(values, "StorageClass")})"
+      case P.StorageClassForbiddenIn(models, values) =>
+        s"VulkanPredicate.StorageClassForbiddenIn(${longs(models, "ExecutionModel")}, ${longs(values, "StorageClass")})"
+      case P.StorageClassOnlyIn(models, values) =>
+        s"VulkanPredicate.StorageClassOnlyIn(${longs(models, "ExecutionModel")}, ${longs(values, "StorageClass")})"
+      case P.OriginLowerLeft                => "VulkanPredicate.OriginLowerLeft"
+      case P.ExecutionModeForbidden(values) =>
+        s"VulkanPredicate.ExecutionModeForbidden(${longs(values, "ExecutionMode")})"
+      case P.InitializerStorageClass(values) =>
+        s"VulkanPredicate.InitializerStorageClass(${longs(values, "StorageClass")})"
+      case P.WorkgroupInitializerNull               => "VulkanPredicate.WorkgroupInitializerNull"
+      case P.UniformConstantType                    => "VulkanPredicate.UniformConstantType"
+      case P.StructVariable(storageClasses, arrays) =>
+        s"VulkanPredicate.StructVariable(${longs(storageClasses, "StorageClass")}, arrays = $arrays)"
+      case P.ImageSampled        => "VulkanPredicate.ImageSampled"
+      case P.ImageDimNot(values) =>
+        s"VulkanPredicate.ImageDimNot(${longs(values, "Dim")})"
+      case P.DecorationForbidden(values) =>
+        s"VulkanPredicate.DecorationForbidden(${longs(values, "Decoration")})"
+      case P.DecorationStorageClass(decorations, storageClasses) =>
+        s"VulkanPredicate.DecorationStorageClass(${longs(decorations, "Decoration")}, ${longs(storageClasses, "StorageClass")})"
+      case P.DecorationStageForbidden(decorations, model, storageClass) =>
+        s"VulkanPredicate.DecorationStageForbidden(${longs(decorations, "Decoration")}, ExecutionModel.$model.toLong, StorageClass.$storageClass.toLong)"
+      case P.FragmentIntegerInputFlat             => "VulkanPredicate.FragmentIntegerInputFlat"
+      case P.LocationNotBuiltIn                   => "VulkanPredicate.LocationNotBuiltIn"
+      case P.ComponentAtMost(limit)               => s"VulkanPredicate.ComponentAtMost(${limit}L)"
+      case P.PushConstantInterfaceUnique          => "VulkanPredicate.PushConstantInterfaceUnique"
+      case P.BuiltInInterfaceUnique(storageClass) =>
+        s"VulkanPredicate.BuiltInInterfaceUnique(StorageClass.$storageClass.toLong)"
+    }
+  }
+
+  private def longs(values: Vector[String], prefix: String): String =
+    s"Vec(${values.map(value => s"$prefix.$value.toLong").mkString(", ")})"
 
   /** The row `RuleTable` holds for `rule`. */
   private def renderOperandRule(

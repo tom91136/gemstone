@@ -246,7 +246,7 @@ object References {
         ),
         "khronos/vulkan",
         s"Vulkan-Headers-${VulkanHeadersVersion.stripPrefix("v")}",
-        Vector("LICENSE.md", "include/vulkan/**", "include/vk_video/**")
+        Vector("LICENSE.md", "include/vulkan/**", "include/vk_video/**", "registry/validusage.json")
       )
     ),
     Vector(

@@ -1,0 +1,220 @@
+package net.kurobako.gemstone.codegen
+
+import java.nio.file.Files
+import java.nio.file.Path
+
+object VulkanRules {
+  enum Predicate derives CanEqual {
+    case EntryPointSignature
+    case StorageClassAllowed(values: Vector[String])
+    case StorageClassForbiddenIn(models: Vector[String], values: Vector[String])
+    case StorageClassOnlyIn(models: Vector[String], values: Vector[String])
+    case OriginLowerLeft
+    case ExecutionModeForbidden(values: Vector[String])
+    case InitializerStorageClass(values: Vector[String])
+    case WorkgroupInitializerNull
+    case UniformConstantType
+    case StructVariable(storageClasses: Vector[String], arrays: Boolean)
+    case ImageSampled
+    case ImageDimNot(values: Vector[String])
+    case DecorationForbidden(values: Vector[String])
+    case DecorationStorageClass(decorations: Vector[String], storageClasses: Vector[String])
+    case DecorationStageForbidden(decorations: Vector[String], model: String, storageClass: String)
+    case FragmentIntegerInputFlat
+    case LocationNotBuiltIn
+    case ComponentAtMost(limit: Long)
+    case PushConstantInterfaceUnique
+    case BuiltInInterfaceUnique(storageClass: String)
+  }
+
+  case class Rule(vuid: String, predicate: Predicate, environments: Vector[String], citation: SPIRVRules.Citation)
+
+  private val vulkan = Vector("VulkanCompute", "VulkanGraphics")
+
+  private def rule(vuid: String, predicate: Predicate, quote: String): Rule =
+    Rule(vuid, predicate, vulkan, SPIRVRules.Citation.quoted(SPIRVRules.Document.Vulkan, "", vuid, quote))
+
+  def document(path: Path): SPIRVSpecification.DocumentText = {
+    val json         = ujson.read(Files.readString(path))
+    val builder      = new StringBuilder
+    val instructions = Vector.newBuilder[(String, SPIRVSpecification.Span)]
+    Vector("StandaloneSpirv", "RuntimeSpirv").foreach { group =>
+      json.obj.get("validation").flatMap(_.obj.get(group)).foreach { value =>
+        value.obj.values.foreach { entries =>
+          entries.arr.foreach { entry =>
+            if (builder.nonEmpty) builder.append('\n')
+            val start = builder.length
+            builder.append(clean(entry("text").str))
+            instructions += entry("vuid").str -> SPIRVSpecification.Span(start, builder.length)
+          }
+        }
+      }
+    }
+    SPIRVSpecification.DocumentText(builder.toString, Vector.empty, instructions.result())
+  }
+
+  private def clean(text: String): String = {
+    val named     = Map("amp" -> "&", "lt" -> "<", "gt" -> ">", "quot" -> "\"", "apos" -> "'")
+    val unescaped = "&(#?[A-Za-z0-9]+);".r.replaceAllIn(
+      text,
+      matched => {
+        val entity = matched.group(1)
+        if (entity.startsWith("#x") || entity.startsWith("#X"))
+          new String(Character.toChars(Integer.parseInt(entity.drop(2), 16)))
+        else if (entity.startsWith("#")) new String(Character.toChars(Integer.parseInt(entity.drop(1))))
+        else named.getOrElse(entity, matched.matched)
+      }
+    )
+    unescaped.replaceAll("<[^>]*>", "").replaceAll("\\s+", " ").trim
+  }
+
+  private val flatDecorations = Vector("Flat", "NoPerspective", "Sample", "Centroid")
+
+  private val outputForbiddenModels =
+    Vector("GLCompute", "RayGenerationKHR", "IntersectionKHR", "AnyHitKHR", "ClosestHitKHR", "MissKHR", "CallableKHR")
+
+  private val workgroupAllowedModels = Vector("TaskEXT", "MeshEXT", "GLCompute")
+
+  val rules: Vector[Rule] = Vector(
+    rule(
+      "VUID-StandaloneSpirv-None-04633",
+      Predicate.EntryPointSignature,
+      "Every entry point must have no return value and accept no arguments"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-None-04643",
+      Predicate.StorageClassAllowed(
+        Vector(
+          "UniformConstant",
+          "Input",
+          "Uniform",
+          "Output",
+          "Workgroup",
+          "Private",
+          "Function",
+          "PushConstant",
+          "Image",
+          "StorageBuffer",
+          "RayPayloadKHR",
+          "IncomingRayPayloadKHR",
+          "HitAttributeKHR",
+          "CallableDataKHR",
+          "IncomingCallableDataKHR",
+          "ShaderRecordBufferKHR",
+          "PhysicalStorageBuffer",
+          "TileImageEXT"
+        )
+      ),
+      "Storage Class must be limited to UniformConstant, Input, Uniform, Output, Workgroup, Private, " +
+        "Function, PushConstant, Image, StorageBuffer, RayPayloadKHR, IncomingRayPayloadKHR, HitAttributeKHR, " +
+        "CallableDataKHR, IncomingCallableDataKHR, ShaderRecordBufferKHR, PhysicalStorageBuffer, or TileImageEXT"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-None-04644",
+      Predicate.StorageClassForbiddenIn(outputForbiddenModels, Vector("Output")),
+      "If the Storage Class is Output, then it must not be used in the GlCompute, RayGenerationKHR, " +
+        "IntersectionKHR, AnyHitKHR, ClosestHitKHR, MissKHR, or CallableKHR Execution Model"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-None-04645",
+      Predicate.StorageClassOnlyIn(workgroupAllowedModels, Vector("Workgroup")),
+      "If the Storage Class is Workgroup, then it must only be used in the task, mesh, or compute Execution Model"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OriginLowerLeft-04653",
+      Predicate.OriginLowerLeft,
+      "The OriginLowerLeft Execution Mode must not be used; fragment entry points must declare OriginUpperLeft"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-PixelCenterInteger-04654",
+      Predicate.ExecutionModeForbidden(Vector("PixelCenterInteger")),
+      "The PixelCenterInteger Execution Mode must not be used (pixels are always centered at half-integer coordinates)"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpVariable-04651",
+      Predicate.InitializerStorageClass(Vector("Output", "Private", "Function", "Workgroup")),
+      "Any variable with an Initializer operand must have Output, Private, Function, or Workgroup as its Storage Class operand"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpVariable-04734",
+      Predicate.WorkgroupInitializerNull,
+      "Any variable with an Initializer operand and Workgroup as its Storage Class operand must use OpConstantNull as the initializer"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-UniformConstant-04655",
+      Predicate.UniformConstantType,
+      "Any variable in the UniformConstant Storage Class must be typed as either OpTypeImage, OpTypeSampler, " +
+        "OpTypeSampledImage, OpTypeAccelerationStructureKHR, OpTypeTensorARM or an array of one of these types"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Uniform-06807",
+      Predicate.StructVariable(Vector("Uniform", "StorageBuffer"), arrays = true),
+      "Any variable in the Uniform or StorageBuffer Storage Class must be typed as OpTypeStruct or an array of this type"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-PushConstant-06808",
+      Predicate.StructVariable(Vector("PushConstant"), arrays = false),
+      "Any variable in the PushConstant Storage Class must be typed as OpTypeStruct"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpTypeImage-04657",
+      Predicate.ImageSampled,
+      "OpTypeImage must have a \u201cSampled\u201d operand of 1 (sampled image) or 2 (storage image)"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpTypeImage-09638",
+      Predicate.ImageDimNot(Vector("Rect")),
+      "An OpTypeImage must not have a \u201cDim\u201d operand of Rect"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-GLSLShared-04669",
+      Predicate.DecorationForbidden(Vector("GLSLShared", "GLSLPacked")),
+      "The GLSLShared and GLSLPacked decorations must not be used"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Flat-04670",
+      Predicate.DecorationStorageClass(flatDecorations, Vector("Input", "Output")),
+      "The Flat, NoPerspective, Sample, and Centroid decorations must only be used on variables with the Output or Input Storage Class"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Flat-06201",
+      Predicate.DecorationStageForbidden(flatDecorations, "Fragment", "Output"),
+      "The Flat, NoPerspective, Sample, and Centroid decorations must not be used on variables with the Output storage class in a fragment shader"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Flat-06202",
+      Predicate.DecorationStageForbidden(flatDecorations, "Vertex", "Input"),
+      "The Flat, NoPerspective, Sample, and Centroid decorations must not be used on variables with the Input storage class in a vertex shader"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Flat-04744",
+      Predicate.FragmentIntegerInputFlat,
+      "Any variable with integer or double-precision floating-point type and with Input Storage Class in a fragment shader, must be decorated Flat"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Location-04915",
+      Predicate.LocationNotBuiltIn,
+      "The Location or Component decorations must not be used with BuiltIn"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Component-04920",
+      Predicate.ComponentAtMost(3L),
+      "The Component decoration value must not be greater than 3"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpVariable-06673",
+      Predicate.PushConstantInterfaceUnique,
+      "There must not be more than one variable in the PushConstant Storage Class listed in the Interface for each OpEntryPoint"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpEntryPoint-09658",
+      Predicate.BuiltInInterfaceUnique("Input"),
+      "For a given OpEntryPoint, any BuiltIn decoration must not be used more than once by the Input interface"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpEntryPoint-09659",
+      Predicate.BuiltInInterfaceUnique("Output"),
+      "For a given OpEntryPoint, any BuiltIn decoration must not be used more than once by the Output interface"
+    )
+  )
+}

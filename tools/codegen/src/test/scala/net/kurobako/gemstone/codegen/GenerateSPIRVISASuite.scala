@@ -103,6 +103,37 @@ class GenerateSPIRVISASuite extends Suite {
     }
   }
 
+  test("a vulkan row whose quote is not in the pinned VU text fails generation") {
+    generator.inDirectory { directory =>
+      val validusage = directory.resolve("validusage.json")
+      Files.writeString(
+        validusage,
+        """{"validation":{"StandaloneSpirv":{"core":[{"vuid":"VUID-StandaloneSpirv-None-04633",
+          |"text":"Every entry point must have no return value and accept no arguments"}]}}}""".stripMargin
+      )
+      val documents = Map(SPIRVRules.Document.Vulkan -> VulkanRules.document(validusage))
+      val vuid      = "VUID-StandaloneSpirv-None-04633"
+      val rule      = VulkanRules.Rule(
+        vuid,
+        VulkanRules.Predicate.EntryPointSignature,
+        Vector("VulkanCompute"),
+        SPIRVRules.Citation.quoted(
+          SPIRVRules.Document.Vulkan,
+          "",
+          vuid,
+          "Every entry point must have no return value and accept no arguments"
+        )
+      )
+      assert(GenerateSPIRVISA.renderVulkanRuleTable(Vector(rule), documents).contains(rule.vuid))
+      val altered = rule.copy(citation =
+        SPIRVRules.Citation.quoted(SPIRVRules.Document.Vulkan, "", vuid, "Every entry point must have a return value")
+      )
+      val error =
+        intercept[IllegalArgumentException](GenerateSPIRVISA.renderVulkanRuleTable(Vector(altered), documents))
+      assert(error.getMessage.contains(vuid), error.getMessage)
+    }
+  }
+
   test("duplicate extended instruction opcodes are rejected with a useful diagnostic") {
     fixture(grammar()) { (input, ext, output) =>
       Files.writeString(
