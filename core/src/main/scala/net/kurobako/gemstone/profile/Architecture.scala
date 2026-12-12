@@ -1447,9 +1447,9 @@ object Architecture {
     base.copy(
       latency = Latency(
         Sourced(49.0, z16Gfx1034Lds),
-        Some(Sourced(106.03, z16Gfx1034Tiers)),
-        Some(Sourced(301.93, z16Gfx1034Tiers)),
-        Sourced(657.51, z16Gfx1034Tiers)
+        Some(Sourced(104.81, z16Gfx1034Tiers)),
+        Some(Sourced(228.54, z16Gfx1034Tiers)),
+        Sourced(814.45, z16Gfx1034Tiers)
       )
     )
   }
@@ -1464,13 +1464,13 @@ object Architecture {
   )
 
   private val bc250Tiers = Source.Probed(
-    "latency_tiers.hip, one lane pointer chase over a permutation cycle, 4096 hops, five launches each starting " +
-      "further along the cycle, min of 5: L1 126 at 4 to 16 KiB; L2 375 at 2 MiB, half of the 4 MiB L2; DRAM 392 " +
-      "from 4 to 64 MiB, the final plateau. A second sweep with a Fisher-Yates permutation over a 256 MiB buffer " +
-      "reads 365 to 383 from 8 to 256 MiB with the shader clock steady (clock64 against s_memrealtime gives 10.015 " +
-      "cycles per tick for an LDS chain and 10.014 for the chase, and keeping the chip busy with spin blocks does " +
-      "not raise the curve), so the plateau is DRAM even though this memory-side L2 leaves only a small miss step",
-    "AMD BC-250, gfx1010, 40 compute units",
+    "latency_tiers.hip, one lane pointer chase over a Fisher-Yates permutation of 128-byte cache lines, the whole " +
+      "cycle walked once before the clock starts so every timed hop is warm, 4096 timed hops, min of 5: L1 124.7 at " +
+      "4 to 16 KiB; L2 plateau 238 to 253 from 256 KiB to 2 MiB, row 253.3 at 2 MiB, half of the 4 MiB L2; 335 at " +
+      "4 MiB; DRAM 393.6 at 64 MiB, the plateau from 8 MiB (394 to 397). The clock is steady (clock64 over " +
+      "s_memrealtime: 10.007 cycles per tick for an LDS chain, 10.009 for the chase). The device reports gfx1013 " +
+      "under ROCm 7.1.1, where the earlier round's runtime reported gfx1010; the row is the gfx1010 family's",
+    "AMD BC-250, 40 compute units",
     "amdgpu, Linux 7.3.8",
     "HIP 7.1.52802, clang 20.0.0.rocm"
   )
@@ -1493,9 +1493,9 @@ object Architecture {
       ),
       latency = Latency(
         Sourced(52.02, bc250Lds),
-        Some(Sourced(126.3, bc250Tiers)),
-        Some(Sourced(374.77, bc250Tiers)),
-        Sourced(391.89, bc250Tiers)
+        Some(Sourced(124.67, bc250Tiers)),
+        Some(Sourced(253.26, bc250Tiers)),
+        Sourced(393.59, bc250Tiers)
       )
     )
   }

@@ -366,7 +366,7 @@ class ArchitectureSuite extends Suite {
     assertEquals(latency.dram.source.kind, "published")
     assert(latency.dram.source.detail.contains("RTX 5080"))
     assert(latency.shared.source.detail.contains("RTX 5070 Laptop"), latency.shared.source.detail)
-    assert(latency.shared.source.detail.contains("DRAM about 664 to 749"), latency.shared.source.detail)
+    assert(latency.shared.source.detail.contains("DRAM 961.9"), latency.shared.source.detail)
   }
 
   test("sm_120 keeps its documented mufu and fp64 rates") {
@@ -640,8 +640,8 @@ class ArchitectureSuite extends Suite {
 
   test("probed RDNA global-load tiers name the card and the probe") {
     val expected = Vec(
-      Architecture.gfx1010 -> (126.3, 374.77, 391.89, "AMD BC-250"),
-      Architecture.gfx1034 -> (106.03, 301.93, 657.51, "AMD Radeon RX 6550M")
+      Architecture.gfx1010 -> (124.67, 253.26, 393.59, "AMD BC-250"),
+      Architecture.gfx1034 -> (104.81, 228.54, 814.45, "AMD Radeon RX 6550M")
     )
     expected.foreach { case (architecture, (l1, l2, dram, card)) =>
       val latency = architecture.latency
