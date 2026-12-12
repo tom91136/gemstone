@@ -135,7 +135,7 @@ lazy val nativeArtifact        = taskKey[Path]("Built native runtime directory."
 lazy val sanitize              = taskKey[Unit]("Build and test native with ASan and UBSan.")
 lazy val nativeCompileDatabase = taskKey[Path]("Configured CMake build directory with compile_commands.json.")
 lazy val nativeToolchain       =
-  taskKey[ToolchainContainer]("Native toolchain image and the memory fixtures built beside it.")
+  taskKey[Option[ToolchainContainer]]("Native toolchain image and the memory fixtures built beside it, on Linux.")
 lazy val openClToolchain =
   taskKey[Option[Path]]("OpenCL C compiler extracted from the native toolchain image, where the image carries one.")
 lazy val nativeSourceDirectories =
@@ -157,6 +157,13 @@ lazy val nativeArchitecture = sys.props("os.arch") match {
   case "aarch64" | "arm64" => "aarch64"
   case other               => sys.error(s"the native toolchain has no support for host architecture '$other'")
 }
+
+lazy val hostDarwin = sys.props("os.name").toLowerCase(java.util.Locale.ROOT).contains("mac")
+
+def darwinOpenClCompiler(): Option[Path] =
+  Seq("/opt/homebrew/opt/llvm/bin", "/usr/local/opt/llvm/bin")
+    .map(Path.of(_))
+    .find(directory => java.nio.file.Files.isExecutable(directory.resolve("clang")))
 
 lazy val commonSettings = Seq(
   scalacOptions ++= Seq(
@@ -877,6 +884,25 @@ def nativeBuildArguments(
   ) ++ openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=${directory / "bin/compiler"}")
 }
 
+def darwinNativeBuildArguments(root: Path, openClCompiler: Option[Path]): Seq[String] = {
+  val references = root / "target/references"
+  Seq(
+    "-DBUILD_TESTING=ON",
+    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+    s"-DCMAKE_BUILD_TYPE=${BuildEnvironment.buildType}",
+    s"-DOPENCL_INCLUDE_DIR=${references / "api-native/khronos/opencl"}",
+    "-DGEMSTONE_ENABLE_CUDA=OFF",
+    "-DGEMSTONE_ENABLE_HSA=OFF",
+    "-DGEMSTONE_ENABLE_HIP=OFF",
+    "-DGEMSTONE_ENABLE_OPENCL=ON",
+    "-DGEMSTONE_ENABLE_VULKAN=OFF",
+    "-DGEMSTONE_ENABLE_LEVEL_ZERO=OFF",
+    "-DGEMSTONE_ENABLE_NVML=OFF",
+    "-DGEMSTONE_ENABLE_ROCM_SMI=OFF",
+    "-DGEMSTONE_ENABLE_AMD_SMI=OFF"
+  ) ++ openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=$directory")
+}
+
 lazy val externalCodestyleSettings = Seq(
   nativeSourceDirectories := Seq(baseDirectory.value.toPath),
   nativeCompileDatabase   := Def.uncached(nativeArtifact.value),
@@ -895,59 +921,73 @@ lazy val native = project.in(file("native"))
     name := "gemstone-native",
     nativeSourceDirectories +=
       (LocalRootProject / baseDirectory).value.toPath / "server/src/main/resources/scala-native",
-    nativeToolchain := Def.uncached(
-      ToolchainContainer.prepare(
-        (LocalRootProject / baseDirectory).value.toPath,
-        containerExecutable,
-        rocmVersion,
-        streams.value.log.info
-      )
-    ),
+    nativeToolchain := Def.uncached {
+      if (hostDarwin) None
+      else
+        Some(
+          ToolchainContainer.prepare(
+            (LocalRootProject / baseDirectory).value.toPath,
+            containerExecutable,
+            rocmVersion,
+            streams.value.log.info
+          )
+        )
+    },
     openClToolchain := Def.uncached {
-      if (nativeArchitecture == "x86_64") {
+      if (hostDarwin) darwinOpenClCompiler()
+      else if (nativeArchitecture == "x86_64") {
         val directory = (LocalRootProject / baseDirectory).value.toPath / "target/native/opencl-toolchain"
-        nativeToolchain.value.extract("/opt/intel/oneapi/compiler/latest", directory, streams.value.log.info)
+        nativeToolchain.value.foreach(_.extract("/opt/intel/oneapi/compiler/latest", directory, streams.value.log.info))
         Some(directory)
       } else None
     },
-    format        := Def.uncached(NativeCodestyle.format(nativeSourceDirectories.value, Some(nativeToolchain.value))),
+    format        := Def.uncached(NativeCodestyle.format(nativeSourceDirectories.value, nativeToolchain.value)),
     codestyleLint := Def.uncached(
       NativeCodestyle.lint(
         nativeSourceDirectories.value,
         nativeCompileDatabase.value,
         streams.value.log.info(_),
-        Some(nativeToolchain.value)
+        nativeToolchain.value
       )
     ),
     nativeArtifact := Def.uncached {
+      val root      = (LocalRootProject / baseDirectory).value.toPath
       val toolchain = nativeToolchain.value
       val openCl    = openClToolchain.value
       RunMain.main(
         codegenProject,
         s"$rootPackage.codegen.Codegen",
-        Def.task(Seq("prepare", "--root", s"${(LocalRootProject / baseDirectory).value}", "api-native", "level-zero"))
+        Def.task(
+          Seq("prepare", "--root", s"${(LocalRootProject / baseDirectory).value}") ++
+            (if (hostDarwin) Seq("api-native") else Seq("api-native", "level-zero"))
+        )
       ).value
-      val root = (LocalRootProject / baseDirectory).value.toPath
       CMake.build(
         source = baseDirectory.value.toPath,
         directory = root / "target/native/build",
-        arguments = nativeBuildArguments(
-          root,
-          toolchain,
-          baseDirectory.value.toPath / s"toolchains/linux-$nativeArchitecture-libcxx.cmake",
-          openCl
-        ),
+        arguments = toolchain match {
+          case Some(value) =>
+            nativeBuildArguments(
+              root,
+              value,
+              baseDirectory.value.toPath / s"toolchains/linux-$nativeArchitecture-libcxx.cmake",
+              openCl
+            )
+          case None => darwinNativeBuildArguments(root, openCl)
+        },
         log = streams.value.log.info,
         buildTargets = Seq.empty,
         launcher = Seq.empty,
-        container = Some(toolchain)
+        container = toolchain
       )
     },
     build    := nativeArtifact.value,
     sanitize := Def.uncached {
       val root      = (LocalRootProject / baseDirectory).value.toPath
       val toolchain =
-        nativeToolchain.value.copy(environment = Map("ASAN_OPTIONS" -> "detect_leaks=0"))
+        nativeToolchain.value
+          .map(_.copy(environment = Map("ASAN_OPTIONS" -> "detect_leaks=0")))
+          .getOrElse(sys.error("native/sanitize needs the Linux native toolchain container"))
       val openCl = openClToolchain.value
       RunMain.main(
         codegenProject,
@@ -971,7 +1011,7 @@ lazy val native = project.in(file("native"))
       CMake.test(directory, streams.value.log.info, Some(toolchain))
     },
     Test / test := {
-      CMake.test(nativeArtifact.value, streams.value.log.info, Some(nativeToolchain.value))
+      CMake.test(nativeArtifact.value, streams.value.log.info, nativeToolchain.value)
       sbt.protocol.testing.TestResult.Passed
     },
     cleanFiles := Seq((LocalRootProject / baseDirectory).value / "target/native")
