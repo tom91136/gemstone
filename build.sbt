@@ -276,7 +276,7 @@ def compilerPlugin(plugin: String): Project = Project(s"${plugin}Plugin", file(s
       "org.scalameta"  %% "munit"           % munitVersion  % Test
     ),
     Test / fork := true,
-    Test / javaOptions ++= {
+    Test / javaOptions ++= Def.uncached {
       val converter = fileConverter.value
       Seq(
         s"-Dgemstone.$plugin.jar=${converter.toPath((Compile / packageBin).value)}",
