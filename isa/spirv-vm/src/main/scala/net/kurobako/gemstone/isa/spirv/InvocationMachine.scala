@@ -36,15 +36,17 @@ private object InvocationMachine {
   inline def enter(execution: InvocationState, label: Int): Flow[Unit] = {
     execution.currentLabel = label
     execution.pc += 1
+    if (execution.tracksInstances) execution.enterBlock(execution.values.program, label)
     if (execution.fragmentQuad || execution.subgroupReconvergence) {
       val regions = execution.reconvergenceRegions
-      val merge   = regions.indexWhere(_.merge == label)
+      val merge   = regions.lastIndexWhere(_.merge == label)
       if (merge >= 0) {
+        val region = regions(merge)
         regions.remove(merge + 1, regions.size - merge - 1)
-        execution.reconvergenceJoin = Some(ReconvergenceJoin.Merge(label))
+        execution.reconvergenceJoin = Some(ReconvergenceJoin.Merge(label, region.header, region.instance))
       } else {
         // A continue may bypass nested selection merges on its way to the loop header.
-        val header = regions.indexWhere(region => region.loop && region.header == label)
+        val header = regions.lastIndexWhere(region => region.loop && region.header == label)
         if (header >= 0) regions.remove(header + 1, regions.size - header - 1)
       }
     }
@@ -129,6 +131,7 @@ private object InvocationMachine {
             execution.storage.top
           )
         )
+        if (execution.tracksInstances) execution.enterCall(execution.pc)
         execution.currentFunction = function
         execution.pc = function.start + 1
         execution.currentLabel = -1
@@ -163,6 +166,7 @@ private object InvocationMachine {
         execution.storage.top
       )
     )
+    if (execution.tracksInstances) execution.enterCall(execution.pc)
     execution.currentFunction = function
     execution.pc = function.start + 1
     execution.currentLabel = -1
@@ -224,6 +228,7 @@ private object InvocationMachine {
     } else false
 
   private def resume(execution: InvocationState, frame: CallFrame): Unit = {
+    if (execution.tracksInstances) execution.leaveCall()
     execution.storage.top = frame.stack
     execution.currentFunction = frame.function
     execution.pc = frame.pc

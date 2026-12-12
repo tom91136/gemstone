@@ -122,6 +122,7 @@ private object VMCollectives {
       payload: Payload,
       operation: Int = 0,
       selector: Vec[Long] = Vec.empty,
-      nonUniform: Boolean = false
+      nonUniform: Boolean = false,
+      instance: Vec[Long] = Vec.empty
   )
 }

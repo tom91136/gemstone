@@ -246,50 +246,38 @@ private object CollectiveOps {
       val settled     = !participants.exists(_.preempted)
       val reconverged = if (settled) resolveReconvergence(mutable.ArrayBuffer.from(participants)) else 0
       resolved += reconverged
-      val requests   = participants.flatMap(_.suspended)
-      val nonUniform =
-        if (settled && reconverged == 0)
-          requests.filter(request => request.scope == Scope.Subgroup && request.nonUniform)
-        else Vec.empty[CollectiveRequest]
-      val sites = nonUniform.foldLeft(Vector.empty[CollectiveRequest]) { (sites, request) =>
-        if (sites.exists(same(_, request))) sites else sites :+ request
-      }
-      val readySites =
-        if (sites.size <= 1) sites
-        else {
-          val depths = sites.map { site =>
-            participants.iterator
-              .filter(_.suspended.exists(same(_, site)))
-              .foldLeft(0) { (best, execution) =>
-                math.max(best, execution.calls.size + execution.reconvergenceRegions.size)
-              }
-          }
-          val deepest = depths.foldLeft(0)(math.max)
-          sites.zip(depths).collect { case (site, depth) if depth == deepest => site }
-        }
-      var siteIndex = 0
-      while (siteIndex < readySites.size) {
-        val site = readySites(siteIndex)
-        combine(program, participants.filter(_.suspended.exists(same(_, site))), site, memory) match {
-          case Left(error) => return Left(error)
-          case Right(())   => resolved += 1
-        }
-        siteIndex += 1
-      }
       if (
-        nonUniform.isEmpty && requests.nonEmpty && requests.head.scope == Scope.Subgroup &&
-        participants.forall(execution => !execution.completed && execution.suspended.exists(same(_, requests.head)))
-      )
-        combine(program, participants, requests.head, memory) match {
-          case Left(error) => return Left(error)
-          case Right(())   => resolved += 1
+        settled && reconverged == 0 && participants.forall(execution =>
+          execution.completed || execution.suspended.nonEmpty || execution.reconvergenceJoin.nonEmpty
+        )
+      ) {
+        val pending = participants.flatMap(_.suspended)
+        val tangles = pending.foldLeft(Vector.empty[CollectiveRequest]) { (tangles, request) =>
+          if (tangles.exists(same(_, request))) tangles else tangles :+ request
         }
+        var tangle = 0
+        var chose  = false
+        while (tangle < tangles.length && !chose) {
+          val request = tangles(tangle)
+          if (request.scope == Scope.Subgroup && canResolve(program, request, participants)) {
+            val members = participants.filter(_.suspended.exists(same(_, request)))
+            reportBarrier(program, memory, request, members, executions)
+            combine(program, members, request, memory) match {
+              case Left(error) => return Left(error)
+              case Right(())   => resolved += 1; chose = true
+            }
+          }
+          tangle += 1
+        }
+      }
       index += 1
     }
+    val remaining = executions.filter(execution => !execution.completed)
     executions.flatMap(_.suspended).find(_.scope == Scope.Workgroup) match {
       case Some(request)
-          if executions.forall(execution => !execution.completed && execution.suspended.exists(same(_, request))) =>
-        combine(program, Vec.from(executions), request, memory) match {
+          if remaining.nonEmpty && remaining.forall(execution => execution.suspended.exists(same(_, request))) =>
+        reportBarrier(program, memory, request, Vec.from(remaining), executions)
+        combine(program, Vec.from(remaining), request, memory) match {
           case Left(error) => return Left(error)
           case Right(())   => resolved += 1
         }
@@ -298,13 +286,104 @@ private object CollectiveOps {
     Right(resolved)
   }
 
+  private def canResolve(
+      program: VMProgram,
+      target: CollectiveRequest,
+      participants: Vec[InvocationState]
+  ): Boolean =
+    participants.forall(execution =>
+      execution.completed || execution.suspended.exists(same(_, target)) || !mayReach(program, execution, target)
+    )
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def mayReach(program: VMProgram, execution: InvocationState, target: CollectiveRequest): Boolean = {
+    val mine  = execution.instanceSnapshot()
+    val path  = target.instance
+    val loops = Set.newBuilder[Int]
+    val calls = Set.newBuilder[Int]
+    var at    = 0
+    while (at < mine.length && at < path.length && mine(at) == path(at) && mine(at + 1) == path(at + 1)) {
+      if ((mine(at) & 1L) != 0L) loops += (mine(at) >>> 1).toInt
+      else calls += (mine(at) >>> 1).toInt
+      at += 2
+    }
+    val without = loops.result()
+    if (at < mine.length && at < path.length && mine(at) == path(at))
+      mine(at + 1) < path(at + 1)
+    else {
+      val targetPc =
+        if (at < path.length) entryPc(program, path(at))
+        else target.pc
+      val positions =
+        if (at < mine.length) entryPositions(program, mine(at))
+        else Set(atPc(execution))
+      positions.exists(position => program.reaches(position, targetPc, without, returns(program, calls.result())))
+    }
+  }
+
+  private def entryPc(program: VMProgram, entry: Long): Int =
+    if ((entry & 1L) != 0L) program.blockStart((entry >>> 1).toInt) else (entry >>> 1).toInt
+
+  private def entryPositions(program: VMProgram, entry: Long): Set[Int] =
+    if ((entry & 1L) != 0L)
+      program.loopAt((entry >>> 1).toInt).map(_.exits.map(program.blockStart)).getOrElse(Set.empty)
+    else Set((entry >>> 1).toInt)
+
+  private def returns(program: VMProgram, callSites: Set[Int]): Map[Int, Int] =
+    callSites.iterator.flatMap { callSite =>
+      val callee = program.module.instructions(callSite) match {
+        case Instruction.FunctionCall(function = called) => Some(Operand.id(called))
+        case _                                           => None
+      }
+      callee.iterator.flatMap(function => program.returnBlocks(function).map(_ -> (callSite + 1)))
+    }.toMap
+
+  private def atPc(execution: InvocationState): Int =
+    execution.suspended.fold(execution.pc)(_.pc)
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def reportBarrier(
+      program: VMProgram,
+      memory: MemoryState,
+      request: CollectiveRequest,
+      participants: Vec[InvocationState],
+      executions: mutable.ArrayBuffer[InvocationState]
+  ): Unit =
+    if (memory.strict != null && request.kind == CollectiveKind.Barrier && participants.nonEmpty) {
+      val control = program.module.instructions(request.pc) match {
+        case Instruction.ControlBarrier(_, _, _) | Instruction.ControlBarrierWaitEXT(_, _, _) => true
+        case _                                                                                => false
+      }
+      val reported = request.scope == Scope.Workgroup || (request.scope == Scope.Subgroup && !program.vulkan)
+      if (control && reported) {
+        val (total, group) = request.scope match {
+          case Scope.Workgroup => (executions.size, "workgroup")
+          case _               =>
+            (executions.count(_.invocation.subgroupIndex == participants.head.invocation.subgroupIndex), "sub-group")
+        }
+        if (participants.size < total) {
+          val scope = if (request.scope == Scope.Workgroup) "Workgroup" else "Subgroup"
+          memory.strict.nn.report(StrictMonitor.Finding(
+            StrictMonitor.Kind.BarrierDivergence,
+            memory.kernel,
+            memory.group,
+            participants.head.ordinal.raw,
+            None,
+            request.pc.toLong,
+            s"OpControlBarrier at $scope scope was executed by ${participants.size} of the $total invocations in the $group"
+          ))
+        }
+      }
+    }
+
   // Lanes pause at structured merges and function returns so a lane cannot evaluate a later, uniform derivative
   // while its neighbours are still in divergent code.
   private def resolveReconvergence(executions: mutable.ArrayBuffer[InvocationState]): Int = {
     val ready = executions.flatMap(_.reconvergenceJoin).toSet.filter { join =>
       executions.forall { execution =>
         val participates = join match {
-          case ReconvergenceJoin.Merge(label)             => execution.reconvergenceRegions.exists(_.merge == label)
+          case ReconvergenceJoin.Merge(label, _, instance) =>
+            execution.reconvergenceRegions.exists(region => region.merge == label && region.instance == instance)
           case ReconvergenceJoin.FunctionReturn(function) =>
             execution.currentFunction.id == function || execution.calls.exists(_.function.id == function)
         }
@@ -314,8 +393,10 @@ private object CollectiveOps {
     executions.foreach { execution =>
       execution.reconvergenceJoin.filter(ready.contains).foreach { join =>
         join match {
-          case ReconvergenceJoin.Merge(label) =>
-            val index = execution.reconvergenceRegions.indexWhere(_.merge == label)
+          case ReconvergenceJoin.Merge(label, _, instance) =>
+            val index = execution.reconvergenceRegions.indexWhere(region =>
+              region.merge == label && region.instance == instance
+            )
             execution.reconvergenceRegions.remove(index, execution.reconvergenceRegions.size - index)
           case ReconvergenceJoin.FunctionReturn(_) => execution.reconvergedReturn = true
         }
@@ -367,6 +448,7 @@ private object CollectiveOps {
   private def same(left: CollectiveRequest, right: CollectiveRequest): Boolean =
     left.kind == right.kind && left.function == right.function && left.pc == right.pc && left.scope == right.scope &&
       left.operation == right.operation && left.selector == right.selector && left.nonUniform == right.nonUniform &&
+      left.instance == right.instance &&
       ((left.payload, right.payload) match {
         case (CollectivePayload.Value(leftType, _, _), CollectivePayload.Value(rightType, _, _)) => leftType ==
             rightType

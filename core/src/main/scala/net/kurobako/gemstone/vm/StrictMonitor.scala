@@ -12,6 +12,7 @@ object StrictMonitor {
     case UninitialisedRegister extends Kind("read of an uninitialised register")
     case InactiveLane          extends Kind("read of an inactive lane")
     case MaskMismatch          extends Kind("warp mask does not match the arriving lanes")
+    case BarrierDivergence     extends Kind("barrier not executed by every invocation")
   }
 
   /** One finding. `instruction` is the ISA's own instruction address within `function`, or within the kernel when no

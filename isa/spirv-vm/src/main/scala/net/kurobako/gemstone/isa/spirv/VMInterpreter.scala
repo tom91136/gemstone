@@ -722,6 +722,7 @@ private object VMInterpreter {
           memory
         )
       else { reused.reset(invocation, function, memory); reused }
+    execution.tracksInstances = program.collectiveFunctions.nonEmpty
     bindings.foreach { case (variable, value) => execution.values.update(variable, value) }
     execution.storage.reset(privateImage)
     var builtin = 0

@@ -17,6 +17,7 @@ import net.kurobako.gemstone.vm.*
 import scala.annotation.tailrec
 import scala.collection.concurrent
 import scala.collection.immutable.SeqMap
+import scala.collection.mutable
 import scala.jdk.CollectionConverters.*
 import scala.util.control.NonFatal
 
@@ -235,6 +236,137 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   def forwardCount: Int = 0
 
   val usesNonUniformCollectives: Boolean = module.instructions.exists(VMCollectives.isNonUniform)
+
+  private lazy val flow: ControlFlowFacts = ControlFlowFacts.of(module.instructions, idBound)
+
+  def blockOfLabel(label: Int): Int = flow.blockOfLabel(label)
+
+  def blockLabel(block: Int): Int = if (block >= 0 && block < flow.blockId.length) flow.blockId(block) else -1
+
+  def blockStart(label: Int): Int = {
+    val block = flow.blockOfLabel(label)
+    if (block >= 0) flow.blockLabel(block) else -1
+  }
+
+  case class NaturalLoop(header: Int, body: Set[Int], exits: Set[Int])
+
+  def innermostLoop(label: Int): Int = {
+    val block = flow.blockOfLabel(label)
+    if (block >= 0 && block < loops.innermost.length) loops.innermost(block) else -1
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  def enclosesLoop(inner: Int, header: Int): Boolean = {
+    var current = inner
+    var found   = false
+    while (!found && current >= 0)
+      if (current == header) found = true
+      else current = loops.parents.getOrElse(current, -1)
+    found
+  }
+
+  def loopAt(header: Int): Option[NaturalLoop] = loops.natural.get(header)
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  def reaches(fromPc: Int, toPc: Int, without: Set[Int] = Set.empty, returns: Map[Int, Int] = Map.empty): Boolean =
+    if (fromPc < 0 || toPc < 0 || fromPc >= module.instructions.size || toPc >= module.instructions.size) false
+    else {
+      val target                           = flow.blockOf(toPc)
+      val best                             = mutable.HashMap.empty[Int, Int]
+      val work                             = mutable.ArrayDeque.empty[(Int, Int)]
+      def offer(block: Int, pc: Int): Unit =
+        if (block >= 0 && best.get(block).forall(_ > pc)) { best(block) = pc; work.append((block, pc)) }
+      offer(flow.blockOf(fromPc), fromPc)
+      var found = false
+      while (work.nonEmpty && !found) {
+        val (block, pc) = work.removeHead()
+        if (block == target && pc <= toPc) found = true
+        else {
+          var index = 0
+          while (!found && index < flow.successorCount(block)) {
+            val next = flow.successor(block, index)
+            if (!without.contains(flow.blockId(next)) || !loopAt(flow.blockId(next)).exists(_.body.contains(block)))
+              offer(next, flow.blockLabel(next))
+            index += 1
+          }
+          returns.get(flow.blockId(block)).foreach(continuation => offer(flow.blockOf(continuation), continuation))
+        }
+      }
+      found
+    }
+
+  def returnBlocks(functionId: Int): Set[Int] = functions.get(functionId).fold(Set.empty[Int]) { function =>
+    val index = flow.functionOf(function.start)
+    if (index < 0) Set.empty
+    else {
+      val facts = flow.functions(index)
+      (facts.firstBlock until facts.firstBlock + facts.blockCount).iterator
+        .filter { block =>
+          val terminator = flow.blockTerminator(block)
+          terminator >= 0 &&
+          (module.instructions(terminator) match {
+            case Instruction.Return() | Instruction.ReturnValue(_) => true
+            case _                                                 => false
+          })
+        }
+        .map(flow.blockId)
+        .toSet
+    }
+  }
+
+  private final case class LoopTable(innermost: Array[Int], parents: Map[Int, Int], natural: Map[Int, NaturalLoop])
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private lazy val loops: LoopTable = {
+    val total    = flow.blockFunction.length
+    val bodies   = mutable.HashMap.empty[Int, mutable.Set[Int]]
+    var function = 0
+    while (function < flow.functionCount) {
+      val facts = flow.functions(function)
+      var edge  = 0
+      while (edge < facts.backEdgeFrom.length) {
+        val header = facts.firstBlock + facts.backEdgeTo(edge)
+        val source = facts.firstBlock + facts.backEdgeFrom(edge)
+        val body   = bodies.getOrElseUpdate(header, mutable.Set(header))
+        if (body.add(source)) {
+          val work = mutable.ArrayDeque(source)
+          while (work.nonEmpty) {
+            val node  = work.removeHead()
+            var index = 0
+            while (index < flow.predecessorCount(node)) {
+              val before = flow.predecessor(node, index)
+              if (before >= facts.firstBlock && before < facts.firstBlock + facts.blockCount && body.add(before))
+                work.append(before)
+              index += 1
+            }
+          }
+        }
+        edge += 1
+      }
+      function += 1
+    }
+    val innermost = Array.fill(total)(-1)
+    bodies.toSeq.sortBy(_._2.size).foreach { (header, body) =>
+      body.foreach(block => if (innermost(block) < 0) innermost(block) = flow.blockId(header))
+    }
+    val parents = bodies.keys.map { header =>
+      val enclosing = bodies.filter((other, body) => other != header && body.contains(header))
+      flow.blockId(header) -> enclosing.minByOption(_._2.size).fold(-1)((other, _) => flow.blockId(other))
+    }.toMap
+    val natural = bodies.toSeq.map { (header, body) =>
+      val exits = body.iterator
+        .flatMap { block =>
+          val out   = mutable.ArrayBuffer.empty[Int]
+          var index = 0
+          while (index < flow.successorCount(block)) { out += flow.blockId(flow.successor(block, index)); index += 1 }
+          out
+        }
+        .filterNot(body.contains)
+        .toSet
+      flow.blockId(header) -> NaturalLoop(flow.blockId(header), body.toSet, exits)
+    }.toMap
+    LoopTable(innermost, parents, natural)
+  }
 
   lazy val memoryPoints: Array[Boolean] = VMLowering.memoryPoints(this)
 

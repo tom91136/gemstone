@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv
 import VMCollectives.Request as CollectiveRequest
 import VMMemory.*
 import VMProgram.*
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
@@ -225,10 +226,23 @@ private object VMInvocation {
     case Gradients   extends Derivative(false)
   }
 
+  sealed trait InstanceFrame {
+
+    def entry: Long
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  final class LoopInstance(val header: Int) extends InstanceFrame {
+    var iteration: Long = 0L
+    def entry: Long     = header.toLong
+  }
+
+  final case class CallInstance(entry: Long) extends InstanceFrame
+
   /** Structured regions whose merge blocks reconverge quad and subgroup lanes. */
-  case class ReconvergenceRegion(function: Int, header: Int, merge: Int, loop: Boolean)
+  case class ReconvergenceRegion(function: Int, header: Int, merge: Int, loop: Boolean, instance: Vec[Long])
   enum ReconvergenceJoin {
-    case Merge(label: Int)
+    case Merge(label: Int, header: Int, instance: Vec[Long])
     case FunctionReturn(function: Int)
   }
 
@@ -302,8 +316,9 @@ private object VMInvocation {
     /** The invocation waits at a collective rendezvous until the lanes that meet there arrive. */
     def suspend(request: CollectiveRequest): Unit = {
       val parking = suspended.isEmpty
-      status = Status.WaitingCollective(request)
-      if (parking) transition(MachineEvent.Kind.Blocked(MachineUnit.Reason.Collective(VMTimeline.name(request))))
+      val at      = if (request.instance.isEmpty) request.copy(instance = instanceSnapshot()) else request
+      status = Status.WaitingCollective(at)
+      if (parking) transition(MachineEvent.Kind.Blocked(MachineUnit.Reason.Collective(VMTimeline.name(at))))
     }
 
     /** The collective the invocation waited at resolved, so it runs on. */
@@ -318,8 +333,55 @@ private object VMInvocation {
     /** The request the invocation waits with changes, without the invocation stopping to wait. */
     def remark(request: CollectiveRequest): Unit = status = Status.WaitingCollective(request)
 
+    def instanceSnapshot(): Vec[Long] =
+      if (!tracksInstances || instances.isEmpty) Vec.empty
+      else {
+        val words = Array.ofDim[Long](2 * instances.length)
+        var at    = 0
+        instances.foreach { frame =>
+          frame match {
+            case loop: LoopInstance =>
+              words(2 * at) = (loop.entry << 1) | 1L
+              words(2 * at + 1) = loop.iteration
+            case call: CallInstance =>
+              words(2 * at) = call.entry << 1
+              words(2 * at + 1) = 0L
+          }
+          at += 1
+        }
+        Vec.unsafeWrapArray(words)
+      }
+
+    def enterBlock(program: VMProgram, label: Int): Unit = {
+      val inner   = program.innermostLoop(label)
+      var leaving = true
+      while (leaving && instances.nonEmpty) instances.last match {
+        case loop: LoopInstance if !program.enclosesLoop(inner, loop.header) =>
+          val _ = instances.remove(instances.length - 1)
+        case _ => leaving = false
+      }
+      if (inner == label) instances.lastOption match {
+        case Some(loop: LoopInstance) if loop.header == inner => loop.iteration += 1L
+        case _                                                => instances += LoopInstance(inner)
+      }
+    }
+
+    def enterCall(callSite: Int): Unit = instances += CallInstance(callSite.toLong)
+
+    def leaveCall(): Unit = {
+      val found = instances.lastIndexWhere {
+        case _: CallInstance => true
+        case _               => false
+      }
+      if (found >= 0) instances.remove(found, instances.length - found)
+    }
+
     /** The invocation stopped at a point another lane or the scheduler must resolve. */
     def yielded: Boolean = status != Status.Running || quadRequest.nonEmpty || reconvergenceJoin.nonEmpty
+
+    var tracksInstances: Boolean = false
+
+    val instances: mutable.ArrayBuffer[InstanceFrame] = mutable.ArrayBuffer.empty
 
     val reconvergenceRegions: mutable.ArrayBuffer[ReconvergenceRegion] = mutable.ArrayBuffer.empty
     var reconvergenceJoin: Option[ReconvergenceJoin]                   = None
@@ -368,6 +430,7 @@ private object VMInvocation {
       loops = Nil
       status = Status.Running
       quadRequest = None
+      instances.clear()
       reconvergenceRegions.clear()
       reconvergenceJoin = None
       reconvergedReturn = false

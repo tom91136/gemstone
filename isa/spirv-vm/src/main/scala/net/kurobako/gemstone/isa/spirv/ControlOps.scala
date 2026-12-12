@@ -142,8 +142,13 @@ private object ControlOps {
         (execution.fragmentQuad || execution.subgroupReconvergence) &&
         !execution.reconvergenceRegions.exists(_.merge == merge)
       )
-        execution.reconvergenceRegions +=
-          ReconvergenceRegion(execution.currentFunction.id, execution.currentLabel, merge, loop)
+        execution.reconvergenceRegions += ReconvergenceRegion(
+          execution.currentFunction.id,
+          execution.currentLabel,
+          merge,
+          loop,
+          execution.instanceSnapshot()
+        )
       execution.pc += 1
       Done
     }
