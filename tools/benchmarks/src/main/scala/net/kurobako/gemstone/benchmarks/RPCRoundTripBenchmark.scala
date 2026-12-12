@@ -45,17 +45,31 @@ object RPCRoundTripBenchmark {
           .fold(error => throw IllegalArgumentException(error), identity)
         val expected = ByteBuffer.allocate(ExecutionRPC.ResponseHeaderBytes.raw + reply.length)
           .putInt(ExecutionRPC.ResponseMagic).putInt(0).putInt(reply.length).put(reply).array()
-        val response         = Array.ofDim[Byte](expected.length)
-        def exchange(): Unit = {
-          output.write(request)
-          output.flush()
-          input.readFully(response)
-          if (!java.util.Arrays.equals(response, expected))
-            throw IllegalStateException("unexpected RPC ping response")
-        }
+        def exchange(): Unit = RPCRoundTripBenchmark.exchange(input, output, request, expected)
         exchange()
         Measurement.repeat(iterations)(exchange())
       }.get
     finally Files.delete(directory)
+  }
+
+  private[benchmarks] def exchange(
+      input: DataInputStream,
+      output: DataOutputStream,
+      request: Array[Byte],
+      expected: Array[Byte]
+  ): Unit = {
+    output.write(request)
+    output.flush()
+    val maximum = ExecutionRPC.ResponseHeaderBytes.raw + ExecutionRPC.MaximumPayload.raw
+    val frame   = protocol.Frame.readResponse(input, maximum)
+    val status  = protocol.Frame.integer(frame, ExecutionRPC.ResponseStatusOffset)
+    if (status != 0) {
+      val message = summon[Wire.Codec[ExecutionRPC.ExecutionFailure]]
+        .decode(frame.drop(ExecutionRPC.ResponseHeaderBytes.raw), ExecutionRPC.Limits)
+        .fold(detail => s"undecodable failure: $detail", failure => failure.message)
+      throw IllegalStateException(s"RPC ping failed with status $status: $message")
+    }
+    if (!java.util.Arrays.equals(frame, expected))
+      throw IllegalStateException(s"unexpected RPC ping reply: ${frame.map(byte => f"$byte%02x").mkString}")
   }
 }
