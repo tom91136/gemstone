@@ -51,10 +51,10 @@ class CubinInputSuite extends Suite {
     val base        = Harness.module(sm, Vec(Entry("relocated", 0x160, Vec(8), shared = shared.unsafe[Int >= 0])))
     val size        = listing.map(_.address.raw).maxOption.getOrElse(0) + 16
     val textSection = base.sections.head.copy(size = size.unsafe[Int >= 0], bytes = Vec.fill(size)(0.toByte))
-    var index       = base.sections.size
-    val extraSecs   = extra.map { (name, kind, contents) =>
-      val made = Cubin.Section(
-        index.unsafe[Int >= 0],
+    val first       = base.sections.size
+    val extraSecs   = extra.zipWithIndex.map { case ((name, kind, contents), at) =>
+      Cubin.Section(
+        (first + at).unsafe[Int >= 0],
         name,
         kind,
         3L,
@@ -63,8 +63,6 @@ class CubinInputSuite extends Suite {
         0,
         contents
       )
-      index += 1
-      made
     }
     val laid                     = base.sections.updated(textSection.index.raw, textSection) ++ extraSecs
     def shndx(name: String): Int = if (name.isEmpty) 0 else laid.indexWhere(_.name == name)
@@ -74,20 +72,20 @@ class CubinInputSuite extends Suite {
     val offsets = symbols.foldLeft((1, Map.empty[String, Int])) { case ((next, found), (name, _, _, _, _)) =>
       (next + name.length + 1, found.updated(name, next))
     }._2
-    val strings = Cubin.Section(index.unsafe[Int >= 0], ".strtab", 3, 0L, names.nonNegativeSize, 0, 0, names)
-    index += 1
-    val table = symbolTable(
+    val stringsIndex = first + extra.size
+    val strings    = Cubin.Section(stringsIndex.unsafe[Int >= 0], ".strtab", 3, 0L, names.nonNegativeSize, 0, 0, names)
+    val tableIndex = stringsIndex + 1
+    val table      = symbolTable(
       symbols.map((name, kind, section, value, size) => (offsets(name), kind, shndx(section), value, size)),
-      index,
+      tableIndex,
       strings.index.raw
     )
-    index += 1
     val entries = relocations.flatMap { (offset, kind, symbol) =>
       LittleEndian.toVec(offset, 8) ++ LittleEndian.toVec((symbol.toLong << 32) | kind, 8) ++
         addend.fold(Vec.empty[Byte])(LittleEndian.toVec(_, 8))
     }
     val tableSection = Cubin.Section(
-      index.unsafe[Int >= 0],
+      (tableIndex + 1).unsafe[Int >= 0],
       ".rel.text.relocated",
       if (addend.isDefined) 4 else 9,
       0L,
