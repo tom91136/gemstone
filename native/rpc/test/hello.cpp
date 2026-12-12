@@ -1,10 +1,8 @@
-#include <cstdint>
 #include <string>
 
 #include <catch2/catch_test_macros.hpp>
 
 #include "gemstone_execution_rpc.hpp"
-#include <gemstone/test_support.hpp>
 
 #include "rpc_fixture.hpp"
 #include <address_layout.hpp>
@@ -12,10 +10,11 @@
 using namespace gemstone::execution;
 
 TEST_CASE("the client sends the generated reserved base in its hello", "[rpc][hello]") {
-  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   auto client = Client::fromEnvironment();
   REQUIRE((client));
+  INFO(client->error());
   REQUIRE((client->call(Ping{})));
   CHECK(fixture.helloReservedBase() == gemstone::address::ReservedBase);
 }

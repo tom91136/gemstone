@@ -16,8 +16,8 @@ object ExecutionRPC {
   val Name: NonEmpty[String]            = "gemstone.execution"
   val RequestMagic: Int                 = 0x474d4533
   val ResponseMagic: Int                = 0x474d4633
-  val HelloMagic: Int                   = 0x474d4833
-  val HelloResponseMagic: Int           = 0x474d4933
+  val HelloMagic: Int                   = 0x474d4834
+  val HelloResponseMagic: Int           = 0x474d4934
   val HeartbeatMagic: Int               = 0x474d4a33
   val MaximumSchemaBytes: Int > 0       = 1048576
   val MaximumHelloMessageBytes: Int > 0 = 4096

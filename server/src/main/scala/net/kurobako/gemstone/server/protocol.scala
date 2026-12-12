@@ -159,11 +159,11 @@ object protocol {
     output.writeInt(schema.length)
     output.write(schema)
     output.flush()
-    val magic   = input.readInt()
-    val status  = input.readInt()
-    val message = readHelloMessage(input)
+    val magic  = input.readInt()
+    val status = input.readInt()
     if (magic != ExecutionRPC.HelloResponseMagic)
       throw IOException(f"execution RPC hello reply has an unexpected magic: 0x$magic%08x")
+    val message = readHelloMessage(input)
     if (status != 0) throw IOException(s"execution RPC handshake refused: $message")
   }
 

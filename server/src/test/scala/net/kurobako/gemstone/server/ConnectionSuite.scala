@@ -270,6 +270,36 @@ class ConnectionSuite extends Suite {
     assertEquals(sentInput.readLong(), AddressLayout.ReservedBase)
   }
 
+  test("a hello with an older magic is refused instead of being read as a base") {
+    val factories = AtomicInteger()
+    val schema    = ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8)
+    val base      = AddressLayout.ReservedBase
+    // the older hello was magic, schema size, schema; a new server reads size and the first schema bytes as the base
+    val older = ByteBuffer.allocate(16 + schema.length)
+      .putInt(0x474d4833)
+      .putInt((base >>> 32).toInt)
+      .putInt(base.toInt)
+      .putInt(schema.length)
+      .put(schema)
+      .array()
+    assertEquals(serveBytes(older, factories).length, 0)
+    assertEquals(factories.get(), 0)
+  }
+
+  test("a foreign hello reply is reported by its magic, not as a bad message size") {
+    val reply  = ByteArrayOutputStream()
+    val output = DataOutputStream(reply)
+    output.writeInt(0x12345678)
+    output.writeInt(0)
+    val error = intercept[IOException] {
+      protocol.hello(
+        DataInputStream(ByteArrayInputStream(reply.toByteArray)),
+        DataOutputStream(ByteArrayOutputStream())
+      )
+    }
+    assert(error.getMessage.contains("0x12345678"), error.getMessage)
+  }
+
   test("schema negotiation is required once and cannot be repeated") {
     val factories = AtomicInteger()
     val hello     = helloFrame(ExecutionRPC.Schema.canonical)
