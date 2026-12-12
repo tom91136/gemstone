@@ -50,6 +50,17 @@ class BlockAnalysisSuite extends Suite {
     recorder.stream
   }
 
+  private def recordNamed(indices: Vec[Int], texts: Vec[String]): ProfileStream = {
+    val recorder = ProfileRecorder()
+    recorder.controlFlow("k", graph, addresses)
+    indices.zipWithIndex.foreach { (index, issued) =>
+      val state = State(issued.toLong, texts(index), estimated(index))
+      assertEquals(recorder.instruction(at(addresses(index)), state), Right(()))
+      recorder.registers(issued.toLong, uses(index))
+    }
+    recorder.stream
+  }
+
   private val branchAddresses = Vec[Long](0x10L, 0x18L, 0x20L, 0x28L, 0x30L, 0x38L)
   private val branchGraph     = ControlFlowGraph(
     Vec(Some(Vec(1)), Some(Vec(2, 3)), Some(Vec(4)), Some(Vec(4)), Some(Vec(1, 5)), None),
@@ -110,6 +121,17 @@ class BlockAnalysisSuite extends Suite {
     assertEquals(loop("status").str, "executed")
     assertEqualsDouble(loop("cyclesPerIteration").num, expected = 14.0, delta = 1e-9)
     assertEquals(loop("binding").str, "path")
+  }
+
+  test("a barrier holds its warp for the cycles the target gives it") {
+    def cycles(texts: Vec[String]): Double =
+      region(report(recordNamed(Vec(0, 1, 2, 3), texts)), "k/loop@0x20")("cyclesPerIteration").num
+    val plain = region(report(record(Vec(0, 1, 2, 3))), "k/loop@0x20")("cyclesPerIteration").num
+    val one   = cycles(Vec("op0", "op1", "BAR.SYNC", "op3"))
+    val two   = cycles(Vec("op0", "op1", "BAR.SYNC", "BAR.SYNC"))
+    assertEqualsDouble(plain, 14.0, 1e-9)
+    assert(one >= 24.0, s"$one")
+    assertEqualsDouble(two - one, 24.0, 1e-9)
   }
 
   test("a conditional block taken on some iterations costs between never and always") {

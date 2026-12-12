@@ -25,7 +25,6 @@ import scala.util.Try
   */
 object HardwareSample {
 
-  private val Warp              = 32.unsafe[Int > 0]
   private val Shared: Long >= 0 = 65536L.unsafe[Long >= 0]
 
   private val Usage =
@@ -33,6 +32,8 @@ object HardwareSample {
       |       HardwareSample assemble <sass lines file>
       |       HardwareSample build <cubin> <kernel> <loop address> <trips> <warps> <output cubin>
       |       HardwareSample batch <corpus dir> <selection.tsv> <output dir>
+      |       HardwareSample synth <spec.tsv> <output dir>
+      |       HardwareSample check <sample.tsv> <loops dir>
       |""".stripMargin
 
   def main(arguments: Array[String]): Unit = {
@@ -89,6 +90,35 @@ object HardwareSample {
             )
         }
         if (failed.isEmpty) 0 else 1
+      case Seq("check", table, loops) =>
+        val rows = Vec.from(Files.readString(Path.of(table)).linesIterator.toVector)
+          .filter(line => line.nonEmpty && !line.startsWith("#"))
+        val failures = rows.filter { line =>
+          line.split('\t') match {
+            case Array(name, _, _, predicted, measured, body) =>
+              rebuild(Files.readString(Path.of(loops).resolve(s"$name.sass")), body).fold(
+                error => {
+                  Console.err.println(s"$name\terror $error")
+                  true
+                },
+                result => {
+                  val cycles = result.cycles.getOrElse(Double.NaN)
+                  val error  = math.abs(cycles - measured.toDouble) / measured.toDouble
+                  Console.out.println(
+                    f"$name%s\tcommitted ${predicted.toDouble}%.4f\trecomputed $cycles%.4f\tmeasured ${measured.toDouble}%.4f\terror ${error *
+                        100}%.1f%%"
+                  )
+                  false
+                }
+              )
+            case other =>
+              Console.err.println(s"malformed row ${other.mkString("\t")}")
+              true
+          }
+        }
+        if (failures.isEmpty) 0 else 1
+      case Seq("synth", spec, output) =>
+        synthesised(Path.of(spec), Path.of(output))
       case _ =>
         Console.err.println(Usage)
         2
@@ -334,7 +364,7 @@ object HardwareSample {
       })
     }
     val covered = scala.collection.mutable.LinkedHashSet.empty[Int]
-    val initial = initialised.toVector.filterNot(Special).flatMap { register =>
+    val initial = Vec.from(initialised.toVector.filterNot(Special).flatMap { register =>
       if (register.startsWith("UR")) {
         val index = register.drop(2).toIntOption.getOrElse(sys.error(s"bad uniform $register"))
         addresses.get(register) match {
@@ -365,7 +395,7 @@ object HardwareSample {
               case other                                => sys.error(s"cannot initialise $other")
             }
         }
-    }
+    })
 
     val linked = Cubin
       .link(module, module.kernels.find(_.name == kernel).getOrElse(sys.error(s"no kernel $kernel")))
@@ -374,29 +404,15 @@ object HardwareSample {
       body.flatMap(instruction => linked.text.slice(instruction.address.raw, instruction.address.raw + 16))
     val bodyHex      = bodyWords.map(byte => f"${byte & 0xff}%02x").mkString
     val placeholders = body.map(_ => "NOP").mkString("\n")
-    val text         =
-      s"""|.target sm_89
-          |MOV R$ptr, c[0x0][0x160]
-          |MOV R${ptr + 1}, c[0x0][0x164]
-          |MOV R$count, c[0x0][0x168]
-          |S2R R$start, SR_CLOCKLO
-          |${initial.mkString("\n")}
-          |.L_loop:
-          |$placeholders
-          |IADD3 R$count, R$count, -0x1, RZ
-          |ISETP.NE.AND P$p, PT, R$count, RZ, PT
-          |@P$p BRA .L_loop
-          |S2R R$count, SR_CLOCKLO
-          |MOV R$ptr, c[0x0][0x160]
-          |MOV R${ptr + 1}, c[0x0][0x164]
-          |S2R R${count + 1}, SR_CTAID.X
-          |IMAD.WIDE R$ptr, R${count + 1}, 0x10, R$ptr
-          |STG.E [R$ptr.64], R$count
-          |STG.E [R$ptr.64+0x4], R$start
-          |MOV R$count, c[0x0][0x168]
-          |STG.E [R$ptr.64+0x8], R$count
-          |EXIT
-          |""".stripMargin
+    val text         = scaffold(
+      ptr,
+      count,
+      start,
+      p,
+      initial,
+      placeholders,
+      Vec(s"S2R R${count + 1}, SR_CTAID.X")
+    )
 
     val rebuilt = rebuild(text, bodyHex).fold(reason => sys.error(reason), identity)
     rebuilt.copy(summary =
@@ -407,10 +423,75 @@ object HardwareSample {
     )
   }
 
+  /** One probe program: the body between a trip counter and two clock reads, with the row address expression that names
+    * the output slot of this warp.
+    */
+  private def scaffold(
+      ptr: Int,
+      count: Int,
+      start: Int,
+      guard: Int,
+      initial: Vec[String],
+      body: String,
+      row: Vec[String]
+  ): String =
+    s"""|.target sm_89
+        |MOV R$ptr, c[0x0][0x160]
+        |MOV R${ptr + 1}, c[0x0][0x164]
+        |MOV R$count, c[0x0][0x168]
+        |S2R R$start, SR_CLOCKLO
+        |${initial.mkString("\n")}
+        |.L_loop:
+        |$body
+        |IADD3 R$count, R$count, -0x1, RZ
+        |ISETP.NE.AND P$guard, PT, R$count, RZ, PT
+        |@P$guard BRA .L_loop
+        |S2R R$count, SR_CLOCKLO
+        |MOV R$ptr, c[0x0][0x160]
+        |MOV R${ptr + 1}, c[0x0][0x164]
+        |${row.mkString("\n")}
+        |IMAD.WIDE R$ptr, R${count + 1}, 0x10, R$ptr
+        |STG.E [R$ptr.64], R$count
+        |STG.E [R$ptr.64+0x4], R$start
+        |MOV R$count, c[0x0][0x168]
+        |STG.E [R$ptr.64+0x8], R$count
+        |EXIT
+        |""".stripMargin
+
+  /** Hand-written probe bodies from a spec of `name<TAB>warps<TAB>trips<TAB>body file`, one cubin per row. */
+  private def synthesised(spec: Path, output: Path): Int = {
+    Files.createDirectories(output)
+    val rows = Vec.from(Files.readString(spec).linesIterator.toVector).filter(_.trim.nonEmpty).map { line =>
+      line.split('\t') match {
+        case Array(name, warps, trips, body) => (name, warps.toInt, trips.toInt, Path.of(body))
+        case other                           => sys.error(s"malformed spec line ${other.mkString("\t")}")
+      }
+    }
+    val failures = rows.filter { (name, warps, _, body) =>
+      Try {
+        val lines = Files.readString(body).linesIterator
+          .filter(line => line.trim.nonEmpty && !line.trim.startsWith("//"))
+          .mkString("\n")
+        val text  = scaffold(0, 4, 7, 6, Vec.empty, lines, Vec("S2R R5, SR_TID.X", "SHF.R.U32.HI R5, RZ, 0x5, R5"))
+        val probe = rebuild(text, "", warps * 32).fold(reason => sys.error(reason), identity)
+        Files.write(output.resolve(s"$name.cubin"), probe.cubin.toArray)
+        Files.writeString(output.resolve(s"$name.sass"), text)
+        Console.out.println(s"$name\t${probe.cycles.fold("")(_.toString)}\t${probe.binding}")
+      }.fold(
+        error => {
+          Console.err.println(s"$name\t$error")
+          true
+        },
+        _ => false
+      )
+    }
+    if (failures.isEmpty) 0 else 1
+  }
+
   /** Encodes the scaffold, splices the loop body's words into its placeholder run, writes the result into the carrier
     * cubin, regenerates its control words and predicts the wrapped loop.
     */
-  private[sass] def rebuild(source: String, bodyHex: String): Either[String, Probe] = {
+  private[sass] def rebuild(source: String, bodyHex: String, threads: Int = 32): Either[String, Probe] = {
     val name     = "sumloop".unsafe[NonEmpty[String]]
     def numbered = source.linesIterator.zipWithIndex.map((line, index) => s"${index + 1}: $line").mkString("\n")
     for {
@@ -418,21 +499,23 @@ object HardwareSample {
       model  <- Target.parse("sm_89").left.map(identity)
       bytes  <- new Assembler(model).encode(parsed).left.map(error => s"$error\n$numbered")
       index  <-
-        parsed.statements.collect { case Program.Statement.Operation(instruction, _, _) => instruction.mnemonic.raw }
-          .indexWhere(_ == "NOP") match {
-          case -1 => Left("no placeholder in the scaffold")
-          case at => Right(at)
-        }
+        if (bodyHex.isEmpty) Right(-1)
+        else
+          parsed.statements.collect { case Program.Statement.Operation(instruction, _, _) => instruction.mnemonic.raw }
+            .indexWhere(_ == "NOP") match {
+            case -1 => Left("no placeholder in the scaffold")
+            case at => Right(at)
+          }
       body <- Either.cond(
         bodyHex.length % 32 == 0,
         Vec.from(bodyHex.grouped(2).map(Integer.parseInt(_, 16).toByte)),
         s"body of ${bodyHex.length} hex digits is not whole instructions"
       )
-      spliced = bytes.take(index * 16) ++ body ++ bytes.drop(index * 16 + body.size)
+      spliced = if (index < 0) bytes else bytes.take(index * 16) ++ body ++ bytes.drop(index * 16 + body.size)
       replaced    <- Cubin.replaceKernel(carrierImage, name, spliced).left.map(_.raw)
       table       <- ControlWords.tables.get("sm_89").toRight("no sm_89 control-word table")
       regenerated <- RegeneratedCubin(replaced, table).left.map(_.raw)
-      regions     <- predicted(regenerated, name)
+      regions     <- predicted(regenerated, name, threads)
       loops = regions.filter((label, cycles, _) => label.startsWith(s"${name.raw}/") && cycles.nonEmpty)
       _ <- Either.cond(loops.size == 1, (), s"expected one loop region, found ${loops.map(_._1).mkString(",")}")
     } yield Probe(regenerated, source, bodyHex, loops.head._2, loops.head._3, "")
@@ -440,7 +523,8 @@ object HardwareSample {
 
   private def predicted(
       image: Vec[Byte],
-      kernel: NonEmpty[String]
+      kernel: NonEmpty[String],
+      threads: Int
   ): Either[String, Vec[(String, Option[Double], String)]] = {
     val module    = Cubin.decode(image).left.map(_.raw)
     val model     = Architecture.named("sm_89").toRight("no sm_89 architecture")
@@ -449,7 +533,7 @@ object HardwareSample {
       program = new LoadedProgram(decoded, Map.empty, Workgroups.Sequential, _ => None)
       code     <- program.staticCode(kernel).left.map(_.message.raw)
       timing   <- program.staticTiming(kernel).left.map(_.message.raw)
-      resource <- program.staticResources(kernel, Warp, Shared).left.map(_.message.raw)
+      resource <- program.staticResources(kernel, threads.unsafe[Int > 0], Shared).left.map(_.message.raw)
     } yield (code, timing, resource)
     for {
       found <- resources

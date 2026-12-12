@@ -206,7 +206,9 @@ Hardware sample: done. `HardwareSample` (in `isa/sass-vm` test sources) takes on
 | `is_lds_bar` | 77.00 | 105.06 | 26.7% |
 | `contract_ldg` | 70.00 | 74.05 | 5.5% |
 
-Mean error 10.0 percent, median 4.9, worst 31.7. The three loops over the starting 25 percent are the ones with two `BAR.SYNC` or twelve `SHFL` in the body (`radixsort_bar`, `is_lds_bar`, `cloverleaf_shfl`): the model under-predicts them by 26 to 32 percent, so the gap is in the warp-wide shared-memory and shuffle cost rather than in issue or latency. The suite's bound is 35 percent for this sample.
+Mean error 10.0 percent, median 4.9, worst 31.7. The three loops over the 25 percent bound are the ones with two `BAR.SYNC` or twelve `SHFL` in the body (`radixsort_bar`, `is_lds_bar`, `cloverleaf_shfl`): the model under-predicts them by 26 to 32 percent, so the gap is in the warp-wide shared-memory and shuffle cost rather than in issue or latency.
+
+Round 2 measured those two costs with separate probes: 54 hand-written SASS loops (`HardwareSample synth`, committed with predictions and measurements in `hardware-sample/probes.tsv`, programs in `hardware-sample/probes/`). With one warp per block, a barrier costs 24 cycles and the cost is flat in the barrier count (1, 2, 4, 8 barriers: 34, 58, 106, 202 cycles per trip), each extra warp sharing the block adds 2 cycles per barrier, independent `SHFL`s cost 4 cycles each and dependent ones 25. The model now carries `Architecture.barrierSync` (24, probed on the RTX 4060 Ti) as a claim on the shared pipe, which reproduces the barrier slope; the multi-warp rows are recorded but not asserted, since the prediction is the single-warp case. The shuffle probes confirm the existing `SHFL.DOWN` row, so no shuffle row changed. Recomputing the 13 sample predictions on the merged static-model branch changed none of them, `cloverleaf_shfl` included. The sample's bound is 25 percent again: 10 of the 13 pass and the same three stay red at 31.7, 25.7 and 26.7 percent, left red with these numbers rather than dropped or given a wider bound.
 
 ### 5. Seeded runs
 

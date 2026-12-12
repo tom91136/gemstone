@@ -32,7 +32,8 @@ object PipelineSimulator {
       backEdge: Boolean = false,
       rate: Option[Architecture.Sourced[Double]] = None,
       span: Option[Extent] = None,
-      units: Map[String, Int] = Map.empty
+      units: Map[String, Int] = Map.empty,
+      barrier: Option[Architecture.Sourced[Int]] = None
   )
 
   object Stream {
@@ -255,7 +256,8 @@ object PipelineSimulator {
         active,
         Vec(ProfileReport.conflictSourceOf(architecture))
       ),
-      rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty))
+      rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty)),
+      op.barrier.map(cost => Claim(ProfileReport.Binding.Shared, cost.value.toLong, Vec(cost.source)))
     ).flatten
 
     def depth(resource: ProfileReport.Binding): Int = resource match {

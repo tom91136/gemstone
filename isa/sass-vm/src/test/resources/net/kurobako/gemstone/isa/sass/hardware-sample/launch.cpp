@@ -27,7 +27,7 @@ static void check(CUresult r, const char *what) {
 }
 
 int main(int argc, char **argv) {
-  if (argc != 7) return std::fprintf(stderr, "usage\n"), 2;
+  if (argc != 7 && argc != 8) return std::fprintf(stderr, "usage\n"), 2;
   std::ifstream file(argv[1], std::ios::binary);
   std::vector<char> image((std::istreambuf_iterator<char>(file)), {});
   const char *kernel = argv[2];
@@ -35,6 +35,8 @@ int main(int argc, char **argv) {
   unsigned trips     = std::atoi(argv[4]);
   unsigned shared    = std::atoi(argv[5]);
   int repeats        = std::atoi(argv[6]);
+  unsigned perBlock  = argc == 8 ? std::atoi(argv[7]) : 1;
+  if (perBlock == 0 || warps % perBlock != 0) return std::fprintf(stderr, "warps must divide by warps per block\n"), 2;
 
   check(cuInit(0), "init");
   CUdevice device;
@@ -80,11 +82,11 @@ int main(int argc, char **argv) {
     }
     check(q, "run");
   };
-  check(cuLaunchKernel(function, warps, 1, 1, 32, 1, 1, shared, stream, params.data(), nullptr), "warmup");
+  check(cuLaunchKernel(function, warps / perBlock, 1, 1, 32 * perBlock, 1, 1, shared, stream, params.data(), nullptr), "warmup");
   wait();
   for (int repeat = 0; repeat < repeats; repeat++) {
     check(cuMemsetD8(out, 0, warps * 16), "clear out");
-    check(cuLaunchKernel(function, warps, 1, 1, 32, 1, 1, shared, stream, params.data(), nullptr), "launch");
+    check(cuLaunchKernel(function, warps / perBlock, 1, 1, 32 * perBlock, 1, 1, shared, stream, params.data(), nullptr), "launch");
     wait();
     std::vector<uint32_t> values(warps * 4);
     check(cuMemcpyDtoH(values.data(), out, warps * 16), "read");

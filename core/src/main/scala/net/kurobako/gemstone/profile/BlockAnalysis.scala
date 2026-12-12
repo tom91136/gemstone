@@ -372,7 +372,8 @@ object BlockAnalysis {
           backEdge,
           rate = NvidiaLatency.operandRate(architecture, instruction.text),
           span = Some(extent),
-          units = instruction.use.units
+          units = instruction.use.units,
+          barrier = architecture.barrierSync.filter(_ => instruction.text.startsWith("BAR"))
         )
     }
 

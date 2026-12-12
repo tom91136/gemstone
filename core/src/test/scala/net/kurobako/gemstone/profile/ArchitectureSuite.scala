@@ -180,6 +180,13 @@ class ArchitectureSuite extends Suite {
     assertMeasured(Architecture.sm89.latency.dram, 628.29)
   }
 
+  test("sm_89 holds a barrier for its probed cycles") {
+    val barrier = Architecture.sm89.barrierSync.getOrElse(fail("no barrier hold"))
+    assertEquals(barrier.value, 24)
+    assertEquals(barrier.source.kind, "probed")
+    assertEquals(Architecture.sm86.barrierSync.map(_.source.kind), Some("inherited"))
+  }
+
   test("sm_89 load rate matches its probe") {
     assertMeasured(Architecture.sm89.throughput.loads, 0.5)
   }

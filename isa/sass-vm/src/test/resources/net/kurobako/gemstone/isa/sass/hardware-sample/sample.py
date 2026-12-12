@@ -26,9 +26,9 @@ def compile_launcher(work):
     return binary
 
 
-def timed(binary, cubin, kernel, warps, trips):
-    output = subprocess.run([binary, cubin, kernel, str(warps), str(trips), str(SHARED), str(REPEATS)],
-                            capture_output=True, text=True, timeout=600, check=True).stdout
+def timed(binary, cubin, kernel, warps, trips, block_warps=1):
+    output = subprocess.run([binary, cubin, kernel, str(warps), str(trips), str(SHARED), str(REPEATS),
+                             str(block_warps)], capture_output=True, text=True, timeout=600, check=True).stdout
     rows = {}
     for line in output.splitlines():
         parts = line.split()
@@ -49,13 +49,15 @@ def main():
     for line in open(manifest):
         if not line.strip():
             continue
-        name, cubin, kernel, warps, trips = line.rstrip("\n").split("\t")
+        fields = line.rstrip("\n").split("\t")
+        name, cubin, kernel, warps, trips = fields[:5]
+        block_warps = int(fields[5]) if len(fields) > 5 else 1
         warps, trips = int(warps), int(trips)
         while busy():
             print("waiting for", busy(), flush=True)
             subprocess.run(["sleep", "5"])
         try:
-            rows = timed(binary, cubin, kernel, warps, trips)
+            rows = timed(binary, cubin, kernel, warps, trips, block_warps)
         except subprocess.CalledProcessError as error:
             print(f"{name}\tfailed\t{error.returncode}", flush=True)
             continue
