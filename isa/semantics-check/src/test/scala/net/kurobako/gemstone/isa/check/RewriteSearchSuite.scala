@@ -315,15 +315,19 @@ class RewriteSearchSuite extends Suite {
         ((offset, step), offset + step.size.raw)
       }
     }.toVector
-    val (offset, at) = steps.zipWithIndex.collectFirst {
-      case ((offset, step), index)
-          if step.size == 8 && Printer.render(Program(Vec(step.statement))).startsWith("v_") =>
-        (offset, index)
+    val offset = steps.collectFirst {
+      case (offset, step) if step.size == 8 && Printer.render(Program(Vec(step.statement))).startsWith("v_") =>
+        offset
     }.getOrElse(fail(s"no 8-byte vector instruction in ${function.raw}"))
-    val replacement = Hex.parse("f8 b0 f3 02 03 94 21 70").fold(fail(_), identity)
+    val form = Parser.parse("v_fmaak_f32 v5, 0x2f800000, v5, 0x2f800000")
+      .fold(error => fail(error.toString), _.statements.head)
+    val replacement = Binary.encodeStatement(form, mode).fold(error => fail(error.toString), identity)
     val spliced     = decoded
       .patchKernel(function, code.patch(offset, replacement, replacement.size))
       .fold(error => fail(error.message.raw), _.image)
+    val printed = assembly(spliced, function.raw)
+    val at      = printed.indexWhere(text => Parser.parse(text).isLeft)
+    assert(at >= 0, printed)
     (spliced, at)
   }
 

@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.amdgpu
 
 import assembly.*
+import net.kurobako.gemstone.binary.IEEE754
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
@@ -566,6 +567,34 @@ class BinarySuite extends Suite {
       case CodecError.InvalidEncoding(message) => message.contains("SSRC0 code 209 is outside the src domain on rdna3")
       case _                                   => false
     })
+  }
+
+  test("an inline floating constant round-trips at the precision its encoding stores") {
+    val target  = Target("gfx1030")
+    val bytes   = hex("f8 5e 5e 10")
+    val decoded = disassembled(bytes, target)
+    assertEquals(Binary.encode(decoded, TargetMode(target)), Right(bytes))
+  }
+
+  test("a 64-bit operand does not take an inline constant it only nearly equals") {
+    val target = Target("gfx1030")
+    val mode   = TargetMode(target)
+    val exact  = Binary.encode(parse("v_mul_f64 v[0:1], 0.5, v[2:3]"), mode)
+    val near   = Binary.encode(parse("v_mul_f64 v[0:1], 0.5000000001, v[2:3]"), mode)
+    assert(exact.isRight, exact)
+    assertNotEquals(near, exact)
+  }
+
+  test("a 16-bit operand takes an inline constant it rounds to at binary16") {
+    val target = Target("gfx1030")
+    val value  = 0.1592
+    val inline = 0.15915494
+    assert(IEEE754.doubleToBinary16(value) == IEEE754.doubleToBinary16(inline))
+    assert(value.toFloat != inline.toFloat)
+    assertEquals(
+      Binary.encode(parse(s"v_mul_f16_e32 v0, $value, v1"), TargetMode(target)),
+      Binary.encode(parse(s"v_mul_f16_e32 v0, $inline, v1"), TargetMode(target))
+    )
   }
 
   test("an attribute operand whose channel bits exceed xyzw is not decoded into one") {

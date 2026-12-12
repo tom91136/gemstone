@@ -71,10 +71,20 @@ private object OperandCodec {
       case Operand.DecimalLiteral(value) if isSource =>
         value.toDoubleOption.flatMap { number =>
           table.encode(Slot.Floating(number)).map(code => (code.toInt, None)).orElse {
-            val index = Fixed.InlineFloatingValues.indexOf(number)
+            table.runs.collectFirst {
+              case Run.Floats(found, code) if sameAtWidth(found, number, bits) => (code, None)
+            }
+          }.orElse {
+            val index = Fixed.InlineFloatingValues.indexWhere(sameAtWidth(_, number, bits))
             Option.when(index >= 0 && table.hasLiteral(4))(
               table.encode(Slot.Literal(4)).map(code =>
                 (code.toInt, Some(Literal(Fixed.InlineFloatingConstants(index))))
+              )
+            ).flatten
+          }.orElse {
+            Option.when(bits >= 64 && table.hasLiteral(8))(
+              table.encode(Slot.Literal(8)).map(code =>
+                (code.toInt, Some(Literal(java.lang.Double.doubleToRawLongBits(number), 8)))
               )
             ).flatten
           }
@@ -88,6 +98,11 @@ private object OperandCodec {
       case _ => None
     }
   }
+
+  private def sameAtWidth(constant: Double, value: Double, bits: Int): Boolean =
+    if (bits <= 16) IEEE754.doubleToBinary16(constant) == IEEE754.doubleToBinary16(value)
+    else if (bits <= 32) constant.toFloat == value.toFloat
+    else constant == value
 
   def decode(value: Int, info: OperandInfo, literal: Option[Literal], target: Target): Option[Operand] =
     if (info.kind.isMessage || info.kind == OperandKind.SIMM4) Some(Operand.IntegerLiteral(BigInt(value), 10))
