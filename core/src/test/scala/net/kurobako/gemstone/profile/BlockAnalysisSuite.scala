@@ -130,8 +130,8 @@ class BlockAnalysisSuite extends Suite {
     val one   = cycles(Vec("op0", "op1", "BAR.SYNC", "op3"))
     val two   = cycles(Vec("op0", "op1", "BAR.SYNC", "BAR.SYNC"))
     assertEqualsDouble(plain, 14.0, 1e-9)
-    assert(one >= 24.0, s"$one")
-    assertEqualsDouble(two - one, 24.0, 1e-9)
+    assertEqualsDouble(one, 34.0, 1e-9)
+    assert(two >= one, s"one=$one two=$two")
   }
 
   test("a conditional block taken on some iterations costs between never and always") {

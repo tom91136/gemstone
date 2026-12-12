@@ -10,19 +10,6 @@ import net.kurobako.gemstone.profile.*
 import net.kurobako.gemstone.vm.*
 import scala.util.Try
 
-/** Wraps one loop of a compiled sm_89 kernel in `clock64` reads and rebuilds it as a standalone probe kernel, so the
-  * loop's static prediction can be compared with the card.
-  *
-  * `list` reports, for the loops named in a candidate table, whether the loop can be wrapped. `build` writes one probe
-  * cubin and prints its static prediction. `batch` does that for a selection table and also writes each probe's
-  * scaffold text and loop body words.
-  *
-  * The probe keeps the loop body's instruction words unchanged (they are spliced into a scaffold that the repository's
-  * SASS assembler encodes), gives every register the body reads before writing a starting value, and brackets the body
-  * with a trip counter, two clock reads and a store of the two clock halves and the trip count to the output buffer at
-  * parameter 0. Control words are regenerated for the whole probe. Each block is one warp and writes its own row, so
-  * the launch grid is the warp count.
-  */
 object HardwareSample {
 
   private val Shared: Long >= 0 = 65536L.unsafe[Long >= 0]
@@ -34,6 +21,7 @@ object HardwareSample {
       |       HardwareSample batch <corpus dir> <selection.tsv> <output dir>
       |       HardwareSample synth <spec.tsv> <output dir>
       |       HardwareSample check <sample.tsv> <loops dir>
+      |       HardwareSample checkprobe <probes.tsv> <probes dir>
       |""".stripMargin
 
   def main(arguments: Array[String]): Unit = {
@@ -67,6 +55,19 @@ object HardwareSample {
             0
           }
         )
+      case Seq("detail", cubin, kernel, address) =>
+        val module = Cubin
+          .decode(Vec.unsafeWrapArray(Files.readAllBytes(Path.of(cubin))))
+          .fold(error => sys.error(error.raw), identity)
+        val program = new LoadedProgram(module, Map.empty, Workgroups.Sequential, _ => None)
+        val loop    = loopOf(program, kernel.unsafe[NonEmpty[String]], HardwareSample.address(address))
+          .fold(sys.error, identity)
+        loop.body.zip(loop.uses).foreach { (instruction, use) =>
+          Console.out.println(
+            s"${Printer.print(instruction.operation).fold(sys.error, identity)}\t${use.reads.mkString(",")}\t${use.writes.mkString(",")}"
+          )
+        }
+        0
       case Seq("batch", corpus, selection, output) =>
         val rows = selections(Path.of(selection))
         Files.createDirectories(Path.of(output))
@@ -108,6 +109,29 @@ object HardwareSample {
                     f"$name%s\tcommitted ${predicted.toDouble}%.4f\trecomputed $cycles%.4f\tmeasured ${measured.toDouble}%.4f\terror ${error *
                         100}%.1f%%"
                   )
+                  false
+                }
+              )
+            case other =>
+              Console.err.println(s"malformed row ${other.mkString("\t")}")
+              true
+          }
+        }
+        if (failures.isEmpty) 0 else 1
+      case Seq("checkprobe", table, programs) =>
+        val rows = Vec.from(Files.readString(Path.of(table)).linesIterator.toVector)
+          .filter(line => line.nonEmpty && !line.startsWith("#"))
+        val failures = rows.filter { line =>
+          line.split('\t') match {
+            case Array(name, _, blockWarps, _, predicted, measured) =>
+              rebuild(Files.readString(Path.of(programs).resolve(s"$name.sass")), "", blockWarps.toInt * 32).fold(
+                error => {
+                  Console.err.println(s"$name\terror $error")
+                  true
+                },
+                result => {
+                  val cycles = result.cycles.getOrElse(Double.NaN)
+                  Console.out.println(f"$name%s\t${predicted.toDouble}%.4f\t$cycles%.4f\t${measured.toDouble}%.4f")
                   false
                 }
               )
@@ -355,7 +379,6 @@ object HardwareSample {
       use.reads.foreach(read => if (!writtenSoFar(read)) initialised += read)
       writtenSoFar ++= use.writes
     }
-    // A register the body uses as a global address must hold a mapped address, not zero.
     val addresses = scala.collection.mutable.LinkedHashMap.empty[String, Int]
     body.foreach { instruction =>
       val global = !shared(instruction.mnemonic.raw)
@@ -423,9 +446,6 @@ object HardwareSample {
     )
   }
 
-  /** One probe program: the body between a trip counter and two clock reads, with the row address expression that names
-    * the output slot of this warp.
-    */
   private def scaffold(
       ptr: Int,
       count: Int,
@@ -433,8 +453,10 @@ object HardwareSample {
       guard: Int,
       initial: Vec[String],
       body: String,
-      row: Vec[String]
-  ): String =
+      row: Vec[String],
+      head: Boolean = false
+  ): String = {
+    val counter = s"IADD3 R$count, R$count, -0x1, RZ\nISETP.NE.AND P$guard, PT, R$count, RZ, PT"
     s"""|.target sm_89
         |MOV R$ptr, c[0x0][0x160]
         |MOV R${ptr + 1}, c[0x0][0x164]
@@ -442,9 +464,7 @@ object HardwareSample {
         |S2R R$start, SR_CLOCKLO
         |${initial.mkString("\n")}
         |.L_loop:
-        |$body
-        |IADD3 R$count, R$count, -0x1, RZ
-        |ISETP.NE.AND P$guard, PT, R$count, RZ, PT
+        |${if (head) s"$counter\n$body" else s"$body\n$counter"}
         |@P$guard BRA .L_loop
         |S2R R$count, SR_CLOCKLO
         |MOV R$ptr, c[0x0][0x160]
@@ -457,22 +477,33 @@ object HardwareSample {
         |STG.E [R$ptr.64+0x8], R$count
         |EXIT
         |""".stripMargin
+  }
 
-  /** Hand-written probe bodies from a spec of `name<TAB>warps<TAB>trips<TAB>body file`, one cubin per row. */
   private def synthesised(spec: Path, output: Path): Int = {
     Files.createDirectories(output)
     val rows = Vec.from(Files.readString(spec).linesIterator.toVector).filter(_.trim.nonEmpty).map { line =>
       line.split('\t') match {
-        case Array(name, warps, trips, body) => (name, warps.toInt, trips.toInt, Path.of(body))
-        case other                           => sys.error(s"malformed spec line ${other.mkString("\t")}")
+        case Array(name, warps, trips, body)            => (name, warps.toInt, trips.toInt, Path.of(body), "tail")
+        case Array(name, warps, trips, body, placement) =>
+          (name, warps.toInt, trips.toInt, Path.of(body), placement)
+        case other => sys.error(s"malformed spec line ${other.mkString("\t")}")
       }
     }
-    val failures = rows.filter { (name, warps, _, body) =>
+    val failures = rows.filter { (name, warps, _, body, placement) =>
       Try {
         val lines = Files.readString(body).linesIterator
           .filter(line => line.trim.nonEmpty && !line.trim.startsWith("//"))
           .mkString("\n")
-        val text  = scaffold(0, 4, 7, 6, Vec.empty, lines, Vec("S2R R5, SR_TID.X", "SHF.R.U32.HI R5, RZ, 0x5, R5"))
+        val text = scaffold(
+          0,
+          4,
+          7,
+          6,
+          Vec.empty,
+          lines,
+          Vec("S2R R5, SR_TID.X", "SHF.R.U32.HI R5, RZ, 0x5, R5"),
+          head = placement == "head"
+        )
         val probe = rebuild(text, "", warps * 32).fold(reason => sys.error(reason), identity)
         Files.write(output.resolve(s"$name.cubin"), probe.cubin.toArray)
         Files.writeString(output.resolve(s"$name.sass"), text)
@@ -488,9 +519,6 @@ object HardwareSample {
     if (failures.isEmpty) 0 else 1
   }
 
-  /** Encodes the scaffold, splices the loop body's words into its placeholder run, writes the result into the carrier
-    * cubin, regenerates its control words and predicts the wrapped loop.
-    */
   private[sass] def rebuild(source: String, bodyHex: String, threads: Int = 32): Either[String, Probe] = {
     val name     = "sumloop".unsafe[NonEmpty[String]]
     def numbered = source.linesIterator.zipWithIndex.map((line, index) => s"${index + 1}: $line").mkString("\n")

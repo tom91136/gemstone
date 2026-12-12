@@ -10,12 +10,6 @@
 #include <thread>
 #include <vector>
 
-// usage: launch <cubin> <kernel> <warps> <trips> <shared bytes> <repeats>
-// The kernel takes (unsigned long long *out, unsigned int trips), is launched as <warps> blocks of one warp, and
-// writes the end clock, the start clock and the trips to out at 16-byte strides. The output buffer is 16 MiB with the
-// kernel pointer at its middle, so wide immediate offsets of the loop body stay mapped. Prints
-// "warp <w> repeat <r> end <u32> start <u32> trips <u32>" for every repeat.
-
 static void check(CUresult r, const char *what) {
   if (r != CUDA_SUCCESS) {
     const char *name = nullptr;
@@ -59,8 +53,6 @@ int main(int argc, char **argv) {
 
   if (shared > 48u * 1024u)
     check(cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, shared), "shared attribute");
-  // The carrier kernel declares its own parameter bank, so give every declared slot a zeroed value: slot 0 is the
-  // output pointer and slot 1 the trip count.
   unsigned long long pointer = out;
   unsigned long long count   = trips;
   std::vector<std::vector<unsigned char>> storage(32, std::vector<unsigned char>(256, 0));

@@ -1867,9 +1867,6 @@ case class Architecture(
     lineRedirect: Option[Architecture.Sourced[Int]] = None,
     /** Cycles after the op that wrote a back-edge's condition before the back-edge can issue. */
     conditionLatency: Option[Architecture.Sourced[Int]] = None,
-    /** Cycles a `BAR.SYNC` holds its warp before the next op issues, for one warp per block; further warps in the block
-      * add the skew of their arrivals.
-      */
     barrierSync: Option[Architecture.Sourced[Int]] = None,
     /** Cycles an op without a pipe waits after an op issued to the given pipe. */
     scalarAfter: Map[Pipe, Architecture.Sourced[Int]] = Map.empty,

@@ -373,7 +373,11 @@ object BlockAnalysis {
           rate = NvidiaLatency.operandRate(architecture, instruction.text),
           span = Some(extent),
           units = instruction.use.units,
-          barrier = architecture.barrierSync.filter(_ => instruction.text.startsWith("BAR"))
+          barrier = architecture.barrierSync.filter(_ => instruction.text.startsWith("BAR")),
+          wide =
+            if (instruction.text.startsWith("BAR")) architecture.barrierSync
+            else if (instruction.text.startsWith("SHFL")) Some(latency)
+            else None
         )
     }
 

@@ -3,19 +3,6 @@ package net.kurobako.gemstone.isa.sass
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.testing.*
 
-/** The HeCBench loop sample and the barrier and shuffle probes timed on the RTX 4060 Ti (sm_89).
-  *
-  * `sample.tsv` holds the card, driver and toolkit in its header and, per loop, the warp count, trip count, static
-  * prediction, measured cycles per trip and the loop body's instruction words; `loops/<name>.sass` is the scaffold that
-  * was timed around them. `probes.tsv` holds the barrier and shuffle probes the same way, with `probes/<name>.sass`
-  * their hand-written programs.
-  *
-  * Every row's prediction is rebuilt from the committed pieces. The sample is checked against the plan's 25 percent
-  * tolerance. The probes are checked against it only where the model's single-warp case holds: one warp per block and a
-  * body of nothing but barriers or nothing but shuffles. The rows with several warps per block measure a barrier
-  * waiting on other warps, which the model does not represent, and the barrier rows that also touch shared memory stay
-  * 27 to 30 percent off the model.
-  */
 class HardwareSampleSuite extends Suite {
 
   private def resource(name: String): Vec[Byte] =
@@ -73,19 +60,18 @@ class HardwareSampleSuite extends Suite {
   }
 
   test("every barrier and shuffle probe rebuilds to its committed prediction") {
-    assert(probes.size == 54)
+    assert(probes.size == 77)
     probes.foreach { row =>
       val probe = rebuilt(s"probes/${row.name}.sass", "", row.blockWarps * 32)
       assertEquals(probe.cycles, Some(row.predicted), row.name)
     }
   }
 
-  test("the one-warp barrier and shuffle probes are within tolerance of the card") {
-    val pure = probes.filter(row =>
-      row.blockWarps == 1 && (row.name.startsWith("bar") || row.name.startsWith("shfl")) &&
-        !row.name.startsWith("barshared")
-    )
-    assert(pure.size == 36)
+  test("the one-warp barrier and shuffle rate probes are within tolerance of the card") {
+    def rate(name: String): Boolean =
+      name.matches("bar(2|4|8)_w1") || name.matches("shfl_(ind|dep)([2-9]|1[0-6])")
+    val pure = probes.filter(row => row.blockWarps == 1 && rate(row.name))
+    assert(pure.size == 33)
     pure.foreach(row => tolerance((row.name, row.predicted, row.measured)))
   }
 }

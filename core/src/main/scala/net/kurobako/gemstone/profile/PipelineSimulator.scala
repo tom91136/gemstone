@@ -33,7 +33,8 @@ object PipelineSimulator {
       rate: Option[Architecture.Sourced[Double]] = None,
       span: Option[Extent] = None,
       units: Map[String, Int] = Map.empty,
-      barrier: Option[Architecture.Sourced[Int]] = None
+      barrier: Option[Architecture.Sourced[Int]] = None,
+      wide: Option[Architecture.Sourced[Int]] = None
   )
 
   object Stream {
@@ -105,12 +106,13 @@ object PipelineSimulator {
     var restarts: Map[ProfileReport.Binding, Long] = Map.empty
     var scalarFrom: Long                           = 0L
     var vectorFrom: Long                           = 0L
+    var wideUntil: Long                            = 0L
     val condition: mutable.Map[String, Long]       = mutable.Map.empty[String, Long]
   }
 
   private type Signature = (
       Int,
-      Vec[(Long, Long, Long, Long, Map[String, Long], Map[String, Long], Map[ProfileReport.Binding, Long])],
+      Vec[(Long, Long, Long, Long, Long, Map[String, Long], Map[String, Long], Map[ProfileReport.Binding, Long])],
       Map[ProfileReport.Binding, Long],
       Map[ProfileReport.Binding, Vec[Long]]
   )
@@ -279,8 +281,9 @@ object PipelineSimulator {
           stream.op(warp.position) match {
             case None     => warp.done = true
             case Some(op) =>
-              val cost   = math.min(op.issue, slots)
-              val held   = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t
+              val cost = math.min(op.issue, slots)
+              val held = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t ||
+                (op.backEdge && warp.wideUntil > t)
               val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
               val reads  = op.reads.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
               val writes = op.writes.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
@@ -335,6 +338,7 @@ object PipelineSimulator {
                     warp.restarts = warp.restarts.updated(binding, begin + latency)
                 }
                 timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, warp.stalls)
+                op.wide.foreach(wide => warp.wideUntil = math.max(warp.wideUntil, t + wide.value.toLong))
                 warp.position += 1
                 val hold = math.max(1, op.stall.fold(1)(_.value))
                 warp.next = t + taken.fold(hold)(_.value).toLong
@@ -384,6 +388,7 @@ object PipelineSimulator {
               math.max(0L, warp.next - t),
               math.max(0L, warp.scalarFrom - t),
               math.max(0L, warp.vectorFrom - t),
+              math.max(0L, warp.wideUntil - t),
               ahead(warp.ready, t),
               ahead(warp.condition, t),
               ahead(warp.restarts, t)
