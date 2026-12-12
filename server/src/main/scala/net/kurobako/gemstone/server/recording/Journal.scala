@@ -147,6 +147,7 @@ object Journal {
       maxEvents: Int,
       executionProfile: ExecutionProfileRecord
   ) extends Record derives ReadWriter
+  private case class HeaderVersion(format: String, version: Int) derives ReadWriter
   private case class ExecutionProfileRecord(maxInstructions: Long, parallelism: Int) derives ReadWriter
   @key("event")
   private case class EventRecord(
@@ -196,10 +197,10 @@ object Journal {
     bytes.length.toLong + RecordFramingBytes
   }
 
-  private def readRecord(
+  private def readRecordBytes(
       input: RandomAccessFile,
       maximumPayloadBytes: Int
-  ): Option[(RecordLocation, Record)] = {
+  ): Option[(RecordLocation, Array[Byte])] = {
     val offset    = input.getFilePointer
     val remaining = input.length() - offset
     if (remaining == 0L) None
@@ -212,9 +213,15 @@ object Journal {
       input.readFully(bytes)
       val expected = Integer.toUnsignedLong(input.readInt())
       ensure(crc32(bytes) == expected, "record checksum differs")
-      Some(RecordLocation(offset, size) -> decode(bytes))
+      Some(RecordLocation(offset, size) -> bytes)
     }
   }
+
+  private def readRecord(
+      input: RandomAccessFile,
+      maximumPayloadBytes: Int
+  ): Option[(RecordLocation, Record)] =
+    readRecordBytes(input, maximumPayloadBytes).map((location, bytes) => location -> decode(bytes))
 
   object Writer {
     def apply(file: Path, header: Header): Writer = {
@@ -469,11 +476,19 @@ object Journal {
   }
 
   private def readHeader(input: RandomAccessFile, limits: Limits): (Header, Limits) = {
-    val headerRecord = readRecord(input, HeaderRecordLimit) match {
-      case Some((_, value: HeaderRecord)) => value
-      case _                              => invalid("archive does not start with a header")
+    val (_, bytes) =
+      readRecordBytes(input, HeaderRecordLimit).getOrElse(invalid("archive does not start with a header"))
+    val versioned =
+      try readBinary[HeaderVersion](bytes)
+      catch { case NonFatal(_) => invalid("archive does not start with a header") }
+    ensure(
+      versioned.format == Format && versioned.version == Version,
+      s"unknown archive format/version: archive ${versioned.format} version ${versioned.version}, supported $Format version $Version"
+    )
+    val headerRecord = decode(bytes) match {
+      case value: HeaderRecord => value
+      case _                   => invalid("archive does not start with a header")
     }
-    ensure(headerRecord.format == Format && headerRecord.version == Version, "unknown archive format/version")
     ensure(
       headerRecord.reservedBase == AddressLayout.ReservedBase,
       f"archive reserved base 0x${headerRecord.reservedBase}%016x differs from this host's 0x${AddressLayout.ReservedBase}%016x"

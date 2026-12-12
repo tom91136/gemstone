@@ -16,6 +16,40 @@ import scala.util.Using
 
 class JournalSuite extends Suite {
   import journal.*
+  test("an archive from an older format version is refused by version, not by a missing field") {
+    temporary { file =>
+      Using.resource(Journal.Writer(file, Journal.Header(profile)))(_.close())
+      val original                    = Files.readAllBytes(file)
+      val size                        = java.nio.ByteBuffer.wrap(original).getInt
+      val payload                     = original.slice(4, 4 + size)
+      val value                       = upickle.default.readBinary[ujson.Value](payload)
+      def visit(v: ujson.Value): Unit = v match {
+        case obj: ujson.Obj =>
+          if (obj.value.contains("version")) {
+            obj.value("version") = ujson.Num(4)
+            obj.value.remove("reservedBase")
+          }
+          obj.value.values.foreach(visit)
+        case arr: ujson.Arr => arr.value.foreach(visit)
+        case _              => ()
+      }
+      visit(value)
+      val rewritten = upickle.default.writeBinary(value)
+      val archive   = java.io.ByteArrayOutputStream()
+      val output    = java.io.DataOutputStream(archive)
+      output.writeInt(rewritten.length)
+      output.write(rewritten)
+      val crc = java.util.zip.CRC32()
+      crc.update(rewritten)
+      output.writeInt(crc.getValue.toInt)
+      output.write(original.drop(4 + size))
+      output.close()
+      Files.write(file, archive.toByteArray)
+      val error = intercept[IOException](Journal.open(file))
+      assert(error.getMessage.contains("version 4"), error.getMessage)
+      assert(error.getMessage.contains("version 5"), error.getMessage)
+    }
+  }
   test("an archive from another host layout is refused and names both bases") {
     temporary { file =>
       val other = AddressLayout.ReservedBase ^ 0x1000L
