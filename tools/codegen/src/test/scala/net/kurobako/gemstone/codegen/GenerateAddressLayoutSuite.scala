@@ -43,6 +43,12 @@ class GenerateAddressLayoutSuite extends Suite {
       val native = root.resolve(GenerateAddressLayout.NativePath)
       assert(Files.readString(scala).contains("val Aarch64Linux48: ReservedLayout = ReservedLayout(0x210000000000L)"))
       assert(Files.readString(scala).contains("val DarwinArm64: ReservedLayout = ReservedLayout(0x200000000000L)"))
+      assert(Files.readString(scala).contains("val Host: ReservedLayout"))
+      assert(Files.readString(
+        scala
+      ).contains("val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64)"))
+      assert(Files.readString(scala).contains("def of(base: Long): Option[ReservedLayout] = all.find(_.base == base)"))
+      assert(Files.readString(scala).contains("val Windows: List[(String, Long, Long)] = Host.windows"))
       assert(
         Files.readString(native)
           .contains("#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))")

@@ -149,13 +149,18 @@ object GenerateAddressLayout {
       val value = if (offset == 0L) "base" else s"base + ${hex(offset)}L"
       s"    /** ${doc.capitalize}. */\n    val ${lowerFirst(name)}: Long = $value"
     }.mkString("\n")
+    val reservedNames = reservedConstants.map(_._1).toSet
+    val layoutWindows = windows.map { window =>
+      def reference(name: String): String = if (reservedNames(name)) lowerFirst(name) else name
+      s"""    ("${window.name}", ${reference(window.base)}, ${reference(window.limit)})"""
+    }.mkString(",\n")
     val layouts = ReservedLayouts.map(r =>
       s"  /** ${r.doc}. */\n  val ${r.name}: ReservedLayout = ReservedLayout(${hex(r.base)}L)"
     ).mkString("\n")
+    val every   = ReservedLayouts.map(_.name).mkString(", ")
     val aliases = reservedConstants.map { case (name, _, doc) =>
-      s"  /** ${doc.capitalize}. */\n  val $name = host.${lowerFirst(name)}"
+      s"  /** ${doc.capitalize}. */\n  val $name = Host.${lowerFirst(name)}"
     }.mkString("\n")
-    val ranges = windows.map(w => s"""    ("${w.name}", ${w.base}, ${w.limit})""").mkString(",\n")
     GeneratedHeader.scala("by GenerateAddressLayout") +
       s"""package net.kurobako.gemstone.memory
          |
@@ -169,21 +174,28 @@ object GenerateAddressLayout {
          |  /** One host architecture's reserved range: every guest window inside it is an offset from [[base]]. */
          |  final case class ReservedLayout(base: Long) {
          |$layoutFields
+         |
+         |    /** Every mapped window of this layout as name, base and exclusive limit; compare unsigned. */
+         |    val windows: List[(String, Long, Long)] = List(
+         |$layoutWindows
+         |    )
          |  }
          |
          |$layouts
          |
-         |  private val host: ReservedLayout =
+         |  val Host: ReservedLayout =
          |    if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
          |    else if (PlatformArchitecture.aarch64) Aarch64Linux48
          |    else X86_64
          |
+         |  val all: Vector[ReservedLayout] = Vector($every)
+         |
+         |  def of(base: Long): Option[ReservedLayout] = all.find(_.base == base)
+         |
          |$aliases
          |
-         |  /** Every mapped window as name, base and exclusive limit; compare unsigned. */
-         |  val Windows: List[(String, Long, Long)] = List(
-         |$ranges
-         |  )
+         |  /** Every mapped window of the host layout as name, base and exclusive limit; compare unsigned. */
+         |  val Windows: List[(String, Long, Long)] = Host.windows
          |}
          |""".stripMargin
   }

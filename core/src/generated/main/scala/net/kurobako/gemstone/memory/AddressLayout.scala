@@ -108,6 +108,21 @@ object AddressLayout {
 
     /** End of the AMDGPU private segment window. */
     val amdgpuScratchLimit: Long = base + 0x1f0080000000L
+
+    /** Every mapped window of this layout as name, base and exclusive limit; compare unsigned. */
+    val windows: List[(String, Long, Long)] = List(
+      ("Allocation", allocationBase, allocationLimit),
+      ("Program", programBase, programLimit),
+      ("AmdgpuDispatch", amdgpuKernarg, amdgpuDispatchLimit),
+      ("AmdgpuScratch", amdgpuScratch, amdgpuScratchLimit),
+      ("TextureTable", TextureTableBase, TextureTableLimit),
+      ("NvidiaSharedWindow", NvidiaSharedWindowBase, NvidiaSharedWindowLimit),
+      ("NvidiaParameter", NvidiaParameterBase, NvidiaParameterLimit),
+      ("SassConstant", SassConstantBase, SassConstantLimit),
+      ("GraphicsScratch", GraphicsScratchBase, GraphicsScratchLimit),
+      ("AmdgpuLocal", AmdgpuLocalBase, AmdgpuLocalLimit),
+      ("AmdgpuPrivate", AmdgpuPrivateBase, AmdgpuPrivateLimit)
+    )
   }
 
   /** x86-64 with 4-level paging, whose user space ends at 2^47. */
@@ -119,59 +134,51 @@ object AddressLayout {
   /** arm64 macOS, whose user address space is 47 bits. */
   val DarwinArm64: ReservedLayout = ReservedLayout(0x200000000000L)
 
-  private val host: ReservedLayout =
+  val Host: ReservedLayout =
     if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
     else if (PlatformArchitecture.aarch64) Aarch64Linux48
     else X86_64
 
+  val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64)
+
+  def of(base: Long): Option[ReservedLayout] = all.find(_.base == base)
+
   /** Start of the range the native shims reserve in the host process. */
-  val ReservedBase = host.reservedBase
+  val ReservedBase = Host.reservedBase
 
   /** End of the reserved range. */
-  val ReservedLimit = host.reservedLimit
+  val ReservedLimit = Host.reservedLimit
 
   /** Allocation id n starts at AllocationBase + (n - 1) * AllocationStride. */
-  val AllocationBase = host.allocationBase
+  val AllocationBase = Host.allocationBase
 
   /** End of the allocation windows. */
-  val AllocationLimit = host.allocationLimit
+  val AllocationLimit = Host.allocationLimit
 
   /** Program id n loads at ProgramBase + n * ProgramStride. */
-  val ProgramBase = host.programBase
+  val ProgramBase = Host.programBase
 
   /** End of the program code windows. */
-  val ProgramLimit = host.programLimit
+  val ProgramLimit = Host.programLimit
 
   /** AMDGPU dispatch kernarg window. */
-  val AmdgpuKernarg = host.amdgpuKernarg
+  val AmdgpuKernarg = Host.amdgpuKernarg
 
   /** AMDGPU dispatch packet window. */
-  val AmdgpuDispatch = host.amdgpuDispatch
+  val AmdgpuDispatch = Host.amdgpuDispatch
 
   /** AMDGPU queue window. */
-  val AmdgpuQueue = host.amdgpuQueue
+  val AmdgpuQueue = Host.amdgpuQueue
 
   /** End of the AMDGPU dispatch windows. */
-  val AmdgpuDispatchLimit = host.amdgpuDispatchLimit
+  val AmdgpuDispatchLimit = Host.amdgpuDispatchLimit
 
   /** AMDGPU private segment window. */
-  val AmdgpuScratch = host.amdgpuScratch
+  val AmdgpuScratch = Host.amdgpuScratch
 
   /** End of the AMDGPU private segment window. */
-  val AmdgpuScratchLimit = host.amdgpuScratchLimit
+  val AmdgpuScratchLimit = Host.amdgpuScratchLimit
 
-  /** Every mapped window as name, base and exclusive limit; compare unsigned. */
-  val Windows: List[(String, Long, Long)] = List(
-    ("Allocation", AllocationBase, AllocationLimit),
-    ("Program", ProgramBase, ProgramLimit),
-    ("AmdgpuDispatch", AmdgpuKernarg, AmdgpuDispatchLimit),
-    ("AmdgpuScratch", AmdgpuScratch, AmdgpuScratchLimit),
-    ("TextureTable", TextureTableBase, TextureTableLimit),
-    ("NvidiaSharedWindow", NvidiaSharedWindowBase, NvidiaSharedWindowLimit),
-    ("NvidiaParameter", NvidiaParameterBase, NvidiaParameterLimit),
-    ("SassConstant", SassConstantBase, SassConstantLimit),
-    ("GraphicsScratch", GraphicsScratchBase, GraphicsScratchLimit),
-    ("AmdgpuLocal", AmdgpuLocalBase, AmdgpuLocalLimit),
-    ("AmdgpuPrivate", AmdgpuPrivateBase, AmdgpuPrivateLimit)
-  )
+  /** Every mapped window of the host layout as name, base and exclusive limit; compare unsigned. */
+  val Windows: List[(String, Long, Long)] = Host.windows
 }

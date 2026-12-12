@@ -43,7 +43,33 @@ class AddressLayoutSuite extends Suite {
       if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) AddressLayout.DarwinArm64
       else if (PlatformArchitecture.aarch64) AddressLayout.Aarch64Linux48
       else AddressLayout.X86_64
+    assertEquals(AddressLayout.Host, expected)
     assertEquals(AddressLayout.ReservedBase, expected.reservedBase)
     assertEquals(AddressLayout.ReservedLimit, expected.reservedLimit)
+  }
+
+  test("every generated layout is listed and identified by its base") {
+    assertEquals(
+      AddressLayout.all,
+      Vector(AddressLayout.X86_64, AddressLayout.Aarch64Linux48, AddressLayout.DarwinArm64)
+    )
+    for (layout <- AddressLayout.all) assertEquals(AddressLayout.of(layout.base), Some(layout))
+    assertEquals(AddressLayout.of(AddressLayout.X86_64.base ^ 0x1000L), None)
+    assertEquals(AddressLayout.of(0L), None)
+  }
+
+  test("each layout's windows are disjoint, inside its range or above the host limit") {
+    for (layout <- AddressLayout.all) {
+      for ((name, base, limit) <- layout.windows) {
+        assert(below(base, limit), s"${layout.base}: $name")
+        val reserved = java.lang.Long.compareUnsigned(base, layout.reservedBase) >= 0 &&
+          java.lang.Long.compareUnsigned(limit, layout.reservedLimit) <= 0
+        val high = java.lang.Long.compareUnsigned(base, AddressLayout.HostUserLimit) >= 0
+        assert(reserved || high, s"${layout.base}: $name")
+      }
+      val sorted = layout.windows.sortWith((a, b) => below(a._2, b._2))
+      for (List(first, second) <- sorted.sliding(2))
+        assert(!below(second._2, first._3), s"${layout.base}: ${first._1} overlaps ${second._1}")
+    }
   }
 }
