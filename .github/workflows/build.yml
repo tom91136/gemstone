@@ -464,7 +464,7 @@ jobs:
             runner: ubuntu-24.04-arm
             native: true
           - platform: Host
-            runner: macos-14
+            runner: macos-26
     env:
       GEMSTONE_OFFLINE_ON: 1
     steps:
