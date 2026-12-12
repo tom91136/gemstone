@@ -14,7 +14,10 @@ class GenerateTargetMemorySuite extends Suite {
           """.persistingL2Bytes = 23068672, .persistingL2DefaultBytes = 6291456, .l2FetchBytes = 64};"""
       )
     )
-    assert(!rendered.contains("gfx1036"))
+    assert(
+      rendered.contains("""if (target == "gfx1036") return TargetMemory{.busWidthBits = 128, .l2Bytes = 262144};""")
+    )
+    assert(!rendered.contains("gfx900"))
     assert(rendered.contains("return std::nullopt;"))
   }
 
