@@ -20,12 +20,6 @@ ARG CMAKE_VERSION=3.31.10
 ARG CMAKE_LINUX_X86_64_SHA256=3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7
 ARG CMAKE_LINUX_AARCH64_SHA256=a343c6294f770742904e6a6792e0956b5ff8212abfb63cac99237de2e210fa0f
 ARG TARGET_ARCH=x86_64
-# Vendor trees that key on the architecture. The defaults are the x86_64 values; a host of
-# another architecture passes its own, which also makes its image keys distinct.
-ARG CUDA_TARGET_TRIPLE=x86_64-linux
-ARG CUDA_REPOSITORY_ARCH=x86_64
-ARG LLVM_ARCHIVE=Linux-X64
-ARG LLVM_HOST_TARGET=X86
 ARG ROCM_VERSION
 ARG ROCM_DISTRIBUTION=noble
 
@@ -584,6 +578,7 @@ RUN apt-install libcurand-dev-${CUDA_PACKAGE_VERSION} \
 FROM toolchain-cuda AS toolchain-clang-cuda
 COPY --from=clang-cuda-headers /clang-cuda-headers/ /opt/cuda-clang-headers/
 ARG LLVM_VERSION
+ARG CUDA_TARGET_TRIPLE=x86_64-linux
 COPY --from=llvm /llvm/ /
 COPY --from=llvm-offload-prebuilt /llvm-offload/ /
 COPY --from=sysroot /opt/sysroot /opt/sysroot
@@ -602,6 +597,7 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG CUDA_PACKAGE_VERSION
 ARG LLVM_VERSION
 ARG CUDA_REPOSITORY_ARCH=x86_64
+ARG CUDA_TARGET_TRIPLE=x86_64-linux
 RUN apt-install curl gpg g++-11 \
     && curl -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/${CUDA_REPOSITORY_ARCH}/3bf863cc.pub \
        | gpg --dearmor -o /usr/share/keyrings/cuda.gpg \
