@@ -38,6 +38,20 @@ function(gemstone_memory_image backend architecture)
     add_custom_target(gemstone_memory_${backend}_image)
     return()
   endif()
+  if(APPLE AND backend STREQUAL "opencl")
+    find_program(GEMSTONE_OPENCL_HOST_COMPILER NAMES clang HINTS "${GEMSTONE_OPENCL_COMPILER_DIRECTORY}")
+    if(NOT GEMSTONE_OPENCL_HOST_COMPILER)
+      message(FATAL_ERROR "the OpenCL memory fixture needs a clang with the SPIR-V backend; set GEMSTONE_OPENCL_COMPILER_DIRECTORY")
+    endif()
+    file(MAKE_DIRECTORY "${GEMSTONE_MEMORY_FIXTURE_DIRECTORY}")
+    add_custom_target(gemstone_memory_${backend}_image
+      COMMAND "${GEMSTONE_OPENCL_HOST_COMPILER}" -target spirv64 -x cl -cl-std=CL3.0 -O1 -c
+        "${REPOSITORY_DIRECTORY}/conformance/unified/src/memory_kernel.cl"
+        -o "${GEMSTONE_MEMORY_FIXTURE_DIRECTORY}/kernel.spv"
+      BYPRODUCTS ${outputs} VERBATIM)
+    add_dependencies(gemstone_memory_fixtures gemstone_memory_${backend}_image)
+    return()
+  endif()
   add_custom_target(gemstone_memory_${backend}_image
     COMMAND "${CMAKE_COMMAND}" -S "${CONFORMANCE_ARTIFACT_PROJECT}" -B "${build}" -G Ninja --log-level=WARNING
       -DCONFORMANCE_ARTIFACT_KIND=fixture -DCONFORMANCE_FIXTURE=memory

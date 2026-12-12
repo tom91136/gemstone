@@ -220,16 +220,21 @@ class GenerateNativeBindingsSuite extends Suite {
       val names   = files("cuda/gemstone_cuda_impl_names.h")
       val headers = files("cuda/gemstone_cuda_boundaries.h")
       val source  = files("cuda/gemstone_cuda_boundaries.cpp")
-      assert(names.contains("int cuOpen(const char *, int, ...) __asm__(\"gemstone_impl_cuOpen\");"), names)
-      assert(names.contains("int cuStat(const char *) __asm__(\"gemstone_impl_stat\");"), names)
+      assert(
+        names.contains("int cuOpen(const char *, int, ...) __asm__(GEMSTONE_ASM_LABEL(\"gemstone_impl_cuOpen\"));"),
+        names
+      )
+      assert(names.contains("int cuStat(const char *) __asm__(GEMSTONE_ASM_LABEL(\"gemstone_impl_stat\"));"), names)
       assert(
         headers.contains(
-          "gemstone_boundary_cuOpen(const char *, int, ...) noexcept __asm__(GEMSTONE_LIBC_PREFIX \"cuOpen\")"
+          "gemstone_boundary_cuOpen(const char *, int, ...) noexcept __asm__(GEMSTONE_ASM_LABEL(GEMSTONE_LIBC_PREFIX \"cuOpen\"))"
         ),
         headers
       )
       assert(
-        headers.contains("gemstone_boundary_stat(const char *) noexcept __asm__(GEMSTONE_LIBC_PREFIX \"stat\")"),
+        headers.contains(
+          "gemstone_boundary_stat(const char *) noexcept __asm__(GEMSTONE_ASM_LABEL(GEMSTONE_LIBC_PREFIX \"stat\"))"
+        ),
         headers
       )
       assert(source.contains("va_start(arguments, p1);"), source)
@@ -244,7 +249,9 @@ class GenerateNativeBindingsSuite extends Suite {
         source
       )
       assert(files("cuda/gemstone_cuda_exports.txt").contains("stat\tlibc"), files("cuda/gemstone_cuda_exports.txt"))
-      assert(files("cuda/gemstone_cuda_faults.cpp").contains("__asm__(GEMSTONE_FAULT_LIBC_LABEL \"stat\")"))
+      assert(files(
+        "cuda/gemstone_cuda_faults.cpp"
+      ).contains("__asm__(GEMSTONE_ASM_LABEL(GEMSTONE_FAULT_LIBC_LABEL \"stat\"))"))
     }
   }
 
@@ -262,7 +269,7 @@ class GenerateNativeBindingsSuite extends Suite {
       val faults = files("cuda/gemstone_cuda_faults.cpp")
       assert(names.contains("#define cuName gemstone_impl_cuName"), names)
       assert(!names.contains("const char *cuName"), names)
-      assert(names.contains("CUresult cuDone(int) __asm__(\"gemstone_impl_cuDone\");"), names)
+      assert(names.contains("CUresult cuDone(int) __asm__(GEMSTONE_ASM_LABEL(\"gemstone_impl_cuDone\"));"), names)
       assert(faults.contains("#define cuName gemstone_impl_cuName"), faults)
     }
   }
@@ -277,22 +284,22 @@ class GenerateNativeBindingsSuite extends Suite {
       for (
         expected <- Vector(
           "#define LEGACY 1",
-          "CUresult cuDone(int) __asm__(\"gemstone_impl_cuDone\");",
-          "CUresult cuCallback(void (*)(int), int) __asm__(\"gemstone_impl_cuCallback\");",
-          "CUresult cuLegacy(unsigned *, CUdevice) __asm__(\"gemstone_impl_cuLegacy\");"
+          "CUresult cuDone(int) __asm__(GEMSTONE_ASM_LABEL(\"gemstone_impl_cuDone\"));",
+          "CUresult cuCallback(void (*)(int), int) __asm__(GEMSTONE_ASM_LABEL(\"gemstone_impl_cuCallback\"));",
+          "CUresult cuLegacy(unsigned *, CUdevice) __asm__(GEMSTONE_ASM_LABEL(\"gemstone_impl_cuLegacy\"));"
         )
       ) assert(names.contains(expected), names)
       assert(!names.contains("cuAlias") && !names.contains("cuStub"), names)
       val declarations = files("cuda/gemstone_cuda_boundaries.h")
       assert(
         declarations.contains(
-          "CUresult gemstone_boundary_cuDone(int) noexcept __asm__(\"cuDone\") GEMSTONE_PUBLIC_API;"
+          "CUresult gemstone_boundary_cuDone(int) noexcept __asm__(GEMSTONE_ASM_LABEL(\"cuDone\")) GEMSTONE_PUBLIC_API;"
         ),
         declarations
       )
       assert(
         declarations.contains(
-          "decltype(gemstone_boundary_cuDone) gemstone_boundary_cuAlias __asm__(\"cuAlias\") GEMSTONE_PUBLIC_API;"
+          "decltype(gemstone_boundary_cuDone) gemstone_boundary_cuAlias __asm__(GEMSTONE_ASM_LABEL(\"cuAlias\")) GEMSTONE_PUBLIC_API;"
         ),
         declarations
       )
@@ -336,7 +343,7 @@ class GenerateNativeBindingsSuite extends Suite {
         )
       ) assert(cases.contains(expected), cases)
       val faults = files("cuda/gemstone_cuda_faults.cpp")
-      assert(faults.contains("__asm__(GEMSTONE_FAULT_LABEL \"cuDone\");"), faults)
+      assert(faults.contains("__asm__(GEMSTONE_ASM_LABEL(GEMSTONE_FAULT_LABEL \"cuDone\"));"), faults)
       assert(!faults.contains("cuAlias"), faults)
     }
   }

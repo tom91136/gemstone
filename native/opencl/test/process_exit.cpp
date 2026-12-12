@@ -1,12 +1,12 @@
 #include <cstdlib>
-#include <filesystem>
-#include <iterator>
 
 #include <CL/cl.h>
 
+#include <gemstone/platform.hpp>
+
 namespace {
 
-auto threads() { return std::distance(std::filesystem::directory_iterator("/proc/self/task"), {}); }
+auto threads() { return gemstone::platform::threadCount(); }
 
 void CL_CALLBACK waitForGate(cl_event, cl_int, void *gate) {
   auto *event = static_cast<cl_event>(gate);

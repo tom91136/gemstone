@@ -10,6 +10,7 @@
 
 #include "gemstone/platform.hpp"
 
+#include <mach-o/dyld.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 #include <mach/vm_region.h>
@@ -121,6 +122,13 @@ uint64_t processIncarnation() {
   proc_bsdinfo info;
   if (proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, PROC_PIDTBSDINFO_SIZE) != PROC_PIDTBSDINFO_SIZE) return 0;
   return static_cast<uint64_t>(info.pbi_start_tvsec) * 1000000 + info.pbi_start_tvusec;
+}
+
+std::string executablePath() {
+  std::array<char, 4096> path{};
+  auto size = static_cast<uint32_t>(path.size());
+  if (_NSGetExecutablePath(path.data(), &size) != 0) return {};
+  return path.data();
 }
 
 size_t readableExtent(uintptr_t address, size_t size) {

@@ -21,6 +21,7 @@ bool rangeMapped(uint64_t base, uint64_t size);
 std::string rangeCoverage(uint64_t base, uint64_t size);
 uint64_t virtualBytes();
 uint64_t processIncarnation();
+std::string executablePath();
 size_t readableExtent(uintptr_t address, size_t size);
 int createStreamSocket(int family);
 void configureSocket(int socket);

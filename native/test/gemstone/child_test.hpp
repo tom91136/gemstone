@@ -9,6 +9,7 @@
 #include <signal.h>
 #include <unistd.h>
 
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include <sys/resource.h>
@@ -25,7 +26,9 @@ struct ChildOutcome {
 // Runs one hidden test case of this executable in a fresh process, so a test can expect the process to die.
 inline ChildOutcome runChildTest(std::string_view name) {
   int pipes[2];
-  if (pipe2(pipes, O_CLOEXEC) != 0) return {};
+  if (pipe(pipes) != 0) return {};
+  fcntl(pipes[0], F_SETFD, FD_CLOEXEC);
+  fcntl(pipes[1], F_SETFD, FD_CLOEXEC);
   const std::string testName(name);
   const pid_t child = fork();
   if (child < 0) return {};
@@ -34,7 +37,8 @@ inline ChildOutcome runChildTest(std::string_view name) {
     setrlimit(RLIMIT_CORE, &noCore);
     dup2(pipes[1], STDOUT_FILENO);
     dup2(pipes[1], STDERR_FILENO);
-    execl("/proc/self/exe", "/proc/self/exe", testName.c_str(), static_cast<char *>(nullptr));
+    const std::string executable = gemstone::platform::executablePath();
+    execl(executable.c_str(), executable.c_str(), testName.c_str(), static_cast<char *>(nullptr));
     _exit(127);
   }
   close(pipes[1]);

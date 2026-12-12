@@ -14,7 +14,9 @@ target_include_directories(gemstone_opencl PRIVATE
 target_compile_definitions(gemstone_opencl PRIVATE CL_TARGET_OPENCL_VERSION=300)
 gemstone_project_target(gemstone_opencl)
 target_link_libraries(gemstone_opencl PRIVATE gemstone_execution_client)
-target_link_options(gemstone_opencl PRIVATE -Wl,-Bsymbolic)
+if(NOT APPLE)
+  target_link_options(gemstone_opencl PRIVATE -Wl,-Bsymbolic)
+endif()
 gemstone_require_abi_implementations(
   TARGET gemstone_opencl
   PLATFORM opencl
@@ -98,8 +100,9 @@ if(BUILD_TESTING)
   add_executable(gemstone_opencl_process_exit test/process_exit.cpp)
   gemstone_project_target(gemstone_opencl_process_exit)
   target_include_directories(gemstone_opencl_process_exit SYSTEM PRIVATE "${OPENCL_INCLUDE_DIR}")
+  target_include_directories(gemstone_opencl_process_exit PRIVATE "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}")
   target_compile_definitions(gemstone_opencl_process_exit PRIVATE CL_TARGET_OPENCL_VERSION=300)
-  target_link_libraries(gemstone_opencl_process_exit PRIVATE gemstone_opencl)
+  target_link_libraries(gemstone_opencl_process_exit PRIVATE gemstone_opencl gemstone_execution_client)
   add_test(NAME opencl/process-exit COMMAND gemstone_opencl_process_exit)
   gemstone_set_tests_properties(opencl/process-exit PROPERTIES TIMEOUT 10)
 endif()

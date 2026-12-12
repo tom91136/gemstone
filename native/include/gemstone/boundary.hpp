@@ -5,6 +5,8 @@
 #include <new>
 #include <type_traits>
 
+#include <gemstone/export.h>
+
 namespace gemstone::boundary {
 
 // Call only from a catch handler of the generated exception boundary of an exported entry point

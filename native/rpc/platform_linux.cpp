@@ -143,6 +143,12 @@ uint64_t processIncarnation() {
   return gemstone::execution::detail::processStartTime(text.data());
 }
 
+std::string executablePath() {
+  std::array<char, 4096> path{};
+  const auto length = readlink("/proc/self/exe", path.data(), path.size() - 1);
+  return length > 0 ? std::string(path.data(), static_cast<size_t>(length)) : std::string();
+}
+
 size_t readableExtent(uintptr_t address, size_t size) {
   const auto page = static_cast<uintptr_t>(pageSize());
   constexpr size_t batch = 256;

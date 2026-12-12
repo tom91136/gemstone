@@ -245,12 +245,40 @@ function(gemstone_require_abi_implementations)
     target_compile_options("${ARG_TARGET}" PRIVATE
       "$<$<COMPILE_LANG_AND_ID:CXX,Clang,GNU>:SHELL:-include ${public_header}>")
   endif()
-  list(JOIN ARG_EXPORT ";\n    " exported)
-  set(version_script "${CMAKE_CURRENT_BINARY_DIR}/${ARG_TARGET}.map")
-  file(GENERATE OUTPUT "${version_script}" CONTENT "{\n  global:\n    ${exported};\n  local:\n    *;\n};\n")
-  set_property(TARGET "${ARG_TARGET}" APPEND PROPERTY LINK_DEPENDS "${version_script}")
-  target_link_options("${ARG_TARGET}" PRIVATE "LINKER:-z,defs" "LINKER:--exclude-libs,ALL"
-    "LINKER:--version-script=${version_script}")
+  if(APPLE)
+    set(unsupported_source "${generated_directory}/gemstone_${ARG_PLATFORM}_unsupported.cpp")
+    file(STRINGS "${unsupported_source}" unsupported_entries REGEX "^GEMSTONE_UNSUPPORTED")
+    set(unsupported_aliases)
+    foreach(entry IN LISTS unsupported_entries)
+      string(REGEX REPLACE "\\)$" "" body "${entry}")
+      string(REGEX REPLACE "^[^(]*\\(" "" body "${body}")
+      string(REPLACE "," ";" fields "${body}")
+      list(GET fields -1 target)
+      list(GET fields -2 symbol)
+      string(STRIP "${target}" target)
+      string(STRIP "${symbol}" symbol)
+      list(APPEND unsupported_aliases "LINKER:-alias,_${target},_${symbol}")
+    endforeach()
+    file(STRINGS "${exports_file}" exported_entries REGEX "^[^#]")
+    set(exported_names)
+    foreach(entry IN LISTS exported_entries)
+      string(REGEX REPLACE "\t.*$" "" name "${entry}")
+      list(APPEND exported_names "_${name}")
+    endforeach()
+    string(JOIN "\n" exported_content ${exported_names})
+    set(export_list "${CMAKE_CURRENT_BINARY_DIR}/${ARG_TARGET}.exports")
+    file(GENERATE OUTPUT "${export_list}" CONTENT "${exported_content}\n")
+    set_property(TARGET "${ARG_TARGET}" APPEND PROPERTY LINK_DEPENDS "${export_list}")
+    target_link_options("${ARG_TARGET}" PRIVATE ${unsupported_aliases}
+      "LINKER:-exported_symbols_list,${export_list}")
+  else()
+    list(JOIN ARG_EXPORT ";\n    " exported)
+    set(version_script "${CMAKE_CURRENT_BINARY_DIR}/${ARG_TARGET}.map")
+    file(GENERATE OUTPUT "${version_script}" CONTENT "{\n  global:\n    ${exported};\n  local:\n    *;\n};\n")
+    set_property(TARGET "${ARG_TARGET}" APPEND PROPERTY LINK_DEPENDS "${version_script}")
+    target_link_options("${ARG_TARGET}" PRIVATE "LINKER:-z,defs" "LINKER:--exclude-libs,ALL"
+      "LINKER:--version-script=${version_script}")
+  endif()
 endfunction()
 
 if(BUILD_TESTING)
@@ -330,15 +358,18 @@ endif()
 list(APPEND _gemstone_shipped_targets ${_gemstone_install_targets})
 if(BUILD_TESTING)
   foreach(target IN LISTS _gemstone_shipped_targets)
-    add_test(NAME "dso/${target}-runpath"
-      COMMAND "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}" "-DLIBRARY=$<TARGET_FILE:${target}>"
-        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRunpath.cmake")
+    if(NOT APPLE)
+      add_test(NAME "dso/${target}-runpath"
+        COMMAND "${CMAKE_COMMAND}" "-DREADELF=${CMAKE_READELF}" "-DLIBRARY=$<TARGET_FILE:${target}>"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckRunpath.cmake")
+    endif()
     get_target_property(expected_exports "${target}" GEMSTONE_EXPORTS)
     if(NOT expected_exports)
       set(expected_exports "")
     endif()
     add_test(NAME "dso/${target}-exports"
-      COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DLIBRARY=$<TARGET_FILE:${target}>" "-DEXPECTED=${expected_exports}"
+      COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DAPPLE=${APPLE}" "-DLIBRARY=$<TARGET_FILE:${target}>"
+        "-DEXPECTED=${expected_exports}"
         "-DEXPECTED_EXTRA=$<TARGET_PROPERTY:${target},GEMSTONE_COMPAT_EXPORTS>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckExports.cmake")
     if(GEMSTONE_SYSROOT)
@@ -354,7 +385,13 @@ if(BUILD_TESTING)
         "-DSYSROOT=${GEMSTONE_SYSROOT}" "-DSANITIZER_RUNTIME=${GEMSTONE_SANITIZER_PRELOAD}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckPackage.cmake")
   endif()
-  if(_gemstone_shipped_targets)
+  set(gemstone_all_apis FALSE)
+  if(GEMSTONE_ENABLE_CUDA AND GEMSTONE_ENABLE_HSA AND GEMSTONE_ENABLE_HIP
+      AND GEMSTONE_ENABLE_OPENCL AND GEMSTONE_ENABLE_VULKAN AND GEMSTONE_ENABLE_LEVEL_ZERO
+      AND GEMSTONE_ENABLE_NVML AND GEMSTONE_ENABLE_ROCM_SMI AND GEMSTONE_ENABLE_AMD_SMI)
+    set(gemstone_all_apis TRUE)
+  endif()
+  if(gemstone_all_apis)
     add_executable(gemstone_tools_test test/tools.cpp)
     gemstone_test_target(gemstone_tools_test)
     target_link_libraries(gemstone_tools_test PRIVATE gemstone_execution_client)
@@ -383,9 +420,7 @@ if(BUILD_TESTING)
       PROPERTIES TIMEOUT 120)
   endif()
 
-  if(GEMSTONE_ENABLE_CUDA AND GEMSTONE_ENABLE_HSA AND GEMSTONE_ENABLE_HIP
-      AND GEMSTONE_ENABLE_OPENCL AND GEMSTONE_ENABLE_VULKAN AND GEMSTONE_ENABLE_LEVEL_ZERO
-      AND GEMSTONE_ENABLE_NVML AND GEMSTONE_ENABLE_ROCM_SMI AND GEMSTONE_ENABLE_AMD_SMI)
+  if(gemstone_all_apis)
     add_executable(gemstone_preset_identity_test test/preset_identity.cpp)
     target_include_directories(gemstone_preset_identity_test SYSTEM PRIVATE
       "${CUDA_INCLUDE_DIR}"

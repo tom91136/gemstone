@@ -17,7 +17,13 @@
   #pragma GCC diagnostic ignored "-Wmissing-attributes"
 #endif
 
-#define GEMSTONE_UNSUPPORTED_AS(type, symbol, target)                                                                                      \
-  extern "C" GEMSTONE_PUBLIC_API std::type_identity_t<type> gemstone_unsupported_##symbol __asm__(#symbol) __attribute__((alias(#target)));
-#define GEMSTONE_UNSUPPORTED(symbol, target)                                                                                               \
-  extern "C" GEMSTONE_PUBLIC_API decltype(symbol) gemstone_unsupported_##symbol __asm__(#symbol) __attribute__((alias(#target)));
+#if defined(__APPLE__)
+  #define GEMSTONE_UNSUPPORTED_AS(type, symbol, target) extern "C" GEMSTONE_PUBLIC_API std::type_identity_t<type> symbol;
+  #define GEMSTONE_UNSUPPORTED(symbol, target) extern "C" GEMSTONE_PUBLIC_API decltype(symbol) symbol;
+#else
+  #define GEMSTONE_UNSUPPORTED_AS(type, symbol, target)                                                                                    \
+    extern "C" GEMSTONE_PUBLIC_API std::type_identity_t<type> gemstone_unsupported_##symbol __asm__(#symbol)                               \
+        __attribute__((alias(#target)));
+  #define GEMSTONE_UNSUPPORTED(symbol, target)                                                                                             \
+    extern "C" GEMSTONE_PUBLIC_API decltype(symbol) gemstone_unsupported_##symbol __asm__(#symbol) __attribute__((alias(#target)));
+#endif

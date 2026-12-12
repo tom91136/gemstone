@@ -7,3 +7,9 @@
   #define GEMSTONE_PUBLIC_API
   #define GEMSTONE_INTERNAL_API
 #endif
+
+#if defined(__APPLE__)
+  #define GEMSTONE_ASM_LABEL(name) "_" name
+#else
+  #define GEMSTONE_ASM_LABEL(name) name
+#endif

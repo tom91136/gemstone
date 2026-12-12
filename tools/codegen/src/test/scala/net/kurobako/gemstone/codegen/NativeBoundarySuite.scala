@@ -55,7 +55,7 @@ class NativeBoundarySuite extends Suite {
     val files = render
     assert(
       files("gemstone_cuda_boundaries.h").contains(
-        "CUresult gemstone_boundary_cuAlias(int) noexcept __asm__(\"cuAlias\") GEMSTONE_PUBLIC_API;"
+        "CUresult gemstone_boundary_cuAlias(int) noexcept __asm__(GEMSTONE_ASM_LABEL(\"cuAlias\")) GEMSTONE_PUBLIC_API;"
       ),
       files("gemstone_cuda_boundaries.h")
     )
@@ -73,7 +73,7 @@ class NativeBoundarySuite extends Suite {
     val files = render
     assert(
       files("gemstone_cuda_boundaries.h").contains(
-        "decltype(gemstone_boundary_cuSecond) gemstone_boundary_cuPlain __asm__(\"cuPlain\") GEMSTONE_PUBLIC_API;"
+        "decltype(gemstone_boundary_cuSecond) gemstone_boundary_cuPlain __asm__(GEMSTONE_ASM_LABEL(\"cuPlain\")) GEMSTONE_PUBLIC_API;"
       ),
       files("gemstone_cuda_boundaries.h")
     )
