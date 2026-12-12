@@ -183,6 +183,8 @@ HIP:
 - 8 kernels are withheld for a missing schedule on `VBinary` and `VMadF32` rows (13 regions).
 - 7 executables carry no code object.
 
+The producer and schedule gaps named above are closed: `NvidiaLatency` now names `DSETP`, `FCHK`, `SHFL`, `MUFU` and `F2F` (SHFL reuses the probed SHFL.DOWN row, and the others inherit or estimate from the probe of their unit, each with its basis in the source), `NOP` takes the schedule its control word encodes, a static memory row assumes a first-level hit when no access is recorded, and the HIP `VBinary`/`VMadF32` schedules decode again while irreducible graphs are analysed as components. The table and counts above come from the input-path rerun before those model fixes; a rerun on the images that match the earlier 1028-image baseline went from 31461 to 947 withheld CUDA regions and from 825 to 1 withheld HIP regions.
+
 Hardware sample: not done. The card is on the workstation, but the repository has no probe for a new sm_89 loop. `HardwareValidationSuite` compares committed `HardwareLoops` rows with the simulator; the probe kernels and their launcher came from an external probe kit and no source for them survives under `/var/tmp/gs`. The local CUDA toolkit is 11.6: its nvcc has no sm_89 target and its Nsight Compute 2022.1 reports `Profiling is not supported on device 0` on the RTX 4060 Ti, so a HeCBench loop cannot be recompiled or profiled on the card here either. Measuring one needs a generator that rewrites a ptxas cubin with the SASS assembler and regenerated control words around `clock64`, plus a driver launcher; that is a follow-up.
 
 ### 5. Seeded runs
