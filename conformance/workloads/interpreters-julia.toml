@@ -1,0 +1,3 @@
+# The bounded interpreter selection restricted to the Julia packages.
+extends = "interpreters-bounded"
+exclude_programs = ['python_numba', 'python_triton', 'python_cupy']

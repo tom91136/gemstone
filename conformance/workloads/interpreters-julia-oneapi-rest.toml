@@ -1,0 +1,3 @@
+# The bounded interpreter selection plus further oneAPI.jl modules.
+extends = "interpreters-bounded"
+add_include_cases = ['device/intrinsics', 'fft', 'unions']

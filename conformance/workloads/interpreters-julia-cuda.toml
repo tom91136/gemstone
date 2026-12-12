@@ -1,0 +1,3 @@
+# The bounded Julia selection plus further CUDA.jl core, device and PTX modules.
+extends = "interpreters-julia"
+add_include_cases = ['core/codegen*', 'core/execution*', 'core/kernelabstractions*', 'core/kernelinterface*', 'core/texture*', 'core/graph*', 'core/sorting*', 'core/device*', 'core/ptx*']
