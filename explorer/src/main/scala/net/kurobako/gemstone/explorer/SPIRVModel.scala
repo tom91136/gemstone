@@ -60,6 +60,19 @@ object SPIRVModel extends Model {
       _.enumerants.map(value => value.value.toString -> value.name.raw)
     )
 
+  private def nestedKinds(kind: OperandKind): Vector[OperandKind] = {
+    def walk(current: OperandKind, seen: Set[OperandKind]): Vector[OperandKind] =
+      if (seen(current)) Vector.empty
+      else
+        current +:
+          ((if (current.category == OperandKind.Category.Composite) current.components
+            else
+              Instruction.operandKinds.get(current).fold(Vector.empty[OperandKind])(
+                _.enumerants.toVector.flatMap(_.parameterKinds.toVector)
+              )).distinct.flatMap(walk(_, seen + current)))
+    walk(kind, Set.empty).distinct
+  }
+
   private def form(definition: Instruction.Definition): View.Form = {
     val number   = definition.opcodeNumber.toInt
     val names    = instance(definition).map(SPIRVInstances.operandNames(_))
@@ -73,9 +86,13 @@ object SPIRVModel extends Model {
       )
     }
     val constraints =
-      (RuleCheck.rulesFor(definition.opcode.raw) ++ definition.shapes.flatMap(shape =>
-        RuleCheck.rulesFor(shape.kind)
-      )).map(rule => s"${rule.id}: ${rule.citation}").distinct
+      (RuleCheck.rulesFor(definition.opcode.raw) ++
+        definition.shapes
+          .flatMap(shape => nestedKinds(shape.kind))
+          .distinct
+          .flatMap(kind => RuleCheck.rulesFor(kind)))
+        .map(rule => s"${rule.id}: ${rule.citation}")
+        .distinct
     View.Form(
       definition.opcode.raw,
       Vec[View.Token](View.Token.Text(definition.opcode.raw)) ++ definition.shapes.flatMap(shape =>
@@ -91,6 +108,23 @@ object SPIRVModel extends Model {
     )
   }
 
+  private def extendedRule(set: String, name: String, index: Int): Option[Rule] =
+    RuleTable.rules.find(rule =>
+      rule.target match {
+        case Rule.Target.ExtInst(`set`, `name`, at, _, OperandQuantifier.Repeated) => index >= at
+        case Rule.Target.ExtInst(`set`, `name`, at, _, _)                          => index == at
+        case _                                                                     => false
+      }
+    )
+
+  private def extendedRules(set: String, name: String): Vec[Rule] =
+    RuleTable.rules.filter(rule =>
+      rule.target match {
+        case Rule.Target.ExtInst(`set`, `name`, _, _, _) => true
+        case _                                           => false
+      }
+    )
+
   /** The form of an extended instruction, an OpExtInst importing it from `set`, under its grammar's operand names. */
   private def extendedForm(set: String, name: String, operands: Vec[String]): View.Form = {
     val number = ExtendedInstruction.names(set)(name)
@@ -102,8 +136,17 @@ object SPIRVModel extends Model {
       Vec(
         View.OperandSlot("resultType", OperandKind.IdResultType.toString, OperandKind.Category.Id.toString),
         View.OperandSlot("dest", OperandKind.IdResult.toString, OperandKind.Category.Id.toString)
-      ) ++ operands.map(View.OperandSlot(_, OperandKind.IdRef.toString, OperandKind.Category.Id.toString)),
-      properties = Vec("Instruction" -> s"$number (0x${number.toHexString})", "Set" -> set)
+      ) ++ operands.zipWithIndex.map((operand, index) =>
+        View.OperandSlot(
+          operand,
+          OperandKind.IdRef.toString,
+          extendedRule(set, name, index).fold(OperandKind.Category.Id.toString)(rule =>
+            s"${OperandKind.Category.Id}, must be ${rule.describe}"
+          )
+        )
+      ),
+      properties = Vec("Instruction" -> s"$number (0x${number.toHexString})", "Set" -> set),
+      constraints = extendedRules(set, name).map(rule => s"${rule.id}: ${rule.citation}")
     )
   }
 

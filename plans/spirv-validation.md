@@ -1,6 +1,6 @@
 # SPIR-V Validation
 
-Status: V0, V1, V2, V3a, V3b, V3c, V4, V6b and V7 are done. The differential harness and its triage file are committed; L0 and L1 are generated from the grammar and enforced by `Validation`, and the SPIR-V test corpus is valid against them; V2 added the type algebra and rule engine that enforce the operand rules; V3a added the L2 type rules for the arithmetic and conversion instruction classes; V3b added the L2 rules for the composite, memory and pointer instructions; V3c added the L2 rules for the group and image classes and part of GLSL.std.450, each row with a valid and a one-violation module test; V4 added the control-flow facts and the L3 rules; V6b added the L5 OpenCL environment rules; V7 added the L6 memory model rules for memory models, scopes, memory semantics, memory operands and atomic storage classes. A validation policy now separates the two modes: the compatible default reports broken rules as warnings and loads the module, and strict mode rejects them. Every quoted rule citation is checked at codegen against pinned copies of the SPIR-V specification, the SPV_KHR_untyped_pointers, SPV_KHR_vulkan_memory_model and SPV_KHR_subgroup_rotate extensions, GLSL.std.450 and the OpenCL SPIR-V Environment Specification. V5, V6a and V8 have not started. Everything this work needs to know about the repository is in this file.
+Status: V0, V1, V2, V3a, V3b, V3c, V4, V6b, V7 and V8 are done. The differential harness and its triage file are committed; L0 and L1 are generated from the grammar and enforced by `Validation`, and the SPIR-V test corpus is valid against them; V2 added the type algebra and rule engine that enforce the operand rules; V3a added the L2 type rules for the arithmetic and conversion instruction classes; V3b added the L2 rules for the composite, memory and pointer instructions; V3c added the L2 rules for the group and image classes and part of GLSL.std.450, each row with a valid and a one-violation module test; V4 added the control-flow facts and the L3 rules; V6b added the L5 OpenCL environment rules; V7 added the L6 memory model rules for memory models, scopes, memory semantics, memory operands and atomic storage classes; V8 added the rule coverage check, which walks every instruction form and operand kind of the pinned grammar and fails when one has neither a rule nor a recorded reason, and the explorer now shows the rules of extended instruction forms; most of the reasons the check records say that the operand rules are not transcribed yet, which is the work V9 tracks. A validation policy now separates the two modes: the compatible default reports broken rules as warnings and loads the module, and strict mode rejects them. Every quoted rule citation is checked at codegen against pinned copies of the SPIR-V specification, the SPV_KHR_untyped_pointers, SPV_KHR_vulkan_memory_model and SPV_KHR_subgroup_rotate extensions, GLSL.std.450 and the OpenCL SPIR-V Environment Specification. V5 and V6a have not started. Everything this work needs to know about the repository is in this file.
 
 ## Goal
 
@@ -74,9 +74,47 @@ Task classes: **H** is transcription from a written source into tables and tests
 | V6a | S | L5 Vulkan: rule set from the environment appendix and the SPIR-V VUIDs, per Vulkan version. |
 | V6b (done) | H | L5 OpenCL: rule set from the OpenCL SPIR-V environment specification. `SPIRVRulesL5OpenCL.scala` adds 86 rows that apply only to the OpenCL environments: `OpEntryPoint` Execution Model and call-graph acyclicity, `OpTypeInt` Width and Signedness, `OpTypeFloat` Width, `OpTypeImage` Sampled Type, MS, Sampled and Image Format, and for every atomic instruction the Pointer storage classes and the integer Result Type and Value (32 bits, or 64 with `Int64Atomics`). Each row cites the OpenCL SPIR-V Environment Specification v3.1.2 with a verbatim quote.
 | V7 (done) | S | L6 memory model rules, in `SPIRVRulesL6Memory.scala`: the declared memory model against the `VulkanMemoryModel` capability; `Scope` and `Memory Semantics` operands as 32-bit integer constants (constant under `Shader`, at most one memory order bit, no `SequentiallyConsistent` under the Vulkan model, `Device` and `QueueFamily` capabilities); the `MemoryAccess` mask bits against `NonPrivatePointer`; atomic pointer storage classes; `Coherent` and `Volatile` decorations under the Vulkan model; and the execution scope of `OpGroupNonUniform` instructions (`Subgroup`, or `Subgroup` or `Workgroup` for `OpGroupNonUniformRotateKHR`, whose rule comes from `SPV_KHR_subgroup_rotate`). `ModuleFacts` records the memory model and resolves 32-bit integer constants. |
-| V8 | H | Coverage check in the default test run, in the style of `CoverageSuite`: every instruction and operand kind has its rules, or a reason why none apply. The explorer shows the rules for each form. |
+| V8 (done) | H | Coverage check in the default test run, in the style of `CoverageSuite`: every instruction and operand kind has its rules, or a reason why none apply. The explorer shows the rules for each form. `RuleFormCoverageSuite` walks every operand of every instruction definition and every operand kind of the pinned grammar, and a reason names a class (capability, extension, grammar class, extended instruction set or operand kind category) in `rule-coverage/reasons.tsv`; a reason that excuses nothing fails too. `SPIRVRuleViewSuite` checks that each explorer form shows the rules that target it, with their citations. The check is done; the transcription is not: most reasons say the operand rules are not transcribed yet, and V9 is that remaining work. |
+| V9 | H | The operand rules behind V8's not-transcribed-yet reasons, class by class, starting with the instruction classes the VMs execute. The table below sizes the classes from the coverage check. |
 
-About 13 tasks. V0 runs first, and its triage file guides every later task.
+About 14 tasks. V0 runs first, and its triage file guides every later task.
+
+V9 sizes the remaining transcription from `RuleFormCoverageSuite`: each row is the number of uncovered operand positions a reason still excuses. A position can be behind more than one reason, so the rows do not sum to the number of uncovered positions, and the per-extension detail stays in `rule-coverage/reasons.tsv`.
+
+| Reason class | Operand positions |
+|---|---|
+| capability `Kernel` | 25 |
+| capability `Shader` | 56 |
+| capability `GroupNonUniform*` | 115 |
+| class Atomic | 5 |
+| class Memory | 81 |
+| class Image | 167 |
+| class Bit | 29 |
+| class Constant-Creation | 10 |
+| OpenCL.std operands | 276 |
+| GLSL.std.450 operands | 111 |
+| class Annotation | 67 |
+| capability `Pipes` | 60 |
+| capability `SparseResidency` | 55 |
+| capability `DeviceEnqueue` | 44 |
+| class Type-Declaration | 33 |
+| class Mode-Setting | 17 |
+| class Composite | 16 |
+| class Relational_and_Logical | 12 |
+| class Control-Flow | 11 |
+| capability `Addresses` | 11 |
+| capability `SubgroupDispatch` | 9 |
+| capability `DerivativeControl` | 6 |
+| class Debug | 5 |
+| class Function | 5 |
+| class Extension | 5 |
+| capability `ImageQuery` | 5 |
+| capability `GeometryStreams` | 2 |
+| capability `LiteralSampler` | 2 |
+| capability `NamedBarrier` | 2 |
+| capability `Matrix` | 1 |
+| capability `PipeStorage` | 1 |
+| extension-only instruction classes | 1497 |
 
 The V3a rows are transcribed from the SPIR-V 1.6 revision 8 unified specification. Some rules it states are not rows, listed here rather than guessed:
 

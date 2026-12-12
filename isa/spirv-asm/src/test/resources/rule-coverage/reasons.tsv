@@ -1,0 +1,134 @@
+# selector	operand	reason
+# selector: capability:<name>, extension:<name>, class:<grammar class>, set:<extended set>,
+#           kind:<operand kind> or category:<operand kind category>
+# operand: * or an operand kind name; * for kind reasons
+extension:SPV_ALTERA_arbitrary_precision_fixed_point	*	operand type rules are not transcribed yet
+extension:SPV_ALTERA_arbitrary_precision_floating_point	*	operand type rules are not transcribed yet
+extension:SPV_ALTERA_blocking_pipes	*	operand type rules are not transcribed yet
+extension:SPV_ALTERA_fpga_reg	*	operand type rules are not transcribed yet
+extension:SPV_ALTERA_task_sequence	*	operand type rules are not transcribed yet
+extension:SPV_ALTERA_usm_storage_classes	*	operand type rules are not transcribed yet
+extension:SPV_AMDX_shader_enqueue	*	operand type rules are not transcribed yet
+extension:SPV_AMD_shader_ballot	*	the group scope rule is transcribed where it applies; other operand rules are not
+extension:SPV_AMD_shader_fragment_mask	*	operand type rules are not transcribed yet
+extension:SPV_ARM_graph	*	operand type rules are not transcribed yet
+extension:SPV_ARM_tensors	*	operand type rules are not transcribed yet
+extension:SPV_EXT_arithmetic_fence	*	operand type rules are not transcribed yet
+extension:SPV_EXT_descriptor_heap	*	operand type rules are not transcribed yet
+extension:SPV_EXT_long_vector	*	operand type rules are not transcribed yet
+extension:SPV_EXT_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models
+extension:SPV_EXT_ocp_microscaling_types	*	operand type rules are not transcribed yet
+extension:SPV_EXT_physical_storage_buffer	*	operand type rules are not transcribed yet
+extension:SPV_EXT_replicated_composites	*	operand type rules are not transcribed yet
+extension:SPV_EXT_shader_atomic_float16_add	*	operand type rules are not transcribed yet
+extension:SPV_EXT_shader_atomic_float_add	*	operand type rules are not transcribed yet
+extension:SPV_EXT_shader_atomic_float_min_max	*	operand type rules are not transcribed yet
+extension:SPV_EXT_shader_invocation_reorder	*	operand type rules are not transcribed yet
+extension:SPV_EXT_shader_subgroup_partitioned	*	operand type rules are not transcribed yet
+extension:SPV_EXT_shader_tile_image	*	a graphics-stage instruction, outside the compute subset the VM models
+extension:SPV_INTEL_2d_block_io	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_arbitrary_precision_fixed_point	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_arbitrary_precision_floating_point	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_bfloat16_conversion	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_bindless_images	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_blocking_pipes	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_device_side_avc_motion_estimation	*	the VM does not execute video motion estimation instructions
+extension:SPV_INTEL_fpga_reg	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_function_pointers	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_function_variants	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_inline_assembly	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_long_composites	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_masked_gather_scatter	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_media_block_io	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_memory_access_aliasing	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_predicated_io	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_shader_integer_functions2	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_subgroup_buffer_prefetch	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_subgroups	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_task_sequence	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_tensor_float32_conversion	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_ternary_bitwise_function	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_usm_storage_classes	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_variable_length_array	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_vector_compute	*	operand type rules are not transcribed yet
+extension:SPV_KHR_abort	*	operand type rules are not transcribed yet
+extension:SPV_KHR_bit_instructions	*	operand type rules are not transcribed yet
+extension:SPV_KHR_cooperative_matrix	*	operand type rules are not transcribed yet
+extension:SPV_KHR_expect_assume	*	operand type rules are not transcribed yet
+extension:SPV_KHR_fma	*	operand type rules are not transcribed yet
+extension:SPV_KHR_integer_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
+extension:SPV_KHR_physical_storage_buffer	*	operand type rules are not transcribed yet
+extension:SPV_KHR_poison_freeze	*	operand type rules are not transcribed yet
+extension:SPV_KHR_quad_control	*	operand type rules are not transcribed yet
+extension:SPV_KHR_ray_query	*	the VM does not model ray tracing, so no operand rule applies
+extension:SPV_KHR_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
+extension:SPV_KHR_ray_tracing_position_fetch	*	the VM does not model ray tracing, so no operand rule applies
+extension:SPV_KHR_shader_ballot	*	operand type rules are not transcribed yet
+extension:SPV_KHR_subgroup_rotate	*	the execution scope rule is transcribed; the value operands are not
+extension:SPV_KHR_subgroup_vote	*	operand type rules are not transcribed yet
+extension:SPV_KHR_uniform_group_instructions	*	operand type rules are not transcribed yet
+extension:SPV_KHR_untyped_pointers	*	the plan's V3b list records the untyped pointer rules still to transcribe
+extension:SPV_KHR_variable_pointers	*	operand type rules are not transcribed yet
+extension:SPV_NV_bindless_texture	*	operand type rules are not transcribed yet
+extension:SPV_NV_cluster_acceleration_structure	*	operand type rules are not transcribed yet
+extension:SPV_NV_cooperative_matrix	*	operand type rules are not transcribed yet
+extension:SPV_NV_cooperative_matrix2	*	operand type rules are not transcribed yet
+extension:SPV_NV_cooperative_vector	*	operand type rules are not transcribed yet
+extension:SPV_NV_displacement_micromap	*	operand type rules are not transcribed yet
+extension:SPV_NV_linear_swept_spheres	*	operand type rules are not transcribed yet
+extension:SPV_NV_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models
+extension:SPV_NV_raw_access_chains	*	operand type rules are not transcribed yet
+extension:SPV_NV_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
+extension:SPV_NV_ray_tracing_motion_blur	*	the VM does not model ray tracing, so no operand rule applies
+extension:SPV_NV_shader_atomic_fp16_vector	*	operand type rules are not transcribed yet
+extension:SPV_NV_shader_image_footprint	*	operand type rules are not transcribed yet
+extension:SPV_NV_shader_invocation_reorder	*	operand type rules are not transcribed yet
+extension:SPV_NV_shader_subgroup_partitioned	*	operand type rules are not transcribed yet
+extension:SPV_NV_tensor_addressing	*	operand type rules are not transcribed yet
+extension:SPV_QCOM_cooperative_matrix_conversion	*	operand type rules are not transcribed yet
+extension:SPV_QCOM_image_processing	*	operand type rules are not transcribed yet
+extension:SPV_QCOM_image_processing2	*	operand type rules are not transcribed yet
+extension:SPV_QCOM_image_processing3	*	operand type rules are not transcribed yet
+extension:SPV_VALVE_mixed_float_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
+capability:Addresses	*	operand type rules are not transcribed yet
+capability:DerivativeControl	*	operand type rules are not transcribed yet
+capability:DeviceEnqueue	*	operand type rules are not transcribed yet
+capability:GeometryStreams	*	operand type rules are not transcribed yet
+capability:GroupNonUniformArithmetic	*	operand type rules are not transcribed yet
+capability:GroupNonUniformBallot	*	operand type rules are not transcribed yet
+capability:GroupNonUniformClustered	*	operand type rules are not transcribed yet
+capability:GroupNonUniformQuad	*	operand type rules are not transcribed yet
+capability:GroupNonUniformShuffle	*	operand type rules are not transcribed yet
+capability:GroupNonUniformShuffleRelative	*	operand type rules are not transcribed yet
+capability:GroupNonUniformVote	*	operand type rules are not transcribed yet
+capability:ImageQuery	*	operand type rules are not transcribed yet
+capability:Kernel	*	operand type rules are not transcribed yet
+capability:LiteralSampler	*	operand type rules are not transcribed yet
+capability:Matrix	*	operand type rules are not transcribed yet
+capability:NamedBarrier	*	operand type rules are not transcribed yet
+capability:PipeStorage	*	operand type rules are not transcribed yet
+capability:Pipes	*	operand type rules are not transcribed yet
+capability:Shader	*	operand type rules are not transcribed yet
+capability:SparseResidency	*	operand type rules are not transcribed yet
+capability:SubgroupDispatch	*	operand type rules are not transcribed yet
+class:Relational_and_Logical	*	operand type rules for the remaining relational and logical instructions are not transcribed yet
+class:Atomic	*	the L6 rules cover the pointer storage class; the value, scope and semantics type relations are not transcribed yet
+class:Bit	*	operand type rules for the remaining bit instructions are not transcribed yet
+class:Annotation	*	decoration semantics and the types they may decorate are V5 layout rules
+class:Type-Declaration	*	the remaining type-declaration operand rules are V5 layout rules or type rules not transcribed
+class:Composite	*	the remaining composite operand rules need type relations the engine does not have (plan V3b notes)
+class:Mode-Setting	*	entry point and execution mode targets are V5 and V6 environment rules
+class:Image	*	image operand rules are listed in the plan V3c remaining list
+class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
+class:Control-Flow	*	the remaining control-flow operand rules are enforced by ControlFlowCheck (L3)
+class:Memory	*	the remaining memory operand rules are not transcribed yet
+class:Function	*	function operand rules are enforced by ControlFlowCheck (L3)
+class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
+class:Constant-Creation	*	composite constant operand rules are not transcribed yet
+category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule
+category:BitEnum	*	L1 checks each enumerant value capability, extension and version; the parameter kinds are walked with the operand
+kind:IdRef	*	an id operand's type constraints are stated per instruction
+category:Composite	*	checked component by component; its id components are constrained per instruction
+set:GLSL.std.450	*	the plan's V3c open questions list the GLSL.std.450 rules not transcribed
+set:OpenCL.std	*	the plan's open questions record that the OpenCL.std operand rules are not transcribed
