@@ -6,7 +6,7 @@
 namespace gemstone::address {
 
 #if defined(__aarch64__) || defined(_M_ARM64)
-// aarch64 with a 48-bit address space, whose PIE floor is 2/3 of 2^48
+// aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48
 inline constexpr uint64_t ReservedBase = 0x100000000000ull;
 #else
 // x86-64 with 4-level paging, whose user space ends at 2^47

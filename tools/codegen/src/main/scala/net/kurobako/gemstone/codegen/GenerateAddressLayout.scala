@@ -32,11 +32,15 @@ object GenerateAddressLayout {
     Reserved("X86_64", 0x800000000000L, "x86-64 with 4-level paging, whose user space ends at 2^47")
 
   /** aarch64 with a 48-bit address space: the kernel puts a PIE at 2/3 of 2^48, so the range ends far below it. */
-  val Aarch64: Reserved =
-    Reserved("Aarch64", 0x100000000000L, "aarch64 with a 48-bit address space, whose PIE floor is 2/3 of 2^48")
+  val Aarch64Linux48: Reserved =
+    Reserved(
+      "Aarch64Linux48",
+      0x100000000000L,
+      "aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48"
+    )
 
   /** The reserved range of each host architecture. */
-  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64)
+  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64Linux48)
 
   /** Constants inside a reserved range, as name, offset from its base and doc. */
   val reservedConstants: Vector[(String, Long, String)] = Vector(
@@ -159,7 +163,7 @@ object GenerateAddressLayout {
          |
          |$layouts
          |
-         |  private val host: ReservedLayout = if (PlatformArchitecture.aarch64) Aarch64 else X86_64
+         |  private val host: ReservedLayout = if (PlatformArchitecture.aarch64) Aarch64Linux48 else X86_64
          |
          |$aliases
          |
@@ -191,8 +195,8 @@ object GenerateAddressLayout {
          |namespace gemstone::address {
          |
          |#if defined(__aarch64__) || defined(_M_ARM64)
-         |// ${Aarch64.doc}
-         |inline constexpr uint64_t ReservedBase = ${hex(Aarch64.base)}ull;
+         |// ${Aarch64Linux48.doc}
+         |inline constexpr uint64_t ReservedBase = ${hex(Aarch64Linux48.base)}ull;
          |#else
          |// ${X86_64.doc}
          |inline constexpr uint64_t ReservedBase = ${hex(X86_64.base)}ull;

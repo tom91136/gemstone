@@ -16,8 +16,8 @@ class GenerateAddressLayoutSuite extends Suite {
       assert(reserved.base + GenerateAddressLayout.ReservedSize <= TaskSize48, reserved.name)
   }
 
-  test("the aarch64 reserved range stays below the aarch64 PIE floor") {
-    val reserved = GenerateAddressLayout.Aarch64
+  test("the Linux aarch64 reserved range stays below the aarch64 PIE floor") {
+    val reserved = GenerateAddressLayout.Aarch64Linux48
     assert(reserved.base + GenerateAddressLayout.ReservedSize <= Aarch64PieFloor, reserved.name)
   }
 
@@ -31,7 +31,7 @@ class GenerateAddressLayoutSuite extends Suite {
       GenerateAddressLayout.generate(root, check = true)
       val scala  = root.resolve(GenerateAddressLayout.ScalaPath)
       val native = root.resolve(GenerateAddressLayout.NativePath)
-      assert(Files.readString(scala).contains("val Aarch64: ReservedLayout = ReservedLayout(0x100000000000L)"))
+      assert(Files.readString(scala).contains("val Aarch64Linux48: ReservedLayout = ReservedLayout(0x100000000000L)"))
       assert(Files.readString(native).contains("#if defined(__aarch64__) || defined(_M_ARM64)"))
       for (path <- List(scala, native)) {
         val original = Files.readString(path)

@@ -22,8 +22,8 @@ class AddressLayoutSuite extends Suite {
         assert(base >= AddressLayout.ReservedBase && limit <= AddressLayout.ReservedLimit, name)
   }
 
-  test("the aarch64 reserved layout stays below the aarch64 PIE floor") {
+  test("the Linux aarch64 reserved layout stays below the aarch64 PIE floor") {
     val pieFloor = (2L * (1L << 48)) / 3 - (1L << 33)
-    assert(AddressLayout.Aarch64.reservedLimit <= pieFloor)
+    assert(AddressLayout.Aarch64Linux48.reservedLimit <= pieFloor)
   }
 }
