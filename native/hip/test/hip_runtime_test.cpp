@@ -25,6 +25,9 @@
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
 
+// hip_deprecated.h uses hip_runtime_api.h's types without including it.
+#include <hip/hip_deprecated.h>
+
 #include <gemstone/bytes.hpp>
 #include <gemstone/child_test.hpp>
 #include <gemstone/hsa/device_model.hpp>
@@ -2006,6 +2009,44 @@ TEST_CASE("HIP IPC handles identify device allocations", "[hip]") {
   CHECK((hipIpcGetMemHandle(&repeated, nullptr) == hipErrorInvalidValue));
   REQUIRE((hipFree(second) == hipSuccess));
   REQUIRE((hipFree(first) == hipSuccess));
+}
+
+TEST_CASE("HIP entry points resolve through hipGetProcAddress", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *address = nullptr;
+  hipDriverProcAddressQueryResult status = HIP_GET_PROC_ADDRESS_VERSION_NOT_SUFFICIENT;
+  REQUIRE((hipGetProcAddress("hipGetLastError", &address, 0, 0, &status) == hipSuccess));
+  CHECK(address != nullptr);
+  CHECK(status == HIP_GET_PROC_ADDRESS_SUCCESS);
+  REQUIRE((hipGetProcAddress("hipMalloc", &address, 0, 0, &status) == hipSuccess));
+  CHECK(address != nullptr);
+  CHECK(status == HIP_GET_PROC_ADDRESS_SUCCESS);
+  address = reinterpret_cast<void *>(1);
+  CHECK((hipGetProcAddress("gemstoneNoSuchEntryPoint", &address, 0, 0, &status) == hipErrorNotFound));
+  CHECK(address == nullptr);
+  CHECK(status == HIP_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND);
+  CHECK((hipGetProcAddress(nullptr, &address, 0, 0, &status) == hipErrorInvalidValue));
+}
+
+TEST_CASE("HIP entry points resolve to the revision the version asks for", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *address = nullptr;
+  hipDriverProcAddressQueryResult status = HIP_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND;
+  REQUIRE((hipGetProcAddress("hipGetDeviceProperties", &address, 70152802, 0, &status) == hipSuccess));
+  CHECK(status == HIP_GET_PROC_ADDRESS_SUCCESS);
+  auto current = reinterpret_cast<hipError_t (*)(hipDeviceProp_tR0600 *, int)>(address);
+  hipDeviceProp_tR0600 properties{};
+  REQUIRE((current(&properties, 0) == hipSuccess));
+  CHECK((std::string(properties.gcnArchName).starts_with("gfx")));
+  address = nullptr;
+  REQUIRE((hipGetProcAddress("hipGetDeviceProperties", &address, 500, 0, &status) == hipSuccess));
+  CHECK(status == HIP_GET_PROC_ADDRESS_SUCCESS);
+  auto legacy = reinterpret_cast<hipError_t (*)(hipDeviceProp_tR0000 *, int)>(address);
+  hipDeviceProp_tR0000 old{};
+  REQUIRE((legacy(&old, 0) == hipSuccess));
+  CHECK((std::string(old.gcnArchName).starts_with("gfx")));
 }
 
 TEST_CASE("HIP zero-length memsets succeed without a destination", "[hip]") {

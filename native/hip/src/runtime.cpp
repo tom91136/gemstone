@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include <dlfcn.h>
 #include <elf.h>
 #include <hsa.h>
 #include <hsa_ext_amd.h>
@@ -1066,6 +1067,33 @@ extern "C" hipError_t hipDriverGetVersion(int *version) {
 }
 
 extern "C" hipError_t hipRuntimeGetVersion(int *version) { return hipDriverGetVersion(version); }
+
+namespace {
+// hip_runtime_api.h maps an unversioned entry point to its newest revision (hipGetDeviceProperties to
+// hipGetDevicePropertiesR0600); the revision's suffix names the HIP version that introduced it.
+constexpr int VersionedRevisionVersion = 600;
+constexpr char VersionedRevisionSuffix[] = "R0600";
+} // namespace
+
+extern "C" hipError_t hipGetProcAddress(const char *symbol, void **pfn, int hipVersion, uint64_t,
+                                        hipDriverProcAddressQueryResult *symbolStatus) {
+  if (!symbol || !pfn) return remember(hipErrorInvalidValue);
+  *pfn = nullptr;
+  if (symbolStatus) *symbolStatus = HIP_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND;
+  // Resolve in this runtime's own object: a process may also load another libamdhip64 (for example torch's).
+  Dl_info info{};
+  if (!dladdr(reinterpret_cast<void *>(&hipGetProcAddress), &info) || !info.dli_fname) return remember(hipErrorNotFound);
+  void *library = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
+  if (!library) return remember(hipErrorNotFound);
+  void *address = nullptr;
+  if (hipVersion >= VersionedRevisionVersion) address = dlsym(library, (std::string(symbol) + VersionedRevisionSuffix).c_str());
+  if (!address) address = dlsym(library, symbol);
+  dlclose(library);
+  if (!address) return remember(hipErrorNotFound);
+  *pfn = address;
+  if (symbolStatus) *symbolStatus = HIP_GET_PROC_ADDRESS_SUCCESS;
+  return remember(hipSuccess);
+}
 
 extern "C" hipError_t hipGetDeviceCount(int *count) {
   if (!count) return remember(hipErrorInvalidValue);

@@ -131,7 +131,7 @@ hipGetErrorString	boundary
 hipGetFuncBySymbol	stub
 hipGetLastError	boundary
 hipGetMipmappedArrayLevel	boundary
-hipGetProcAddress	stub
+hipGetProcAddress	boundary
 hipGetStreamDeviceId	boundary
 hipGetSymbolAddress	boundary
 hipGetSymbolSize	boundary

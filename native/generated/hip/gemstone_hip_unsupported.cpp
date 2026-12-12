@@ -75,7 +75,6 @@ GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetDeviceFlags, gemstone_hip_unsupporte
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetDriverEntryPoint, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetDriverEntryPoint_spt, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetFuncBySymbol, gemstone_hip_unsupported)
-GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetProcAddress, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetTextureAlignmentOffset, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetTextureObjectResourceDesc, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipGetTextureObjectResourceViewDesc, gemstone_hip_unsupported)

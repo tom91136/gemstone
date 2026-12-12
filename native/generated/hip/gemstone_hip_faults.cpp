@@ -142,6 +142,8 @@ hipError_t gemstone_fault_hipGetLastError() __asm__(GEMSTONE_FAULT_LABEL "hipGet
 hipError_t gemstone_fault_hipGetLastError() { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipGetMipmappedArrayLevel(hipArray_t *, hipMipmappedArray_const_t, unsigned int) __asm__(GEMSTONE_FAULT_LABEL "hipGetMipmappedArrayLevel");
 hipError_t gemstone_fault_hipGetMipmappedArrayLevel(hipArray_t *, hipMipmappedArray_const_t, unsigned int) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipGetProcAddress(const char *, void **, int, uint64_t, hipDriverProcAddressQueryResult *) __asm__(GEMSTONE_FAULT_LABEL "hipGetProcAddress");
+hipError_t gemstone_fault_hipGetProcAddress(const char *, void **, int, uint64_t, hipDriverProcAddressQueryResult *) { gemstone::fault::raise(); }
 int gemstone_fault_hipGetStreamDeviceId(hipStream_t) __asm__(GEMSTONE_FAULT_LABEL "hipGetStreamDeviceId");
 int gemstone_fault_hipGetStreamDeviceId(hipStream_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipGetSymbolAddress(void **, const void *) __asm__(GEMSTONE_FAULT_LABEL "hipGetSymbolAddress");

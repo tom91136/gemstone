@@ -264,6 +264,10 @@ hipError_t gemstone_boundary_hipGetMipmappedArrayLevel(hipArray_t * p0, hipMipma
   try { return hipGetMipmappedArrayLevel(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipGetProcAddress(const char * p0, void ** p1, int p2, uint64_t p3, hipDriverProcAddressQueryResult * p4) noexcept {
+  try { return hipGetProcAddress(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 int gemstone_boundary_hipGetStreamDeviceId(hipStream_t p0) noexcept {
   try { return hipGetStreamDeviceId(p0); } catch (...) { gemstone::boundary::unreportable(); }
 }

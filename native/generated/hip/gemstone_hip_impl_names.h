@@ -72,6 +72,7 @@ const char *hipGetErrorName(hipError_t) __asm__("gemstone_impl_hipGetErrorName")
 const char *hipGetErrorString(hipError_t) __asm__("gemstone_impl_hipGetErrorString");
 hipError_t hipGetLastError() __asm__("gemstone_impl_hipGetLastError");
 hipError_t hipGetMipmappedArrayLevel(hipArray_t *, hipMipmappedArray_const_t, unsigned int) __asm__("gemstone_impl_hipGetMipmappedArrayLevel");
+hipError_t hipGetProcAddress(const char *, void **, int, uint64_t, hipDriverProcAddressQueryResult *) __asm__("gemstone_impl_hipGetProcAddress");
 int hipGetStreamDeviceId(hipStream_t) __asm__("gemstone_impl_hipGetStreamDeviceId");
 hipError_t hipGetSymbolAddress(void **, const void *) __asm__("gemstone_impl_hipGetSymbolAddress");
 hipError_t hipGetSymbolSize(size_t *, const void *) __asm__("gemstone_impl_hipGetSymbolSize");

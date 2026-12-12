@@ -71,6 +71,7 @@ const char *gemstone_boundary_hipGetErrorName(hipError_t) noexcept __asm__("hipG
 const char *gemstone_boundary_hipGetErrorString(hipError_t) noexcept __asm__("hipGetErrorString") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGetLastError() noexcept __asm__("hipGetLastError") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGetMipmappedArrayLevel(hipArray_t *, hipMipmappedArray_const_t, unsigned int) noexcept __asm__("hipGetMipmappedArrayLevel") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipGetProcAddress(const char *, void **, int, uint64_t, hipDriverProcAddressQueryResult *) noexcept __asm__("hipGetProcAddress") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_hipGetStreamDeviceId(hipStream_t) noexcept __asm__("hipGetStreamDeviceId") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGetSymbolAddress(void **, const void *) noexcept __asm__("hipGetSymbolAddress") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGetSymbolSize(size_t *, const void *) noexcept __asm__("hipGetSymbolSize") GEMSTONE_PUBLIC_API;
