@@ -27,6 +27,17 @@ set_target_properties(gemstone_opencl PROPERTIES
   VERSION 1
   SOVERSION 1
 )
+if(APPLE)
+  set(gemstone_opencl_framework "${CMAKE_BINARY_DIR}/OpenCL.framework")
+  add_custom_command(TARGET gemstone_opencl POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${gemstone_opencl_framework}/Versions/A"
+    COMMAND "${CMAKE_COMMAND}" -E rm -f
+      "${gemstone_opencl_framework}/Versions/A/OpenCL" "${gemstone_opencl_framework}/Versions/Current" "${gemstone_opencl_framework}/OpenCL"
+    COMMAND "${CMAKE_COMMAND}" -E create_symlink "$<TARGET_FILE:gemstone_opencl>" "${gemstone_opencl_framework}/Versions/A/OpenCL"
+    COMMAND "${CMAKE_COMMAND}" -E create_symlink "A" "${gemstone_opencl_framework}/Versions/Current"
+    COMMAND "${CMAKE_COMMAND}" -E create_symlink "Versions/Current/OpenCL" "${gemstone_opencl_framework}/OpenCL"
+    VERBATIM)
+endif()
 
 set(gemstone_opencl_vendors "${CMAKE_BINARY_DIR}/opencl/vendors")
 file(MAKE_DIRECTORY "${gemstone_opencl_vendors}")

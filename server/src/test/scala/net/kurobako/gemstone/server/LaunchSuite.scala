@@ -92,7 +92,7 @@ class LaunchSuite extends Suite {
 
     val preload = Vector(API.CUDA, API.HIP, API.HSA, API.OpenCL)
       .map(api => library(api).toString) :+ "/existing.so"
-    assertEquals(environment.set(host.preloadVariable), preload.mkString(":"))
+    if (host.preloads) assertEquals(environment.set(host.preloadVariable), preload.mkString(":"))
     assertEquals(environment.set(host.libraryPathVariable), s"$root:${root.resolve("vulkan")}:/vendor/lib")
     assertEquals(environment.set("OCL_ICD_FILENAMES"), library(API.OpenCL).toString)
     assertEquals(environment.set("OCL_ICD_VENDORS"), s"${root.resolve("opencl").resolve("vendors")}/")
@@ -107,6 +107,7 @@ class LaunchSuite extends Suite {
     val vendors = environment.set("OCL_ICD_VENDORS")
     assert(vendors.endsWith("/"))
     assertEquals(Path.of(vendors), root.resolve("opencl").resolve("vendors"))
+    host.frameworkVariable.foreach(name => assertEquals(environment.set(name), root.toString))
   }
 
   test("Vulkan loader directory is absent when Vulkan is not selected") {
@@ -126,7 +127,7 @@ class LaunchSuite extends Suite {
   }
 
   private val directory = Path.of("/unused")
-  private val apis      = selected(API.HSA)
+  private val apis      = selected(API.OpenCL)
 
   test("child exit status is preserved") {
     assertEquals(Launch.launch(apis, directory, Map.empty)(_ => 7), Right(7))
@@ -134,9 +135,9 @@ class LaunchSuite extends Suite {
 
   test("child receives the selected provider environment") {
     val result = Launch.launch(apis, directory, Map.empty) { environment =>
-      environment.set(host.preloadVariable)
+      environment.set("OCL_ICD_FILENAMES")
     }
-    assertEquals(result, Right(directory.toAbsolutePath.normalize().resolve(host.library(API.HSA.lib)).toString))
+    assertEquals(result, Right(directory.toAbsolutePath.normalize().resolve(host.library(API.OpenCL.lib)).toString))
   }
 
   test("child receives an isolated client from a shared server") {

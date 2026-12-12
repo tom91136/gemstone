@@ -23,6 +23,16 @@ enum HostPlatform(val id: String) derives CanEqual {
     case Linux  => API.values.toSet
     case Darwin => Set(API.OpenCL)
   }
+
+  def preloads: Boolean = this match {
+    case Linux  => true
+    case Darwin => false
+  }
+
+  def frameworkVariable: Option[String] = this match {
+    case Linux  => None
+    case Darwin => Some("DYLD_FRAMEWORK_PATH")
+  }
 }
 
 object HostPlatform {

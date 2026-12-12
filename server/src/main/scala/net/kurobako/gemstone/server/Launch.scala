@@ -165,12 +165,12 @@ object Launch {
   ): Launch.Environment = {
     val root                    = directory.toAbsolutePath.normalize()
     def library(api: API): Path = root.resolve(host.library(api.lib))
-    val preload                 = API.values.view.filter(apis).collect {
-      case api @ (API.CUDA | API.HIP | API.HSA | API.OpenCL) => library(api)
-    }.toVector
-    val directories = (preload ++ Option.when(apis(API.Vulkan))(library(API.Vulkan))).flatMap(path =>
-      Option(path.getParent)
-    ).distinct
+    val selected                = API.values.view.filter(apis).toVector
+    val preload                 =
+      if (host.preloads)
+        selected.collect { case api @ (API.CUDA | API.HIP | API.HSA | API.OpenCL) => library(api) }
+      else Vector.empty
+    val directories          = selected.map(library).flatMap(path => Option(path.getParent)).distinct
     val inheritedPreload     = inherited.get(host.preloadVariable).filter(_.nonEmpty).toVector
     val inheritedLibraryPath = inherited.get(host.libraryPathVariable).filter(_.nonEmpty).toVector
     val common               = Map[String, String](
@@ -182,6 +182,7 @@ object Launch {
       if (own.nonEmpty) dynamic += name -> (own.map(path => s"$path") ++ inherited).mkString(":")
     searchPath(host.preloadVariable, preload, inheritedPreload)
     searchPath(host.libraryPathVariable, directories, inheritedLibraryPath)
+    host.frameworkVariable.foreach(name => if (apis(API.OpenCL)) dynamic += name -> s"$root")
     if (apis(API.OpenCL)) {
       dynamic += "OCL_ICD_FILENAMES" -> s"${library(API.OpenCL)}"
       // the Khronos ICD loader concatenates the entries of this directory onto the value, so it must end in a separator
