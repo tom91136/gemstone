@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.Transport.*
@@ -149,28 +150,57 @@ object protocol {
     output.flush()
   }
 
-  /** Establish exact schema agreement before any execution requests. */
+  /** Establish exact schema and guest address layout agreement before any execution requests. */
   def hello(input: DataInputStream, output: DataOutputStream): Unit = {
     val schema = ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8)
     require(schema.length <= ExecutionRPC.MaximumSchemaBytes, "execution schema exceeds its byte limit")
     output.writeInt(ExecutionRPC.HelloMagic)
+    output.writeLong(AddressLayout.ReservedBase)
     output.writeInt(schema.length)
     output.write(schema)
     output.flush()
-    if (input.readInt() != ExecutionRPC.HelloResponseMagic || input.readInt() != 0)
-      throw IOException("execution RPC schema differs from the server")
+    val magic   = input.readInt()
+    val status  = input.readInt()
+    val message = readHelloMessage(input)
+    if (magic != ExecutionRPC.HelloResponseMagic)
+      throw IOException(f"execution RPC hello reply has an unexpected magic: 0x$magic%08x")
+    if (status != 0) throw IOException(s"execution RPC handshake refused: $message")
   }
 
   def acceptHello(input: DataInputStream, output: DataOutputStream): Boolean = {
-    val size = input.readInt().refine[Int > 0]
+    val clientBase = input.readLong()
+    val size       = input.readInt().refine[Int > 0]
       .fold(message => throw IllegalArgumentException(s"invalid execution schema size: $message"), identity)
     require(size <= ExecutionRPC.MaximumSchemaBytes, s"invalid execution schema size: $size")
-    val received = readExactly(input, size, EOFException(_))
-    val accepted = java.util.Arrays.equals(received, ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8))
+    val received       = readExactly(input, size, EOFException(_))
+    val schemaAccepted =
+      java.util.Arrays.equals(received, ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8))
+    val layoutAccepted = clientBase == AddressLayout.ReservedBase
+    val status         = if (!schemaAccepted) 1 else if (!layoutAccepted) 2 else 0
+    val message        =
+      if (!schemaAccepted) "execution schema differs from the server"
+      else if (!layoutAccepted)
+        f"guest address layout differs: client reserved base 0x$clientBase%016x, server 0x${AddressLayout.ReservedBase}%016x"
+      else ""
     output.writeInt(ExecutionRPC.HelloResponseMagic)
-    output.writeInt(if (accepted) 0 else 1)
+    output.writeInt(status)
+    writeHelloMessage(output, message)
     output.flush()
-    accepted
+    schemaAccepted && layoutAccepted
+  }
+
+  private def writeHelloMessage(output: DataOutputStream, message: String): Unit = {
+    val bytes = message.getBytes(StandardCharsets.UTF_8)
+    require(bytes.length <= ExecutionRPC.MaximumHelloMessageBytes, "hello message exceeds its byte limit")
+    output.writeInt(bytes.length)
+    output.write(bytes)
+  }
+
+  private def readHelloMessage(input: DataInputStream): String = {
+    val size = input.readInt()
+    if (size < 0 || size > ExecutionRPC.MaximumHelloMessageBytes)
+      throw IOException(s"invalid hello message size: $size")
+    String(readExactly(input, size.unsafe[Int >= 0], EOFException(_)), StandardCharsets.UTF_8)
   }
 
   object Control {

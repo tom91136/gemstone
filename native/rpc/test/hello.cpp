@@ -1,0 +1,32 @@
+#include <cstdint>
+#include <string>
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "gemstone_execution_rpc.hpp"
+#include <gemstone/test_support.hpp>
+
+#include "rpc_fixture.hpp"
+#include <address_layout.hpp>
+
+using namespace gemstone::execution;
+
+TEST_CASE("the client sends the generated reserved base in its hello", "[rpc][hello]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  auto client = Client::fromEnvironment();
+  REQUIRE((client));
+  REQUIRE((client->call(Ping{})));
+  CHECK(fixture.helloReservedBase() == gemstone::address::ReservedBase);
+}
+
+TEST_CASE("a refused hello shows the server's message", "[rpc][hello]") {
+  gemstone_test::RpcFixture fixture;
+  const std::string message = "guest address layout differs: client reserved base 0x0, server 0x1";
+  fixture.rejectHelloWith(message);
+  const gemstone_test::RpcEnvironment environment(fixture);
+  auto client = Client::fromEnvironment();
+  REQUIRE((client));
+  CHECK_FALSE(static_cast<bool>(client->call(Ping{})));
+  CHECK(client->error().contains(message));
+}

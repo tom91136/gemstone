@@ -27,6 +27,7 @@
 #include "gemstone_execution_rpc.hpp"
 
 #include "guest_window.hpp"
+#include <address_layout.hpp>
 #include <asm-generic/socket.h>
 #include <environment_keys.hpp>
 #include <netinet/tcp.h>
@@ -226,13 +227,38 @@ bool Connection::connect() {
   sessionEndpoint = endpoint;
   std::vector<uint8_t> hello;
   appendU32(hello, HelloMagic);
+  appendU64(hello, gemstone::address::ReservedBase);
   appendU32(hello, static_cast<uint32_t>(Schema.size()));
   hello.insert(hello.end(), Schema.begin(), Schema.end());
   std::array<uint8_t, 8> reply{};
-  if (Schema.size() > MaximumSchemaBytes || !send(hello) || !receive(reply) || readU32(reply.data()) != HelloResponseMagic
-      || readU32(reply.data() + 4) != 0) {
+  if (Schema.size() > MaximumSchemaBytes || !send(hello) || !receive(reply) || readU32(reply.data()) != HelloResponseMagic) {
     poison();
     error = "execution RPC schema negotiation failed";
+    return false;
+  }
+  std::array<uint8_t, 4> messageSize{};
+  std::string message;
+  if (!receive(messageSize)) {
+    poison();
+    error = "execution RPC schema negotiation failed";
+    return false;
+  }
+  const auto size = readU32(messageSize.data());
+  if (size > MaximumHelloMessageBytes) {
+    poison();
+    error = "execution RPC schema negotiation failed: hello message too long";
+    return false;
+  }
+  message.resize(size);
+  if (size && !receive(std::span(reinterpret_cast<uint8_t *>(message.data()), message.size()))) {
+    poison();
+    error = "execution RPC schema negotiation failed";
+    return false;
+  }
+  const auto status = readU32(reply.data() + 4);
+  if (status != 0) {
+    poison();
+    error = "execution RPC handshake refused: " + message;
     return false;
   }
   return true;

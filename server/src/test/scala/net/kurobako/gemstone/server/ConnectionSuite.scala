@@ -11,6 +11,7 @@ import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicInteger
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.Transport.*
@@ -26,6 +27,7 @@ class ConnectionSuite extends Suite {
     val output = DataOutputStream(bytes)
     val schema = ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8)
     output.writeInt(ExecutionRPC.HelloMagic)
+    output.writeLong(AddressLayout.ReservedBase)
     output.writeInt(schema.length)
     output.write(schema)
     output.write(connections.requestFrame(client = 1L, process = 1L, incarnation = 1L, operation, payload))
@@ -80,6 +82,7 @@ class ConnectionSuite extends Suite {
     val input = DataInputStream(ByteArrayInputStream(output.toByteArray))
     assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
     assertEquals(input.readInt(), 0)
+    assertEquals(helloMessage(input), "")
     input
   }
 
@@ -103,6 +106,7 @@ class ConnectionSuite extends Suite {
     val input = DataInputStream(ByteArrayInputStream(output.toByteArray))
     assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
     assertEquals(input.readInt(), 0)
+    assertEquals(helloMessage(input), "")
     assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
     assertEquals(input.readInt(), 1)
     val error = summon[Wire.Codec[ExecutionFailure]].decode(input.readNBytes(input.readInt()), ExecutionRPC.Limits)
@@ -121,6 +125,7 @@ class ConnectionSuite extends Suite {
           val input = DataInputStream(socket.input)
           assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
           assertEquals(input.readInt(), 0)
+          assertEquals(helloMessage(input), "")
           assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
           assertEquals(input.readInt(), 0)
           input.readNBytes(input.readInt())
@@ -156,6 +161,7 @@ class ConnectionSuite extends Suite {
     val input = DataInputStream(ByteArrayInputStream(output.toByteArray))
     assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
     assertEquals(input.readInt(), 0)
+    assertEquals(helloMessage(input), "")
     val failures = List.fill(2) {
       assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
       assertEquals(input.readInt(), 1)
@@ -196,11 +202,16 @@ class ConnectionSuite extends Suite {
       }
     }
   }
-  private def helloFrame(schema: String): Array[Byte] = {
+  private def helloFrame(schema: String, base: Long = AddressLayout.ReservedBase): Array[Byte] = {
     val bytes = schema.getBytes(StandardCharsets.UTF_8)
     ByteBuffer.allocate(
-      8 + bytes.length
-    ).putInt(ExecutionRPC.HelloMagic).putInt(bytes.length).put(bytes).array()
+      16 + bytes.length
+    ).putInt(ExecutionRPC.HelloMagic).putLong(base).putInt(bytes.length).put(bytes).array()
+  }
+
+  private def helloMessage(input: DataInputStream): String = {
+    val size = input.readInt()
+    String(input.readNBytes(size), StandardCharsets.UTF_8)
   }
 
   private def serveBytes(bytes: Array[Byte], factories: AtomicInteger): Array[Byte] = {
@@ -220,15 +231,50 @@ class ConnectionSuite extends Suite {
     val input  = DataInputStream(ByteArrayInputStream(result))
     assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
     assertEquals(input.readInt(), 1)
+    assert(helloMessage(input).contains("schema differs"))
     assertEquals(input.read(), -1)
     assertEquals(factories.get(), 0)
+  }
+
+  test("an address layout mismatch is refused and names both bases") {
+    val factories = AtomicInteger()
+    val other     = AddressLayout.ReservedBase ^ 0x1000L
+    val result    = serveBytes(helloFrame(ExecutionRPC.Schema.canonical, other), factories)
+    val input     = DataInputStream(ByteArrayInputStream(result))
+    assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
+    assertEquals(input.readInt(), 2)
+    val message = helloMessage(input)
+    assert(message.contains(f"0x$other%016x"), message)
+    assert(message.contains(f"0x${AddressLayout.ReservedBase}%016x"), message)
+    assertEquals(input.read(), -1)
+    assertEquals(factories.get(), 0)
+  }
+
+  test("the client sends its reserved base and shows the server's refusal") {
+    val reply   = ByteArrayOutputStream()
+    val message = "guest address layout differs: client reserved base 0x0000000000000000, server " +
+      f"0x${AddressLayout.ReservedBase}%016x"
+    val bytes       = message.getBytes(StandardCharsets.UTF_8)
+    val replyOutput = DataOutputStream(reply)
+    replyOutput.writeInt(ExecutionRPC.HelloResponseMagic)
+    replyOutput.writeInt(2)
+    replyOutput.writeInt(bytes.length)
+    replyOutput.write(bytes)
+    val sent  = ByteArrayOutputStream()
+    val error = intercept[IOException] {
+      protocol.hello(DataInputStream(ByteArrayInputStream(reply.toByteArray)), DataOutputStream(sent))
+    }
+    assert(error.getMessage.contains(message), error.getMessage)
+    val sentInput = DataInputStream(ByteArrayInputStream(sent.toByteArray))
+    assertEquals(sentInput.readInt(), ExecutionRPC.HelloMagic)
+    assertEquals(sentInput.readLong(), AddressLayout.ReservedBase)
   }
 
   test("schema negotiation is required once and cannot be repeated") {
     val factories = AtomicInteger()
     val hello     = helloFrame(ExecutionRPC.Schema.canonical)
     assertEquals(serveBytes(frame.drop(hello.length), factories).length, 0)
-    assertEquals(serveBytes(hello ++ hello, factories).length, 8)
+    assertEquals(serveBytes(hello ++ hello, factories).length, 12)
     assertEquals(factories.get(), 0)
   }
 
@@ -239,6 +285,7 @@ class ConnectionSuite extends Suite {
     val input     = DataInputStream(ByteArrayInputStream(response))
     assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
     assertEquals(input.readInt(), 0)
+    assertEquals(helloMessage(input), "")
     for (_ <- 0 until 2) {
       assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
       assertEquals(input.readInt(), 0)
@@ -251,7 +298,8 @@ class ConnectionSuite extends Suite {
   test("schema lengths are bounded before reading their bytes") {
     val factories = AtomicInteger()
     for (size <- Seq(-1, 0, ExecutionRPC.MaximumSchemaBytes.raw + 1)) {
-      val prefix = ByteBuffer.allocate(8).putInt(ExecutionRPC.HelloMagic).putInt(size).array()
+      val prefix =
+        ByteBuffer.allocate(16).putInt(ExecutionRPC.HelloMagic).putLong(AddressLayout.ReservedBase).putInt(size).array()
       assertEquals(serveBytes(prefix, factories).length, 0)
     }
     assertEquals(factories.get(), 0)
@@ -265,6 +313,7 @@ class ConnectionSuite extends Suite {
     val input = DataInputStream(ByteArrayInputStream(serveBytes(request, factories)))
     assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
     assertEquals(input.readInt(), 0)
+    assertEquals(helloMessage(input), "")
     assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
     assertEquals(input.readInt(), 1)
     val error = summon[Wire.Codec[ExecutionFailure]].decode(input.readNBytes(input.readInt()), ExecutionRPC.Limits)

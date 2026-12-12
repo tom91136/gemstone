@@ -113,15 +113,20 @@ private:
       if (peers[0].revents & POLLIN) {
         const auto connection = accept(listener, nullptr, nullptr);
         if (connection < 0) FAIL("accept failed");
-        std::array<uint8_t, 8> hello{};
+        std::array<uint8_t, 4> hello{};
         receiveAll(connection, hello.data(), hello.size());
         REQUIRE(gemstone_test::wire::readBigEndian<uint32_t>(hello.data()) == HelloMagic);
-        REQUIRE(gemstone_test::wire::readBigEndian<uint32_t>(hello.data() + 4) == Schema.size());
+        std::array<uint8_t, 8> base{};
+        receiveAll(connection, base.data(), base.size());
+        std::array<uint8_t, 4> sizeBytes{};
+        receiveAll(connection, sizeBytes.data(), sizeBytes.size());
+        REQUIRE(gemstone_test::wire::readBigEndian<uint32_t>(sizeBytes.data()) == Schema.size());
         std::string schema(Schema.size(), '\0');
         receiveAll(connection, schema.data(), schema.size());
         REQUIRE(schema == Schema);
         std::vector<uint8_t> accepted;
         gemstone_test::wire::appendBigEndian<uint32_t>(accepted, HelloResponseMagic);
+        gemstone_test::wire::appendBigEndian<uint32_t>(accepted, 0);
         gemstone_test::wire::appendBigEndian<uint32_t>(accepted, 0);
         sendAll(connection, accepted.data(), accepted.size());
         peers.push_back({.fd = connection, .events = POLLIN, .revents = 0});

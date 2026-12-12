@@ -206,6 +206,11 @@ public:
     std::scoped_lock const lock(stateMutex);
     stall = Stall{.operation = std::string(operation), .duration = duration, .heartbeatsFor = heartbeatsFor, .respond = respond};
   }
+  void rejectHelloWith(std::string message) {
+    std::scoped_lock const lock(stateMutex);
+    rejectHello = std::move(message);
+  }
+  uint64_t helloReservedBase() const { return helloBase.load(); }
   bool hostMemory() {
     std::scoped_lock const lock(stateMutex);
     return hostMemoryEnabled;
@@ -537,16 +542,34 @@ private:
     }
   }
   void serve(int socket) {
-    std::array<uint8_t, 8> hello{};
-    if (!receive(socket, hello.data(), hello.size())) return;
-    GEMSTONE_RPC_REQUIRE(wire::readBigEndian<uint32_t>(hello.data()) == HelloMagic);
-    const auto schemaSize = wire::readBigEndian<uint32_t>(hello.data() + 4);
+    std::array<uint8_t, 4> magic{};
+    if (!receive(socket, magic.data(), magic.size())) return;
+    GEMSTONE_RPC_REQUIRE(wire::readBigEndian<uint32_t>(magic.data()) == HelloMagic);
+    std::array<uint8_t, 8> base{};
+    GEMSTONE_RPC_REQUIRE(receive(socket, base.data(), base.size()));
+    helloBase.store(wire::readBigEndian<uint64_t>(base.data()));
+    std::array<uint8_t, 4> sizeBytes{};
+    GEMSTONE_RPC_REQUIRE(receive(socket, sizeBytes.data(), sizeBytes.size()));
+    const auto schemaSize = wire::readBigEndian<uint32_t>(sizeBytes.data());
     GEMSTONE_RPC_REQUIRE(schemaSize == Schema.size());
     std::string schema(schemaSize, '\0');
     GEMSTONE_RPC_REQUIRE(receive(socket, reinterpret_cast<uint8_t *>(schema.data()), schema.size()));
     GEMSTONE_RPC_REQUIRE(schema == Schema);
+    std::optional<std::string> rejection;
+    {
+      std::scoped_lock const lock(stateMutex);
+      rejection = rejectHello;
+    }
     std::vector<uint8_t> accepted;
     wire::appendBigEndian<uint32_t>(accepted, HelloResponseMagic);
+    if (rejection) {
+      wire::appendBigEndian<uint32_t>(accepted, 2);
+      wire::appendBigEndian<uint32_t>(accepted, static_cast<uint32_t>(rejection->size()));
+      accepted.insert(accepted.end(), rejection->begin(), rejection->end());
+      send(socket, accepted);
+      return;
+    }
+    wire::appendBigEndian<uint32_t>(accepted, 0);
     wire::appendBigEndian<uint32_t>(accepted, 0);
     send(socket, accepted);
     std::array<uint8_t, RequestHeaderBytes> header{};
@@ -1142,6 +1165,8 @@ private:
     bool respond;
   };
   std::optional<Stall> stall;
+  std::optional<std::string> rejectHello;
+  std::atomic<uint64_t> helloBase{0};
   std::string socketPath, socketDirectory;
   int listener = -1;
   uint16_t port = 0;

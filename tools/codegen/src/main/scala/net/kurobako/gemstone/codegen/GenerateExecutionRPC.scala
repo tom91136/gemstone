@@ -349,6 +349,7 @@ object GenerateExecutionRPC {
        |inline constexpr uint32_t HelloResponseMagic = ${ExecutionRPC.HelloResponseMagic}U;
        |inline constexpr uint32_t HeartbeatMagic = ${ExecutionRPC.HeartbeatMagic}U;
        |inline constexpr uint32_t MaximumSchemaBytes = ${ExecutionRPC.MaximumSchemaBytes}U;
+       |inline constexpr uint32_t MaximumHelloMessageBytes = ${ExecutionRPC.MaximumHelloMessageBytes}U;
        |inline constexpr uint32_t MaximumTagBytes = ${ExecutionRPC.MaximumTagBytes}U;
        |inline constexpr uint32_t OpenclMaxWorkGroupSize = ${ExecutionRPC.OpenclMaxWorkGroupSize}U;
        |inline constexpr std::string_view Schema = ${Emission.literal(protocol.canonical)};
