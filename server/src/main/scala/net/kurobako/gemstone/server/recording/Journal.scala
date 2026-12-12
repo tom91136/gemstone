@@ -13,6 +13,7 @@ import net.kurobako.gemstone.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.concurrent.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.server.*
 import net.kurobako.gemstone.server.protocol.*
@@ -29,7 +30,7 @@ import upickle.implicits.key
   */
 object Journal {
   private val Format                 = "gemstone-rpc-journal"
-  private val Version                = 4
+  private val Version                = 5
   private val RecordFramingBytes     = 8L
   private val RecordOverheadBytes    = 4096
   private val MetadataRecordLimit    = 4096
@@ -77,7 +78,8 @@ object Journal {
   case class Header(
       executionProfile: ExecutionProfile,
       limits: Limits = Limits(),
-      schema: String = ExecutionRPC.Schema.canonical
+      schema: String = ExecutionRPC.Schema.canonical,
+      reservedBase: Long = AddressLayout.ReservedBase
   )
   enum Kind(val code: Int, val hasFrame: Boolean) derives CanEqual {
     case Request         extends Kind(1, hasFrame = true)
@@ -139,6 +141,7 @@ object Journal {
       format: String,
       version: Int,
       schema: String,
+      reservedBase: Long,
       maxFrameBytes: Int,
       maxArchiveBytes: Long,
       maxEvents: Int,
@@ -294,6 +297,7 @@ object Journal {
       Format,
       Version,
       header.schema,
+      header.reservedBase,
       header.limits.maxFrameBytes.raw,
       header.limits.maxArchiveBytes.raw,
       header.limits.maxEvents,
@@ -470,6 +474,10 @@ object Journal {
       case _                              => invalid("archive does not start with a header")
     }
     ensure(headerRecord.format == Format && headerRecord.version == Version, "unknown archive format/version")
+    ensure(
+      headerRecord.reservedBase == AddressLayout.ReservedBase,
+      f"archive reserved base 0x${headerRecord.reservedBase}%016x differs from this host's 0x${AddressLayout.ReservedBase}%016x"
+    )
     val maxFrameBytes = headerRecord.maxFrameBytes.refine[FrameByteSize]
       .fold(message => invalid(s"invalid frame byte limit: $message"), value => value)
     val maxArchiveBytes = headerRecord.maxArchiveBytes.refine[ArchiveByteSize]
@@ -488,7 +496,8 @@ object Journal {
       .fold(message => invalid(s"invalid maximum instruction count: $message"), value => value)
     val parallelism = headerRecord.executionProfile.parallelism.refine[Int > 0]
       .fold(message => invalid(s"invalid execution parallelism: $message"), value => value)
-    Header(ExecutionProfile(maxInstructions, parallelism), declared, headerRecord.schema) -> declared
+    Header(ExecutionProfile(maxInstructions, parallelism), declared, headerRecord.schema, headerRecord.reservedBase) ->
+      declared
   }
 
   private def readEvents(
@@ -550,8 +559,8 @@ object Journal {
             replayable,
             failure
           ))
-        case Some((_, HeaderRecord(_, _, _, _, _, _, _))) => invalid("duplicate archive header")
-        case None                                         => invalid("incomplete archive/footer")
+        case Some((_, HeaderRecord(_, _, _, _, _, _, _, _))) => invalid("duplicate archive header")
+        case None                                            => invalid("incomplete archive/footer")
       }
     (events.result(), locations.toMap, summary.getOrElse(invalid("archive footer is absent")))
   }

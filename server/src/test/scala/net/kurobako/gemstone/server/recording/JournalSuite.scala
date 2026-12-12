@@ -7,6 +7,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.server.Transport.*
 import net.kurobako.gemstone.server.protocol.*
@@ -15,6 +16,15 @@ import scala.util.Using
 
 class JournalSuite extends Suite {
   import journal.*
+  test("an archive from another host layout is refused and names both bases") {
+    temporary { file =>
+      val other = AddressLayout.ReservedBase ^ 0x1000L
+      Using.resource(Journal.Writer(file, Journal.Header(profile, reservedBase = other)))(_.close())
+      val error = intercept[IOException](Journal.open(file))
+      assert(error.getMessage.contains(f"0x$other%016x"), error.getMessage)
+      assert(error.getMessage.contains(f"0x${AddressLayout.ReservedBase}%016x"), error.getMessage)
+    }
+  }
   test("archive preserves sequenced frames and normalises client identities") {
     temporary { file =>
       capture(file) { writer =>
