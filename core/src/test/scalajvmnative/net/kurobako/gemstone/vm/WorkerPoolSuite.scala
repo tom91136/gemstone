@@ -214,6 +214,17 @@ class WorkerPoolSuite extends Suite {
     }
   }
 
+  test("an out of memory error fails its job and the pool keeps working") {
+    Using.resource(WorkerPool(1)) { pool =>
+      val exhausted = pool.parallelFor(1L)(_ => throw OutOfMemoryError("Java heap space"))
+      exhausted match {
+        case Left(Fault.OutOfResources(detail)) => assert(detail.contains("server heap"), detail)
+        case other                              => fail(s"expected out of resources, got $other")
+      }
+      assertEquals(pool.parallelFor(1L)(_ => Right(())), Right(()))
+    }
+  }
+
   test("launch residency and coscheduled helpers follow the multiprocessor count") {
     Using.resource(WorkerPool(2)) { pool =>
       assertEquals(pool.residency.raw, 128)

@@ -156,6 +156,49 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
+  test("an out of memory error fails one completion and leaves the shared pool running") {
+    val exhausted = AtomicBoolean(true)
+    val backend   = new TestBackend((_, _, _) =>
+      if (exhausted.getAndSet(false)) throw OutOfMemoryError("Java heap space")
+      else Right(())
+    )
+    Using.resource(WorkerPool(2)) { workers =>
+      Using.resources(pooled(workers, backend), pooled(workers, new TestBackend())) { (failing, working) =>
+        val failingProgram = failing.load(encoding, Vec.empty).toOption.get
+        val workingProgram = working.load(encoding, Vec.empty).toOption.get
+        val failingBuffer  = failing.registerAllocation(8L.unsafe[Long > 0]).toOption.get
+        val workingBuffer  = working.registerAllocation(8L.unsafe[Long > 0]).toOption.get
+        val first          =
+          failing.launch(failingProgram, task("exhaust", KernelTask.Argument.Memory(failingBuffer, 0L))).toOption.get
+        failing.awaitCompletion(first) match {
+          case Left(ExecutionFailure.OutOfResources(detail)) => assert(detail.contains("server heap"), detail)
+          case other                                         => fail(s"expected out of resources, got $other")
+        }
+        val second =
+          working.launch(workingProgram, task("work", KernelTask.Argument.Memory(workingBuffer, 0L))).toOption.get
+        assertEquals(working.awaitCompletion(second), Right(()))
+        val third =
+          failing.launch(failingProgram, task("retry", KernelTask.Argument.Memory(failingBuffer, 0L))).toOption.get
+        assertEquals(failing.awaitCompletion(third), Right(()))
+      }
+    }
+  }
+
+  test("a refused guest segment fails its completion as out of resources and leaves the session usable") {
+    Using.resource(ExecutionSession(backends = List(TestBackend()), memory = MemoryBudget(16L))) { service =>
+      val large   = service.registerAllocation(1024L.unsafe[Long > 0]).toOption.get
+      val program = service.load(encoding, Vec.empty).toOption.get
+      val first   = service.launch(program, task("write", KernelTask.Argument.Memory(large, 0L))).toOption.get
+      service.awaitCompletion(first) match {
+        case Left(ExecutionFailure.OutOfResources(detail)) => assert(detail.contains("guest memory"), detail)
+        case other                                         => fail(s"expected out of resources, got $other")
+      }
+      val small  = service.registerAllocation(8L.unsafe[Long > 0]).toOption.get
+      val second = service.launch(program, task("write", KernelTask.Argument.Memory(small, 0L))).toOption.get
+      assertEquals(service.awaitCompletion(second), Right(()))
+    }
+  }
+
   private def sharing(epoch: Long = 7L): (IpcExports, ExecutionSession, ExecutionSession) = {
     val exports = IpcExports(epoch)
     (

@@ -797,6 +797,8 @@ class ExecutionSession(
                 executed.left.map(failure(_))
               }
             catch {
+              case error: OutOfMemoryError =>
+                Left(ExecutionFailure.OutOfResources(s"server heap exhausted: ${throwables.detail(error)}"))
               case NonFatal(error) =>
                 Left(ExecutionFailure.Failed(s"program executor failed: ${throwables.detail(error)}"))
               case error: Throwable =>

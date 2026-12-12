@@ -112,6 +112,8 @@ class WorkerPool(
       case NonFatal(error) =>
         val detail = throwables.detail(error)
         outcome = Left(Fault.Backend(detail))
+      case error: OutOfMemoryError =>
+        outcome = Left(Fault.OutOfResources(s"server heap exhausted: ${throwables.detail(error)}"))
       case error: Throwable =>
         outcome = Left(Fault.Backend(s"execution worker failed: ${throwables.detail(error)}"))
         throw error

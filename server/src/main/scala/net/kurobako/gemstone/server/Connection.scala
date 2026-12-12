@@ -76,10 +76,15 @@ object Connection {
           }
           heartbeat.begin()
           val result = request.flatMap { (header, payload) =>
-            session(header).flatMap { service =>
-              Wire.Protocol[ExecutionRPC.Operation].decodePayload(header.operation, payload, ExecutionRPC.Limits)
-                .left.map(message => ExecutionFailure.InvalidRequest(s"invalid execution request: $message"))
-                .flatMap(decoded => ExecutionHandler(decoded.value, service))
+            try
+              session(header).flatMap { service =>
+                Wire.Protocol[ExecutionRPC.Operation].decodePayload(header.operation, payload, ExecutionRPC.Limits)
+                  .left.map(message => ExecutionFailure.InvalidRequest(s"invalid execution request: $message"))
+                  .flatMap(decoded => ExecutionHandler(decoded.value, service))
+              }
+            catch {
+              case error: OutOfMemoryError =>
+                Left(ExecutionFailure.OutOfResources(s"server heap exhausted: ${throwables.detail(error)}"))
             }
           }
           heartbeat.respond {

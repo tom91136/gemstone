@@ -177,6 +177,46 @@ class ConnectionSuite extends Suite {
     assertEquals(factories.get(), 1)
   }
 
+  test("an out of memory error is reported against the server heap and the connection continues") {
+    val (operation, payload) =
+      Wire.Protocol[Operation].encodePayload(Operation.EnableHostMemory, ExecutionRPC.Limits).toOption.get
+    val factories = AtomicInteger()
+    val output    = ByteArrayOutputStream()
+    Using.resource(Clients { () =>
+      if (factories.incrementAndGet() == 1) throw OutOfMemoryError("Java heap space")
+      ExecutionSession(Nil)
+    }) { clients =>
+      Connection.serve(
+        StreamsChannel(
+          ByteArrayInputStream(frame ++
+            connections.requestFrame(client = 1L, process = 1L, incarnation = 1L, operation, payload)),
+          output
+        ),
+        clients,
+        1000,
+        None,
+        () => ()
+      )
+    }
+    val input = DataInputStream(ByteArrayInputStream(output.toByteArray))
+    assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
+    assertEquals(input.readInt(), 0)
+    assertEquals(helloMessage(input), "")
+    assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
+    assertEquals(input.readInt(), 1)
+    val error = summon[Wire.Codec[ExecutionFailure]].decode(input.readNBytes(input.readInt()), ExecutionRPC.Limits)
+    assert(
+      error.exists {
+        case ExecutionFailure.OutOfResources(detail) => detail.contains("server heap")
+        case _                                       => false
+      },
+      error
+    )
+    assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
+    assertEquals(input.readInt(), 0)
+    val _ = input.readNBytes(input.readInt())
+  }
+
   test("recording retains the request and response when session construction fails") {
     files.temporary { directory =>
       val archive = directory.resolve("capture.msgpack")
