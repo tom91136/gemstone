@@ -160,6 +160,14 @@ class ProfileSuite extends Suite {
     assert(stores.forall(_.text.startsWith("OpStore")), stores.headOption.map(_.text).toString)
   }
 
+  test("structural instructions charge no issue") {
+    val (facts, _, _) = copyFacts(1)
+    val texts         = facts.issues.map(_.text).toVector
+    assert(texts.exists(_.contains("OpLoad")))
+    assertEquals(texts.filter(text => text.contains("OpLabel")), Vector.empty)
+    assertEquals(texts.filter(text => text.contains("OpFunctionParameter")), Vector.empty)
+  }
+
   test("workgroup stores and loads report offsets within the workgroup's shared window") {
     val module = kernel(
       "shared",

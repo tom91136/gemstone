@@ -47,6 +47,7 @@ private object Op {
       execution.pc += 1
       Done
     }
+    override def structural: Boolean = true
   }
 
   /** `count` consecutive instructions without an execution effect. */
@@ -55,6 +56,7 @@ private object Op {
       execution.pc += count
       Done
     }
+    override def structural: Boolean = true
   }
 
   def undefined(id: Int): Fault = Fault.InvalidRequest(s"SPIR-V value %$id is undefined")
@@ -161,6 +163,11 @@ private object Op {
 /** One lowered instruction. Operand ids, shapes and widths are resolved when the program loads. */
 private abstract class Op {
   def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit]
+
+  /** Whether the op only moves the interpreter through the module, so no hardware instruction issues for it: labels,
+    * merges and the lowering's effect-free ops.
+    */
+  def structural: Boolean = false
 
   /** The fault lowering found, where the op only raises it. */
   def failure: Option[Fault] = None

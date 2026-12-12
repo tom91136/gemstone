@@ -818,9 +818,13 @@ private object VMInterpreter {
   private def located(fault: Fault, timeline: VMTimeline, execution: InvocationState): Fault =
     fault.at(timeline.location(execution.pc, execution.invocation.groupId, execution.ordinal))
 
-  /** The program's ops, each preceded by a call to `observer` when one is attached. */
+  /** The program's ops, each preceded by a call to `observer` when one is attached; an op that only moves the
+    * interpreter through the module issues no hardware instruction, so it is not observed.
+    */
   private def instrumented(ops: Array[Op], timeline: VMTimeline): Array[Op] =
-    timeline.observer.fold(ops)(observer => ops.map(Observed(_, timeline, observer)))
+    timeline.observer.fold(ops)(observer =>
+      ops.map(op => if (op.structural) op else Observed(op, timeline, observer))
+    )
 
   private class Observed(op: Op, timeline: VMTimeline, observer: LaunchObserver) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] = {

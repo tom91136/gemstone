@@ -48,6 +48,7 @@ private object ControlOps {
   private class Label(label: Int) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
       ControlSemantics.label(InvocationMachine(execution))(label)
+    override def structural: Boolean = true
   }
 
   /** The consecutive OpPhi instructions at one block entry read their predecessor values before any is written. A phi
@@ -152,6 +153,7 @@ private object ControlOps {
       execution.pc += 1
       Done
     }
+    override def structural: Boolean = true
   }
 
   private object Return extends Op {
