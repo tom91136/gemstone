@@ -36,6 +36,7 @@ hipError_t gemstone_boundary_hipDeviceGetMemPool(hipMemPool_t *, int) noexcept _
 hipError_t gemstone_boundary_hipDeviceGetName(char *, int, hipDevice_t) noexcept __asm__("hipDeviceGetName") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceGetP2PAttribute(int *, hipDeviceP2PAttr, int, int) noexcept __asm__("hipDeviceGetP2PAttribute") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceGetPCIBusId(char *, int, int) noexcept __asm__("hipDeviceGetPCIBusId") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipDeviceGetStreamPriorityRange(int *, int *) noexcept __asm__("hipDeviceGetStreamPriorityRange") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDeviceGetUuid(hipUUID *, hipDevice_t) noexcept __asm__("hipDeviceGetUuid") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int *, int *) noexcept __asm__("hipDevicePrimaryCtxGetState") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipDevicePrimaryCtxRelease(hipDevice_t) noexcept __asm__("hipDevicePrimaryCtxRelease") GEMSTONE_PUBLIC_API;

@@ -124,6 +124,10 @@ hipError_t gemstone_boundary_hipDeviceGetPCIBusId(char * p0, int p1, int p2) noe
   try { return hipDeviceGetPCIBusId(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipDeviceGetStreamPriorityRange(int * p0, int * p1) noexcept {
+  try { return hipDeviceGetStreamPriorityRange(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipDeviceGetUuid(hipUUID * p0, hipDevice_t p1) noexcept {
   try { return hipDeviceGetUuid(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }

@@ -36,7 +36,6 @@ GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDestroyExternalSemaphore, gemstone_hip_
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDeviceGetCacheConfig, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDeviceGetGraphMemAttribute, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDeviceGetSharedMemConfig, gemstone_hip_unsupported)
-GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDeviceGetStreamPriorityRange, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDeviceGetTexture1DLinearMaxWidth, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDeviceGraphMemTrim, gemstone_hip_unsupported)
 GEMSTONE_UNSUPPORTED_AS(hipError_t(), hipDevicePrimaryCtxReset, gemstone_hip_unsupported)

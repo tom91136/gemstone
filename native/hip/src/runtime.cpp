@@ -1204,6 +1204,18 @@ extern "C" hipError_t hipDevicePrimaryCtxGetState(hipDevice_t device, unsigned i
   return remember(hipSuccess);
 }
 
+namespace {
+// The stream priorities the runtime accepts and reports, matching clr's Stream::Priority (-1 high, 1 low).
+constexpr int StreamPriorityHigh = -1;
+constexpr int StreamPriorityLow = 1;
+} // namespace
+
+extern "C" hipError_t hipDeviceGetStreamPriorityRange(int *leastPriority, int *greatestPriority) {
+  if (leastPriority) *leastPriority = StreamPriorityLow;
+  if (greatestPriority) *greatestPriority = StreamPriorityHigh;
+  return remember(hipSuccess);
+}
+
 extern "C" hipError_t hipCtxPushCurrent(hipCtx_t context) {
   const auto device = contextDevice(context);
   if (!device) return remember(hipErrorInvalidContext);
@@ -2349,7 +2361,7 @@ hipError_t createStream(hipStream_t *stream, unsigned int flags, int priority) {
   {
     std::scoped_lock const guard(state().lock);
     state().streamDevices.emplace(created, currentDevice);
-    state().streamPriorities.emplace(created, std::clamp(priority, -1, 1));
+    state().streamPriorities.emplace(created, std::clamp(priority, StreamPriorityHigh, StreamPriorityLow));
     state().streamFlags.emplace(created, flags & hipStreamNonBlocking);
   }
   *stream = created;

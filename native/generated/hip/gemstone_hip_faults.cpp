@@ -72,6 +72,8 @@ hipError_t gemstone_fault_hipDeviceGetP2PAttribute(int *, hipDeviceP2PAttr, int,
 hipError_t gemstone_fault_hipDeviceGetP2PAttribute(int *, hipDeviceP2PAttr, int, int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDeviceGetPCIBusId(char *, int, int) __asm__(GEMSTONE_FAULT_LABEL "hipDeviceGetPCIBusId");
 hipError_t gemstone_fault_hipDeviceGetPCIBusId(char *, int, int) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipDeviceGetStreamPriorityRange(int *, int *) __asm__(GEMSTONE_FAULT_LABEL "hipDeviceGetStreamPriorityRange");
+hipError_t gemstone_fault_hipDeviceGetStreamPriorityRange(int *, int *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDeviceGetUuid(hipUUID *, hipDevice_t) __asm__(GEMSTONE_FAULT_LABEL "hipDeviceGetUuid");
 hipError_t gemstone_fault_hipDeviceGetUuid(hipUUID *, hipDevice_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int *, int *) __asm__(GEMSTONE_FAULT_LABEL "hipDevicePrimaryCtxGetState");

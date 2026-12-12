@@ -172,6 +172,24 @@ TEST_CASE("HIP primary context state reports its references", "[hip]") {
   CHECK((active == 0));
 }
 
+TEST_CASE("HIP stream priority range is reported", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  int least = 0;
+  int greatest = 0;
+  REQUIRE((hipDeviceGetStreamPriorityRange(&least, &greatest) == hipSuccess));
+  CHECK((least == 1));
+  CHECK((greatest == -1));
+  CHECK((hipDeviceGetStreamPriorityRange(nullptr, nullptr) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreateWithPriority(&stream, 0, greatest) == hipSuccess));
+  int reported = 0;
+  REQUIRE((hipStreamGetPriority(stream, &reported) == hipSuccess));
+  CHECK((reported == greatest));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
 TEST_CASE("HIP stream callback reports completed work", "[hip]") {
   hipStream_t stream = nullptr;
   REQUIRE((hipStreamCreate(&stream) == hipSuccess));

@@ -57,7 +57,7 @@ hipDeviceGetName	boundary
 hipDeviceGetP2PAttribute	boundary
 hipDeviceGetPCIBusId	boundary
 hipDeviceGetSharedMemConfig	stub
-hipDeviceGetStreamPriorityRange	stub
+hipDeviceGetStreamPriorityRange	boundary
 hipDeviceGetTexture1DLinearMaxWidth	stub
 hipDeviceGetUuid	boundary
 hipDeviceGraphMemTrim	stub

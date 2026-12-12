@@ -37,6 +37,7 @@ hipError_t hipDeviceGetMemPool(hipMemPool_t *, int) __asm__("gemstone_impl_hipDe
 hipError_t hipDeviceGetName(char *, int, hipDevice_t) __asm__("gemstone_impl_hipDeviceGetName");
 hipError_t hipDeviceGetP2PAttribute(int *, hipDeviceP2PAttr, int, int) __asm__("gemstone_impl_hipDeviceGetP2PAttribute");
 hipError_t hipDeviceGetPCIBusId(char *, int, int) __asm__("gemstone_impl_hipDeviceGetPCIBusId");
+hipError_t hipDeviceGetStreamPriorityRange(int *, int *) __asm__("gemstone_impl_hipDeviceGetStreamPriorityRange");
 hipError_t hipDeviceGetUuid(hipUUID *, hipDevice_t) __asm__("gemstone_impl_hipDeviceGetUuid");
 hipError_t hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int *, int *) __asm__("gemstone_impl_hipDevicePrimaryCtxGetState");
 hipError_t hipDevicePrimaryCtxRelease(hipDevice_t) __asm__("gemstone_impl_hipDevicePrimaryCtxRelease");
