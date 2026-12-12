@@ -74,4 +74,13 @@ class HardwareSampleSuite extends Suite {
     assert(pure.size == 33)
     pure.foreach(row => tolerance((row.name, row.predicted, row.measured)))
   }
+
+  test("the multi-warp barrier rows agree once the prediction is scaled to wall time") {
+    val multi = probes.filter(row => row.name.matches("bar(1|2|4|8)_w(2|4)"))
+    assert(multi.size == 8)
+    multi.foreach { row =>
+      val active = math.min(4, row.blockWarps)
+      tolerance((row.name, row.predicted * active, row.measured))
+    }
+  }
 }

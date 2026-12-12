@@ -184,7 +184,10 @@ class ArchitectureSuite extends Suite {
     val barrier = Architecture.sm89.barrierSync.getOrElse(fail("no barrier hold"))
     assertEquals(barrier.value, 24)
     assertEquals(barrier.source.kind, "probed")
+    assertEquals(Architecture.sm89.barrierSkew.map(_.value), Some(2))
+    assertEquals(Architecture.sm89.barrierSkew.map(_.source.kind), Some("probed"))
     assertEquals(Architecture.sm86.barrierSync.map(_.source.kind), Some("inherited"))
+    assertEquals(Architecture.sm86.barrierSkew.map(_.source.kind), Some("inherited"))
   }
 
   test("sm_89 load rate matches its probe") {

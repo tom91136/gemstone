@@ -1,35 +1,28 @@
 #!/usr/bin/env python3
-# usage: python3 -I sample.py <work dir> <manifest.tsv>
-# manifest.tsv: name<TAB>cubin<TAB>kernel<TAB>warps<TAB>trips, one row per generated probe
-# builds launch.cpp beside this script, runs every probe on the card and writes <work>/measured.tsv with
-# name<TAB>warps<TAB>cycles per trip (median over warps of the per-warp minimum over repeats)
 import os
 import statistics
 import subprocess
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-REPEATS, SHARED = 8, 65536
+REPEATS, SHARED = 40, 65536
 CUDA_INCLUDE = os.environ.get("CUDA_INCLUDE", os.path.join(os.environ.get("CUDA_HOME", "/usr/local/cuda"), "include"))
+CONTROLS = {"mixbench_ffma16": 88.00, "bar2_w1": 58.00}
+TOLERANCE = 0.005
 
 
-def busy():
-    apps = subprocess.run(["nvidia-smi", "--query-compute-apps=pid,name", "--format=csv,noheader"],
-                          capture_output=True, text=True, check=True).stdout
-    return [line for line in apps.splitlines() if line.strip() and "kwin_wayland" not in line]
-
-
-def compile_launcher(work):
+def launcher(work):
     binary = os.path.join(work, "launch")
-    subprocess.run(["clang++-19", "-std=c++17", "-O1", f"-I{CUDA_INCLUDE}", os.path.join(HERE, "launch.cpp"),
-                    "-o", binary, "-lcuda"], check=True)
+    if not os.path.exists(binary):
+        subprocess.run(["clang++-19", "-std=c++17", "-O1", f"-I{CUDA_INCLUDE}", os.path.join(HERE, "launch.cpp"),
+                        "-o", binary, "-lcuda"], check=True)
     return binary
 
 
-def timed(binary, cubin, kernel, warps, trips, block_warps=1):
+def timed(binary, cubin, kernel, warps, trips, block_warps):
     output = subprocess.run([binary, cubin, kernel, str(warps), str(trips), str(SHARED), str(REPEATS),
                              str(block_warps)], capture_output=True, text=True, timeout=600, check=True).stdout
-    rows = {}
+    samples = {}
     for line in output.splitlines():
         parts = line.split()
         if parts[0] != "warp":
@@ -37,15 +30,15 @@ def timed(binary, cubin, kernel, warps, trips, block_warps=1):
         warp, end, start, trips_read = int(parts[1]), int(parts[5]), int(parts[7]), int(parts[9])
         if trips_read != trips:
             raise SystemExit(f"{cubin}: warp {warp} read trips {trips_read}, expected {trips}")
-        cycles = ((end - start) & 0xFFFFFFFF) / trips
-        rows[warp] = min(rows.get(warp, cycles), cycles)
-    return rows
+        samples.setdefault(warp, []).append(((end - start) & 0xFFFFFFFF) / trips)
+    return samples
 
 
 def main():
     work, manifest = sys.argv[1], sys.argv[2]
-    binary = compile_launcher(work)
+    binary = launcher(work)
     measured = []
+    controls = {}
     for line in open(manifest):
         if not line.strip():
             continue
@@ -53,23 +46,43 @@ def main():
         name, cubin, kernel, warps, trips = fields[:5]
         block_warps = int(fields[5]) if len(fields) > 5 else 1
         warps, trips = int(warps), int(trips)
-        while busy():
-            print("waiting for", busy(), flush=True)
-            subprocess.run(["sleep", "5"])
         try:
-            rows = timed(binary, cubin, kernel, warps, trips, block_warps)
+            samples = timed(binary, cubin, kernel, warps, trips, block_warps)
         except subprocess.CalledProcessError as error:
             print(f"{name}\tfailed\t{error.returncode}", flush=True)
             continue
-        if len(rows) != warps:
-            print(f"{name}\tfailed\t{len(rows)} warps reported, expected {warps}", flush=True)
+        if len(samples) != warps:
+            print(f"{name}\tfailed\t{len(samples)} warps reported, expected {warps}", flush=True)
             continue
-        for warp in sorted(rows):
-            print(f"{name}\twarp {warp}\t{rows[warp]:.4f}", flush=True)
-        measured.append((name, warps, statistics.median(rows.values())))
+        minima = {}
+        hits = {}
+        for warp in sorted(samples):
+            values = samples[warp]
+            low = min(values)
+            minima[warp] = low
+            hits[warp] = sum(1 for value in values if value <= low * (1 + TOLERANCE / 10))
+            print(f"{name}\twarp {warp}\tmin {low:.4f}\tmax {max(values):.4f}\thits {hits[warp]}/{len(values)}",
+                  flush=True)
+        median = statistics.median(minima.values())
+        measured.append((name, warps, median))
+        if name in CONTROLS:
+            controls.setdefault(name, []).append((median, min(hits.values())))
     with open(os.path.join(work, "measured.tsv"), "w") as handle:
         for name, warps, cycles in measured:
             handle.write(f"{name}\t{warps}\t{cycles:.4f}\n")
+    failed = False
+    for name, expected in CONTROLS.items():
+        if name not in controls:
+            print(f"control {name}\tmissing", flush=True)
+            failed = True
+            continue
+        for median, least_hits in controls[name]:
+            error = abs(median - expected) / expected
+            ok = error <= TOLERANCE and least_hits >= 2
+            print(f"control {name}\texpected {expected:.2f}\tgot {median:.4f}\terror {error * 100:.2f}% "
+                  f"hits {least_hits}\t{'ok' if ok else 'FAILED'}", flush=True)
+            failed = failed or not ok
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

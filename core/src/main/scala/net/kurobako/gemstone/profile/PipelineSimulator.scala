@@ -144,7 +144,7 @@ object PipelineSimulator {
   private def ahead[K](times: scala.collection.Map[K, Long], now: Long): Map[K, Long] =
     times.view.collect { case (key, time) if time > now => key -> (time - now) }.toMap
 
-  private case class Residency(count: Int, active: Int, scheduled: Architecture.IssueOrder)
+  private case class Residency(count: Int, active: Int, scheduled: Architecture.IssueOrder, total: Int)
 
   private def residency(architecture: Architecture, occupancy: Option[Occupancy], placement: Option[Placement]) = {
     val partitions = architecture.limits.partitions.value
@@ -153,7 +153,12 @@ object PipelineSimulator {
     val order      = architecture.issueOrder.map(_.value).getOrElse(Architecture.IssueOrder.RoundRobin)
     // A spread placement models the same waves on every active partition; their mix comes from
     // several workgroups, so the single-partition age order is only applied when one is active.
-    Residency(resident.maxOption.getOrElse(1), active, if (active == 1) order else Architecture.IssueOrder.RoundRobin)
+    Residency(
+      resident.maxOption.getOrElse(1),
+      active,
+      if (active == 1) order else Architecture.IssueOrder.RoundRobin,
+      resident.sum
+    )
   }
 
   /** Cycles of one settle before it gives up: a stream whose state has not repeated by then has no steady state to
@@ -338,7 +343,11 @@ object PipelineSimulator {
                     warp.restarts = warp.restarts.updated(binding, begin + latency)
                 }
                 timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, warp.stalls)
-                op.wide.foreach(wide => warp.wideUntil = math.max(warp.wideUntil, t + wide.value.toLong))
+                op.wide.foreach { wide =>
+                  val skew = op.barrier.flatMap(_ => architecture.barrierSkew)
+                    .fold(0L)(skew => skew.value.toLong * math.max(0L, waves.total.toLong - 1L))
+                  warp.wideUntil = math.max(warp.wideUntil, t + wide.value.toLong + skew)
+                }
                 warp.position += 1
                 val hold = math.max(1, op.stall.fold(1)(_.value))
                 warp.next = t + taken.fold(hold)(_.value).toLong

@@ -20,7 +20,10 @@ class PipelineSimulatorSuite extends Suite {
       latency: Int = 1,
       stall: Option[Int] = None,
       traffic: Traffic = Traffic.none,
-      units: Map[String, Int] = Map.empty
+      units: Map[String, Int] = Map.empty,
+      backEdge: Boolean = false,
+      barrier: Option[Int] = None,
+      wide: Option[Int] = None
   ): Op = Op(
     pipe,
     32,
@@ -30,7 +33,10 @@ class PipelineSimulatorSuite extends Suite {
     1,
     stall.map(Architecture.Sourced(_, documented)),
     traffic,
-    units = units
+    backEdge,
+    units = units,
+    barrier = barrier.map(Architecture.Sourced(_, documented)),
+    wide = wide.map(Architecture.Sourced(_, documented))
   )
 
   private def run(body: Vec[Op], subgroups: Int): Block =

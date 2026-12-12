@@ -77,7 +77,8 @@ object HardwareSample {
             row.kernel.unsafe[NonEmpty[String]],
             row.address,
             row.trips,
-            row.warps
+            row.warps,
+            row.filter
           ))
             .fold(
               { error => Console.err.println(s"${row.name}\t${row.file}\t${row.kernel}\t$error"); true },
@@ -163,15 +164,32 @@ object HardwareSample {
       }
     }
 
-  private case class Selection(name: String, file: String, kernel: String, address: Long, trips: Int, warps: Int)
+  private case class Selection(
+      name: String,
+      file: String,
+      kernel: String,
+      address: Long,
+      trips: Int,
+      warps: Int,
+      filter: String
+  )
 
   private def selections(path: Path): Vec[Selection] =
     Vec.from(Files.readString(path).linesIterator.toVector).filter(_.trim.nonEmpty).map { line =>
       line.split('\t') match {
         case Array(name, file, kernel, address, trips, warps) =>
-          Selection(name, file, kernel, HardwareSample.address(address), trips.toInt, warps.toInt)
+          Selection(name, file, kernel, HardwareSample.address(address), trips.toInt, warps.toInt, "")
+        case Array(name, file, kernel, address, trips, warps, filter) =>
+          Selection(name, file, kernel, HardwareSample.address(address), trips.toInt, warps.toInt, filter)
         case other => sys.error(s"malformed selection line ${other.mkString("\t")}")
       }
+    }
+
+  private def keeps(instruction: DecodedInstruction, filter: String): Boolean =
+    filter match {
+      case ""                           => true
+      case text if text.startsWith("-") => !instruction.mnemonic.raw.startsWith(text.drop(1))
+      case text                         => instruction.mnemonic.raw.startsWith(text)
     }
 
   private def listed(corpus: Path, path: Path): Vec[String] = {
@@ -328,7 +346,8 @@ object HardwareSample {
       kernel: NonEmpty[String],
       address: Long,
       trips: Int,
-      warps: Int
+      warps: Int,
+      filter: String = ""
   ): Probe = {
     val image                       = Vec.unsafeWrapArray(Files.readAllBytes(cubin))
     val module                      = Cubin.decode(image).fold(error => sys.error(error.raw), identity)
@@ -341,8 +360,10 @@ object HardwareSample {
     if (header < 0) sys.error(s"no loop at 0x${java.lang.Long.toHexString(address)}")
     val block    = graph.blocks(graph.loops(header).header)
     val all      = instructions.slice(block.first, block.last + 1)
-    val body     = all.dropRight(1)
-    val bodyUses = uses.slice(block.first, block.last)
+    val kept     = all.dropRight(1).indices.filter(index => keeps(all(index), filter))
+    val selected = uses.slice(block.first, block.last)
+    val body     = kept.map(index => all(index))
+    val bodyUses = kept.map(index => selected(index))
     val touched  = bodyUses.flatMap(use => use.reads ++ use.writes).flatMap(name => number(name, 'R')).toSet ++
       body.flatMap(i => i.operands.flatMap(registers))
     val name   = "sumloop".unsafe[NonEmpty[String]]

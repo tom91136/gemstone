@@ -669,6 +669,14 @@ object Architecture {
     "CUDA UMD 13.5"
   )
 
+  private val adaBarrierSkew = Source.Probed(
+    "clock64 bracket of loops of 1, 2, 4 and 8 BAR.SYNC with hand-written SASS bodies, 4096 trips, 40 repeats: " +
+      "2 cycles per warp sharing the block beyond the first, measured as wall time and divided by the active partitions",
+    "RTX 4060 Ti, sm_89, 34 SMs",
+    "NVIDIA 620.85.02",
+    "CUDA 13.3 ptxas loop bodies, Gemstone SASS assembler, regenerated control words"
+  )
+
   private val adaBarrierSync = Source.Probed(
     "clock64 bracket of loops of 1, 2, 4 and 8 BAR.SYNC with hand-written SASS bodies, 4096 trips, 8 repeats: " +
       "24 cycles per barrier at one warp per block, 2 more for each extra warp in the block",
@@ -725,6 +733,7 @@ object Architecture {
     sharedPipes = Map(Pipe.Fp64 -> adaSharedFp64),
     branchRedirect = Some(Sourced(10, adaRedirect)),
     barrierSync = Some(Sourced(24, adaBarrierSync)),
+    barrierSkew = Some(Sourced(2, adaBarrierSkew)),
     pipeRestart = Map(Pipe.Fp64 -> Sourced(21, adaFp64Restart))
   ).on(
     Card("GeForce RTX 4060 Ti", 128, 32768L, Some(288.0), Some(34), Some(2535)),
@@ -1868,6 +1877,7 @@ case class Architecture(
     /** Cycles after the op that wrote a back-edge's condition before the back-edge can issue. */
     conditionLatency: Option[Architecture.Sourced[Int]] = None,
     barrierSync: Option[Architecture.Sourced[Int]] = None,
+    barrierSkew: Option[Architecture.Sourced[Int]] = None,
     /** Cycles an op without a pipe waits after an op issued to the given pipe. */
     scalarAfter: Map[Pipe, Architecture.Sourced[Int]] = Map.empty,
     /** Ops a pipe holds in its input queue besides the one it runs. A queued op starts when the pipe frees and its
@@ -1926,6 +1936,7 @@ case class Architecture(
       waveIssueCycles = waveIssueCycles.map(inherit(_)),
       branchRedirect = branchRedirect.map(inherit(_)),
       barrierSync = barrierSync.map(inherit(_)),
+      barrierSkew = barrierSkew.map(inherit(_)),
       issueOrder = issueOrder.map(inherit(_)),
       scalarCounter = scalarCounter.map(inherit(_)),
       pipeRestart = pipeRestart.view.mapValues(inherit(_)).toMap,
