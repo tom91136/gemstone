@@ -12,8 +12,9 @@ object RuleTable {
     l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer ++ groups ++
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
-    l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
-    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
+    l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
+    l2RelationalLogical ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++
+    l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -3038,6 +3039,779 @@ object RuleTable {
       Predicate.ScopeIs(Vec(Scope.Subgroup, Scope.Workgroup)),
       Environments.All,
       "SPV_KHR_subgroup_rotate: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    )
+  )
+
+  private def l2RelationalInteger: Vec[Rule] = Vec(
+    Rule(
+      "OpIEqual.IdResultType",
+      Rule.Target.Operand("OpIEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpIEqual.Operand1",
+      Rule.Target.Operand("OpIEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpIEqual.Operand2",
+      Rule.Target.Operand("OpIEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpINotEqual.IdResultType",
+      Rule.Target.Operand("OpINotEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpINotEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpINotEqual.Operand1",
+      Rule.Target.Operand("OpINotEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpINotEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpINotEqual.Operand2",
+      Rule.Target.Operand("OpINotEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpINotEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpUGreaterThan.IdResultType",
+      Rule.Target.Operand("OpUGreaterThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUGreaterThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpUGreaterThan.Operand1",
+      Rule.Target.Operand("OpUGreaterThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpUGreaterThan.Operand2",
+      Rule.Target.Operand("OpUGreaterThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpUGreaterThanEqual.IdResultType",
+      Rule.Target.Operand("OpUGreaterThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUGreaterThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpUGreaterThanEqual.Operand1",
+      Rule.Target.Operand("OpUGreaterThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpUGreaterThanEqual.Operand2",
+      Rule.Target.Operand("OpUGreaterThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpULessThan.IdResultType",
+      Rule.Target.Operand("OpULessThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpULessThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpULessThan.Operand1",
+      Rule.Target.Operand("OpULessThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpULessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpULessThan.Operand2",
+      Rule.Target.Operand("OpULessThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpULessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpULessThanEqual.IdResultType",
+      Rule.Target.Operand("OpULessThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpULessThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpULessThanEqual.Operand1",
+      Rule.Target.Operand("OpULessThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpULessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpULessThanEqual.Operand2",
+      Rule.Target.Operand("OpULessThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpULessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSGreaterThan.IdResultType",
+      Rule.Target.Operand("OpSGreaterThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSGreaterThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpSGreaterThan.Operand1",
+      Rule.Target.Operand("OpSGreaterThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSGreaterThan.Operand2",
+      Rule.Target.Operand("OpSGreaterThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSGreaterThanEqual.IdResultType",
+      Rule.Target.Operand("OpSGreaterThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSGreaterThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpSGreaterThanEqual.Operand1",
+      Rule.Target.Operand("OpSGreaterThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSGreaterThanEqual.Operand2",
+      Rule.Target.Operand("OpSGreaterThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSLessThan.IdResultType",
+      Rule.Target.Operand("OpSLessThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSLessThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpSLessThan.Operand1",
+      Rule.Target.Operand("OpSLessThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSLessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSLessThan.Operand2",
+      Rule.Target.Operand("OpSLessThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSLessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSLessThanEqual.IdResultType",
+      Rule.Target.Operand("OpSLessThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSLessThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpSLessThanEqual.Operand1",
+      Rule.Target.Operand("OpSLessThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSLessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSLessThanEqual.Operand2",
+      Rule.Target.Operand("OpSLessThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSLessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same component width, and they must have the same number of components as Result Type.\""
+    )
+  )
+
+  private def l2RelationalFloating: Vec[Rule] = Vec(
+    Rule(
+      "OpFOrdEqual.IdResultType",
+      Rule.Target.Operand("OpFOrdEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFOrdEqual.Operand1",
+      Rule.Target.Operand("OpFOrdEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdEqual.Operand2",
+      Rule.Target.Operand("OpFOrdEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordEqual.IdResultType",
+      Rule.Target.Operand("OpFUnordEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFUnordEqual.Operand1",
+      Rule.Target.Operand("OpFUnordEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordEqual.Operand2",
+      Rule.Target.Operand("OpFUnordEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdNotEqual.IdResultType",
+      Rule.Target.Operand("OpFOrdNotEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdNotEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFOrdNotEqual.Operand1",
+      Rule.Target.Operand("OpFOrdNotEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdNotEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdNotEqual.Operand2",
+      Rule.Target.Operand("OpFOrdNotEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdNotEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordNotEqual.IdResultType",
+      Rule.Target.Operand("OpFUnordNotEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordNotEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFUnordNotEqual.Operand1",
+      Rule.Target.Operand("OpFUnordNotEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordNotEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordNotEqual.Operand2",
+      Rule.Target.Operand("OpFUnordNotEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordNotEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdLessThan.IdResultType",
+      Rule.Target.Operand("OpFOrdLessThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdLessThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFOrdLessThan.Operand1",
+      Rule.Target.Operand("OpFOrdLessThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdLessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdLessThan.Operand2",
+      Rule.Target.Operand("OpFOrdLessThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdLessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordLessThan.IdResultType",
+      Rule.Target.Operand("OpFUnordLessThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordLessThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFUnordLessThan.Operand1",
+      Rule.Target.Operand("OpFUnordLessThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordLessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordLessThan.Operand2",
+      Rule.Target.Operand("OpFUnordLessThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordLessThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdGreaterThan.IdResultType",
+      Rule.Target.Operand("OpFOrdGreaterThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdGreaterThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFOrdGreaterThan.Operand1",
+      Rule.Target.Operand("OpFOrdGreaterThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdGreaterThan.Operand2",
+      Rule.Target.Operand("OpFOrdGreaterThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordGreaterThan.IdResultType",
+      Rule.Target.Operand("OpFUnordGreaterThan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordGreaterThan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFUnordGreaterThan.Operand1",
+      Rule.Target.Operand("OpFUnordGreaterThan", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordGreaterThan.Operand2",
+      Rule.Target.Operand("OpFUnordGreaterThan", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordGreaterThan: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdLessThanEqual.IdResultType",
+      Rule.Target.Operand("OpFOrdLessThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdLessThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFOrdLessThanEqual.Operand1",
+      Rule.Target.Operand("OpFOrdLessThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdLessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdLessThanEqual.Operand2",
+      Rule.Target.Operand("OpFOrdLessThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdLessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordLessThanEqual.IdResultType",
+      Rule.Target.Operand("OpFUnordLessThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordLessThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFUnordLessThanEqual.Operand1",
+      Rule.Target.Operand("OpFUnordLessThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordLessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordLessThanEqual.Operand2",
+      Rule.Target.Operand("OpFUnordLessThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordLessThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdGreaterThanEqual.IdResultType",
+      Rule.Target.Operand("OpFOrdGreaterThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdGreaterThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFOrdGreaterThanEqual.Operand1",
+      Rule.Target.Operand("OpFOrdGreaterThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFOrdGreaterThanEqual.Operand2",
+      Rule.Target.Operand("OpFOrdGreaterThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordGreaterThanEqual.IdResultType",
+      Rule.Target.Operand("OpFUnordGreaterThanEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordGreaterThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpFUnordGreaterThanEqual.Operand1",
+      Rule.Target.Operand("OpFUnordGreaterThanEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpFUnordGreaterThanEqual.Operand2",
+      Rule.Target.Operand("OpFUnordGreaterThanEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
+    )
+  )
+
+  private def l2RelationalLogical: Vec[Rule] = Vec(
+    Rule(
+      "OpLogicalEqual.IdResultType",
+      Rule.Target.Operand("OpLogicalEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpLogicalEqual.Operand1",
+      Rule.Target.Operand("OpLogicalEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalEqual: \"The type of Operand 1 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalEqual.Operand2",
+      Rule.Target.Operand("OpLogicalEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalEqual: \"The type of Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalNotEqual.IdResultType",
+      Rule.Target.Operand("OpLogicalNotEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalNotEqual: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpLogicalNotEqual.Operand1",
+      Rule.Target.Operand("OpLogicalNotEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalNotEqual: \"The type of Operand 1 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalNotEqual.Operand2",
+      Rule.Target.Operand("OpLogicalNotEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalNotEqual: \"The type of Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalOr.IdResultType",
+      Rule.Target.Operand("OpLogicalOr", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalOr: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpLogicalOr.Operand1",
+      Rule.Target.Operand("OpLogicalOr", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalOr: \"The type of Operand 1 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalOr.Operand2",
+      Rule.Target.Operand("OpLogicalOr", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalOr: \"The type of Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalAnd.IdResultType",
+      Rule.Target.Operand("OpLogicalAnd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalAnd: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpLogicalAnd.Operand1",
+      Rule.Target.Operand("OpLogicalAnd", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalAnd: \"The type of Operand 1 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalAnd.Operand2",
+      Rule.Target.Operand("OpLogicalAnd", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalAnd: \"The type of Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpLogicalNot.IdResultType",
+      Rule.Target.Operand("OpLogicalNot", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalNot: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpLogicalNot.Operand",
+      Rule.Target.Operand("OpLogicalNot", 2, "Operand", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLogicalNot: \"The type of Operand must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpAny.IdResultType",
+      Rule.Target.Operand("OpAny", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpAny: \"Result Type must be a Boolean type scalar.\""
+    ),
+    Rule(
+      "OpAny.Vector",
+      Rule.Target.Operand("OpAny", 2, "Vector", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpAny: \"Vector must be a vector of Boolean type.\""
+    ),
+    Rule(
+      "OpAll.IdResultType",
+      Rule.Target.Operand("OpAll", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpAll: \"Result Type must be a Boolean type scalar.\""
+    ),
+    Rule(
+      "OpAll.Vector",
+      Rule.Target.Operand("OpAll", 2, "Vector", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpAll: \"Vector must be a vector of Boolean type.\""
+    ),
+    Rule(
+      "OpIsNan.IdResultType",
+      Rule.Target.Operand("OpIsNan", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsNan: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpIsNan.x",
+      Rule.Target.Operand("OpIsNan", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsNan: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpIsInf.IdResultType",
+      Rule.Target.Operand("OpIsInf", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsInf: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpIsInf.x",
+      Rule.Target.Operand("OpIsInf", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsInf: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
     )
   )
 

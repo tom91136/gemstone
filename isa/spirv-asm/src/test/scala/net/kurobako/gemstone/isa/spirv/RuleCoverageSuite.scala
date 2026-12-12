@@ -121,6 +121,8 @@ class RuleCoverageSuite extends Suite {
       |%ptrPrivate = OpTypePointer Private %int
       |%ivec4 = OpTypeVector %int 4
       |%ivec2 = OpTypeVector %int 2
+      |%bvec4 = OpTypeVector %bool 4
+      |%svec4 = OpTypeVector %sint 4
       |%lvec4 = OpTypeVector %long 4
       |%vec3 = OpTypeVector %float 3
       |%mat4 = OpTypeMatrix %vec4 4
@@ -143,6 +145,8 @@ class RuleCoverageSuite extends Suite {
        |%vec3val = OpUndef %vec3
        |%ivec = OpUndef %ivec4
        |%ivec2val = OpUndef %ivec2
+       |%bval = OpUndef %bvec4
+       |%svec = OpUndef %svec4
        |%lvec4val = OpUndef %lvec4
        |%mat = OpUndef %mat4
        |%mat3val = OpUndef %mat3
@@ -1043,7 +1047,97 @@ class RuleCoverageSuite extends Suite {
         Vector("%int", "%r", "%subgroup", "%one", "%one"),
         functionTail
       )
-  ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses
+  ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses
+
+  private lazy val integerComparisons = Vector(
+    "OpIEqual",
+    "OpINotEqual",
+    "OpUGreaterThan",
+    "OpUGreaterThanEqual",
+    "OpULessThan",
+    "OpULessThanEqual",
+    "OpSGreaterThan",
+    "OpSGreaterThanEqual",
+    "OpSLessThan",
+    "OpSLessThanEqual"
+  )
+  private lazy val floatComparisons = Vector(
+    "OpFOrdEqual",
+    "OpFUnordEqual",
+    "OpFOrdNotEqual",
+    "OpFUnordNotEqual",
+    "OpFOrdLessThan",
+    "OpFUnordLessThan",
+    "OpFOrdGreaterThan",
+    "OpFUnordGreaterThan",
+    "OpFOrdLessThanEqual",
+    "OpFUnordLessThanEqual",
+    "OpFOrdGreaterThanEqual",
+    "OpFUnordGreaterThanEqual"
+  )
+
+  private lazy val logicalBinaries = Vector("OpLogicalEqual", "OpLogicalNotEqual", "OpLogicalOr", "OpLogicalAnd")
+
+  private lazy val relationalWitnesses: Map[String, Witness] =
+    (integerComparisons.map(opcode =>
+      opcode -> Witness(l2Head, opcode, Vector("%bvec4", "%r", "%ivec", "%ivec"), functionTail)
+    ) ++
+      floatComparisons.map(opcode =>
+        opcode -> Witness(l2Head, opcode, Vector("%bvec4", "%r", "%vec", "%vec"), functionTail)
+      ) ++
+      logicalBinaries.map(opcode =>
+        opcode -> Witness(l2Head, opcode, Vector("%bvec4", "%r", "%bval", "%bval"), functionTail)
+      ) ++
+      Map(
+        "OpLogicalNot" -> Witness(l2Head, "OpLogicalNot", Vector("%bvec4", "%r", "%bval"), functionTail),
+        "OpAny"        -> Witness(l2Head, "OpAny", Vector("%bool", "%r", "%bval"), functionTail),
+        "OpAll"        -> Witness(l2Head, "OpAll", Vector("%bool", "%r", "%bval"), functionTail),
+        "OpIsNan"      -> Witness(l2Head, "OpIsNan", Vector("%bvec4", "%r", "%vec"), functionTail),
+        "OpIsInf"      -> Witness(l2Head, "OpIsInf", Vector("%bvec4", "%r", "%vec"), functionTail)
+      )).toMap
+
+  private val relationalCases: Vector[Case] =
+    integerComparisons.flatMap { opcode =>
+      Vector(
+        Case(opcode, Vector(0 -> "%vec4"), Vector(s"$opcode.IdResultType")),
+        Case(opcode, Vector(2 -> "%fval"), Vector(s"$opcode.Operand1", s"$opcode.Operand2")),
+        Case(opcode, Vector(3 -> "%fval"), Vector(s"$opcode.Operand2"))
+      )
+    } ++ floatComparisons.flatMap { opcode =>
+      Vector(
+        Case(opcode, Vector(0 -> "%vec4"), Vector(s"$opcode.IdResultType")),
+        Case(opcode, Vector(2 -> "%one"), Vector(s"$opcode.Operand1", s"$opcode.Operand2")),
+        Case(opcode, Vector(3 -> "%one"), Vector(s"$opcode.Operand2"))
+      )
+    } ++ logicalBinaries.flatMap { opcode =>
+      Vector(
+        Case(
+          opcode,
+          Vector(0 -> "%int"),
+          Vector(s"$opcode.IdResultType", s"$opcode.Operand1", s"$opcode.Operand2")
+        ),
+        Case(opcode, Vector(2 -> "%one"), Vector(s"$opcode.Operand1")),
+        Case(opcode, Vector(3 -> "%one"), Vector(s"$opcode.Operand2"))
+      )
+    } ++ integerComparisons.flatMap { opcode =>
+      Vector(
+        Case(opcode, Vector(0 -> "%bool", 2 -> "%one", 3 -> "%sone"), Vector.empty),
+        Case(opcode, Vector(2 -> "%ivec", 3 -> "%svec"), Vector.empty),
+        Case(opcode, Vector(3 -> "%lvec4val"), Vector(s"$opcode.Operand2")),
+        Case(opcode, Vector(3 -> "%ivec2val"), Vector(s"$opcode.Operand2"))
+      )
+    } ++ Vector(
+      Case("OpLogicalNot", Vector(0 -> "%int"), Vector("OpLogicalNot.IdResultType", "OpLogicalNot.Operand")),
+      Case("OpLogicalNot", Vector(2 -> "%one"), Vector("OpLogicalNot.Operand")),
+      Case("OpAny", Vector(0 -> "%bvec4"), Vector("OpAny.IdResultType")),
+      Case("OpAny", Vector(2 -> "%one"), Vector("OpAny.Vector")),
+      Case("OpAll", Vector(0 -> "%bvec4"), Vector("OpAll.IdResultType")),
+      Case("OpAll", Vector(2 -> "%one"), Vector("OpAll.Vector")),
+      Case("OpIsNan", Vector(0 -> "%vec4"), Vector("OpIsNan.IdResultType")),
+      Case("OpIsNan", Vector(2 -> "%one"), Vector("OpIsNan.x")),
+      Case("OpIsInf", Vector(0 -> "%vec4"), Vector("OpIsInf.IdResultType")),
+      Case("OpIsInf", Vector(2 -> "%one"), Vector("OpIsInf.x"))
+    )
 
   private val cases: Vector[Case] = Vector(
     Case("OpIAdd", Vector(0 -> "%one"), Vector("IdResultType", "OpIAdd.IdResultType")),
@@ -1508,7 +1602,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ relationalCases
 
   test("every rule has a valid module and a module that breaks it") {
     val failures = Vector.newBuilder[String]
