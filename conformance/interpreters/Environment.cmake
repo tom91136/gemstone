@@ -1,7 +1,5 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Packages.cmake")
 
-# The interpreter builds are host executables, so the pinned release is the host
-# architecture's. The x86_64 pins are the defaults; arm64 releases exist for both.
 if(NOT CMAKE_HOST_SYSTEM_PROCESSOR)
   execute_process(COMMAND uname -m OUTPUT_VARIABLE CMAKE_HOST_SYSTEM_PROCESSOR OUTPUT_STRIP_TRAILING_WHITESPACE)
 endif()
@@ -59,7 +57,9 @@ function(conformance_interpreter_environment_key package output)
       string(APPEND definition "${relative}:${digest}\n")
     endforeach()
   endif()
-  string(APPEND definition "host=${conformance_interpreter_processor}\n")
+  if(NOT conformance_interpreter_processor MATCHES "^(x86_64|amd64)$")
+    string(APPEND definition "host=${conformance_interpreter_processor}\n")
+  endif()
   string(SHA256 digest "${definition}")
   string(SUBSTRING "${digest}" 0 16 digest)
   set(${output} "${digest}" PARENT_SCOPE)

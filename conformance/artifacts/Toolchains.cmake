@@ -20,9 +20,6 @@ conformance_context_inputs(conformance_context_inputs)
 set(conformance_cuda_11_8_architectures sm_35 sm_50 sm_60 sm_70)
 set(conformance_cuda_13_3_architectures sm_75 sm_80 sm_86 sm_87 sm_89 sm_90 sm_100 sm_103 sm_120
   sm_90a sm_100a sm_100f sm_103a sm_103f sm_120a sm_120f)
-# CUDA 11.8's image reference is a manifest list, so one reference names both the amd64 and the
-# arm64 (SBSA) image. CUDA 13.3's pinned reference is the amd64 manifest itself, so the arm64 part
-# of the same tag (13.3.0-base-ubuntu24.04) is pinned beside it.
 set(conformance_cuda_11_8_image
   "docker.io/nvidia/cuda@sha256:94fd755736cb58979173d491504f0b573247b1745250249415b07fefc738e41f")
 set(conformance_cuda_13_3_image_x86_64
@@ -84,7 +81,6 @@ if(conformance_native_architecture STREQUAL "aarch64")
   set(conformance_native_llvm_archive Linux-ARM64)
   set(conformance_native_llvm_target_triple aarch64-unknown-linux-gnu)
   set(conformance_native_llvm_host_target AArch64)
-  # NVIDIA's aarch64 toolkit is the SBSA build.
   set(conformance_native_cuda_target_triple sbsa-linux)
   set(conformance_native_ubuntu_image
     "docker.io/library/ubuntu@sha256:0441d7a15b4d567b3e581c598cea45bd2f38cb2834c3b706550c8bebf075064f")
@@ -115,9 +111,6 @@ if(conformance_native_ubuntu_image)
   list(APPEND conformance_native_toolchain_build_arguments --build-arg "UBUNTU_IMAGE=${conformance_native_ubuntu_image}")
 endif()
 
-# Every route stage takes the host platform as build arguments. x86_64 is the Containerfile's
-# default, so an x86_64 host passes nothing extra and keeps its image keys; another host passes
-# its own values, which also makes its keys distinct from the x86_64 ones.
 set(conformance_platform_build_arguments)
 if(NOT conformance_native_architecture STREQUAL "x86_64")
   list(APPEND conformance_platform_build_arguments
@@ -130,10 +123,6 @@ if(NOT conformance_native_architecture STREQUAL "x86_64")
     --build-arg "CUDA_TARGET_TRIPLE=${conformance_native_cuda_target_triple}")
 endif()
 
-# Which host architectures each vendor stack is published for, from the vendor indexes
-# (see /var/tmp/gs/t409/notes.md). A route exists on a host only when its vendor is there;
-# these sets are the one place that fact is recorded, and the stage selection above reads
-# the same architecture.
 set(conformance_vendor_platforms_cuda x86_64 aarch64)
 set(conformance_vendor_platforms_rocm x86_64)
 set(conformance_vendor_platforms_oneapi x86_64)
@@ -253,8 +242,11 @@ endfunction()
 
 function(conformance_offload_key output)
   container_stage_digest(stage "${CONFORMANCE_SOURCE_DIRECTORY}/Containerfile" llvm-offload)
-  string(SHA256 digest
-    "${conformance_clang_release};${conformance_clang_source_sha256};${conformance_native_architecture};${stage}")
+  set(definition "${conformance_clang_release};${conformance_clang_source_sha256};${stage}")
+  if(NOT conformance_native_architecture STREQUAL "x86_64")
+    string(APPEND definition ";${conformance_native_architecture}")
+  endif()
+  string(SHA256 digest "${definition}")
   string(SUBSTRING "${digest}" 0 16 digest)
   set(${output} "${conformance_clang_release}-${digest}" PARENT_SCOPE)
 endfunction()
@@ -287,9 +279,6 @@ function(conformance_offload_archive output)
   set(${output} "${archive}" PARENT_SCOPE)
 endfunction()
 
-# One definition of a route's image: its stage, repository key, build arguments and support
-# closure. The platform is a parameter of all of them, so the same call describes an x86_64 and
-# an aarch64 image, and the tag (a hash of stage and arguments) differs when the platform does.
 function(conformance_toolchain_definition backend architecture compiler lint
     stage_output key_output arguments_output support_output)
   conformance_backend_available("${backend}" available)

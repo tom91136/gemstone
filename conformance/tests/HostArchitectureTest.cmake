@@ -8,8 +8,6 @@ function(fail text)
   message(FATAL_ERROR "${text}")
 endfunction()
 
-# Routes on a host, without building anything. CMAKE_HOST_SYSTEM_PROCESSOR is empty in
-# script mode, so passing it stands in for that host.
 function(routes host output)
   execute_process(COMMAND "${CMAKE_COMMAND}" "-DCMAKE_HOST_SYSTEM_PROCESSOR=${host}"
       "-DCONFORMANCE_BUILD_PROFILE=complete" ${ARGN} -P "${artifacts}/Targets.cmake"
@@ -63,12 +61,16 @@ foreach(backend IN ITEMS hip opencl sycl levelzero openacc)
   endif()
 endforeach()
 
-# One definition per stage: the same CUDA stage takes the host's image and arguments.
 function(definition host output)
   set(script "${directory}/definition-${host}.cmake")
   file(WRITE "${script}" [=[
 include("${ARTIFACTS}/Toolchains.cmake")
 conformance_toolchain_definition(cuda sm_80 vendor FALSE stage key arguments support)
+if(conformance_platform_build_arguments)
+  message("platform=set")
+else()
+  message("platform=empty")
+endif()
 message("stage=${stage}")
 message("key=${key}")
 foreach(argument IN LISTS arguments)
@@ -100,11 +102,13 @@ foreach(argument IN ITEMS "RHEL_TRIPLE=aarch64-redhat-linux" "GNU_TRIPLE=aarch64
     fail("aarch64 CUDA stage does not pass ${argument}: ${aarch64_definition}")
   endif()
 endforeach()
-if(x86_64_definition MATCHES "TARGET_ARCH|CUDA_TARGET_TRIPLE")
-  fail("x86_64 CUDA stage gained platform arguments, so its image key would move: ${x86_64_definition}")
+if(NOT x86_64_definition MATCHES "platform=empty")
+  fail("x86_64 has platform arguments, so its image keys would move: ${x86_64_definition}")
+endif()
+if(NOT aarch64_definition MATCHES "platform=set")
+  fail("aarch64 has no platform arguments: ${aarch64_definition}")
 endif()
 
-# The exported offload archive is a shared cache, so its key is per host architecture too.
 function(offload_key host output)
   set(script "${directory}/offload-${host}.cmake")
   file(WRITE "${script}" [=[

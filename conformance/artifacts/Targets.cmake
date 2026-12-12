@@ -14,8 +14,6 @@ endif()
 if(NOT CONFORMANCE_BUILD_PROFILE MATCHES "^[A-Za-z0-9_.-]+$")
   message(FATAL_ERROR "Invalid CONFORMANCE_BUILD_PROFILE: ${CONFORMANCE_BUILD_PROFILE}")
 endif()
-# A backend named by the caller or by a machine profile must exist here or be an error; the
-# complete profile's implicit list is the one that narrows to the host instead.
 set(conformance_backend_selection_explicit FALSE)
 if(DEFINED CACHE{CONFORMANCE_BACKENDS})
   set(conformance_backend_selection_explicit TRUE)
@@ -91,7 +89,6 @@ foreach(backend IN LISTS CONFORMANCE_BACKENDS)
     list(APPEND conformance_available_backends "${backend}")
   else()
     conformance_backend_unavailable_reason("${backend}" reason)
-    # complete means every route this host has; naming a backend that cannot exist here is an error.
     if(conformance_backend_selection_explicit)
       message(FATAL_ERROR "The ${backend} backend has no route on ${conformance_native_architecture}: ${reason}")
     else()
