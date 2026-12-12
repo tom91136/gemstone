@@ -330,4 +330,23 @@ class ConversionSuite extends Suite {
       Vec(-7)
     )
   }
+
+  test("I2F byte selectors read each byte of the source signed and unsigned") {
+    val source = 0x80ff7f01L
+    for (selector <- Vec(1, 2, 3)) {
+      val byte   = ((source >>> (selector * 8)) & 0xff).toInt
+      val signed = (byte << 24) >> 24
+      val prefix = s"MOV R0, 0x${source.toHexString}\n"
+      check(
+        89,
+        s"${prefix}I2F.U8 R4, R0.B$selector\nLDC.64 R10, c[0x0][0x160]\nSTG.E [R10], R4\nEXIT",
+        Vec(java.lang.Float.floatToRawIntBits(byte.toFloat))
+      )
+      check(
+        89,
+        s"${prefix}I2F.S8 R4, R0.B$selector\nLDC.64 R10, c[0x0][0x160]\nSTG.E [R10], R4\nEXIT",
+        Vec(java.lang.Float.floatToRawIntBits(signed.toFloat))
+      )
+    }
+  }
 }
