@@ -95,7 +95,9 @@ if(conformance_native_ubuntu_image)
   list(APPEND conformance_native_toolchain_build_arguments --build-arg "UBUNTU_IMAGE=${conformance_native_ubuntu_image}")
 endif()
 set(conformance_bitwuzla_release 0.9.1)
-set(conformance_bitwuzla_release_sha256 057f1546ae2068df57beb178f3eeab1678f0e5f0c378787a05b7bb294617c9c6)
+set(conformance_bitwuzla_release_sha256_x86_64 057f1546ae2068df57beb178f3eeab1678f0e5f0c378787a05b7bb294617c9c6)
+set(conformance_bitwuzla_release_sha256_arm64 f2e9f77b5f5c5d6a7bbb2c0fbea096952f61f9fd5d387f0a06fd235f2ec0d3a1)
+set(conformance_bitwuzla_release_sha256_macos_arm64 86a6fb1af2b7cdaf3f7807662ab679088113bbf3e55d243597f98d826bcb7511)
 set(conformance_native_toolchain_image
   REPOSITORY localhost/conformance-native-toolchain
   FILE "${CONFORMANCE_SOURCE_DIRECTORY}/Containerfile"

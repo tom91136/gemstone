@@ -1241,9 +1241,12 @@ lazy val platformMatrices =
   )
 
 def platformTests(id: String, axis: VirtualAxis, others: ProjectReference*): Project =
+  platformTestsFrom(id, axis, platformMatrices, others *)
+
+def platformTestsFrom(id: String, axis: VirtualAxis, matrices: Seq[ProjectMatrix], others: ProjectReference*): Project =
   Project(id, file(s"target/platform-tests/$id"))
     .disablePlugins(Stryker4sPlugin)
-    .aggregate(platformMatrices.flatMap(_.filterProjects(Seq(axis))).map(project => LocalProject(project.id)) ++
+    .aggregate(matrices.flatMap(_.filterProjects(Seq(axis))).map(project => LocalProject(project.id)) ++
       others *)
     .settings(publish / skip := true)
 
@@ -1262,6 +1265,19 @@ lazy val testsJVM =
 lazy val testsJS = platformTests("testsJS", VirtualAxis.js)
 // a JVM suite, but it links and runs Scala Native binaries
 lazy val testsNative = platformTests("testsNative", VirtualAxis.native, toolchainCheck)
+
+lazy val testsHost =
+  platformTestsFrom(
+    "testsHost",
+    VirtualAxis.jvm,
+    platformMatrices.filterNot(project => project eq server),
+    codegenProject,
+    samples,
+    conformanceTool,
+    semanticsCheck,
+    codestyle,
+    conformance
+  )
 
 lazy val gemstone = project.in(file("."))
   .disablePlugins(Stryker4sPlugin)

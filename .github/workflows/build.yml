@@ -41,7 +41,7 @@ jobs:
     steps:
       - &free-disk
         name: Free disk space
-        if: ${{ !env.ACT }}
+        if: ${{ !env.ACT && runner.os == 'Linux' }}
         run: |
           for path in /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL; do
             echo "removing $path"
@@ -71,9 +71,10 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.local/tools
-          key: tools-make-4.4.1-ninja-1.13.2-${{ hashFiles('conformance/artifacts/Toolchains.cmake') }}
+          key: tools-${{ runner.arch }}-make-4.4.1-ninja-1.13.2-${{ hashFiles('conformance/artifacts/Toolchains.cmake') }}
       - &tools
         name: Native tools
+        if: ${{ runner.os == 'Linux' }}
         timeout-minutes: 20
         # the conformance jobserver needs make >= 4.4 and ninja >= 1.13; LLVM is the release the conformance images pin,
         # rather than apt.llvm.org, which drops out often enough to fail runs
@@ -87,11 +88,11 @@ jobs:
             curl -fsSL -o "$RUNNER_TEMP/ninja.zip" https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip
             unzip -q -o "$RUNNER_TEMP/ninja.zip" -d "$tools/bin"
           fi
-          release=$(sed -n 's/^set(conformance_clang_release \([0-9.]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
-          sha256=$(sed -n 's/^set(conformance_clang_release_sha256 \([0-9a-f]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
+          release=$(sed -n 's/^set(conformance_clang_tools_release \([0-9.]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
+          sha256=$(sed -n "s/^set(conformance_clang_tools_release_sha256_$(uname -m) \([0-9a-f]*\))$/\1/p" conformance/artifacts/Toolchains.cmake)
           llvm="$tools/llvm-$release"
           if [ ! -x "$llvm/bin/clang" ]; then
-            archive="LLVM-$release-Linux-X64"
+            archive="LLVM-$release-Linux-$([ "$(uname -m)" = aarch64 ] && echo ARM64 || echo X64)"
             curl -fsSL --retry 5 --speed-limit 102400 --speed-time 60 -o "$RUNNER_TEMP/llvm.tar.xz" \
               "https://github.com/llvm/llvm-project/releases/download/llvmorg-$release/$archive.tar.xz"
             echo "$sha256  $RUNNER_TEMP/llvm.tar.xz" | sha256sum --check --strict
@@ -115,13 +116,14 @@ jobs:
       - &toolchain-image
         name: Restore native toolchain image
         id: toolchain-image
+        if: ${{ runner.os == 'Linux' }}
         uses: actions/cache/restore@v6
         with:
           path: .cache/native-toolchain
           key: native-toolchain-${{ steps.toolchain-image-key.outputs.key }}
       - &toolchain-image-load
         name: Load native toolchain image
-        if: ${{ steps.toolchain-image.outputs.cache-hit == 'true' }}
+        if: ${{ runner.os == 'Linux' && steps.toolchain-image.outputs.cache-hit == 'true' }}
         run: zstd -dc --long=30 .cache/native-toolchain/image.tar.zst | docker load
       - &references
         name: Restore references
@@ -152,16 +154,18 @@ jobs:
       - name: Compile
         if: ${{ !cancelled() }}
         run: sbt --server --batch Test/compile explorerJS/fullLinkJS native/build conformance/conformanceHost
-      - name: Export native toolchain image
-        if: ${{ !cancelled() && steps.toolchain-image.outputs.cache-hit != 'true' }}
+      - &toolchain-image-export
+        name: Export native toolchain image
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.toolchain-image.outputs.cache-hit != 'true' }}
         run: |
           tag=$(cat target/native/container/toolchain-image 2>/dev/null) || exit 0
           docker image inspect "$tag" >/dev/null 2>&1 || exit 0
           mkdir -p .cache/native-toolchain
           docker save "$tag" | zstd -T0 -q -3 -f -o .cache/native-toolchain/image.tar.zst
           ls -l .cache/native-toolchain
-      - name: Save native toolchain image
-        if: ${{ !cancelled() && steps.toolchain-image.outputs.cache-hit != 'true' }}
+      - &toolchain-image-save
+        name: Save native toolchain image
+        if: ${{ !cancelled() && runner.os == 'Linux' && steps.toolchain-image.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
         with:
           path: .cache/native-toolchain
@@ -193,6 +197,13 @@ jobs:
         with:
           name: build
           path: target/ci/build.tar.zst
+          compression-level: 0
+      - name: Upload memory fixtures
+        if: ${{ !cancelled() && !env.ACT }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: memory-fixtures
+          path: target/native/container/rpc/memory-fixtures
           compression-level: 0
 
   resolve:
@@ -437,15 +448,27 @@ jobs:
   test:
     needs: [resolve, build]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: ${{ matrix.native && 360 || 180 }}
     strategy:
       fail-fast: false
       matrix:
-        platform: [JVM, JS, Native]
+        include:
+          - platform: JVM
+            runner: ubuntu-24.04
+          - platform: JS
+            runner: ubuntu-24.04
+          - platform: Native
+            runner: ubuntu-24.04
+          - platform: JVM
+            runner: ubuntu-24.04-arm
+            native: true
+          - platform: Host
+            runner: macos-14
     env:
       GEMSTONE_OFFLINE_ON: 1
     steps:
+      - *free-disk
       - *checkout
       - *java
       - *sbt
@@ -458,25 +481,59 @@ jobs:
       - *references
       - *dependencies
       - &download-build
-        if: ${{ !env.ACT }}
+        if: ${{ !env.ACT && runner.os == 'Linux' }}
         uses: actions/download-artifact@v8
         with:
           name: build
           path: target/ci
       - &unpack
         name: Unpack
+        if: ${{ runner.os == 'Linux' }}
         # sources older than the unpacked outputs keep CMake and Ninja from rebuilding them
         run: |
           git ls-files -z --cached --others --exclude-standard | xargs -0 touch -c -h -d "@$(git log -1 --format=%ct)"
           for archive in target/ci/*.tar.zst; do zstd -dc --long=31 "$archive" | tar -xf -; done
+      - name: Clear the x86_64 native outputs
+        if: ${{ matrix.native }}
+        run: rm -rf target/native/build target/native/container
+      - name: Download memory fixtures
+        if: ${{ matrix.native && !env.ACT }}
+        uses: actions/download-artifact@v8
+        with:
+          name: memory-fixtures
+          path: target/native/container/rpc/memory-fixtures
+      - name: Use the arm64 native build
+        if: ${{ matrix.native }}
+        run: |
+          echo "GEMSTONE_NATIVE_DIR=$GITHUB_WORKSPACE/target/native/build" >> "$GITHUB_ENV"
+          echo "GEMSTONE_PREBUILT_MEMORY_FIXTURES=$GITHUB_WORKSPACE/target/native/container/rpc/memory-fixtures" >> "$GITHUB_ENV"
+      - name: Native build and test
+        if: ${{ matrix.native }}
+        run: sbt --server --batch native/build native/test
+      - *toolchain-image-export
+      - *toolchain-image-save
+      - name: Empty native directory
+        if: ${{ matrix.platform == 'Host' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/native"
+          echo "GEMSTONE_NATIVE_DIR=$RUNNER_TEMP/native" >> "$GITHUB_ENV"
       - name: Bitwuzla
         run: |
           release=$(sed -n 's/^set(conformance_bitwuzla_release \([0-9.]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
-          sha256=$(sed -n 's/^set(conformance_bitwuzla_release_sha256 \([0-9a-f]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
-          archive=Bitwuzla-Linux-x86_64-static
+          case "${{ runner.os }}-${{ runner.arch }}" in
+            Linux-X64) archive=Bitwuzla-Linux-x86_64-static; key=x86_64 ;;
+            Linux-ARM64) archive=Bitwuzla-Linux-arm64-static; key=arm64 ;;
+            macOS-ARM64) archive=Bitwuzla-macOS-arm64-static; key=macos_arm64 ;;
+            *) echo "no Bitwuzla release for ${{ runner.os }}-${{ runner.arch }}"; exit 1 ;;
+          esac
+          sha256=$(sed -n "s/^set(conformance_bitwuzla_release_sha256_$key \([0-9a-f]*\))$/\1/p" conformance/artifacts/Toolchains.cmake)
           curl -fsSL --retry 5 -o "$RUNNER_TEMP/bitwuzla.zip" \
             "https://github.com/bitwuzla/bitwuzla/releases/download/$release/$archive.zip"
-          echo "$sha256  $RUNNER_TEMP/bitwuzla.zip" | sha256sum -c -
+          if command -v sha256sum >/dev/null; then
+            echo "$sha256  $RUNNER_TEMP/bitwuzla.zip" | sha256sum -c -
+          else
+            echo "$sha256  $RUNNER_TEMP/bitwuzla.zip" | shasum -a 256 -c -
+          fi
           unzip -q "$RUNNER_TEMP/bitwuzla.zip" -d "$RUNNER_TEMP/bitwuzla"
           echo "GEMSTONE_BITWUZLA_EXE=$RUNNER_TEMP/bitwuzla/$archive/bin/bitwuzla" >> "$GITHUB_ENV"
       - run: sbt --server --batch 'tests${{ matrix.platform }}/testFull'
