@@ -7,9 +7,11 @@ import net.kurobako.gemstone.testing.*
 class GenerateAddressLayoutSuite extends Suite {
   private val TaskSize48: Long = 1L << 48
 
-  /** The lowest address a 48-bit aarch64 kernel can place a PIE at: 2/3 of the task size less generous randomization.
-    */
-  private val Aarch64PieFloor: Long = (2L * TaskSize48) / 3 - (1L << 33)
+  /** The kernel's default randomization: 28 bits of 4 KiB pages. */
+  private val PieRandomisation: Long = 1L << (28 + 12)
+
+  /** The lowest address a 48-bit aarch64 kernel can place a PIE at by default. */
+  private val Aarch64PieFloor: Long = (2L * TaskSize48) / 3 - PieRandomisation
 
   test("every reserved range fits the 48-bit AMDGPU descriptor base") {
     for (reserved <- GenerateAddressLayout.ReservedLayouts)
@@ -31,7 +33,7 @@ class GenerateAddressLayoutSuite extends Suite {
       GenerateAddressLayout.generate(root, check = true)
       val scala  = root.resolve(GenerateAddressLayout.ScalaPath)
       val native = root.resolve(GenerateAddressLayout.NativePath)
-      assert(Files.readString(scala).contains("val Aarch64Linux48: ReservedLayout = ReservedLayout(0x100000000000L)"))
+      assert(Files.readString(scala).contains("val Aarch64Linux48: ReservedLayout = ReservedLayout(0x210000000000L)"))
       assert(Files.readString(native).contains("#if defined(__aarch64__) || defined(_M_ARM64)"))
       for (path <- List(scala, native)) {
         val original = Files.readString(path)
