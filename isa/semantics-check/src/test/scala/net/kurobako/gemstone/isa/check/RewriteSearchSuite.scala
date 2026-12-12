@@ -103,9 +103,33 @@ class RewriteSearchSuite extends Suite {
 
   test("a target without a calibrated model is reported, not estimated") {
     val window = AMDGPUWindows.of(WindowFixtures.loop, WindowFixtures.kernel, "gfx906", 8).fold(fail(_), _.head)
+    Vec("gfx906", "gfx1012").foreach { name =>
+      assertEquals(
+        RewriteSearch.amdgpu(WindowFixtures.loop, WindowFixtures.kernel, name, window, oneWave).left.map(identity),
+        Left(s"no calibrated pipeline model for $name")
+      )
+    }
+  }
+
+  test("a target is calibrated only by a probed branch redirect or issue order") {
+    val architectures = Vec(
+      Architecture.sm89,
+      Architecture.gfx1036,
+      Architecture.gfx1150,
+      Architecture.sm120,
+      Architecture.gfx906,
+      Architecture.gfx1012
+    )
     assertEquals(
-      RewriteSearch.amdgpu(WindowFixtures.loop, WindowFixtures.kernel, "gfx906", window, oneWave).left.map(identity),
-      Left("no calibrated pipeline model for gfx906")
+      architectures.map(a => a.name -> BlockRegion.calibrated(a)),
+      Vec(
+        "sm_89"   -> true,
+        "gfx1036" -> true,
+        "gfx1150" -> false,
+        "sm_120"  -> false,
+        "gfx906"  -> false,
+        "gfx1012" -> false
+      )
     )
   }
 

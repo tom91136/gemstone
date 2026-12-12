@@ -69,10 +69,12 @@ private[check] object BlockRegion {
   }
 
   /** Whether `architecture` has a probed model of its own. */
-  def calibrated(architecture: Architecture): Boolean =
-    (architecture.branchRedirect.map(_.source) ++ architecture.issueOrder.map(_.source) ++
-      architecture.pipeLatency.values.map(_.source)).exists {
+  def calibrated(architecture: Architecture): Boolean = {
+    def probed(source: Architecture.Source): Boolean = source match {
       case Architecture.Source.Probed(_, _, _, _) => true
       case _                                      => false
     }
+    architecture.branchRedirect.exists(row => probed(row.source)) ||
+    architecture.issueOrder.exists(row => probed(row.source))
+  }
 }
