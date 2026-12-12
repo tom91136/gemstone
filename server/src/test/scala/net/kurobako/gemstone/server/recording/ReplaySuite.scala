@@ -180,6 +180,23 @@ class ReplaySuite extends Suite {
     }
   }
 
+  test("a silent peer during a terminal wait reports the pending completion") {
+    temporary { file =>
+      capture(file) { w =>
+        Using.resource(w.connection(client)) { c =>
+          c.request(query); c.response(completion(2))
+        }
+      }
+      val calls = AtomicInteger()
+      val peer  = Peer((_, _, out) => if (calls.incrementAndGet() == 1) out.write(completion(1)))
+      Using.resource(peer) { peer =>
+        val error = intercept[IOException](Replay.run(Replay.Options(file, 1000), _ => peer.endpoint))
+        assert(error.getMessage.contains("completion remained pending"), error.getMessage)
+        peer.verify()
+      }
+    }
+  }
+
   test("recorded terminal failures wait through pending replies and compare the actual status") {
     temporary { file =>
       capture(file) { w =>

@@ -3,6 +3,7 @@ package net.kurobako.gemstone.server.recording
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.IOException
+import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
 import java.nio.file.Path
 import net.kurobako.gemstone.*
@@ -105,17 +106,23 @@ object Replay {
         summon[Wire.Codec[CompletionStatus]].decode(payload, ExecutionRPC.Limits).toOption
       }.flatten
     private def compare(event: Journal.Event, expected: Array[Byte], active: Active): Unit = {
+      val terminalWait = event.kind == Journal.Kind.Response && isQuery(active.request) &&
+        !completion(expected).contains(CompletionStatus.Pending)
+      def pending: IOException =
+        IOException(s"RPC replay: completion remained pending at event ${event.sequence}")
+      def read(): Array[Byte] =
+        try Frame.readResponse(active.wire.input, options.limits.maxFrameBytes.raw)
+        catch { case _: SocketTimeoutException if terminalWait => throw pending }
       @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-      var actual = Frame.readResponse(active.wire.input, options.limits.maxFrameBytes.raw)
+      var actual = read()
       if (event.kind == Journal.Kind.Response && isQuery(active.request)) {
-        if (!completion(expected).contains(CompletionStatus.Pending)) {
+        if (terminalWait) {
           val deadline = platform.monotonicNanos + options.timeoutMillis.toLong * 1000000L
           while (completion(actual).contains(CompletionStatus.Pending)) {
-            if (platform.monotonicNanos >= deadline)
-              throw IOException(s"RPC replay: completion remained pending at event ${event.sequence}")
+            if (platform.monotonicNanos >= deadline) throw pending
             Thread.sleep(1L)
             active.wire.send(identified(active.request, active.client))
-            actual = Frame.readResponse(active.wire.input, options.limits.maxFrameBytes.raw)
+            actual = read()
             polls += 1
           }
         }
