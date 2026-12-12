@@ -79,8 +79,8 @@ private object StoredAllocation {
 
     /** Drops one holder; the bytes die with the last. */
     def release(): Unit = if (holders.decrementAndGet() == 0) {
-      budget.release(charged.getAndSet(0L))
       write(0L, locks.length * 64L)(_ => live = false)
+      budget.release(charged.getAndSet(0L))
     }
 
     /** Bytes currently backed by segments. */
@@ -182,8 +182,14 @@ private object StoredAllocation {
           else {
             val length = math.min(SegmentBytes.toLong, size - (index.toLong << SegmentShift)).toInt
             if (!budget.reserve(length.toLong)) throw GuestMemoryExhausted(length.toLong)
+            val created =
+              try Array.ofDim[Byte](length)
+              catch {
+                case error: OutOfMemoryError =>
+                  budget.release(length.toLong)
+                  throw error
+              }
             charged.addAndGet(length.toLong)
-            val created = Array.ofDim[Byte](length)
             segments.set(index, created)
             created
           }

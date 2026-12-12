@@ -11,6 +11,8 @@ import scala.util.Using
 class SegmentedStorageSuite extends Suite {
   import StoredAllocation.Storage
 
+  private given CanEqual[Thread.State, Thread.State] = CanEqual.derived
+
   private val Segment = StoredAllocation.SegmentBytes.toLong
 
   private def sized(size: Long): Storage = Storage(size.unsafe[Long > 0])
@@ -80,6 +82,34 @@ class SegmentedStorageSuite extends Suite {
     stored(storage, 0L, Array[Byte](1))
     assertEquals(budget.used, 100L)
     storage.release()
+    assertEquals(budget.used, 0L)
+  }
+
+  test("the last holder returns the charge after an in-flight write completes") {
+    val budget  = MemoryBudget(100L)
+    val storage = Storage(100L.unsafe[Long > 0], budget = budget)
+    val holding = CountDownLatch(1)
+    val finish  = CountDownLatch(1)
+    val writer  = Thread(() =>
+      storage.write(0L, 1L) { _ =>
+        holding.countDown()
+        finish.await()
+        storage.copyFrom(0L, Array[Byte](1), 0, 1)
+      }
+    )
+    writer.start()
+    holding.await()
+    val releaser = Thread(() => storage.release())
+    releaser.start()
+    val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+    while (
+      releaser.getState != Thread.State.WAITING && releaser.getState != Thread.State.BLOCKED
+      && System.nanoTime() < deadline
+    )
+      Thread.onSpinWait()
+    finish.countDown()
+    writer.join()
+    releaser.join()
     assertEquals(budget.used, 0L)
   }
 
