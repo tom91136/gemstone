@@ -15,6 +15,7 @@ object GenerateSPIRVISA {
   private case class Instructions(
       grammar: Path,
       extinst: Path,
+      specification: Option[Path],
       sourceRoot: Path,
       nativeRoot: Path
   )
@@ -107,16 +108,25 @@ object GenerateSPIRVISA {
       Command("instructions", "Generate instruction sources")((
         CodegenCommand.path("grammar"),
         CodegenCommand.path("extinst-directory"),
+        Opts
+          .option[String]("specification", "Directory of the pinned SPIR-V specification documents")
+          .map(Path.of(_))
+          .orNone,
         CodegenCommand.path("generated-source-root"),
         CodegenCommand.path("generated-native-root")
-      ).mapN(Instructions(_, _, _, _)))
+      ).mapN(Instructions(_, _, _, _, _)))
     )
   )
 
   def main(arguments: Array[String]): Unit = CodegenCommand.run(command, arguments) {
-    case Instructions(grammarPath, extinstDirectory, sourceRoot, nativeRoot) =>
-      val grammar    = readGrammar(grammarPath)
-      val extended   = readExtendedInstructions(extinstDirectory)
+    case Instructions(grammarPath, extinstDirectory, specification, sourceRoot, nativeRoot) =>
+      val grammar   = readGrammar(grammarPath)
+      val extended  = readExtendedInstructions(extinstDirectory)
+      val documents = specification.fold(Map.empty[SPIRVRules.Document, SPIRVSpecification.DocumentText]) { root =>
+        SPIRVRules.Document.values.map(document =>
+          document -> SPIRVSpecification.read(root.resolve(document.path))
+        ).toMap
+      }
       val base       = sourceRoot.resolve(PackageRoot)
       val enumerants =
         grammar.kinds.toVector.filter(kind => kind.enumerants.nonEmpty && EnumerantObjects(kind.kind)).map { kind =>
@@ -135,7 +145,7 @@ object GenerateSPIRVISA {
           base.resolve("InstructionRequirements.scala") -> renderRequirements(grammar),
           base.resolve("InstructionLayout.scala")       -> renderLayout(grammar),
           base.resolve("ForwardReferences.scala")       -> renderForwardReferences(grammar),
-          base.resolve("RuleTable.scala")               -> renderRuleTable(grammar, extended),
+          base.resolve("RuleTable.scala")               -> renderRuleTable(grammar, extended, documents),
           base.resolve("Instruction.scala")             -> renderInstructions(grammar)
         ) ++ enumerants
       )
@@ -793,10 +803,15 @@ object GenerateSPIRVISA {
           |""".stripMargin
   }
 
-  private def renderRuleTable(grammar: Grammar, extended: Vector[ExtendedInstructionSet]): String = {
+  private def renderRuleTable(
+      grammar: Grammar,
+      extended: Vector[ExtendedInstructionSet],
+      documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]
+  ): String = {
     val entries   = grammar.entries.toVector.map(entry => entry.name.raw -> entry).toMap
     val kindNames = grammar.kinds.toVector.map(_.kind.raw).toSet
     checkStorageClasses(grammar)
+    if (documents.nonEmpty) checkCitations(documents)
     val parametricKinds = grammar.kinds.collect {
       case value if value.enumerants.exists(_.parameters.nonEmpty) => value.kind.raw
     }.toSet
@@ -816,12 +831,12 @@ object GenerateSPIRVISA {
       }
     }
     val kinds = SPIRVRules.kinds.collect {
-      case (kind, predicate, source) if kindNames(kind) =>
+      case (kind, predicate, citation) if kindNames(kind) =>
         renderRule(
           s"$kind",
           s"Rule.Target.Kind(OperandKind.$kind)",
           renderPredicate(predicate, None, enumerants),
-          source
+          citation.text
         )
     }
     val allFamilies = SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families
@@ -882,14 +897,17 @@ object GenerateSPIRVISA {
       )
     }
     renderRule(
-      s"${rule.set}.${rule.instruction}.${rule.operand.filterNot(_.isWhitespace)}" +
-        (if (rule.detail.isEmpty) "" else s".${rule.detail}"),
+      extendedRuleId(rule),
       s"Rule.Target.ExtInst(${Emission.literal(rule.set)}, ${Emission.literal(rule.instruction)}, " +
         s"${rule.index}, ${Emission.literal(rule.operand)}, OperandQuantifier.${rule.quantifier})",
       renderPredicate(rule.predicate, None, enumerants),
-      rule.source
+      rule.citation.text
     )
   }
+
+  private def extendedRuleId(rule: SPIRVRules.ExtInstRule): String =
+    s"${rule.set}.${rule.instruction}.${rule.operand.filterNot(_.isWhitespace)}" +
+      (if (rule.detail.isEmpty) "" else s".${rule.detail}")
 
   /** The row `RuleTable` holds for `rule`. */
   private def renderOperandRule(
@@ -920,7 +938,7 @@ object GenerateSPIRVISA {
       s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
         s"OperandQuantifier.$quantifier)",
       renderPredicate(rule.predicate, Some((entry, index)), enumerants),
-      rule.source
+      rule.citation.text
     )
   }
 
@@ -930,6 +948,16 @@ object GenerateSPIRVISA {
     }
     require(positions.size == 1, s"${entry.name} has ${positions.size} operands named $name")
     positions.head
+  }
+
+  private def checkCitations(documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]): Unit = {
+    val kindRules    = SPIRVRules.kinds.map((kind, _, citation) => kind -> citation)
+    val operandRules = (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families).flatMap(_._2).map { rule =>
+      ruleId(rule.opcode, rule.operand, rule.detail) -> rule.citation
+    }
+    val extendedRules = SPIRVRules.extended.flatMap(_._2).map(rule => extendedRuleId(rule) -> rule.citation)
+    val errors        = SPIRVSpecification.verify(kindRules ++ operandRules ++ extendedRules, documents)
+    require(errors.isEmpty, errors.mkString("the specification does not hold these quotes:\n", "\n", ""))
   }
 
   private def checkStorageClasses(grammar: Grammar): Unit =

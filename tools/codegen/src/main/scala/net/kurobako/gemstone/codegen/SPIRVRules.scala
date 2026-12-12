@@ -95,7 +95,62 @@ object SPIRVRules {
     case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])
   }
 
-  case class Rule(opcode: String, operand: String, predicate: Predicate, source: String, detail: String = "")
+  enum Document derives CanEqual {
+    case SPIRV, UntypedPointers, GlslStd450
+
+    def title: String = this match {
+      case SPIRV           => "SPIR-V 1.6 rev 8"
+      case UntypedPointers => "SPV_KHR_untyped_pointers rev 4"
+      case GlslStd450      => "GLSL.std.450"
+    }
+
+    def path: String = this match {
+      case SPIRV           => "khronos/spirv-docs/latest/SPIRV.html"
+      case UntypedPointers => "khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"
+      case GlslStd450      => "khronos/spirv-docs/latest/GLSL.std.450.html"
+    }
+  }
+
+  enum Citation derives CanEqual {
+    case Quoted(document: Document, section: String, instruction: String, quote: String)
+    case Reference(reference: String)
+
+    def text: String = this match {
+      case Quoted(document, section, instruction, quote) =>
+        val where = Vector(document.title, if (section.isEmpty) "" else s"section $section", instruction)
+          .filter(_.nonEmpty)
+          .mkString(", ")
+        s"""$where: "$quote""""
+      case Reference(reference) => reference
+    }
+  }
+
+  object Citation {
+    def quoted(document: Document, section: String, instruction: String, quote: String): Citation =
+      Quoted(document, section, instruction, quote)
+
+    def core(section: String, instruction: String, quote: String): Citation =
+      Quoted(Document.SPIRV, section, instruction, quote)
+
+    def untyped(section: String, instruction: String, quote: String): Citation =
+      Quoted(Document.UntypedPointers, section, instruction, quote)
+
+    def glsl(instruction: String, quote: String): Citation =
+      Quoted(Document.GlslStd450, "", instruction, quote)
+  }
+
+  case class Rule(opcode: String, operand: String, predicate: Predicate, citation: Citation, detail: String = "")
+
+  object Rule {
+    def apply(opcode: String, operand: String, predicate: Predicate, citation: Citation, detail: String = ""): Rule =
+      new Rule(opcode, operand, predicate, citation, detail)
+
+    def apply(opcode: String, operand: String, predicate: Predicate, reference: String): Rule =
+      new Rule(opcode, operand, predicate, Citation.Reference(reference))
+
+    def apply(opcode: String, operand: String, predicate: Predicate, reference: String, detail: String): Rule =
+      new Rule(opcode, operand, predicate, Citation.Reference(reference), detail)
+  }
 
   case class ExtInstRule(
       set: String,
@@ -104,14 +159,30 @@ object SPIRVRules {
       operand: String,
       quantifier: String,
       predicate: Predicate,
-      source: String,
+      citation: Citation,
       detail: String = ""
   )
 
-  val kinds: Vector[(String, Predicate, String)] = Vector(
-    ("IdResultType", Predicate.IsType, "SPIRV-Tools validate_id.cpp IdPass"),
-    ("IdScope", Predicate.Scope, "SPIRV-Tools validate_scopes.cpp ValidateScope"),
-    ("IdMemorySemantics", Predicate.MemorySemantics, "SPIRV-Tools validate_memory_semantics.cpp")
+  val kinds: Vector[(String, Predicate, Citation)] = Vector(
+    (
+      "IdResultType",
+      Predicate.IsType,
+      Citation.core(
+        "2.8 Types",
+        "",
+        "The Result <id> of an OpTypeXXX instruction becomes a type <id> for future use where type <id>s are needed"
+      )
+    ),
+    (
+      "IdScope",
+      Predicate.Scope,
+      Citation.core("3.2.26 Scope <id>", "", "Must be an <id> of a 32-bit integer scalar.")
+    ),
+    (
+      "IdMemorySemantics",
+      Predicate.MemorySemantics,
+      Citation.core("3.2.24 Memory Semantics <id>", "", "The value\u2019s type must be a 32-bit integer scalar.")
+    )
   )
 
   private val typeSource      = "SPIRV-Tools validate_type.cpp"

@@ -150,12 +150,15 @@ object Codegen {
       path("isa/amdgpu-asm/src/generated/test/resources/net/kurobako/gemstone/isa/amdgpu/llvm-oracle")
     ))
 
-    val spirv   = prepare(root, References.SPIRV)
-    val unified = spirv.resolve("khronos/spirv-headers/include/spirv/unified1")
-    val grammar = s"${unified.resolve("spirv.core.grammar.json")}"
+    val spirv         = prepare(root, References.SPIRV)
+    val unified       = spirv.resolve("khronos/spirv-headers/include/spirv/unified1")
+    val grammar       = s"${unified.resolve("spirv.core.grammar.json")}"
+    val specification = s"${prepare(root, References.SPIRVSpec)}"
     announce(GenerateSPIRVISA)
     GenerateSPIRVISA.main(Array(
       "instructions",
+      "--specification",
+      specification,
       grammar,
       s"$unified",
       path("isa/spirv-asm/src/generated/main/scala"),

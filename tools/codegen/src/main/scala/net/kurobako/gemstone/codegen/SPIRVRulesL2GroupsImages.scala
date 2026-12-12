@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.codegen
 
+import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.ExtInstRule
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
@@ -7,13 +8,13 @@ import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
 
 object SPIRVRulesL2GroupsImages {
 
-  private def spec(opcode: String, quote: String): String = s"SPIR-V 1.6 $opcode: \"$quote\""
+  private def spec(opcode: String, quote: String): Citation = Citation.core("", opcode, quote)
 
   private def rule(
       opcode: String,
       operand: String,
       predicate: Predicate,
-      citation: String,
+      citation: Citation,
       detail: String = ""
   ): Rule = Rule(opcode, operand, predicate, citation, detail)
 
@@ -480,7 +481,7 @@ object SPIRVRulesL2GroupsImages {
       operand,
       "One",
       predicate,
-      s"GLSL.std.450 $instruction: \"$quote\"",
+      Citation.glsl(instruction, quote),
       detail
     )
 

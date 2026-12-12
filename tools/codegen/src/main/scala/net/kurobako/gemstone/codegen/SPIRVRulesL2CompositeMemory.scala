@@ -8,11 +8,11 @@ import net.kurobako.gemstone.codegen.SPIRVRules.TypeWalk
 
 object SPIRVRulesL2CompositeMemory {
 
-  private def core(section: String, instruction: String, quote: String): String =
-    s"SPIR-V 1.6 $section $instruction: \"$quote\""
+  private def core(section: String, instruction: String, quote: String): SPIRVRules.Citation =
+    SPIRVRules.Citation.core(section, instruction, quote)
 
-  private def untyped(instruction: String, quote: String): String =
-    s"SPV_KHR_untyped_pointers rev 4, $instruction: \"$quote\""
+  private def untyped(instruction: String, quote: String, section: String = ""): SPIRVRules.Citation =
+    SPIRVRules.Citation.untyped(section, instruction, quote)
 
   private val memory    = "3.3.8"
   private val composite = "3.3.12"
@@ -78,37 +78,37 @@ object SPIRVRulesL2CompositeMemory {
     )
   )
 
-  private def untypedAccessChain(opcode: String, element: Boolean): Vector[Rule] = {
+  private def untypedAccessChain(opcode: String, cited: String, element: Boolean): Vector[Rule] = {
     val indexesFrom = if (element) 5 else 4
     Vector(
       Rule(
         opcode,
         "IdResultType",
         Predicate.TypeOf(Vector(TypeClass.UntypedPointer)),
-        untyped(opcode, "Result Type must be an OpTypeUntypedPointerKHR"),
+        untyped(cited, "Result Type must be an OpTypeUntypedPointerKHR"),
         ".Type"
       ),
       Rule(
         opcode,
         "Base Type",
         if (element) Predicate.IsType else Predicate.TypeOf(Vector(TypeClass.NonPointer)),
-        if (element) untyped("OpUntypedPtrAccessChainKHR", "It must be a type-declaration instruction")
-        else untyped(opcode, "It must be a non-pointer type-declaration instruction"),
+        if (element) untyped(cited, "It must be a type-declaration instruction")
+        else untyped(cited, "It must be a non-pointer type-declaration instruction"),
         ".Type"
       ),
-      Rule(opcode, "Base", pointer, untyped(opcode, "the type of Base must be a pointer type"), ".Type"),
+      Rule(opcode, "Base", pointer, untyped(cited, "the type of Base must be a pointer type"), ".Type"),
       Rule(
         opcode,
         "IdResultType",
         Predicate.Relation(storageClass(3)),
-        untyped(opcode, "Its Storage Class operand must be the same Storage Class as Base"),
+        untyped(cited, "Its Storage Class operand must be the same Storage Class as Base"),
         ".Storage"
       ),
       Rule(
         opcode,
         "Indexes",
         Predicate.Walk(chainIndex(2, pointee = false, indexesFrom)),
-        untyped(opcode, "Indexes walk the type hierarchy of Base Type instead of Base"),
+        untyped(cited, "Indexes walk the type hierarchy of Base Type instead of Base"),
         ".Walk"
       )
     )
@@ -263,7 +263,11 @@ object SPIRVRulesL2CompositeMemory {
         "OpCopyMemory",
         "Target",
         Predicate.Relation(TypeRelation.OneTyped(1)),
-        untyped("OpCopyMemory", "Both operands must be pointers and at least one must be an OpTypePointer type"),
+        untyped(
+          "",
+          "Both operands must be pointers and at least one must be an OpTypePointer type",
+          section = "Modifications to the SPIR-V Specification, Version 1.6"
+        ),
         ".Typed"
       ),
       Rule(
@@ -352,10 +356,10 @@ object SPIRVRulesL2CompositeMemory {
           untyped("OpUntypedVariableKHR", "It must not be Generic"),
           ".Generic"
         )
-      ) ++ untypedAccessChain("OpUntypedAccessChainKHR", element = false)
-        ++ untypedAccessChain("OpUntypedInBoundsAccessChainKHR", element = false)
-        ++ untypedAccessChain("OpUntypedPtrAccessChainKHR", element = true)
-        ++ untypedAccessChain("OpUntypedInBoundsPtrAccessChainKHR", element = true)
+      ) ++ untypedAccessChain("OpUntypedAccessChainKHR", "OpUntypedAccessChainKHR", element = false)
+        ++ untypedAccessChain("OpUntypedInBoundsAccessChainKHR", "OpUntypedAccessChainKHR", element = false)
+        ++ untypedAccessChain("OpUntypedPtrAccessChainKHR", "OpUntypedPtrAccessChainKHR", element = true)
+        ++ untypedAccessChain("OpUntypedInBoundsPtrAccessChainKHR", "OpUntypedPtrAccessChainKHR", element = true)
         ++ Vector(
           Rule(
             "OpUntypedPrefetchKHR",

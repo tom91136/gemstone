@@ -8,10 +8,11 @@ import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesL2Arithmetic {
 
-  private val arithmetic = "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions"
-  private val conversion = "SPIR-V 1.6 rev 8, section 3.3.11 Conversion Instructions"
+  private val arithmetic = "3.3.13 Arithmetic Instructions"
+  private val conversion = "3.3.11 Conversion Instructions"
 
-  private def cite(section: String, opcode: String, quote: String): String = s"""$section, $opcode: "$quote""""
+  private def cite(section: String, opcode: String, quote: String): SPIRVRules.Citation =
+    SPIRVRules.Citation.core(section, opcode, quote)
 
   private def typeIs(classes: TypeClass*): Predicate = Predicate.TypeOf(Vector(classes*))
 
@@ -93,7 +94,7 @@ object SPIRVRulesL2Arithmetic {
           cite(
             arithmetic,
             "OpSNegate",
-            "Operand's type must be a scalar or vector of integer type. It must have the same number of components " +
+            "Operand\u2019s type must be a scalar or vector of integer type. It must have the same number of components " +
               "as Result Type. The component width must equal the component width in Result Type."
           )
         ),

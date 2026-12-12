@@ -67,6 +67,8 @@ object References {
   private val HipVersionPatch     = "52802"
   private val AmdXMLVersion       = "2026_08_06"
   private val SpirvHeadersVersion = "vulkan-sdk-1.4.357.0"
+  private val SpirvDocsCommit     = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
+  private val SpirvRegistryCommit = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
   private val CudaRepository      = "https://developer.download.nvidia.com/compute/cuda/repos"
   private val CudaPackage         = CudaAPIVersion.replace('.', '-')
   private val CudaTarget          = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
@@ -428,7 +430,41 @@ object References {
     )
   )
 
-  val Bundles: Vector[Bundle] = Vector(API, CUPTIHeaders, LevelZeroSource, PTX, SASSTools, Tablegen, AMDGPU, SPIRV)
+  val SPIRVSpec: Bundle = Bundle(
+    "spirv-spec",
+    Vector(
+      Source(
+        Artifact(
+          "khronos-spirv-docs",
+          s"SPIRV-Docs-$SpirvDocsCommit.tar.gz",
+          s"https://github.com/KhronosGroup/SPIRV-Docs/archive/$SpirvDocsCommit.tar.gz",
+          "a3225cac1b8afc52f1c7d09c611ac3b0b88ed01d461da98eb3af463301e7153a"
+        ),
+        "khronos/spirv-docs",
+        s"SPIRV-Docs-$SpirvDocsCommit",
+        Vector("latest/SPIRV.html", "latest/GLSL.std.450.html", "LICENSE.adoc", "LICENSES/**")
+      ),
+      Source(
+        Artifact(
+          "khronos-spirv-registry",
+          s"SPIRV-Registry-$SpirvRegistryCommit.tar.gz",
+          s"https://github.com/KhronosGroup/SPIRV-Registry/archive/$SpirvRegistryCommit.tar.gz",
+          "82bdd57ea60e5ed4ff1e6df4e7b23b0d6566182466abc9b148c46c1cfcf40b9c"
+        ),
+        "khronos/spirv-registry",
+        s"SPIRV-Registry-$SpirvRegistryCommit",
+        Vector("extensions/KHR/SPV_KHR_untyped_pointers.asciidoc")
+      )
+    ),
+    expect = Vector(
+      Expect("khronos/spirv-docs/latest/SPIRV.html"),
+      Expect("khronos/spirv-docs/latest/GLSL.std.450.html"),
+      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc")
+    )
+  )
+
+  val Bundles: Vector[Bundle] =
+    Vector(API, CUPTIHeaders, LevelZeroSource, PTX, SASSTools, Tablegen, AMDGPU, SPIRV, SPIRVSpec)
 
   private val Client = HttpClient.newBuilder()
     .followRedirects(HttpClient.Redirect.NORMAL)
