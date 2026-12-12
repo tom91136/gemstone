@@ -426,8 +426,7 @@ private object VMFloatingCompiler {
     * encodes them as a half-width payload inside a wider field. Both carry the value, not the half-width bits the
     * conversion expects in the low half of a register.
     */
-  private def halfSource(operand: Operand, bfloat16: Boolean)(using context: VMCompilationContext): Value = {
-    import context.*
+  private def halfSource(operand: Operand, bfloat16: Boolean)(using context: VMCompilationContext): Value =
     operand match {
       case Operand.Floating(value, _, negativeZero) =>
         val bits =
@@ -437,9 +436,8 @@ private object VMFloatingCompiler {
       case Operand.FloatingBits(FloatEncoding.E8M7Imm, _, encoded) => Value.Immediate((encoded.toLong >>> 16) & 0xffffL)
       case Operand.FloatingBits(FloatEncoding.BF16Imm | FloatEncoding.F16Imm, _, encoded) =>
         Value.Immediate(encoded.toLong & 0xffffL)
-      case other => source(other)
+      case other => VMHalfCompiler.scalarHalf(other, bfloat16)
     }
-  }
 
   private def floatToInteger()(using context: VMCompilationContext): Unit = {
     import context.*

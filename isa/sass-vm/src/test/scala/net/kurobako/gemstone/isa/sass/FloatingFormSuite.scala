@@ -97,6 +97,14 @@ class FloatingFormSuite extends Suite {
     words(89, Vec(4 -> 0x3e004080L), "F2F.F32.F16 R20, R4.H1", 0x3fc00000L)
   }
 
+  test("sm_89 F2I.S16.F16.TRUNC.NTZ reads the high half under H1") {
+    words(89, Vec(4 -> 0x56403c00L), "F2I.S16.F16.TRUNC.NTZ R20, R4\nF2I.S16.F16.TRUNC.NTZ R21, R4.H1", 0x1L, 0x64L)
+  }
+
+  test("sm_89 F2I.S16.F16.TRUNC.NTZ reads a hex immediate half source") {
+    words(89, Vec(), "F2I.S16.F16.TRUNC.NTZ R20, 0x3c00", 0x1L)
+  }
+
   // The approximations agree with the correctly rounded results here.
   test("sm_89 MUFU.RCP.F16 and MUFU.TANH.F16 compute on the low half and clear the high half") {
     words(89, Vec(4 -> 0x7bfffbffL, 5 -> 0x63d01419L), "MUFU.RCP.F16 R20, R4\nMUFU.TANH.F16 R21, R5", 0x8100L, 0x1419L)

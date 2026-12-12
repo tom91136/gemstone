@@ -602,6 +602,7 @@ private object VMHalfCompiler {
     else
       operand match {
         case Operand.Integer(value) => IEEE754.doubleToBfloat16(value.toDouble).toLong & 0xffffL
+        case Operand.Bits(value, _) => value.toLong & 0xffffL
         case Operand.Floating(value, _, negativeZero) if value == BigDecimal(0) && negativeZero => 0x8000L
         case Operand.Floating(value, _, _)           => IEEE754.doubleToBfloat16(value.toDouble).toLong & 0xffffL
         case Operand.FloatingBits(_, width, encoded) =>
@@ -615,6 +616,7 @@ private object VMHalfCompiler {
   private def halfConstant(operand: Operand)(using context: VMCompilationContext): Long = {
     val bits = operand match {
       case Operand.Integer(value) => IEEE754.floatToBinary16(value.toFloat).toLong
+      case Operand.Bits(value, _) => value.toLong & 0xffffL
       case Operand.Floating(value, _, negativeZero) if value == BigDecimal(0) && negativeZero => 0x8000L
       case Operand.Floating(value, _, _)                      => IEEE754.floatToBinary16(value.toFloat).toLong
       case Operand.FloatingSymbol(FloatingConstant.INF)       => 0x7c00L
