@@ -57,9 +57,10 @@ def triton_dtype(dtype):
 class Driver:
     """Device memory through the loaded driver, without a tensor framework."""
 
-    def __init__(self, name="libcuda.so.1"):
-        self.name = name
-        self.lib = ctypes.CDLL(name)
+    def __init__(self, backend="cuda"):
+        self.backend = backend
+        self.name = "libamdhip64.so" if backend == "amd" else "libcuda.so.1"
+        self.lib = ctypes.CDLL(self.name)
 
     def symbol(self, name):
         function = getattr(self.lib, name, None)
@@ -67,7 +68,18 @@ class Driver:
             raise RuntimeError(f"{name} is missing from {self.name}")
         return function
 
+    def check(self, status, what):
+        if status != 0:
+            runtime = "HIP" if self.backend == "amd" else "CUDA"
+            raise RuntimeError(f"{what} failed: {runtime}_ERROR {status}")
+
     def init(self):
+        if self.backend == "amd":
+            self.check(self.symbol("hipInit")(0), "hipInit")
+            device = ctypes.c_int()
+            self.check(self.symbol("hipGetDevice")(ctypes.byref(device)), "hipGetDevice")
+            self.device = device.value
+            return
         self.symbol("cuInit")(0)
         device = ctypes.c_int()
         self.symbol("cuDeviceGet")(ctypes.byref(device), 0)
@@ -81,21 +93,37 @@ class Driver:
 
     def malloc(self, size):
         pointer = ctypes.c_void_p()
+        if self.backend == "amd":
+            self.check(self.symbol("hipMalloc")(ctypes.byref(pointer), ctypes.c_size_t(size)), f"hipMalloc({size})")
+            return pointer
         status = self.symbol("cuMemAlloc_v2")(ctypes.byref(pointer), ctypes.c_size_t(size))
         if status != 0:
             raise RuntimeError(f"cuMemAlloc({size}) failed: CUDA_ERROR {status}")
         return pointer
 
     def free(self, pointer):
-        self.symbol("cuMemFree_v2")(pointer)
+        if self.backend == "amd":
+            self.symbol("hipFree")(pointer)
+        else:
+            self.symbol("cuMemFree_v2")(pointer)
 
     def copy_to(self, pointer, array):
+        if self.backend == "amd":
+            self.check(
+                self.symbol("hipMemcpy")(pointer, array.ctypes.data_as(ctypes.c_void_p),
+                                        ctypes.c_size_t(array.nbytes), 1), "hipMemcpy(host to device)")
+            return
         status = self.symbol("cuMemcpyHtoD_v2")(pointer, array.ctypes.data_as(ctypes.c_void_p),
                                                ctypes.c_size_t(array.nbytes))
         if status != 0:
             raise RuntimeError(f"cuMemcpyHtoD failed: CUDA_ERROR {status}")
 
     def copy_from(self, array, pointer):
+        if self.backend == "amd":
+            self.check(
+                self.symbol("hipMemcpy")(array.ctypes.data_as(ctypes.c_void_p), pointer,
+                                        ctypes.c_size_t(array.nbytes), 2), "hipMemcpy(device to host)")
+            return
         status = self.symbol("cuMemcpyDtoH_v2")(array.ctypes.data_as(ctypes.c_void_p), pointer,
                                                ctypes.c_size_t(array.nbytes))
         if status != 0:
@@ -142,33 +170,48 @@ def launcher_path():
     raise RuntimeError("no Triton launcher library is loaded")
 
 
-def driver_entry_points():
-    backend = os.path.join(os.path.dirname(triton.__file__), "backends", "nvidia")
-    with open(os.path.join(backend, "driver.c")) as handle:
-        resolved = set(re.findall(r"defineGetFunctionHandle\(\s*get\w+\s*,\s*(\w+)\s*\)", handle.read()))
+def driver_entry_points(backend):
+    directory = os.path.join(os.path.dirname(triton.__file__), "backends", backend)
+    with open(os.path.join(directory, "driver.c")) as handle:
+        source = handle.read()
+    if backend == "amd":
+        resolved = set(re.findall(r"FOR_EACH_(?:ERR|STR)_FN\(\s*(\w+)", source))
+        prefix = "hip"
+    else:
+        resolved = set(re.findall(r"defineGetFunctionHandle\(\s*get\w+\s*,\s*(\w+)\s*\)", source))
+        prefix = "cu"
     completed = subprocess.run(["nm", "-D", "--undefined-only", launcher_path()], stdout=subprocess.PIPE,
                                stderr=subprocess.STDOUT, text=True)
     if completed.returncode != 0:
         raise RuntimeError(f"nm failed: {completed.stdout}")
-    linked = {line.split()[-1] for line in completed.stdout.splitlines() if line.split()[-1].startswith("cu")}
+    linked = {line.split()[-1] for line in completed.stdout.splitlines() if line.split()[-1].startswith(prefix)}
     return sorted(resolved | linked)
 
 
-def inventory():
-    driver = Driver()
+def inventory(backend):
+    driver = Driver(backend)
     driver.init()
     triton.runtime.driver.active.get_current_target()
+    names = driver_entry_points(backend)
     version = ctypes.c_int()
-    driver.symbol("cuDriverGetVersion")(ctypes.byref(version))
-    query = driver.symbol("cuGetProcAddress")
     missing = []
-    names = driver_entry_points()
-    for name in names:
-        result = ctypes.c_int()
-        status = query(name.encode(), ctypes.byref(ctypes.c_void_p()), version.value, 0, ctypes.byref(result))
-        if status != 0 or result.value != 0:
-            missing.append(name)
-    print(f"libcuda: driver API {version.value}")
+    if backend == "amd":
+        driver.symbol("hipRuntimeGetVersion")(ctypes.byref(version))
+        query = driver.symbol("hipGetProcAddress")
+        for name in names:
+            status = query(name.encode(), ctypes.byref(ctypes.c_void_p()), version.value, 0, None)
+            if status != 0:
+                missing.append(name)
+        print(f"libamdhip64: driver API {version.value}")
+    else:
+        driver.symbol("cuDriverGetVersion")(ctypes.byref(version))
+        query = driver.symbol("cuGetProcAddress")
+        for name in names:
+            result = ctypes.c_int()
+            status = query(name.encode(), ctypes.byref(ctypes.c_void_p()), version.value, 0, ctypes.byref(result))
+            if status != 0 or result.value != 0:
+                missing.append(name)
+        print(f"libcuda: driver API {version.value}")
     print(f"entry points called by triton: {len(names)}")
     print(f"missing entry points called by triton: {len(missing)}")
     for name in missing:
@@ -189,8 +232,8 @@ def vector_add_kernel(x_ptr, y_ptr, output_ptr, n_elements, BLOCK_SIZE: tl.const
     tl.store(output_ptr + offsets, x + y, mask=mask)
 
 
-def tutorial_vector_add():
-    driver = Driver()
+def tutorial_vector_add(backend):
+    driver = Driver(backend)
     driver.init()
     size = 4096
     x = np.arange(size, dtype=np.float32)
@@ -224,8 +267,8 @@ def softmax_kernel(output_ptr, input_ptr, input_row_stride, output_row_stride, n
         tl.store(output_ptrs, softmax_output, mask=mask)
 
 
-def tutorial_softmax():
-    driver = Driver()
+def tutorial_softmax(backend):
+    driver = Driver(backend)
     driver.init()
     rows, columns = 182, 781
     rng = np.random.default_rng(0)
@@ -273,8 +316,8 @@ def matmul_kernel(a_ptr, b_ptr, c_ptr, M, N, K, stride_am, stride_ak, stride_bk,
     tl.store(c_ptrs, c, mask=c_mask)
 
 
-def tutorial_matmul():
-    driver = Driver()
+def tutorial_matmul(backend):
+    driver = Driver(backend)
     driver.init()
     size, block_m, block_n, block_k, group = 128, 32, 32, 32, 8
     rng = np.random.default_rng(0)
@@ -406,6 +449,7 @@ def run_batch(cases_path):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("backend", nargs="?", default="cuda", choices=["cuda", "amd"])
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--case")
     parser.add_argument("--batch")
@@ -429,9 +473,9 @@ def main():
         parser.error("--case is required unless --list or --batch is given")
     try:
         if arguments.case == "inventory":
-            inventory()
+            inventory(arguments.backend)
         elif arguments.case in TUTORIALS:
-            TUTORIALS[arguments.case]()
+            TUTORIALS[arguments.case](arguments.backend)
         else:
             run_pytest(arguments.case)
     except SystemExit:

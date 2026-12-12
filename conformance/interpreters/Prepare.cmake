@@ -192,6 +192,7 @@ foreach(package IN LISTS selected_packages)
           "${environment}"
           "cpython-${conformance_python_release}"
           "${offline}"
+          "${conformance_interpreter_package_${package}_no_dependencies}"
         COMMAND_ERROR_IS_FATAL ANY
       )
     else()

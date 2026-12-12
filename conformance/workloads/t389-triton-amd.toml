@@ -1,0 +1,4 @@
+# T389: Triton on the AMD backend of the hip route, starting with the inventory and tutorial kernels.
+extends = "interpreters"
+include_programs = ['python_triton_amd']
+include_cases = ['inventory', 'tutorial/*', 'unit/*']

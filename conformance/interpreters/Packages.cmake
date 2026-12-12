@@ -1,6 +1,6 @@
 # Interpreter-hosted packages. An environment is keyed by its lock file and shared by every route with a matching
 # backend; a package contributes one `cases` test program per entry in its program list.
-set(conformance_interpreter_packages numba nvml triton cupy amdsmi julia-cuda julia-amdgpu julia-oneapi)
+set(conformance_interpreter_packages numba nvml triton triton-amd cupy amdsmi julia-cuda julia-amdgpu julia-oneapi)
 
 set(conformance_interpreter_package_numba_language python)
 set(conformance_interpreter_package_numba_backend cuda)
@@ -32,6 +32,13 @@ set(conformance_interpreter_package_triton_tests
   test_utils.py
   tools/test_linear_layout.py
   tools/test_stable_toposort.py)
+set(conformance_interpreter_package_triton-amd_language python)
+set(conformance_interpreter_package_triton-amd_backend hip)
+set(conformance_interpreter_package_triton-amd_environment python/requirements-triton-amd.txt)
+set(conformance_interpreter_package_triton-amd_python_directory "cpython-${conformance_python_release}")
+set(conformance_interpreter_package_triton-amd_programs python_triton_amd)
+set(conformance_interpreter_package_triton-amd_no_dependencies 1)
+set(conformance_interpreter_package_triton-amd_tests ${conformance_interpreter_package_triton_tests})
 set(conformance_interpreter_package_amdsmi_language python)
 set(conformance_interpreter_package_amdsmi_backend hip)
 set(conformance_interpreter_package_amdsmi_environment python/requirements-amdsmi.txt)
@@ -72,6 +79,9 @@ set(conformance_interpreter_program_python_nvml_timeout 300)
 
 set(conformance_interpreter_program_python_triton_script python/triton_cases.py)
 set(conformance_interpreter_program_python_triton_timeout 1800)
+set(conformance_interpreter_program_python_triton_amd_script python/triton_cases.py)
+set(conformance_interpreter_program_python_triton_amd_arguments amd)
+set(conformance_interpreter_program_python_triton_amd_timeout 1800)
 set(conformance_interpreter_program_python_amdsmi_script python/amdsmi_cases.py)
 set(conformance_interpreter_program_python_amdsmi_timeout 300)
 
@@ -107,7 +117,7 @@ set(conformance_interpreter_program_julia_tests_oneapi_timeout ${conformance_jul
 
 # Programs are listed in the order their cases run: an inventory first, then the benchmark, then package suites.
 set(conformance_interpreter_programs
-  python_numba python_nvml python_triton python_cupy python_amdsmi
+  python_numba python_nvml python_triton python_triton_amd python_cupy python_amdsmi
   julia_babelstream_cuda julia_tests_cuda
   julia_babelstream_amdgpu julia_tests_amdgpu
   julia_babelstream_oneapi julia_tests_oneapi)

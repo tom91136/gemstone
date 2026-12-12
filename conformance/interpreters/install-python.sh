@@ -8,6 +8,7 @@ key=$3
 requirements=$4
 python_directory=$5
 offline=$6
+no_dependencies=${7:-0}
 
 interpreter="$cache/$python_directory/bin/python3"
 if [ ! -x "$interpreter" ]; then
@@ -24,7 +25,9 @@ if [ ! -f "$wheels/.complete" ]; then
   fi
   rm -rf "$wheels"
   mkdir -p "$wheels"
-  PIP_DISABLE_PIP_VERSION_CHECK=1 "$interpreter" -m pip download --only-binary=:all: --require-hashes \
+  dependency_option=
+  [ "$no_dependencies" = "1" ] && dependency_option=--no-deps
+  PIP_DISABLE_PIP_VERSION_CHECK=1 "$interpreter" -m pip download --only-binary=:all: --require-hashes $dependency_option \
     --no-cache-dir --dest "$wheels" -r "$requirements"
   touch "$wheels/.complete"
 fi
