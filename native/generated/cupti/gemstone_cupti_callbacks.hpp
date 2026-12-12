@@ -3163,6 +3163,11 @@ struct cuModuleLoadFatBinary_params {
   const void *fatCubin;
 };
 
+struct cuModuleLoad_params {
+  CUmodule *module;
+  const char *fname;
+};
+
 struct cuModuleUnload_params {
   CUmodule hmod;
 };

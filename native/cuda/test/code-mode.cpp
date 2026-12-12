@@ -4,7 +4,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <functional>
+#include <ios>
 #include <optional>
 #include <string>
 #include <thread>
@@ -376,6 +379,31 @@ TEST_CASE("CUDA linked-binary wrappers keep an executable cubin over metadata st
   REQUIRE(cuModuleLoadData(&module, &wrapper) == CUDA_SUCCESS);
   CHECK(fixture.lastProgramImage() == executable);
   REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA loads a module from a cubin file", "[cuda][code-mode]") {
+  gemstone_test::RpcFixture fixture;
+  const auto endpoint = fixture.endpoint();
+  const gemstone_test::Environment rpcEndpoint(gemstone::environment::RpcEndpoint, endpoint.c_str());
+  const gemstone_test::Environment rpcClient(gemstone::environment::RpcClientId, "42");
+  const gemstone_test::Environment targetArch(gemstone::environment::TargetArch, "compute_89");
+  const gemstone_test::Environment codeMode(gemstone::environment::CudaCodeMode, "sass");
+  REQUIRE(cuInit(0) == CUDA_SUCCESS);
+  CUcontext context = nullptr;
+  REQUIRE(cuCtxCreate_v2(&context, 0, 0) == CUDA_SUCCESS);
+
+  const auto cubin = executableCubin();
+  const auto path = std::filesystem::temp_directory_path() / "gemstone-cuda-module-load.cubin";
+  {
+    std::ofstream file(path, std::ios::binary);
+    file.write(reinterpret_cast<const char *>(cubin.data()), static_cast<std::streamsize>(cubin.size()));
+  }
+  CUmodule module = nullptr;
+  REQUIRE(cuModuleLoad(&module, path.c_str()) == CUDA_SUCCESS);
+  CHECK(fixture.lastProgramImage() == cubin);
+  REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
+  std::filesystem::remove(path);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 

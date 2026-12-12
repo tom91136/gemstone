@@ -226,6 +226,7 @@ CUresult gemstone_boundary_cuModuleGetGlobal_v2(CUdeviceptr *, size_t *, CUmodul
 CUresult gemstone_boundary_cuModuleGetLoadingMode(CUmoduleLoadingMode *) noexcept __asm__("cuModuleGetLoadingMode") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuModuleGetSurfRef(CUsurfref *, CUmodule, const char *) noexcept __asm__("cuModuleGetSurfRef") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuModuleGetTexRef(CUtexref *, CUmodule, const char *) noexcept __asm__("cuModuleGetTexRef") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuModuleLoad(CUmodule *, const char *) noexcept __asm__("cuModuleLoad") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuModuleLoadData(CUmodule *, const void *) noexcept __asm__("cuModuleLoadData") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuModuleLoadDataEx(CUmodule *, const void *, unsigned int, CUjit_option *, void **) noexcept __asm__("cuModuleLoadDataEx") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuModuleLoadFatBinary(CUmodule *, const void *) noexcept __asm__("cuModuleLoadFatBinary") GEMSTONE_PUBLIC_API;

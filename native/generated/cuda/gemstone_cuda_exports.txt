@@ -444,7 +444,7 @@ cuModuleGetGlobal_v2	boundary
 cuModuleGetLoadingMode	boundary
 cuModuleGetSurfRef	boundary
 cuModuleGetTexRef	boundary
-cuModuleLoad	stub
+cuModuleLoad	boundary
 cuModuleLoadData	boundary
 cuModuleLoadDataEx	boundary
 cuModuleLoadFatBinary	boundary

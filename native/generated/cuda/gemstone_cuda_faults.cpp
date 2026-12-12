@@ -446,6 +446,8 @@ CUresult gemstone_fault_cuModuleGetSurfRef(CUsurfref *, CUmodule, const char *) 
 CUresult gemstone_fault_cuModuleGetSurfRef(CUsurfref *, CUmodule, const char *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuModuleGetTexRef(CUtexref *, CUmodule, const char *) __asm__(GEMSTONE_FAULT_LABEL "cuModuleGetTexRef");
 CUresult gemstone_fault_cuModuleGetTexRef(CUtexref *, CUmodule, const char *) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuModuleLoad(CUmodule *, const char *) __asm__(GEMSTONE_FAULT_LABEL "cuModuleLoad");
+CUresult gemstone_fault_cuModuleLoad(CUmodule *, const char *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuModuleLoadData(CUmodule *, const void *) __asm__(GEMSTONE_FAULT_LABEL "cuModuleLoadData");
 CUresult gemstone_fault_cuModuleLoadData(CUmodule *, const void *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuModuleLoadDataEx(CUmodule *, const void *, unsigned int, CUjit_option *, void **) __asm__(GEMSTONE_FAULT_LABEL "cuModuleLoadDataEx");

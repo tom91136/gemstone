@@ -224,6 +224,7 @@ CUresult cuModuleGetGlobal_v2(CUdeviceptr *, size_t *, CUmodule, const char *) _
 CUresult cuModuleGetLoadingMode(CUmoduleLoadingMode *) __asm__("gemstone_impl_cuModuleGetLoadingMode");
 CUresult cuModuleGetSurfRef(CUsurfref *, CUmodule, const char *) __asm__("gemstone_impl_cuModuleGetSurfRef");
 CUresult cuModuleGetTexRef(CUtexref *, CUmodule, const char *) __asm__("gemstone_impl_cuModuleGetTexRef");
+CUresult cuModuleLoad(CUmodule *, const char *) __asm__("gemstone_impl_cuModuleLoad");
 CUresult cuModuleLoadData(CUmodule *, const void *) __asm__("gemstone_impl_cuModuleLoadData");
 CUresult cuModuleLoadDataEx(CUmodule *, const void *, unsigned int, CUjit_option *, void **) __asm__("gemstone_impl_cuModuleLoadDataEx");
 CUresult cuModuleLoadFatBinary(CUmodule *, const void *) __asm__("gemstone_impl_cuModuleLoadFatBinary");

@@ -2964,6 +2964,20 @@ CUresult gemstone_boundary_cuModuleGetTexRef(CUtexref * p0, CUmodule p1, const c
   }
 }
 
+CUresult gemstone_boundary_cuModuleLoad(CUmodule * p0, const char * p1) noexcept {
+  gemstone::cuda::cupti::cuModuleLoad_params params{.module = p0, .fname = p1};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuModuleLoad, &params};
+  try {
+    const CUresult status = cuModuleLoad(p0, p1);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 CUresult gemstone_boundary_cuModuleLoadData(CUmodule * p0, const void * p1) noexcept {
   gemstone::cuda::cupti::cuModuleLoadData_params params{.module = p0, .image = p1};
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuModuleLoadData, &params};

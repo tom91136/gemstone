@@ -6403,6 +6403,18 @@ cudaError_t cudaGetChannelDesc(cudaChannelFormatDesc *desc, cudaArray_const_t ar
   return cudaSuccess;
 }
 
+CUresult cuModuleLoad(CUmodule *module, const char *fname) {
+  if (!module || !fname) return CUDA_ERROR_INVALID_VALUE;
+  std::ifstream file(fname, std::ios::binary | std::ios::ate);
+  if (!file) return CUDA_ERROR_FILE_NOT_FOUND;
+  const auto size = static_cast<std::streamsize>(file.tellg());
+  if (size <= 0) return CUDA_ERROR_INVALID_IMAGE;
+  std::vector<char> image(static_cast<size_t>(size) + 1);
+  file.seekg(0);
+  if (!file.read(image.data(), size)) return CUDA_ERROR_UNKNOWN;
+  return loadModuleImage(module, image.data());
+}
+
 CUresult cuModuleLoadData(CUmodule *module, const void *image) { return loadModule(module, image, false); }
 
 CUresult cuModuleLoadDataEx(CUmodule *module, const void *image, unsigned count, CUjit_option *options, void **values) {
