@@ -12,11 +12,11 @@ The emulator itself is host-independent. The ISA VMs are pure Scala, and no Scal
 
 ### Build and toolchain
 
-- `build.sbt:871` and `build.sbt:897` pass `native/toolchains/linux-x86_64-libcxx.cmake` and its ASan variant to the native build. That file sets `CMAKE_SYSTEM_PROCESSOR x86_64` (`native/toolchains/linux-x86_64-libcxx.cmake:2`) and `--target=x86_64-linux-gnu` (`:11`).
-- The native toolchain image is the `native-toolchain` stage of `conformance/Containerfile`. It unpacks `LLVM-...-Linux-X64.tar.xz` (`conformance/Containerfile:185`) and keeps only the `x86_64-unknown-linux-gnu` target (`:196`), copies the x86_64 sysroot (`:198`), and builds hermetic libc++ with `-DCMAKE_C_COMPILER_TARGET=x86_64-linux-gnu` (`:209`).
-- The sysroot stage installs AlmaLinux 8 with `RHEL_TRIPLE=x86_64-redhat-linux` and `GNU_TRIPLE=x86_64-linux-gnu` (`conformance/Containerfile:105-106`), and the GCC links under `/opt/sysroot/usr/lib/gcc` assume those triples (`:130-133`).
-- The container CMake download is the `linux-x86_64` archive (`conformance/Containerfile:19-20`, `:65-70`).
-- `native/cmake/Tools.cmake` downloads amd64 `.deb` packages for the discovery tests, for example `rocminfo` (`:48`), `nvidia-smi` (`:57`), and `xpumanager` (`:69`), and searches `/usr/lib/x86_64-linux-gnu` (`:136`).
+- `build.sbt:879` and `build.sbt:905` pass `native/toolchains/linux-<arch>-libcxx.cmake` and its ASan variant to the native build, chosen by `os.arch`. That file sets `CMAKE_SYSTEM_PROCESSOR` to the host architecture (`native/toolchains/linux-x86_64-libcxx.cmake:2`) and `--target=<host triple>` (`:11`).
+- The native toolchain image is the `native-toolchain-base` stage of `conformance/Containerfile`, extended by `native-toolchain-x86_64` (which adds the oneAPI OpenCL compiler) or `native-toolchain-aarch64`. It unpacks `LLVM-...-Linux-X64.tar.xz` (or `Linux-ARM64` on aarch64) (`conformance/Containerfile:196`) and keeps only the host target (`:209`), copies the host sysroot (`:211`), and builds hermetic libc++ with `-DCMAKE_C_COMPILER_TARGET=<host triple>` (`:225`).
+- The sysroot stage installs AlmaLinux 8 for the `RHEL_TRIPLE` and `GNU_TRIPLE` build arguments, which default to x86_64 (`conformance/Containerfile:112-113`), and the GCC links under `/opt/sysroot/usr/lib/gcc` assume those triples (`:138-140`).
+- The container CMake download is the `linux-x86_64` or `linux-aarch64` archive, chosen by `TARGET_ARCH` (`conformance/Containerfile:19-21`, `:69-76`).
+- `native/cmake/Tools.cmake` downloads amd64 `.deb` packages for the discovery tests on x86_64 hosts, for example `rocminfo` (`:54`), `nvidia-smi` (`:63`), and `xpumanager` (`:75`), and searches `/usr/lib/x86_64-linux-gnu` (`:152`).
 - CI runs every job on `ubuntu-24.04` (`.github/workflows/build.yml:39`), and the Bitwuzla download is `Bitwuzla-Linux-x86_64-static` (`.github/workflows/build.yml:476`).
 
 ### Codegen
@@ -116,13 +116,14 @@ The host architecture should be a parameter of the toolchain, not a fork of the 
 
 - Done: the `conformance/Containerfile` stages take the sysroot triple (`RHEL_TRIPLE`, `GNU_TRIPLE`), the LLVM release archive (`LLVM_ARCHIVE`, `LLVM_TARGET_TRIPLE`), the libc++ compiler target, and the CMake archive (`TARGET_ARCH`) as build arguments, and `Toolchains.cmake` maps the host architecture to each of them, so the architecture keys the image tag. The oneAPI OpenCL compiler is x86_64 only, so only the x86_64 stage (`native-toolchain-x86_64`) copies it on top of `native-toolchain-base`; aarch64 uses `native-toolchain-aarch64`. `native/toolchains/linux-aarch64-libcxx{,-asan}.cmake` exist and `build.sbt` picks the toolchain file by `os.arch`.
 - Measured on orangepi6plus: the aarch64 image builds in 1141 s and is 2.25 GB (2249722690 bytes).
+- x86_64 is unchanged: the image still builds, `native/test` passes all 696 cases, and `native/codestyleLint` is clean.
 - Remaining: the conformance stages are still x86_64 only, which step 4 covers.
 
 ### 3. Linux aarch64 native build and tests (medium, about 1 week)
 
 - Done: `native/` configures, builds, and runs `native/test` with the shipped aarch64 toolchain (Clang 23, hermetic libc++, AlmaLinux 8 sysroot) on orangepi6plus. The pinned vendor discovery tools are amd64 packages, so `native/cmake/Tools.cmake` fetches them only on x86_64 and the tests report the omission as a capability gap on other architectures.
 - Measured: 694 cases, 336 passed, 21 skipped, 337 failed. The failures have one root cause, the guest address layout: the shims reserve `[0x800000000000, 0x1000000000000)`, and a 48-bit aarch64 address space places the executable itself (`0xaaaa...`), the loader and the stack inside that range, so `reserveLayout` reports `guest address range [0x800000000000, 0x1000000000000) is already mapped in this process` and every runtime test that opens an RPC connection fails. The layout assumes a larger address space (the code comments name aarch64 with 52-bit addresses); this kernel uses 48 bits.
-- Remaining: a per-architecture address layout, and an aarch64 OpenCL compiler for the `opencl-compiler` tests, which currently fall back to the image's Clang 23 SPIR-V backend.
+- Remaining: an address layout that fits a 48-bit aarch64 host (the lead recommends deriving it from the host's virtual address size at runtime), and an aarch64 OpenCL compiler for the `opencl-compiler` tests, which currently fall back to the image's Clang 23 SPIR-V backend.
 
 ### 4. Linux aarch64 conformance (large, about 4 to 8 weeks)
 
