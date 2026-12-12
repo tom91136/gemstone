@@ -24,6 +24,14 @@ class HostMemoryExecutionSuite extends Suite {
   private val Booleans       = List(false, true)
   private val PointerOffsets = List(0L, 8L)
 
+  private val pageSize                             = PlatformPageSize.bytes
+  private val pageShift                            = java.lang.Integer.numberOfTrailingZeros(pageSize)
+  private def pageOf(address: Long): Long          = address & -pageSize.toLong
+  private def page(address: Long): HostMemoryRange =
+    HostMemoryRange(GuestAddress(pageOf(address)), pageSize.unsafe[Int > 0])
+  private def covers(range: HostMemoryRange, address: Long): Boolean =
+    range.address.raw <= address && address < range.address.raw + range.size.raw
+
   private def encoded(value: Long, size: Int in 0 ~ 8): Vec[Byte] =
     LittleEndian.toVec(value, size)
   private def scalar(value: Long, size: Int in 0 ~ 8 = 8): KernelTask.Argument =
@@ -120,9 +128,10 @@ class HostMemoryExecutionSuite extends Suite {
           batches += 1
           val replies = batch.reads.flatMap { range =>
             native ++= beforeRead(range, native)
-            val knownPages = native.keys.view.map(_ >>> 12).toSet
-            val mapped     = (0 until range.size).map(index => knownPages.contains((range.address.raw + index) >>> 12))
-            val runs       = Vector.unfold(0) { from =>
+            val base   = range.address.raw
+            val known  = native.keys.view.map(_ >>> pageShift).toSet
+            val mapped = (0 until range.size).map(index => known.contains((base + index) >>> pageShift))
+            val runs   = Vector.unfold(0) { from =>
               val start = mapped.indexOf(true, from)
               if (start < 0) None
               else {
@@ -166,7 +175,7 @@ class HostMemoryExecutionSuite extends Suite {
     val host                     = (0 until 32).flatMap(i => bytes(0x1000L + i * stride * 4, i, 4)).toMap
     val (reads, writes, batches) = run(source, 32, Vec(scalar(0x1000), scalar(0x8000), scalar(stride, 4)), host)
     assertEquals(batches, 1)
-    assertEquals(reads, Vector(HostMemoryRange(GuestAddress(0x1000L), 4096)))
+    assertEquals(reads, Vector(page(0x1000L)))
     assertEquals(writes, (0 until 32).flatMap(i => bytes(0x8000L + i * stride * 4, i + 1, 4)).toMap)
   }
 
@@ -182,11 +191,11 @@ class HostMemoryExecutionSuite extends Suite {
       }"""
     val indices = (0 until 32).map(i => ((i * 13) % 7) * 17)
     val host    = indices.zipWithIndex.flatMap((value, i) => bytes(0x1000L + i * 4, value, 4)).toMap ++
-      indices.distinct.flatMap(i => bytes(0x4000L + i * 4, i + 9, 4)).toMap
-    val (reads, writes, batches) = run(source, 32, Vec(scalar(0x1000), scalar(0x4000), scalar(0x8000)), host)
+      indices.distinct.flatMap(i => bytes(0x40000L + i * 4, i + 9, 4)).toMap
+    val (reads, writes, batches) = run(source, 32, Vec(scalar(0x1000), scalar(0x40000), scalar(0x8000)), host)
     assertEquals(batches, 2)
-    assertEquals(reads.map(_.address.raw).sorted, Vector(0x1000L, 0x4000L))
-    assertEquals(reads.map(_.size.raw).sum, 2 * 4096)
+    assertEquals(reads.map(_.address.raw).sorted, Vector(pageOf(0x1000L), pageOf(0x40000L)))
+    assertEquals(reads.map(_.size.raw).sum, 2 * pageSize)
     assertEquals(writes, indices.zipWithIndex.flatMap((value, i) => bytes(0x8000L + i * 4, value + 9, 4)).toMap)
   }
 
@@ -458,14 +467,14 @@ class HostMemoryExecutionSuite extends Suite {
       Vec.empty,
       bytes(0x1000, 1, 4) ++ bytes(0x8000, 0, 8),
       beforeRead = (range, _) =>
-        if (range.address.raw == 0x1000L) {
+        if (covers(range, 0x1000L)) {
           reads += range; bytes(address = 0x1000, value = if (reads.size == 1) 11 else 23, 4)
         } else Map.empty,
       beforeSync = (sync, _) => { syncs += sync; Map.empty }
     )
     assertEquals(
       reads.toVector,
-      Vector(HostMemoryRange(GuestAddress(0x1000L), 4096), HostMemoryRange(GuestAddress(0x1000L), 4))
+      Vector(page(0x1000L), HostMemoryRange(GuestAddress(0x1000L), 4))
     )
     assertEquals(syncs.flatMap(_.atomic).toVector, Vector.empty)
     assertEquals(writes, bytes(address = 0x8000, value = 11, 4) ++ bytes(address = 0x8004, value = 23, 4))
@@ -524,7 +533,7 @@ class HostMemoryExecutionSuite extends Suite {
       beforeSync = (sync, _) => { syncs += sync; Map.empty }
     )
     assertEquals(syncs.flatMap(_.atomic).toVector, Vector.empty)
-    assertEquals(reads.map(_.size.raw).sum, 4096)
+    assertEquals(reads.map(_.size.raw).sum, pageSize)
     assertEquals(writes, (0 until 32).map(lane => bytes(0x8000L + lane * 4L, lane + 100L, 4)).reduce(_ ++ _))
   }
 
@@ -551,7 +560,7 @@ class HostMemoryExecutionSuite extends Suite {
         Map.empty
       }
     )
-    assertEquals(reads.toVector, Vector(HostMemoryRange(GuestAddress(0x100001000L), 4096)))
+    assertEquals(reads.toVector, Vector(page(0x100001000L)))
     assertEquals(writes, bytes(address = 0x100002000L, value = 41, 4))
   }
 
@@ -572,7 +581,7 @@ class HostMemoryExecutionSuite extends Suite {
       bytes(0x100001000L, 0x66554433L, 4) ++ bytes(0x100002000L, 0, 4),
       beforeSync = (sync, _) => { syncs += sync; Map.empty }
     )
-    assertEquals(reads.map(_.size.raw), Vector(4096, 2))
+    assertEquals(reads.map(_.size.raw), Vector(pageSize, 2))
     assertEquals(syncs.flatMap(_.atomic.map(_.size)).toVector, Vector.empty)
     assertEquals(syncs.flatMap(_.atomicStores.map(_.size)).toVector, Vector[Int in (1, 2, 4, 8)](1, 2))
     assert(syncs.forall(_.relaxed))
@@ -648,7 +657,7 @@ class HostMemoryExecutionSuite extends Suite {
       }
     )
     assertEquals(fences.size, 1, "fence must publish preceding writes before execution proceeds")
-    assertEquals(reads.count(_.address.raw == 0x1000L), 2, "fence must invalidate cached host reads")
+    assertEquals(reads.count(covers(_, 0x1000L)), 2, "fence must invalidate cached host reads")
     assertEquals(
       writes,
       (if (writeBefore) bytes(address = 0x8000, value = 7, 4) else Map.empty[Long, Byte]) ++
@@ -908,7 +917,7 @@ class HostMemoryExecutionSuite extends Suite {
     val (reads, writes, batches) =
       runImage(ProgramEncoding.SPIRVOpenCLCompute, image, 32, Vec(scalar(0x1000), scalar(0x8000)), host)
     assertEquals(batches, 1)
-    assertEquals(reads, Vector(HostMemoryRange(GuestAddress(0x1000L), 4096)))
+    assertEquals(reads, Vector(page(0x1000L)))
     assertEquals(writes, (0 until 32).flatMap(i => bytes(0x8000L + i * stride * 4, i + 17, 4)).toMap)
   }
 }
