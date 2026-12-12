@@ -278,11 +278,12 @@ object Cubin {
                           },
                           "cubin address relocation requires an address operand"
                         )
+                        displacement <- sharedOffset(module, kernel, shared, relocation.addend.getOrElse(0L))
                       } yield TextRelocation(
                         kernel.name,
                         0L,
                         high = false,
-                        displacement = Some(shared.value + relocation.addend.getOrElse(0L)),
+                        displacement = Some(displacement),
                         replace = relocation.addend.nonEmpty,
                         operand = Option.when(relocation.kind.raw == RelocationKind.SharedCopyDisplacement)(0)
                       )
@@ -324,21 +325,21 @@ object Cubin {
                         target  <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
                         section <- module.sections.lift(target.section)
                           .toRight[NonEmpty[String]]("invalid cubin relocation section")
-                        _ <- check(
-                          target.section == 0 || isSharedSection(section.name) || isConstantSection(section.name),
-                          "cubin immediate relocation requires a shared or constant target"
-                        )
                         immediate <- OperandQueries.integer(instruction.operands(1))
                           .toRight[NonEmpty[String]]("cubin text relocation requires an immediate move source")
                         _ <- check(
                           relocation.addend.nonEmpty || immediate == 0,
                           "nonzero implicit cubin text relocation addend is not implemented"
                         )
+                        addend = relocation.addend.getOrElse(0L)
+                        resolved <-
+                          if (isConstantSection(section.name)) Right(target.value + addend)
+                          else sharedOffset(module, kernel, target, addend)
                       } yield TextRelocation(
                         target.name.getOrElse(kernel.name),
                         0L,
                         high = false,
-                        value = Some(target.value + relocation.addend.getOrElse(0L))
+                        value = Some(resolved)
                       )
                     case Some((found, _)) if call(relocation.kind) && inImage(found) =>
                       check(calling(instruction), "cubin call relocation requires a call instruction")
@@ -417,6 +418,27 @@ object Cubin {
 
   private def isSharedSection(name: String): Boolean =
     name.startsWith(".nv.shared") || name.startsWith(".nv_debug.shared")
+
+  private def sharedOffset(
+      module: Module,
+      kernel: Kernel,
+      symbol: elf.Symbol,
+      addend: Long
+  ): Either[NonEmpty[String], Long] = {
+    val name = symbol.name.fold("?")(_.raw)
+    if (symbol.section == 0) {
+      for {
+        _ <- check(
+          symbol.kind.raw == SymbolKind.Object || symbol.kind.raw >= SymbolKind.LoProc,
+          s"cubin shared relocation target '$name' is not a data object"
+        )
+        fixed = module.sections.find(_.name == s".nv.shared.${kernel.name}").fold(0L)(_.size.raw.toLong)
+      } yield fixed + symbol.value + addend
+    } else
+      module.sections.lift(symbol.section).filter(section => isSharedSection(section.name))
+        .toRight[NonEmpty[String]](s"cubin shared relocation target '$name' is not shared")
+        .map(_ => symbol.value + addend)
+  }
 
   private def holds(operands: Vec[Operand])(selected: Operand => Boolean): Boolean = {
     def loop(operand: Operand): Boolean =
