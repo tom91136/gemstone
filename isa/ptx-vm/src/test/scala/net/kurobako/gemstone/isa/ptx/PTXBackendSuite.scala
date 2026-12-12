@@ -167,4 +167,40 @@ class PTXBackendSuite extends Suite {
       )
     }
   }
+
+  test("a session reuses a released program window and runs the next program") {
+    val source =
+      """.version 8.0
+        |.target sm_80
+        |.address_size 64
+        |.visible .entry store(.param .u64 out) {
+        |  .reg .u64 %rd<2>;
+        |  .reg .u32 %r<2>;
+        |  ld.param.u64 %rd0, [out];
+        |  mov.u32 %r0, 7;
+        |  st.global.u32 [%rd0], %r0;
+        |  ret;
+        |}
+        |""".stripMargin
+    val image = Vec.from(source.getBytes(StandardCharsets.UTF_8))
+    Using.resource(ExecutionSession(List(PTXBackend(text = execution.text)), programWindows = 2)) { service =>
+      val output = service.registerAllocation(4).value
+      val first  = service.load(ProgramEncoding.PTXText, image).value
+      val second = service.load(ProgramEncoding.PTXText, image).value
+      val third  = service.load(ProgramEncoding.PTXText, image).value
+      assertEquals(Vector(first.raw, second.raw, third.raw), Vector(1L, 2L, 3L))
+      val task = KernelTask.validated(
+        "store",
+        LaunchGeometry.Dimensions.One,
+        LaunchGeometry.Dimensions.One,
+        Vec(KernelTask.Argument.Memory(output, 0L))
+      ).value
+      val completion = service.launch(third, task).value
+      assertEquals(service.completion(completion), Right(CompletionStatus.Succeeded))
+      assertEquals(
+        service.read(AllocationRange(output, 0L, 4)).map(bytes => LittleEndian.decode(bytes, 0, 4)),
+        Right(7L)
+      )
+    }
+  }
 }

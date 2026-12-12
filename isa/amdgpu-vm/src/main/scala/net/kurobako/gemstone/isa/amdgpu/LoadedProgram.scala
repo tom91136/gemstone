@@ -124,13 +124,15 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
     indexed.copy(index = indexed.index.fork(loadBase.get()))
   }
 
+  override def usesCodeWindow: Boolean = true
+
   // A malformed image reports at its first launch, as it does without a window.
-  override def bindFunctionPointerNamespace(id: ProgramId): Either[Fault, Unit] =
+  override def bindCodeWindow(window: ProgramWindow): Either[Fault, Unit] =
     shared.fold(
       _ => Right(()),
       indexed =>
         for {
-          base <- CodeWindows.loadBase(id, indexed.index.extent)
+          base <- CodeWindows.loadBase(window, indexed.index.extent)
           _    <- Either.cond(
             loadBase.get() == base || !forked.get(),
             (),
@@ -285,8 +287,8 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
       )
     } yield (program, alias, prepared)
 
-  private def peers(context: TaskContext): PeerCode = (id, caller) =>
-    context.programs.program(id) match {
+  private def peers(context: TaskContext): PeerCode = (window, caller) =>
+    context.programs.programAt(window) match {
       case Some(other: LoadedProgram) => other.library(caller).map(Some(_))
       case _                          => Right(None)
     }

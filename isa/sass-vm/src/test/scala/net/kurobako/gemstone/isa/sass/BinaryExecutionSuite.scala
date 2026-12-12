@@ -62,6 +62,32 @@ class BinaryExecutionSuite extends Suite {
     }
   }
 
+  test("a session reuses a released program window and runs the next program") {
+    val bytes                                 = Vec.from(Fixture.copyAddCubin)
+    def integers(values: Vec[Int]): Vec[Byte] =
+      Vec.from(values).flatMap(value => LittleEndian.toVec(value.toLong, 4))
+    val values = Vec.tabulate(32)(index => index * 3)
+    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)), programWindows = 2)) { service =>
+      val input  = service.registerAllocation(128).value
+      val output = service.registerAllocation(128).value
+      assert(service.write(input, 0L, integers(values)).isRight)
+      assert(service.write(output, 0L, integers(Vec.fill(32)(0))).isRight)
+      val first  = service.load(ProgramEncoding.CUDACubin, bytes).value
+      val second = service.load(ProgramEncoding.CUDACubin, bytes).value
+      val third  = service.load(ProgramEncoding.CUDACubin, bytes).value
+      assertEquals(Vector(first.raw, second.raw, third.raw), Vector(1L, 2L, 3L))
+      val task = KernelTask.validated(
+        "copy_add": NonEmpty[String],
+        LaunchGeometry.Dimensions(32, 1, 1),
+        LaunchGeometry.Dimensions.One,
+        Vec(KernelTask.Argument.Memory(output, 0L), KernelTask.Argument.Memory(input, 0L))
+      ).value
+      val completion = service.launch(third, task).value
+      assertEquals(service.completion(completion), Right(CompletionStatus.Succeeded))
+      assertEquals(service.read(AllocationRange(output, 0L, 128)), Right(integers(values.map(_ + 1))))
+    }
+  }
+
   test("building a binary kernel reports the unsupported instruction before any launch") {
     val image   = Fixture.copyAddCubin.toArray
     val module  = Cubin.decode(Vec.unsafeWrapArray(image)).value

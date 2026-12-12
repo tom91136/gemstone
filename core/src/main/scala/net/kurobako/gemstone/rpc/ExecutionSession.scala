@@ -35,8 +35,15 @@ object ExecutionSession {
       slicePitch: Int > 0
   ) derives CanEqual
 
-  private val SyntheticAllocationCapacity =
-    (AddressLayout.AllocationLimit - AddressLayout.AllocationBase) / AddressLayout.AllocationStride
+  private val DefaultAllocationWindows: Int > 0 =
+    ((AddressLayout.AllocationLimit - AddressLayout.AllocationBase) / AddressLayout.AllocationStride)
+      .toInt
+      .unsafe[Int > 0]
+
+  private val DefaultProgramWindows: Int > 0 =
+    (((AddressLayout.ProgramLimit - AddressLayout.ProgramBase) / AddressLayout.ProgramStride) - 1L)
+      .toInt
+      .unsafe[Int > 0]
 
   // the host mirror describes an allocation extent with an Int
   private val HostExtentLimit: Long = Int.MaxValue
@@ -81,7 +88,11 @@ object ExecutionSession {
 
   /** Program retention and binding reservations share the session state lock. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class ProgramEntry(val loaded: Backend.Program, val source: Option[String]) {
+  private class ProgramEntry(
+      val loaded: Backend.Program,
+      val source: Option[String],
+      val window: Option[ProgramWindow]
+  ) {
     private var retained                               = Set.empty[AllocationId]
     private var reservation: Option[Set[AllocationId]] = None
     private var unloading                              = false
@@ -110,7 +121,10 @@ object ExecutionSession {
       nextProgram: ProgramId,
       nextCompletion: CompletionId,
       addresses: AllocationAddressIndex = AllocationAddressIndex.Empty,
-      released: Queue[AllocationId] = Queue.empty
+      released: Queue[AllocationId] = Queue.empty,
+      nextProgramWindow: ProgramWindow = ProgramWindow(1L),
+      releasedProgramWindows: Queue[ProgramWindow] = Queue.empty,
+      programWindows: Map[ProgramWindow, ProgramId] = Map.empty
   ) {
     def allocation(id: AllocationId): Option[StoredAllocation] = Option(addresses.entry(id)).map(_.allocation)
     def hasHostBackedAllocations: Boolean                      = addresses.hasHostBacked
@@ -120,12 +134,40 @@ object ExecutionSession {
     def withoutAllocation(id: AllocationId): State =
       copy(addresses = addresses.removed(id), released = released.enqueue(id))
     def withoutAllocations: State = copy(addresses = AllocationAddressIndex.Empty, released = Queue.empty)
+    def withoutPrograms: State    = copy(
+      programs = Map.empty,
+      completions = Map.empty,
+      programWindows = Map.empty,
+      releasedProgramWindows = Queue.empty,
+      nextProgramWindow = ProgramWindow(1L)
+    )
+
+    def withProgram(id: ProgramId, entry: ProgramEntry): State =
+      copy(
+        programs = programs.updated(id, entry),
+        programWindows = entry.window.fold(programWindows)(programWindows.updated(_, id))
+      )
+    def withoutProgram(id: ProgramId): State =
+      programs.get(id) match {
+        case Some(entry) =>
+          copy(
+            programs = programs.removed(id),
+            programWindows = entry.window.fold(programWindows)(programWindows.removed),
+            releasedProgramWindows = entry.window.fold(releasedProgramWindows)(releasedProgramWindows.enqueue)
+          )
+        case None => this
+      }
 
     /** A fresh window while the layout has one, then the longest released one. */
-    def window: Option[(AllocationId, State)] =
-      if (nextAllocation.raw <= SyntheticAllocationCapacity)
+    def window(capacity: Int > 0): Option[(AllocationId, State)] =
+      if (nextAllocation.raw <= capacity.raw)
         Some(nextAllocation -> copy(nextAllocation = nextAllocation.next))
       else released.dequeueOption.map((id, rest) => id -> copy(released = rest))
+
+    def programWindow(capacity: Int > 0): Option[(ProgramWindow, State)] =
+      if (nextProgramWindow.raw <= capacity.raw)
+        Some(nextProgramWindow -> copy(nextProgramWindow = nextProgramWindow.next))
+      else releasedProgramWindows.dequeueOption.map((window, rest) => window -> copy(releasedProgramWindows = rest))
 
     def loaded(id: ProgramId): Either[ExecutionFailure, ProgramEntry] =
       programs.get(id).filterNot(_.isUnloading).toRight(notLoaded(id))
@@ -146,7 +188,9 @@ class ExecutionSession(
     maxPrintEvents: Int > 0 = 16384,
     schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
     checks: ConcurrencyChecks = ConcurrencyChecks.Off,
-    ipc: IpcExports = IpcExports()
+    ipc: IpcExports = IpcExports(),
+    allocationWindows: Int > 0 = ExecutionSession.DefaultAllocationWindows,
+    programWindows: Int > 0 = ExecutionSession.DefaultProgramWindows
 ) extends AutoCloseable {
   import ExecutionSession.*
 
@@ -192,10 +236,10 @@ class ExecutionSession(
       if (size > StoredAllocation.MaximumBytes)
         Left(ExecutionFailure.OutOfResources(s"allocation of $size bytes exceeds ${StoredAllocation.MaximumBytes}"))
       else
-        current.window match {
+        current.window(allocationWindows) match {
           case None =>
             Left(
-              ExecutionFailure.OutOfResources(s"session exhausted its $SyntheticAllocationCapacity allocation windows")
+              ExecutionFailure.OutOfResources(s"session exhausted its ${allocationWindows.raw} allocation windows")
             )
           case Some((id, reserved)) =>
             val allocation = StoredAllocation(StoredAllocation.Storage(size, checks.strict), syntheticAddress(id))
@@ -278,17 +322,15 @@ class ExecutionSession(
 
   def importAllocation(handle: Vec[Byte]): Either[ExecutionFailure, ImportedAllocation] = stateLock.withLock {
     open.flatMap { current =>
-      val id = current.nextAllocation
-      if (id.raw > SyntheticAllocationCapacity)
-        Left(ExecutionFailure.OutOfResources(s"session exhausted its $SyntheticAllocationCapacity allocation windows"))
-      else
-        ipc.opened(handle).map { storage =>
-          state.set(
-            current.withAllocation(id, StoredAllocation(storage, syntheticAddress(id), imported = true))
-              .copy(nextAllocation = id.next)
-          )
-          ImportedAllocation(id, storage.size)
-        }
+      current.window(allocationWindows) match {
+        case None =>
+          Left(ExecutionFailure.OutOfResources(s"session exhausted its ${allocationWindows.raw} allocation windows"))
+        case Some((id, reserved)) =>
+          ipc.opened(handle).map { storage =>
+            state.set(reserved.withAllocation(id, StoredAllocation(storage, syntheticAddress(id), imported = true)))
+            ImportedAllocation(id, storage.size)
+          }
+      }
     }
   }
 
@@ -314,21 +356,53 @@ class ExecutionSession(
         current.nextProgram
       }
     }
-    for {
-      id      <- reserved
-      program <-
-        programLifecycleLock.writeLock().withLock(backendFor(encoding).flatMap(_.load(image).left.map(rejected(_))))
-      _ <- program.bindFunctionPointerNamespace(id).left.map(failure(_)).flatMap { _ =>
-        stateLock.withLock {
-          open.map(current =>
-            state.set(current.copy(programs = current.programs.updated(id, ProgramEntry(program, source))))
-          )
-        }
-      }.left.map { error =>
-        programLifecycleLock.writeLock().withLock(program.close())
-        error
+    reserved.flatMap { id =>
+      val loaded = programLifecycleLock.writeLock().withLock(
+        backendFor(encoding).flatMap(_.load(image).left.map(rejected(_)))
+      )
+      loaded match {
+        case Left(error)    => Left(error)
+        case Right(program) =>
+          val window   = reserveWindow(program)
+          val prepared = window.flatMap { reserved =>
+            program.bindFunctionPointerNamespace(id).left.map(failure(_)).flatMap { _ =>
+              reserved.fold[Either[ExecutionFailure, Unit]](Right(())) { value =>
+                program.bindCodeWindow(value).left.map(failure(_))
+              }
+            }.map(_ => reserved)
+          }
+          val installed = prepared.flatMap { reserved =>
+            stateLock.withLock {
+              open.map(current => state.set(current.withProgram(id, ProgramEntry(program, source, reserved))))
+            }
+          }
+          installed match {
+            case Left(error) =>
+              programLifecycleLock.writeLock().withLock(program.close())
+              window.toOption.flatten.foreach(discardWindow)
+              Left(error)
+            case Right(_) => Right(id)
+          }
       }
-    } yield id
+    }
+  }
+
+  private def reserveWindow(program: Backend.Program): Either[ExecutionFailure, Option[ProgramWindow]] =
+    if (!program.usesCodeWindow) Right(None)
+    else stateLock.withLock {
+      open.flatMap { current =>
+        current.programWindow(programWindows).toRight(
+          ExecutionFailure.OutOfResources(s"session exhausted its ${programWindows.raw} program windows")
+        ).map { (window, next) =>
+          state.set(next)
+          Some(window)
+        }
+      }
+    }
+
+  private def discardWindow(window: ProgramWindow): Unit = stateLock.withLock {
+    val current = state.get()
+    state.set(current.copy(releasedProgramWindows = current.releasedProgramWindows.enqueue(window)))
   }
 
   def describeImage(
@@ -378,7 +452,7 @@ class ExecutionSession(
       finally {
         stateLock.withLock {
           val current = state.get()
-          state.set(current.copy(programs = current.programs.removed(id)))
+          state.set(current.withoutProgram(id))
         }
         cleanupClosedSession()
       }
@@ -792,7 +866,7 @@ class ExecutionSession(
       )
         None
       else {
-        state.set(current.withoutAllocations.copy(programs = Map.empty, completions = Map.empty))
+        state.set(current.withoutAllocations.withoutPrograms)
         current.addresses.allocations.foreach(retire)
         Some(current.programs.values.map(_.loaded).toVector)
       }
@@ -1027,8 +1101,16 @@ class ExecutionSession(
       ExecutionFailure.Unsupported(s"unknown program encoding: $encoding")
     )
 
-  private val programs: ProgramDirectory = id =>
-    stateLock.withLock(state.get().programs.get(id).collect { case p if !p.isUnloading => p.loaded })
+  private val programs: ProgramDirectory = new ProgramDirectory {
+    override def program(id: ProgramId): Option[Backend.Program] =
+      stateLock.withLock(state.get().programs.get(id).collect { case p if !p.isUnloading => p.loaded })
+    override def programAt(window: ProgramWindow): Option[Backend.Program] =
+      stateLock.withLock {
+        state.get().programWindows.get(window).flatMap(id => state.get().programs.get(id)).collect {
+          case p if !p.isUnloading => p.loaded
+        }
+      }
+  }
 
   private def handleEvent(completion: CompletionId, event: Event): Either[Fault, Unit] = event match {
     case event: Event.Print =>

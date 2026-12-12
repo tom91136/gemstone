@@ -3,9 +3,12 @@ package net.kurobako.gemstone.isa.spirv
 import fixtures.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.rpc.*
+import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
+import scala.util.Using
 
 class ExecutionControlFlowSuite extends Suite {
   // SPIR-V 3.3.17: reaching OpUnreachable is undefined behaviour, so it faults the invocation that does
@@ -223,6 +226,56 @@ class ExecutionControlFlowSuite extends Suite {
     assertEquals(word(memory, out, 0), 0L)
     assertEquals(call(7L), Right(()))
     assertEquals(word(memory, out, 0), 14L)
+  }
+
+  test("a program's function pointer namespace is its identity") {
+    val module = spv"""
+      $openCL
+      OpEntryPoint Kernel %main "main"
+      %void = OpTypeVoid
+      %fn = OpTypeFunction %void
+      %main = OpFunction %void None %fn
+      %entry = OpLabel
+      OpReturn
+      OpFunctionEnd
+    """
+    val first  = load(module).value
+    val second = load(module).value
+    assertEquals(first.bindFunctionPointerNamespace(ProgramId(1L)), Right(()))
+    assertEquals(second.bindFunctionPointerNamespace(ProgramId(2L)), Right(()))
+    val firstToken = first.functionPointer(7L)
+    assert(first.ownsFunctionPointer(firstToken))
+    assert(!second.ownsFunctionPointer(firstToken))
+    assertNotEquals(second.functionPointer(7L), firstToken)
+  }
+
+  test("a session loads more programs than the layout has code windows") {
+    val module = spv"""
+      $openCL
+      OpEntryPoint Kernel %main "store"
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %out_ptr = OpTypePointer CrossWorkgroup %uint
+      %fn = OpTypeFunction %void %out_ptr
+      %seven = OpConstant %uint 7
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %out_ptr
+      %entry = OpLabel
+      OpStore %out %seven
+      OpReturn
+      OpFunctionEnd
+    """
+    val image = ISA.encode(module).value
+    Using.resource(ExecutionSession(List(SPIRVBackend(environment(module))), programWindows = 2)) { service =>
+      val output = service.registerAllocation(4).value
+      val first  = service.load(ProgramEncoding.SPIRVOpenCLCompute, image).value
+      val second = service.load(ProgramEncoding.SPIRVOpenCLCompute, image).value
+      val third  = service.load(ProgramEncoding.SPIRVOpenCLCompute, image).value
+      assertEquals(Vector(first.raw, second.raw, third.raw), Vector(1L, 2L, 3L))
+      val completion = service.launch(third, task("store", Vec(buffer(output)))).value
+      assertEquals(service.completion(completion), Right(CompletionStatus.Succeeded))
+      assertEquals(service.read(AllocationRange(output, 0L, 4)), Right(Vec[Byte](7, 0, 0, 0)))
+    }
   }
 
   for (nested <- booleans)

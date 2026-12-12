@@ -37,13 +37,19 @@ class ExecutionSessionSuite extends Suite {
       case _ => Left(Fault.InvalidRequest("memory argument is required"))
     }
 
-  private class TestBackend(execute: Execute = writeFirstArgument) extends Backend {
+  private class TestBackend(execute: Execute = writeFirstArgument, usesWindow: Boolean = false) extends Backend {
     val programClosed: AtomicBoolean                                    = AtomicBoolean()
     override val format: ProgramFormat                                  = ExecutionSessionSuite.this.encoding.format
-    override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(Program(programClosed, execute))
+    override def load(image: Vec[Byte]): Either[Fault, Backend.Program] =
+      Right(Program(programClosed, execute, usesWindow))
   }
 
-  private class Program(closed: AtomicBoolean, run: Execute = writeFirstArgument) extends Backend.Program {
+  private class Program(
+      closed: AtomicBoolean,
+      run: Execute = writeFirstArgument,
+      usesWindow: Boolean = false
+  ) extends Backend.Program {
+    override def usesCodeWindow: Boolean                = usesWindow
     override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
     override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
       KernelMetadata.validated(
@@ -909,6 +915,79 @@ class ExecutionSessionSuite extends Suite {
       val reused = Vector(service.registerAllocation(1), service.registerAllocation(1))
       assertEquals(reused.flatMap(_.toOption).toSet, Set(ids(7), ids(3)))
       assert(service.registerAllocation(1).isLeft, "session handed out more windows than were released")
+    }
+  }
+
+  test("imported allocations reuse released windows once the session has no fresh ones") {
+    val exports = IpcExports(7L)
+    Using.resources(
+      ExecutionSession(backends = List(TestBackend()), ipc = exports),
+      ExecutionSession(backends = List(TestBackend()), ipc = exports, allocationWindows = 2)
+    ) { (owner, importer) =>
+      val id     = owner.registerAllocation(16L.unsafe[Long > 0]).toOption.get
+      val handle = owner.exportAllocation(id).toOption.get
+      val first  = importer.importAllocation(handle).toOption.get
+      val second = importer.importAllocation(handle).toOption.get
+      assert(importer.importAllocation(handle).isLeft, "session handed out more windows than the layout holds")
+      assertEquals(importer.closeImportedAllocation(first.allocation), Right(()))
+      assertEquals(importer.importAllocation(handle).map(_.allocation), Right(first.allocation))
+      assertEquals(importer.closeImportedAllocation(second.allocation), Right(()))
+      assertEquals(importer.importAllocation(handle).map(_.allocation), Right(second.allocation))
+    }
+  }
+
+  test("a program that uses no code window does not consume one") {
+    Using.resource(ExecutionSession(List(TestBackend()), programWindows = 2)) { service =>
+      val programs = Vector.fill(3)(service.load(encoding, Vec.empty).toOption.get)
+      assertEquals(programs.map(_.raw), Vector(1L, 2L, 3L))
+    }
+  }
+
+  test("programs that use code windows reuse released ones while their identities stay unique") {
+    val bound   = mutable.ArrayBuffer.empty[ProgramWindow]
+    val backend = new Backend {
+      override val format: ProgramFormat                                  = ExecutionSessionSuite.this.encoding.format
+      override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(new Backend.Program {
+        override def usesCodeWindow: Boolean                = true
+        override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
+        override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
+          KernelMetadata.validated(0, 0, Vec.empty).left.map(Fault.InvalidRequest(_))
+        override def bindCodeWindow(window: ProgramWindow): Either[Fault, Unit] = {
+          bound += window
+          Right(())
+        }
+        override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] = Right(())
+      })
+    }
+    Using.resource(ExecutionSession(List(backend), programWindows = 2)) { service =>
+      val first  = service.load(encoding, Vec[Byte](1)).toOption.get
+      val second = service.load(encoding, Vec[Byte](2)).toOption.get
+      service.load(encoding, Vec[Byte](3)) match {
+        case Left(ExecutionFailure.OutOfResources(detail)) =>
+          assert(detail.raw.contains("2 program windows"), detail.raw)
+        case other => fail(s"expected out of resources, got $other")
+      }
+      assertEquals(service.unload(first), Right(()))
+      val third = service.load(encoding, Vec[Byte](3)).toOption.get
+      assert(third.raw > second.raw)
+      assertEquals(Set(first.raw, second.raw, third.raw).size, 3)
+      assertEquals(bound.map(_.raw).toVector, Vector(1L, 2L, 1L))
+    }
+  }
+
+  test("the layout's program window count is the session's limit") {
+    val capacity = ((AddressLayout.ProgramLimit - AddressLayout.ProgramBase) / AddressLayout.ProgramStride) - 1L
+    Using.resource(ExecutionSession(List(TestBackend(usesWindow = true)))) { service =>
+      val ids = Vector.fill(capacity.toInt)(service.load(encoding, Vec.empty).toOption.get)
+      service.load(encoding, Vec.empty) match {
+        case Left(ExecutionFailure.OutOfResources(detail)) =>
+          assertEquals(detail.raw, s"session exhausted its $capacity program windows")
+        case other => fail(s"expected out of resources, got $other")
+      }
+      assertEquals(service.unload(ids(7)), Right(()))
+      val reused = service.load(encoding, Vec.empty).toOption.get
+      assert(reused.raw > ids.last.raw)
+      assert(service.load(encoding, Vec.empty).isLeft)
     }
   }
 

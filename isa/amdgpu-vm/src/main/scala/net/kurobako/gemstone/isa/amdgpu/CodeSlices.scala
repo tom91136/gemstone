@@ -14,8 +14,8 @@ private class CodeSlices(
 ) {
   private val resolved = ConcurrentHashMap[Long, Either[Fault, Option[CodeSlice]]]()
 
-  private def resolve(id: ProgramId): Either[Fault, Option[CodeSlice]] =
-    peers.resolve(id, origin.program.source).map(_.map { peer =>
+  private def resolve(window: ProgramWindow): Either[Fault, Option[CodeSlice]] =
+    peers.resolve(window, origin.program.source).map(_.map { peer =>
       CodeSlice(peer.kernel, peer.kernel.jumpTable, origin.memory.inCode(peer.kernel.source, peer.mappings ++ mappings))
     })
 
@@ -23,7 +23,7 @@ private class CodeSlices(
   def at(address: Long): Either[Fault, Option[CodeSlice]] =
     if (origin.contains(address)) Right(Some(origin))
     else CodeWindows.program(address) match {
-      case None     => Right(None)
-      case Some(id) => resolved.computeIfAbsent(id.raw, _ => resolve(id)).map(_.filter(_.contains(address)))
+      case None         => Right(None)
+      case Some(window) => resolved.computeIfAbsent(window.raw, _ => resolve(window)).map(_.filter(_.contains(address)))
     }
 }

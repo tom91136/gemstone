@@ -10,8 +10,12 @@ object Backend {
   /** A loaded program. Its owner closes it once, after the last call into it has returned. */
   trait Program extends AutoCloseable {
 
+    def usesCodeWindow: Boolean = false
+
     /** Programs that expose program-scoped function pointers bind their identity before any launch observes them. */
     def bindFunctionPointerNamespace(@unused id: ProgramId): Either[Fault, Unit] = Right(())
+
+    def bindCodeWindow(@unused window: ProgramWindow): Either[Fault, Unit] = Right(())
     def symbols: Either[Fault, ProgramSymbols]
     def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata]
     def global(@unused name: NonEmpty[String]): Either[Fault, ProgramGlobal] =
@@ -60,6 +64,8 @@ object ProgramDirectory {
 /** The programs loaded in one session, which a running program may transfer control into. */
 trait ProgramDirectory {
   def program(id: ProgramId): Option[Backend.Program]
+
+  def programAt(@unused window: ProgramWindow): Option[Backend.Program] = None
 }
 
 /** What one task runs against: the memory it reads and writes, the control that cancels and meters it, where its events

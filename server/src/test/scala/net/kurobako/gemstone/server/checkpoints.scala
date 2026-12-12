@@ -108,8 +108,11 @@ private object checkpoints {
     }
 
     private class Program(program: Backend.Program) extends Backend.Program {
+      override def usesCodeWindow: Boolean                                          = program.usesCodeWindow
       override def bindFunctionPointerNamespace(id: ProgramId): Either[Fault, Unit] =
         program.bindFunctionPointerNamespace(id)
+      override def bindCodeWindow(window: ProgramWindow): Either[Fault, Unit] =
+        program.bindCodeWindow(window)
       override def symbols                                                       = program.symbols
       override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] = program.kernel(name)
       override def global(name: NonEmpty[String]): Either[Fault, ProgramGlobal]  = program.global(name)

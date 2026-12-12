@@ -4,11 +4,14 @@ import fixtures.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.profile.*
+import net.kurobako.gemstone.rpc.*
+import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
 import scala.collection.mutable
+import scala.util.Using
 
 class CrossProgramCallSuite extends Suite {
   private val TextOffset = 0x1000L
@@ -17,8 +20,6 @@ class CrossProgramCallSuite extends Suite {
   private def window(id: Long): Long = CodeWindows.Base + id * CodeWindows.Stride
 
   private def signExtended(address: Long): Long = (address << 16) >> 16
-
-  private def programId(id: Long): ProgramId = ProgramId(id.unsafe[Long > 0])
 
   private def program(code: Int*): LoadedProgram =
     LoadedProgram.load(CodeObject.decode(Vec.unsafeWrapArray(
@@ -77,9 +78,13 @@ class CrossProgramCallSuite extends Suite {
 
   private def session(control: TaskControl, programs: LoadedProgram*): TaskContext = {
     programs.zipWithIndex.foreach { case (loaded, index) =>
-      assertEquals(loaded.bindFunctionPointerNamespace(programId(index + 1L)), Right(()))
+      assertEquals(loaded.bindCodeWindow(ProgramWindow((index + 1L).unsafe[Long > 0])), Right(()))
     }
-    val directory: ProgramDirectory = id => programs.lift((id.raw - 1L).toInt)
+    val directory: ProgramDirectory = new ProgramDirectory {
+      override def program(id: ProgramId): Option[Backend.Program]           = programs.lift((id.raw - 1L).toInt)
+      override def programAt(window: ProgramWindow): Option[Backend.Program] =
+        programs.lift((window.raw - 1L).toInt)
+    }
     TaskContext(RegionMemory(), control, _ => Right(()), directory)
   }
 
@@ -228,10 +233,36 @@ class CrossProgramCallSuite extends Suite {
 
   test("a program binds a window only before it is used and only once the image fits") {
     val loaded = program(0xbf810000)
-    assertEquals(loaded.bindFunctionPointerNamespace(programId(1L)), Right(()))
-    assertEquals(loaded.bindFunctionPointerNamespace(programId(1L)), Right(()))
+    assertEquals(loaded.bindCodeWindow(ProgramWindow(1L)), Right(()))
+    assertEquals(loaded.bindCodeWindow(ProgramWindow(1L)), Right(()))
     val _ = loaded.symbols.value
-    assert(loaded.bindFunctionPointerNamespace(programId(2L)).isLeft)
-    assert(program(0xbf810000).bindFunctionPointerNamespace(programId(1L + CodeWindows.Limit)).isLeft)
+    assert(loaded.bindCodeWindow(ProgramWindow(2L)).isLeft)
+    assert(program(0xbf810000).bindCodeWindow(ProgramWindow(CodeWindows.Capacity.unsafe[Long > 0])).isLeft)
+  }
+
+  test("a session reuses a released code window for the next program") {
+    def image(trap: Int): Vec[Byte] =
+      Vec.unsafeWrapArray(elfImage.amdgpu(bytes.words(0xbf920000 + trap), kernargSize = 0, kernelCodeProperties = 0x0a))
+    Using.resource(ExecutionSession(List(AMDGPUBackend()), programWindows = 2)) { service =>
+      val first  = service.load(ProgramEncoding.HSACodeObject, image(1)).toOption.get
+      val second = service.load(ProgramEncoding.HSACodeObject, image(2)).toOption.get
+      service.load(ProgramEncoding.HSACodeObject, image(3)) match {
+        case Left(ExecutionFailure.OutOfResources(detail)) =>
+          assert(detail.raw.contains("2 program windows"), detail.raw)
+        case other => fail(s"expected out of resources, got $other")
+      }
+      assertEquals(service.unload(first), Right(()))
+      val third = service.load(ProgramEncoding.HSACodeObject, image(3)).toOption.get
+      assert(third.raw > second.raw)
+      val completion = service.launch(third, singleTask()).toOption.get
+      service.awaitCompletion(completion) match {
+        case Left(ExecutionFailure.Trapped(detail)) =>
+          assert(
+            detail.raw.startsWith(s"AMDGPU s_trap 3 at pc 0x${(window(1) + TextOffset).toHexString}"),
+            detail.raw
+          )
+        case other => fail(s"expected a trap in the reused window, got $other")
+      }
+    }
   }
 }

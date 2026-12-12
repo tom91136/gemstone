@@ -14,6 +14,6 @@ private object PeerCode {
 /** The other programs of a session, whose code a wave may call into. */
 private trait PeerCode {
 
-  /** Program `id` as a wave of `caller` runs it, or nothing when the session has no such program. */
-  def resolve(id: ProgramId, caller: CodeObjectKernel): Either[Fault, Option[PeerCode.Program]]
+  /** The program in code window `window` as a wave of `caller` runs it, or nothing when the session has none. */
+  def resolve(window: ProgramWindow, caller: CodeObjectKernel): Either[Fault, Option[PeerCode.Program]]
 }
