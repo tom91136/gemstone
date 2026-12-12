@@ -1407,8 +1407,9 @@ object Architecture {
 
   private val z16Gfx1034Tiers = Source.Probed(
     "latency_tiers.hip, one lane pointer chase over a permutation cycle, 4096 hops, five launches each starting " +
-      "further along the cycle, min of 5: L1 106 at 4 and 8 KiB; L2 302 at 512 KiB, half of the 1 MiB L2; DRAM " +
-      "658 at 64 MiB, past the 16 MiB infinity cache",
+      "further along the cycle, min of 5: L1 106 at 4 and 8 KiB; L2 302 at 512 KiB, half of the 1 MiB L2 (32 " +
+      "times the 16 KiB L1, so L1 hits are negligible, the buffer is warm in L2 across the repeats, and 302 lies " +
+      "between the L1 plateau 106 and the DRAM 658); DRAM 658 at 64 MiB, past the 16 MiB infinity cache",
     "AMD Radeon RX 6550M, gfx1034, 16 compute units",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1438,7 +1439,10 @@ object Architecture {
   private val bc250Tiers = Source.Probed(
     "latency_tiers.hip, one lane pointer chase over a permutation cycle, 4096 hops, five launches each starting " +
       "further along the cycle, min of 5: L1 126 at 4 to 16 KiB; L2 375 at 2 MiB, half of the 4 MiB L2; DRAM 392 " +
-      "from 4 to 64 MiB, the final plateau",
+      "from 4 to 64 MiB, the final plateau. A second sweep with a Fisher-Yates permutation over a 256 MiB buffer " +
+      "reads 365 to 383 from 8 to 256 MiB with the shader clock steady (clock64 against s_memrealtime gives 10.015 " +
+      "cycles per tick for an LDS chain and 10.014 for the chase, and keeping the chip busy with spin blocks does " +
+      "not raise the curve), so the plateau is DRAM even though this memory-side L2 leaves only a small miss step",
     "AMD BC-250, gfx1010, 40 compute units",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
