@@ -164,6 +164,39 @@ TEST_CASE("runtime memset fills linear and pitched allocations", "[cuda][memset]
   REQUIRE(cudaFree(device) == cudaSuccess);
 }
 
+TEST_CASE("runtime memset fills an allocation past the 32-bit element count", "[cuda][memset][capacity]") {
+  createContext();
+  constexpr size_t size = (size_t{1} << 32) + 4096;
+  void *device = nullptr;
+  REQUIRE(cudaMalloc(&device, size) == cudaSuccess);
+  REQUIRE(cudaMemset(device, 0xA5, size) == cudaSuccess);
+  auto *const tail = static_cast<uint8_t *>(device) + size - 16;
+  std::array<uint8_t, 16> expected{};
+  expected.fill(0xA5);
+  std::array<uint8_t, 16> readBack{};
+  REQUIRE(cudaMemcpy(readBack.data(), tail, readBack.size(), cudaMemcpyDeviceToHost) == cudaSuccess);
+  CHECK(readBack == expected);
+  REQUIRE(cudaFree(device) == cudaSuccess);
+}
+
+TEST_CASE("runtime memset past its allocation fails without writing", "[cuda][memset]") {
+  constexpr size_t size = size_t{8} << 20;
+  void *device = nullptr;
+  REQUIRE(cudaMalloc(&device, size) == cudaSuccess);
+  const std::vector<uint8_t> image(size, 0x11);
+  REQUIRE(cudaMemcpy(device, image.data(), size, cudaMemcpyHostToDevice) == cudaSuccess);
+  const auto unchanged = [&] {
+    std::vector<uint8_t> readBack(size);
+    REQUIRE(cudaMemcpy(readBack.data(), device, size, cudaMemcpyDeviceToHost) == cudaSuccess);
+    return std::all_of(readBack.begin(), readBack.end(), [](uint8_t byte) { return byte == 0x11; });
+  };
+  CHECK(cudaMemset(device, 0x22, size + 1) == cudaErrorInvalidValue);
+  CHECK(unchanged());
+  CHECK(cuMemsetD32_v2(reinterpret_cast<CUdeviceptr>(device), 0, (SIZE_MAX / 4) + 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(unchanged());
+  REQUIRE(cudaFree(device) == cudaSuccess);
+}
+
 TEST_CASE("device allocations past the memory of the selected device report out of memory", "[cuda][memory][capacity]") {
   const gemstone_test::Environment device(gemstone::environment::Device, "GeForce GTX 980");
   createContext();
@@ -307,6 +340,89 @@ TEST_CASE("memory pool accounting follows allocation, free and trim", "[cuda][me
 
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("runtime memory pool calls forward to the driver's default pool", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  cudaMemPool_t runtimePool = nullptr;
+  REQUIRE(cudaDeviceGetDefaultMemPool(&runtimePool, 0) == cudaSuccess);
+  CUmemoryPool driverPool = nullptr;
+  REQUIRE(cuDeviceGetDefaultMemPool(&driverPool, 0) == CUDA_SUCCESS);
+  CHECK(reinterpret_cast<uintptr_t>(runtimePool) == reinterpret_cast<uintptr_t>(driverPool));
+
+  uint64_t threshold = uint64_t{1} << 20;
+  REQUIRE(cudaMemPoolSetAttribute(runtimePool, cudaMemPoolAttrReleaseThreshold, &threshold) == cudaSuccess);
+  uint64_t readBack = 0;
+  REQUIRE(cudaMemPoolGetAttribute(runtimePool, cudaMemPoolAttrReleaseThreshold, &readBack) == cudaSuccess);
+  CHECK(readBack == threshold);
+  REQUIRE(cuMemPoolGetAttribute(driverPool, CU_MEMPOOL_ATTR_RELEASE_THRESHOLD, &readBack) == CUDA_SUCCESS);
+  CHECK(readBack == threshold);
+  CHECK(cudaMemPoolSetAttribute(runtimePool, cudaMemPoolAttrReleaseThreshold, nullptr) == cudaErrorInvalidValue);
+  CHECK(cudaMemPoolSetAttribute(nullptr, cudaMemPoolAttrReleaseThreshold, &threshold) == cudaErrorInvalidValue);
+  CHECK(cudaMemPoolGetAttribute(nullptr, cudaMemPoolAttrReleaseThreshold, &readBack) == cudaErrorInvalidValue);
+  CHECK(cudaMemPoolTrimTo(nullptr, 0) == cudaErrorInvalidValue);
+  CHECK(cudaDeviceSetMemPool(0, nullptr) == cudaErrorInvalidValue);
+  CHECK(cudaMemPoolGetAttribute(runtimePool, static_cast<cudaMemPoolAttr>(99), &readBack) == cudaErrorInvalidValue);
+  CHECK(cudaMemPoolSetAttribute(runtimePool, static_cast<cudaMemPoolAttr>(99), &threshold) == cudaErrorInvalidValue);
+  REQUIRE(cudaMemPoolTrimTo(runtimePool, 0) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("async allocation honours the device's current memory pool", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  CUmemPoolProps props{};
+  props.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+  props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  props.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  props.location.id = 0;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  CUmemoryPool previous = nullptr;
+  REQUIRE(cuDeviceGetMemPool(&previous, 0) == CUDA_SUCCESS);
+  REQUIRE(cudaDeviceSetMemPool(0, pool) == cudaSuccess);
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreate(&stream) == cudaSuccess);
+  constexpr size_t bytes = 4096;
+  void *pointer = nullptr;
+  REQUIRE(cudaMallocAsync(&pointer, bytes, stream) == cudaSuccess);
+  REQUIRE(cudaStreamSynchronize(stream) == cudaSuccess);
+  uint64_t used = 0;
+  REQUIRE(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrUsedMemCurrent, &used) == cudaSuccess);
+  CHECK(used >= bytes);
+  REQUIRE(cudaMemPoolTrimTo(pool, 0) == cudaSuccess);
+  uint64_t reserved = 0;
+  REQUIRE(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrReservedMemCurrent, &reserved) == cudaSuccess);
+  CHECK(reserved >= bytes);
+  REQUIRE(cudaFreeAsync(pointer, stream) == cudaSuccess);
+  REQUIRE(cudaStreamSynchronize(stream) == cudaSuccess);
+  REQUIRE(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrUsedMemCurrent, &used) == cudaSuccess);
+  CHECK(used == 0);
+  REQUIRE(cudaMemPoolTrimTo(pool, 0) == cudaSuccess);
+  REQUIRE(cudaMemPoolGetAttribute(pool, cudaMemPoolAttrReservedMemCurrent, &reserved) == cudaSuccess);
+  CHECK(reserved == 0);
+  REQUIRE(cudaDeviceSetMemPool(0, previous) == cudaSuccess);
+  REQUIRE(cudaStreamDestroy(stream) == cudaSuccess);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("runtime async allocation comes from and returns to the default pool", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  cudaStream_t stream = nullptr;
+  REQUIRE(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking) == cudaSuccess);
+  constexpr size_t bytes = size_t{64} * 1024;
+  void *pointer = nullptr;
+  REQUIRE(cudaMallocAsync(&pointer, bytes, stream) == cudaSuccess);
+  CHECK(pointer != nullptr);
+  REQUIRE(cudaMemsetAsync(pointer, 0x5A, bytes, stream) == cudaSuccess);
+  REQUIRE(cudaStreamSynchronize(stream) == cudaSuccess);
+  std::vector<uint8_t> readBack(bytes, 0);
+  REQUIRE(cudaMemcpy(readBack.data(), pointer, bytes, cudaMemcpyDeviceToHost) == cudaSuccess);
+  CHECK(std::all_of(readBack.begin(), readBack.end(), [](uint8_t byte) { return byte == 0x5A; }));
+  REQUIRE(cudaFreeAsync(pointer, stream) == cudaSuccess);
+  REQUIRE(cudaStreamSynchronize(stream) == cudaSuccess);
+  REQUIRE(cudaStreamDestroy(stream) == cudaSuccess);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 

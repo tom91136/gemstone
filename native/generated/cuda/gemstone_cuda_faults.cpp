@@ -564,10 +564,16 @@ cudaError_t gemstone_fault_cudaDeviceEnablePeerAccess(int, unsigned int) __asm__
 cudaError_t gemstone_fault_cudaDeviceEnablePeerAccess(int, unsigned int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceGetAttribute(int *, enum cudaDeviceAttr, int) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceGetAttribute");
 cudaError_t gemstone_fault_cudaDeviceGetAttribute(int *, enum cudaDeviceAttr, int) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaDeviceGetDefaultMemPool(cudaMemPool_t *, int) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceGetDefaultMemPool");
+cudaError_t gemstone_fault_cudaDeviceGetDefaultMemPool(cudaMemPool_t *, int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceGetLimit(size_t *, enum cudaLimit) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceGetLimit");
 cudaError_t gemstone_fault_cudaDeviceGetLimit(size_t *, enum cudaLimit) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaDeviceGetMemPool(cudaMemPool_t *, int) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceGetMemPool");
+cudaError_t gemstone_fault_cudaDeviceGetMemPool(cudaMemPool_t *, int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceSetLimit(enum cudaLimit, size_t) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceSetLimit");
 cudaError_t gemstone_fault_cudaDeviceSetLimit(enum cudaLimit, size_t) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaDeviceSetMemPool(int, cudaMemPool_t) __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceSetMemPool");
+cudaError_t gemstone_fault_cudaDeviceSetMemPool(int, cudaMemPool_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDeviceSynchronize() __asm__(GEMSTONE_FAULT_LABEL "cudaDeviceSynchronize");
 cudaError_t gemstone_fault_cudaDeviceSynchronize() { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaDriverGetVersion(int *) __asm__(GEMSTONE_FAULT_LABEL "cudaDriverGetVersion");
@@ -590,10 +596,14 @@ cudaError_t gemstone_fault_cudaEventSynchronize(cudaEvent_t) __asm__(GEMSTONE_FA
 cudaError_t gemstone_fault_cudaEventSynchronize(cudaEvent_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaFree(void *) __asm__(GEMSTONE_FAULT_LABEL "cudaFree");
 cudaError_t gemstone_fault_cudaFree(void *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaFreeAsync(void *, cudaStream_t) __asm__(GEMSTONE_FAULT_LABEL "cudaFreeAsync");
+cudaError_t gemstone_fault_cudaFreeAsync(void *, cudaStream_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaFreeHost(void *) __asm__(GEMSTONE_FAULT_LABEL "cudaFreeHost");
 cudaError_t gemstone_fault_cudaFreeHost(void *) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaFuncGetAttributes(struct cudaFuncAttributes *, const void *) __asm__(GEMSTONE_FAULT_LABEL "cudaFuncGetAttributes");
 cudaError_t gemstone_fault_cudaFuncGetAttributes(struct cudaFuncAttributes *, const void *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaFuncSetAttribute(const void *, enum cudaFuncAttribute, int) __asm__(GEMSTONE_FAULT_LABEL "cudaFuncSetAttribute");
+cudaError_t gemstone_fault_cudaFuncSetAttribute(const void *, enum cudaFuncAttribute, int) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaGetChannelDesc(struct cudaChannelFormatDesc *, cudaArray_const_t) __asm__(GEMSTONE_FAULT_LABEL "cudaGetChannelDesc");
 cudaError_t gemstone_fault_cudaGetChannelDesc(struct cudaChannelFormatDesc *, cudaArray_const_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaGetDevice(int *) __asm__(GEMSTONE_FAULT_LABEL "cudaGetDevice");
@@ -668,10 +678,18 @@ cudaError_t gemstone_fault_cudaLaunchKernelExC(const cudaLaunchConfig_t *, const
 cudaError_t gemstone_fault_cudaLaunchKernelExC(const cudaLaunchConfig_t *, const void *, void **) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMalloc(void **, size_t) __asm__(GEMSTONE_FAULT_LABEL "cudaMalloc");
 cudaError_t gemstone_fault_cudaMalloc(void **, size_t) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMallocAsync(void **, size_t, cudaStream_t) __asm__(GEMSTONE_FAULT_LABEL "cudaMallocAsync");
+cudaError_t gemstone_fault_cudaMallocAsync(void **, size_t, cudaStream_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMallocHost(void **, size_t) __asm__(GEMSTONE_FAULT_LABEL "cudaMallocHost");
 cudaError_t gemstone_fault_cudaMallocHost(void **, size_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMallocManaged(void **, size_t, unsigned int) __asm__(GEMSTONE_FAULT_LABEL "cudaMallocManaged");
 cudaError_t gemstone_fault_cudaMallocManaged(void **, size_t, unsigned int) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolGetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) __asm__(GEMSTONE_FAULT_LABEL "cudaMemPoolGetAttribute");
+cudaError_t gemstone_fault_cudaMemPoolGetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolSetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) __asm__(GEMSTONE_FAULT_LABEL "cudaMemPoolSetAttribute");
+cudaError_t gemstone_fault_cudaMemPoolSetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) { gemstone::fault::raise(); }
+cudaError_t gemstone_fault_cudaMemPoolTrimTo(cudaMemPool_t, size_t) __asm__(GEMSTONE_FAULT_LABEL "cudaMemPoolTrimTo");
+cudaError_t gemstone_fault_cudaMemPoolTrimTo(cudaMemPool_t, size_t) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMemcpy(void *, const void *, size_t, enum cudaMemcpyKind) __asm__(GEMSTONE_FAULT_LABEL "cudaMemcpy");
 cudaError_t gemstone_fault_cudaMemcpy(void *, const void *, size_t, enum cudaMemcpyKind) { gemstone::fault::raise(); }
 cudaError_t gemstone_fault_cudaMemcpyAsync(void *, const void *, size_t, enum cudaMemcpyKind, cudaStream_t) __asm__(GEMSTONE_FAULT_LABEL "cudaMemcpyAsync");

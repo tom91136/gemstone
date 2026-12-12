@@ -283,8 +283,11 @@ cudaError_t cudaDeviceCanAccessPeer(int *, int, int) __asm__("gemstone_impl_cuda
 cudaError_t cudaDeviceDisablePeerAccess(int) __asm__("gemstone_impl_cudaDeviceDisablePeerAccess");
 cudaError_t cudaDeviceEnablePeerAccess(int, unsigned int) __asm__("gemstone_impl_cudaDeviceEnablePeerAccess");
 cudaError_t cudaDeviceGetAttribute(int *, enum cudaDeviceAttr, int) __asm__("gemstone_impl_cudaDeviceGetAttribute");
+cudaError_t cudaDeviceGetDefaultMemPool(cudaMemPool_t *, int) __asm__("gemstone_impl_cudaDeviceGetDefaultMemPool");
 cudaError_t cudaDeviceGetLimit(size_t *, enum cudaLimit) __asm__("gemstone_impl_cudaDeviceGetLimit");
+cudaError_t cudaDeviceGetMemPool(cudaMemPool_t *, int) __asm__("gemstone_impl_cudaDeviceGetMemPool");
 cudaError_t cudaDeviceSetLimit(enum cudaLimit, size_t) __asm__("gemstone_impl_cudaDeviceSetLimit");
+cudaError_t cudaDeviceSetMemPool(int, cudaMemPool_t) __asm__("gemstone_impl_cudaDeviceSetMemPool");
 cudaError_t cudaDeviceSynchronize() __asm__("gemstone_impl_cudaDeviceSynchronize");
 cudaError_t cudaDriverGetVersion(int *) __asm__("gemstone_impl_cudaDriverGetVersion");
 cudaError_t cudaEventCreate(cudaEvent_t *) __asm__("gemstone_impl_cudaEventCreate");
@@ -296,8 +299,10 @@ cudaError_t cudaEventRecord(cudaEvent_t, cudaStream_t) __asm__("gemstone_impl_cu
 cudaError_t cudaEventRecordWithFlags(cudaEvent_t, cudaStream_t, unsigned int) __asm__("gemstone_impl_cudaEventRecordWithFlags");
 cudaError_t cudaEventSynchronize(cudaEvent_t) __asm__("gemstone_impl_cudaEventSynchronize");
 cudaError_t cudaFree(void *) __asm__("gemstone_impl_cudaFree");
+cudaError_t cudaFreeAsync(void *, cudaStream_t) __asm__("gemstone_impl_cudaFreeAsync");
 cudaError_t cudaFreeHost(void *) __asm__("gemstone_impl_cudaFreeHost");
 cudaError_t cudaFuncGetAttributes(struct cudaFuncAttributes *, const void *) __asm__("gemstone_impl_cudaFuncGetAttributes");
+cudaError_t cudaFuncSetAttribute(const void *, enum cudaFuncAttribute, int) __asm__("gemstone_impl_cudaFuncSetAttribute");
 cudaError_t cudaGetChannelDesc(struct cudaChannelFormatDesc *, cudaArray_const_t) __asm__("gemstone_impl_cudaGetChannelDesc");
 cudaError_t cudaGetDevice(int *) __asm__("gemstone_impl_cudaGetDevice");
 cudaError_t cudaGetDeviceCount(int *) __asm__("gemstone_impl_cudaGetDeviceCount");
@@ -335,8 +340,12 @@ cudaError_t cudaLaunchCooperativeKernel(const void *, dim3, dim3, void **, size_
 cudaError_t cudaLaunchKernel(const void *, dim3, dim3, void **, size_t, cudaStream_t) __asm__("gemstone_impl_cudaLaunchKernel");
 cudaError_t cudaLaunchKernelExC(const cudaLaunchConfig_t *, const void *, void **) __asm__("gemstone_impl_cudaLaunchKernelExC");
 cudaError_t cudaMalloc(void **, size_t) __asm__("gemstone_impl_cudaMalloc");
+cudaError_t cudaMallocAsync(void **, size_t, cudaStream_t) __asm__("gemstone_impl_cudaMallocAsync");
 cudaError_t cudaMallocHost(void **, size_t) __asm__("gemstone_impl_cudaMallocHost");
 cudaError_t cudaMallocManaged(void **, size_t, unsigned int) __asm__("gemstone_impl_cudaMallocManaged");
+cudaError_t cudaMemPoolGetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) __asm__("gemstone_impl_cudaMemPoolGetAttribute");
+cudaError_t cudaMemPoolSetAttribute(cudaMemPool_t, enum cudaMemPoolAttr, void *) __asm__("gemstone_impl_cudaMemPoolSetAttribute");
+cudaError_t cudaMemPoolTrimTo(cudaMemPool_t, size_t) __asm__("gemstone_impl_cudaMemPoolTrimTo");
 cudaError_t cudaMemcpy(void *, const void *, size_t, enum cudaMemcpyKind) __asm__("gemstone_impl_cudaMemcpy");
 cudaError_t cudaMemcpyAsync(void *, const void *, size_t, enum cudaMemcpyKind, cudaStream_t) __asm__("gemstone_impl_cudaMemcpyAsync");
 cudaError_t cudaMemcpyFromSymbol(void *, const void *, size_t, size_t, enum cudaMemcpyKind) __asm__("gemstone_impl_cudaMemcpyFromSymbol");

@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
+#include <cuda_runtime.h>
 
 #include <gemstone/test_support.hpp>
 
@@ -175,6 +176,60 @@ TEST_CASE("CUDA max dynamic shared attribute defaults to the block limit less st
       .localSizeBytes = std::nullopt,
   });
   CHECK(functionAttribute(loadKernel(SharedUnreferenced, "v_shared_unused"), CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES) == 49152);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA runtime function attribute raises the opt-in dynamic shared limit", "[cuda][function-attributes]") {
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
+  auto *const context = createContext();
+  fixture.kernelResources({
+      .registerCount = std::nullopt,
+      .sharedSizeBytes = 400,
+      .constSizeBytes = std::nullopt,
+      .localSizeBytes = std::nullopt,
+  });
+  auto *const function = loadKernel(SharedReferenced, "k_shared400");
+  cudaFuncAttributes attributes{};
+  REQUIRE(cudaFuncGetAttributes(&attributes, function) == cudaSuccess);
+  CHECK(attributes.maxDynamicSharedSizeBytes == 48752);
+  CHECK(cudaFuncSetAttribute(function, cudaFuncAttributeMaxDynamicSharedMemorySize, 101376) == cudaErrorInvalidValue);
+  CHECK(cudaFuncSetAttribute(function, cudaFuncAttributeMaxDynamicSharedMemorySize, -1) == cudaErrorInvalidValue);
+  CHECK(cudaFuncSetAttribute(function, static_cast<cudaFuncAttribute>(cudaFuncAttributeMax), 0) == cudaErrorInvalidValue);
+  CHECK(cudaFuncSetAttribute(function, cudaFuncAttributePreferredSharedMemoryCarveout, 101) == cudaErrorInvalidValue);
+  CHECK(cudaFuncSetAttribute(function, cudaFuncAttributePreferredSharedMemoryCarveout, -2) == cudaErrorInvalidValue);
+  CHECK(cudaFuncSetAttribute(function, cudaFuncAttributePreferredSharedMemoryCarveout, 100) == cudaSuccess);
+  REQUIRE(cudaFuncGetAttributes(&attributes, function) == cudaSuccess);
+  CHECK(attributes.preferredShmemCarveout == 100);
+  CHECK(functionAttribute(function, CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT) == 100);
+  REQUIRE(cudaFuncSetAttribute(function, cudaFuncAttributeMaxDynamicSharedMemorySize, 100976) == cudaSuccess);
+  REQUIRE(cudaFuncGetAttributes(&attributes, function) == cudaSuccess);
+  CHECK(attributes.maxDynamicSharedSizeBytes == 100976);
+  CHECK(functionAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES) == 100976);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("CUDA launch checks the function's dynamic shared limit", "[cuda][function-attributes]") {
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
+  auto *const context = createContext();
+  fixture.kernelResources({
+      .registerCount = std::nullopt,
+      .sharedSizeBytes = 400,
+      .constSizeBytes = std::nullopt,
+      .localSizeBytes = std::nullopt,
+  });
+  auto *const function = loadKernel(SharedReferenced, "k_shared400");
+  CUdeviceptr allocation = 0;
+  REQUIRE(cuMemAlloc_v2(&allocation, 1024) == CUDA_SUCCESS);
+  uint32_t seed = 0;
+  void *arguments[]{&allocation, &seed};
+  REQUIRE(cuFuncSetAttribute(function, CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES, 65536) == CUDA_SUCCESS);
+  fixture.expect({.local = 32, .groups = 1, .global = 32, .offset = 0, .seed = 0});
+  CHECK(cuLaunchKernel(function, 1, 1, 1, 32, 1, 1, 65536, nullptr, arguments, nullptr) == CUDA_SUCCESS);
+  CHECK(cuCtxSynchronize() == CUDA_SUCCESS);
+  CHECK(cuLaunchKernel(function, 1, 1, 1, 32, 1, 1, 65537, nullptr, arguments, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  auto *const portable = loadKernel(SharedReferenced, "k_shared400");
+  CHECK(cuLaunchKernel(portable, 1, 1, 1, 32, 1, 1, 49152, nullptr, arguments, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemFree_v2(allocation) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 

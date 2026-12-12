@@ -3698,12 +3698,24 @@ cudaError_t gemstone_boundary_cudaDeviceGetAttribute(int * p0, enum cudaDeviceAt
   try { return cudaDeviceGetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaDeviceGetDefaultMemPool(cudaMemPool_t * p0, int p1) noexcept {
+  try { return cudaDeviceGetDefaultMemPool(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaDeviceGetLimit(size_t * p0, enum cudaLimit p1) noexcept {
   try { return cudaDeviceGetLimit(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaDeviceGetMemPool(cudaMemPool_t * p0, int p1) noexcept {
+  try { return cudaDeviceGetMemPool(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaDeviceSetLimit(enum cudaLimit p0, size_t p1) noexcept {
   try { return cudaDeviceSetLimit(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaDeviceSetMemPool(int p0, cudaMemPool_t p1) noexcept {
+  try { return cudaDeviceSetMemPool(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaDeviceSynchronize() noexcept {
@@ -3750,12 +3762,20 @@ cudaError_t gemstone_boundary_cudaFree(void * p0) noexcept {
   try { return cudaFree(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaFreeAsync(void * p0, cudaStream_t p1) noexcept {
+  try { return cudaFreeAsync(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaFreeHost(void * p0) noexcept {
   try { return cudaFreeHost(p0); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaFuncGetAttributes(struct cudaFuncAttributes * p0, const void * p1) noexcept {
   try { return cudaFuncGetAttributes(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaFuncSetAttribute(const void * p0, enum cudaFuncAttribute p1, int p2) noexcept {
+  try { return cudaFuncSetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaGetChannelDesc(struct cudaChannelFormatDesc * p0, cudaArray_const_t p1) noexcept {
@@ -3906,12 +3926,28 @@ cudaError_t gemstone_boundary_cudaMalloc(void ** p0, size_t p1) noexcept {
   try { return cudaMalloc(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
+cudaError_t gemstone_boundary_cudaMallocAsync(void ** p0, size_t p1, cudaStream_t p2) noexcept {
+  try { return cudaMallocAsync(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
 cudaError_t gemstone_boundary_cudaMallocHost(void ** p0, size_t p1) noexcept {
   try { return cudaMallocHost(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaMallocManaged(void ** p0, size_t p1, unsigned int p2) noexcept {
   try { return cudaMallocManaged(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaMemPoolGetAttribute(cudaMemPool_t p0, enum cudaMemPoolAttr p1, void * p2) noexcept {
+  try { return cudaMemPoolGetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaMemPoolSetAttribute(cudaMemPool_t p0, enum cudaMemPoolAttr p1, void * p2) noexcept {
+  try { return cudaMemPoolSetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
+}
+
+cudaError_t gemstone_boundary_cudaMemPoolTrimTo(cudaMemPool_t p0, size_t p1) noexcept {
+  try { return cudaMemPoolTrimTo(p0, p1); } catch (...) { return gemstone::boundary::failure<cudaError_t>(cudaErrorMemoryAllocation, cudaErrorUnknown); }
 }
 
 cudaError_t gemstone_boundary_cudaMemcpy(void * p0, const void * p1, size_t p2, enum cudaMemcpyKind p3) noexcept {

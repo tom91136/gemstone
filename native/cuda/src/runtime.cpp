@@ -127,8 +127,6 @@ constexpr int32_t MaxRegistersPerMultiprocessor = 65536;
 // This is virtual launch capacity, independent of CPU worker count. Libraries
 // use it to size launch grids; a one-SM device also falls outside some host-side
 // launch heuristics' supported configurations. Workgroups still run through the generic scheduler.
-constexpr int32_t MaxThreadsPerMultiprocessor = 1536;
-constexpr int32_t MaxBlocksPerMultiprocessor = 32;
 constexpr int32_t GlobalMemoryBusWidth = 128;
 constexpr int32_t L2CacheSize = 4194304;
 constexpr int32_t MaxPersistingL2CacheSize = L2CacheSize;
@@ -1658,10 +1656,23 @@ template <class Copy> CUresult copyAsync(const Copy *copy, CUstream stream) {
 }
 
 template <class T> CUresult memsetNow(CUdeviceptr destination, T value, size_t count) {
-  if (count > std::numeric_limits<uint32_t>::max() || destination % sizeof(T) != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (destination % sizeof(T) != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (count > std::numeric_limits<size_t>::max() / sizeof(T)) return CUDA_ERROR_INVALID_VALUE;
+  if (const size_t bytes = count * sizeof(T); bytes != 0) {
+    const auto binding = pointerBinding(destination);
+    if (!binding || bytes > binding->remaining) return CUDA_ERROR_INVALID_VALUE;
+  }
+  constexpr size_t chunkBytes = size_t{4} << 20;
+  const size_t chunk = std::max<size_t>(1, chunkBytes / sizeof(T));
   try {
-    std::vector<T> buffer(count, value);
-    return cuMemcpyHtoD_v2(destination, buffer.data(), count * sizeof(T));
+    const std::vector<T> buffer(std::min(count, chunk), value);
+    while (count > 0) {
+      const size_t elements = std::min(count, buffer.size());
+      if (const auto status = cuMemcpyHtoD_v2(destination, buffer.data(), elements * sizeof(T)); status != CUDA_SUCCESS) return status;
+      destination += elements * sizeof(T);
+      count -= elements;
+    }
+    return CUDA_SUCCESS;
   } catch (...) {
     return CUDA_ERROR_UNKNOWN;
   }
@@ -1707,6 +1718,8 @@ struct Function {
   int constSizeBytes = 0;
   int localSizeBytes = 0;
   int maxThreadsPerBlock = device_limits::MaxThreadsPerBlock;
+  std::optional<int> dynamicSharedLimit;
+  std::optional<int> preferredCarveout;
   std::array<int, 3> clusterDimensions{};
   Module *module{};
   std::string name;
@@ -2435,6 +2448,48 @@ CUresult functionMaxThreads(const void *function, int *value) {
   if (const auto status = functionField(function, &Function::maxThreadsPerBlock, &maxThreads); status != CUDA_SUCCESS) return status;
   *value = std::min(maxThreads, registerBlockLimit(activeTargetLimits(), registers));
   return CUDA_SUCCESS;
+}
+
+int effectiveMaxDynamicShared(const Function &function) {
+  const std::scoped_lock lock{stateMutex};
+  return function.dynamicSharedLimit.value_or(std::max(0, device_limits::MaxSharedMemoryPerBlock - function.sharedSizeBytes));
+}
+
+CUresult setFunctionDynamicSharedLimit(Function &function, int value) {
+  if (value < 0) return CUDA_ERROR_INVALID_VALUE;
+  const auto limits = activeTargetLimits();
+  if (static_cast<int64_t>(value) + function.sharedSizeBytes > limits.maxSharedMemoryPerBlock) return CUDA_ERROR_INVALID_VALUE;
+  function.dynamicSharedLimit = value;
+  return CUDA_SUCCESS;
+}
+
+CUresult functionAttributeTarget(const void *handle, Function **entry) {
+  CUfunction kernel = nullptr;
+  const auto registered = registeredKernel(handle, &kernel);
+  if (registered && *registered != CUDA_SUCCESS) return *registered;
+  *entry = findFunction(registered ? kernel : handle);
+  return *entry ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
+}
+
+CUresult setFunctionAttribute(Function &entry, CUfunction_attribute attribute, int value) {
+  const std::scoped_lock lock{stateMutex};
+  switch (attribute) {
+    case CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES: return setFunctionDynamicSharedLimit(entry, value);
+    case CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT:
+      if (value < CU_SHAREDMEM_CARVEOUT_DEFAULT || value > CU_SHAREDMEM_CARVEOUT_MAX_SHARED) return CUDA_ERROR_INVALID_VALUE;
+      entry.preferredCarveout = value;
+      return CUDA_SUCCESS;
+    case CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_WIDTH:
+    case CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_HEIGHT:
+    case CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_DEPTH: {
+      if (value < 0) return CUDA_ERROR_INVALID_VALUE;
+      if (value > 16 && activeTargetLimits().clusterLaunch) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
+      const size_t axis = clusterAxis(attribute);
+      entry.clusterDimensions[axis] = value;
+      return CUDA_SUCCESS;
+    }
+    default: return CUDA_SUCCESS;
+  }
 }
 
 std::array<uint32_t, 3> clusterDimension(const CUlaunchAttribute &attribute) {
@@ -4561,6 +4616,15 @@ void registerStream(CUstream created, int priority) {
   }
   if (!waits.empty()) commands().submit(created, [] { return 0; }, std::move(waits));
 }
+
+int streamDevice(CUstream stream) {
+  CUcontext context = nullptr;
+  {
+    std::scoped_lock const lock{streamContextMutex};
+    if (const auto found = streamContexts.find(stream); found != streamContexts.end()) context = found->second;
+  }
+  return context ? std::max(contextDevice(context), 0) : std::max(activeDevice(), 0);
+}
 } // namespace
 
 extern "C" {
@@ -5367,7 +5431,12 @@ struct MemAllocNodeParameters {
 };
 
 CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream stream) {
-  const auto status = allocateFromPool(pointer, size, DefaultMemoryPool);
+  uintptr_t pool = 0;
+  {
+    std::scoped_lock const lock{poolMutex};
+    pool = currentMemoryPools[streamDevice(stream)];
+  }
+  const auto status = allocateFromPool(pointer, size, pool);
   if (status != CUDA_SUCCESS) return status;
   if (captures.capturing(stream)) {
     gemstone::graph::Work work = [] { return static_cast<int32_t>(CUDA_SUCCESS); };
@@ -5414,17 +5483,23 @@ CUresult cuMemPoolGetAttribute(CUmemoryPool pool, CUmemPool_attribute attribute,
   const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
   const auto &memoryPool = found->second;
-  uint64_t result = 0;
   switch (attribute) {
-    case CU_MEMPOOL_ATTR_RELEASE_THRESHOLD: result = memoryPool.releaseThreshold; break;
-    case CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT: result = memoryPool.reservedCurrent; break;
-    case CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH: result = memoryPool.reservedHigh; break;
-    case CU_MEMPOOL_ATTR_USED_MEM_CURRENT: result = memoryPool.usedCurrent; break;
-    case CU_MEMPOOL_ATTR_USED_MEM_HIGH: result = memoryPool.usedHigh; break;
-    default: break;
+    case CU_MEMPOOL_ATTR_RELEASE_THRESHOLD: *static_cast<cuuint64_t *>(value) = memoryPool.releaseThreshold; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT: *static_cast<cuuint64_t *>(value) = memoryPool.reservedCurrent; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH: *static_cast<cuuint64_t *>(value) = memoryPool.reservedHigh; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_USED_MEM_CURRENT: *static_cast<cuuint64_t *>(value) = memoryPool.usedCurrent; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_USED_MEM_HIGH: *static_cast<cuuint64_t *>(value) = memoryPool.usedHigh; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_REUSE_FOLLOW_EVENT_DEPENDENCIES:
+    case CU_MEMPOOL_ATTR_REUSE_ALLOW_OPPORTUNISTIC:
+    case CU_MEMPOOL_ATTR_REUSE_ALLOW_INTERNAL_DEPENDENCIES: *static_cast<int *>(value) = 1; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_ALLOCATION_TYPE: *static_cast<int *>(value) = CU_MEM_ALLOCATION_TYPE_PINNED; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES: *static_cast<int *>(value) = CU_MEM_HANDLE_TYPE_NONE; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_LOCATION_ID: *static_cast<int *>(value) = std::max(activeDevice(), 0); return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_LOCATION_TYPE: *static_cast<int *>(value) = CU_MEM_LOCATION_TYPE_DEVICE; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_MAX_POOL_SIZE: *static_cast<cuuint64_t *>(value) = 0; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_HW_DECOMPRESS_ENABLED: *static_cast<int *>(value) = 0; return CUDA_SUCCESS;
+    default: return CUDA_ERROR_INVALID_VALUE;
   }
-  *static_cast<uint64_t *>(value) = result;
-  return CUDA_SUCCESS;
 }
 
 CUresult cuMemPoolSetAttribute(CUmemoryPool pool, CUmemPool_attribute attribute, void *value) {
@@ -5432,8 +5507,22 @@ CUresult cuMemPoolSetAttribute(CUmemoryPool pool, CUmemPool_attribute attribute,
   std::scoped_lock const lock{poolMutex};
   const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
-  if (attribute == CU_MEMPOOL_ATTR_RELEASE_THRESHOLD) found->second.releaseThreshold = *static_cast<const uint64_t *>(value);
-  return CUDA_SUCCESS;
+  switch (attribute) {
+    case CU_MEMPOOL_ATTR_RELEASE_THRESHOLD: found->second.releaseThreshold = *static_cast<const cuuint64_t *>(value); return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_REUSE_FOLLOW_EVENT_DEPENDENCIES:
+    case CU_MEMPOOL_ATTR_REUSE_ALLOW_OPPORTUNISTIC:
+    case CU_MEMPOOL_ATTR_REUSE_ALLOW_INTERNAL_DEPENDENCIES:
+    case CU_MEMPOOL_ATTR_MAX_POOL_SIZE: return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_RESERVED_MEM_HIGH:
+      if (*static_cast<const cuuint64_t *>(value) != 0) return CUDA_ERROR_INVALID_VALUE;
+      found->second.reservedHigh = 0;
+      return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_USED_MEM_HIGH:
+      if (*static_cast<const cuuint64_t *>(value) != 0) return CUDA_ERROR_INVALID_VALUE;
+      found->second.usedHigh = 0;
+      return CUDA_SUCCESS;
+    default: return CUDA_ERROR_INVALID_VALUE;
+  }
 }
 
 CUresult cuMemPoolTrimTo(CUmemoryPool pool, size_t keep) {
@@ -6651,16 +6740,28 @@ CUresult cuFuncGetAttribute(int *value, CUfunction_attribute attribute, CUfuncti
       return CUDA_SUCCESS;
     }
     case CU_FUNC_ATTRIBUTE_MAX_DYNAMIC_SHARED_SIZE_BYTES: {
-      int shared = 0;
-      if (const auto status = functionField(function, &Function::sharedSizeBytes, &shared); status != CUDA_SUCCESS) return status;
-      *value = std::max(0, device_limits::MaxSharedMemoryPerBlock - shared);
+      CUfunction kernel = nullptr;
+      const auto status = registeredKernel(function, &kernel);
+      if (status && *status != CUDA_SUCCESS) return *status;
+      auto *const entry = findFunction(status ? kernel : function);
+      if (!entry) return CUDA_ERROR_INVALID_HANDLE;
+      *value = effectiveMaxDynamicShared(*entry);
       return CUDA_SUCCESS;
     }
     case CU_FUNC_ATTRIBUTE_SHARED_SIZE_BYTES: return functionField(function, &Function::sharedSizeBytes, value);
     case CU_FUNC_ATTRIBUTE_CONST_SIZE_BYTES: return functionField(function, &Function::constSizeBytes, value);
     case CU_FUNC_ATTRIBUTE_LOCAL_SIZE_BYTES: return functionField(function, &Function::localSizeBytes, value);
+    case CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT: {
+      CUfunction kernel = nullptr;
+      const auto status = registeredKernel(function, &kernel);
+      if (status && *status != CUDA_SUCCESS) return *status;
+      auto *const entry = findFunction(status ? kernel : function);
+      if (!entry) return CUDA_ERROR_INVALID_HANDLE;
+      const std::scoped_lock lock{stateMutex};
+      *value = entry->preferredCarveout.value_or(CU_SHAREDMEM_CARVEOUT_DEFAULT);
+      return CUDA_SUCCESS;
+    }
     case CU_FUNC_ATTRIBUTE_CACHE_MODE_CA:
-    case CU_FUNC_ATTRIBUTE_PREFERRED_SHARED_MEMORY_CARVEOUT:
     case CU_FUNC_ATTRIBUTE_CLUSTER_SIZE_MUST_BE_SET:
     case CU_FUNC_ATTRIBUTE_NON_PORTABLE_CLUSTER_SIZE_ALLOWED:
     case CU_FUNC_ATTRIBUTE_CLUSTER_SCHEDULING_POLICY_PREFERENCE:
@@ -6675,15 +6776,9 @@ CUresult cuFuncGetAttribute(int *value, CUfunction_attribute attribute, CUfuncti
 // Cluster dimensions affect execution; cache and scheduling preferences are advisory.
 CUresult cuFuncSetAttribute(CUfunction function, CUfunction_attribute attribute, int value) {
   if (!function) return CUDA_ERROR_INVALID_VALUE;
-  switch (attribute) {
-    case CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_WIDTH:
-    case CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_HEIGHT:
-    case CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_DEPTH:
-      if (value < 0) return CUDA_ERROR_INVALID_VALUE;
-      if (value > 16 && activeTargetLimits().clusterLaunch) return CUDA_ERROR_INVALID_CLUSTER_SIZE;
-      return functionClusterAttribute(function, attribute, &value, true);
-    default: return CUDA_SUCCESS;
-  }
+  Function *entry = nullptr;
+  if (const auto status = functionAttributeTarget(function, &entry); status != CUDA_SUCCESS) return status;
+  return setFunctionAttribute(*entry, attribute, value);
 }
 
 CUresult cuFuncSetCacheConfig(CUfunction function, CUfunc_cache) { return function ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE; }
@@ -6928,6 +7023,7 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
 
     const auto [entry, required] = findLaunchFunction(function);
     if (!entry) return CUDA_ERROR_INVALID_VALUE;
+    if (std::cmp_greater(sharedMemoryBytes, effectiveMaxDynamicShared(*entry))) return CUDA_ERROR_INVALID_VALUE;
     auto kept = keepKernelParameters(function, gridX, gridY, gridZ, blockX, blockY, blockZ, sharedMemoryBytes, kernelParams, extra);
     if (parameters) *parameters = kept;
     if (static_cast<uint64_t>(blockX) * blockY * blockZ > static_cast<uint64_t>(entry->maxThreadsPerBlock)) return CUDA_ERROR_INVALID_VALUE;
@@ -7393,6 +7489,205 @@ CUresult captureInfo(CUstream stream, CUstreamCaptureStatus *status, cuuint64_t 
     if (count) *count = frontier.size();
   }
   return CUDA_SUCCESS;
+}
+
+struct DeviceProperties12 {
+  char name[256];
+  cudaUUID_t uuid;
+  char luid[8];
+  unsigned int luidDeviceNodeMask;
+  size_t totalGlobalMem;
+  size_t sharedMemPerBlock;
+  int regsPerBlock;
+  int warpSize;
+  size_t memPitch;
+  int maxThreadsPerBlock;
+  int maxThreadsDim[3];
+  int maxGridSize[3];
+  int clockRate;
+  size_t totalConstMem;
+  int major;
+  int minor;
+  size_t textureAlignment;
+  size_t texturePitchAlignment;
+  int deviceOverlap;
+  int multiProcessorCount;
+  int kernelExecTimeoutEnabled;
+  int integrated;
+  int canMapHostMemory;
+  int computeMode;
+  int maxTexture1D;
+  int maxTexture1DMipmap;
+  int maxTexture1DLinear;
+  int maxTexture2D[2];
+  int maxTexture2DMipmap[2];
+  int maxTexture2DLinear[3];
+  int maxTexture2DGather[2];
+  int maxTexture3D[3];
+  int maxTexture3DAlt[3];
+  int maxTextureCubemap;
+  int maxTexture1DLayered[2];
+  int maxTexture2DLayered[3];
+  int maxTextureCubemapLayered[2];
+  int maxSurface1D;
+  int maxSurface2D[2];
+  int maxSurface3D[3];
+  int maxSurface1DLayered[2];
+  int maxSurface2DLayered[3];
+  int maxSurfaceCubemap;
+  int maxSurfaceCubemapLayered[2];
+  size_t surfaceAlignment;
+  int concurrentKernels;
+  int eccEnabled;
+  int pciBusID;
+  int pciDeviceID;
+  int pciDomainID;
+  int tccDriver;
+  int asyncEngineCount;
+  int unifiedAddressing;
+  int memoryClockRate;
+  int memoryBusWidth;
+  int l2CacheSize;
+  int persistingL2CacheMaxSize;
+  int maxThreadsPerMultiProcessor;
+  int streamPrioritiesSupported;
+  int globalL1CacheSupported;
+  int localL1CacheSupported;
+  size_t sharedMemPerMultiprocessor;
+  int regsPerMultiprocessor;
+  int managedMemory;
+  int isMultiGpuBoard;
+  int multiGpuBoardGroupID;
+  int hostNativeAtomicSupported;
+  int singleToDoublePrecisionPerfRatio;
+  int pageableMemoryAccess;
+  int concurrentManagedAccess;
+  int computePreemptionSupported;
+  int canUseHostPointerForRegisteredMem;
+  int cooperativeLaunch;
+  int cooperativeMultiDeviceLaunch;
+  size_t sharedMemPerBlockOptin;
+  int pageableMemoryAccessUsesHostPageTables;
+  int directManagedMemAccessFromHost;
+  int maxBlocksPerMultiProcessor;
+  int accessPolicyMaxWindowSize;
+  size_t reservedSharedMemPerBlock;
+  int hostRegisterSupported;
+  int sparseCudaArraySupported;
+  int hostRegisterReadOnlySupported;
+  int timelineSemaphoreInteropSupported;
+  int memoryPoolsSupported;
+  int gpuDirectRDMASupported;
+  unsigned int gpuDirectRDMAFlushWritesOptions;
+  int gpuDirectRDMAWritesOrdering;
+  unsigned int memoryPoolSupportedHandleTypes;
+  int deferredMappingCudaArraySupported;
+  int ipcEventSupported;
+  int clusterLaunch;
+  int unifiedFunctionPointers;
+  int reserved[63];
+};
+static_assert(sizeof(DeviceProperties12) == 1032);
+static_assert(offsetof(DeviceProperties12, maxThreadsPerMultiProcessor) == 624);
+static_assert(offsetof(DeviceProperties12, hostRegisterSupported) == 728);
+
+DeviceProperties12 legacyDeviceProperties12(const cudaDeviceProp &filled) {
+  const auto spec = deviceSpec();
+  DeviceProperties12 legacy{};
+  std::memcpy(legacy.name, filled.name, sizeof legacy.name);
+  legacy.uuid = filled.uuid;
+  std::memcpy(legacy.luid, filled.luid, sizeof legacy.luid);
+  legacy.luidDeviceNodeMask = filled.luidDeviceNodeMask;
+  legacy.totalGlobalMem = filled.totalGlobalMem;
+  legacy.sharedMemPerBlock = filled.sharedMemPerBlock;
+  legacy.regsPerBlock = filled.regsPerBlock;
+  legacy.warpSize = filled.warpSize;
+  legacy.memPitch = filled.memPitch;
+  legacy.maxThreadsPerBlock = filled.maxThreadsPerBlock;
+  std::copy(filled.maxThreadsDim, filled.maxThreadsDim + 3, legacy.maxThreadsDim);
+  std::copy(filled.maxGridSize, filled.maxGridSize + 3, legacy.maxGridSize);
+  legacy.clockRate = spec.clockRateKhz;
+  legacy.totalConstMem = filled.totalConstMem;
+  legacy.major = filled.major;
+  legacy.minor = filled.minor;
+  legacy.textureAlignment = filled.textureAlignment;
+  legacy.texturePitchAlignment = filled.texturePitchAlignment;
+  legacy.deviceOverlap = 1;
+  legacy.multiProcessorCount = filled.multiProcessorCount;
+  legacy.kernelExecTimeoutEnabled = 0;
+  legacy.integrated = filled.integrated;
+  legacy.canMapHostMemory = filled.canMapHostMemory;
+  legacy.computeMode = 0;
+  legacy.maxTexture1D = filled.maxTexture1D;
+  legacy.maxTexture1DMipmap = filled.maxTexture1DMipmap;
+  legacy.maxTexture1DLinear = device_limits::MaxTexture1DLinearWidth;
+  std::copy(filled.maxTexture2D, filled.maxTexture2D + 2, legacy.maxTexture2D);
+  std::copy(filled.maxTexture2DMipmap, filled.maxTexture2DMipmap + 2, legacy.maxTexture2DMipmap);
+  std::copy(filled.maxTexture2DLinear, filled.maxTexture2DLinear + 3, legacy.maxTexture2DLinear);
+  std::copy(filled.maxTexture2DGather, filled.maxTexture2DGather + 2, legacy.maxTexture2DGather);
+  std::copy(filled.maxTexture3D, filled.maxTexture3D + 3, legacy.maxTexture3D);
+  std::copy(filled.maxTexture3DAlt, filled.maxTexture3DAlt + 3, legacy.maxTexture3DAlt);
+  legacy.maxTextureCubemap = filled.maxTextureCubemap;
+  std::copy(filled.maxTexture1DLayered, filled.maxTexture1DLayered + 2, legacy.maxTexture1DLayered);
+  std::copy(filled.maxTexture2DLayered, filled.maxTexture2DLayered + 3, legacy.maxTexture2DLayered);
+  std::copy(filled.maxTextureCubemapLayered, filled.maxTextureCubemapLayered + 2, legacy.maxTextureCubemapLayered);
+  legacy.maxSurface1D = filled.maxSurface1D;
+  std::copy(filled.maxSurface2D, filled.maxSurface2D + 2, legacy.maxSurface2D);
+  std::copy(filled.maxSurface3D, filled.maxSurface3D + 3, legacy.maxSurface3D);
+  std::copy(filled.maxSurface1DLayered, filled.maxSurface1DLayered + 2, legacy.maxSurface1DLayered);
+  std::copy(filled.maxSurface2DLayered, filled.maxSurface2DLayered + 3, legacy.maxSurface2DLayered);
+  legacy.maxSurfaceCubemap = filled.maxSurfaceCubemap;
+  std::copy(filled.maxSurfaceCubemapLayered, filled.maxSurfaceCubemapLayered + 2, legacy.maxSurfaceCubemapLayered);
+  legacy.surfaceAlignment = filled.surfaceAlignment;
+  legacy.concurrentKernels = filled.concurrentKernels;
+  legacy.eccEnabled = filled.ECCEnabled;
+  legacy.pciBusID = filled.pciBusID;
+  legacy.pciDeviceID = filled.pciDeviceID;
+  legacy.pciDomainID = filled.pciDomainID;
+  legacy.tccDriver = filled.tccDriver;
+  legacy.asyncEngineCount = filled.asyncEngineCount;
+  legacy.unifiedAddressing = filled.unifiedAddressing;
+  legacy.memoryClockRate = spec.memoryClockRateKhz;
+  legacy.memoryBusWidth = filled.memoryBusWidth;
+  legacy.l2CacheSize = filled.l2CacheSize;
+  legacy.persistingL2CacheMaxSize = filled.persistingL2CacheMaxSize;
+  legacy.maxThreadsPerMultiProcessor = filled.maxThreadsPerMultiProcessor;
+  legacy.streamPrioritiesSupported = filled.streamPrioritiesSupported;
+  legacy.globalL1CacheSupported = filled.globalL1CacheSupported;
+  legacy.localL1CacheSupported = filled.localL1CacheSupported;
+  legacy.sharedMemPerMultiprocessor = filled.sharedMemPerMultiprocessor;
+  legacy.regsPerMultiprocessor = filled.regsPerMultiprocessor;
+  legacy.managedMemory = filled.managedMemory;
+  legacy.isMultiGpuBoard = filled.isMultiGpuBoard;
+  legacy.multiGpuBoardGroupID = filled.multiGpuBoardGroupID;
+  legacy.hostNativeAtomicSupported = filled.hostNativeAtomicSupported;
+  legacy.singleToDoublePrecisionPerfRatio = device_limits::SingleToDoublePrecisionPerfRatio;
+  legacy.pageableMemoryAccess = filled.pageableMemoryAccess;
+  legacy.concurrentManagedAccess = filled.concurrentManagedAccess;
+  legacy.computePreemptionSupported = filled.computePreemptionSupported;
+  legacy.canUseHostPointerForRegisteredMem = filled.canUseHostPointerForRegisteredMem;
+  legacy.cooperativeLaunch = filled.cooperativeLaunch;
+  legacy.cooperativeMultiDeviceLaunch = 0;
+  legacy.sharedMemPerBlockOptin = filled.sharedMemPerBlockOptin;
+  legacy.pageableMemoryAccessUsesHostPageTables = filled.pageableMemoryAccessUsesHostPageTables;
+  legacy.directManagedMemAccessFromHost = filled.directManagedMemAccessFromHost;
+  legacy.maxBlocksPerMultiProcessor = filled.maxBlocksPerMultiProcessor;
+  legacy.accessPolicyMaxWindowSize = filled.accessPolicyMaxWindowSize;
+  legacy.reservedSharedMemPerBlock = filled.reservedSharedMemPerBlock;
+  legacy.hostRegisterSupported = filled.hostRegisterSupported;
+  legacy.sparseCudaArraySupported = filled.sparseCudaArraySupported;
+  legacy.hostRegisterReadOnlySupported = filled.hostRegisterReadOnlySupported;
+  legacy.timelineSemaphoreInteropSupported = filled.timelineSemaphoreInteropSupported;
+  legacy.memoryPoolsSupported = filled.memoryPoolsSupported;
+  legacy.gpuDirectRDMASupported = filled.gpuDirectRDMASupported;
+  legacy.gpuDirectRDMAFlushWritesOptions = filled.gpuDirectRDMAFlushWritesOptions;
+  legacy.gpuDirectRDMAWritesOrdering = filled.gpuDirectRDMAWritesOrdering;
+  legacy.memoryPoolSupportedHandleTypes = filled.memoryPoolSupportedHandleTypes;
+  legacy.deferredMappingCudaArraySupported = filled.deferredMappingCudaArraySupported;
+  legacy.ipcEventSupported = filled.ipcEventSupported;
+  legacy.clusterLaunch = filled.clusterLaunch;
+  legacy.unifiedFunctionPointers = filled.unifiedFunctionPointers;
+  return legacy;
 }
 
 } // namespace
@@ -7946,7 +8241,7 @@ cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int dev
     case cudaDevAttrMemoryClockRate: *value = spec.memoryClockRateKhz; break;
     case cudaDevAttrGlobalMemoryBusWidth: *value = targetMemory().busWidthBits; break;
     case cudaDevAttrL2CacheSize: *value = targetMemory().l2Bytes; break;
-    case cudaDevAttrMaxThreadsPerMultiProcessor: *value = MaxThreadsPerMultiprocessor; break;
+    case cudaDevAttrMaxThreadsPerMultiProcessor: *value = activeTargetLimits().maxWarpsPerMultiprocessor * WarpSize; break;
     case cudaDevAttrAsyncEngineCount: *value = AsyncEngineCount; break;
     case cudaDevAttrUnifiedAddressing: *value = 1; break;
     case cudaDevAttrMaxTexture1DLayeredWidth: *value = MaxTexture1DLayeredWidth; break;
@@ -8018,46 +8313,171 @@ cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int dev
     case cudaDevAttrMaxPersistingL2CacheSize: *value = targetMemory().persistingL2Bytes.value_or(MaxPersistingL2CacheSize); break;
     case cudaDevAttrMaxAccessPolicyWindowSize: *value = MaxAccessPolicyWindowSize; break;
     case cudaDevAttrMemoryPoolsSupported: *value = 1; break;
-    case cudaDevAttrMaxBlocksPerMultiprocessor: *value = MaxBlocksPerMultiprocessor; break;
+    case cudaDevAttrMaxBlocksPerMultiprocessor: *value = activeTargetLimits().maxBlocksPerMultiprocessor; break;
+    case cudaDevAttrReservedSharedMemoryPerBlock: *value = activeTargetLimits().reservedSharedMemoryPerBlock; break;
+    case cudaDevAttrClusterLaunch: *value = activeTargetLimits().clusterLaunch ? 1 : 0; break;
+    case cudaDevAttrHostRegisterSupported: *value = 1; break;
     default: *value = 0; break;
   }
   return cudaSuccess;
 }
 
-// The symbol is unversioned: older runtimes allocate shorter structures, so only the leading fields are written.
 cudaError_t cudaGetDeviceProperties(cudaDeviceProp *properties, int device) {
   if (!properties || !validDevice(device)) return cudaErrorInvalidValue;
   const auto spec = deviceSpec();
-  const auto name = deviceName();
-  std::memset(properties, 0, offsetof(cudaDeviceProp, multiProcessorCount) + sizeof(properties->multiProcessorCount));
-  std::memcpy(properties->name, name.data(), std::min(name.size(), sizeof(properties->name) - 1));
-  properties->totalGlobalMem = spec.totalGlobalMemoryBytes;
-  properties->sharedMemPerBlock = device_limits::MaxSharedMemoryPerBlock;
-  properties->regsPerBlock = device_limits::MaxRegistersPerBlock;
-  properties->warpSize = device_limits::WarpSize;
-  properties->memPitch = SIZE_MAX;
-  properties->maxThreadsPerBlock = device_limits::MaxThreadsPerBlock;
-  properties->maxThreadsDim[0] = device_limits::MaxBlockDimX;
-  properties->maxThreadsDim[1] = device_limits::MaxBlockDimY;
-  properties->maxThreadsDim[2] = device_limits::MaxBlockDimZ;
-  properties->maxGridSize[0] = device_limits::MaxGridDimX;
-  properties->maxGridSize[1] = device_limits::MaxGridDimY;
-  properties->maxGridSize[2] = device_limits::MaxGridDimZ;
-  properties->totalConstMem = device_limits::TotalConstantMemory;
   const auto capability = computeCapability();
   if (!capability) return cudaErrorInitializationError;
+  const auto attribute = [device](cudaDeviceAttr which) {
+    int value = 0;
+    (void)cudaDeviceGetAttribute(&value, which, device);
+    return value;
+  };
+  std::memset(properties, 0, sizeof(*properties));
+  const auto name = deviceName();
+  std::memcpy(properties->name, name.data(), std::min(name.size(), sizeof(properties->name) - 1));
+  const auto uuid = gemstone::deviceUuid(physicalDevice(device));
+  std::memcpy(properties->uuid.bytes, uuid.data(), std::min(uuid.size(), sizeof(properties->uuid.bytes)));
+  properties->totalGlobalMem = spec.totalGlobalMemoryBytes;
+  properties->sharedMemPerBlock = attribute(cudaDevAttrMaxSharedMemoryPerBlock);
+  properties->regsPerBlock = attribute(cudaDevAttrMaxRegistersPerBlock);
+  properties->warpSize = attribute(cudaDevAttrWarpSize);
+  properties->memPitch = attribute(cudaDevAttrMaxPitch);
+  properties->maxThreadsPerBlock = attribute(cudaDevAttrMaxThreadsPerBlock);
+  properties->maxThreadsDim[0] = attribute(cudaDevAttrMaxBlockDimX);
+  properties->maxThreadsDim[1] = attribute(cudaDevAttrMaxBlockDimY);
+  properties->maxThreadsDim[2] = attribute(cudaDevAttrMaxBlockDimZ);
+  properties->maxGridSize[0] = attribute(cudaDevAttrMaxGridDimX);
+  properties->maxGridSize[1] = attribute(cudaDevAttrMaxGridDimY);
+  properties->maxGridSize[2] = attribute(cudaDevAttrMaxGridDimZ);
+  properties->totalConstMem = attribute(cudaDevAttrTotalConstantMemory);
   properties->major = capability->first;
   properties->minor = capability->second;
-  properties->textureAlignment = device_limits::TextureAlignment;
-  properties->texturePitchAlignment = device_limits::TexturePitchAlignment;
+  properties->textureAlignment = attribute(cudaDevAttrTextureAlignment);
+  properties->texturePitchAlignment = attribute(cudaDevAttrTexturePitchAlignment);
   properties->multiProcessorCount = spec.multiprocessors;
+  properties->integrated = attribute(cudaDevAttrIntegrated);
+  properties->canMapHostMemory = attribute(cudaDevAttrCanMapHostMemory);
+  properties->maxTexture1D = attribute(cudaDevAttrMaxTexture1DWidth);
+  properties->maxTexture1DMipmap = attribute(cudaDevAttrMaxTexture1DMipmappedWidth);
+  properties->maxTexture2D[0] = attribute(cudaDevAttrMaxTexture2DWidth);
+  properties->maxTexture2D[1] = attribute(cudaDevAttrMaxTexture2DHeight);
+  properties->maxTexture2DMipmap[0] = attribute(cudaDevAttrMaxTexture2DMipmappedWidth);
+  properties->maxTexture2DMipmap[1] = attribute(cudaDevAttrMaxTexture2DMipmappedHeight);
+  properties->maxTexture2DLinear[0] = attribute(cudaDevAttrMaxTexture2DLinearWidth);
+  properties->maxTexture2DLinear[1] = attribute(cudaDevAttrMaxTexture2DLinearHeight);
+  properties->maxTexture2DLinear[2] = attribute(cudaDevAttrMaxTexture2DLinearPitch);
+  properties->maxTexture2DGather[0] = attribute(cudaDevAttrMaxTexture2DGatherWidth);
+  properties->maxTexture2DGather[1] = attribute(cudaDevAttrMaxTexture2DGatherHeight);
+  properties->maxTexture3D[0] = attribute(cudaDevAttrMaxTexture3DWidth);
+  properties->maxTexture3D[1] = attribute(cudaDevAttrMaxTexture3DHeight);
+  properties->maxTexture3D[2] = attribute(cudaDevAttrMaxTexture3DDepth);
+  properties->maxTexture3DAlt[0] = attribute(cudaDevAttrMaxTexture3DWidthAlt);
+  properties->maxTexture3DAlt[1] = attribute(cudaDevAttrMaxTexture3DHeightAlt);
+  properties->maxTexture3DAlt[2] = attribute(cudaDevAttrMaxTexture3DDepthAlt);
+  properties->maxTextureCubemap = attribute(cudaDevAttrMaxTextureCubemapWidth);
+  properties->maxTexture1DLayered[0] = attribute(cudaDevAttrMaxTexture1DLayeredWidth);
+  properties->maxTexture1DLayered[1] = attribute(cudaDevAttrMaxTexture1DLayeredLayers);
+  properties->maxTexture2DLayered[0] = attribute(cudaDevAttrMaxTexture2DLayeredWidth);
+  properties->maxTexture2DLayered[1] = attribute(cudaDevAttrMaxTexture2DLayeredHeight);
+  properties->maxTexture2DLayered[2] = attribute(cudaDevAttrMaxTexture2DLayeredLayers);
+  properties->maxTextureCubemapLayered[0] = attribute(cudaDevAttrMaxTextureCubemapLayeredWidth);
+  properties->maxTextureCubemapLayered[1] = attribute(cudaDevAttrMaxTextureCubemapLayeredLayers);
+  properties->maxSurface1D = attribute(cudaDevAttrMaxSurface1DWidth);
+  properties->maxSurface2D[0] = attribute(cudaDevAttrMaxSurface2DWidth);
+  properties->maxSurface2D[1] = attribute(cudaDevAttrMaxSurface2DHeight);
+  properties->maxSurface3D[0] = attribute(cudaDevAttrMaxSurface3DWidth);
+  properties->maxSurface3D[1] = attribute(cudaDevAttrMaxSurface3DHeight);
+  properties->maxSurface3D[2] = attribute(cudaDevAttrMaxSurface3DDepth);
+  properties->maxSurface1DLayered[0] = attribute(cudaDevAttrMaxSurface1DLayeredWidth);
+  properties->maxSurface1DLayered[1] = attribute(cudaDevAttrMaxSurface1DLayeredLayers);
+  properties->maxSurface2DLayered[0] = attribute(cudaDevAttrMaxSurface2DLayeredWidth);
+  properties->maxSurface2DLayered[1] = attribute(cudaDevAttrMaxSurface2DLayeredHeight);
+  properties->maxSurface2DLayered[2] = attribute(cudaDevAttrMaxSurface2DLayeredLayers);
+  properties->maxSurfaceCubemap = attribute(cudaDevAttrMaxSurfaceCubemapWidth);
+  properties->maxSurfaceCubemapLayered[0] = attribute(cudaDevAttrMaxSurfaceCubemapLayeredWidth);
+  properties->maxSurfaceCubemapLayered[1] = attribute(cudaDevAttrMaxSurfaceCubemapLayeredLayers);
+  properties->surfaceAlignment = attribute(cudaDevAttrSurfaceAlignment);
+  properties->concurrentKernels = attribute(cudaDevAttrConcurrentKernels);
+  properties->ECCEnabled = attribute(cudaDevAttrEccEnabled);
+  properties->pciBusID = attribute(cudaDevAttrPciBusId);
+  properties->pciDeviceID = attribute(cudaDevAttrPciDeviceId);
+  properties->pciDomainID = attribute(cudaDevAttrPciDomainId);
+  properties->tccDriver = attribute(cudaDevAttrTccDriver);
+  properties->asyncEngineCount = attribute(cudaDevAttrAsyncEngineCount);
+  properties->unifiedAddressing = attribute(cudaDevAttrUnifiedAddressing);
+  properties->memoryBusWidth = attribute(cudaDevAttrGlobalMemoryBusWidth);
+  properties->l2CacheSize = attribute(cudaDevAttrL2CacheSize);
+  properties->persistingL2CacheMaxSize = attribute(cudaDevAttrMaxPersistingL2CacheSize);
+  properties->maxThreadsPerMultiProcessor = attribute(cudaDevAttrMaxThreadsPerMultiProcessor);
+  properties->streamPrioritiesSupported = attribute(cudaDevAttrStreamPrioritiesSupported);
+  properties->globalL1CacheSupported = attribute(cudaDevAttrGlobalL1CacheSupported);
+  properties->localL1CacheSupported = attribute(cudaDevAttrLocalL1CacheSupported);
+  properties->sharedMemPerMultiprocessor = attribute(cudaDevAttrMaxSharedMemoryPerMultiprocessor);
+  properties->regsPerMultiprocessor = attribute(cudaDevAttrMaxRegistersPerMultiprocessor);
+  properties->managedMemory = attribute(cudaDevAttrManagedMemory);
+  properties->isMultiGpuBoard = attribute(cudaDevAttrIsMultiGpuBoard);
+  properties->multiGpuBoardGroupID = attribute(cudaDevAttrMultiGpuBoardGroupID);
+  properties->hostNativeAtomicSupported = attribute(cudaDevAttrHostNativeAtomicSupported);
+  properties->pageableMemoryAccess = attribute(cudaDevAttrPageableMemoryAccess);
+  properties->concurrentManagedAccess = attribute(cudaDevAttrConcurrentManagedAccess);
+  properties->computePreemptionSupported = attribute(cudaDevAttrComputePreemptionSupported);
+  properties->canUseHostPointerForRegisteredMem = attribute(cudaDevAttrCanUseHostPointerForRegisteredMem);
+  properties->cooperativeLaunch = attribute(cudaDevAttrCooperativeLaunch);
+  properties->sharedMemPerBlockOptin = attribute(cudaDevAttrMaxSharedMemoryPerBlockOptin);
+  properties->pageableMemoryAccessUsesHostPageTables = attribute(cudaDevAttrPageableMemoryAccessUsesHostPageTables);
+  properties->directManagedMemAccessFromHost = attribute(cudaDevAttrDirectManagedMemAccessFromHost);
+  properties->maxBlocksPerMultiProcessor = attribute(cudaDevAttrMaxBlocksPerMultiprocessor);
+  properties->accessPolicyMaxWindowSize = attribute(cudaDevAttrMaxAccessPolicyWindowSize);
+  properties->reservedSharedMemPerBlock = attribute(cudaDevAttrReservedSharedMemoryPerBlock);
+  properties->hostRegisterSupported = attribute(cudaDevAttrHostRegisterSupported);
+  properties->sparseCudaArraySupported = attribute(cudaDevAttrSparseCudaArraySupported);
+  properties->hostRegisterReadOnlySupported = attribute(cudaDevAttrHostRegisterReadOnlySupported);
+  properties->timelineSemaphoreInteropSupported = attribute(cudaDevAttrTimelineSemaphoreInteropSupported);
+  properties->memoryPoolsSupported = attribute(cudaDevAttrMemoryPoolsSupported);
+  properties->memoryPoolSupportedHandleTypes = attribute(cudaDevAttrMemoryPoolSupportedHandleTypes);
+  properties->deferredMappingCudaArraySupported = attribute(cudaDevAttrDeferredMappingCudaArraySupported);
+  properties->ipcEventSupported = attribute(cudaDevAttrIpcEventSupport);
+  properties->clusterLaunch = attribute(cudaDevAttrClusterLaunch);
+  properties->mpsEnabled = attribute(cudaDevAttrMpsEnabled);
+  properties->hostNumaId = attribute(cudaDevAttrHostNumaId);
+  properties->hostNumaMultinodeIpcSupported = attribute(cudaDevAttrHostNumaMultinodeIpcSupported);
   return cudaSuccess;
+}
+
+__attribute__((visibility("hidden"))) cudaError_t cudaGetDeviceProperties11(void *properties, int device) {
+  if (!properties || !validDevice(device)) return cudaErrorInvalidValue;
+  cudaDeviceProp filled{};
+  if (const auto status = cudaGetDeviceProperties(&filled, device); status != cudaSuccess) return status;
+  const auto legacy = legacyDeviceProperties12(filled);
+  std::memcpy(properties, &legacy, offsetof(DeviceProperties12, hostRegisterSupported));
+  return cudaSuccess;
+}
+
+__attribute__((visibility("hidden"))) cudaError_t cudaGetDevicePropertiesV2(void *properties, int device) {
+  if (!properties || !validDevice(device)) return cudaErrorInvalidValue;
+  cudaDeviceProp filled{};
+  if (const auto status = cudaGetDeviceProperties(&filled, device); status != cudaSuccess) return status;
+  const auto legacy = legacyDeviceProperties12(filled);
+  std::memcpy(properties, &legacy, sizeof legacy);
+  return cudaSuccess;
+}
+
+cudaError_t cudaFuncSetAttribute(const void *function, cudaFuncAttribute attribute, int value) {
+  if (!function || attribute >= cudaFuncAttributeMax) return cudaErrorInvalidValue;
+  Function *entry = nullptr;
+  if (const auto status = functionAttributeTarget(function, &entry); status != CUDA_SUCCESS) return runtimeStatus(status);
+  return runtimeStatus(setFunctionAttribute(*entry, static_cast<CUfunction_attribute>(attribute), value));
 }
 
 // Unversioned like cudaGetDeviceProperties; the leading fields are common to every runtime generation.
 cudaError_t cudaFuncGetAttributes(cudaFuncAttributes *attributes, const void *function) {
   if (!attributes || !function) return cudaErrorInvalidValue;
   std::memset(attributes, 0, offsetof(cudaFuncAttributes, preferredShmemCarveout) + sizeof(attributes->preferredShmemCarveout));
+  CUfunction kernel = nullptr;
+  const auto registered = registeredKernel(function, &kernel);
+  if (registered && *registered != CUDA_SUCCESS) return runtimeStatus(*registered);
+  const auto *const entry = findFunction(registered ? kernel : function);
+  if (!entry) return cudaErrorInvalidDeviceFunction;
   if (const auto status = functionMaxThreads(function, &attributes->maxThreadsPerBlock); status != CUDA_SUCCESS)
     return runtimeStatus(status);
   if (const auto status = functionField(function, &Function::registerCount, &attributes->numRegs); status != CUDA_SUCCESS)
@@ -8066,7 +8486,11 @@ cudaError_t cudaFuncGetAttributes(cudaFuncAttributes *attributes, const void *fu
   if (!version) return cudaErrorSymbolNotFound;
   attributes->ptxVersion = *version;
   attributes->binaryVersion = *version;
-  attributes->maxDynamicSharedSizeBytes = device_limits::MaxSharedMemoryPerBlock;
+  attributes->maxDynamicSharedSizeBytes = effectiveMaxDynamicShared(*entry);
+  {
+    const std::scoped_lock lock{stateMutex};
+    attributes->preferredShmemCarveout = entry->preferredCarveout.value_or(cudaSharedmemCarveoutDefault);
+  }
   return cudaSuccess;
 }
 
@@ -8146,6 +8570,47 @@ cudaError_t cudaMalloc(void **pointer, size_t size) {
 }
 
 cudaError_t cudaFree(void *pointer) { return runtimeStatus(cuMemFree_v2(reinterpret_cast<uintptr_t>(pointer))); }
+
+cudaError_t cudaMallocAsync(void **pointer, size_t size, cudaStream_t stream) {
+  if (!pointer) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUdeviceptr device = 0;
+  const auto status = cuMemAllocAsync(&device, size, stream);
+  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaFreeAsync(void *pointer, cudaStream_t stream) {
+  return runtimeStatus(cuMemFreeAsync(reinterpret_cast<uintptr_t>(pointer), stream));
+}
+
+cudaError_t cudaDeviceGetDefaultMemPool(cudaMemPool_t *pool, int device) {
+  return runtimeStatus(cuDeviceGetDefaultMemPool(reinterpret_cast<CUmemoryPool *>(pool), device));
+}
+
+cudaError_t cudaDeviceGetMemPool(cudaMemPool_t *pool, int device) {
+  return runtimeStatus(cuDeviceGetMemPool(reinterpret_cast<CUmemoryPool *>(pool), device));
+}
+
+cudaError_t cudaDeviceSetMemPool(int device, cudaMemPool_t pool) {
+  const auto status = cuDeviceSetMemPool(device, reinterpret_cast<CUmemoryPool>(pool));
+  return status == CUDA_ERROR_INVALID_HANDLE ? cudaErrorInvalidValue : runtimeStatus(status);
+}
+
+cudaError_t cudaMemPoolSetAttribute(cudaMemPool_t pool, cudaMemPoolAttr attribute, void *value) {
+  const auto status = cuMemPoolSetAttribute(reinterpret_cast<CUmemoryPool>(pool), static_cast<CUmemPool_attribute>(attribute), value);
+  return status == CUDA_ERROR_INVALID_HANDLE ? cudaErrorInvalidValue : runtimeStatus(status);
+}
+
+cudaError_t cudaMemPoolGetAttribute(cudaMemPool_t pool, cudaMemPoolAttr attribute, void *value) {
+  const auto status = cuMemPoolGetAttribute(reinterpret_cast<CUmemoryPool>(pool), static_cast<CUmemPool_attribute>(attribute), value);
+  return status == CUDA_ERROR_INVALID_HANDLE ? cudaErrorInvalidValue : runtimeStatus(status);
+}
+
+cudaError_t cudaMemPoolTrimTo(cudaMemPool_t pool, size_t minimumBytesToKeep) {
+  const auto status = cuMemPoolTrimTo(reinterpret_cast<CUmemoryPool>(pool), minimumBytesToKeep);
+  return status == CUDA_ERROR_INVALID_HANDLE ? cudaErrorInvalidValue : runtimeStatus(status);
+}
 
 cudaError_t cudaMallocHost(void **pointer, size_t size) {
   const auto status = ensureRuntimeContext();

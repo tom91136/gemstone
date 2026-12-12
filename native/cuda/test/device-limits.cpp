@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include <dlfcn.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <cuda.h>
@@ -120,6 +122,25 @@ CUfunc_cache cacheConfig() {
   auto config = static_cast<CUfunc_cache>(-1);
   REQUIRE(cuCtxGetCacheConfig(&config) == CUDA_SUCCESS);
   return config;
+}
+
+constexpr size_t Cuda11PropertiesBytes = 728;
+constexpr size_t Cuda11WarpSize = 308;
+constexpr size_t Cuda11MultiProcessorCount = 388;
+constexpr size_t Cuda11MaxThreadsPerMultiProcessor = 624;
+constexpr size_t Cuda11SharedMemPerBlockOptin = 696;
+constexpr size_t Cuda12PropertiesBytes = 1032;
+
+using GetDeviceProperties = cudaError_t (*)(void *, int);
+
+template <class Function> Function versionedSymbol(const char *name, const char *version) {
+  return reinterpret_cast<Function>(dlvsym(RTLD_DEFAULT, name, version));
+}
+
+template <size_t Offset, class T, size_t N> T legacyField(const std::array<std::byte, N> &properties) {
+  T value{};
+  std::memcpy(&value, properties.data() + Offset, sizeof value);
+  return value;
 }
 
 } // namespace
@@ -417,6 +438,201 @@ TEST_CASE("CUDA reports the multiprocessors, clocks, memory, bus and L2 of the s
   CHECK(std::string(properties.name) == "GeForce RTX 5080");
   CHECK(properties.multiProcessorCount == 84);
   CHECK(properties.totalGlobalMem == size_t{16} << 30);
+}
+
+TEST_CASE("CUDA device properties report the sm_89 card's limits past the legacy prefix", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
+  cudaDeviceProp properties{};
+  std::memset(&properties, 0xff, sizeof properties);
+  REQUIRE(cudaGetDeviceProperties(&properties, 0) == cudaSuccess);
+  CHECK(std::string(properties.name) == "GeForce RTX 4060 Ti");
+  CHECK(properties.multiProcessorCount == 34);
+  CHECK(properties.totalGlobalMem == size_t{16} << 30);
+  CHECK(properties.sharedMemPerBlock == 49152);
+  CHECK(properties.sharedMemPerBlockOptin == 101376);
+  CHECK(properties.sharedMemPerMultiprocessor == 102400);
+  CHECK(properties.reservedSharedMemPerBlock == 1024);
+  CHECK(properties.maxBlocksPerMultiProcessor == 24);
+  CHECK(properties.maxThreadsPerMultiProcessor == 1536);
+  CHECK(properties.regsPerMultiprocessor == 65536);
+  CHECK(properties.managedMemory == 1);
+  CHECK(properties.concurrentManagedAccess == 1);
+  CHECK(properties.memoryPoolsSupported == 1);
+  CHECK(properties.cooperativeLaunch == 1);
+  CHECK(properties.warpSize == 32);
+  CHECK(properties.maxThreadsPerBlock == 1024);
+  CHECK(properties.major == 8);
+  CHECK(properties.minor == 9);
+  CHECK(properties.l2CacheSize == 32 << 20);
+  CHECK(properties.memoryBusWidth == 128);
+  CHECK(properties.persistingL2CacheMaxSize == 23068672);
+  CHECK(cudaGetDeviceProperties(nullptr, 0) == cudaErrorInvalidValue);
+}
+
+TEST_CASE("CUDA device properties mirror every device attribute they carry", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
+  cudaDeviceProp properties{};
+  std::memset(&properties, 0xff, sizeof properties);
+  REQUIRE(cudaGetDeviceProperties(&properties, 0) == cudaSuccess);
+  const auto mirrors = [](auto field, cudaDeviceAttr attribute) {
+    int expected = -1;
+    REQUIRE(cudaDeviceGetAttribute(&expected, attribute, 0) == cudaSuccess);
+    CHECK(std::cmp_equal(field, expected));
+  };
+  mirrors(properties.sharedMemPerBlock, cudaDevAttrMaxSharedMemoryPerBlock);
+  mirrors(properties.regsPerBlock, cudaDevAttrMaxRegistersPerBlock);
+  mirrors(properties.warpSize, cudaDevAttrWarpSize);
+  mirrors(properties.memPitch, cudaDevAttrMaxPitch);
+  mirrors(properties.maxThreadsPerBlock, cudaDevAttrMaxThreadsPerBlock);
+  mirrors(properties.maxThreadsDim[0], cudaDevAttrMaxBlockDimX);
+  mirrors(properties.maxThreadsDim[1], cudaDevAttrMaxBlockDimY);
+  mirrors(properties.maxThreadsDim[2], cudaDevAttrMaxBlockDimZ);
+  mirrors(properties.maxGridSize[0], cudaDevAttrMaxGridDimX);
+  mirrors(properties.maxGridSize[1], cudaDevAttrMaxGridDimY);
+  mirrors(properties.maxGridSize[2], cudaDevAttrMaxGridDimZ);
+  mirrors(properties.totalConstMem, cudaDevAttrTotalConstantMemory);
+  mirrors(properties.major, cudaDevAttrComputeCapabilityMajor);
+  mirrors(properties.minor, cudaDevAttrComputeCapabilityMinor);
+  mirrors(properties.textureAlignment, cudaDevAttrTextureAlignment);
+  mirrors(properties.texturePitchAlignment, cudaDevAttrTexturePitchAlignment);
+  mirrors(properties.multiProcessorCount, cudaDevAttrMultiProcessorCount);
+  mirrors(properties.integrated, cudaDevAttrIntegrated);
+  mirrors(properties.canMapHostMemory, cudaDevAttrCanMapHostMemory);
+  mirrors(properties.maxTexture1D, cudaDevAttrMaxTexture1DWidth);
+  mirrors(properties.maxTexture1DMipmap, cudaDevAttrMaxTexture1DMipmappedWidth);
+  mirrors(properties.maxTexture2D[0], cudaDevAttrMaxTexture2DWidth);
+  mirrors(properties.maxTexture2D[1], cudaDevAttrMaxTexture2DHeight);
+  mirrors(properties.maxTexture2DMipmap[0], cudaDevAttrMaxTexture2DMipmappedWidth);
+  mirrors(properties.maxTexture2DMipmap[1], cudaDevAttrMaxTexture2DMipmappedHeight);
+  mirrors(properties.maxTexture2DLinear[0], cudaDevAttrMaxTexture2DLinearWidth);
+  mirrors(properties.maxTexture2DLinear[1], cudaDevAttrMaxTexture2DLinearHeight);
+  mirrors(properties.maxTexture2DLinear[2], cudaDevAttrMaxTexture2DLinearPitch);
+  mirrors(properties.maxTexture2DGather[0], cudaDevAttrMaxTexture2DGatherWidth);
+  mirrors(properties.maxTexture2DGather[1], cudaDevAttrMaxTexture2DGatherHeight);
+  mirrors(properties.maxTexture3D[0], cudaDevAttrMaxTexture3DWidth);
+  mirrors(properties.maxTexture3D[1], cudaDevAttrMaxTexture3DHeight);
+  mirrors(properties.maxTexture3D[2], cudaDevAttrMaxTexture3DDepth);
+  mirrors(properties.maxTexture3DAlt[0], cudaDevAttrMaxTexture3DWidthAlt);
+  mirrors(properties.maxTexture3DAlt[1], cudaDevAttrMaxTexture3DHeightAlt);
+  mirrors(properties.maxTexture3DAlt[2], cudaDevAttrMaxTexture3DDepthAlt);
+  mirrors(properties.maxTextureCubemap, cudaDevAttrMaxTextureCubemapWidth);
+  mirrors(properties.maxTexture1DLayered[0], cudaDevAttrMaxTexture1DLayeredWidth);
+  mirrors(properties.maxTexture1DLayered[1], cudaDevAttrMaxTexture1DLayeredLayers);
+  mirrors(properties.maxTexture2DLayered[0], cudaDevAttrMaxTexture2DLayeredWidth);
+  mirrors(properties.maxTexture2DLayered[1], cudaDevAttrMaxTexture2DLayeredHeight);
+  mirrors(properties.maxTexture2DLayered[2], cudaDevAttrMaxTexture2DLayeredLayers);
+  mirrors(properties.maxTextureCubemapLayered[0], cudaDevAttrMaxTextureCubemapLayeredWidth);
+  mirrors(properties.maxTextureCubemapLayered[1], cudaDevAttrMaxTextureCubemapLayeredLayers);
+  mirrors(properties.maxSurface1D, cudaDevAttrMaxSurface1DWidth);
+  mirrors(properties.maxSurface2D[0], cudaDevAttrMaxSurface2DWidth);
+  mirrors(properties.maxSurface2D[1], cudaDevAttrMaxSurface2DHeight);
+  mirrors(properties.maxSurface3D[0], cudaDevAttrMaxSurface3DWidth);
+  mirrors(properties.maxSurface3D[1], cudaDevAttrMaxSurface3DHeight);
+  mirrors(properties.maxSurface3D[2], cudaDevAttrMaxSurface3DDepth);
+  mirrors(properties.maxSurface1DLayered[0], cudaDevAttrMaxSurface1DLayeredWidth);
+  mirrors(properties.maxSurface1DLayered[1], cudaDevAttrMaxSurface1DLayeredLayers);
+  mirrors(properties.maxSurface2DLayered[0], cudaDevAttrMaxSurface2DLayeredWidth);
+  mirrors(properties.maxSurface2DLayered[1], cudaDevAttrMaxSurface2DLayeredHeight);
+  mirrors(properties.maxSurface2DLayered[2], cudaDevAttrMaxSurface2DLayeredLayers);
+  mirrors(properties.maxSurfaceCubemap, cudaDevAttrMaxSurfaceCubemapWidth);
+  mirrors(properties.maxSurfaceCubemapLayered[0], cudaDevAttrMaxSurfaceCubemapLayeredWidth);
+  mirrors(properties.maxSurfaceCubemapLayered[1], cudaDevAttrMaxSurfaceCubemapLayeredLayers);
+  mirrors(properties.surfaceAlignment, cudaDevAttrSurfaceAlignment);
+  mirrors(properties.concurrentKernels, cudaDevAttrConcurrentKernels);
+  mirrors(properties.ECCEnabled, cudaDevAttrEccEnabled);
+  mirrors(properties.pciBusID, cudaDevAttrPciBusId);
+  mirrors(properties.pciDeviceID, cudaDevAttrPciDeviceId);
+  mirrors(properties.pciDomainID, cudaDevAttrPciDomainId);
+  mirrors(properties.tccDriver, cudaDevAttrTccDriver);
+  mirrors(properties.asyncEngineCount, cudaDevAttrAsyncEngineCount);
+  mirrors(properties.unifiedAddressing, cudaDevAttrUnifiedAddressing);
+  mirrors(properties.memoryBusWidth, cudaDevAttrGlobalMemoryBusWidth);
+  mirrors(properties.l2CacheSize, cudaDevAttrL2CacheSize);
+  mirrors(properties.persistingL2CacheMaxSize, cudaDevAttrMaxPersistingL2CacheSize);
+  mirrors(properties.maxThreadsPerMultiProcessor, cudaDevAttrMaxThreadsPerMultiProcessor);
+  mirrors(properties.streamPrioritiesSupported, cudaDevAttrStreamPrioritiesSupported);
+  mirrors(properties.globalL1CacheSupported, cudaDevAttrGlobalL1CacheSupported);
+  mirrors(properties.localL1CacheSupported, cudaDevAttrLocalL1CacheSupported);
+  mirrors(properties.sharedMemPerMultiprocessor, cudaDevAttrMaxSharedMemoryPerMultiprocessor);
+  mirrors(properties.regsPerMultiprocessor, cudaDevAttrMaxRegistersPerMultiprocessor);
+  mirrors(properties.managedMemory, cudaDevAttrManagedMemory);
+  mirrors(properties.isMultiGpuBoard, cudaDevAttrIsMultiGpuBoard);
+  mirrors(properties.multiGpuBoardGroupID, cudaDevAttrMultiGpuBoardGroupID);
+  mirrors(properties.hostNativeAtomicSupported, cudaDevAttrHostNativeAtomicSupported);
+  mirrors(properties.pageableMemoryAccess, cudaDevAttrPageableMemoryAccess);
+  mirrors(properties.concurrentManagedAccess, cudaDevAttrConcurrentManagedAccess);
+  mirrors(properties.computePreemptionSupported, cudaDevAttrComputePreemptionSupported);
+  mirrors(properties.canUseHostPointerForRegisteredMem, cudaDevAttrCanUseHostPointerForRegisteredMem);
+  mirrors(properties.cooperativeLaunch, cudaDevAttrCooperativeLaunch);
+  mirrors(properties.sharedMemPerBlockOptin, cudaDevAttrMaxSharedMemoryPerBlockOptin);
+  mirrors(properties.pageableMemoryAccessUsesHostPageTables, cudaDevAttrPageableMemoryAccessUsesHostPageTables);
+  mirrors(properties.directManagedMemAccessFromHost, cudaDevAttrDirectManagedMemAccessFromHost);
+  mirrors(properties.maxBlocksPerMultiProcessor, cudaDevAttrMaxBlocksPerMultiprocessor);
+  mirrors(properties.accessPolicyMaxWindowSize, cudaDevAttrMaxAccessPolicyWindowSize);
+  mirrors(properties.reservedSharedMemPerBlock, cudaDevAttrReservedSharedMemoryPerBlock);
+  mirrors(properties.hostRegisterSupported, cudaDevAttrHostRegisterSupported);
+  mirrors(properties.sparseCudaArraySupported, cudaDevAttrSparseCudaArraySupported);
+  mirrors(properties.hostRegisterReadOnlySupported, cudaDevAttrHostRegisterReadOnlySupported);
+  mirrors(properties.timelineSemaphoreInteropSupported, cudaDevAttrTimelineSemaphoreInteropSupported);
+  mirrors(properties.memoryPoolsSupported, cudaDevAttrMemoryPoolsSupported);
+  mirrors(properties.memoryPoolSupportedHandleTypes, cudaDevAttrMemoryPoolSupportedHandleTypes);
+  mirrors(properties.deferredMappingCudaArraySupported, cudaDevAttrDeferredMappingCudaArraySupported);
+  mirrors(properties.ipcEventSupported, cudaDevAttrIpcEventSupport);
+  mirrors(properties.clusterLaunch, cudaDevAttrClusterLaunch);
+  mirrors(properties.mpsEnabled, cudaDevAttrMpsEnabled);
+  mirrors(properties.hostNumaId, cudaDevAttrHostNumaId);
+  mirrors(properties.hostNumaMultinodeIpcSupported, cudaDevAttrHostNumaMultinodeIpcSupported);
+}
+
+TEST_CASE("CUDA device properties fill only the older caller's layout", "[cuda][limits]") {
+  const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
+  struct Guarded11 {
+    std::array<std::byte, Cuda11PropertiesBytes> properties;
+    std::array<uint8_t, 64> guard;
+  };
+  struct Guarded12 {
+    std::array<std::byte, Cuda12PropertiesBytes> properties;
+    std::array<uint8_t, 64> guard;
+  };
+  const auto legacy = versionedSymbol<GetDeviceProperties>("cudaGetDeviceProperties", "libcudart.so.11.0");
+  REQUIRE(legacy != nullptr);
+  Guarded11 caller{};
+  std::memset(&caller, 0x5a, sizeof caller);
+  REQUIRE(legacy(caller.properties.data(), 0) == cudaSuccess);
+  CHECK(std::string(reinterpret_cast<const char *>(caller.properties.data())) == "GeForce RTX 4060 Ti");
+  CHECK(legacyField<Cuda11WarpSize, int>(caller.properties) == 32);
+  CHECK(legacyField<Cuda11MultiProcessorCount, int>(caller.properties) == 34);
+  CHECK(legacyField<Cuda11MaxThreadsPerMultiProcessor, int>(caller.properties) == 1536);
+  CHECK(legacyField<Cuda11SharedMemPerBlockOptin, size_t>(caller.properties) == 101376);
+  CHECK(std::all_of(caller.guard.begin(), caller.guard.end(), [](uint8_t byte) { return byte == 0x5a; }));
+
+  const auto oldName = versionedSymbol<GetDeviceProperties>("cudaGetDeviceProperties", "libcudart.so.12");
+  REQUIRE(oldName != nullptr);
+  Guarded12 renamed{};
+  std::memset(&renamed, 0x5a, sizeof renamed);
+  REQUIRE(oldName(renamed.properties.data(), 0) == cudaSuccess);
+  CHECK(legacyField<Cuda11MultiProcessorCount, int>(renamed.properties) == 34);
+  CHECK(std::all_of(renamed.guard.begin(), renamed.guard.end(), [](uint8_t byte) { return byte == 0x5a; }));
+
+  const auto versioned = versionedSymbol<GetDeviceProperties>("cudaGetDeviceProperties_v2", "libcudart.so.12");
+  REQUIRE(versioned != nullptr);
+  Guarded12 v2Caller{};
+  std::memset(&v2Caller, 0x5a, sizeof v2Caller);
+  REQUIRE(versioned(v2Caller.properties.data(), 0) == cudaSuccess);
+  CHECK(std::string(reinterpret_cast<const char *>(v2Caller.properties.data())) == "GeForce RTX 4060 Ti");
+  CHECK(legacyField<Cuda11MultiProcessorCount, int>(v2Caller.properties) == 34);
+  CHECK(legacyField<Cuda11MaxThreadsPerMultiProcessor, int>(v2Caller.properties) == 1536);
+  CHECK(legacyField<Cuda11SharedMemPerBlockOptin, size_t>(v2Caller.properties) == 101376);
+  CHECK(std::all_of(v2Caller.guard.begin(), v2Caller.guard.end(), [](uint8_t byte) { return byte == 0x5a; }));
+
+  const auto current = versionedSymbol<GetDeviceProperties>("cudaGetDeviceProperties", "libcudart.so.13");
+  REQUIRE(current != nullptr);
+  cudaDeviceProp properties{};
+  REQUIRE(current(&properties, 0) == cudaSuccess);
+  CHECK(properties.maxThreadsPerMultiProcessor == 1536);
 }
 
 TEST_CASE("CUDA device preset selects its target when GEMSTONE_TARGET_ARCH is unset", "[cuda][limits]") {

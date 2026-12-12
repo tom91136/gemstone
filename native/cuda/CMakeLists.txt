@@ -22,6 +22,11 @@ add_library(gemstone_cuda SHARED
   src/runtime.cpp
   ../generated/cuda/gemstone_cuda_unsupported.cpp)
 set_target_properties(gemstone_cuda PROPERTIES OUTPUT_NAME cuda SOVERSION 1)
+if(UNIX AND NOT APPLE)
+  target_sources(gemstone_cuda PRIVATE src/device_property_versions.S)
+  set_target_properties(gemstone_cuda PROPERTIES GEMSTONE_COMPAT_EXPORTS "cudaGetDeviceProperties_v2,cudaGetDeviceProperties_compat11,cudaGetDeviceProperties_compat12,cudaGetDeviceProperties_compatV2")
+  target_link_options(gemstone_cuda PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cuda.map")
+endif()
 add_dependencies(gemstone_cuda gemstone_cuda_error_texts)
 target_include_directories(gemstone_cuda SYSTEM PRIVATE "${CUDA_INCLUDE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(gemstone_cuda PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../generated/texture")

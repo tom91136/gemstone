@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 project(gemstone-native LANGUAGES C CXX)
+enable_language(ASM)
 
 if((CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 13)
     OR (CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 19))
@@ -330,6 +331,7 @@ if(BUILD_TESTING)
     endif()
     add_test(NAME "dso/${target}-exports"
       COMMAND "${CMAKE_COMMAND}" "-DNM=${CMAKE_NM}" "-DLIBRARY=$<TARGET_FILE:${target}>" "-DEXPECTED=${expected_exports}"
+        "-DEXPECTED_EXTRA=$<TARGET_PROPERTY:${target},GEMSTONE_COMPAT_EXPORTS>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckExports.cmake")
     if(GEMSTONE_SYSROOT)
       add_test(NAME "dso/${target}-package"
