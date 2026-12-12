@@ -76,7 +76,10 @@ class MemoryCoherenceSuite extends Suite {
       expectedOperations = if (workItems > 1) workItems else 32
     )) { checkpoint =>
       val vendors = checkpoint.directory
-      val _ = Files.writeString(vendors.resolve("gemstone.icd"), directory.resolve(API.OpenCL.lib).toString + "\n")
+      val _       = Files.writeString(
+        vendors.resolve("gemstone.icd"),
+        directory.resolve(HostPlatform.current.library(API.OpenCL.lib)).toString + "\n"
+      )
       val atomicWords = mutable.ArrayBuffer.empty[(Long, Long)]
       val archive     = checkpoint.directory.resolve("rpc.msgpack")
       val settings    = Server.Settings(

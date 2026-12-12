@@ -20,7 +20,9 @@ class LaunchSuite extends Suite {
   private def parse(arguments: String*): Either[String, Launch.Options] =
     Command("run", "test launcher options")(CLI.launchOptions).parse(arguments).left.map(help => help.toString)
 
-  private def library(api: API): Path = root.resolve(api.lib)
+  private val host = HostPlatform.current
+
+  private def library(api: API): Path = root.resolve(host.library(api.lib))
 
   private def selected(apis: API*): NonEmpty[Set[API]] = apis.toSet.unsafe
 
@@ -85,13 +87,13 @@ class LaunchSuite extends Suite {
       root,
       endpoint,
       client,
-      Map("LD_PRELOAD" -> "/existing.so", "LD_LIBRARY_PATH" -> "/vendor/lib")
+      Map(host.preloadVariable -> "/existing.so", host.libraryPathVariable -> "/vendor/lib")
     )
 
     val preload = Vector(API.CUDA, API.HIP, API.HSA, API.OpenCL)
       .map(api => library(api).toString) :+ "/existing.so"
-    assertEquals(environment.set("LD_PRELOAD"), preload.mkString(":"))
-    assertEquals(environment.set("LD_LIBRARY_PATH"), s"$root:${root.resolve("vulkan")}:/vendor/lib")
+    assertEquals(environment.set(host.preloadVariable), preload.mkString(":"))
+    assertEquals(environment.set(host.libraryPathVariable), s"$root:${root.resolve("vulkan")}:/vendor/lib")
     assertEquals(environment.set("OCL_ICD_FILENAMES"), library(API.OpenCL).toString)
     assertEquals(environment.set("OCL_ICD_VENDORS"), s"${root.resolve("opencl").resolve("vendors")}/")
     assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(API.LevelZero).toString)
@@ -109,8 +111,8 @@ class LaunchSuite extends Suite {
 
   test("Vulkan loader directory is absent when Vulkan is not selected") {
     val environment = Launch.prepareEnvironment(selected(API.CUDA), root, endpoint, client, Map.empty)
-    assertEquals(environment.set("LD_LIBRARY_PATH"), s"$root")
-    assert(!environment.set("LD_LIBRARY_PATH").contains(s"${root.resolve("vulkan")}"))
+    assertEquals(environment.set(host.libraryPathVariable), s"$root")
+    assert(!environment.set(host.libraryPathVariable).contains(s"${root.resolve("vulkan")}"))
   }
 
   test("process-scoped execution profiles reject malformed values before launch") {
@@ -132,9 +134,9 @@ class LaunchSuite extends Suite {
 
   test("child receives the selected provider environment") {
     val result = Launch.launch(apis, directory, Map.empty) { environment =>
-      environment.set("LD_PRELOAD")
+      environment.set(host.preloadVariable)
     }
-    assertEquals(result, Right(directory.toAbsolutePath.normalize().resolve(API.HSA.lib).toString))
+    assertEquals(result, Right(directory.toAbsolutePath.normalize().resolve(host.library(API.HSA.lib)).toString))
   }
 
   test("child receives an isolated client from a shared server") {
@@ -154,8 +156,8 @@ class LaunchSuite extends Suite {
   }
 
   test("launcher library names match the native build outputs") {
-    API.values.foreach { api =>
-      val library = native.directory.resolve(api.lib)
+    host.providers.foreach { api =>
+      val library = native.directory.resolve(host.library(api.lib))
       assert(Files.isRegularFile(library), s"missing native library for $api: $library")
     }
   }

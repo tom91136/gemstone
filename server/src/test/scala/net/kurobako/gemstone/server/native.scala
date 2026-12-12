@@ -17,11 +17,11 @@ private object native {
 
   /** Use only the providers and optional loader layers built for these tests. */
   def providerEnvironment: Map[String, String] = Map(
-    "LD_LIBRARY_PATH"              -> directory.toString,
-    "ZE_ENABLE_ALT_DRIVERS"        -> directory.resolve(API.LevelZero.lib).toString,
+    HostPlatform.current.libraryPathVariable -> directory.toString,
+    "ZE_ENABLE_ALT_DRIVERS"        -> directory.resolve(HostPlatform.current.library(API.LevelZero.lib)).toString,
     "ZEL_LIBRARY_PATH"             -> directory.toString,
     "ZE_ENABLE_LOADER_DEBUG_TRACE" -> "0",
-    "OCL_ICD_FILENAMES"            -> directory.resolve(API.OpenCL.lib).toString
+    "OCL_ICD_FILENAMES"            -> directory.resolve(HostPlatform.current.library(API.OpenCL.lib)).toString
   ) ++ Seq(env.OpenclCompilerExe, env.OpenclLlvmSpirvExe, env.OpenclLlvmLinkExe)
     .flatMap(name => sys.env.get(name).map(name -> _))
 
@@ -35,7 +35,7 @@ private object native {
     Launch.Environment(Map(env.RpcEndpoint -> endpoint.toString, env.RpcClientId -> client.raw.toString) ++ set, unset)
 
   private val OverridePrefixes = Vector("GEMSTONE_", "ZE_", "ZEL_", "ZET_", "OCL_ICD_")
-  private val OverrideNames    = Set("UR_ADAPTERS_FORCE_LOAD", "LD_PRELOAD")
+  private val OverrideNames    = Set("UR_ADAPTERS_FORCE_LOAD", HostPlatform.current.preloadVariable)
 
   def run(
       command: NonEmpty[Vec[String]],

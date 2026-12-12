@@ -77,8 +77,10 @@ object Launch {
     process.exitValue()
   }
 
-  def validate(options: Options): Either[String, Unit] =
-    options.apis.toList.map(api => options.directory.resolve(api.lib)).find(path => !Files.isRegularFile(path))
+  def validate(options: Options, host: HostPlatform = HostPlatform.current): Either[String, Unit] =
+    options.apis.toList.map(api => options.directory.resolve(host.library(api.lib))).find(path =>
+      !Files.isRegularFile(path)
+    )
       .toLeft(()).left.map(path => s"runtime provider is not a regular file: $path")
 
   def deviceEnvironment(device: DevicePreset, inherited: Map[String, String]): Either[String, Map[String, String]] =
@@ -158,17 +160,19 @@ object Launch {
       directory: Path,
       endpoint: Endpoint,
       client: ClientId,
-      inherited: Map[String, String]
+      inherited: Map[String, String],
+      host: HostPlatform = HostPlatform.current
   ): Launch.Environment = {
-    val root    = directory.toAbsolutePath.normalize()
-    val preload = API.values.view.filter(apis).collect {
-      case api @ (API.CUDA | API.HIP | API.HSA | API.OpenCL) => root.resolve(api.lib)
+    val root                    = directory.toAbsolutePath.normalize()
+    def library(api: API): Path = root.resolve(host.library(api.lib))
+    val preload                 = API.values.view.filter(apis).collect {
+      case api @ (API.CUDA | API.HIP | API.HSA | API.OpenCL) => library(api)
     }.toVector
-    val directories = (preload ++ Option.when(apis(API.Vulkan))(root.resolve(API.Vulkan.lib))).flatMap(path =>
+    val directories = (preload ++ Option.when(apis(API.Vulkan))(library(API.Vulkan))).flatMap(path =>
       Option(path.getParent)
     ).distinct
-    val inheritedPreload     = inherited.get("LD_PRELOAD").filter(_.nonEmpty).toVector
-    val inheritedLibraryPath = inherited.get("LD_LIBRARY_PATH").filter(_.nonEmpty).toVector
+    val inheritedPreload     = inherited.get(host.preloadVariable).filter(_.nonEmpty).toVector
+    val inheritedLibraryPath = inherited.get(host.libraryPathVariable).filter(_.nonEmpty).toVector
     val common               = Map[String, String](
       env.RpcEndpoint -> endpoint.toString,
       env.RpcClientId -> s"$client"
@@ -176,15 +180,15 @@ object Launch {
     val dynamic                                                                      = Map.newBuilder[String, String]
     def searchPath(name: String, own: Vector[Path], inherited: Vector[String]): Unit =
       if (own.nonEmpty) dynamic += name -> (own.map(path => s"$path") ++ inherited).mkString(":")
-    searchPath("LD_PRELOAD", preload, inheritedPreload)
-    searchPath("LD_LIBRARY_PATH", directories, inheritedLibraryPath)
+    searchPath(host.preloadVariable, preload, inheritedPreload)
+    searchPath(host.libraryPathVariable, directories, inheritedLibraryPath)
     if (apis(API.OpenCL)) {
-      dynamic += "OCL_ICD_FILENAMES" -> s"${root.resolve(API.OpenCL.lib)}"
+      dynamic += "OCL_ICD_FILENAMES" -> s"${library(API.OpenCL)}"
       // the Khronos ICD loader concatenates the entries of this directory onto the value, so it must end in a separator
       dynamic += "OCL_ICD_VENDORS" -> s"${root.resolve("opencl").resolve("vendors")}/"
     }
     if (apis(API.LevelZero)) {
-      dynamic += "ZE_ENABLE_ALT_DRIVERS"        -> s"${root.resolve(API.LevelZero.lib)}"
+      dynamic += "ZE_ENABLE_ALT_DRIVERS"        -> s"${library(API.LevelZero)}"
       dynamic += "ZE_ENABLE_LOADER_DEBUG_TRACE" -> "0"
     }
     Launch.Environment(common ++ dynamic.result(), RemovedOverrides)
