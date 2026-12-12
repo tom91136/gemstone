@@ -534,7 +534,16 @@ lazy val spirvAsm = module(projectMatrix.in(file("isa/spirv-asm")))
     configure = _.enablePlugins(Stryker4sPlugin).settings(
       mutationSettings,
       strykerMutate     := Seq(s"src/main/scala/${rootPackage.replace('.', '/')}/isa/spirv/Binary.scala"),
-      strykerTestFilter := Seq(s"$rootPackage.isa.spirv.BinarySuite")
+      strykerTestFilter := Seq(s"$rootPackage.isa.spirv.BinarySuite"),
+      Test / javaOptions += Def.uncached {
+        val root = (LocalRootProject / baseDirectory).value
+        RunMain.main(
+          codegenProject,
+          s"$rootPackage.codegen.Codegen",
+          Def.task(Seq("prepare", "--root", s"${(LocalRootProject / baseDirectory).value}", "spirv-tools"))
+        ).value
+        s"-Dgemstone.spirv.tools=$root/.cache/references/spirv-tools/bin"
+      }
     )
   )
   .nativePlatform(scalaVersions = Seq(scala3Version), settings = nativeTestSettings)

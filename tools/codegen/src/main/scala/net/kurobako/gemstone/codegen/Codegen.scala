@@ -33,9 +33,17 @@ object Codegen {
   def main(arguments: Array[String]): Unit = CodegenCommand.run(command, arguments) {
     case Request(root, Action.Prepare(names)) =>
       names.foreach { name =>
-        val bundle = References.Bundles.find(_.name == name)
-          .getOrElse(throw IllegalArgumentException(s"unknown reference bundle $name"))
-        Console.out.println(prepare(root, bundle))
+        if (name == References.SPIRVTools.name)
+          Console.out.println(References.spirvTools(
+            root.resolve(".cache/references"),
+            root.resolve("target/references"),
+            offline
+          ))
+        else {
+          val bundle = References.Bundles.find(_.name == name)
+            .getOrElse(throw IllegalArgumentException(s"unknown reference bundle $name"))
+          Console.out.println(prepare(root, bundle))
+        }
       }
     case Request(root, Action.Generate)         => generate(root)
     case Request(root, Action.CheckEnvironment) =>
@@ -151,6 +159,7 @@ object Codegen {
     ))
 
     val spirv         = prepare(root, References.SPIRV)
+    val _             = prepare(root, References.SPIRVTools)
     val unified       = spirv.resolve("khronos/spirv-headers/include/spirv/unified1")
     val grammar       = s"${unified.resolve("spirv.core.grammar.json")}"
     val specification = s"${prepare(root, References.SPIRVSpec)}"

@@ -18,7 +18,7 @@ object DifferentialRunner {
       |  --reduce-limit <n>    disagreement classes minimised with spirv-reduce (default 16)
       |  --step-limit <n>      spirv-reduce step limit per reduction (default 500)
       |  --reduced-dir <dir>   write minimised cases here as assembly text
-      |  --spirv-val <path>    validator executable (default: from PATH)
+      |  --spirv-val <path>    validator executable (default: the pinned SPIRV-Tools build)
       |  --validation <mode>   Gemstone validation policy: strict (default) or compatible
       |""".stripMargin
 

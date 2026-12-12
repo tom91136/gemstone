@@ -23,7 +23,9 @@ spirv-val (from SPIRV-Tools) is the reference, not the oracle. It is incomplete 
 | SPIR-V specification (unified) | KhronosGroup/SPIRV-Docs at a pinned commit (the rendered unified specification); the `SPV_KHR_untyped_pointers`, `SPV_KHR_vulkan_memory_model` and `SPV_KHR_subgroup_rotate` extensions from KhronosGroup/SPIRV-Registry at a pinned commit | prose rules: types, layout, control flow, memory model |
 | Vulkan "SPIR-V environment" appendix and Valid Usage IDs (VUIDs) | the Vulkan specification (KhronosGroup/Vulkan-Docs); the VUID list is published as `validusage.json` with specification builds and in the Vulkan SDK | Vulkan rules |
 | OpenCL SPIR-V environment specification | registry.khronos.org/OpenCL (the `OpenCL_Env` document) | OpenCL rules |
-| SPIRV-Tools validator | KhronosGroup/SPIRV-Tools, `source/val/validate_*.cpp` and its tests | cross-check for rule coverage and test cases; spirv-val and spirv-reduce are installed in `/usr/bin` |
+| SPIRV-Tools validator | KhronosGroup/SPIRV-Tools, `source/val/validate_*.cpp` and its tests | cross-check for rule coverage and test cases; spirv-val, spirv-as, spirv-dis and spirv-reduce are pinned to v2026.2 and built locally |
+
+SPIRV-Tools is pinned to v2026.2 in `References.scala`: the SHA-256 of its source archive, and of the SPIRV-Headers revision it builds against, is verified before the four tools are built into `.cache/references/spirv-tools`, and the SPIR-V tests refuse a `spirv-val` whose reported version differs from the pin. Updating means changing the version and hashes there, removing the stale `.cache/references/spirv-tools`, and re-running the differential suite so the triage file is recorded against the new validator.
 
 ## Principles
 

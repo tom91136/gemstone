@@ -131,23 +131,50 @@ object SpirvTools {
       |exit 1
       |""".stripMargin
 
-  def find(name: String): Option[Path] =
-    sys.env
-      .get("PATH")
-      .toVector
-      .flatMap(_.split(java.io.File.pathSeparator).toVector)
-      .filter(_.nonEmpty)
-      .map(entry => Path.of(entry).resolve(name))
-      .find(Files.isExecutable(_))
-
   private def shellQuote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
 
-  def system(directory: Path, validator: Option[Path] = None): Either[String, SpirvTools] =
-    validator.orElse(find("spirv-val")) match {
-      case None             => Left("spirv-val was not found on PATH")
-      case Some(executable) =>
-        Right(
-          new SpirvTools(executable, find("spirv-reduce"), find("spirv-dis"), find("spirv-as"), directory)
-        )
+  def system(
+      directory: Path,
+      validator: Option[Path] = None,
+      pinned: Option[Path] = sys.props.get("gemstone.spirv.tools").map(Path.of(_))
+  ): Either[String, SpirvTools] =
+    pinned match {
+      case Some(bin) =>
+        val required = Vector("spirv-val", "spirv-as", "spirv-dis", "spirv-reduce")
+        val missing  = required.filterNot(name => Files.isExecutable(bin.resolve(name)))
+        if (missing.nonEmpty)
+          Left(s"the pinned SPIRV-Tools in $bin lack ${missing.mkString(", ")}; prepare them with 'sbt spirvAsm/test'")
+        else {
+          val tools = new SpirvTools(
+            validator.getOrElse(bin.resolve("spirv-val")),
+            Some(bin.resolve("spirv-reduce")),
+            Some(bin.resolve("spirv-dis")),
+            Some(bin.resolve("spirv-as")),
+            directory
+          )
+          if (validator.isDefined) Right(tools) else checked(tools, bin)
+        }
+      case None =>
+        validator match {
+          case Some(executable) => Right(new SpirvTools(executable, None, None, None, directory))
+          case None             =>
+            Left(
+              "spirv-val is not configured; prepare the pinned SPIRV-Tools with 'sbt spirvAsm/test' or pass --spirv-val"
+            )
+        }
     }
+
+  private def checked(tools: SpirvTools, bin: Path): Either[String, SpirvTools] = {
+    val stamp    = bin.getParent.resolve("VERSION")
+    val expected =
+      if (Files.isRegularFile(stamp)) Files.readString(stamp).trim.split(' ').headOption.getOrElse("") else ""
+    val actual = tools.version.split(' ').lift(1).map(_.stripSuffix(",")).getOrElse(tools.version)
+    if (expected.isEmpty)
+      Left(s"the pinned SPIRV-Tools in $bin have no VERSION stamp; prepare them with 'sbt spirvAsm/test'")
+    else if (actual != expected)
+      Left(
+        s"spirv-val in $bin reports $actual but the pin is $expected; prepare the pinned tools with 'sbt spirvAsm/test'"
+      )
+    else Right(tools)
+  }
 }

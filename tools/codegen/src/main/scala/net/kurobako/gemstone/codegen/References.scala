@@ -56,23 +56,25 @@ object References {
   val OpenCLHeadersVersion: String = "2026.05.29"
   val VulkanHeadersVersion: String = "v1.4.341"
   val PTXISAVersion: String        = "9.3"
+  val SpirvToolsVersion: String    = "2026.2"
 
   val LlvmVersion: String = "23.1.0"
 
-  private val MesaVersion          = "26.2.1"
-  private val CudaPTXVersion       = "13.3.0"
-  private val CudaAPIPackage       = "13.3.29-1"
-  private val CudaCRTPackage       = "13.3.33-1"
-  private val CudaCUPTIPackage     = "13.3.35-1"
-  private val HipVersionPatch      = "52802"
-  private val AmdXMLVersion        = "2026_08_06"
-  private val SpirvHeadersVersion  = "vulkan-sdk-1.4.357.0"
-  private val SpirvDocsCommit      = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
-  private val SpirvRegistryCommit  = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
-  private val OpenCLRegistryCommit = "99ef80bf5d79fda5cca57db2ed386151c1610d55"
-  private val CudaRepository       = "https://developer.download.nvidia.com/compute/cuda/repos"
-  private val CudaPackage          = CudaAPIVersion.replace('.', '-')
-  private val CudaTarget           = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
+  private val MesaVersion               = "26.2.1"
+  private val CudaPTXVersion            = "13.3.0"
+  private val CudaAPIPackage            = "13.3.29-1"
+  private val CudaCRTPackage            = "13.3.33-1"
+  private val CudaCUPTIPackage          = "13.3.35-1"
+  private val HipVersionPatch           = "52802"
+  private val AmdXMLVersion             = "2026_08_06"
+  private val SpirvHeadersVersion       = "vulkan-sdk-1.4.357.0"
+  private val SpirvToolsHeadersRevision = "ad9184e76a66b1001c29db9b0a3e87f646c64de0"
+  private val SpirvDocsCommit           = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
+  private val SpirvRegistryCommit       = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
+  private val OpenCLRegistryCommit      = "99ef80bf5d79fda5cca57db2ed386151c1610d55"
+  private val CudaRepository            = "https://developer.download.nvidia.com/compute/cuda/repos"
+  private val CudaPackage               = CudaAPIVersion.replace('.', '-')
+  private val CudaTarget                = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
 
   val Nvdisasm: Vector[(String, String, Artifact, String)] = Vector(
     (
@@ -431,6 +433,37 @@ object References {
     )
   )
 
+  val SPIRVTools: Bundle = Bundle(
+    "spirv-tools",
+    Vector(
+      Source(
+        Artifact(
+          "khronos-spirv-tools",
+          s"SPIRV-Tools-$SpirvToolsVersion.tar.gz",
+          s"https://github.com/KhronosGroup/SPIRV-Tools/archive/refs/tags/v$SpirvToolsVersion.tar.gz",
+          "b4390652e64ab188eede9d556cf183b3c1c4be44d4fcd104b0d4af3bea2712d1"
+        ),
+        "source",
+        s"SPIRV-Tools-$SpirvToolsVersion"
+      ),
+      Source(
+        Artifact(
+          "khronos-spirv-tools-headers",
+          s"SPIRV-Headers-$SpirvToolsHeadersRevision.tar.gz",
+          s"https://github.com/KhronosGroup/SPIRV-Headers/archive/$SpirvToolsHeadersRevision.tar.gz",
+          "b5b7eba62453eb8c6f6a5fbf7155b71cde693bafe9cd5f03b79ed8c714816afe"
+        ),
+        "headers",
+        s"SPIRV-Headers-$SpirvToolsHeadersRevision"
+      )
+    ),
+    expect = Vector(
+      Expect("source/CMakeLists.txt"),
+      Expect("source/tools/CMakeLists.txt"),
+      Expect("headers/include/spirv/unified1/spirv.core.grammar.json")
+    )
+  )
+
   val SPIRVSpec: Bundle = Bundle(
     "spirv-spec",
     Vector(
@@ -557,10 +590,81 @@ object References {
     build.resolve("bin/llvm-min-tblgen")
   }
 
+  def spirvTools(cache: Path, output: Path, offline: Boolean): Path = {
+    val platform         = spirvToolsPlatform
+    val install          = cache.resolve("spirv-tools")
+    val bin              = install.resolve("bin")
+    val stamp            = install.resolve("VERSION")
+    val executables      = Vector("spirv-val", "spirv-as", "spirv-dis", "spirv-reduce")
+    val expected         = s"v$SpirvToolsVersion $platform"
+    def current: Boolean =
+      Files.isRegularFile(stamp) &&
+        Files.readString(stamp).trim == expected &&
+        executables.forall(name => Files.isExecutable(bin.resolve(name)))
+    if (!current) {
+      val sources = prepare(SPIRVTools, cache, output, offline)
+      val build   = output.resolve(s"spirv-tools-build-v$SpirvToolsVersion-$platform")
+      if (!Files.isRegularFile(build.resolve("CMakeCache.txt")))
+        run(
+          Vector(
+            "cmake",
+            "-S",
+            s"${sources.resolve("source")}",
+            "-B",
+            s"$build",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DSPIRV_SKIP_TESTS=ON",
+            "-DSPIRV_WERROR=OFF",
+            s"-DSPIRV-Headers_SOURCE_DIR=${sources.resolve("headers")}"
+          )
+        )
+      run(
+        Vector("cmake", "--build", s"$build", "--target") ++ executables ++
+          Vector("--parallel", parallelism.toString)
+      )
+      Files.createDirectories(bin)
+      executables.foreach { name =>
+        val target = bin.resolve(name)
+        Files.copy(build.resolve(s"tools/$name"), target, StandardCopyOption.REPLACE_EXISTING)
+        require(target.toFile.setExecutable(true), s"cannot mark $target executable")
+      }
+      Files.writeString(stamp, s"$expected\n")
+    }
+    bin
+  }
+
+  private def spirvToolsPlatform: String = {
+    val os           = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT)
+    val architecture = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT)
+    val system       =
+      if (os.contains("mac")) "macos"
+      else if (os.contains("linux")) "linux"
+      else os
+    val machine = architecture match {
+      case "amd64" | "x86_64"  => "x86_64"
+      case "aarch64" | "arm64" => "aarch64"
+      case other               => other
+    }
+    val platform  = s"$system-$machine"
+    val supported = Vector("linux-x86_64", "linux-aarch64", "macos-aarch64")
+    if (!supported.contains(platform))
+      throw IllegalArgumentException(
+        s"SPIRV-Tools $SpirvToolsVersion is not pinned for '$platform'; pinned platforms: ${supported.mkString(", ")}"
+      )
+    platform
+  }
+
   private def run(command: Vector[String]): Unit = {
     val status = Process(command).!
     require(status == 0, s"${command.mkString(" ")} exited with $status")
   }
+
+  private def parallelism: Int =
+    sys.env
+      .get("GEMSTONE_THREAD_COUNT")
+      .flatMap(_.toIntOption)
+      .filter(_ > 0)
+      .getOrElse(Runtime.getRuntime.availableProcessors())
 
   private def check(bundle: Bundle, path: Path, manifest: String): Unit = {
     require(Files.readString(path.resolve("MANIFEST.tsv")) == manifest, s"stale reference bundle: $path")

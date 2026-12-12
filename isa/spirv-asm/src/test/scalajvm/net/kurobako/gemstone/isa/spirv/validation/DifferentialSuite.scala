@@ -181,9 +181,18 @@ class DifferentialSuite extends Suite {
     assert(idEdits(3) > idEdits(1))
   }
 
+  test("spirv-val needs the pinned tools or an explicit validator") {
+    Using.resource(files.Directory("gemstone-spirv-tools-")) { directory =>
+      val error = SpirvTools
+        .system(directory.path, pinned = None)
+        .fold(identity, tools => fail(s"expected an error, found ${tools.validator}"))
+      assert(error.contains("sbt spirvAsm/test"), error)
+      assert(SpirvTools.system(directory.path, Some(directory.path.resolve("spirv-val")), pinned = None).isRight)
+    }
+  }
+
   test("mutants are judged in the environment they infer") {
     Using.resource(files.Directory("gemstone-mutant-environment-")) { directory =>
-      assume(SpirvTools.find("spirv-val").isDefined, "spirv-val is not installed")
       val tools  = SpirvTools.system(directory.path).fold(error => fail(error), identity)
       val corpus = directory.path.resolve("corpus")
       val _      = Files.createDirectories(corpus)
@@ -251,7 +260,6 @@ class DifferentialSuite extends Suite {
 
   test("spirv-val and Gemstone agree on a valid module and disagree one rule away") {
     Using.resource(files.Directory("gemstone-differential-suite-")) { directory =>
-      assume(SpirvTools.find("spirv-val").isDefined, "spirv-val is not installed")
       val tools       = SpirvTools.system(directory.path).fold(error => fail(error), identity)
       val module      = parse(compute)
       val target      = Differential.target(module, Validation.Environment.VulkanCompute)
@@ -272,10 +280,6 @@ class DifferentialSuite extends Suite {
 
   test("spirv-reduce minimises a disagreement") {
     Using.resource(files.Directory("gemstone-reduce-suite-")) { directory =>
-      assume(
-        SpirvTools.find("spirv-val").isDefined && SpirvTools.find("spirv-reduce").isDefined,
-        "spirv-val and spirv-reduce are not installed"
-      )
       val tools     = SpirvTools.system(directory.path).fold(error => fail(error), identity)
       val broken    = parse(compute.replace("OpExecutionMode %main LocalSize 1 1 1\n", ""))
       val target    = Differential.target(broken, Validation.Environment.VulkanCompute)
@@ -313,10 +317,6 @@ class DifferentialSuite extends Suite {
   test("committed reduced cases still reproduce their triage rows") {
     val rows = triage().filter(_.reduced != "-")
     Using.resource(files.Directory("gemstone-reduced-suite-")) { directory =>
-      assume(
-        SpirvTools.find("spirv-val").isDefined && SpirvTools.find("spirv-as").isDefined,
-        "spirv-val and spirv-as are not installed"
-      )
       val tools = SpirvTools.system(directory.path).fold(error => fail(error), identity)
       rows.groupBy(_.reduced).toVector.sortBy((name, _) => name).foreach { (name, group) =>
         val row         = group.head
