@@ -37,7 +37,7 @@ class CompletionMemorySuite extends Suite {
 
   private def withSession(test: (ExecutionSession, KernelBackend) => Unit): Unit = {
     val backend = KernelBackend()
-    Using.resource(ExecutionSession(List(backend)))(test(_, backend))
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host))(test(_, backend))
   }
 
   private def dispatch(session: ExecutionSession, backend: KernelBackend, device: Int = 0)(

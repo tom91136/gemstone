@@ -39,7 +39,7 @@ object SessionMemoryBenchmark {
     val completed = ConcurrentLinkedQueue[Measurement[Long]]()
     Using.resource(WorkerPool(parsed.workers, minGroups = 1L, minWorkItems = 1L)) { workers =>
       val backend = MemoryBackend(parsed, addresses, workers, completed)
-      Using.resource(ExecutionSession(List(backend))) { session =>
+      Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { session =>
         val allocations = addresses.map { address =>
           val id = checked(session.registerAllocation(bytes))
           checked(session.registerAllocationAddress(id, address))

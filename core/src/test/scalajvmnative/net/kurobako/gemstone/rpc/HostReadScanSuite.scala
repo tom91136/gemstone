@@ -76,7 +76,12 @@ class HostReadScanSuite extends Suite {
     }
     val backend = FakeBackend()
     Using.resource(WorkerPool(1)) { workers =>
-      Using.resource(ExecutionSession(List(backend), executionContext = workers, parallelism = 1)) { service =>
+      Using.resource(ExecutionSession(
+        List(backend),
+        executionContext = workers,
+        parallelism = 1,
+        layout = AddressLayout.Host
+      )) { service =>
         assertEquals(service.enableHostMemory(), Right(()))
         val program = service.load(encoding, Vec[Byte](1)).toOption.get
         val kernel  =

@@ -90,7 +90,12 @@ class HostSubwordAtomicSuite extends Suite {
       override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(FakeProgram())
     }
     Using.resource(WorkerPool(count)) { workers =>
-      Using.resource(ExecutionSession(List(FakeBackend()), executionContext = workers, parallelism = count)) {
+      Using.resource(ExecutionSession(
+        List(FakeBackend()),
+        executionContext = workers,
+        parallelism = count,
+        layout = AddressLayout.Host
+      )) {
         service =>
           assertEquals(service.enableHostMemory(), Right(()))
           tracked.foreach { size =>

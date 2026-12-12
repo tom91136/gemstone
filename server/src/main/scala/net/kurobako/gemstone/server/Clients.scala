@@ -4,6 +4,7 @@ import java.util.concurrent.locks.ReentrantLock
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.concurrent.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.protocol.*
@@ -14,8 +15,11 @@ object Clients {
 }
 
 /** A single lock protects registration, session membership and leases. Cleanup always runs outside it. */
-class Clients(createSession: () => ExecutionSession, clientClosed: ClientId => Unit = _ => ()) extends AutoCloseable {
-  private class Entry(val service: ExecutionSession) {
+class Clients(
+    createSession: AddressLayout.ReservedLayout => ExecutionSession,
+    clientClosed: ClientId => Unit = _ => ()
+) extends AutoCloseable {
+  private class Entry(val service: ExecutionSession, val layout: AddressLayout.ReservedLayout) {
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     var references: Int >= 0 = 1
   }
@@ -68,16 +72,22 @@ class Clients(createSession: () => ExecutionSession, clientClosed: ClientId => U
     id
   }
 
-  def acquire(id: ClientId, session: SessionId): Either[ExecutionFailure, Lease] = lock.withLock {
-    clients.get(id).toRight(ExecutionFailure.NotFound("client session was closed")).map { client =>
-      val entry = client.sessions.get(session) match {
-        case Some(entry) => entry.references = entry.references + 1; entry
+  def acquire(
+      id: ClientId,
+      session: SessionId,
+      layout: AddressLayout.ReservedLayout
+  ): Either[ExecutionFailure, Lease] = lock.withLock {
+    clients.get(id).toRight(ExecutionFailure.NotFound("client session was closed")).flatMap { client =>
+      def lease(entry: Entry): Either[ExecutionFailure, Lease] = Right(Lease(id, session, client, entry))
+      client.sessions.get(session) match {
+        case Some(entry) if entry.layout.base != layout.base =>
+          Left(ExecutionFailure.InvalidRequest("a process session cannot change its guest address layout"))
+        case Some(entry) => entry.references = entry.references + 1; lease(entry)
         case None        =>
-          val entry = Entry(createSession())
+          val entry = Entry(createSession(layout), layout)
           client.sessions.update(session, entry)
-          entry
+          lease(entry)
       }
-      Lease(id, session, client, entry)
     }
   }
 

@@ -51,6 +51,7 @@ private class VMDispatchMemory(
   val dispatchAddress: Long          = layout.amdgpuDispatch
   val queueAddress: Long             = layout.amdgpuQueue
   val privateSegment: PrivateSegment = PrivateSegment(layout)
+  val codeWindows: CodeWindows       = CodeWindows(layout)
   // ROCr amd_queue_t ABI: aperture upper words follow the public queue, capabilities and write index.
   private val queueApertureAddress = queueAddress + 64L
   private val queueApertures       = LittleEndian.toArray(VMAddressSpace.LocalBase >>> 32, 4) ++

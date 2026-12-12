@@ -54,7 +54,11 @@ class GlobalInitSessionSuite extends Suite {
       seen += ((memory.tracksWrites, memory.firstUnwritten(region, 0L, 8), memory.firstUnwritten(region, 8L, 8)))
       Right(())
     }
-    Using.resource(ExecutionSession(backends = List(ProbeBackend(probe)), checks = checks))(body(_, seen))
+    Using.resource(ExecutionSession(
+      backends = List(ProbeBackend(probe)),
+      checks = checks,
+      layout = AddressLayout.Host
+    ))(body(_, seen))
   }
 
   private def scalar(allocation: AllocationId, offset: Long, size: Int in 1 ~ 8) =
@@ -90,7 +94,11 @@ class GlobalInitSessionSuite extends Suite {
     val probe: Probe = (region, memory) =>
       if (stores.isEmpty) { stores += 1L; memory.write(region, 8L, Vec[Byte](9, 9, 9, 9, 9, 9, 9, 9)) }
       else { stores += memory.firstUnwritten(region, 8L, 8); Right(()) }
-    Using.resource(ExecutionSession(backends = List(ProbeBackend(probe)), checks = strict)) { service =>
+    Using.resource(ExecutionSession(
+      backends = List(ProbeBackend(probe)),
+      checks = strict,
+      layout = AddressLayout.Host
+    )) { service =>
       val allocation = service.registerAllocation(64L).toOption.get
       assertEquals(launch(service, allocation), Right(()))
       assertEquals(launch(service, allocation), Right(()))

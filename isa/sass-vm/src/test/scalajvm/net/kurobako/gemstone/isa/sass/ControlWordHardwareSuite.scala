@@ -4,6 +4,7 @@ import java.security.MessageDigest
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
@@ -51,7 +52,7 @@ class ControlWordHardwareSuite extends Suite {
   }
 
   private def run(image: Vec[Byte], launch: Launch): String =
-    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)))) { service =>
+    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)), layout = AddressLayout.Host)) { service =>
       val buffers = launch.arguments.map(argument =>
         Option.when(argument.startsWith("b:")) {
           val bytes  = unhex(argument.drop(2))

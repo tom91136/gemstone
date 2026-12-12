@@ -9,6 +9,7 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.isa.spirv.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.*
@@ -94,7 +95,10 @@ class SPIRVProgramExecutorSuite extends Suite {
       OpFunctionEnd
     """)
     Using.resource(
-      ExecutionSession(Backends.default(checks = ConcurrencyChecks.Off.copy(strict = true)).programs)
+      ExecutionSession(
+        Backends.default(checks = ConcurrencyChecks.Off.copy(strict = true)).programs,
+        layout = AddressLayout.Host
+      )
     ) { service =>
       service.load(encoding, bytes) match {
         case Left(ExecutionFailure.InvalidProgram(detail)) => assert(detail.contains(missing))
@@ -119,11 +123,14 @@ class SPIRVProgramExecutorSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """)
-    Using.resource(ExecutionSession(Backends.default().programs)) { service =>
+    Using.resource(ExecutionSession(Backends.default().programs, layout = AddressLayout.Host)) { service =>
       assert(service.load(encoding, bytes).isRight)
     }
     Using.resource(
-      ExecutionSession(Backends.default(checks = ConcurrencyChecks.Off.copy(strict = true)).programs)
+      ExecutionSession(
+        Backends.default(checks = ConcurrencyChecks.Off.copy(strict = true)).programs,
+        layout = AddressLayout.Host
+      )
     ) { service =>
       service.load(encoding, bytes) match {
         case Left(ExecutionFailure.InvalidProgram(detail)) => assert(detail.contains("L1.extension"), detail)
@@ -181,7 +188,7 @@ class SPIRVProgramExecutorSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """)
-    Using.resource(ExecutionSession(Backends.default().programs)) { service =>
+    Using.resource(ExecutionSession(Backends.default().programs, layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(4).value
       val program    = service.load(encoding, bytes).value
       val task       = KernelTask.validated(
@@ -239,7 +246,11 @@ class SPIRVProgramExecutorSuite extends Suite {
           override def reportFailure(error: Throwable): Unit = throw error
         }
         Using.resource(
-          ExecutionSession(Backends.default(workgroups).programs, executionContext = CapturingSubmissions())
+          ExecutionSession(
+            Backends.default(workgroups).programs,
+            executionContext = CapturingSubmissions(),
+            layout = AddressLayout.Host
+          )
         ) { service =>
           val size       = ((groups + 3) * 65536 + 8).refine[Int > 0].value
           val allocation = service.registerAllocation(size).value

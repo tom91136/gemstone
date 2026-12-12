@@ -16,7 +16,11 @@ object Backend {
     /** Programs that expose program-scoped function pointers bind their identity before any launch observes them. */
     def bindFunctionPointerNamespace(@unused id: ProgramId): Either[Fault, Unit] = Right(())
 
-    def bindCodeWindow(@unused window: ProgramWindow): Either[Fault, Unit] = Right(())
+    def bindCodeWindow(
+        @unused window: ProgramWindow,
+        @unused layout: AddressLayout.ReservedLayout
+    ): Either[Fault, Unit] =
+      Right(())
     def symbols: Either[Fault, ProgramSymbols]
     def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata]
     def global(@unused name: NonEmpty[String]): Either[Fault, ProgramGlobal] =

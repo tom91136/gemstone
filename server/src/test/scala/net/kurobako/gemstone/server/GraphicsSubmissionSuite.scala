@@ -22,7 +22,7 @@ class GraphicsSubmissionSuite extends Suite {
   private def right[A](value: Either[ExecutionFailure, A]): A = value.fold(error => fail(error.message), identity)
 
   test("ordered image commands preserve aliases, view bounds and completion ownership") {
-    Using.resource(ExecutionSession(Nil, graphics = Some(GraphicsRuntime()))) { service =>
+    Using.resource(ExecutionSession(Nil, graphics = Some(GraphicsRuntime()), layout = AddressLayout.Host)) { service =>
       val unrelated = right(service.registerAllocation(8))
       right(service.registerAllocationAddress(unrelated, GuestAddress(0x1000L)))
       val id = right(service.registerAllocation(32))
@@ -70,7 +70,7 @@ class GraphicsSubmissionSuite extends Suite {
   }
 
   test("explicit mip and array pitches preserve padding and other subresources") {
-    Using.resource(ExecutionSession(Nil, graphics = Some(GraphicsRuntime()))) { service =>
+    Using.resource(ExecutionSession(Nil, graphics = Some(GraphicsRuntime()), layout = AddressLayout.Host)) { service =>
       // Two array layers: padded 2x2 mip at 0, padded 1x1 mip at 80; readback at 96.
       val id       = right(service.registerAllocation(128))
       val expected = Array.fill[Byte](128)(0x55.toByte)
@@ -153,7 +153,7 @@ class GraphicsSubmissionSuite extends Suite {
   }
 
   test("invalid image footprints fail before reserving a completion or changing storage") {
-    Using.resource(ExecutionSession(Nil, graphics = Some(GraphicsRuntime()))) { service =>
+    Using.resource(ExecutionSession(Nil, graphics = Some(GraphicsRuntime()), layout = AddressLayout.Host)) { service =>
       val id    = right(service.registerAllocation(8))
       val image = GraphicsImage(
         memory = GraphicsRange(id, 0L, 8L),
@@ -230,7 +230,12 @@ class GraphicsSubmissionSuite extends Suite {
       standalone <- Vector(false, true)
     } {
       val backend = ConsumerBackend(reject, standalone)
-      Using.resource(ExecutionSession(List(backend), executionContext = context, graphics = Some(GraphicsRuntime()))) {
+      Using.resource(ExecutionSession(
+        List(backend),
+        executionContext = context,
+        graphics = Some(GraphicsRuntime()),
+        layout = AddressLayout.Host
+      )) {
         service =>
           val source      = right(service.registerAllocation(8))
           val placeholder = right(service.registerAllocation(8))

@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv
 import fixtures.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
@@ -266,7 +267,11 @@ class ExecutionControlFlowSuite extends Suite {
       OpFunctionEnd
     """
     val image = ISA.encode(module).value
-    Using.resource(ExecutionSession(List(SPIRVBackend(environment(module))), programWindows = 2)) { service =>
+    Using.resource(ExecutionSession(
+      List(SPIRVBackend(environment(module))),
+      programWindows = Some(2),
+      layout = AddressLayout.Host
+    )) { service =>
       val output = service.registerAllocation(4).value
       val first  = service.load(ProgramEncoding.SPIRVOpenCLCompute, image).value
       val second = service.load(ProgramEncoding.SPIRVOpenCLCompute, image).value

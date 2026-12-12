@@ -44,7 +44,7 @@ object Connection {
         var negotiated = Option.empty[AddressLayout.ReservedLayout]
 
         // The first accepted request binds the connection to its client and process session, as journalled.
-        def session(header: Header): Either[ExecutionFailure, ExecutionSession] =
+        def session(header: Header, layout: AddressLayout.ReservedLayout): Either[ExecutionFailure, ExecutionSession] =
           for {
             _ <- Either.cond(
               identity.forall(_ == (header.client, header.session)),
@@ -57,7 +57,7 @@ object Connection {
             bound <- lease match {
               case Some(existing) => Right(existing)
               case None           =>
-                try clients.acquire(header.client, header.session).map { acquired =>
+                try clients.acquire(header.client, header.session, layout).map { acquired =>
                     lease = Some(use(acquired))
                     acquired
                   }
@@ -78,11 +78,12 @@ object Connection {
           heartbeat.begin()
           val result = request.flatMap { (header, payload) =>
             try
-              session(header).flatMap { service =>
-                Wire.Protocol[ExecutionRPC.Operation].decodePayload(header.operation, payload, ExecutionRPC.Limits)
-                  .left.map(message => ExecutionFailure.InvalidRequest(s"invalid execution request: $message"))
-                  .flatMap(decoded => ExecutionHandler(decoded.value, service))
-              }
+              negotiated.toRight(ExecutionFailure.InvalidRequest("execution request precedes schema negotiation"))
+                .flatMap(layout => session(header, layout)).flatMap { service =>
+                  Wire.Protocol[ExecutionRPC.Operation].decodePayload(header.operation, payload, ExecutionRPC.Limits)
+                    .left.map(message => ExecutionFailure.InvalidRequest(s"invalid execution request: $message"))
+                    .flatMap(decoded => ExecutionHandler(decoded.value, service))
+                }
             catch {
               case error: OutOfMemoryError =>
                 Left(ExecutionFailure.OutOfResources(s"server heap exhausted: ${throwables.detail(error)}"))

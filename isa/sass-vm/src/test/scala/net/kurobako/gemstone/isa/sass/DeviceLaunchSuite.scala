@@ -8,6 +8,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.sass.Harness.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
@@ -122,20 +123,21 @@ class DeviceLaunchSuite extends Suite {
       relocations: Vec[(Int, String, Long)],
       size: Int in 1 ~ 64
   ): (Either[ExecutionFailure, CompletionStatus], Vec[Byte]) =
-    Using.resource(ExecutionSession(List(Images(module(parent, relocations), parent)))) { service =>
-      val program =
-        service.load(ProgramEncoding.CUDACubin, LittleEndian.toVec(0L, 4)).fold(e => fail(e.message), identity)
-      val output = service.registerAllocation(size.toLong.unsafe[Long > 0]).value
-      val heap   = service.registerAllocation(4096).value
-      val task   = KernelTask.validated(
-        "parent": NonEmpty[String],
-        LaunchGeometry.Dimensions.One,
-        LaunchGeometry.Dimensions.One,
-        Vec(KernelTask.Argument.Memory(output, 0L)),
-        deviceHeap = Some(KernelTask.DeviceHeap(heap, 0L, 4096L))
-      ).value
-      val completion = service.launch(program, task).fold(e => fail(e.message), identity)
-      (service.completion(completion), service.read(AllocationRange(output, 0L, size.widen[Int >= 0])).value)
+    Using.resource(ExecutionSession(List(Images(module(parent, relocations), parent)), layout = AddressLayout.Host)) {
+      service =>
+        val program =
+          service.load(ProgramEncoding.CUDACubin, LittleEndian.toVec(0L, 4)).fold(e => fail(e.message), identity)
+        val output = service.registerAllocation(size.toLong.unsafe[Long > 0]).value
+        val heap   = service.registerAllocation(4096).value
+        val task   = KernelTask.validated(
+          "parent": NonEmpty[String],
+          LaunchGeometry.Dimensions.One,
+          LaunchGeometry.Dimensions.One,
+          Vec(KernelTask.Argument.Memory(output, 0L)),
+          deviceHeap = Some(KernelTask.DeviceHeap(heap, 0L, 4096L))
+        ).value
+        val completion = service.launch(program, task).fold(e => fail(e.message), identity)
+        (service.completion(completion), service.read(AllocationRange(output, 0L, size.widen[Int >= 0])).value)
     }
 
   test("a kernel launches the child named by its function descriptor through the driver's parameter buffer") {

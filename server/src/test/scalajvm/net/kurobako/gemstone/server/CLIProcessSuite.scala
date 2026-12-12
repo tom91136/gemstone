@@ -105,7 +105,7 @@ class CLIProcessSuite extends Suite {
       }
       val summary = Journal.inspect(archive)
       assert(summary.replayable)
-      assertEquals(summary.frames.raw, 2)
+      assertEquals(summary.frames.raw, 3)
       Using.resource(Child(directory, Seq("inspect", archive.toString))) { inspect =>
         assertEquals(inspect.awaitExit(), 0, inspect.text)
         assert(inspect.text.contains("ExecutionProfile"), inspect.text)

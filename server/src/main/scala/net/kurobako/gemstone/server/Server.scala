@@ -128,7 +128,7 @@ object Server {
       val exports = if (journal.isDefined) IpcExports(0L) else IpcExports()
       val memory  = PlatformHeap.maximum.fold(MemoryBudget.Unlimited)(MemoryBudget.forHeap)
       val clients = own(Clients(
-        () =>
+        layout =>
           ExecutionSession(
             backends = capabilities.programs,
             taskLimits = settings.limits,
@@ -139,6 +139,7 @@ object Server {
             schedule = settings.schedule,
             checks = settings.checks,
             ipc = exports,
+            layout = layout,
             memory = memory
           ),
         client => journal.foreach(_.clientClosed(client))

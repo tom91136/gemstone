@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.server.*
 import net.kurobako.gemstone.server.Transport.*
@@ -30,13 +31,15 @@ class ReplaySuite extends Suite {
   import journals.*
   // The connection loop flag is mutable state confined to this final peer fixture.
   private class Peer(handle: (Array[Byte], DataInputStream, DataOutputStream) => Unit) extends AutoCloseable {
-    private val server               = ServerSocket(0, 32, InetAddress.getLoopbackAddress)
-    private val stopping             = AtomicBoolean(false)
-    private val error                = AtomicReference(Option.empty[Throwable])
-    private val sockets              = ConcurrentHashMap.newKeySet[Socket]()
-    private val threads              = ConcurrentHashMap.newKeySet[Thread]()
-    val registered: AtomicInteger    = AtomicInteger()
-    val released: AtomicInteger      = AtomicInteger()
+    private val server            = ServerSocket(0, 32, InetAddress.getLoopbackAddress)
+    private val stopping          = AtomicBoolean(false)
+    private val error             = AtomicReference(Option.empty[Throwable])
+    private val sockets           = ConcurrentHashMap.newKeySet[Socket]()
+    private val threads           = ConcurrentHashMap.newKeySet[Thread]()
+    val registered: AtomicInteger = AtomicInteger()
+    val released: AtomicInteger   = AtomicInteger()
+    val helloLayout: AtomicReference[Option[AddressLayout.ReservedLayout]] =
+      AtomicReference(Option.empty[AddressLayout.ReservedLayout])
     val clients: java.util.Set[Long] =
       ConcurrentHashMap.newKeySet[Long]()
     private val acceptor = Thread(() =>
@@ -83,7 +86,7 @@ class ReplaySuite extends Suite {
           }
           output.flush(); active = false
         } else if (magic == ExecutionRPC.HelloMagic) {
-          assert(protocol.acceptHello(input, output).isDefined)
+          helloLayout.set(protocol.acceptHello(input, output))
         } else {
           assertEquals(magic, ExecutionRPC.RequestMagic)
           val header = ExecutionRPC.RequestHeaderBytes.raw
@@ -136,6 +139,24 @@ class ReplaySuite extends Suite {
         val result = Replay.run(Replay.Options(file, 3000), _ => peer.endpoint)
         assertEquals(result.requests.raw, 2); assertEquals(peer.registered.get(), 2);
         assertEquals(peer.clients.size(), 2)
+        peer.verify()
+      }
+    }
+  }
+
+  test("replay presents each connection's recorded guest layout in its hello") {
+    temporary { file =>
+      val foreign = AddressLayout.all.find(_.base != AddressLayout.Host.base).get
+      capture(file) { writer =>
+        Using.resource(helloed(writer, client, foreign.base)) { connection =>
+          connection.request(execution()); connection.response(response())
+        }
+      }
+      val peer = Peer((_, _, out) => out.write(response()))
+      Using.resource(peer) { peer =>
+        val result = Replay.run(Replay.Options(file, 3000), _ => peer.endpoint)
+        assertEquals(result.requests.raw, 1)
+        assertEquals(peer.helloLayout.get().map(_.base), Some(foreign.base))
         peer.verify()
       }
     }

@@ -53,7 +53,10 @@ class ConnectionSuite extends Suite {
         val archive = directory.resolve("capture.msgpack")
         Using.resource(Journal.Writer(archive, Journal.Header(Journal.ExecutionProfile(1000L, 1)))) {
           writer =>
-            Using.resource(Clients(() => ExecutionSession(Nil), client => writer.clientClosed(client))) { clients =>
+            Using.resource(Clients(
+              _ => ExecutionSession(Nil, layout = AddressLayout.Host),
+              client => writer.clientClosed(client)
+            )) { clients =>
               Connection.serve(
                 StreamsChannel(ByteArrayInputStream(frame), output),
                 clients,
@@ -73,9 +76,9 @@ class ConnectionSuite extends Suite {
 
   private def serveWithSlowFactory(delayMillis: Long): DataInputStream = {
     val output = ByteArrayOutputStream()
-    Using.resource(Clients { () =>
+    Using.resource(Clients { _ =>
       Thread.sleep(delayMillis)
-      ExecutionSession(Nil)
+      ExecutionSession(Nil, layout = AddressLayout.Host)
     }) { clients =>
       Connection.serve(StreamsChannel(ByteArrayInputStream(frame), output), clients, 1000, None, () => ())
     }
@@ -100,7 +103,7 @@ class ConnectionSuite extends Suite {
 
   test("a session factory failure is an execution failure, not malformed input") {
     val output = ByteArrayOutputStream()
-    Using.resource(Clients(() => throw IllegalStateException("factory failed"))) { clients =>
+    Using.resource(Clients(_ => throw IllegalStateException("factory failed"))) { clients =>
       Connection.serve(StreamsChannel(ByteArrayInputStream(frame), output), clients, 1000, None, () => ())
     }
     val input = DataInputStream(ByteArrayInputStream(output.toByteArray))
@@ -142,9 +145,9 @@ class ConnectionSuite extends Suite {
       Wire.Protocol[Operation].encodePayload(Operation.EnableHostMemory, ExecutionRPC.Limits).toOption.get
     val factories = AtomicInteger()
     val output    = ByteArrayOutputStream()
-    Using.resource(Clients { () =>
+    Using.resource(Clients { _ =>
       if (factories.incrementAndGet() == 1) throw IllegalStateException("factory failed")
-      ExecutionSession(Nil)
+      ExecutionSession(Nil, layout = AddressLayout.Host)
     }) { clients =>
       Connection.serve(
         StreamsChannel(
@@ -184,7 +187,7 @@ class ConnectionSuite extends Suite {
     val output    = ByteArrayOutputStream()
     Using.resource(Clients { () =>
       if (factories.incrementAndGet() == 1) throw OutOfMemoryError("Java heap space")
-      ExecutionSession(Nil)
+      ExecutionSession(Nil, layout = AddressLayout.Host)
     }) { clients =>
       Connection.serve(
         StreamsChannel(
@@ -222,7 +225,7 @@ class ConnectionSuite extends Suite {
       val archive = directory.resolve("capture.msgpack")
       Using.resource(Journal.Writer(archive, Journal.Header(Journal.ExecutionProfile(1000L, 1)))) { writer =>
         Using.resource(Clients(
-          () => throw IllegalStateException("factory failed"),
+          _ => throw IllegalStateException("factory failed"),
           client => writer.clientClosed(client)
         )) { clients =>
           Connection.serve(
@@ -257,8 +260,9 @@ class ConnectionSuite extends Suite {
 
   private def serveBytes(bytes: Array[Byte], factories: AtomicInteger): Array[Byte] = {
     val output = ByteArrayOutputStream()
-    Using.resource(Clients { () => factories.incrementAndGet(); ExecutionSession(Nil) }) { clients =>
-      Connection.serve(StreamsChannel(ByteArrayInputStream(bytes), output), clients, 1000, None, () => ())
+    Using.resource(Clients { _ => factories.incrementAndGet(); ExecutionSession(Nil, layout = AddressLayout.Host) }) {
+      clients =>
+        Connection.serve(StreamsChannel(ByteArrayInputStream(bytes), output), clients, 1000, None, () => ())
     }
     output.toByteArray
   }
@@ -277,7 +281,7 @@ class ConnectionSuite extends Suite {
     assertEquals(factories.get(), 0)
   }
 
-  test("an address layout mismatch is refused and names both bases") {
+  test("an unknown address layout is refused and names its base") {
     val factories = AtomicInteger()
     val other     = AddressLayout.ReservedBase ^ 0x1000L
     val result    = serveBytes(helloFrame(ExecutionRPC.Schema.canonical, other), factories)
@@ -285,16 +289,26 @@ class ConnectionSuite extends Suite {
     assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
     assertEquals(input.readInt(), 2)
     val message = helloMessage(input)
-    assert(message.contains(f"0x$other%016x"), message)
-    assert(message.contains(f"0x${AddressLayout.ReservedBase}%016x"), message)
+    assertEquals(message, f"unknown guest address layout: reserved base 0x$other%016x")
     assertEquals(input.read(), -1)
     assertEquals(factories.get(), 0)
   }
 
+  test("every generated address layout is accepted") {
+    for (layout <- AddressLayout.all) {
+      val factories = AtomicInteger()
+      val result    = serveBytes(helloFrame(ExecutionRPC.Schema.canonical, layout.reservedBase), factories)
+      val input     = DataInputStream(ByteArrayInputStream(result))
+      assertEquals(input.readInt(), ExecutionRPC.HelloResponseMagic)
+      assertEquals(input.readInt(), 0)
+      assertEquals(helloMessage(input), "")
+      assertEquals(input.read(), -1)
+    }
+  }
+
   test("the client sends its reserved base and shows the server's refusal") {
-    val reply   = ByteArrayOutputStream()
-    val message = "guest address layout differs: client reserved base 0x0000000000000000, server " +
-      f"0x${AddressLayout.ReservedBase}%016x"
+    val reply       = ByteArrayOutputStream()
+    val message     = "unknown guest address layout: reserved base 0x0000000000000000"
     val bytes       = message.getBytes(StandardCharsets.UTF_8)
     val replyOutput = DataOutputStream(reply)
     replyOutput.writeInt(ExecutionRPC.HelloResponseMagic)
@@ -408,7 +422,10 @@ class ConnectionSuite extends Suite {
         Journal.Limits(maxFrameBytes = Journal.FrameByteSize(128))
       )
       Using.resource(Journal.Writer(archive, header)) { writer =>
-        Using.resource(Clients(() => ExecutionSession(Nil), client => writer.clientClosed(client))) { clients =>
+        Using.resource(Clients(
+          _ => ExecutionSession(Nil, layout = AddressLayout.Host),
+          client => writer.clientClosed(client)
+        )) { clients =>
           Connection.serve(
             StreamsChannel(ByteArrayInputStream(frame), ByteArrayOutputStream()),
             clients,

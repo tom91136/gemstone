@@ -35,15 +35,11 @@ object ExecutionSession {
       slicePitch: Int > 0
   ) derives CanEqual
 
-  private val DefaultAllocationWindows: Int > 0 =
-    ((AddressLayout.AllocationLimit - AddressLayout.AllocationBase) / AddressLayout.AllocationStride)
-      .toInt
-      .unsafe[Int > 0]
+  private def defaultAllocationWindows(layout: AddressLayout.ReservedLayout): Int > 0 =
+    ((layout.allocationLimit - layout.allocationBase) / AddressLayout.AllocationStride).toInt.unsafe[Int > 0]
 
-  private val DefaultProgramWindows: Int > 0 =
-    (((AddressLayout.ProgramLimit - AddressLayout.ProgramBase) / AddressLayout.ProgramStride) - 1L)
-      .toInt
-      .unsafe[Int > 0]
+  private def defaultProgramWindows(layout: AddressLayout.ReservedLayout): Int > 0 =
+    (((layout.programLimit - layout.programBase) / AddressLayout.ProgramStride) - 1L).toInt.unsafe[Int > 0]
 
   // the host mirror describes an allocation extent with an Int
   private val HostExtentLimit: Long = Int.MaxValue
@@ -55,8 +51,8 @@ object ExecutionSession {
 
   private def notLoaded(id: ProgramId): ExecutionFailure = ExecutionFailure.NotFound(s"program $id is not loaded")
 
-  private def syntheticAddress(id: AllocationId): GuestAddress =
-    GuestAddress(AddressLayout.AllocationBase + (id.raw - 1L) * AddressLayout.AllocationStride)
+  private def syntheticAddress(layout: AddressLayout.ReservedLayout, id: AllocationId): GuestAddress =
+    GuestAddress(layout.allocationBase + (id.raw - 1L) * AddressLayout.AllocationStride)
 
   private def failure(fault: Fault): ExecutionFailure = fault match {
     case Fault.InvalidRequest(_)                 => ExecutionFailure.InvalidRequest(fault.description)
@@ -189,13 +185,19 @@ class ExecutionSession(
     schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
     checks: ConcurrencyChecks = ConcurrencyChecks.Off,
     ipc: IpcExports = IpcExports(),
-    allocationWindows: Int > 0 = ExecutionSession.DefaultAllocationWindows,
-    programWindows: Int > 0 = ExecutionSession.DefaultProgramWindows,
+    allocationWindows: Option[Int > 0] = None,
+    programWindows: Option[Int > 0] = None,
+    layout: AddressLayout.ReservedLayout,
     memory: MemoryBudget = MemoryBudget.Unlimited
 ) extends AutoCloseable {
   import ExecutionSession.*
 
   private val registry = BackendRegistry(backends)
+
+  private val allocationWindowCount: Int > 0 =
+    allocationWindows.getOrElse(ExecutionSession.defaultAllocationWindows(layout))
+  private val programWindowCount: Int > 0 =
+    programWindows.getOrElse(ExecutionSession.defaultProgramWindows(layout))
 
   private val state = AtomicReference(
     State(Map.empty, Map.empty, AllocationId(1L), ProgramId(1L), CompletionId(1L))
@@ -237,14 +239,14 @@ class ExecutionSession(
       if (size > StoredAllocation.MaximumBytes)
         Left(ExecutionFailure.OutOfResources(s"allocation of $size bytes exceeds ${StoredAllocation.MaximumBytes}"))
       else
-        current.window(allocationWindows) match {
+        current.window(allocationWindowCount) match {
           case None =>
             Left(
-              ExecutionFailure.OutOfResources(s"session exhausted its ${allocationWindows.raw} allocation windows")
+              ExecutionFailure.OutOfResources(s"session exhausted its ${allocationWindowCount.raw} allocation windows")
             )
           case Some((id, reserved)) =>
             val allocation =
-              StoredAllocation(StoredAllocation.Storage(size, checks.strict, memory), syntheticAddress(id))
+              StoredAllocation(StoredAllocation.Storage(size, checks.strict, memory), syntheticAddress(layout, id))
             state.set(reserved.withAllocation(id, allocation))
             Right(id)
         }
@@ -324,12 +326,17 @@ class ExecutionSession(
 
   def importAllocation(handle: Vec[Byte]): Either[ExecutionFailure, ImportedAllocation] = stateLock.withLock {
     open.flatMap { current =>
-      current.window(allocationWindows) match {
+      current.window(allocationWindowCount) match {
         case None =>
-          Left(ExecutionFailure.OutOfResources(s"session exhausted its ${allocationWindows.raw} allocation windows"))
+          Left(
+            ExecutionFailure.OutOfResources(s"session exhausted its ${allocationWindowCount.raw} allocation windows")
+          )
         case Some((id, reserved)) =>
           ipc.opened(handle).map { storage =>
-            state.set(reserved.withAllocation(id, StoredAllocation(storage, syntheticAddress(id), imported = true)))
+            state.set(reserved.withAllocation(
+              id,
+              StoredAllocation(storage, syntheticAddress(layout, id), imported = true)
+            ))
             ImportedAllocation(id, storage.size)
           }
       }
@@ -369,7 +376,7 @@ class ExecutionSession(
           val prepared = window.flatMap { reserved =>
             program.bindFunctionPointerNamespace(id).left.map(failure(_)).flatMap { _ =>
               reserved.fold[Either[ExecutionFailure, Unit]](Right(())) { value =>
-                program.bindCodeWindow(value).left.map(failure(_))
+                program.bindCodeWindow(value, layout).left.map(failure(_))
               }
             }.map(_ => reserved)
           }
@@ -393,8 +400,8 @@ class ExecutionSession(
     if (!program.usesCodeWindow) Right(None)
     else stateLock.withLock {
       open.flatMap { current =>
-        current.programWindow(programWindows).toRight(
-          ExecutionFailure.OutOfResources(s"session exhausted its ${programWindows.raw} program windows")
+        current.programWindow(programWindowCount).toRight(
+          ExecutionFailure.OutOfResources(s"session exhausted its ${programWindowCount.raw} program windows")
         ).map { (window, next) =>
           state.set(next)
           Some(window)
@@ -792,7 +799,8 @@ class ExecutionSession(
                     completion.control,
                     handleEvent(id, _),
                     programs,
-                    schedule
+                    schedule,
+                    layout
                   )
                 ).flatMap(done => checks.verdict(completion.control.races, completion.control.strict).map(_ => done))
                 host.retire(completion)

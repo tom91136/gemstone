@@ -99,7 +99,12 @@ class HostConcurrentAtomicSuite extends Suite {
       override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(FakeProgram())
     }
     Using.resource(WorkerPool(2)) { workers =>
-      Using.resource(ExecutionSession(List(FakeBackend()), executionContext = workers, parallelism = 2)) {
+      Using.resource(ExecutionSession(
+        List(FakeBackend()),
+        executionContext = workers,
+        parallelism = 2,
+        layout = AddressLayout.Host
+      )) {
         service =>
           assertEquals(service.enableHostMemory(), Right(()))
           val program = service.load(encoding, Vec[Byte](1)).toOption.get

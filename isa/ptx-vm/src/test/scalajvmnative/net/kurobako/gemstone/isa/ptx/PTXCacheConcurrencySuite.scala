@@ -126,8 +126,8 @@ class PTXCacheConcurrencySuite extends Suite {
     val backend = PTXBackend(text = execution.text)
     Using.Manager { use =>
       val pool          = use(threads.Pool(2))
-      val firstSession  = use(ExecutionSession(List(backend)))
-      val secondSession = use(ExecutionSession(List(backend)))
+      val firstSession  = use(ExecutionSession(List(backend), layout = AddressLayout.Host))
+      val secondSession = use(ExecutionSession(List(backend), layout = AddressLayout.Host))
       val firstLoad     = pool.executor.submit(() => firstSession.load(ProgramEncoding.PTXText, image))
       val secondLoad    = pool.executor.submit(() => secondSession.load(ProgramEncoding.PTXText, image))
       val first         = firstLoad.get(30, TimeUnit.SECONDS).value
@@ -175,8 +175,8 @@ class PTXCacheConcurrencySuite extends Suite {
   test("a kernel built before any binding does not leak into a bound load of the same image") {
     val backend = PTXBackend(text = execution.text)
     Using.Manager { use =>
-      val unboundSession = use(ExecutionSession(List(backend)))
-      val boundSession   = use(ExecutionSession(List(backend)))
+      val unboundSession = use(ExecutionSession(List(backend), layout = AddressLayout.Host))
+      val boundSession   = use(ExecutionSession(List(backend), layout = AddressLayout.Host))
       val unbound        = unboundSession.load(ProgramEncoding.PTXText, image).value
       val bound          = boundSession.load(ProgramEncoding.PTXText, image).value
       val unboundBuild   = unboundSession.build(unbound, "read_global")

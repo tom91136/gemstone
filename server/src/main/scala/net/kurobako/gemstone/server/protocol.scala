@@ -175,12 +175,12 @@ object protocol {
     val received       = readExactly(input, size, EOFException(_))
     val schemaAccepted =
       java.util.Arrays.equals(received, ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8))
-    val layout  = Option.when(clientBase == AddressLayout.Host.reservedBase)(AddressLayout.Host)
+    val layout  = AddressLayout.of(clientBase)
     val status  = if (!schemaAccepted) 1 else if (layout.isEmpty) 2 else 0
     val message =
       if (!schemaAccepted) "execution schema differs from the server"
       else if (layout.isEmpty)
-        f"guest address layout differs: client reserved base 0x$clientBase%016x, server 0x${AddressLayout.Host.reservedBase}%016x"
+        f"unknown guest address layout: reserved base 0x$clientBase%016x"
       else ""
     output.writeInt(ExecutionRPC.HelloResponseMagic)
     output.writeInt(status)

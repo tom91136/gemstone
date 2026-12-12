@@ -200,10 +200,10 @@ private[isa] object PrivateSegment {
   * workgroup's ring.
   */
 private[isa] final class PrivateSegment(val base: Long, val limit: Long) {
+  private val size = limit - base
 
   /** Whether `at` lies in the scratch ring's reserved window. */
-  def inWindow(at: Long): Boolean =
-    java.lang.Long.compareUnsigned(at, base) >= 0 && java.lang.Long.compareUnsigned(at, limit) < 0
+  def inWindow(at: Long): Boolean = java.lang.Long.compareUnsigned(at - base, size) < 0
 
   /** Whether a descriptor based at `at` names the private segment: the null descriptor, or one in the scratch window.
     */

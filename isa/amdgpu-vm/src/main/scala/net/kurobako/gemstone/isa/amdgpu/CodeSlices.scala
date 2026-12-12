@@ -22,7 +22,7 @@ private class CodeSlices(
   /** The code holding `address`. */
   def at(address: Long): Either[Fault, Option[CodeSlice]] =
     if (origin.contains(address)) Right(Some(origin))
-    else CodeWindows.program(address) match {
+    else origin.memory.codeWindows.program(address) match {
       case None         => Right(None)
       case Some(window) => resolved.computeIfAbsent(window.raw, _ => resolve(window)).map(_.filter(_.contains(address)))
     }

@@ -744,6 +744,6 @@ class ConstantSuite extends Suite {
 
   private def session[A](body: (ExecutionSession, Images) => A): A = {
     val images = Images()
-    Using.resource(ExecutionSession(List(images)))(service => body(service, images))
+    Using.resource(ExecutionSession(List(images), layout = AddressLayout.Host))(service => body(service, images))
   }
 }

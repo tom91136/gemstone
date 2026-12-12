@@ -78,7 +78,12 @@ class ExecutionSessionSuite extends Suite {
       .toOption.get
 
   private def pooled(workers: WorkerPool, backend: Backend): ExecutionSession =
-    ExecutionSession(List(backend), executionContext = workers, parallelism = workers.parallelism)
+    ExecutionSession(
+      List(backend),
+      executionContext = workers,
+      parallelism = workers.parallelism,
+      layout = AddressLayout.Host
+    )
 
   test("a race line names the module passed to load") {
     val program = new Backend.Program {
@@ -101,7 +106,11 @@ class ExecutionSessionSuite extends Suite {
       }
     }
     Using.resource(
-      ExecutionSession(List(ProgramBackend(program)), checks = ConcurrencyChecks(races = true, failOnRace = false))
+      ExecutionSession(
+        List(ProgramBackend(program)),
+        checks = ConcurrencyChecks(races = true, failOnRace = false),
+        layout = AddressLayout.Host
+      )
     ) { service =>
       val loaded     = service.load(encoding, Vec.empty, Some("/artifacts/support-13.3/lib/libfoo.so")).toOption.get
       val completion = service.launch(loaded, task("race")).toOption.get
@@ -112,7 +121,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("allocations past the Int range accept host and kernel accesses at their end") {
-    Using.resource(ExecutionSession(backends = List(TestBackend()))) { service =>
+    Using.resource(ExecutionSession(backends = List(TestBackend()), layout = AddressLayout.Host)) { service =>
       val size       = Int.MaxValue.toLong + 4096L
       val allocation = service.registerAllocation(size.unsafe[Long > 0]).toOption.get
       val tail       = (size - 8L).unsafe[Long >= 0]
@@ -133,7 +142,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("a host-backed alias is refused for an allocation whose extent the host mirror cannot describe") {
-    Using.resource(ExecutionSession(backends = List(TestBackend()))) { service =>
+    Using.resource(ExecutionSession(backends = List(TestBackend()), layout = AddressLayout.Host)) { service =>
       val large = service.registerAllocation((Int.MaxValue.toLong + 1L).unsafe[Long > 0]).toOption.get
       service.registerAllocationAddress(large, GuestAddress(0x1000L), hostBacked = true) match {
         case Left(ExecutionFailure.OutOfResources(_)) => ()
@@ -146,7 +155,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("an allocation beyond the storage limit is refused") {
-    Using.resource(ExecutionSession(backends = List(TestBackend()))) { service =>
+    Using.resource(ExecutionSession(backends = List(TestBackend()), layout = AddressLayout.Host)) { service =>
       val refused = service.registerAllocation((StoredAllocation.MaximumBytes + 1L).unsafe[Long > 0])
       refused match {
         case Left(ExecutionFailure.OutOfResources(_)) => ()
@@ -185,7 +194,11 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("a refused guest segment fails its completion as out of resources and leaves the session usable") {
-    Using.resource(ExecutionSession(backends = List(TestBackend()), memory = MemoryBudget(16L))) { service =>
+    Using.resource(ExecutionSession(
+      backends = List(TestBackend()),
+      layout = AddressLayout.Host,
+      memory = MemoryBudget(16L)
+    )) { service =>
       val large   = service.registerAllocation(1024L.unsafe[Long > 0]).toOption.get
       val program = service.load(encoding, Vec.empty).toOption.get
       val first   = service.launch(program, task("write", KernelTask.Argument.Memory(large, 0L))).toOption.get
@@ -203,8 +216,8 @@ class ExecutionSessionSuite extends Suite {
     val exports = IpcExports(epoch)
     (
       exports,
-      ExecutionSession(backends = List(TestBackend()), ipc = exports),
-      ExecutionSession(backends = List(TestBackend()), ipc = exports)
+      ExecutionSession(backends = List(TestBackend()), ipc = exports, layout = AddressLayout.Host),
+      ExecutionSession(backends = List(TestBackend()), ipc = exports, layout = AddressLayout.Host)
     )
   }
 
@@ -245,7 +258,11 @@ class ExecutionSessionSuite extends Suite {
       assert(importer.importAllocation(handle.slice(0, 63)).isLeft)
       assert(importer.importAllocation(Vec.fill(64)(0.toByte)).isLeft)
       assert(importer.importAllocation(handle.updated(24, (handle(24) + 1).toByte)).isLeft)
-      Using.resource(ExecutionSession(backends = List(TestBackend()), ipc = IpcExports(8L))) { foreign =>
+      Using.resource(ExecutionSession(
+        backends = List(TestBackend()),
+        ipc = IpcExports(8L),
+        layout = AddressLayout.Host
+      )) { foreign =>
         assert(foreign.importAllocation(handle).isLeft)
       }
     }
@@ -290,7 +307,7 @@ class ExecutionSessionSuite extends Suite {
         _ <- handler(Event.Print("out", Vec.empty))
       } yield ()
     )
-    Using.resource(ExecutionSession(backends = List(backend))) { service =>
+    Using.resource(ExecutionSession(backends = List(backend), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(8).toOption.get
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val completion = service.launch(program, task("print", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
@@ -307,18 +324,20 @@ class ExecutionSessionSuite extends Suite {
           result.flatMap(_ => handler(Event.Print("hello", Vec.empty)))
         )
       )
-      Using.resource(ExecutionSession(backends = List(backend), maxPrintEvents = 2)) { service =>
-        val allocation = service.registerAllocation(8).toOption.get
-        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
-        val completion = service.launch(program, task("print", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
-        if (events == 2) {
-          assertEquals(service.awaitCompletion(completion), Right(()))
-          assertEquals(service.completionPrints(completion), Right("hellohello"))
-        } else {
-          val failure = service.awaitCompletion(completion).swap.toOption.get
-          assert(failure.message.contains("device printf event limit exceeded"))
-          assertEquals(service.completion(completion), Right(CompletionStatus.Failed(failure)))
-        }
+      Using.resource(ExecutionSession(backends = List(backend), maxPrintEvents = 2, layout = AddressLayout.Host)) {
+        service =>
+          val allocation = service.registerAllocation(8).toOption.get
+          val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+          val completion =
+            service.launch(program, task("print", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
+          if (events == 2) {
+            assertEquals(service.awaitCompletion(completion), Right(()))
+            assertEquals(service.completionPrints(completion), Right("hellohello"))
+          } else {
+            val failure = service.awaitCompletion(completion).swap.toOption.get
+            assert(failure.message.contains("device printf event limit exceeded"))
+            assertEquals(service.completion(completion), Right(CompletionStatus.Failed(failure)))
+          }
       }
     }
   }
@@ -335,7 +354,7 @@ class ExecutionSessionSuite extends Suite {
       }
     }
     val backend = ProgramBackend { val program = Probing(); loaded += program; program }
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       ids = Vec(service.load(encoding, Vec[Byte](1)).toOption.get, service.load(encoding, Vec[Byte](2)).toOption.get)
       def launch() = {
         val completion = service.launch(ids(1), task("probe")).toOption.get
@@ -351,7 +370,7 @@ class ExecutionSessionSuite extends Suite {
   test("launch failures report where the fault arose") {
     val where   = Fault.Location("probe", None, Some(8L), Some(LaunchGeometry.Coordinates.origin), Some(2))
     val backend = TestBackend((_, _, _) => Left(Fault.Unsupported("opcode 7").at(where)))
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val completion = service.launch(program, task("probe")).toOption.get
       assertEquals(
@@ -381,10 +400,11 @@ class ExecutionSessionSuite extends Suite {
       Fault.Cancelled                 -> ExecutionFailure.Failed("execution was cancelled")
     )
     cases.foreach { (fault, expected) =>
-      Using.resource(ExecutionSession(List(TestBackend((_, _, _) => Left(fault))))) { service =>
-        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
-        val completion = service.launch(program, task("probe")).toOption.get
-        assertEquals(service.awaitCompletion(completion), Left(expected), fault)
+      Using.resource(ExecutionSession(List(TestBackend((_, _, _) => Left(fault))), layout = AddressLayout.Host)) {
+        service =>
+          val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+          val completion = service.launch(program, task("probe")).toOption.get
+          assertEquals(service.awaitCompletion(completion), Left(expected), fault)
       }
     }
   }
@@ -392,7 +412,7 @@ class ExecutionSessionSuite extends Suite {
   test("a backend that rejects its image reports an invalid program") {
     val rejections = Vec[Fault](Fault.InvalidRequest("bad image"), Fault.Unsupported("bad form"))
     rejections.foreach { fault =>
-      Using.resource(ExecutionSession(List(RejectingBackend(fault)))) { service =>
+      Using.resource(ExecutionSession(List(RejectingBackend(fault)), layout = AddressLayout.Host)) { service =>
         assertEquals(service.load(encoding, Vec[Byte](1)), Left(ExecutionFailure.InvalidProgram(fault.message)))
         assertEquals(
           service.describeImage(encoding, Vec[Byte](1), "probe"),
@@ -414,7 +434,7 @@ class ExecutionSessionSuite extends Suite {
   test("building a kernel reports the program's compile fault without dispatching") {
     val built   = AtomicReference(Vec.empty[String])
     val backend = ProgramBackend(BuildingProgram(built))
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val program = service.load(encoding, Vec[Byte](1)).toOption.get
       assertEquals(service.build(program, "fine"), Right(()))
       assertEquals(service.build(program, "broken"), Left(ExecutionFailure.InvalidProgram("cannot compile")))
@@ -428,7 +448,10 @@ class ExecutionSessionSuite extends Suite {
 
   test("host transfer requirements follow allocation registration and release") {
     val observed = AtomicBoolean()
-    Using.resource(ExecutionSession(List(TestBackend((_, memory, _) => Right(observed.set(memory.defersHostReads)))))) {
+    Using.resource(ExecutionSession(
+      List(TestBackend((_, memory, _) => Right(observed.set(memory.defersHostReads)))),
+      layout = AddressLayout.Host
+    )) {
       service =>
         val device                         = service.registerAllocation(8).toOption.get
         val program                        = service.load(encoding, Vec[Byte](1)).toOption.get
@@ -459,7 +482,7 @@ class ExecutionSessionSuite extends Suite {
 
   test("image specialization delegates to the configured specializer and fails without one") {
     val unavailable = Left(ExecutionFailure.InvalidRequest("image specialization is unavailable"))
-    Using.resource(ExecutionSession(List.empty)) { service =>
+    Using.resource(ExecutionSession(List.empty, layout = AddressLayout.Host)) { service =>
       assertEquals(service.describeSpecialization(Vec.empty), unavailable)
       assertEquals(service.specializeImage(Vec.empty, Vec.empty), unavailable)
       assertEquals(service.linkImages(Vec.empty), unavailable)
@@ -478,19 +501,20 @@ class ExecutionSessionSuite extends Suite {
       override def link(inputs: Vec[Vec[Byte]]): Either[Fault, Backend.LinkedImage] =
         Right(Backend.LinkedImage(inputs.flatten, Vec.empty))
     }
-    Using.resource(ExecutionSession(List.empty, specialization = Some(Specializer))) { service =>
-      assertEquals(
-        service.linkImages(Vec(LinkInput(image), LinkInput(Vec[Byte](4)))),
-        Right(Backend.LinkedImage(Vec[Byte](1, 2, 3, 4), Vec.empty))
-      )
-      assertEquals(service.describeSpecialization(image), Right(Vec(SpecializationInfo(Binary32(7L), 1))))
-      assertEquals(service.specializeImage(image, constants), Right(Vec[Byte](1, 2, 3, 9)))
-      assertEquals(service.describeSpecialization(Vec.empty), Left(ExecutionFailure.InvalidRequest("image")))
+    Using.resource(ExecutionSession(List.empty, specialization = Some(Specializer), layout = AddressLayout.Host)) {
+      service =>
+        assertEquals(
+          service.linkImages(Vec(LinkInput(image), LinkInput(Vec[Byte](4)))),
+          Right(Backend.LinkedImage(Vec[Byte](1, 2, 3, 4), Vec.empty))
+        )
+        assertEquals(service.describeSpecialization(image), Right(Vec(SpecializationInfo(Binary32(7L), 1))))
+        assertEquals(service.specializeImage(image, constants), Right(Vec[Byte](1, 2, 3, 9)))
+        assertEquals(service.describeSpecialization(Vec.empty), Left(ExecutionFailure.InvalidRequest("image")))
     }
   }
 
   test("allocation address aliases are immutable and non-overlapping") {
-    Using.resource(ExecutionSession(List.empty)) { service =>
+    Using.resource(ExecutionSession(List.empty, layout = AddressLayout.Host)) { service =>
       val first  = service.registerAllocation(16).toOption.get
       val second = service.registerAllocation(16).toOption.get
       assertEquals(service.registerAllocationAddress(first, GuestAddress(0x1000L)), Right(()))
@@ -503,7 +527,7 @@ class ExecutionSessionSuite extends Suite {
 
   for ((name, size, secondOffset) <- List(("an unrelated allocation", 8, None), ("a disjoint range", 256, Some(128L))))
     test(s"an atomic update does not block writes to $name") {
-      Using.resource(ExecutionSession(List(TestBackend()))) { service =>
+      Using.resource(ExecutionSession(List(TestBackend()), layout = AddressLayout.Host)) { service =>
         val first   = service.registerAllocation(size.toLong.unsafe[Long > 0]).toOption.get
         val second  = if (secondOffset.isEmpty) service.registerAllocation(8).toOption.get else first
         val offset  = secondOffset.getOrElse(0L).unsafe[Long >= 0]
@@ -541,7 +565,7 @@ class ExecutionSessionSuite extends Suite {
 
   test("service translates API ownership into a VM task and records VM events") {
     val backend = TestBackend()
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(8).toOption.get
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val completion = service.launch(program, task("write", KernelTask.Argument.Memory(allocation, 2L))).toOption.get
@@ -569,7 +593,7 @@ class ExecutionSessionSuite extends Suite {
         case _ => Left(Fault.InvalidRequest("memory argument is required"))
       }
     )
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation((count * pitch).unsafe[Long > 0]).toOption.get
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val completion = service.launch(program, task("write", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
@@ -639,7 +663,7 @@ class ExecutionSessionSuite extends Suite {
           } yield ()
         }
       }
-      Using.resource(ExecutionSession(List(backend))) { service =>
+      Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
         val allocation = service.registerAllocation(8192).toOption.get
         val program    = service.load(encoding, Vec[Byte](1)).toOption.get
         val completion =
@@ -670,7 +694,7 @@ class ExecutionSessionSuite extends Suite {
         result.flatMap(_ => handler(Event.PointerRelocation(region, (index.toLong * 16).unsafe[Long >= 0], region, 0L)))
       }
     }
-    Using.resource(ExecutionSession(List(backend))) { session =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { session =>
       val allocation = session.registerAllocation((count * 16).toLong.unsafe[Long > 0]).toOption.get
       val program    = session.load(encoding, Vec[Byte](1)).toOption.get
       val completion = session.launch(program, task("write", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
@@ -738,7 +762,7 @@ class ExecutionSessionSuite extends Suite {
           if (failClose) throw IllegalStateException("close failed")
         }
       }
-      Using.resource(ExecutionSession(List(ProgramBackend(ClosingProgram())))) { session =>
+      Using.resource(ExecutionSession(List(ProgramBackend(ClosingProgram())), layout = AddressLayout.Host)) { session =>
         val allocation = session.registerAllocation(8).toOption.get
         val program    = session.load(encoding, Vec[Byte](1)).toOption.get
         assertEquals(session.bindGlobal(program, "global", allocation, 0L), Right(()))
@@ -854,7 +878,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("argument buffers reject missing allocations and out-of-bounds kernel blocks before dispatch") {
-    Using.resource(ExecutionSession(List(TestBackend()))) { service =>
+    Using.resource(ExecutionSession(List(TestBackend()), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(16).toOption.get
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val retired    = service.registerAllocation(16).toOption.get
@@ -890,7 +914,7 @@ class ExecutionSessionSuite extends Suite {
         else execute(GuestAddress(bits), memory)
       }
     }
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(16).toOption.get
       assertEquals(service.write(allocation, 0L, LittleEndian.toVec(unresolvedPointer, 8)), Right(()))
       val program = service.load(encoding, Vec[Byte](1)).toOption.get
@@ -940,7 +964,7 @@ class ExecutionSessionSuite extends Suite {
           }.toLeft(())
       }
     }
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(64).toOption.get
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val launched   = service.launch(program, task("write", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
@@ -950,7 +974,7 @@ class ExecutionSessionSuite extends Suite {
 
   test("released allocation windows are reused once the session has no fresh ones") {
     val capacity = (AddressLayout.AllocationLimit - AddressLayout.AllocationBase) / AddressLayout.AllocationStride
-    Using.resource(ExecutionSession(List(TestBackend()))) { service =>
+    Using.resource(ExecutionSession(List(TestBackend()), layout = AddressLayout.Host)) { service =>
       val ids = Vector.fill(capacity.toInt)(service.registerAllocation(1).toOption.get)
       assert(service.registerAllocation(1).isLeft, "session handed out more windows than the layout holds")
       assertEquals(service.releaseAllocation(ids(7)), Right(()))
@@ -964,8 +988,13 @@ class ExecutionSessionSuite extends Suite {
   test("imported allocations reuse released windows once the session has no fresh ones") {
     val exports = IpcExports(7L)
     Using.resources(
-      ExecutionSession(backends = List(TestBackend()), ipc = exports),
-      ExecutionSession(backends = List(TestBackend()), ipc = exports, allocationWindows = 2)
+      ExecutionSession(backends = List(TestBackend()), ipc = exports, layout = AddressLayout.Host),
+      ExecutionSession(
+        backends = List(TestBackend()),
+        ipc = exports,
+        allocationWindows = Some(2),
+        layout = AddressLayout.Host
+      )
     ) { (owner, importer) =>
       val id     = owner.registerAllocation(16L.unsafe[Long > 0]).toOption.get
       val handle = owner.exportAllocation(id).toOption.get
@@ -980,9 +1009,10 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("a program that uses no code window does not consume one") {
-    Using.resource(ExecutionSession(List(TestBackend()), programWindows = 2)) { service =>
-      val programs = Vector.fill(3)(service.load(encoding, Vec.empty).toOption.get)
-      assertEquals(programs.map(_.raw), Vector(1L, 2L, 3L))
+    Using.resource(ExecutionSession(List(TestBackend()), programWindows = Some(2), layout = AddressLayout.Host)) {
+      service =>
+        val programs = Vector.fill(3)(service.load(encoding, Vec.empty).toOption.get)
+        assertEquals(programs.map(_.raw), Vector(1L, 2L, 3L))
     }
   }
 
@@ -995,14 +1025,17 @@ class ExecutionSessionSuite extends Suite {
         override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
         override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
           KernelMetadata.validated(0, 0, Vec.empty).left.map(Fault.InvalidRequest(_))
-        override def bindCodeWindow(window: ProgramWindow): Either[Fault, Unit] = {
+        override def bindCodeWindow(
+            window: ProgramWindow,
+            layout: AddressLayout.ReservedLayout
+        ): Either[Fault, Unit] = {
           bound += window
           Right(())
         }
         override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] = Right(())
       })
     }
-    Using.resource(ExecutionSession(List(backend), programWindows = 2)) { service =>
+    Using.resource(ExecutionSession(List(backend), programWindows = Some(2), layout = AddressLayout.Host)) { service =>
       val first  = service.load(encoding, Vec[Byte](1)).toOption.get
       val second = service.load(encoding, Vec[Byte](2)).toOption.get
       service.load(encoding, Vec[Byte](3)) match {
@@ -1020,7 +1053,7 @@ class ExecutionSessionSuite extends Suite {
 
   test("the layout's program window count is the session's limit") {
     val capacity = ((AddressLayout.ProgramLimit - AddressLayout.ProgramBase) / AddressLayout.ProgramStride) - 1L
-    Using.resource(ExecutionSession(List(TestBackend(usesWindow = true)))) { service =>
+    Using.resource(ExecutionSession(List(TestBackend(usesWindow = true)), layout = AddressLayout.Host)) { service =>
       val ids = Vector.fill(capacity.toInt)(service.load(encoding, Vec.empty).toOption.get)
       service.load(encoding, Vec.empty) match {
         case Left(ExecutionFailure.OutOfResources(detail)) =>
@@ -1034,13 +1067,55 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
+  test("a session's guest windows follow its layout, not the host's") {
+    val foreign  = AddressLayout.all.find(_.base != AddressLayout.Host.base).get
+    val observed = mutable.ArrayBuffer.empty[(AddressLayout.ReservedLayout, Long)]
+    val bound    = mutable.ArrayBuffer.empty[(ProgramWindow, AddressLayout.ReservedLayout)]
+    val backend  = new Backend {
+      override val format: ProgramFormat                                  = ExecutionSessionSuite.this.encoding.format
+      override def load(image: Vec[Byte]): Either[Fault, Backend.Program] = Right(new Backend.Program {
+        override def usesCodeWindow: Boolean                = true
+        override def symbols: Either[Fault, ProgramSymbols] = Right(ProgramSymbols(Vec.empty, Vec.empty))
+        override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
+          KernelMetadata.validated(
+            8,
+            1,
+            Vec(KernelMetadata.Parameter(8, 0, KernelMetadata.ParameterKind.Allocation, false))
+          ).left.map(Fault.InvalidRequest(_))
+        override def bindCodeWindow(
+            window: ProgramWindow,
+            layout: AddressLayout.ReservedLayout
+        ): Either[Fault, Unit] = {
+          bound += (window -> layout)
+          Right(())
+        }
+        override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] = {
+          val address = context.memory.address(AllocationId(1L), 0L).toOption.map(_.raw).getOrElse(-1L)
+          observed += (context.layout -> address)
+          Right(())
+        }
+      })
+    }
+    Using.resource(ExecutionSession(List(backend), layout = foreign)) { service =>
+      val program = service.load(encoding, Vec[Byte](1)).toOption.get
+      assertEquals(service.registerAllocation(8L.unsafe[Long > 0]).isRight, true)
+      val completion = service.launch(
+        program,
+        task("kernel", KernelTask.Argument.Memory(AllocationId(1L), 0L, Some(8)))
+      ).toOption.get
+      assertEquals(service.awaitCompletion(completion), Right(()))
+      assertEquals(bound.toVector, Vector(ProgramWindow(1L) -> foreign))
+      assertEquals(observed.toVector, Vector(foreign -> foreign.allocationBase))
+    }
+  }
+
   test("descriptor slots without a binding are rejected before dispatch") {
     val invoked = AtomicBoolean()
     val backend = TestBackend { (_, _, _) =>
       invoked.set(true)
       Right(())
     }
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val program = service.load(encoding, Vec[Byte](1)).toOption.get
       assertEquals(
         service.launch(program, task("write", KernelTask.Argument.Local(8L), KernelTask.Argument.Descriptor)),
@@ -1480,7 +1555,7 @@ class ExecutionSessionSuite extends Suite {
         KernelMetadata.validated(16, 1, Vec(KernelMetadata.Parameter(16, 0, KernelMetadata.ParameterKind.Scalar, true)))
           .left.map(Fault.InvalidRequest(_))
     }
-    Using.resource(ExecutionSession(List(ProgramBackend(PointerProgram())))) { service =>
+    Using.resource(ExecutionSession(List(ProgramBackend(PointerProgram())), layout = AddressLayout.Host)) { service =>
       val target = service.registerAllocation(64).toOption.get
       val next   = service.registerAllocation(64).toOption.get
       assertEquals(service.registerAllocationAddress(target, GuestAddress(0x1000L)), Right(()))
@@ -1508,7 +1583,7 @@ class ExecutionSessionSuite extends Suite {
 
   test("unknown encodings fail without invoking a backend") {
     val backend = TestBackend()
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       assert(service.load(ProgramEncoding.CUDACubin, Vec.empty).left.exists {
         case ExecutionFailure.Unsupported(_) => true
         case _                               => false
@@ -1528,7 +1603,7 @@ class ExecutionSessionSuite extends Suite {
       assert(memory.read(GuestAddress(Long.MinValue + 0x2000L), 1).isLeft)
       Right(())
     }
-    Using.resource(ExecutionSession(List(backend))) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(8).toOption.get
       assertEquals(service.registerAllocationAddress(allocation, GuestAddress(0x1000L)), Right(()))
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
@@ -1542,7 +1617,7 @@ class ExecutionSessionSuite extends Suite {
     val backend = TestBackend((_, _, handler) =>
       events.get().foldLeft[Either[Fault, Unit]](Right(()))((result, event) => result.flatMap(_ => handler(event)))
     )
-    Using.resource(ExecutionSession(List(backend))) { session =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { session =>
       val first  = session.registerAllocation(32).toOption.get
       val second = session.registerAllocation(32).toOption.get
       events.set(Vec(
@@ -1667,7 +1742,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("rectangle reads gather pitched rows across slices") {
-    Using.resource(ExecutionSession(Nil)) { service =>
+    Using.resource(ExecutionSession(Nil, layout = AddressLayout.Host)) { service =>
       val allocation = filled(service, 64)
       val rows       = service.readRectangle(allocation, ExecutionSession.Rectangle(3L, 2, 3, 2, 5, 20))
       assertEquals(rows.map(_.toList), Right(List[Byte](3, 4, 8, 9, 13, 14, 23, 24, 28, 29, 33, 34)))
@@ -1679,7 +1754,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("rectangle writes scatter packed rows and leave gaps untouched") {
-    Using.resource(ExecutionSession(Nil)) { service =>
+    Using.resource(ExecutionSession(Nil, layout = AddressLayout.Host)) { service =>
       val allocation = filled(service, 64)
       val packed     = Vec[Byte](-1, -2, -3, -4, -5, -6, -7, -8, -9, -10, -11, -12)
       assertEquals(
@@ -1699,7 +1774,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("rectangle transfers reject geometry outside the allocation or the protocol") {
-    Using.resource(ExecutionSession(Nil)) { service =>
+    Using.resource(ExecutionSession(Nil, layout = AddressLayout.Host)) { service =>
       val allocation                                      = filled(service, 64)
       def invalid[A](result: Either[ExecutionFailure, A]) = result match {
         case Left(ExecutionFailure.InvalidRequest(_)) => ()
@@ -1727,7 +1802,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("rectangle operations dispatch through the execution handler") {
-    Using.resource(ExecutionSession(Nil)) { service =>
+    Using.resource(ExecutionSession(Nil, layout = AddressLayout.Host)) { service =>
       val allocation = filled(service, 64)
       val request    = Operation.ReadAllocationRectangle(allocation, 3L, 2, 3, 2, 5, 20)
       val reply      = ExecutionHandler(request, service).map { encoded =>

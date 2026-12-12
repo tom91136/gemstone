@@ -55,9 +55,9 @@ class ProgramGlobalBindingSuite extends Suite {
     0x00060100L,
     0xbf810000L
   ).flatMap(value => LittleEndian.toVec(value, 4))
-  private val global                                      = AllocationId(1L)
-  private val output                                      = AllocationId(2L)
-  private def service()                                   = ExecutionSession(Backends.default().programs)
+  private val global    = AllocationId(1L)
+  private val output    = AllocationId(2L)
+  private def service() = ExecutionSession(Backends.default().programs, layout = AddressLayout.Host)
   private def setup(service: ExecutionSession): ProgramId = {
     assertEquals(service.registerAllocation(32), Right(global))
     assertEquals(service.registerAllocation(16), Right(output))

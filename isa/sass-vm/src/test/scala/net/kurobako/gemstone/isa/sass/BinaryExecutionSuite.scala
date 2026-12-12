@@ -5,6 +5,7 @@ import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.sass.fixtures.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
@@ -19,7 +20,7 @@ class BinaryExecutionSuite extends Suite {
     val kernel  = module.kernels.find(_.name == "copy_add").getOrElse(fail("missing copy_add"))
     val section = elf.Image.parse(Vec.unsafeWrapArray(image)).value.sections(kernel.section)
     java.util.Arrays.fill(image, section.offset, section.offset + 16, 0.toByte)
-    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)))) { service =>
+    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)), layout = AddressLayout.Host)) { service =>
       val memory  = service.registerAllocation(128).value
       val program = service.load(ProgramEncoding.CUDACubin, Vec.from(image)).value
       val task    = KernelTask.validated(
@@ -43,7 +44,7 @@ class BinaryExecutionSuite extends Suite {
       Vec.tabulate(32)(index => if (index % 3 == 0) Int.MaxValue else if (index % 3 == 1) -1 else index * 31)
     def integers(values: Vec[Int]): Vec[Byte] =
       Vec.from(values).flatMap(value => LittleEndian.toVec(value.toLong, 4))
-    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)))) { service =>
+    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)), layout = AddressLayout.Host)) { service =>
       val input  = service.registerAllocation(128).value
       val output = service.registerAllocation(128).value
       assert(service.write(input, 0L, integers(values)).isRight)
@@ -67,7 +68,11 @@ class BinaryExecutionSuite extends Suite {
     def integers(values: Vec[Int]): Vec[Byte] =
       Vec.from(values).flatMap(value => LittleEndian.toVec(value.toLong, 4))
     val values = Vec.tabulate(32)(index => index * 3)
-    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)), programWindows = 2)) { service =>
+    Using.resource(ExecutionSession(
+      List(CubinBackend(text = Harness.text)),
+      programWindows = Some(2),
+      layout = AddressLayout.Host
+    )) { service =>
       val input  = service.registerAllocation(128).value
       val output = service.registerAllocation(128).value
       assert(service.write(input, 0L, integers(values)).isRight)
@@ -93,7 +98,7 @@ class BinaryExecutionSuite extends Suite {
     val module  = Cubin.decode(Vec.unsafeWrapArray(image)).value
     val kernel  = module.kernels.find(_.name == "copy_add").getOrElse(fail("missing copy_add"))
     val section = elf.Image.parse(Vec.unsafeWrapArray(image)).value.sections(kernel.section)
-    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)))) { service =>
+    Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)), layout = AddressLayout.Host)) { service =>
       val valid = service.load(ProgramEncoding.CUDACubin, Vec.from(Fixture.copyAddCubin)).value
       assertEquals(service.build(valid, "copy_add"), Right(()))
 

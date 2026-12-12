@@ -127,12 +127,12 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
   override def usesCodeWindow: Boolean = true
 
   // A malformed image reports at its first launch, as it does without a window.
-  override def bindCodeWindow(window: ProgramWindow): Either[Fault, Unit] =
+  override def bindCodeWindow(window: ProgramWindow, layout: AddressLayout.ReservedLayout): Either[Fault, Unit] =
     shared.fold(
       _ => Right(()),
       indexed =>
         for {
-          base <- CodeWindows.loadBase(window, indexed.index.extent)
+          base <- CodeWindows(layout).loadBase(window, indexed.index.extent)
           _    <- Either.cond(
             loadBase.get() == base || !forked.get(),
             (),

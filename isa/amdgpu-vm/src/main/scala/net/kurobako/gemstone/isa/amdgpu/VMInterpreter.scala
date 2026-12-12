@@ -700,8 +700,9 @@ private object VMInterpreter {
       // whether the workgroup has other waves, which a wave polling coherent memory yields to
       peers: Boolean = false
   ) extends AMDGPUSinks[Long, Either[Fault, Int]] with PendingMachineOps {
-    private val program = slices.origin.program
-    private val kernel  = program.source
+    private val program        = slices.origin.program
+    private val kernel         = program.source
+    private val privateSegment = slices.origin.memory.privateSegment
     // the code the wave runs now: the dispatched program's, or that of another program it has called into
     private var slice                               = slices.origin
     private var operations                          = program.instructions
@@ -1141,7 +1142,7 @@ private object VMInterpreter {
           fromRaw[UInt[64]](pair),
           fromRaw[UInt[32]](added)
         )) + address.offset.toLong
-      } else if (slices.origin.memory.privateSegment.isPrivate(descriptorBase)) {
+      } else if (privateSegment.isPrivate(descriptorBase)) {
         // The scratch descriptor names the workgroup's ring; a wave's prologue adds its slot to the base. The scalar
         // offset spans the wave, as the compiler encodes a uniform private offset, and the lane's own offset follows.
         val at = Execute.interleavedAddress(start, added, waveSize.toLong)

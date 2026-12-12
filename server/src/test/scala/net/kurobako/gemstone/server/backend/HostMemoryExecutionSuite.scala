@@ -64,7 +64,11 @@ class HostMemoryExecutionSuite extends Suite {
       afterCompletion: Vec[KernelTask.PointerRelocation] => Unit = _ => (),
       afterExecution: (ExecutionSession, Map[Long, AllocationId]) => Unit = (_, _) => ()
   ) =
-    Using.resource(ExecutionSession(Backends.default().programs, executionContext = Async)) { service =>
+    Using.resource(ExecutionSession(
+      Backends.default().programs,
+      executionContext = Async,
+      layout = AddressLayout.Host
+    )) { service =>
       assertEquals(service.enableHostMemory(), Right(()))
       val allocations = mutable.LongMap.empty[AllocationId]
       fragments.foreach { (address, contents) =>
@@ -599,7 +603,11 @@ class HostMemoryExecutionSuite extends Suite {
         ld.relaxed.sys.global.u32 %value, [%p];
         ret;
       }"""
-    Using.resource(ExecutionSession(Backends.default().programs, executionContext = Async)) { service =>
+    Using.resource(ExecutionSession(
+      Backends.default().programs,
+      executionContext = Async,
+      layout = AddressLayout.Host
+    )) { service =>
       assertEquals(service.enableHostMemory(), Right(()))
       val program =
         service.load(ProgramEncoding.PTXText, Vec.from(source.getBytes(StandardCharsets.UTF_8))).toOption.get

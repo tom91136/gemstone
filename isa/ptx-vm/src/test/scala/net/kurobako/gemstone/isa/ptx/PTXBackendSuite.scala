@@ -5,6 +5,7 @@ import net.kurobako.gemstone.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
@@ -141,7 +142,7 @@ class PTXBackendSuite extends Suite {
          |  ret;
          |}
          |""".stripMargin
-    Using.resource(ExecutionSession(List(PTXBackend(text = execution.text)))) { service =>
+    Using.resource(ExecutionSession(List(PTXBackend(text = execution.text)), layout = AddressLayout.Host)) { service =>
       val allocation = service.registerAllocation(16).value
       val output     = service.registerAllocation(4).value
       val program    =
@@ -183,7 +184,11 @@ class PTXBackendSuite extends Suite {
         |}
         |""".stripMargin
     val image = Vec.from(source.getBytes(StandardCharsets.UTF_8))
-    Using.resource(ExecutionSession(List(PTXBackend(text = execution.text)), programWindows = 2)) { service =>
+    Using.resource(ExecutionSession(
+      List(PTXBackend(text = execution.text)),
+      programWindows = Some(2),
+      layout = AddressLayout.Host
+    )) { service =>
       val output = service.registerAllocation(4).value
       val first  = service.load(ProgramEncoding.PTXText, image).value
       val second = service.load(ProgramEncoding.PTXText, image).value
