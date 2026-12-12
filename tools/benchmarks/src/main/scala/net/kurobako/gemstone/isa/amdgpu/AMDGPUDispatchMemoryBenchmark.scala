@@ -40,7 +40,8 @@ object AMDGPUDispatchMemoryBenchmark {
       Array.emptyByteArray,
       aliases,
       BenchmarkMemory(),
-      VMDispatchMemory.KernargAddress
+      AddressLayout.Host,
+      AddressLayout.Host.amdgpuKernarg
     )
     val addresses = Array.tabulate(4096) { index =>
       index % 8 match {

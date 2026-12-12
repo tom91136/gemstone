@@ -19,14 +19,6 @@ private object VMDispatchMemory {
     def offsetOf(value: Long): Long >= 0             = binding.offset + (value - address.raw).unsafe[Long >= 0]
   }
 
-  val KernargAddress  = AddressLayout.AmdgpuKernarg
-  val DispatchAddress = AddressLayout.AmdgpuDispatch
-  val QueueAddress    = AddressLayout.AmdgpuQueue
-  // ROCr amd_queue_t ABI: aperture upper words follow the public queue, capabilities and write index.
-  private val QueueApertureAddress = QueueAddress + 64L
-  private val QueueApertures       = LittleEndian.toArray(VMAddressSpace.LocalBase >>> 32, 4) ++
-    LittleEndian.toArray(VMAddressSpace.PrivateBase >>> 32, 4)
-
   private def annotate[A](access: String, address: Long, size: Int, result: Either[Fault, A]): Either[Fault, A] =
     result match {
       case Left(fault) => Left(annotated(access, address, size, fault))
@@ -46,6 +38,7 @@ private class VMDispatchMemory(
     private val dispatch: Array[Byte],
     allocations: Array[GlobalMapping],
     val memory: AddressSpace,
+    val layout: AddressLayout.ReservedLayout,
     val kernargAddress: Long,
     val heap: Option[HeapRegion] = None,
     hostcall: Option[HostcallBuffer] = None
@@ -53,14 +46,22 @@ private class VMDispatchMemory(
 
   /** The same dispatch seen from another program's code, which brings its own images and global bindings. */
   def inCode(code: CodeObjectKernel, mappings: Array[GlobalMapping]): VMDispatchMemory =
-    VMDispatchMemory(code, kernarg, dispatch, mappings, memory, kernargAddress, heap, hostcall)
+    VMDispatchMemory(code, kernarg, dispatch, mappings, memory, layout, kernargAddress, heap, hostcall)
+
+  val dispatchAddress: Long          = layout.amdgpuDispatch
+  val queueAddress: Long             = layout.amdgpuQueue
+  val privateSegment: PrivateSegment = PrivateSegment(layout)
+  // ROCr amd_queue_t ABI: aperture upper words follow the public queue, capabilities and write index.
+  private val queueApertureAddress = queueAddress + 64L
+  private val queueApertures       = LittleEndian.toArray(VMAddressSpace.LocalBase >>> 32, 4) ++
+    LittleEndian.toArray(VMAddressSpace.PrivateBase >>> 32, 4)
 
   private val readOnlyAddress   = kernel.readOnlyAddress
   private val globalMemory      = kernel.globalMemory
   private val globalMemoryLocks = kernel.globalMemoryLocks
   // Dispatch-constant images, read-only for the kernel.
-  private val immutableBases  = Array(KernargAddress, DispatchAddress, QueueApertureAddress, readOnlyAddress)
-  private val immutableImages = Array(kernarg, dispatch, QueueApertures, kernel.readOnly)
+  private val immutableBases  = Array(kernargAddress, dispatchAddress, queueApertureAddress, readOnlyAddress)
+  private val immutableImages = Array(kernarg, dispatch, queueApertures, kernel.readOnly)
   private val localBases      = immutableBases ++ globalMemory.map(_._1)
   private val localImages     = immutableImages ++ globalMemory.map(_._2)
   // Heap and stack addresses lie outside the ELF image; reject them before scanning its symbols and sections.

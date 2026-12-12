@@ -2930,10 +2930,39 @@ class ExecutionOperandSuite extends Suite {
       kernelCodeProperties = KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER
     )
     assertEquals(runIR(operations, memory, source), Right(()))
-    assertEquals(memory.getInt(allocation, 0), PrivateSegment.Base.toInt)
-    assertEquals(memory.getInt(allocation, 4), ((PrivateSegment.Base >>> 32) | 0x80000000L).toInt)
+    assertEquals(memory.getInt(allocation, 0), AddressLayout.Host.amdgpuScratch.toInt)
+    assertEquals(memory.getInt(allocation, 4), ((AddressLayout.Host.amdgpuScratch >>> 32) | 0x80000000L).toInt)
     assertEquals(memory.getInt(allocation, 8), 64 * 4096)
     assertEquals(memory.getInt(allocation, 12), 0x00ea4688)
+  }
+
+  test("a dispatch of a foreign layout names that layout's dispatch, queue and kernarg windows") {
+    val foreign    = AddressLayout.all.find(_.base != AddressLayout.Host.base).get
+    val memory     = RegionMemory()
+    val allocation = AllocationId(1L)
+    memory.allocate(allocation, 24)
+    val address = memory.address(allocation, 0L).value.raw
+    val stores  = (0 until 6).flatMap { index =>
+      Seq(
+        Instruction.VMove(3, InstructionSource.Scalar(index.unsafe[ScalarRegisterIndex])),
+        Instruction.Store(3, MemoryAddress.Global(0, None, index * 4), 4, false)
+      )
+    }
+    val operations = Vec(
+      Instruction.VMove(0, InstructionSource.Constant(address & 0xffffffffL)),
+      Instruction.VMove(1, InstructionSource.Constant(address >>> 32))
+    ) ++ Vec.from(stores) ++ Vec(Instruction.End)
+    val source = codeKernel(
+      target = Target("gfx803"),
+      kernelCodeProperties = KernelCodeProperty.ENABLE_SGPR_DISPATCH_PTR |
+        KernelCodeProperty.ENABLE_SGPR_QUEUE_PTR |
+        KernelCodeProperty.ENABLE_SGPR_KERNARG_SEGMENT_PTR
+    )
+    assertEquals(runIR(operations, memory, source, layout = foreign), Right(()))
+    for ((value, index) <- Seq(foreign.amdgpuDispatch, foreign.amdgpuQueue, foreign.amdgpuKernarg).zipWithIndex) {
+      assertEquals(memory.getInt(allocation, (index * 8).unsafe[Int >= 0]), value.toInt)
+      assertEquals(memory.getInt(allocation, (index * 8 + 4).unsafe[Int >= 0]), (value >>> 32).toInt)
+    }
   }
 
   test("out-of-range private buffer loads read zero and stores are dropped, with a trace") {

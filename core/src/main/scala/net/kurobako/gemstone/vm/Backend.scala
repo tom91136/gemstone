@@ -3,6 +3,7 @@ package net.kurobako.gemstone.vm
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
+import net.kurobako.gemstone.memory.AddressLayout
 import scala.annotation.unused
 
 object Backend {
@@ -69,16 +70,18 @@ trait ProgramDirectory {
 }
 
 /** What one task runs against: the memory it reads and writes, the control that cancels and meters it, where its events
-  * go, and the programs of its session.
+  * go, the programs of its session, and the guest address layout of its session.
   */
 class TaskContext(
     val memory: AddressSpace,
     val control: TaskControl,
     val handler: Event => Either[Fault, Unit],
     val programs: ProgramDirectory = ProgramDirectory.Empty,
-    val schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+    val schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+    val layout: AddressLayout.ReservedLayout = AddressLayout.Host
 ) {
-  def withMemory(memory: AddressSpace): TaskContext = TaskContext(memory, control, handler, programs, schedule)
+  def withMemory(memory: AddressSpace): TaskContext =
+    TaskContext(memory, control, handler, programs, schedule, layout)
   def withSchedule(schedule: ConcurrencySchedule): TaskContext =
-    TaskContext(memory, control, handler, programs, schedule)
+    TaskContext(memory, control, handler, programs, schedule, layout)
 }

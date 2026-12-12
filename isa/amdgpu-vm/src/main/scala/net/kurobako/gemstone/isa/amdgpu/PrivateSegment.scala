@@ -14,19 +14,8 @@ import net.kurobako.gemstone.semantics.prelude.*
   */
 private[isa] object PrivateSegment {
 
-  /** The guest byte address a dispatch's scratch ring starts at. Nothing routes this address through guest memory; the
-    * executor resolves accesses the descriptor places here to the workgroup's ring.
-    */
-  val Base = AddressLayout.AmdgpuScratch
-
-  /** Whether `base` lies in the scratch ring's reserved window. */
-  def inWindow(base: Long): Boolean =
-    java.lang.Long.compareUnsigned(base, AddressLayout.AmdgpuScratch) >= 0 &&
-      java.lang.Long.compareUnsigned(base, AddressLayout.AmdgpuScratchLimit) < 0
-
-  /** Whether a descriptor based at `base` names the private segment: the null descriptor, or one in the scratch window.
-    */
-  def isPrivate(base: Long): Boolean = base == 0L || inWindow(base)
+  def apply(layout: AddressLayout.ReservedLayout): PrivateSegment =
+    new PrivateSegment(layout.amdgpuScratch, layout.amdgpuScratchLimit)
 
   /** The smallest per-lane allocation, which keeps every ring slot positive. */
   inline val Floor = 4096
@@ -99,31 +88,22 @@ private[isa] object PrivateSegment {
 
   /** Which range `base` selects: a descriptor in the private segment reads private memory, any other global memory. */
   def select(base: UInt[64], global: UInt[32], scratch: UInt[32]): UInt[32] =
-    if (selectsPrivate(base)) scratch else global
+    PrivateSegment(AddressLayout.Host).select(base, global, scratch)
 
   /** [[isPrivate]] over the prelude type a rendered definition carries. */
-  def selectsPrivate(base: UInt[64]): Bool = isPrivate(toRaw[UInt[64]](base))
+  def selectsPrivate(base: UInt[64]): Bool = PrivateSegment(AddressLayout.Host).selectsPrivate(base)
 
   /** The negation of [[selectsPrivate]]. */
-  def selectsGlobal(base: UInt[64]): Bool = !selectsPrivate(base)
+  def selectsGlobal(base: UInt[64]): Bool = PrivateSegment(AddressLayout.Host).selectsGlobal(base)
 
   /** The four descriptor dwords of a dispatch's ring, in the order the private segment buffer SGPRs hold them. */
-  def descriptor(isa: ISA, ringBytes: Int, waveSize: Int in (32, 64)): Array[Long] = {
-    val generation = ResourceGeneration.of(isa)
-    Array(word0, word1(generation), word2(ringBytes), word3(generation, waveSize))
-  }
-
-  /** ROCr `FillBufRsrcWord0`: BASE_ADDRESS is the ring's guest address. */
-  private def word0: Long = Base & 0xffffffffL
-
-  /** ROCr `FillBufRsrcWord1`: BASE_ADDRESS_HI, STRIDE 0 and SWIZZLE_ENABLE 1. */
-  private def word1(generation: ResourceGeneration): Long = generation match {
-    case ResourceGeneration.GFX11 | ResourceGeneration.GFX12 => (Base >>> 32) | (1L << 30)
-    case _                                                   => (Base >>> 32) | (1L << 31)
-  }
-
-  /** ROCr `FillBufRsrcWord2`: NUM_RECORDS is the ring's bytes. */
-  private def word2(ringBytes: Int): Long = ringBytes.toLong
+  def descriptor(
+      layout: AddressLayout.ReservedLayout,
+      isa: ISA,
+      ringBytes: Int,
+      waveSize: Int in (32, 64)
+  ): Array[Long] =
+    PrivateSegment(layout).descriptor(isa, ringBytes, waveSize)
 
   private val Selects = 0L | (1L << 3) | (2L << 6) | (3L << 9)
 
@@ -212,5 +192,45 @@ private[isa] object PrivateSegment {
           while (index < size) { destination(at.toInt + index) = (value >>> (index * 8)).toByte; index += 1 }
       }
     }
+  }
+}
+
+/** One session's private segment window. The guest byte address a dispatch's scratch ring starts at is [[base]];
+  * nothing routes that address through guest memory, the executor resolves accesses the descriptor places here to the
+  * workgroup's ring.
+  */
+private[isa] final class PrivateSegment(val base: Long, val limit: Long) {
+
+  /** Whether `at` lies in the scratch ring's reserved window. */
+  def inWindow(at: Long): Boolean =
+    java.lang.Long.compareUnsigned(at, base) >= 0 && java.lang.Long.compareUnsigned(at, limit) < 0
+
+  /** Whether a descriptor based at `at` names the private segment: the null descriptor, or one in the scratch window.
+    */
+  def isPrivate(at: Long): Boolean = at == 0L || inWindow(at)
+
+  /** Which range `base` selects: a descriptor in the private segment reads private memory, any other global memory. */
+  def select(base: UInt[64], global: UInt[32], scratch: UInt[32]): UInt[32] =
+    if (selectsPrivate(base)) scratch else global
+
+  /** [[isPrivate]] over the prelude type a rendered definition carries. */
+  def selectsPrivate(base: UInt[64]): Bool = isPrivate(toRaw[UInt[64]](base))
+
+  /** The negation of [[selectsPrivate]]. */
+  def selectsGlobal(base: UInt[64]): Bool = !selectsPrivate(base)
+
+  /** The four descriptor dwords of a dispatch's ring, in the order the private segment buffer SGPRs hold them. */
+  def descriptor(isa: ISA, ringBytes: Int, waveSize: Int in (32, 64)): Array[Long] = {
+    val generation = ResourceGeneration.of(isa)
+    Array(word0, word1(generation), ringBytes.toLong, PrivateSegment.word3(generation, waveSize))
+  }
+
+  /** ROCr `FillBufRsrcWord0`: BASE_ADDRESS is the ring's guest address. */
+  private def word0: Long = base & 0xffffffffL
+
+  /** ROCr `FillBufRsrcWord1`: BASE_ADDRESS_HI, STRIDE 0 and SWIZZLE_ENABLE 1. */
+  private def word1(generation: ResourceGeneration): Long = generation match {
+    case ResourceGeneration.GFX11 | ResourceGeneration.GFX12 => (base >>> 32) | (1L << 30)
+    case _                                                   => (base >>> 32) | (1L << 31)
   }
 }

@@ -34,11 +34,13 @@ class PrivateSegmentSuite extends Suite {
     assertEquals(PrivateSegment.laneBytes(gfx906, privateSegmentSize = 4104), 4112)
     assertEquals(PrivateSegment.laneBytes(gfx1100, privateSegmentSize = 4106), 4108)
     assertEquals(
-      (PrivateSegment.descriptor(Target("gfx803").isa, ringBytes = 263168, waveSize = 64)(3) >>> 21) & 3L,
+      (PrivateSegment.descriptor(AddressLayout.Host, Target("gfx803").isa, ringBytes = 263168, waveSize = 64)(3) >>>
+        21) & 3L,
       3L
     )
     assertEquals(
-      (PrivateSegment.descriptor(Target("gfx1100").isa, ringBytes = 131584, waveSize = 32)(3) >>> 21) & 3L,
+      (PrivateSegment.descriptor(AddressLayout.Host, Target("gfx1100").isa, ringBytes = 131584, waveSize = 32)(3) >>>
+        21) & 3L,
       2L
     )
   }
@@ -65,7 +67,21 @@ class PrivateSegmentSuite extends Suite {
   }
 
   test("the scratch window covers every representable ring") {
-    assert(PrivateSegment.Base + Int.MaxValue.toLong <= AddressLayout.AmdgpuScratchLimit)
+    assert(AddressLayout.Host.amdgpuScratch + Int.MaxValue.toLong <= AddressLayout.Host.amdgpuScratchLimit)
+  }
+
+  test("a session's private window is its layout's, not the host's") {
+    val foreign = AddressLayout.all.find(_.base != AddressLayout.Host.base).get
+    val segment = PrivateSegment(foreign)
+    assertEquals(segment.base, foreign.amdgpuScratch)
+    assertEquals(segment.limit, foreign.amdgpuScratchLimit)
+    assert(segment.isPrivate(foreign.amdgpuScratch))
+    assert(segment.isPrivate(foreign.amdgpuScratchLimit - 1L))
+    assert(!segment.isPrivate(foreign.amdgpuScratchLimit))
+    assert(!segment.isPrivate(AddressLayout.Host.amdgpuScratch))
+    val descriptor = segment.descriptor(Target("gfx803").isa, ringBytes = 64 * 4096, waveSize = 64)
+    assertEquals(descriptor(0), foreign.amdgpuScratch & 0xffffffffL)
+    assertEquals(descriptor(1), (foreign.amdgpuScratch >>> 32) | 0x80000000L)
   }
 
   test("a descriptor in the scratch window names the private segment") {
@@ -78,18 +94,19 @@ class PrivateSegmentSuite extends Suite {
         )
       )
     assertEquals(selected(0L), 2L)
-    assertEquals(selected(PrivateSegment.Base), 2L)
-    assertEquals(selected(PrivateSegment.Base + 0x100000L), 2L)
+    assertEquals(selected(AddressLayout.Host.amdgpuScratch), 2L)
+    assertEquals(selected(AddressLayout.Host.amdgpuScratch + 0x100000L), 2L)
     assertEquals(selected(AddressLayout.AmdgpuScratchLimit - 1L), 2L)
     assertEquals(selected(AddressLayout.AmdgpuScratchLimit), 1L)
-    assertEquals(selected(PrivateSegment.Base - 1L), 1L)
+    assertEquals(selected(AddressLayout.Host.amdgpuScratch - 1L), 1L)
     assertEquals(selected(0x40000000L), 1L)
   }
 
   test("the descriptor names the ring and each access is checked against its records") {
-    val descriptor = PrivateSegment.descriptor(Target("gfx803").isa, ringBytes = 64 * 4096, waveSize = 64)
-    assertEquals(descriptor(0), PrivateSegment.Base & 0xffffffffL)
-    assertEquals(descriptor(1), (PrivateSegment.Base >>> 32) | 0x80000000L)
+    val descriptor =
+      PrivateSegment.descriptor(AddressLayout.Host, Target("gfx803").isa, ringBytes = 64 * 4096, waveSize = 64)
+    assertEquals(descriptor(0), AddressLayout.Host.amdgpuScratch & 0xffffffffL)
+    assertEquals(descriptor(1), (AddressLayout.Host.amdgpuScratch >>> 32) | 0x80000000L)
     assertEquals(descriptor(2), 64L * 4096L)
     // ADD_TID, ELEMENT_SIZE 1 and INDEX_STRIDE 3 (64 elements)
     assert((descriptor(3) & (1L << 23)) != 0L)

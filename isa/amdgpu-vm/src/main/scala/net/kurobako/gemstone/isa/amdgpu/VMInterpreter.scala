@@ -83,6 +83,7 @@ private object VMInterpreter {
       peers: PeerCode = PeerCode.Alone
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, _) = launch
+    val guest                              = context.layout
     for {
       kernarg <- dispatch.argumentBuffer match {
         case Some(buffer) => context.memory.address(buffer.region, buffer.offset).flatMap { address =>
@@ -100,12 +101,12 @@ private object VMInterpreter {
                 Left(Fault.Unsupported("gfx900 local kernargs are not implemented"))
             }
           ).flatMap(layout.get.pack(_, dispatch.geometry, prepared.source.kernargSize))
-            .map(bytes => (bytes, KernargAddress))
+            .map(bytes => (bytes, guest.amdgpuKernarg))
         case None =>
           effectiveKernargSize(prepared.source, dispatch.arguments)
             .leftMap(detail => Fault.InvalidRequest(detail))
             .flatMap(size => packArguments(dispatch, size, context.memory, globalBindings))
-            .map(bytes => (bytes, KernargAddress))
+            .map(bytes => (bytes, guest.amdgpuKernarg))
       }
       heap <- dispatch.deviceHeap.traverse(HeapRegion.of(_, context.memory))
       _    <- runDispatch(
@@ -243,8 +244,18 @@ private object VMInterpreter {
       _.controlFlow(kernel.name.raw, AMDGPUControlFlowGraph.of(program), program.instructionOffsets.map(_.toLong))
     )
     val hostcall       = hostcallOffset.map(offset => HostcallBuffer(offset, HostcallListener(context.handler)))
-    val dispatchMemory = VMDispatchMemory(kernel, kernarg, packet, allocations, memory, kernargAddress, heap, hostcall)
-    val slices         = CodeSlices(
+    val dispatchMemory = VMDispatchMemory(
+      kernel,
+      kernarg,
+      packet,
+      allocations,
+      memory,
+      launch.context.layout,
+      kernargAddress,
+      heap,
+      hostcall
+    )
+    val slices = CodeSlices(
       CodeSlice(program, program.jumpTable, dispatchMemory),
       peers,
       allocations,
@@ -758,7 +769,7 @@ private object VMInterpreter {
         start.unsafe[ScalarRegisterIndex]
       }
       if (requested(KernelCodeProperty.ENABLE_SGPR_PRIVATE_SEGMENT_BUFFER)) {
-        val descriptor = PrivateSegment.descriptor(program.isa, ring.bytes, waveSize)
+        val descriptor = dispatchMemory.privateSegment.descriptor(program.isa, ring.bytes, waveSize)
         val first      = reserve(4)
         var word       = 0
         while (word < 4) {
@@ -766,8 +777,10 @@ private object VMInterpreter {
           word += 1
         }
       }
-      if (requested(KernelCodeProperty.ENABLE_SGPR_DISPATCH_PTR)) setPair(scalar, reserve(2), DispatchAddress)
-      if (requested(KernelCodeProperty.ENABLE_SGPR_QUEUE_PTR)) setPair(scalar, reserve(2), QueueAddress)
+      if (requested(KernelCodeProperty.ENABLE_SGPR_DISPATCH_PTR))
+        setPair(scalar, reserve(2), dispatchMemory.dispatchAddress)
+      if (requested(KernelCodeProperty.ENABLE_SGPR_QUEUE_PTR))
+        setPair(scalar, reserve(2), dispatchMemory.queueAddress)
       if (requested(KernelCodeProperty.ENABLE_SGPR_KERNARG_SEGMENT_PTR))
         setPair(scalar, reserve(2), dispatchMemory.kernargAddress)
       if (requested(KernelCodeProperty.ENABLE_SGPR_DISPATCH_ID)) setPair(scalar, reserve(2), 0L)
@@ -1128,7 +1141,7 @@ private object VMInterpreter {
           fromRaw[UInt[64]](pair),
           fromRaw[UInt[32]](added)
         )) + address.offset.toLong
-      } else if (PrivateSegment.isPrivate(descriptorBase)) {
+      } else if (slices.origin.memory.privateSegment.isPrivate(descriptorBase)) {
         // The scratch descriptor names the workgroup's ring; a wave's prologue adds its slot to the base. The scalar
         // offset spans the wave, as the compiler encodes a uniform private offset, and the lane's own offset follows.
         val at = Execute.interleavedAddress(start, added, waveSize.toLong)

@@ -122,7 +122,8 @@ class GlobalBindingSuite extends Suite {
       dispatch = Array.emptyByteArray,
       allocations = Array(mapping(global)),
       memory = memory,
-      kernargAddress = VMDispatchMemory.KernargAddress
+      layout = AddressLayout.Host,
+      kernargAddress = AddressLayout.Host.amdgpuKernarg
     )
     assertEquals(value(routing, 0x2000L, 1), Right(0x11L))
     assertEquals(value(routing, 0x200fL, 1), Right(0x11L))
@@ -145,6 +146,24 @@ class GlobalBindingSuite extends Suite {
     assertEquals(value(routing, external, 4), Right(42L))
     assertEquals(routing.writeBytes(external, Array[Byte](7, 8)), Right(()))
     assertEquals(routing.readBytes(0x3000L, 2), Right(Vec[Byte](7, 8)))
+  }
+
+  test("dispatch windows follow the session layout") {
+    val foreign = AddressLayout.all.find(_.base != AddressLayout.Host.base).get
+    val routing = VMDispatchMemory(
+      kernel = codeKernel(),
+      kernarg = Array.emptyByteArray,
+      dispatch = Array.emptyByteArray,
+      allocations = Array.empty,
+      memory = backing(),
+      layout = foreign,
+      kernargAddress = foreign.amdgpuKernarg
+    )
+    assertEquals(routing.kernargAddress, foreign.amdgpuKernarg)
+    assertEquals(routing.dispatchAddress, foreign.amdgpuDispatch)
+    assertEquals(routing.queueAddress, foreign.amdgpuQueue)
+    assert(routing.privateSegment.isPrivate(foreign.amdgpuScratch))
+    assert(!routing.privateSegment.isPrivate(AddressLayout.Host.amdgpuScratch))
   }
 
   test("dispatch routing resolves sign-extended addresses to images and bindings but leaves memory the address") {
@@ -172,7 +191,8 @@ class GlobalBindingSuite extends Suite {
       dispatch = Array.emptyByteArray,
       allocations = Array(mapping),
       memory = memory,
-      kernargAddress = VMDispatchMemory.KernargAddress
+      layout = AddressLayout.Host,
+      kernargAddress = AddressLayout.Host.amdgpuKernarg
     )
     def signExtended(address: Long): Long = (address << 16) >> 16
     assertEquals(value(routing, signExtended(AddressLayout.ProgramBase + 0x2000L), 4), Right(0x11111111L))

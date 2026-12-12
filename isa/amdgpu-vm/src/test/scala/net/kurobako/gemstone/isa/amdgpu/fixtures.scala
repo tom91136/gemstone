@@ -4,6 +4,7 @@ import CodeKernels.*
 import fixtures.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
@@ -30,8 +31,9 @@ private object fixtures extends munit.Assertions {
       operations: Vec[VMIR.Instruction],
       memory: AddressSpace,
       source: CodeObjectKernel = codeKernel(),
-      task: KernelTask = singleTask()
-  ): Either[Fault, Unit] = executeKernel(irKernel(operations, source), task, memory)
+      task: KernelTask = singleTask(),
+      layout: AddressLayout.ReservedLayout = AddressLayout.Host
+  ): Either[Fault, Unit] = executeKernel(irKernel(operations, source), task, memory, layout = layout)
 
   def compileKernel(kernel: CodeObjectKernel): VMIR.Kernel =
     VMCompiler().compile(kernel).fold(error => fail(error.message), identity)
@@ -42,11 +44,16 @@ private object fixtures extends munit.Assertions {
       memory: AddressSpace,
       control: TaskControl = TaskControl(),
       workgroups: Workgroups = Workgroups.Sequential,
-      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed
+      schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
+      layout: AddressLayout.ReservedLayout = AddressLayout.Host
   ): Either[Fault, Unit] =
     VMInterpreter.execute(
       kernel,
-      KernelLaunch(task, TaskContext(memory, control, _ => Right(()), schedule = schedule), workgroups),
+      KernelLaunch(
+        task,
+        TaskContext(memory, control, _ => Right(()), schedule = schedule, layout = layout),
+        workgroups
+      ),
       Vec.empty
     )
 
