@@ -1,13 +1,26 @@
 include("${CMAKE_CURRENT_LIST_DIR}/Packages.cmake")
 
+# The interpreter builds are host executables, so the pinned release is the host
+# architecture's. The x86_64 pins are the defaults; arm64 releases exist for both.
+if(NOT CMAKE_HOST_SYSTEM_PROCESSOR)
+  execute_process(COMMAND uname -m OUTPUT_VARIABLE CMAKE_HOST_SYSTEM_PROCESSOR OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+string(TOLOWER "${CMAKE_HOST_SYSTEM_PROCESSOR}" conformance_interpreter_processor)
+if(conformance_interpreter_processor MATCHES "^(aarch64|arm64)$")
+  set(conformance_python_url "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.12.16%2B20261110-aarch64-unknown-linux-gnu-install_only.tar.gz")
+  set(conformance_python_sha256 "4792f81750282597fb2a3389fe18b945ed2ba6aad5e45ad406d122c58cb33081")
+  set(conformance_julia_url "https://julialang-s3.julialang.org/bin/linux/aarch64/1.13/julia-1.13.4-linux-aarch64.tar.gz")
+  set(conformance_julia_sha256 "d1814cb51e49a1ecd0c95ff0e4ac267ec5ddaba051f5eed2d866d55e40274de5")
+else()
+  set(conformance_python_url "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.12.16%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz")
+  set(conformance_python_sha256 "c2f87d4b4e8db3abddb0f116c6ccfc503d0cbdbb9ee8faacddad1b679ec12e99")
+  set(conformance_julia_url "https://julialang-s3.julialang.org/bin/linux/x64/1.13/julia-1.13.4-linux-x86_64.tar.gz")
+  set(conformance_julia_sha256 "cf1658f13b91facccd57d41464d7125a0e48a1d24f49062d71532d04d4ec4130")
+endif()
 set(conformance_python_release 3.12.16+20261110)
-set(conformance_python_url "https://github.com/astral-sh/python-build-standalone/releases/download/20261110/cpython-3.12.16%2B20261110-x86_64-unknown-linux-gnu-install_only.tar.gz")
-set(conformance_python_sha256 "c2f87d4b4e8db3abddb0f116c6ccfc503d0cbdbb9ee8faacddad1b679ec12e99")
 set(conformance_python_archive "cpython-3.12.16.tar.gz")
 
 set(conformance_julia_release 1.13.4)
-set(conformance_julia_url "https://julialang-s3.julialang.org/bin/linux/x64/1.13/julia-1.13.4-linux-x86_64.tar.gz")
-set(conformance_julia_sha256 "cf1658f13b91facccd57d41464d7125a0e48a1d24f49062d71532d04d4ec4130")
 set(conformance_julia_archive "julia-1.13.4.tar.gz")
 
 # The key names the environment cache entry: the lock file, the installer, and the interpreter pin. Paths are relative
@@ -46,6 +59,7 @@ function(conformance_interpreter_environment_key package output)
       string(APPEND definition "${relative}:${digest}\n")
     endforeach()
   endif()
+  string(APPEND definition "host=${conformance_interpreter_processor}\n")
   string(SHA256 digest "${definition}")
   string(SUBSTRING "${digest}" 0 16 digest)
   set(${output} "${digest}" PARENT_SCOPE)

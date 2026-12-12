@@ -20,18 +20,34 @@ conformance_context_inputs(conformance_context_inputs)
 set(conformance_cuda_11_8_architectures sm_35 sm_50 sm_60 sm_70)
 set(conformance_cuda_13_3_architectures sm_75 sm_80 sm_86 sm_87 sm_89 sm_90 sm_100 sm_103 sm_120
   sm_90a sm_100a sm_100f sm_103a sm_103f sm_120a sm_120f)
+# CUDA 11.8's image reference is a manifest list, so one reference names both the amd64 and the
+# arm64 (SBSA) image. CUDA 13.3's pinned reference is the amd64 manifest itself, so the arm64 part
+# of the same tag (13.3.0-base-ubuntu24.04) is pinned beside it.
 set(conformance_cuda_11_8_image
   "docker.io/nvidia/cuda@sha256:94fd755736cb58979173d491504f0b573247b1745250249415b07fefc738e41f")
-set(conformance_cuda_13_3_image
+set(conformance_cuda_13_3_image_x86_64
   "docker.io/nvidia/cuda@sha256:a535b42e387b5ea69f3be73e14e79eb979913b622bc61b21c8000830b4965ea4")
+set(conformance_cuda_13_3_image_aarch64
+  "docker.io/nvidia/cuda@sha256:3ab2f220a8e737a5278ae133088ec0cd3216699008967af89b43cc8fee73409a")
+
+function(conformance_cuda_image version output)
+  if(version STREQUAL "11.8")
+    set(image "${conformance_cuda_11_8_image}")
+  elseif(version STREQUAL "13.3")
+    set(image "${conformance_cuda_13_3_image_${conformance_native_architecture}}")
+  else()
+    message(FATAL_ERROR "No CUDA image for version ${version}")
+  endif()
+  set(${output} "${image}" PARENT_SCOPE)
+endfunction()
 
 function(conformance_cuda_toolchain architecture image_output package_output support_output)
   if(architecture IN_LIST conformance_cuda_11_8_architectures)
-    set(image "${conformance_cuda_11_8_image}")
+    conformance_cuda_image(11.8 image)
     set(package "11-8")
     set(support "support-11.8")
   elseif(architecture IN_LIST conformance_cuda_13_3_architectures)
-    set(image "${conformance_cuda_13_3_image}")
+    conformance_cuda_image(13.3 image)
     set(package "13-3")
     set(support "support-13.3")
   else()
@@ -44,18 +60,12 @@ endfunction()
 
 # Compiler variants retain the runtime API backend and have independent artifacts.
 set(conformance_clang_release 23.1.5)
-set(conformance_clang_release_sha256 f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a)
 set(conformance_clang_tools_release 23.1.5)
 set(conformance_clang_tools_release_sha256_x86_64 f72edb0b36580ece7f52e23858f00c18fad4e87395ea7ad05d7e55c39f8fc78a)
 set(conformance_clang_tools_release_sha256_aarch64 44f1e4b7a125b2763d56386a199928dd57ec32e151cc6042dce2f7b0da7bb651)
 set(conformance_clang_tools_source_sha256 fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e)
 set(conformance_clang_source_sha256 fb50b1eac93ddeb3aa8dab4cfe324dff74f4a9c2bdee6160c9e36188f8d06a6e)
 string(REGEX MATCH "^[0-9]+" conformance_clang_version "${conformance_clang_release}")
-set(conformance_clang_build_arguments
-  --build-arg "LLVM_VERSION=${conformance_clang_version}"
-  --build-arg "LLVM_RELEASE=${conformance_clang_release}"
-  --build-arg "LLVM_RELEASE_SHA256=${conformance_clang_release_sha256}"
-  --build-arg "LLVM_SOURCE_SHA256=${conformance_clang_source_sha256}")
 
 if(NOT CMAKE_HOST_SYSTEM_PROCESSOR)
   execute_process(COMMAND uname -m OUTPUT_VARIABLE CMAKE_HOST_SYSTEM_PROCESSOR OUTPUT_STRIP_TRAILING_WHITESPACE)
@@ -73,6 +83,9 @@ if(conformance_native_architecture STREQUAL "aarch64")
   set(conformance_native_sysroot_gnu_triple aarch64-linux-gnu)
   set(conformance_native_llvm_archive Linux-ARM64)
   set(conformance_native_llvm_target_triple aarch64-unknown-linux-gnu)
+  set(conformance_native_llvm_host_target AArch64)
+  # NVIDIA's aarch64 toolkit is the SBSA build.
+  set(conformance_native_cuda_target_triple sbsa-linux)
   set(conformance_native_ubuntu_image
     "docker.io/library/ubuntu@sha256:0441d7a15b4d567b3e581c598cea45bd2f38cb2834c3b706550c8bebf075064f")
 else()
@@ -80,8 +93,15 @@ else()
   set(conformance_native_sysroot_gnu_triple x86_64-linux-gnu)
   set(conformance_native_llvm_archive Linux-X64)
   set(conformance_native_llvm_target_triple x86_64-unknown-linux-gnu)
+  set(conformance_native_llvm_host_target X86)
+  set(conformance_native_cuda_target_triple x86_64-linux)
   set(conformance_native_ubuntu_image "")
 endif()
+set(conformance_clang_build_arguments
+  --build-arg "LLVM_VERSION=${conformance_clang_version}"
+  --build-arg "LLVM_RELEASE=${conformance_clang_release}"
+  --build-arg "LLVM_RELEASE_SHA256=${conformance_clang_tools_release_sha256_${conformance_native_architecture}}"
+  --build-arg "LLVM_SOURCE_SHA256=${conformance_clang_source_sha256}")
 set(conformance_native_toolchain_build_arguments
   --build-arg "TARGET_ARCH=${conformance_native_architecture}"
   --build-arg "RHEL_TRIPLE=${conformance_native_sysroot_rhel_triple}"
@@ -94,6 +114,65 @@ set(conformance_native_toolchain_build_arguments
 if(conformance_native_ubuntu_image)
   list(APPEND conformance_native_toolchain_build_arguments --build-arg "UBUNTU_IMAGE=${conformance_native_ubuntu_image}")
 endif()
+
+# Every route stage takes the host platform as build arguments. x86_64 is the Containerfile's
+# default, so an x86_64 host passes nothing extra and keeps its image keys; another host passes
+# its own values, which also makes its keys distinct from the x86_64 ones.
+set(conformance_platform_build_arguments)
+if(NOT conformance_native_architecture STREQUAL "x86_64")
+  list(APPEND conformance_platform_build_arguments
+    --build-arg "UBUNTU_IMAGE=${conformance_native_ubuntu_image}"
+    --build-arg "TARGET_ARCH=${conformance_native_architecture}"
+    --build-arg "GNU_TRIPLE=${conformance_native_sysroot_gnu_triple}"
+    --build-arg "LLVM_ARCHIVE=${conformance_native_llvm_archive}"
+    --build-arg "LLVM_HOST_TARGET=${conformance_native_llvm_host_target}"
+    --build-arg "CUDA_TARGET_TRIPLE=${conformance_native_cuda_target_triple}")
+endif()
+
+# Which host architectures each vendor stack is published for, from the vendor indexes
+# (see /var/tmp/gs/t409/notes.md). A route exists on a host only when its vendor is there;
+# these sets are the one place that fact is recorded, and the stage selection above reads
+# the same architecture.
+set(conformance_vendor_platforms_cuda x86_64 aarch64)
+set(conformance_vendor_platforms_rocm x86_64)
+set(conformance_vendor_platforms_oneapi x86_64)
+set(conformance_vendor_platforms_nvhpc x86_64)
+set(conformance_vendor_platforms_vulkan x86_64 aarch64)
+
+function(conformance_backend_vendor backend output)
+  if(backend STREQUAL "cuda")
+    set(vendor cuda)
+  elseif(backend MATCHES "^(hip|hsa)$")
+    set(vendor rocm)
+  elseif(backend MATCHES "^(sycl|levelzero|opencl)$")
+    set(vendor oneapi)
+  elseif(backend STREQUAL "openacc")
+    set(vendor nvhpc)
+  elseif(backend STREQUAL "vulkan")
+    set(vendor vulkan)
+  else()
+    message(FATAL_ERROR "Unknown conformance backend: ${backend}")
+  endif()
+  set(${output} "${vendor}" PARENT_SCOPE)
+endfunction()
+
+function(conformance_backend_available backend output)
+  conformance_backend_vendor("${backend}" vendor)
+  if(conformance_native_architecture IN_LIST conformance_vendor_platforms_${vendor})
+    set(available TRUE)
+  else()
+    set(available FALSE)
+  endif()
+  set(${output} "${available}" PARENT_SCOPE)
+endfunction()
+
+function(conformance_backend_unavailable_reason backend output)
+  conformance_backend_vendor("${backend}" vendor)
+  set(${output}
+    "the ${vendor} toolchain is not published for ${conformance_native_architecture}"
+    PARENT_SCOPE)
+endfunction()
+
 set(conformance_bitwuzla_release 0.9.1)
 set(conformance_bitwuzla_release_sha256_x86_64 057f1546ae2068df57beb178f3eeab1678f0e5f0c378787a05b7bb294617c9c6)
 set(conformance_bitwuzla_release_sha256_arm64 f2e9f77b5f5c5d6a7bbb2c0fbea096952f61f9fd5d387f0a06fd235f2ec0d3a1)
@@ -173,7 +252,8 @@ endfunction()
 
 function(conformance_offload_key output)
   container_stage_digest(stage "${CONFORMANCE_SOURCE_DIRECTORY}/Containerfile" llvm-offload)
-  string(SHA256 digest "${conformance_clang_release};${conformance_clang_source_sha256};${stage}")
+  string(SHA256 digest
+    "${conformance_clang_release};${conformance_clang_source_sha256};${conformance_native_architecture};${stage}")
   string(SUBSTRING "${digest}" 0 16 digest)
   set(${output} "${conformance_clang_release}-${digest}" PARENT_SCOPE)
 endfunction()
@@ -188,7 +268,7 @@ function(conformance_offload_archive output)
       FILE "${CONFORMANCE_SOURCE_DIRECTORY}/Containerfile"
       CONTEXT "${CONFORMANCE_SOURCE_DIRECTORY}"
       STAGE llvm-offload
-      BUILD_ARGUMENTS ${conformance_clang_build_arguments}
+      BUILD_ARGUMENTS ${conformance_clang_build_arguments} ${conformance_platform_build_arguments}
       INPUTS ${conformance_context_inputs}
       JOB_POOL container_build)
     get_property(archives GLOBAL PROPERTY CONFORMANCE_OFFLOAD_ARCHIVES)
@@ -206,18 +286,19 @@ function(conformance_offload_archive output)
   set(${output} "${archive}" PARENT_SCOPE)
 endfunction()
 
-function(conformance_toolchain backend architecture image_output dependency_output support_output)
-  set(compiler vendor)
-  if(ARGC GREATER 5)
-    set(compiler "${ARGV5}")
+# One definition of a route's image: its stage, repository key, build arguments and support
+# closure. The platform is a parameter of all of them, so the same call describes an x86_64 and
+# an aarch64 image, and the tag (a hash of stage and arguments) differs when the platform does.
+function(conformance_toolchain_definition backend architecture compiler lint
+    stage_output key_output arguments_output support_output)
+  conformance_backend_available("${backend}" available)
+  if(NOT available)
+    conformance_backend_unavailable_reason("${backend}" reason)
+    message(FATAL_ERROR "The ${backend} backend has no route on this host: ${reason}")
   endif()
   conformance_compiler_supported("${backend}" "${architecture}" "${compiler}" supported)
   if(NOT supported)
     message(FATAL_ERROR "Unsupported compiler route: ${backend}/${architecture}/${compiler}")
-  endif()
-  set(lint FALSE)
-  if(ARGC GREATER 6 AND ARGV6 STREQUAL "LINT")
-    set(lint TRUE)
   endif()
   set(stage "toolchain-${backend}")
   if(NOT compiler STREQUAL "vendor")
@@ -262,8 +343,6 @@ function(conformance_toolchain backend architecture image_output dependency_outp
         --build-arg "ROCM_LIBRARIES_ARCHITECTURES=${architecture}")
     endif()
   endif()
-
-  set(inputs ${conformance_context_inputs})
   if(compiler STREQUAL "clang")
     if(cuda_package STREQUAL "11-8")
       set(cccl_version 2.8.2)
@@ -285,6 +364,24 @@ function(conformance_toolchain backend architecture image_output dependency_outp
   if(lint)
     string(APPEND key "-lint")
   endif()
+  list(APPEND build_arguments ${conformance_platform_build_arguments})
+  set(${stage_output} "${stage}" PARENT_SCOPE)
+  set(${key_output} "${key}" PARENT_SCOPE)
+  set(${arguments_output} "${build_arguments}" PARENT_SCOPE)
+  set(${support_output} "${support}" PARENT_SCOPE)
+endfunction()
+
+function(conformance_toolchain backend architecture image_output dependency_output support_output)
+  set(compiler vendor)
+  if(ARGC GREATER 5)
+    set(compiler "${ARGV5}")
+  endif()
+  set(lint FALSE)
+  if(ARGC GREATER 6 AND ARGV6 STREQUAL "LINT")
+    set(lint TRUE)
+  endif()
+  conformance_toolchain_definition("${backend}" "${architecture}" "${compiler}" "${lint}"
+    stage key build_arguments support)
   set(prebuilt)
   if(compiler STREQUAL "clang" AND backend STREQUAL "cuda" AND NOT lint)
     conformance_offload_archive(archive)
@@ -298,7 +395,7 @@ function(conformance_toolchain backend architecture image_output dependency_outp
     CONTEXT "${CONFORMANCE_SOURCE_DIRECTORY}"
     STAGE "${stage}"
     BUILD_ARGUMENTS ${build_arguments}
-    INPUTS ${inputs}
+    INPUTS ${conformance_context_inputs}
     ${prebuilt}
     JOB_POOL container_build)
   set(${image_output} "${tag}" PARENT_SCOPE)

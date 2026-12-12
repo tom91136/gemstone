@@ -4,7 +4,7 @@ if(NOT imgui_models)
 endif()
 FetchContent_MakeAvailable(imgui)
 find_program(imgui_glslc glslc REQUIRED)
-find_file(imgui_lavapipe NAMES lvp_icd.x86_64.json lvp_icd.json
+find_file(imgui_lavapipe NAMES "lvp_icd.${CMAKE_HOST_SYSTEM_PROCESSOR}.json" lvp_icd.json
   PATHS /usr/share/vulkan/icd.d REQUIRED)
 
 add_library(miniapp_imgui STATIC

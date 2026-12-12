@@ -1,0 +1,125 @@
+cmake_minimum_required(VERSION 3.25)
+get_filename_component(artifacts "${CMAKE_CURRENT_LIST_DIR}/../artifacts" ABSOLUTE)
+execute_process(COMMAND mktemp -d /tmp/conformance-host-architecture-test-XXXXXX
+  OUTPUT_VARIABLE directory OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+
+function(fail text)
+  file(REMOVE_RECURSE "${directory}")
+  message(FATAL_ERROR "${text}")
+endfunction()
+
+# Routes on a host, without building anything. CMAKE_HOST_SYSTEM_PROCESSOR is empty in
+# script mode, so passing it stands in for that host.
+function(routes host output)
+  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCMAKE_HOST_SYSTEM_PROCESSOR=${host}"
+      "-DCONFORMANCE_BUILD_PROFILE=complete" ${ARGN} -P "${artifacts}/Targets.cmake"
+    OUTPUT_VARIABLE out ERROR_VARIABLE err RESULT_VARIABLE status)
+  if(NOT status STREQUAL "0")
+    fail("Targets.cmake on ${host} ${ARGN} failed: ${out}${err}")
+  endif()
+  string(REPLACE "\n" ";" routes "${out}")
+  set(${output} "${routes}" PARENT_SCOPE)
+  set(${output}_error "${err}" PARENT_SCOPE)
+endfunction()
+
+routes(aarch64 aarch64_routes)
+foreach(route IN ITEMS cuda-ptx/sm_80 cuda-sass/sm_80 cuda-sass/sm_120/clang cuda-ptx/sm_35/gcc vulkan)
+  if(NOT route IN_LIST aarch64_routes)
+    fail("aarch64 complete matrix is missing ${route}: ${aarch64_routes}")
+  endif()
+endforeach()
+set(foreign ${aarch64_routes})
+list(FILTER foreign INCLUDE REGEX "^(hip|hsa|opencl|sycl|levelzero|openacc)")
+if(foreign)
+  fail("aarch64 complete matrix exports routes with no aarch64 vendor packages: ${foreign}")
+endif()
+foreach(backend IN ITEMS hip hsa opencl sycl levelzero openacc)
+  if(NOT aarch64_routes_error MATCHES "No ${backend} route on aarch64")
+    fail("aarch64 matrix does not say why ${backend} is absent: ${aarch64_routes_error}")
+  endif()
+endforeach()
+
+routes(x86_64 x86_64_routes)
+foreach(route IN ITEMS hip/gfx906 hsa/gfx906 opencl sycl levelzero openacc/sm_90 vulkan cuda-ptx/sm_80)
+  if(NOT route IN_LIST x86_64_routes)
+    fail("x86_64 complete matrix is missing ${route}")
+  endif()
+endforeach()
+
+# Naming a backend that the host cannot have is an error that names the vendor, not a silent skip.
+foreach(backend IN ITEMS hip opencl sycl levelzero openacc)
+  set(arguments "-DCONFORMANCE_BACKENDS=${backend}")
+  if(backend STREQUAL "hip" OR backend STREQUAL "hsa")
+    list(APPEND arguments -DAMDGPU_ARCHITECTURES=gfx906)
+  endif()
+  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCMAKE_HOST_SYSTEM_PROCESSOR=aarch64"
+      "-DCONFORMANCE_BUILD_PROFILE=complete" ${arguments} -P "${artifacts}/Targets.cmake"
+    OUTPUT_QUIET ERROR_VARIABLE error RESULT_VARIABLE status)
+  if(status STREQUAL "0")
+    fail("aarch64 accepted an explicit ${backend} selection")
+  endif()
+  if(NOT error MATCHES "The ${backend} backend has no route on aarch64")
+    fail("aarch64 ${backend} refusal does not name the backend and host: ${error}")
+  endif()
+endforeach()
+
+# One definition per stage: the same CUDA stage takes the host's image and arguments.
+function(definition host output)
+  set(script "${directory}/definition-${host}.cmake")
+  file(WRITE "${script}" [=[
+include("${ARTIFACTS}/Toolchains.cmake")
+conformance_toolchain_definition(cuda sm_80 vendor FALSE stage key arguments support)
+message("stage=${stage}")
+message("key=${key}")
+foreach(argument IN LISTS arguments)
+  message("argument=${argument}")
+endforeach()
+]=])
+  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCMAKE_HOST_SYSTEM_PROCESSOR=${host}" "-DARTIFACTS=${artifacts}"
+      -P "${script}" OUTPUT_QUIET ERROR_VARIABLE out RESULT_VARIABLE status)
+  if(NOT status STREQUAL "0")
+    fail("conformance_toolchain_definition on ${host} failed: ${out}")
+  endif()
+  set(${output} "${out}" PARENT_SCOPE)
+endfunction()
+
+definition(x86_64 x86_64_definition)
+definition(aarch64 aarch64_definition)
+if(NOT x86_64_definition MATCHES "argument=CUDA_IMAGE=docker.io/nvidia/cuda@sha256:a535b42e")
+  fail("x86_64 CUDA stage does not use the pinned amd64 image: ${x86_64_definition}")
+endif()
+if(NOT aarch64_definition MATCHES "argument=CUDA_IMAGE=docker.io/nvidia/cuda@sha256:3ab2f220")
+  fail("aarch64 CUDA stage does not use the arm64 image: ${aarch64_definition}")
+endif()
+if(NOT aarch64_definition MATCHES "argument=TARGET_ARCH=aarch64")
+  fail("aarch64 CUDA stage does not pass TARGET_ARCH: ${aarch64_definition}")
+endif()
+if(x86_64_definition MATCHES "TARGET_ARCH|CUDA_TARGET_TRIPLE")
+  fail("x86_64 CUDA stage gained platform arguments, so its image key would move: ${x86_64_definition}")
+endif()
+
+# The exported offload archive is a shared cache, so its key is per host architecture too.
+function(offload_key host output)
+  set(script "${directory}/offload-${host}.cmake")
+  file(WRITE "${script}" [=[
+set(CONFORMANCE_SOURCE_DIRECTORY "${ARTIFACTS}/..")
+include("${ARTIFACTS}/Toolchains.cmake")
+conformance_offload_key(key)
+message("${key}")
+]=])
+  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCMAKE_HOST_SYSTEM_PROCESSOR=${host}" "-DARTIFACTS=${artifacts}"
+      -P "${script}" OUTPUT_QUIET ERROR_VARIABLE out RESULT_VARIABLE status)
+  if(NOT status STREQUAL "0")
+    fail("conformance_offload_key on ${host} failed: ${out}")
+  endif()
+  string(STRIP "${out}" out)
+  set(${output} "${out}" PARENT_SCOPE)
+endfunction()
+
+offload_key(x86_64 x86_64_offload)
+offload_key(aarch64 aarch64_offload)
+if(x86_64_offload STREQUAL aarch64_offload)
+  fail("the offload archive key is the same on x86_64 and aarch64: ${x86_64_offload}")
+endif()
+
+file(REMOVE_RECURSE "${directory}")

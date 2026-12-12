@@ -20,6 +20,12 @@ ARG CMAKE_VERSION=3.31.10
 ARG CMAKE_LINUX_X86_64_SHA256=3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7
 ARG CMAKE_LINUX_AARCH64_SHA256=a343c6294f770742904e6a6792e0956b5ff8212abfb63cac99237de2e210fa0f
 ARG TARGET_ARCH=x86_64
+# Vendor trees that key on the architecture. The defaults are the x86_64 values; a host of
+# another architecture passes its own, which also makes its image keys distinct.
+ARG CUDA_TARGET_TRIPLE=x86_64-linux
+ARG CUDA_REPOSITORY_ARCH=x86_64
+ARG LLVM_ARCHIVE=Linux-X64
+ARG LLVM_HOST_TARGET=X86
 ARG ROCM_VERSION
 ARG ROCM_DISTRIBUTION=noble
 
@@ -83,15 +89,16 @@ ARG DEBIAN_FRONTEND=noninteractive
 ARG LLVM_VERSION
 ARG LLVM_RELEASE
 ARG LLVM_RELEASE_SHA256
+ARG LLVM_ARCHIVE=Linux-X64
 RUN apt-install xz-utils
 RUN test "${LLVM_RELEASE%%.*}" = "${LLVM_VERSION}" \
-    && curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_RELEASE}/LLVM-${LLVM_RELEASE}-Linux-X64.tar.xz" \
+    && curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_RELEASE}/LLVM-${LLVM_RELEASE}-${LLVM_ARCHIVE}.tar.xz" \
        -o /tmp/llvm.tar.xz \
     && echo "${LLVM_RELEASE_SHA256}  /tmp/llvm.tar.xz" | sha256sum --check --strict \
     && mkdir -p /llvm/usr/bin "/llvm/usr/lib/llvm-${LLVM_VERSION}" \
     && tar -xJf /tmp/llvm.tar.xz --strip-components=1 -C "/llvm/usr/lib/llvm-${LLVM_VERSION}" \
-       "LLVM-${LLVM_RELEASE}-Linux-X64/bin/clang-tidy" "LLVM-${LLVM_RELEASE}-Linux-X64/bin/run-clang-tidy" \
-       "LLVM-${LLVM_RELEASE}-Linux-X64/bin/clang-apply-replacements" "LLVM-${LLVM_RELEASE}-Linux-X64/lib/clang" \
+       "LLVM-${LLVM_RELEASE}-${LLVM_ARCHIVE}/bin/clang-tidy" "LLVM-${LLVM_RELEASE}-${LLVM_ARCHIVE}/bin/run-clang-tidy" \
+       "LLVM-${LLVM_RELEASE}-${LLVM_ARCHIVE}/bin/clang-apply-replacements" "LLVM-${LLVM_RELEASE}-${LLVM_ARCHIVE}/lib/clang" \
     && for tool in clang-tidy run-clang-tidy clang-apply-replacements; do \
          ln -s "../lib/llvm-${LLVM_VERSION}/bin/${tool}" "/llvm/usr/bin/${tool}-${LLVM_VERSION}"; \
        done
@@ -99,9 +106,10 @@ RUN test "${LLVM_RELEASE%%.*}" = "${LLVM_VERSION}" \
 FROM llvm-tidy AS llvm
 ARG LLVM_VERSION
 ARG LLVM_RELEASE
+ARG LLVM_ARCHIVE=Linux-X64
 RUN tar -xJf /tmp/llvm.tar.xz --strip-components=1 -C "/llvm/usr/lib/llvm-${LLVM_VERSION}" \
        $(for tool in clang clang++ "clang-${LLVM_VERSION}" clang-scan-deps clang-offload-bundler clang-offload-packager llvm-offload-binary \
-           clang-linker-wrapper clang-nvlink-wrapper; do echo "LLVM-${LLVM_RELEASE}-Linux-X64/bin/${tool}"; done) \
+           clang-linker-wrapper clang-nvlink-wrapper; do echo "LLVM-${LLVM_RELEASE}-${LLVM_ARCHIVE}/bin/${tool}"; done) \
     && for tool in clang clang++; do \
          ln -s "../lib/llvm-${LLVM_VERSION}/bin/${tool}" "/llvm/usr/bin/${tool}-${LLVM_VERSION}"; \
        done
@@ -146,6 +154,7 @@ FROM ubuntu-build-base AS llvm-offload
 ARG LLVM_VERSION
 ARG LLVM_RELEASE
 ARG LLVM_SOURCE_SHA256
+ARG LLVM_HOST_TARGET=X86
 RUN apt-install xz-utils curl
 COPY --from=llvm /llvm/ /
 COPY --from=sysroot /opt/sysroot /opt/sysroot
@@ -160,7 +169,7 @@ RUN curl -fsSL "https://github.com/llvm/llvm-project/releases/download/llvmorg-$
     && rm /tmp/llvm-src.tar.xz
 RUN sysroot="--sysroot=/opt/sysroot --gcc-toolchain=/opt/sysroot/opt/rh/gcc-toolset-15/root/usr" \
     && cmake -S /tmp/llvm-src/llvm -B /tmp/llvm-offload-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-       -DLLVM_ENABLE_PROJECTS= -DLLVM_TARGETS_TO_BUILD="X86;NVPTX" \
+       -DLLVM_ENABLE_PROJECTS= -DLLVM_TARGETS_TO_BUILD="${LLVM_HOST_TARGET};NVPTX" \
        -DLLVM_ENABLE_RUNTIMES="openmp;offload" -DLLVM_RUNTIME_TARGETS="default;nvptx64-nvidia-cuda" \
        -DRUNTIMES_nvptx64-nvidia-cuda_LLVM_ENABLE_RUNTIMES=openmp -DLLVM_ENABLE_PER_TARGET_RUNTIME_DIR=ON \
        -DLIBOMPTARGET_PLUGINS_TO_BUILD=cuda \
@@ -522,6 +531,7 @@ RUN case "${CUDA_PACKAGE_VERSION}" in 11-*) ;; *) apt-install libnvjitlink-dev-$
 FROM ubuntu-build-base AS toolchain-cuda
 ARG DEBIAN_FRONTEND=noninteractive
 ARG CUDA_PACKAGE_VERSION
+ARG CUDA_TARGET_TRIPLE=x86_64-linux
 COPY --from=cuda-sdk /usr/local/ /usr/local/
 COPY --from=cuda-sdk /NGC-DL-CONTAINER-LICENSE /usr/local/share/licenses/cuda/NGC-DL-CONTAINER-LICENSE
 RUN apt-install curl xz-utils g++-11 \
@@ -532,12 +542,12 @@ COPY --from=cmake-release /opt/cmake /opt/cmake
 ENV PATH="/opt/cmake/bin:/usr/local/cuda/bin:${PATH}" \
     CXX=/usr/bin/g++ \
     CUDAToolkit_ROOT=/usr/local/cuda \
-    CPATH=/usr/local/cuda/targets/x86_64-linux/include \
-    LIBRARY_PATH=/usr/local/cuda/targets/x86_64-linux/lib \
-    LD_LIBRARY_PATH=/usr/local/cuda/targets/x86_64-linux/lib:/usr/local/cuda/compat
+    CPATH=/usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/include \
+    LIBRARY_PATH=/usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/lib \
+    LD_LIBRARY_PATH=/usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/lib:/usr/local/cuda/compat
 
 # Make toolkit runtimes discoverable by both the loader and CMake dependency scanning.
-RUN printf '%s\n' /usr/local/cuda/targets/x86_64-linux/lib \
+RUN printf '%s\n' /usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/lib \
     > /etc/ld.so.conf.d/conformance.conf && ldconfig
 
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
@@ -582,7 +592,7 @@ RUN ln -s /usr/bin/clang-${LLVM_VERSION} /usr/local/bin/clang \
     && ln -s /usr/bin/clang++-${LLVM_VERSION} /usr/local/bin/clang++
 ENV PATH=/usr/lib/llvm-${LLVM_VERSION}/bin:${PATH} \
     CC=/usr/local/bin/clang CXX=/usr/local/bin/clang++ CUDACXX=/usr/local/bin/clang++ \
-    CPATH=/opt/cuda-clang-headers:/opt/cccl/thrust:/opt/cccl/cub:/opt/cccl/libcudacxx/include:/usr/local/cuda/targets/x86_64-linux/include \
+    CPATH=/opt/cuda-clang-headers:/opt/cccl/thrust:/opt/cccl/cub:/opt/cccl/libcudacxx/include:/usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/include \
     CONFORMANCE_SYSROOT=/opt/sysroot
 
 # The toolkit packages come from NVIDIA's repository, so the lint does not pull the SDK image, which carries the
@@ -591,10 +601,11 @@ FROM ubuntu-build-base AS lint-clang-cuda
 ARG DEBIAN_FRONTEND=noninteractive
 ARG CUDA_PACKAGE_VERSION
 ARG LLVM_VERSION
+ARG CUDA_REPOSITORY_ARCH=x86_64
 RUN apt-install curl gpg g++-11 \
-    && curl -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/3bf863cc.pub \
+    && curl -fsSL https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/${CUDA_REPOSITORY_ARCH}/3bf863cc.pub \
        | gpg --dearmor -o /usr/share/keyrings/cuda.gpg \
-    && echo "deb [signed-by=/usr/share/keyrings/cuda.gpg] https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/x86_64/ /" \
+    && echo "deb [signed-by=/usr/share/keyrings/cuda.gpg] https://developer.download.nvidia.com/compute/cuda/repos/ubuntu2404/${CUDA_REPOSITORY_ARCH}/ /" \
        > /etc/apt/sources.list.d/cuda.list \
     && apt-install \
        cuda-nvcc-${CUDA_PACKAGE_VERSION} cuda-cudart-dev-${CUDA_PACKAGE_VERSION} \
@@ -612,13 +623,13 @@ ENV PATH="/opt/cmake/bin:/usr/local/cuda/bin:/usr/lib/llvm-${LLVM_VERSION}/bin:$
     CC=/usr/local/bin/clang CXX=/usr/local/bin/clang++ CUDACXX=/usr/local/bin/clang++ \
     CUDAHOSTCXX=/usr/bin/g++-11 \
     CUDAToolkit_ROOT=/usr/local/cuda \
-    CPATH=/opt/cccl/thrust:/opt/cccl/cub:/opt/cccl/libcudacxx/include:/usr/local/cuda/targets/x86_64-linux/include \
-    LIBRARY_PATH=/usr/local/cuda/targets/x86_64-linux/lib \
-    LD_LIBRARY_PATH=/usr/local/cuda/targets/x86_64-linux/lib:/usr/local/cuda/compat \
+    CPATH=/opt/cccl/thrust:/opt/cccl/cub:/opt/cccl/libcudacxx/include:/usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/include \
+    LIBRARY_PATH=/usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/lib \
+    LD_LIBRARY_PATH=/usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/lib:/usr/local/cuda/compat \
     CONFORMANCE_SYSROOT=/opt/sysroot
 
 # Make toolkit runtimes discoverable by both the loader and CMake dependency scanning.
-RUN printf '%s\n' /usr/local/cuda/targets/x86_64-linux/lib \
+RUN printf '%s\n' /usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/lib \
     > /etc/ld.so.conf.d/conformance.conf && ldconfig
 
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
@@ -659,8 +670,9 @@ RUN curl -fsSL "https://gcc.gnu.org/pub/gcc/releases/gcc-${GCC_RUNTIME_VERSION}/
 FROM toolchain-cuda AS toolchain-gcc-cuda
 ARG DEBIAN_FRONTEND=noninteractive
 ARG GCC_VERSION
+ARG GNU_TRIPLE=x86_64-linux-gnu
 RUN apt-install g++-${GCC_VERSION} gcc-${GCC_VERSION}-offload-nvptx libgomp-plugin-nvptx1
-COPY --from=gcc-host-runtime /runtime/lib/ /usr/lib/x86_64-linux-gnu/
+COPY --from=gcc-host-runtime /runtime/lib/ /usr/lib/${GNU_TRIPLE}/
 COPY --from=gcc-host-runtime /runtime/licenses/ /usr/local/share/licenses/libgomp/
 RUN ldconfig
 ENV CC=/usr/bin/gcc-${GCC_VERSION} CXX=/usr/bin/g++-${GCC_VERSION}
@@ -668,8 +680,9 @@ ENV CC=/usr/bin/gcc-${GCC_VERSION} CXX=/usr/bin/g++-${GCC_VERSION}
 FROM ubuntu-build-base AS toolchain-gcc-hsa
 ARG DEBIAN_FRONTEND=noninteractive
 ARG GCC_VERSION
+ARG GNU_TRIPLE=x86_64-linux-gnu
 RUN apt-install g++-${GCC_VERSION} gcc-${GCC_VERSION}-offload-amdgcn libgomp-plugin-amdgcn1 libhsa-runtime-dev
-COPY --from=gcc-host-runtime /runtime/lib/ /usr/lib/x86_64-linux-gnu/
+COPY --from=gcc-host-runtime /runtime/lib/ /usr/lib/${GNU_TRIPLE}/
 COPY --from=gcc-host-runtime /runtime/licenses/ /usr/local/share/licenses/libgomp/
 RUN ldconfig
 ENV CC=/usr/bin/gcc-${GCC_VERSION} CXX=/usr/bin/g++-${GCC_VERSION}
