@@ -213,6 +213,32 @@ class SPIRVSpecificationSuite extends Suite {
     }
   }
 
+  test("an instruction at the end of a section is in it under an enclosing heading") {
+    generator.inDirectory { directory =>
+      val nested =
+        """<html><body><h1 id="Spec">Specification</h1>
+          |<h2 id="Arithmetic">3.3.13. Arithmetic Instructions</h2>
+          |<p><a id="OpIAdd"></a><strong>OpIAdd</strong><br>
+          |Integer addition.</p>
+          |<p>Result Type must be a scalar or vector of integer type.</p>
+          |<h2 id="Conversion">3.3.11. Conversion Instructions</h2>
+          |<p><a id="OpConvert"></a><strong>OpConvert</strong></p>
+          |</body></html>""".stripMargin
+      val docs = documents(directory, nested, asciidoc)
+      assertEquals(
+        verify(
+          docs,
+          Citation.core(
+            "3.3.13 Arithmetic Instructions",
+            "OpIAdd",
+            "Result Type must be a scalar or vector of integer type."
+          )
+        ),
+        Vector.empty[String]
+      )
+    }
+  }
+
   test("a citation names its document, section and instruction as data") {
     assertEquals(
       Citation.core("3.3.13 Arithmetic Instructions", "OpIAdd", "Result Type must be an integer.").text,

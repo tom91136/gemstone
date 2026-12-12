@@ -286,7 +286,7 @@ object SPIRVSpecification {
     }
     val instructions = anchors.zipWithIndex.map { case ((offset, name), index) =>
       val end        = anchors.drop(index + 1).headOption.map(_._1).getOrElse(content.length)
-      val sectionEnd = sections.find(section => section.span.contains(offset)).fold(end)(_.span.end)
+      val sectionEnd = sections.filter(_.span.contains(offset)).minByOption(_.span.end).fold(end)(_.span.end)
       name -> Span(offset, math.min(end, sectionEnd))
     }
     DocumentText(content, sections, instructions)
