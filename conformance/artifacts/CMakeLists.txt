@@ -472,6 +472,12 @@ add_custom_target(llvm-offload DEPENDS "${offload_archive}")
 
 # The repository root is mounted so clang-tidy finds the shared .clang-tidy above /source/conformance.
 function(add_lint backend architecture compiler)
+  conformance_backend_available("${backend}" available)
+  if(NOT available)
+    conformance_backend_unavailable_reason("${backend}" reason)
+    message("No ${backend} lint on ${conformance_native_architecture}: ${reason}")
+    return()
+  endif()
   conformance_toolchain("${backend}" "${architecture}" image toolchain_stamp support "${compiler}" LINT)
   artifact_arguments("${backend}" "${architecture}" "${compiler}" lint fatbin arguments)
   list(APPEND arguments
