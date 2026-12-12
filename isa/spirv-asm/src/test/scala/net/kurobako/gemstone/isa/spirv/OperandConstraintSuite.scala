@@ -54,7 +54,7 @@ class OperandConstraintSuite extends Suite {
   /** The (opcode, operand) pairs of the operands that break the table, in module order. */
   private def broken(module: Module): Vec[(String, String)] =
     RuleCheck
-      .violations(module, Validation.Environment.OpenCLLibrary)
+      .violations(module, Validation.Environment.VulkanCompute)
       .map(violation => violation.opcode -> violation.operand)
 
   test("well-formed uses of declared values break no constraint") {

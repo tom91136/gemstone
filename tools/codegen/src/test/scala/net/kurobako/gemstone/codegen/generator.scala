@@ -11,7 +11,11 @@ private object generator {
   def inDirectory[A](body: Path => A): A = files.temporary(directory => output.onFailure(body(directory)))
 
   private val ruleEntries: Vector[(String, Vector[SPIRVRules.Rule])] =
-    (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families).flatMap(_._2).groupBy(_.opcode).toVector.sortBy(_._1)
+    (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families)
+      .flatMap(_._2)
+      .groupBy(_.opcode)
+      .toVector
+      .sortBy(_._1)
 
   def storageClasses: Vector[String] =
     ruleEntries.flatMap(_._2).flatMap(rule => GenerateSPIRVISA.storageClasses(rule.predicate)).distinct.sorted

@@ -89,6 +89,50 @@ private[spirv] final class ModuleFacts private (
 
   lazy val controlFlow: ControlFlowFacts = ControlFlowFacts.of(instructions, definitions.length)
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  lazy val callGraph: Map[Int, Vec[Int]] = {
+    val graph  = mutable.HashMap.empty[Int, mutable.ArrayBuffer[Int]]
+    var caller = -1
+    var index  = 0
+    while (index < instructions.length) {
+      instructions(index) match {
+        case Instruction.Function(_, dest, _, _)         => caller = Operand.id(dest)
+        case Instruction.FunctionCall(_, _, function, _) =>
+          if (caller >= 0) graph.getOrElseUpdate(caller, mutable.ArrayBuffer.empty) += Operand.id(function)
+        case _ =>
+      }
+      index += 1
+    }
+    graph.map((id, callees) => id -> Vec.from(callees)).toMap
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  def recursion(entry: Int): Option[Int] = {
+    val onPath  = mutable.HashSet.empty[Int]
+    val visited = mutable.HashSet.empty[Int]
+    val stack   = mutable.ArrayDeque.empty[(Int, Int)]
+    onPath += entry
+    stack.append((entry, 0))
+    var found = Option.empty[Int]
+    while (stack.nonEmpty && found.isEmpty) {
+      val (function, next) = stack.removeLast()
+      val callees          = callGraph.getOrElse(function, Vec.empty[Int])
+      if (next >= callees.length) {
+        onPath -= function
+        visited += function
+      } else {
+        stack.append((function, next + 1))
+        val callee = callees(next)
+        if (onPath.contains(callee)) found = Some(callee)
+        else if (!visited.contains(callee)) {
+          onPath += callee
+          stack.append((callee, 0))
+        }
+      }
+    }
+    found
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def constant(id: Int): Long = {
     val instruction = definition(id)

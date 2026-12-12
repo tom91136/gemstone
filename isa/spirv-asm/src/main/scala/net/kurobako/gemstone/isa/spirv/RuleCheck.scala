@@ -464,6 +464,13 @@ object RuleCheck {
       case Predicate.Implies(condition, consequence) =>
         holds(condition, instruction, position, facts).implies(holds(consequence, instruction, position, facts))
       case Predicate.VersionAtLeast(major, minor) => truth(facts.version >= major * 256 + minor)
+      case Predicate.AcyclicCallGraph             =>
+        val entry = Operand.id(instruction.operands(position))
+        if (!facts.isDefined(entry)) Truth.Unknown
+        else facts.recursion(entry) match {
+          case None    => Truth.True
+          case Some(_) => Truth.False
+        }
     }
 
   private final val UnknownType = -1

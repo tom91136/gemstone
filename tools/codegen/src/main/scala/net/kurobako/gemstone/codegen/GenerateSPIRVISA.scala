@@ -839,7 +839,7 @@ object GenerateSPIRVISA {
           citation.text
         )
     }
-    val allFamilies = SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families
+    val allFamilies = SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families
     val families    = allFamilies.map { (family, rules) =>
       val rows = rules.map { rule =>
         require(entries.contains(rule.opcode), s"${rule.opcode} is not in the grammar")
@@ -938,7 +938,8 @@ object GenerateSPIRVISA {
       s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
         s"OperandQuantifier.$quantifier)",
       renderPredicate(rule.predicate, Some((entry, index)), enumerants),
-      rule.citation.text
+      rule.citation.text,
+      rule.environments
     )
   }
 
@@ -952,9 +953,11 @@ object GenerateSPIRVISA {
 
   private def checkCitations(documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]): Unit = {
     val kindRules    = SPIRVRules.kinds.map((kind, _, citation) => kind -> citation)
-    val operandRules = (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families).flatMap(_._2).map { rule =>
-      ruleId(rule.opcode, rule.operand, rule.detail) -> rule.citation
-    }
+    val operandRules =
+      (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families).flatMap(_._2).map {
+        rule =>
+          ruleId(rule.opcode, rule.operand, rule.detail) -> rule.citation
+      }
     val extendedRules = SPIRVRules.extended.flatMap(_._2).map(rule => extendedRuleId(rule) -> rule.citation)
     val errors        = SPIRVSpecification.verify(kindRules ++ operandRules ++ extendedRules, documents)
     require(errors.isEmpty, errors.mkString("the specification does not hold these quotes:\n", "\n", ""))
@@ -988,8 +991,18 @@ object GenerateSPIRVISA {
     s"$opcode.${operand.filterNot(_.isWhitespace)}$suffix"
   }
 
-  private def renderRule(id: String, target: String, predicate: String, source: String): String =
-    s"Rule(${Emission.literal(id)}, $target, $predicate, Environments.All, ${Emission.literal(source)})"
+  private def renderRule(
+      id: String,
+      target: String,
+      predicate: String,
+      source: String,
+      environments: Vector[String] = Vector.empty
+  ): String = {
+    val scope =
+      if (environments.isEmpty) "Environments.All"
+      else environments.map(name => s"Validation.Environment.$name").mkString("Environments.of(", ", ", ")")
+    s"Rule(${Emission.literal(id)}, $target, $predicate, $scope, ${Emission.literal(source)})"
+  }
 
   private def renderTypeClass(value: SPIRVRules.TypeClass): String = value match {
     case SPIRVRules.TypeClass.OneOf(classes) =>
@@ -1126,6 +1139,7 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.Implies(condition, consequence) =>
         s"Predicate.Implies(${renderPredicate(condition, operands, enumerants)}, ${renderPredicate(consequence, operands, enumerants)})"
       case SPIRVRules.Predicate.VersionAtLeast(major, minor) => s"Predicate.VersionAtLeast($major, $minor)"
+      case SPIRVRules.Predicate.AcyclicCallGraph             => "Predicate.AcyclicCallGraph"
     }
 
   private def renderRelation(relation: SPIRVRules.TypeRelation): String = relation match {

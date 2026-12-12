@@ -13,7 +13,7 @@ object RuleTable {
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
-    extendedGlsl
+    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -3512,6 +3512,1082 @@ object RuleTable {
       Predicate.Walk(TypeWalk.LastMember(2)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, OpUntypedArrayLengthKHR: \"Array member is an unsigned 32-bit integer index of the last member of Structure\""
+    )
+  )
+
+  private def l5OpenCLTypes: Vec[Rule] = Vec(
+    Rule(
+      "OpEntryPoint.ExecutionModel.OpenCL",
+      Rule.Target.Operand("OpEntryPoint", 0, "ExecutionModel", OperandQuantifier.One),
+      Predicate.OneOf(Vec(6L)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Execution Model declared in OpEntryPoint must be Kernel.\""
+    ),
+    Rule(
+      "OpEntryPoint.EntryPoint.OpenCL",
+      Rule.Target.Operand("OpEntryPoint", 1, "Entry Point", OperandQuantifier.One),
+      Predicate.AcyclicCallGraph,
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Recursion is not supported. The static function call graph for an entry point must not contain cycles.\""
+    ),
+    Rule(
+      "OpTypeInt.Width.OpenCL",
+      Rule.Target.Operand("OpTypeInt", 1, "Width", OperandQuantifier.One),
+      Predicate.OneOf(Vec(8L, 16L, 32L, 64L)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Basic Scalar and Vector Types: \"OpTypeInt, with Width equal to 8, 16, 32, or 64, and with Signedness equal to zero, indicating no signedness semantics.\""
+    ),
+    Rule(
+      "OpTypeInt.Signedness.OpenCL",
+      Rule.Target.Operand("OpTypeInt", 2, "Signedness", OperandQuantifier.One),
+      Predicate.OneOf(Vec(0L)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Signedness must be 0, indicating no signedness semantics.\""
+    ),
+    Rule(
+      "OpTypeFloat.Width.OpenCL",
+      Rule.Target.Operand("OpTypeFloat", 1, "Width", OperandQuantifier.One),
+      Predicate.OneOf(Vec(16L, 32L, 64L)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Basic Scalar and Vector Types: \"OpTypeFloat, with Width equal to 16, 32, or 64.\""
+    ),
+    Rule(
+      "OpTypeImage.SampledType.OpenCL",
+      Rule.Target.Operand("OpTypeImage", 1, "Sampled Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Sampled Type must be OpTypeVoid.\""
+    ),
+    Rule(
+      "OpTypeImage.MS.OpenCL",
+      Rule.Target.Operand("OpTypeImage", 5, "MS", OperandQuantifier.One),
+      Predicate.OneOf(Vec(0L)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"MS must be 0, indicating single-sampled content.\""
+    ),
+    Rule(
+      "OpTypeImage.Sampled.OpenCL",
+      Rule.Target.Operand("OpTypeImage", 6, "Sampled", OperandQuantifier.One),
+      Predicate.OneOf(Vec(0L)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Sampled must be 0, indicating that the image usage will be known at run time, not at compile time.\""
+    ),
+    Rule(
+      "OpTypeImage.ImageFormat.OpenCL",
+      Rule.Target.Operand("OpTypeImage", 7, "ImageFormat", OperandQuantifier.One),
+      Predicate.OneOf(Vec(0L)),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Image Format must be Unknown, indicating that the image does not have a specified format.\""
+    )
+  )
+
+  private def l5OpenCLAtomicPointers: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicLoad.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicLoad", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicStore.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicStore", 0, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicExchange.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicExchange", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchange.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicCompareExchange", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchangeWeak.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicCompareExchangeWeak", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicIIncrement.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicIIncrement", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicIDecrement.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicIDecrement", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicIAdd.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicIAdd", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicISub.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicISub", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicSMin.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicSMin", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicUMin.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicUMin", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicSMax.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicSMax", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicUMax.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicUMax", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicAnd.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicAnd", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicOr.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicOr", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicXor.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicXor", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicFlagTestAndSet.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicFlagTestAndSet", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicFlagClear.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicFlagClear", 0, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicFMinEXT.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicFMinEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicFMaxEXT.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicFMaxEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    ),
+    Rule(
+      "OpAtomicFAddEXT.Pointer.OpenCL",
+      Rule.Target.Operand("OpAtomicFAddEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.PointerStorageClass(Vec(StorageClass.Function, StorageClass.Workgroup, StorageClass.CrossWorkgroup)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.GenericPointer.toLong),
+          Predicate.PointerStorageClass(Vec(StorageClass.Generic))
+        ))
+      )),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
+    )
+  )
+
+  private def l5OpenCLAtomicResults: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicLoad.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicLoad", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicLoad.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicLoad", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicExchange.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicExchange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicExchange.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicExchange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchange.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicCompareExchange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchange.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicCompareExchange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchangeWeak.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicCompareExchangeWeak", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchangeWeak.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicCompareExchangeWeak", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicIIncrement.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicIIncrement", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicIIncrement.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicIIncrement", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicIDecrement.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicIDecrement", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicIDecrement.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicIDecrement", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicIAdd.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicIAdd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicIAdd.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicIAdd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicISub.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicISub", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicISub.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicISub", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicSMin.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicSMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicSMin.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicSMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicUMin.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicUMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicUMin.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicUMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicSMax.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicSMax", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicSMax.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicSMax", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicUMax.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicUMax", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicUMax.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicUMax", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicAnd.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicAnd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicAnd.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicAnd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicOr.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicOr", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicOr.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicOr", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicXor.IdResultType.OpenCL",
+      Rule.Target.Operand("OpAtomicXor", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.TypeOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicXor.IdResultType.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicXor", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.TypeOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    )
+  )
+
+  private def l5OpenCLAtomicValues: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicStore.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicStore", 3, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicStore.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicStore", 3, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicExchange.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicExchange", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicExchange.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicExchange", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchange.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicCompareExchange", 6, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchange.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicCompareExchange", 6, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchangeWeak.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicCompareExchangeWeak", 6, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchangeWeak.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicCompareExchangeWeak", 6, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicIAdd.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicIAdd", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicIAdd.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicIAdd", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicISub.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicISub", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicISub.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicISub", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicSMin.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicSMin", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicSMin.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicSMin", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicUMin.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicUMin", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicUMin.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicUMin", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicSMax.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicSMax", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicSMax.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicSMax", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicUMax.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicUMax", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicUMax.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicUMax", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicAnd.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicAnd", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicAnd.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicAnd", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicOr.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicOr", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicOr.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicOr", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
+    ),
+    Rule(
+      "OpAtomicXor.Value.OpenCL",
+      Rule.Target.Operand("OpAtomicXor", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.AnyOf(Vec(
+          Predicate.ComponentWidth(Vec(32L)),
+          Predicate.HasCapability(Capability.Int64Atomics.toLong)
+        ))
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"Only 32-bit integer types are supported for the Result Type and/or type of Value.\""
+    ),
+    Rule(
+      "OpAtomicXor.Value.OpenCL.Int64",
+      Rule.Target.Operand("OpAtomicXor", 5, "Value", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.HasCapability(Capability.Int64Atomics.toLong),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.Integer)),
+          Predicate.AnyOf(Vec(Predicate.ComponentWidth(Vec(32L)), Predicate.ComponentWidth(Vec(64L))))
+        )
+      ),
+      Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
+      "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
     )
   )
 

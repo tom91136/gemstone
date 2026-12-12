@@ -94,6 +94,7 @@ enum Predicate derives CanEqual {
   case Not(predicate: Predicate)
   case Implies(condition: Predicate, consequence: Predicate)
   case VersionAtLeast(major: Int, minor: Int)
+  case AcyclicCallGraph
 
   def describe: String = this match {
     case IsType               => "a type"
@@ -174,6 +175,7 @@ enum Predicate derives CanEqual {
     case Not(predicate)                  => s"not ${predicate.describe}"
     case Implies(condition, consequence) => s"${consequence.describe} when ${condition.describe}"
     case VersionAtLeast(major, minor)    => s"SPIR-V $major.$minor or later"
+    case AcyclicCallGraph                => "a call graph without cycles"
   }
 }
 

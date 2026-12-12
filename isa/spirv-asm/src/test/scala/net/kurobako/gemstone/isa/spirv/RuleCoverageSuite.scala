@@ -26,18 +26,21 @@ class RuleCoverageSuite extends Suite {
       opcode: String,
       changes: Vector[(Int, String)],
       expected: Vector[String],
-      environment: Validation.Environment
+      environment: Validation.Environment,
+      witness: String = ""
   )
 
   private object Case {
     def apply(opcode: String, changes: Vector[(Int, String)], expected: Vector[String]): Case =
-      Case(opcode, changes, expected, Validation.Environment.OpenCLLibrary)
+      Case(opcode, changes, expected, Validation.Environment.VulkanCompute)
+    def apply(rule: String, opcode: String, index: Int, breaking: String): Case =
+      Case(opcode, Vector(index -> breaking), Vector(rule))
     def apply(
         rule: String,
         opcode: String,
         index: Int,
         breaking: String,
-        also: Vector[(Int, String)] = Vector.empty
+        also: Vector[(Int, String)]
     ): Case =
       Case(opcode, also :+ (index -> breaking), Vector(rule))
     def apply(rule: String, opcode: String, changes: Vector[(Int, String)]): Case =
@@ -190,7 +193,392 @@ class RuleCoverageSuite extends Suite {
        |%entry = OpLabel
        |""".stripMargin
 
-  private val extendedTail = "\nOpReturn\nOpFunctionEnd\n"
+  private val extendedTail       = "\nOpReturn\nOpFunctionEnd\n"
+  private val openCLCapabilities =
+    """OpCapability Addresses
+      |OpCapability Kernel
+      |OpCapability Int8
+      |OpCapability Int16
+      |OpCapability Int64
+      |OpCapability Float64
+      |OpCapability AtomicFloat32MinMaxEXT
+      |OpCapability AtomicFloat32AddEXT
+      |OpExtension "SPV_EXT_shader_atomic_float_min_max"
+      |OpExtension "SPV_EXT_shader_atomic_float_add"
+      |""".stripMargin
+  private val openCLPrelude =
+    s"""${openCLCapabilities}OpMemoryModel Physical64 OpenCL
+       |OpEntryPoint Kernel %main "main"
+       |""".stripMargin
+  private val openCLTypes: String =
+    """%void = OpTypeVoid
+      |%bool = OpTypeBool
+      |%short = OpTypeInt 16 0
+      |%int = OpTypeInt 32 0
+      |%long = OpTypeInt 64 0
+      |%float = OpTypeFloat 32
+      |%ptr = OpTypePointer Function %int
+      |%fptr = OpTypePointer Function %float
+      |%ucptr = OpTypePointer UniformConstant %int
+      |%fn = OpTypeFunction %void
+      |""".stripMargin
+  private val openCLConstants: String =
+    """%one = OpConstant %int 1
+      |%shortVal = OpConstant %short 1
+      |%fval = OpConstant %float 1.0
+      |%yes = OpConstantTrue %bool
+      |%scope = OpConstant %int 2
+      |%sem = OpConstant %int 0
+      |%lone = OpConstant %long 1
+      |""".stripMargin
+  private val openCLFunction: String =
+    "%main = OpFunction %void None %fn\n%entry = OpLabel\nOpReturn\nOpFunctionEnd\n"
+  private val openCLVariableHead: String =
+    s"$openCLPrelude$openCLTypes$openCLConstants%main = OpFunction %void None %fn\n%entry = OpLabel\n" +
+      "%var = OpVariable %ptr Function\n%fvar = OpVariable %fptr Function\n%ucval = OpUndef %ucptr\n"
+
+  private case class Atomic(opcode: String, operands: Vector[String], result: Boolean, value: Option[Int]) {
+    def pointer: Int = if (result) 2 else 0
+  }
+
+  private val atomics: Vector[Atomic] = Vector(
+    Atomic("OpAtomicLoad", Vector("%int", "%v", "%var", "%scope", "%sem"), result = true, None),
+    Atomic("OpAtomicStore", Vector("%var", "%scope", "%sem", "%one"), result = false, Some(3)),
+    Atomic("OpAtomicExchange", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic(
+      "OpAtomicCompareExchange",
+      Vector("%int", "%v", "%var", "%scope", "%sem", "%sem", "%one", "%one"),
+      result = true,
+      Some(6)
+    ),
+    Atomic(
+      "OpAtomicCompareExchangeWeak",
+      Vector("%int", "%v", "%var", "%scope", "%sem", "%sem", "%one", "%one"),
+      result = true,
+      Some(6)
+    ),
+    Atomic("OpAtomicIIncrement", Vector("%int", "%v", "%var", "%scope", "%sem"), result = true, None),
+    Atomic("OpAtomicIDecrement", Vector("%int", "%v", "%var", "%scope", "%sem"), result = true, None),
+    Atomic("OpAtomicIAdd", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicISub", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicSMin", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicUMin", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicSMax", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicUMax", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicAnd", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicOr", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicXor", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), result = true, Some(5)),
+    Atomic("OpAtomicFlagTestAndSet", Vector("%bool", "%v", "%var", "%scope", "%sem"), result = true, None),
+    Atomic("OpAtomicFlagClear", Vector("%var", "%scope", "%sem"), result = false, None),
+    Atomic("OpAtomicFMinEXT", Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"), result = true, None),
+    Atomic("OpAtomicFMaxEXT", Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"), result = true, None),
+    Atomic("OpAtomicFAddEXT", Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"), result = true, None)
+  )
+
+  private val integerAtomics: Set[String] = Set(
+    "OpAtomicLoad",
+    "OpAtomicStore",
+    "OpAtomicExchange",
+    "OpAtomicCompareExchange",
+    "OpAtomicCompareExchangeWeak",
+    "OpAtomicIIncrement",
+    "OpAtomicIDecrement",
+    "OpAtomicIAdd",
+    "OpAtomicISub",
+    "OpAtomicSMin",
+    "OpAtomicUMin",
+    "OpAtomicSMax",
+    "OpAtomicUMax",
+    "OpAtomicAnd",
+    "OpAtomicOr",
+    "OpAtomicXor"
+  )
+
+  private val atomicWitnesses: Map[String, Witness] = atomics.map { atomic =>
+    s"${atomic.opcode}.opencl" -> Witness(openCLVariableHead, atomic.opcode, atomic.operands, functionTail)
+  }.toMap
+
+  private val openCLInt64VariableHead: String =
+    openCLVariableHead.replace("OpCapability Int64\n", "OpCapability Int64\nOpCapability Int64Atomics\n")
+
+  private val atomicExtraWitnesses: Map[String, Witness] =
+    atomics.map { atomic =>
+      s"${atomic.opcode}.int64opencl" ->
+        Witness(openCLInt64VariableHead, atomic.opcode, atomic.operands, functionTail)
+    }.toMap ++ Map(
+      "OpAtomicLoad.float" ->
+        Witness(openCLVariableHead, "OpAtomicLoad", Vector("%float", "%v", "%fvar", "%scope", "%sem"), functionTail),
+      "OpAtomicStore.float" ->
+        Witness(openCLVariableHead, "OpAtomicStore", Vector("%fvar", "%scope", "%sem", "%fval"), functionTail),
+      "OpAtomicExchange.float" -> Witness(
+        openCLVariableHead,
+        "OpAtomicExchange",
+        Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"),
+        functionTail
+      )
+    )
+
+  private val atomicExtraCases: Vector[Case] = {
+    val int64 = atomics.flatMap { atomic =>
+      val integer = integerAtomics(atomic.opcode)
+      val witness = s"${atomic.opcode}.int64opencl"
+      val result  =
+        if (integer && atomic.result)
+          Vector(
+            Case(
+              atomic.opcode,
+              Vector(0 -> "%short"),
+              Vector(s"${atomic.opcode}.IdResultType.OpenCL.Int64"),
+              witness = witness,
+              environment = Validation.Environment.OpenCLCompute
+            )
+          )
+        else Vector.empty
+      val value =
+        if (integer) atomic.value.map(index =>
+          Case(
+            atomic.opcode,
+            Vector(index -> "%shortVal"),
+            Vector(s"${atomic.opcode}.Value.OpenCL.Int64"),
+            witness = witness,
+            environment = Validation.Environment.OpenCLCompute
+          )
+        ).toVector
+        else Vector.empty
+      result ++ value
+    }
+    int64 ++ Vector(
+      Case(
+        "OpAtomicIAdd",
+        Vector.empty,
+        Vector.empty,
+        witness = "OpAtomicIAdd.int64opencl",
+        environment = Validation.Environment.OpenCLCompute
+      ),
+      Case(
+        "OpAtomicIAdd",
+        Vector(0 -> "%long"),
+        Vector.empty,
+        witness = "OpAtomicIAdd.int64opencl",
+        environment = Validation.Environment.OpenCLCompute
+      ),
+      Case(
+        "OpAtomicIAdd",
+        Vector(5 -> "%lone"),
+        Vector.empty,
+        witness = "OpAtomicIAdd.int64opencl",
+        environment = Validation.Environment.OpenCLCompute
+      ),
+      Case(
+        "OpAtomicLoad",
+        Vector.empty,
+        Vector.empty,
+        witness = "OpAtomicLoad.float",
+        environment = Validation.Environment.OpenCLCompute
+      ),
+      Case(
+        "OpAtomicStore",
+        Vector.empty,
+        Vector.empty,
+        witness = "OpAtomicStore.float",
+        environment = Validation.Environment.OpenCLCompute
+      ),
+      Case(
+        "OpAtomicExchange",
+        Vector.empty,
+        Vector.empty,
+        witness = "OpAtomicExchange.float",
+        environment = Validation.Environment.OpenCLCompute
+      )
+    )
+  }
+
+  private val atomicCases: Vector[Case] = atomics.flatMap { atomic =>
+    val integer = integerAtomics(atomic.opcode)
+    val result  =
+      if (integer && atomic.result)
+        Vector(
+          Case(
+            atomic.opcode,
+            Vector(0 -> "%long"),
+            Vector(s"${atomic.opcode}.IdResultType.OpenCL"),
+            witness = s"${atomic.opcode}.opencl",
+            environment = Validation.Environment.OpenCLCompute
+          )
+        )
+      else Vector.empty
+    val value =
+      if (integer) atomic.value.map(index =>
+        Case(
+          atomic.opcode,
+          Vector(index -> "%lone"),
+          Vector(s"${atomic.opcode}.Value.OpenCL"),
+          witness = s"${atomic.opcode}.opencl",
+          environment = Validation.Environment.OpenCLCompute
+        )
+      ).toVector
+      else Vector.empty
+    result ++ value ++ Vector(
+      Case(
+        atomic.opcode,
+        Vector(atomic.pointer -> "%ucval"),
+        Vector(s"${atomic.opcode}.Pointer.OpenCL", s"${atomic.opcode}.Pointer.storage"),
+        witness = s"${atomic.opcode}.opencl",
+        environment = Validation.Environment.OpenCLCompute
+      )
+    )
+  }
+
+  private val openCLCases: Vector[Case] = Vector(
+    Case(
+      "OpEntryPoint",
+      Vector(0 -> "GLCompute"),
+      Vector("OpEntryPoint.ExecutionModel.OpenCL"),
+      witness = "OpEntryPoint.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpTypeInt",
+      Vector(1 -> "24"),
+      Vector("OpTypeInt.Width.OpenCL"),
+      witness = "OpTypeInt.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpTypeInt",
+      Vector(2 -> "1"),
+      Vector("OpTypeInt.Signedness.OpenCL"),
+      witness = "OpTypeInt.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpTypeFloat",
+      Vector(1 -> "8"),
+      Vector("OpTypeFloat.Width.OpenCL"),
+      witness = "OpTypeFloat.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpTypeImage",
+      Vector(1 -> "%float"),
+      Vector("OpTypeImage.SampledType.OpenCL"),
+      witness = "OpTypeImage.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpTypeImage",
+      Vector(5 -> "1"),
+      Vector("OpTypeImage.MS.OpenCL"),
+      witness = "OpTypeImage.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpTypeImage",
+      Vector(6 -> "1"),
+      Vector("OpTypeImage.Sampled.OpenCL"),
+      witness = "OpTypeImage.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpTypeImage",
+      Vector(7 -> "Rgba32f"),
+      Vector("OpTypeImage.ImageFormat.OpenCL"),
+      witness = "OpTypeImage.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpEntryPoint",
+      Vector.empty,
+      Vector.empty,
+      witness = "OpEntryPoint.recursion",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpEntryPoint",
+      Vector(1 -> "%direct"),
+      Vector("OpEntryPoint.EntryPoint.OpenCL"),
+      witness = "OpEntryPoint.recursion",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpEntryPoint",
+      Vector(1 -> "%mutualA"),
+      Vector("OpEntryPoint.EntryPoint.OpenCL"),
+      witness = "OpEntryPoint.recursion",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpEntryPoint",
+      Vector(1 -> "%undefinedEntry"),
+      Vector.empty,
+      witness = "OpEntryPoint.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    )
+  )
+
+  private val openCLWitnesses: Map[String, Witness] = Map(
+    "OpTypeInt.opencl" -> Witness(
+      s"$openCLPrelude$openCLTypes",
+      "OpTypeInt",
+      Vector("%i", "8", "0"),
+      s"\n$openCLConstants$openCLFunction"
+    ),
+    "OpTypeFloat.opencl" -> Witness(
+      s"$openCLPrelude$openCLTypes",
+      "OpTypeFloat",
+      Vector("%f2", "64"),
+      s"\n$openCLConstants$openCLFunction"
+    ),
+    "OpTypeImage.opencl" ->
+      Witness(
+        s"$openCLPrelude$openCLTypes",
+        "OpTypeImage",
+        Vector("%img", "%void", "2D", "0", "0", "0", "0", "Unknown", "ReadOnly"),
+        s"\n$openCLConstants$openCLFunction"
+      ),
+    "OpEntryPoint.opencl" -> Witness(
+      s"${openCLCapabilities}OpMemoryModel Physical64 OpenCL\n",
+      "OpEntryPoint",
+      Vector("Kernel", "%main", "\"main\""),
+      s"\n$openCLTypes$openCLConstants$openCLFunction"
+    ),
+    "OpEntryPoint.recursion" -> Witness(
+      s"${openCLCapabilities}OpMemoryModel Physical64 OpenCL\n",
+      "OpEntryPoint",
+      Vector("Kernel", "%main", "\"main\""),
+      s"\n$openCLTypes$openCLConstants" + """|%main = OpFunction %void None %fn
+         |%mainEntry = OpLabel
+         |%call1 = OpFunctionCall %void %shared
+         |%call2 = OpFunctionCall %void %other
+         |OpReturn
+         |OpFunctionEnd
+         |%other = OpFunction %void None %fn
+         |%otherEntry = OpLabel
+         |%call3 = OpFunctionCall %void %shared
+         |OpReturn
+         |OpFunctionEnd
+         |%shared = OpFunction %void None %fn
+         |%sharedEntry = OpLabel
+         |OpReturn
+         |OpFunctionEnd
+         |%direct = OpFunction %void None %fn
+         |%directEntry = OpLabel
+         |%call4 = OpFunctionCall %void %direct
+         |OpReturn
+         |OpFunctionEnd
+         |%mutualA = OpFunction %void None %fn
+         |%mutualAEntry = OpLabel
+         |%call5 = OpFunctionCall %void %mutualB
+         |OpReturn
+         |OpFunctionEnd
+         |%mutualB = OpFunction %void None %fn
+         |%mutualBEntry = OpLabel
+         |%call6 = OpFunctionCall %void %mutualA
+         |OpReturn
+         |OpFunctionEnd
+         |""".stripMargin
+    )
+  )
 
   private val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -655,7 +1043,7 @@ class RuleCoverageSuite extends Suite {
         Vector("%int", "%r", "%subgroup", "%one", "%one"),
         functionTail
       )
-  )
+  ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses
 
   private val cases: Vector[Case] = Vector(
     Case("OpIAdd", Vector(0 -> "%one"), Vector("IdResultType", "OpIAdd.IdResultType")),
@@ -1120,7 +1508,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  )
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases
 
   test("every rule has a valid module and a module that breaks it") {
     val failures = Vector.newBuilder[String]
@@ -1133,7 +1521,8 @@ class RuleCoverageSuite extends Suite {
     covered.foreach(id => if (!live.contains(id)) failures += s"$id: not a rule of the table")
 
     cases.foreach { testCase =>
-      witnesses.get(testCase.opcode) match {
+      val name = if (testCase.witness.nonEmpty) testCase.witness else testCase.opcode
+      witnesses.get(name) match {
         case None          => failures += s"${testCase.opcode}: no witness"
         case Some(witness) =>
           val environment     = testCase.environment
@@ -1143,7 +1532,8 @@ class RuleCoverageSuite extends Suite {
           val changed = testCase.changes.foldLeft(witness.operands) { case (values, (index, value)) =>
             values.updated(index, value)
           }
-          val reported = RuleCheck.violations(assemble(witness.text(changed)), environment).map(_.rule).distinct
+          val reported =
+            RuleCheck.violations(assemble(witness.text(changed)), testCase.environment).map(_.rule).distinct
           if (reported.toSet != testCase.expected.toSet)
             failures += s"${testCase.opcode} ${testCase.changes}: expected ${testCase.expected.sorted}, " +
               s"reported ${reported.sorted}"

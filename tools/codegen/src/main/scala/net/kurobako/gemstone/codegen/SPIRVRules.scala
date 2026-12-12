@@ -106,10 +106,11 @@ object SPIRVRules {
     case Not(predicate: Predicate)
     case Implies(condition: Predicate, consequence: Predicate)
     case VersionAtLeast(major: Int, minor: Int)
+    case AcyclicCallGraph
   }
 
   enum Document derives CanEqual {
-    case SPIRV, UntypedPointers, GlslStd450, VulkanMemoryModel, SubgroupRotate
+    case SPIRV, UntypedPointers, GlslStd450, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment
 
     def title: String = this match {
       case SPIRV             => "SPIR-V 1.6 rev 8"
@@ -117,6 +118,7 @@ object SPIRVRules {
       case GlslStd450        => "GLSL.std.450"
       case VulkanMemoryModel => "SPV_KHR_vulkan_memory_model rev 4"
       case SubgroupRotate    => "SPV_KHR_subgroup_rotate"
+      case OpenCLEnvironment => "OpenCL SPIR-V Environment Specification v3.1.2"
     }
 
     def path: String = this match {
@@ -127,6 +129,8 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc"
       case SubgroupRotate =>
         "khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"
+      case OpenCLEnvironment =>
+        "khronos/opencl-registry/specs/unified/html/OpenCL_Env.html"
     }
   }
 
@@ -158,11 +162,24 @@ object SPIRVRules {
       Quoted(Document.GlslStd450, "", instruction, quote)
   }
 
-  case class Rule(opcode: String, operand: String, predicate: Predicate, citation: Citation, detail: String = "")
+  case class Rule(
+      opcode: String,
+      operand: String,
+      predicate: Predicate,
+      citation: Citation,
+      detail: String = "",
+      environments: Vector[String] = Vector.empty
+  )
 
   object Rule {
-    def apply(opcode: String, operand: String, predicate: Predicate, citation: Citation, detail: String = ""): Rule =
-      new Rule(opcode, operand, predicate, citation, detail)
+    def apply(
+        opcode: String,
+        operand: String,
+        predicate: Predicate,
+        citation: Citation,
+        detail: String = "",
+        environments: Vector[String] = Vector.empty
+    ): Rule = new Rule(opcode, operand, predicate, citation, detail, environments)
 
     def apply(opcode: String, operand: String, predicate: Predicate, reference: String): Rule =
       new Rule(opcode, operand, predicate, Citation.Reference(reference))

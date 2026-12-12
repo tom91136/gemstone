@@ -59,19 +59,20 @@ object References {
 
   val LlvmVersion: String = "23.1.0"
 
-  private val MesaVersion         = "26.2.1"
-  private val CudaPTXVersion      = "13.3.0"
-  private val CudaAPIPackage      = "13.3.29-1"
-  private val CudaCRTPackage      = "13.3.33-1"
-  private val CudaCUPTIPackage    = "13.3.35-1"
-  private val HipVersionPatch     = "52802"
-  private val AmdXMLVersion       = "2026_08_06"
-  private val SpirvHeadersVersion = "vulkan-sdk-1.4.357.0"
-  private val SpirvDocsCommit     = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
-  private val SpirvRegistryCommit = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
-  private val CudaRepository      = "https://developer.download.nvidia.com/compute/cuda/repos"
-  private val CudaPackage         = CudaAPIVersion.replace('.', '-')
-  private val CudaTarget          = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
+  private val MesaVersion          = "26.2.1"
+  private val CudaPTXVersion       = "13.3.0"
+  private val CudaAPIPackage       = "13.3.29-1"
+  private val CudaCRTPackage       = "13.3.33-1"
+  private val CudaCUPTIPackage     = "13.3.35-1"
+  private val HipVersionPatch      = "52802"
+  private val AmdXMLVersion        = "2026_08_06"
+  private val SpirvHeadersVersion  = "vulkan-sdk-1.4.357.0"
+  private val SpirvDocsCommit      = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
+  private val SpirvRegistryCommit  = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
+  private val OpenCLRegistryCommit = "99ef80bf5d79fda5cca57db2ed386151c1610d55"
+  private val CudaRepository       = "https://developer.download.nvidia.com/compute/cuda/repos"
+  private val CudaPackage          = CudaAPIVersion.replace('.', '-')
+  private val CudaTarget           = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
 
   val Nvdisasm: Vector[(String, String, Artifact, String)] = Vector(
     (
@@ -458,6 +459,17 @@ object References {
           "extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc",
           "extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"
         )
+      ),
+      Source(
+        Artifact(
+          "khronos-opencl-registry",
+          s"OpenCL-Registry-$OpenCLRegistryCommit.tar.gz",
+          s"https://github.com/KhronosGroup/OpenCL-Registry/archive/$OpenCLRegistryCommit.tar.gz",
+          "7435db1d15dd71f5cae34c55df26a374022d76696465f52ce3ec7a6df88a486b"
+        ),
+        "khronos/opencl-registry",
+        s"OpenCL-Registry-$OpenCLRegistryCommit",
+        Vector("specs/unified/html/OpenCL_Env.html")
       )
     ),
     expect = Vector(
@@ -465,7 +477,8 @@ object References {
       Expect("khronos/spirv-docs/latest/GLSL.std.450.html"),
       Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"),
       Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc"),
-      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc")
+      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"),
+      Expect("khronos/opencl-registry/specs/unified/html/OpenCL_Env.html")
     )
   )
 
