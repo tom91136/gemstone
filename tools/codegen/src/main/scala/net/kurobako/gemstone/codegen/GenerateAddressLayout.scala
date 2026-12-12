@@ -35,7 +35,7 @@ object GenerateAddressLayout {
   val Aarch64Linux48: Reserved =
     Reserved(
       "Aarch64Linux48",
-      0x100000000000L,
+      0x210000000000L,
       "aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48"
     )
 

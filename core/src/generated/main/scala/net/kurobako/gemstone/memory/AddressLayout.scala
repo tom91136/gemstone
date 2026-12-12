@@ -114,7 +114,7 @@ object AddressLayout {
   val X86_64: ReservedLayout = ReservedLayout(0x800000000000L)
 
   /** aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48. */
-  val Aarch64Linux48: ReservedLayout = ReservedLayout(0x100000000000L)
+  val Aarch64Linux48: ReservedLayout = ReservedLayout(0x210000000000L)
 
   private val host: ReservedLayout = if (PlatformArchitecture.aarch64) Aarch64Linux48 else X86_64
 
