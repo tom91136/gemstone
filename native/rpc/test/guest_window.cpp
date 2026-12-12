@@ -1,16 +1,14 @@
 #include "../guest_window.hpp"
 
-#include <cerrno>
 #include <cstdint>
 #include <cstdlib>
-#include <cstring>
-#include <fstream>
-#include <string>
 #include <vector>
 
 #include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
+
+#include <gemstone/platform.hpp>
 
 #include <address_layout.hpp>
 #include <sys/mman.h>
@@ -20,27 +18,23 @@
 
 using gemstone::guest_window::Outcome;
 using gemstone::guest_window::reserve;
+using gemstone::platform::mapRange;
+using gemstone::platform::unmapRange;
 
 namespace {
 
 constexpr uint64_t Size = uint64_t{1} << 30;
 
+uint64_t page() { return gemstone::platform::pageSize(); }
+
 uint64_t freeRange(uint64_t size) {
-  void *found = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+  void *found = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   REQUIRE((found != MAP_FAILED));
   REQUIRE((munmap(found, size) == 0));
   return reinterpret_cast<uint64_t>(found);
 }
 
-bool mapped(uint64_t address) {
-  void *probe =
-      mmap(reinterpret_cast<void *>(address), 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-  if (probe != MAP_FAILED) {
-    munmap(probe, 4096);
-    return false;
-  }
-  return errno == EEXIST;
-}
+bool mapped(uint64_t address) { return gemstone::platform::rangeMapped(address, page()); }
 
 } // namespace
 
@@ -50,34 +44,29 @@ TEST_CASE("a free range is reserved so the host cannot map it, and reserving aga
   REQUIRE(first);
   CHECK((first.outcome == Outcome::Reserved));
   CHECK(mapped(base));
-  CHECK(mapped(base + Size - 4096));
-  void *hinted = mmap(reinterpret_cast<void *>(base + 4096), 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-  CHECK((hinted == MAP_FAILED));
+  CHECK(mapped(base + Size - page()));
+  CHECK(!mapRange(base + page(), page(), PROT_READ));
   const auto second = reserve(base, Size);
   REQUIRE(second);
   CHECK((second.outcome == Outcome::AlreadyReserved));
-  munmap(reinterpret_cast<void *>(base), Size);
+  unmapRange(base, Size);
 }
 
 TEST_CASE("a range with a foreign mapping inside is refused and the message names the conflict", "[rpc][guest_window]") {
   const auto base = freeRange(Size);
-  void *page = mmap(reinterpret_cast<void *>(base + (Size / 2)), 4096, PROT_READ | PROT_WRITE,
-                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-  REQUIRE((page != MAP_FAILED));
+  REQUIRE(mapRange(base + (Size / 2), page(), PROT_READ | PROT_WRITE));
   const auto result = reserve(base, Size);
   CHECK(!result);
   CHECK(result.error.contains("already mapped"));
   CHECK(!mapped(base));
-  munmap(page, 4096);
+  unmapRange(base + (Size / 2), page());
 }
 
 TEST_CASE("a readable mapping covering the range is not mistaken for a reservation", "[rpc][guest_window]") {
   const auto base = freeRange(Size);
-  void *region =
-      mmap(reinterpret_cast<void *>(base), Size, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-  REQUIRE((region != MAP_FAILED));
+  REQUIRE(mapRange(base, Size, PROT_READ));
   CHECK(!reserve(base, Size));
-  munmap(region, Size);
+  unmapRange(base, Size);
 }
 
 TEST_CASE("an address-space limit that blocks the reservation is a failure, not an unreachable range", "[rpc][guest_window]") {
@@ -85,11 +74,7 @@ TEST_CASE("an address-space limit that blocks the reservation is a failure, not 
   const pid_t child = fork();
   REQUIRE((child >= 0));
   if (child == 0) {
-    std::ifstream statm("/proc/self/statm");
-    uint64_t pages = 0;
-    statm >> pages;
-    const rlimit limit{.rlim_cur = (pages * static_cast<uint64_t>(sysconf(_SC_PAGESIZE))) + (uint64_t{64} << 20),
-                       .rlim_max = RLIM_INFINITY};
+    const rlimit limit{.rlim_cur = gemstone::platform::virtualBytes() + (uint64_t{64} << 20), .rlim_max = RLIM_INFINITY};
     if (setrlimit(RLIMIT_AS, &limit) != 0) _exit(10);
     const auto result = reserve(base, uint64_t{1} << 34);
     if (result || result.outcome == Outcome::Unreachable) _exit(11);
@@ -112,17 +97,14 @@ TEST_CASE("the layout range is reserved or unreachable and forked children keep 
   REQUIRE(layout);
   const auto base = gemstone::address::ReservedBase;
   const auto limit = gemstone::address::ReservedLimit;
-  void *hinted = mmap(reinterpret_cast<void *>(base + 4096), 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-  CHECK((hinted == MAP_FAILED));
-  void *top = mmap(reinterpret_cast<void *>(limit - 4096), 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-  CHECK((top == MAP_FAILED));
+  CHECK(!mapRange(base + page(), page(), PROT_READ));
+  CHECK(!mapRange(limit - page(), page(), PROT_READ));
   const pid_t child = fork();
   REQUIRE((child >= 0));
   if (child == 0) {
     const auto &inherited = gemstone::guest_window::reserveLayout();
     const auto again = reserve(base, limit - base);
-    void *probe = mmap(reinterpret_cast<void *>(base + 4096), 4096, PROT_READ, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    _exit(inherited && again && probe == MAP_FAILED ? 0 : 1);
+    _exit(inherited && again && !mapRange(base + page(), page(), PROT_READ) ? 0 : 1);
   }
   int status = 0;
   REQUIRE((waitpid(child, &status, 0) == child));

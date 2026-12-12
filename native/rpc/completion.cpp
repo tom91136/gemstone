@@ -1,9 +1,7 @@
 #include "completion.hpp"
 
 #include <algorithm>
-#include <array>
 #include <atomic>
-#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -17,11 +15,8 @@
 
 #include <unistd.h>
 
-#ifdef __linux__
-  #include <sys/uio.h>
-#endif
-
 #include "gemstone/environment.hpp"
+#include "gemstone/platform.hpp"
 #include "gemstone_execution_rpc.hpp"
 
 #include <environment_keys.hpp>
@@ -95,41 +90,7 @@ FailureKind atomicFailure(uintptr_t address, int32_t width) {
 
 } // namespace
 
-static size_t pageSizeBytes() {
-#ifdef __linux__
-  static const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-  return page;
-#else
-  return 4096;
-#endif
-}
-
-size_t readableExtent(uintptr_t address, size_t size) {
-#ifdef __linux__
-  const auto page = static_cast<uintptr_t>(pageSizeBytes());
-  constexpr size_t batch = 256;
-  size_t extent = 0;
-  while (extent < size) {
-    const auto at = address + extent;
-    const auto first = at - (at % page);
-    const auto pages = std::min(batch, (size - extent + (at % page) + page - 1) / page);
-    std::array<iovec, batch> remote{};
-    std::array<uint8_t, batch> sink{};
-    for (size_t index = 0; index < pages; ++index)
-      remote[index] = {.iov_base = reinterpret_cast<void *>(index == 0 ? at : first + (index * page)), .iov_len = 1};
-    const iovec local{.iov_base = sink.data(), .iov_len = pages};
-    const auto copied = process_vm_readv(getpid(), &local, 1, remote.data(), pages, 0);
-    if (copied < 0 && errno != EFAULT) return size;
-    const auto readable = copied < 0 ? size_t{0} : static_cast<size_t>(copied);
-    if (readable < pages) return std::min(size, readable == 0 ? extent : first + (readable * page) - address);
-    extent = std::min(size, first + (pages * page) - address);
-  }
-  return size;
-#else
-  (void)address;
-  return size;
-#endif
-}
+size_t readableExtent(uintptr_t address, size_t size) { return platform::readableExtent(address, size); }
 
 std::vector<uint8_t> copyHostBytes(uintptr_t address, size_t size) {
   std::vector<uint8_t> bytes(size);
@@ -161,7 +122,7 @@ bool awaitCompletion(Client &client, CompletionId completion, std::string &error
       const auto address = static_cast<uintptr_t>(range.address.value);
       const auto size = static_cast<size_t>(range.size.value);
       if (!address || size > UINTPTR_MAX - address) return reject("invalid host read range", FailureKind::IllegalAddress, error, kind);
-      const auto page = pageSizeBytes();
+      const auto page = gemstone::platform::pageSize();
       size_t offset = 0;
       while (offset < size) {
         const auto readable = readableExtent(address + offset, size - offset);

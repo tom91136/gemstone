@@ -14,9 +14,6 @@ using gemstone::execution::detail::processStartTime;
 TEST_CASE("process identity distinguishes process incarnations", "[rpc]") {
   REQUIRE((processStartTime("") == 0));
   REQUIRE((processStartTime("42 malformed") == 0));
-#ifndef __linux__
-  REQUIRE((processIncarnation() == 0));
-#else
   // With the PID fixed, different process-start values distinguish PID reuse.
   const std::string prefix = "42 (command with spaces) S 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 ";
   REQUIRE((processStartTime(prefix + "12345 0\n") == 12345));
@@ -33,5 +30,4 @@ TEST_CASE("process identity distinguishes process incarnations", "[rpc]") {
   int status = 0;
   REQUIRE((waitpid(child, &status, 0) == child));
   REQUIRE((status == 0));
-#endif
 }

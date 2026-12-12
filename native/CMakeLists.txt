@@ -95,11 +95,19 @@ add_compile_options(
   "$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.>"
   "$<$<COMPILE_LANG_AND_ID:CUDA,NVIDIA>:-Xcompiler=-ffile-prefix-map=${CMAKE_BINARY_DIR}=.build>")
 foreach(_gemstone_language IN ITEMS CXX CUDA HIP)
-  set(CMAKE_${_gemstone_language}_ARCHIVE_CREATE
-    "<CMAKE_AR> qcD <TARGET> <LINK_FLAGS> <OBJECTS>")
-  set(CMAKE_${_gemstone_language}_ARCHIVE_APPEND
-    "<CMAKE_AR> qD <TARGET> <LINK_FLAGS> <OBJECTS>")
-  set(CMAKE_${_gemstone_language}_ARCHIVE_FINISH "<CMAKE_RANLIB> -D <TARGET>")
+  if(APPLE)
+    set(CMAKE_${_gemstone_language}_ARCHIVE_CREATE
+      "<CMAKE_AR> qc <TARGET> <LINK_FLAGS> <OBJECTS>")
+    set(CMAKE_${_gemstone_language}_ARCHIVE_APPEND
+      "<CMAKE_AR> q <TARGET> <LINK_FLAGS> <OBJECTS>")
+    set(CMAKE_${_gemstone_language}_ARCHIVE_FINISH "<CMAKE_RANLIB> <TARGET>")
+  else()
+    set(CMAKE_${_gemstone_language}_ARCHIVE_CREATE
+      "<CMAKE_AR> qcD <TARGET> <LINK_FLAGS> <OBJECTS>")
+    set(CMAKE_${_gemstone_language}_ARCHIVE_APPEND
+      "<CMAKE_AR> qD <TARGET> <LINK_FLAGS> <OBJECTS>")
+    set(CMAKE_${_gemstone_language}_ARCHIVE_FINISH "<CMAKE_RANLIB> -D <TARGET>")
+  endif()
 endforeach()
 
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -122,7 +130,7 @@ if(BUILD_TESTING)
   include(Catch)
 
   function(gemstone_test_target target)
-    target_link_libraries("${target}" PRIVATE Catch2::Catch2WithMain)
+    target_link_libraries("${target}" PRIVATE Catch2::Catch2WithMain gemstone_execution_client)
     target_include_directories("${target}" PRIVATE
       "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}"
       "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/generated"
@@ -346,32 +354,34 @@ if(BUILD_TESTING)
         "-DSYSROOT=${GEMSTONE_SYSROOT}" "-DSANITIZER_RUNTIME=${GEMSTONE_SANITIZER_PRELOAD}"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/CheckPackage.cmake")
   endif()
-  add_executable(gemstone_tools_test test/tools.cpp)
-  gemstone_test_target(gemstone_tools_test)
-  target_link_libraries(gemstone_tools_test PRIVATE gemstone_execution_client)
-  target_compile_definitions(gemstone_tools_test PRIVATE
-    GEMSTONE_TOOL_ROCMINFO="${GEMSTONE_TOOL_ROCMINFO}"
-    GEMSTONE_TOOL_CLINFO="${GEMSTONE_TOOL_CLINFO}"
-    GEMSTONE_TOOL_VULKANINFO="${GEMSTONE_TOOL_VULKANINFO}"
-    GEMSTONE_TOOL_SYCL_LS="${GEMSTONE_TOOL_SYCL_LS}"
-    GEMSTONE_TOOL_NVIDIA_SMI="${GEMSTONE_TOOL_NVIDIA_SMI}"
-    GEMSTONE_TOOL_NVTOP="${GEMSTONE_TOOL_NVTOP}"
-    GEMSTONE_TOOL_ROCM_SMI="${GEMSTONE_TOOL_ROCM_SMI}"
-    GEMSTONE_TOOL_AMD_SMI="${GEMSTONE_TOOL_AMD_SMI}"
-    GEMSTONE_TOOL_XPU_SMI="${GEMSTONE_TOOL_XPU_SMI}"
-    GEMSTONE_TOOL_ROCM_SMI_LIB="${CMAKE_BINARY_DIR}/librocm_smi64.so.1"
-    GEMSTONE_TOOL_LIBRARY_PATH="${GEMSTONE_TOOL_LIBRARY_PATH}"
-    GEMSTONE_VENDOR_TOOLS_SUPPORTED=${GEMSTONE_VENDOR_TOOLS_SUPPORTED}
-    GEMSTONE_HSA_LIBRARY="$<TARGET_FILE:gemstone_hsa_runtime>"
-    GEMSTONE_OPENCL_LIBRARY="${GEMSTONE_OPENCL_LIBRARY}"
-    GEMSTONE_LEVEL_ZERO_LIBRARY="${GEMSTONE_LEVEL_ZERO_LIBRARY}"
-    GEMSTONE_SANITIZER_PRELOAD="${GEMSTONE_SANITIZER_PRELOAD}")
-  add_dependencies(gemstone_tools_test gemstone_cuda gemstone_hsa_runtime gemstone_hip_runtime gemstone_opencl gemstone_vulkan
-    gemstone_levelzero level_zero_loader gemstone_nvml gemstone_rocm_smi gemstone_amd_smi)
-  gemstone_discover_tests(gemstone_tools_test TEST_PREFIX "tools/" TEST_SPEC "~[nvidia-smi]" DISCOVERY_MODE PRE_TEST
-    PROPERTIES TIMEOUT 120 LABELS vendor-tool)
-  gemstone_discover_tests(gemstone_tools_test TEST_PREFIX "tools/" TEST_SPEC "[nvidia-smi]" DISCOVERY_MODE PRE_TEST
-    PROPERTIES TIMEOUT 120)
+  if(_gemstone_shipped_targets)
+    add_executable(gemstone_tools_test test/tools.cpp)
+    gemstone_test_target(gemstone_tools_test)
+    target_link_libraries(gemstone_tools_test PRIVATE gemstone_execution_client)
+    target_compile_definitions(gemstone_tools_test PRIVATE
+      GEMSTONE_TOOL_ROCMINFO="${GEMSTONE_TOOL_ROCMINFO}"
+      GEMSTONE_TOOL_CLINFO="${GEMSTONE_TOOL_CLINFO}"
+      GEMSTONE_TOOL_VULKANINFO="${GEMSTONE_TOOL_VULKANINFO}"
+      GEMSTONE_TOOL_SYCL_LS="${GEMSTONE_TOOL_SYCL_LS}"
+      GEMSTONE_TOOL_NVIDIA_SMI="${GEMSTONE_TOOL_NVIDIA_SMI}"
+      GEMSTONE_TOOL_NVTOP="${GEMSTONE_TOOL_NVTOP}"
+      GEMSTONE_TOOL_ROCM_SMI="${GEMSTONE_TOOL_ROCM_SMI}"
+      GEMSTONE_TOOL_AMD_SMI="${GEMSTONE_TOOL_AMD_SMI}"
+      GEMSTONE_TOOL_XPU_SMI="${GEMSTONE_TOOL_XPU_SMI}"
+      GEMSTONE_TOOL_ROCM_SMI_LIB="${CMAKE_BINARY_DIR}/librocm_smi64.so.1"
+      GEMSTONE_TOOL_LIBRARY_PATH="${GEMSTONE_TOOL_LIBRARY_PATH}"
+      GEMSTONE_VENDOR_TOOLS_SUPPORTED=${GEMSTONE_VENDOR_TOOLS_SUPPORTED}
+      GEMSTONE_HSA_LIBRARY="$<TARGET_FILE:gemstone_hsa_runtime>"
+      GEMSTONE_OPENCL_LIBRARY="${GEMSTONE_OPENCL_LIBRARY}"
+      GEMSTONE_LEVEL_ZERO_LIBRARY="${GEMSTONE_LEVEL_ZERO_LIBRARY}"
+      GEMSTONE_SANITIZER_PRELOAD="${GEMSTONE_SANITIZER_PRELOAD}")
+    add_dependencies(gemstone_tools_test gemstone_cuda gemstone_hsa_runtime gemstone_hip_runtime gemstone_opencl gemstone_vulkan
+      gemstone_levelzero level_zero_loader gemstone_nvml gemstone_rocm_smi gemstone_amd_smi)
+    gemstone_discover_tests(gemstone_tools_test TEST_PREFIX "tools/" TEST_SPEC "~[nvidia-smi]" DISCOVERY_MODE PRE_TEST
+      PROPERTIES TIMEOUT 120 LABELS vendor-tool)
+    gemstone_discover_tests(gemstone_tools_test TEST_PREFIX "tools/" TEST_SPEC "[nvidia-smi]" DISCOVERY_MODE PRE_TEST
+      PROPERTIES TIMEOUT 120)
+  endif()
 
   if(GEMSTONE_ENABLE_CUDA AND GEMSTONE_ENABLE_HSA AND GEMSTONE_ENABLE_HIP
       AND GEMSTONE_ENABLE_OPENCL AND GEMSTONE_ENABLE_VULKAN AND GEMSTONE_ENABLE_LEVEL_ZERO

@@ -23,17 +23,20 @@
 
 #include "gemstone/environment.hpp"
 #include "gemstone/file_descriptor.hpp"
+#include "gemstone/platform.hpp"
 #include "gemstone/trace.hpp"
 #include "gemstone_execution_rpc.hpp"
 
 #include "guest_window.hpp"
 #include <address_layout.hpp>
-#include <asm-generic/socket.h>
 #include <environment_keys.hpp>
 #include <netinet/tcp.h>
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#ifdef __linux__
+  #include <asm-generic/socket.h>
+#endif
 
 namespace gemstone::execution {
 namespace {
@@ -87,7 +90,7 @@ bool ready(int fd, short events, int timeout) {
 int socketTimeoutMillis() { return environment::rpcTimeoutSeconds() * 1000; }
 
 int openSocket(int family, const sockaddr *address, socklen_t size, int timeout) {
-  FileDescriptor fd(::socket(family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0));
+  FileDescriptor fd(platform::createStreamSocket(family));
   if (fd.get() < 0) return -1;
   if (::connect(fd.get(), address, size) < 0) {
     if (errno != EINPROGRESS || !ready(fd.get(), POLLOUT, timeout)) {
@@ -265,7 +268,7 @@ bool Connection::connect() {
 }
 bool Connection::send(std::span<const uint8_t> bytes) {
   while (!bytes.empty()) {
-    const auto count = ::send(fd.get(), bytes.data(), bytes.size(), MSG_NOSIGNAL);
+    const auto count = platform::sendNoSignal(fd.get(), bytes.data(), bytes.size());
     if (count < 0 && errno == EINTR) continue;
     if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
       if (ready(fd.get(), POLLOUT, timeoutMillis)) continue;

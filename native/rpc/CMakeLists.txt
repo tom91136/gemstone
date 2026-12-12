@@ -1,10 +1,17 @@
 find_package(Threads REQUIRED)
 
+if(APPLE)
+  set(gemstone_platform_source platform_darwin.cpp)
+else()
+  set(gemstone_platform_source platform_linux.cpp)
+endif()
+
 add_library(gemstone_execution_client STATIC
   ../generated/rpc/gemstone_execution_rpc.cpp
   completion.cpp
   connection.cpp
-  guest_window.cpp)
+  guest_window.cpp
+  ${gemstone_platform_source})
 set_target_properties(gemstone_execution_client PROPERTIES
   POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden
@@ -25,7 +32,6 @@ if(BUILD_TESTING)
       set(test_target "gemstone_${test_name}_test")
     endif()
     add_executable("${test_target}" "test/${test_name}.cpp")
-    target_link_libraries("${test_target}" PRIVATE gemstone_execution_client)
     gemstone_test_target("${test_target}")
     if(NOT test_name MATCHES "^execution_rpc_")
       gemstone_discover_tests("${test_target}" TEST_PREFIX "rpc/")

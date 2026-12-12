@@ -1,0 +1,172 @@
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+#include <fcntl.h>
+#include <libproc.h>
+#include <unistd.h>
+
+#include "gemstone/platform.hpp"
+
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <mach/vm_region.h>
+#include <sys/proc_info.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+
+namespace gemstone::platform {
+namespace {
+
+std::string hex(uint64_t value) {
+  char buffer[24];
+  std::snprintf(buffer, sizeof(buffer), "0x%llx", static_cast<unsigned long long>(value));
+  return buffer;
+}
+
+template <class Visit> void forEachRegion(uint64_t from, Visit visit) {
+  mach_vm_address_t address = from;
+  for (;;) {
+    mach_vm_size_t size = 0;
+    mach_vm_address_t region = address;
+    natural_t depth = 0;
+    vm_region_submap_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_SUBMAP_INFO_COUNT_64;
+    const kern_return_t result = mach_vm_region_recurse(mach_task_self(), &region, &size, &depth, (vm_region_recurse_info_t)&info, &count);
+    if (result != KERN_SUCCESS) return;
+    if (region + size <= address) return;
+    if (!visit(region, region + size, info.protection, info.share_mode)) return;
+    address = region + size;
+  }
+}
+
+} // namespace
+
+size_t pageSize() {
+  static const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  return page;
+}
+
+ReserveResult reserveRange(uint64_t base, uint64_t size) {
+  rlimit limit{};
+  if (getrlimit(RLIMIT_AS, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
+    const auto used = virtualBytes();
+    if (used >= limit.rlim_cur || size > limit.rlim_cur - used)
+      return {.outcome = ReserveOutcome::Limited, .error = "the address space limit is reached"};
+  }
+  mach_vm_address_t at = base;
+  const kern_return_t result = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE, VM_PROT_NONE,
+                                           VM_PROT_NONE, VM_INHERIT_NONE);
+  switch (result) {
+    case KERN_SUCCESS: return {};
+    case KERN_NO_SPACE: return {.outcome = ReserveOutcome::Occupied, .error = {}};
+    case KERN_INVALID_ADDRESS: return {.outcome = ReserveOutcome::Unreachable, .error = {}};
+    default: return {.outcome = ReserveOutcome::Failed, .error = mach_error_string(result)};
+  }
+}
+
+bool mapRange(uint64_t base, uint64_t size, int protection) {
+  mach_vm_address_t at = base;
+  const kern_return_t result = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE,
+                                           static_cast<vm_prot_t>(protection), static_cast<vm_prot_t>(protection), VM_INHERIT_NONE);
+  return result == KERN_SUCCESS && at == base;
+}
+
+void unmapRange(uint64_t base, uint64_t size) { mach_vm_deallocate(mach_task_self(), base, size); }
+
+bool rangeMapped(uint64_t base, uint64_t size) {
+  const auto end = base + size;
+  uint64_t covered = base;
+  forEachRegion(base, [&](uint64_t begin, uint64_t regionEnd, vm_prot_t, auto) {
+    if (regionEnd <= covered) return true;
+    if (begin > covered) return false;
+    covered = std::max(covered, regionEnd);
+    return covered < end;
+  });
+  return covered >= end;
+}
+
+std::string rangeCoverage(uint64_t base, uint64_t size) {
+  const auto end = base + size;
+  uint64_t covered = base;
+  std::string fault;
+  forEachRegion(base, [&](uint64_t begin, uint64_t regionEnd, vm_prot_t protection, auto share) {
+    if (regionEnd <= base) return true;
+    if (begin >= end) return false;
+    if (protection != VM_PROT_NONE || (share != SM_PRIVATE && share != SM_EMPTY)) {
+      fault = hex(begin) + "-" + hex(regionEnd) + " prot=" + std::to_string(protection) + " share=" + std::to_string(share);
+      return false;
+    }
+    if (begin > covered) {
+      fault = "a gap before " + hex(begin);
+      return false;
+    }
+    covered = std::max(covered, regionEnd);
+    return covered < end;
+  });
+  if (!fault.empty()) return fault;
+  return covered >= end ? "" : "a gap at " + hex(covered);
+}
+
+uint64_t virtualBytes() {
+  task_vm_info_data_t info;
+  mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+  if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count) != KERN_SUCCESS) return 0;
+  return info.virtual_size;
+}
+
+uint64_t processIncarnation() {
+  proc_bsdinfo info;
+  if (proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &info, PROC_PIDTBSDINFO_SIZE) != PROC_PIDTBSDINFO_SIZE) return 0;
+  return static_cast<uint64_t>(info.pbi_start_tvsec) * 1000000 + info.pbi_start_tvusec;
+}
+
+size_t readableExtent(uintptr_t address, size_t size) {
+  const auto page = static_cast<uintptr_t>(pageSize());
+  constexpr size_t batch = 256;
+  size_t extent = 0;
+  while (extent < size) {
+    const auto at = address + extent;
+    const auto first = at - (at % page);
+    const auto pages = std::min(batch, (size - extent + (at % page) + page - 1) / page);
+    std::array<uint8_t, batch> sink{};
+    for (size_t index = 0; index < pages; ++index) {
+      const auto from = index == 0 ? at : first + (index * page);
+      mach_vm_size_t copied = 0;
+      const kern_return_t result =
+          mach_vm_read_overwrite(mach_task_self(), from, 1, reinterpret_cast<mach_vm_address_t>(sink.data() + index), &copied);
+      if (result != KERN_SUCCESS) return std::min(size, index == 0 ? extent : first + (index * page) - address);
+    }
+    extent = std::min(size, first + (pages * page) - address);
+  }
+  return size;
+}
+
+int createStreamSocket(int family) {
+  const int socket = ::socket(family, SOCK_STREAM, 0);
+  if (socket < 0) return socket;
+  (void)fcntl(socket, F_SETFD, FD_CLOEXEC);
+  const int flags = fcntl(socket, F_GETFL, 0);
+  if (flags >= 0) (void)fcntl(socket, F_SETFL, flags | O_NONBLOCK);
+  configureSocket(socket);
+  return socket;
+}
+
+void configureSocket(int socket) {
+  const int enabled = 1;
+  (void)setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
+}
+
+ptrdiff_t sendNoSignal(int socket, const void *data, size_t size) { return ::send(socket, data, size, 0); }
+
+size_t threadCount() {
+  thread_act_array_t threads = nullptr;
+  mach_msg_type_number_t count = 0;
+  if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return 0;
+  vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads), count * sizeof(thread_t));
+  return count;
+}
+
+} // namespace gemstone::platform

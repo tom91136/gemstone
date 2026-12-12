@@ -1,0 +1,186 @@
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <system_error>
+
+#include <dirent.h>
+#include <unistd.h>
+
+#include "gemstone/platform.hpp"
+
+#include "process_identity.hpp"
+#include <sys/mman.h>
+#include <sys/resource.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
+
+namespace gemstone::platform {
+namespace {
+
+constexpr int ReserveFlags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE;
+
+struct Mapping {
+  uint64_t begin = 0;
+  uint64_t end = 0;
+  std::string line;
+  bool none = false;
+};
+
+bool parse(const std::string &line, Mapping &mapping) {
+  const std::string_view text = line;
+  const auto dash = text.find('-');
+  const auto space = text.find(' ');
+  if (dash == std::string_view::npos || space == std::string_view::npos || dash > space) return false;
+  const char *const start = line.data();
+  const auto first = std::from_chars(start, start + dash, mapping.begin, 16);
+  const auto second = std::from_chars(start + dash + 1, start + space, mapping.end, 16);
+  if (first.ec != std::errc{} || second.ec != std::errc{}) return false;
+  mapping.none = text.substr(space + 1, 4) == "---p";
+  mapping.line = line;
+  return true;
+}
+
+// True when a limit on the address space, rather than the task's address limit, is what refuses one more page.
+bool limitedByAddressSpace(uint64_t page) {
+  rlimit limit{};
+  if (getrlimit(RLIMIT_AS, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) return false;
+  return virtualBytes() + page > limit.rlim_cur;
+}
+
+} // namespace
+
+size_t pageSize() {
+  static const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  return page;
+}
+
+ReserveResult reserveRange(uint64_t base, uint64_t size) {
+  void *const found = mmap(reinterpret_cast<void *>(base), size, PROT_NONE, ReserveFlags, -1, 0);
+  if (found != MAP_FAILED) {
+    if (reinterpret_cast<uint64_t>(found) == base) return {};
+    munmap(found, size);
+    return {.outcome = ReserveOutcome::Failed, .error = "the kernel ignores MAP_FIXED_NOREPLACE"};
+  }
+  const int code = errno;
+  if (code == EEXIST) return {.outcome = ReserveOutcome::Occupied, .error = {}};
+  if (code == ENOMEM) {
+    void *const probe = mmap(reinterpret_cast<void *>(base), pageSize(), PROT_NONE, ReserveFlags, -1, 0);
+    if (probe != MAP_FAILED) {
+      munmap(probe, pageSize());
+      return {.outcome = ReserveOutcome::Limited, .error = std::strerror(code)};
+    }
+    if (errno == ENOMEM && !limitedByAddressSpace(pageSize())) return {.outcome = ReserveOutcome::Unreachable, .error = {}};
+    return {.outcome = ReserveOutcome::Failed, .error = std::strerror(errno)};
+  }
+  return {.outcome = ReserveOutcome::Failed, .error = std::strerror(code)};
+}
+
+bool mapRange(uint64_t base, uint64_t size, int protection) {
+  void *const found = mmap(reinterpret_cast<void *>(base), size, protection, ReserveFlags, -1, 0);
+  if (found == MAP_FAILED) return false;
+  if (reinterpret_cast<uint64_t>(found) == base) return true;
+  munmap(found, size);
+  return false;
+}
+
+void unmapRange(uint64_t base, uint64_t size) { munmap(reinterpret_cast<void *>(base), size); }
+
+bool rangeMapped(uint64_t base, uint64_t size) {
+  std::ifstream maps("/proc/self/maps");
+  const auto end = base + size;
+  uint64_t covered = base;
+  std::string line;
+  while (covered < end && std::getline(maps, line)) {
+    Mapping mapping;
+    if (!parse(line, mapping) || mapping.end <= covered) continue;
+    if (mapping.begin > covered) return false;
+    covered = std::max(covered, mapping.end);
+  }
+  return covered >= end;
+}
+
+std::string rangeCoverage(uint64_t base, uint64_t size) {
+  std::ifstream maps("/proc/self/maps");
+  if (!maps) return "cannot read /proc/self/maps";
+  const auto end = base + size;
+  uint64_t covered = base;
+  std::string line;
+  while (std::getline(maps, line)) {
+    Mapping mapping;
+    if (!parse(line, mapping) || mapping.end <= base) continue;
+    if (mapping.begin >= end) break;
+    if (!mapping.none) return line;
+    if (mapping.begin > covered) return "a gap before " + line;
+    covered = std::max(covered, mapping.end);
+  }
+  char hex[24];
+  std::snprintf(hex, sizeof(hex), "0x%llx", static_cast<unsigned long long>(covered));
+  return covered >= end ? "" : "a gap at " + std::string(hex);
+}
+
+uint64_t virtualBytes() {
+  std::ifstream statm("/proc/self/statm");
+  uint64_t pages = 0;
+  statm >> pages;
+  return pages * pageSize();
+}
+
+uint64_t processIncarnation() {
+  const auto close = [](std::FILE *file) { std::fclose(file); };
+  const std::unique_ptr<std::FILE, decltype(close)> stat(std::fopen("/proc/self/stat", "r"), close);
+  if (!stat) return 0;
+  std::array<char, 4096> text{};
+  if (!std::fgets(text.data(), static_cast<int>(text.size()), stat.get())) return 0;
+  return gemstone::execution::detail::processStartTime(text.data());
+}
+
+size_t readableExtent(uintptr_t address, size_t size) {
+  const auto page = static_cast<uintptr_t>(pageSize());
+  constexpr size_t batch = 256;
+  size_t extent = 0;
+  while (extent < size) {
+    const auto at = address + extent;
+    const auto first = at - (at % page);
+    const auto pages = std::min(batch, (size - extent + (at % page) + page - 1) / page);
+    std::array<iovec, batch> remote{};
+    std::array<uint8_t, batch> sink{};
+    for (size_t index = 0; index < pages; ++index)
+      remote[index] = {.iov_base = reinterpret_cast<void *>(index == 0 ? at : first + (index * page)), .iov_len = 1};
+    const iovec local{.iov_base = sink.data(), .iov_len = pages};
+    const auto copied = process_vm_readv(getpid(), &local, 1, remote.data(), pages, 0);
+    if (copied < 0 && errno != EFAULT) return size;
+    const auto readable = copied < 0 ? size_t{0} : static_cast<size_t>(copied);
+    if (readable < pages) return std::min(size, readable == 0 ? extent : first + (readable * page) - address);
+    extent = std::min(size, first + (pages * page) - address);
+  }
+  return size;
+}
+
+int createStreamSocket(int family) { return socket(family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0); }
+
+void configureSocket(int) {}
+
+ptrdiff_t sendNoSignal(int socket, const void *data, size_t size) { return ::send(socket, data, size, MSG_NOSIGNAL); }
+
+size_t threadCount() {
+  struct CloseDirectory {
+    void operator()(DIR *directory) const noexcept { closedir(directory); }
+  };
+  const std::unique_ptr<DIR, CloseDirectory> directory(opendir("/proc/self/task"));
+  if (!directory) return 0;
+  size_t count = 0;
+  while (const auto *entry = readdir(directory.get()))
+    if (entry->d_name[0] != '.') ++count;
+  return count;
+}
+
+} // namespace gemstone::platform

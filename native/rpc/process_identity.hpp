@@ -1,13 +1,11 @@
 #pragma once
 
-#include <array>
 #include <charconv>
-#include <cstdio>
-#include <memory>
+#include <cstdint>
 #include <string_view>
 #include <system_error>
 
-#include <stdint.h>
+#include <gemstone/platform.hpp>
 
 namespace gemstone::execution {
 namespace detail {
@@ -32,14 +30,7 @@ inline uint64_t processStartTime(std::string_view stat) {
 
 } // namespace detail
 
-// PID plus Linux process start time is stable across DSOs and changes after PID reuse.
-inline uint64_t processIncarnation() {
-  const auto close = [](std::FILE *file) { std::fclose(file); };
-  const std::unique_ptr<std::FILE, decltype(close)> stat(std::fopen("/proc/self/stat", "r"), close);
-  if (!stat) return 0;
-  std::array<char, 4096> text{};
-  if (!std::fgets(text.data(), static_cast<int>(text.size()), stat.get())) return 0;
-  return detail::processStartTime(text.data());
-}
+// PID plus the process start time is stable across DSOs and changes after PID reuse.
+inline uint64_t processIncarnation() { return gemstone::platform::processIncarnation(); }
 
 } // namespace gemstone::execution

@@ -28,6 +28,7 @@
 #endif
 
 #include <gemstone/environment.hpp>
+#include <gemstone/platform.hpp>
 
 #include <environment_keys.hpp>
 
@@ -107,16 +108,6 @@ template <typename Predicate, typename Rep, typename Period>
   return true;
 }
 
-inline size_t processThreadCount() {
-  struct CloseDirectory {
-    void operator()(DIR *directory) const noexcept { closedir(directory); }
-  };
-  const std::unique_ptr<DIR, CloseDirectory> directory(opendir("/proc/self/task"));
-  if (!directory) throw std::runtime_error("cannot inspect /proc/self/task");
-  size_t count = 0;
-  while (const auto *entry = readdir(directory.get()))
-    if (entry->d_name[0] != '.') ++count;
-  return count;
-}
+inline size_t processThreadCount() { return gemstone::platform::threadCount(); }
 
 } // namespace gemstone_test

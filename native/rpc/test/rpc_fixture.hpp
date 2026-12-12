@@ -157,6 +157,7 @@ public:
             break;
           }
           ++accepted;
+          gemstone::platform::configureSocket(connection);
           const int enabled = 1;
           if (socketPath.empty()) GEMSTONE_RPC_REQUIRE(setsockopt(connection, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled)) == 0);
           std::scoped_lock const lock(connectionsMutex);
@@ -536,7 +537,7 @@ private:
   static void send(int socket, const std::vector<uint8_t> &bytes) {
     size_t offset = 0;
     while (offset < bytes.size()) {
-      const auto count = ::send(socket, bytes.data() + offset, bytes.size() - offset, MSG_NOSIGNAL);
+      const auto count = gemstone::platform::sendNoSignal(socket, bytes.data() + offset, bytes.size() - offset);
       GEMSTONE_RPC_REQUIRE(count > 0);
       offset += count;
     }
