@@ -18,6 +18,14 @@ class GenerateAddressLayoutSuite extends Suite {
       assert(reserved.base + GenerateAddressLayout.ReservedSize <= TaskSize48, reserved.name)
   }
 
+  test("the Darwin arm64 reserved range stays inside the 47-bit address space") {
+    val DarwinTaskSize: Long = 1L << 47
+    val candidates           = GenerateAddressLayout.ReservedLayouts.filter(_.name.startsWith("Darwin"))
+    assertEquals(candidates.size, 1)
+    val darwin = candidates.head
+    assert(darwin.base + GenerateAddressLayout.ReservedSize <= DarwinTaskSize, darwin.name)
+  }
+
   test("the Linux aarch64 reserved range stays below the aarch64 PIE floor") {
     val reserved = GenerateAddressLayout.Aarch64Linux48
     assert(reserved.base + GenerateAddressLayout.ReservedSize <= Aarch64PieFloor, reserved.name)
@@ -34,7 +42,12 @@ class GenerateAddressLayoutSuite extends Suite {
       val scala  = root.resolve(GenerateAddressLayout.ScalaPath)
       val native = root.resolve(GenerateAddressLayout.NativePath)
       assert(Files.readString(scala).contains("val Aarch64Linux48: ReservedLayout = ReservedLayout(0x210000000000L)"))
-      assert(Files.readString(native).contains("#if defined(__aarch64__) || defined(_M_ARM64)"))
+      assert(Files.readString(scala).contains("val DarwinArm64: ReservedLayout = ReservedLayout(0x200000000000L)"))
+      assert(
+        Files.readString(native)
+          .contains("#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))")
+      )
+      assert(Files.readString(native).contains("#elif defined(__aarch64__) || defined(_M_ARM64)"))
       for (path <- List(scala, native)) {
         val original = Files.readString(path)
         val _        = Files.writeString(path, original + "stale\n")

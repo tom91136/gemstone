@@ -3115,9 +3115,10 @@ class ExecutionOperandSuite extends Suite {
 
   test("a buffer descriptor in the scratch window addresses the private segment, not guest memory") {
     val memory     = RegionMemory()
+    val scratch    = AddressLayout.AmdgpuScratch + 0x00100000L
     val operations = Vec(
-      Instruction.SMove(0, InstructionSource.Constant(0x00100000L)),
-      Instruction.SMove(1, InstructionSource.Constant(0xbf00L)),
+      Instruction.SMove(0, InstructionSource.Constant(scratch & 0xffffffffL)),
+      Instruction.SMove(1, InstructionSource.Constant(scratch >>> 32)),
       Instruction.SMove(2, InstructionSource.Constant(0x10000L)),
       Instruction.SMove(3, InstructionSource.Constant(0x20ea4688L)),
       Instruction.Store(0, MemoryAddress.Buffer(None, 0, None, 0), 4, false),

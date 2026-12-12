@@ -7,8 +7,9 @@ import java.nio.file.Path
   * below `HostUserLimit` (2^56 covers x86-64 with 5-level paging and aarch64 with 52-bit addresses). An AMDGPU buffer
   * descriptor must address every window inside `[ReservedBase, ReservedLimit)`, inside its 48-bit base, so each host
   * architecture gets a reserved range where its own user address space leaves room: x86-64 4-level user space ends at
-  * 2^47, and a 48-bit aarch64 kernel puts a PIE at 2/3 of 2^48. The native shims reserve the range where a host process
-  * could map it. Every other window starts at or above `HostUserLimit`. Windows are disjoint by construction.
+  * 2^47, a 48-bit aarch64 kernel puts a PIE at 2/3 of 2^48, and arm64 macOS has 47 bits. The native shims reserve the
+  * range where a host process could map it. Every other window starts at or above `HostUserLimit`. Windows are disjoint
+  * by construction.
   */
 object GenerateAddressLayout {
   case class Constant(name: String, value: Long, doc: String)
@@ -25,7 +26,7 @@ object GenerateAddressLayout {
   val TextureTableBase: Long = 0x3800000000000000L
 
   /** The width of every reserved range. */
-  val ReservedSize: Long = 0x800000000000L
+  val ReservedSize: Long = 0x400000000000L
 
   /** x86-64 with 4-level paging: user space ends at 2^47, so the range starts where the host cannot map it. */
   val X86_64: Reserved =
@@ -39,24 +40,33 @@ object GenerateAddressLayout {
       "aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48"
     )
 
+  val DarwinArm64: Reserved =
+    Reserved("DarwinArm64", 0x200000000000L, "arm64 macOS, whose user address space is 47 bits")
+
   /** The reserved range of each host architecture. */
-  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64Linux48)
+  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64Linux48, DarwinArm64)
 
   /** Constants inside a reserved range, as name, offset from its base and doc. */
-  val reservedConstants: Vector[(String, Long, String)] = Vector(
-    ("ReservedBase", 0L, "start of the range the native shims reserve in the host process"),
-    ("ReservedLimit", ReservedSize, "end of the reserved range"),
-    ("AllocationBase", 0x400000000000L, "allocation id n starts at AllocationBase + (n - 1) * AllocationStride"),
-    ("AllocationLimit", ReservedSize, "end of the allocation windows"),
-    ("ProgramBase", 0L, "program id n loads at ProgramBase + n * ProgramStride"),
-    ("ProgramLimit", 0x100000000000L, "end of the program code windows"),
-    ("AmdgpuKernarg", 0x100000000000L, "AMDGPU dispatch kernarg window"),
-    ("AmdgpuDispatch", 0x200000000000L, "AMDGPU dispatch packet window"),
-    ("AmdgpuQueue", 0x300000000000L, "AMDGPU queue window"),
-    ("AmdgpuDispatchLimit", 0x3f0000000000L, "end of the AMDGPU dispatch windows"),
-    ("AmdgpuScratch", 0x3f0000000000L, "AMDGPU private segment window"),
-    ("AmdgpuScratchLimit", 0x3f0080000000L, "end of the AMDGPU private segment window")
-  )
+  val reservedConstants: Vector[(String, Long, String)] = {
+    val programLimit = ReservedSize / 8
+    val dispatch     = ReservedSize / 4
+    val queue        = 3 * ReservedSize / 8
+    val scratch      = ReservedSize / 2 - (1L << 40)
+    Vector(
+      ("ReservedBase", 0L, "start of the range the native shims reserve in the host process"),
+      ("ReservedLimit", ReservedSize, "end of the reserved range"),
+      ("AllocationBase", ReservedSize / 2, "allocation id n starts at AllocationBase + (n - 1) * AllocationStride"),
+      ("AllocationLimit", ReservedSize, "end of the allocation windows"),
+      ("ProgramBase", 0L, "program id n loads at ProgramBase + n * ProgramStride"),
+      ("ProgramLimit", programLimit, "end of the program code windows"),
+      ("AmdgpuKernarg", programLimit, "AMDGPU dispatch kernarg window"),
+      ("AmdgpuDispatch", dispatch, "AMDGPU dispatch packet window"),
+      ("AmdgpuQueue", queue, "AMDGPU queue window"),
+      ("AmdgpuDispatchLimit", scratch, "end of the AMDGPU dispatch windows"),
+      ("AmdgpuScratch", scratch, "AMDGPU private segment window"),
+      ("AmdgpuScratchLimit", scratch + (1L << 31), "end of the AMDGPU private segment window")
+    )
+  }
 
   /** Constants outside every reserved range. */
   val hostConstants: Vector[Constant] = Vector(
@@ -163,7 +173,10 @@ object GenerateAddressLayout {
          |
          |$layouts
          |
-         |  private val host: ReservedLayout = if (PlatformArchitecture.aarch64) Aarch64Linux48 else X86_64
+         |  private val host: ReservedLayout =
+         |    if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
+         |    else if (PlatformArchitecture.aarch64) Aarch64Linux48
+         |    else X86_64
          |
          |$aliases
          |
@@ -194,7 +207,10 @@ object GenerateAddressLayout {
          |
          |namespace gemstone::address {
          |
-         |#if defined(__aarch64__) || defined(_M_ARM64)
+         |#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))
+         |// ${DarwinArm64.doc}
+         |inline constexpr uint64_t ReservedBase = ${hex(DarwinArm64.base)}ull;
+         |#elif defined(__aarch64__) || defined(_M_ARM64)
          |// ${Aarch64Linux48.doc}
          |inline constexpr uint64_t ReservedBase = ${hex(Aarch64Linux48.base)}ull;
          |#else

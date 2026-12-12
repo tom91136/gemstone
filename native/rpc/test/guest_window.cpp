@@ -92,6 +92,14 @@ TEST_CASE("a range beyond the task's address limit is unreachable", "[rpc][guest
   CHECK((result.outcome == Outcome::Unreachable));
 }
 
+#if defined(__APPLE__) && defined(__arm64__)
+TEST_CASE("the Darwin layout range is reserved, not merely unreachable", "[rpc][guest_window]") {
+  const auto &layout = gemstone::guest_window::reserveLayout();
+  REQUIRE(layout);
+  CHECK((layout.outcome == Outcome::Reserved || layout.outcome == Outcome::AlreadyReserved));
+}
+#endif
+
 TEST_CASE("the layout range is reserved or unreachable and forked children keep that", "[rpc][guest_window]") {
   const auto &layout = gemstone::guest_window::reserveLayout();
   REQUIRE(layout);

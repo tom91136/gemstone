@@ -77,37 +77,37 @@ object AddressLayout {
     val reservedBase: Long = base
 
     /** End of the reserved range. */
-    val reservedLimit: Long = base + 0x800000000000L
+    val reservedLimit: Long = base + 0x400000000000L
 
     /** Allocation id n starts at AllocationBase + (n - 1) * AllocationStride. */
-    val allocationBase: Long = base + 0x400000000000L
+    val allocationBase: Long = base + 0x200000000000L
 
     /** End of the allocation windows. */
-    val allocationLimit: Long = base + 0x800000000000L
+    val allocationLimit: Long = base + 0x400000000000L
 
     /** Program id n loads at ProgramBase + n * ProgramStride. */
     val programBase: Long = base
 
     /** End of the program code windows. */
-    val programLimit: Long = base + 0x100000000000L
+    val programLimit: Long = base + 0x80000000000L
 
     /** AMDGPU dispatch kernarg window. */
-    val amdgpuKernarg: Long = base + 0x100000000000L
+    val amdgpuKernarg: Long = base + 0x80000000000L
 
     /** AMDGPU dispatch packet window. */
-    val amdgpuDispatch: Long = base + 0x200000000000L
+    val amdgpuDispatch: Long = base + 0x100000000000L
 
     /** AMDGPU queue window. */
-    val amdgpuQueue: Long = base + 0x300000000000L
+    val amdgpuQueue: Long = base + 0x180000000000L
 
     /** End of the AMDGPU dispatch windows. */
-    val amdgpuDispatchLimit: Long = base + 0x3f0000000000L
+    val amdgpuDispatchLimit: Long = base + 0x1f0000000000L
 
     /** AMDGPU private segment window. */
-    val amdgpuScratch: Long = base + 0x3f0000000000L
+    val amdgpuScratch: Long = base + 0x1f0000000000L
 
     /** End of the AMDGPU private segment window. */
-    val amdgpuScratchLimit: Long = base + 0x3f0080000000L
+    val amdgpuScratchLimit: Long = base + 0x1f0080000000L
   }
 
   /** x86-64 with 4-level paging, whose user space ends at 2^47. */
@@ -116,7 +116,13 @@ object AddressLayout {
   /** aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48. */
   val Aarch64Linux48: ReservedLayout = ReservedLayout(0x210000000000L)
 
-  private val host: ReservedLayout = if (PlatformArchitecture.aarch64) Aarch64Linux48 else X86_64
+  /** arm64 macOS, whose user address space is 47 bits. */
+  val DarwinArm64: ReservedLayout = ReservedLayout(0x200000000000L)
+
+  private val host: ReservedLayout =
+    if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
+    else if (PlatformArchitecture.aarch64) Aarch64Linux48
+    else X86_64
 
   /** Start of the range the native shims reserve in the host process. */
   val ReservedBase = host.reservedBase

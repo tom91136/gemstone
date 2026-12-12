@@ -42,9 +42,8 @@ Reservation reserve(uint64_t base, uint64_t size) {
     }
     case platform::ReserveOutcome::Unreachable: return {.outcome = Outcome::Unreachable, .error = {}};
     case platform::ReserveOutcome::Limited:
-      return failure(describe(base, size) + " cannot be reserved: " + result.error + " (" + addressSpaceLimit() + ")");
     case platform::ReserveOutcome::Failed:
-      return failure(describe(base, size) + " cannot be probed: " + result.error + " (" + addressSpaceLimit() + ")");
+      return failure(describe(base, size) + " cannot be reserved: " + result.error + " (" + addressSpaceLimit() + ")");
   }
   return failure(describe(base, size) + " cannot be reserved");
 }

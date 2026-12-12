@@ -33,8 +33,16 @@ class AddressLayoutSuite extends Suite {
     assert(AddressLayout.Aarch64Linux48.reservedLimit <= pieFloor)
   }
 
+  test("the Darwin arm64 reserved layout stays inside the 47-bit address space") {
+    val DarwinTaskSize: Long = 1L << 47
+    assert(AddressLayout.DarwinArm64.reservedLimit <= DarwinTaskSize)
+  }
+
   test("the host selects the layout of its architecture") {
-    val expected = if (PlatformArchitecture.aarch64) AddressLayout.Aarch64Linux48 else AddressLayout.X86_64
+    val expected =
+      if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) AddressLayout.DarwinArm64
+      else if (PlatformArchitecture.aarch64) AddressLayout.Aarch64Linux48
+      else AddressLayout.X86_64
     assertEquals(AddressLayout.ReservedBase, expected.reservedBase)
     assertEquals(AddressLayout.ReservedLimit, expected.reservedLimit)
   }
