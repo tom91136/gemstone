@@ -316,8 +316,16 @@ class ArchitectureSuite extends Suite {
     assertEquals(latency.l2.map(_.source.kind), Some("published"))
     assertEquals(latency.dram.source.kind, "published")
     assert(latency.dram.source.detail.contains("RTX 5080"))
-    assertEquals(latency.shared.source.kind, "estimate")
-    assertEquals(latency.l1.map(_.source.kind), Some("estimate"))
+  }
+
+  test("sm_120 shared and l1 latency are the probe on the RTX 5070 Laptop") {
+    val latency = Architecture.sm120.latency
+    assertEqualsDouble(latency.shared.value, 34.0, 0.5)
+    assertEqualsDouble(latency.l1.fold(0.0)(_.value), 43.97, 0.5)
+    assertEquals(latency.shared.source.kind, "probed")
+    assertEquals(latency.l1.map(_.source.kind), Some("probed"))
+    assert(latency.shared.source.detail.contains("RTX 5070 Laptop"), latency.shared.source.detail)
+    assert(latency.l1.exists(_.source.detail.contains("RTX 5070 Laptop")))
   }
 
   test("sm_121 l2 and dram latency are estimates naming the RTX 5080") {
@@ -579,6 +587,25 @@ class ArchitectureSuite extends Suite {
       assertEquals(shared.source.kind, "probed")
       assert(shared.source.detail.startsWith("profile_timing.hip"), shared.source.detail)
       assert(shared.source.detail.contains(card), shared.source.detail)
+    }
+  }
+
+  test("probed RDNA global-load tiers name the card and the probe") {
+    val expected = Vec(
+      Architecture.gfx1010 -> (126.3, 374.77, 391.89, "AMD BC-250"),
+      Architecture.gfx1034 -> (106.03, 301.93, 657.51, "AMD Radeon RX 6550M")
+    )
+    expected.foreach { case (architecture, (l1, l2, dram, card)) =>
+      val latency = architecture.latency
+      assertEqualsDouble(latency.l1.fold(0.0)(_.value), l1, 0.5)
+      assertEqualsDouble(latency.l2.fold(0.0)(_.value), l2, 0.5)
+      assertEqualsDouble(latency.dram.value, dram, 0.5)
+      assertEquals(latency.l1.map(_.source.kind), Some("probed"))
+      assertEquals(latency.l2.map(_.source.kind), Some("probed"))
+      assertEquals(latency.dram.source.kind, "probed")
+      Vec(latency.l1, latency.l2).foreach(tier => assert(tier.exists(_.source.detail.contains(card)), card))
+      assert(latency.dram.source.detail.contains(card), card)
+      assert(latency.dram.source.detail.startsWith("latency_tiers.hip"), latency.dram.source.detail)
     }
   }
 

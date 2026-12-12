@@ -841,11 +841,15 @@ object Architecture {
   )
 
   private val consumerBlackwellLatency = {
-    val shared = Source.Estimate(
-      "no published consumer Blackwell measurement; the RTX 4090 row of Luo et al. as an Ada-class order of magnitude"
+    val probed = Source.Probed(
+      "profile_timing.cu, one warp: dependent LDS read chain and a cache-resident global load, min of 5 launches, " +
+        "2026-12-12: 34.00 LDS cycles at stride 1, 43.97 cycles for one global load",
+      "RTX 5070 Laptop GPU, sm_120, sora-framework16",
+      "NVIDIA 620.73.04",
+      "CUDA 13.3, nvcc"
     )
     def cited(value: Double) = published(jarmusch, "GeForce RTX 5080")(value)
-    Latency(Sourced(30.1, shared), Some(Sourced(43.4, shared)), Some(cited(358)), cited(876.7))
+    Latency(Sourced(34.0, probed), Some(Sourced(43.97, probed)), Some(cited(358)), cited(876.7))
   }
 
   val sm120: Architecture = Architecture(
@@ -1401,15 +1405,40 @@ object Architecture {
     "HIP 7.2.53211, clang 22.0.0.rocm"
   )
 
+  private val z16Gfx1034Tiers = Source.Probed(
+    "latency_tiers.hip, one lane pointer chase over a permutation cycle, 4096 hops, five launches each starting " +
+      "further along the cycle, min of 5: L1 106 at 4 and 8 KiB; L2 302 at 512 KiB, half of the 1 MiB L2; DRAM " +
+      "658 at 64 MiB, past the 16 MiB infinity cache",
+    "AMD Radeon RX 6550M, gfx1034, 16 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
   val gfx1034: Architecture = {
     val base = rdna2("gfx1034")
-    base.copy(latency = base.latency.copy(shared = Sourced(49.0, z16Gfx1034Lds)))
+    base.copy(
+      latency = Latency(
+        Sourced(49.0, z16Gfx1034Lds),
+        Some(Sourced(106.03, z16Gfx1034Tiers)),
+        Some(Sourced(301.93, z16Gfx1034Tiers)),
+        Sourced(657.51, z16Gfx1034Tiers)
+      )
+    )
   }
   val gfx1035: Architecture = rdna2("gfx1035")
 
   private val bc250Lds = Source.Probed(
     "profile_timing.hip on one wave32: dependent LDS read chain over 4096 hops, min of 5 launches, 2026-12-11: " +
       "52.02 cycles at stride 1 and 33, 83.00 at stride 32 (32 banks)",
+    "AMD BC-250, gfx1010, 40 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val bc250Tiers = Source.Probed(
+    "latency_tiers.hip, one lane pointer chase over a permutation cycle, 4096 hops, five launches each starting " +
+      "further along the cycle, min of 5: L1 126 at 4 to 16 KiB; L2 375 at 2 MiB, half of the 4 MiB L2; DRAM 392 " +
+      "from 4 to 64 MiB, the final plateau",
     "AMD BC-250, gfx1010, 40 compute units",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1431,7 +1460,12 @@ object Architecture {
           )
         )
       ),
-      latency = base.latency.copy(shared = Sourced(52.02, bc250Lds))
+      latency = Latency(
+        Sourced(52.02, bc250Lds),
+        Some(Sourced(126.3, bc250Tiers)),
+        Some(Sourced(374.77, bc250Tiers)),
+        Sourced(391.89, bc250Tiers)
+      )
     )
   }
 
