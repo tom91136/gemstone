@@ -25,7 +25,14 @@ class ProfileSuite extends Suite {
   private val buffer  = AllocationId(1L)
   private val base    = RegionMemory.Base
 
-  private case class Access(lane: Int, space: Space, kind: AccessKind, address: Long, bytes: Int) derives CanEqual
+  private case class Access(
+      lane: Int,
+      space: Space,
+      kind: AccessKind,
+      address: Long,
+      bytes: Int,
+      scalar: Boolean = false
+  ) derives CanEqual
 
   private class Result(val stream: ProfileStream) extends ProfileStream.Visitor {
     val issues: mutable.ArrayBuffer[ProfileStream.Issue]         = mutable.ArrayBuffer.empty
@@ -35,8 +42,15 @@ class ProfileSuite extends Suite {
 
     override def issue(issue: ProfileStream.Issue): Unit = issues += issue
 
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
-      accesses += Access(lane, space, kind, address, bytes)
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit =
+      accesses += Access(lane, space, kind, address, bytes, scalar)
 
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       async += ((lane, kind, target, bytes))
@@ -218,7 +232,39 @@ class ProfileSuite extends Suite {
 
   test("a scalar load reports one read from the wave's first lane") {
     val result = run("s_load_dwordx2 s[8:9], s[2:3], 0x10\ns_waitcnt lgkmcnt(0)")
-    assertEquals(result.accesses.toVector, Vector(Access(0, Space.Global, AccessKind.Read, base + 0x10, 8)))
+    assertEquals(result.accesses.toVector, Vector(Access(0, Space.Global, AccessKind.Read, base + 0x10, 8, true)))
+  }
+
+  test("a scalar load then s_waitcnt lgkmcnt(0) blocks the replay") {
+    val result = run("s_load_dwordx2 s[8:9], s[2:3], 0x10\ns_waitcnt lgkmcnt(0)")
+    val timing = TimingReplay.replay(result.stream, Architecture.gfx1030)
+    assert(
+      timing.counters.stalls.getOrElse(TimingReplay.Stall.AsyncWait, 0L) > 0L,
+      timing.counters.stalls.toString
+    )
+  }
+
+  test("a scalar load on GFX12 blocks the replay on kmcnt") {
+    val result = run(
+      "s_load_b64 s[8:9], s[2:3], 0x10\ns_wait_kmcnt 0\ns_mov_b32 s10, s8",
+      target = Target("gfx1200"),
+      threads = 32
+    )
+    val timing = TimingReplay.replay(result.stream, Architecture.gfx1200)
+    assert(
+      timing.counters.stalls.getOrElse(TimingReplay.Stall.AsyncWait, 0L) > 0L,
+      timing.counters.stalls.toString
+    )
+  }
+
+  test("a scalar load on GFX12 does not block the replay on dscnt") {
+    val result = run(
+      "s_load_b64 s[8:9], s[2:3], 0x10\ns_wait_dscnt 0\ns_mov_b32 s10, s8",
+      target = Target("gfx1200"),
+      threads = 32
+    )
+    val timing = TimingReplay.replay(result.stream, Architecture.gfx1200)
+    assertEquals(timing.counters.stalls.getOrElse(TimingReplay.Stall.AsyncWait, 0L), 0L)
   }
 
   test("an LDS store reports the offset within the workgroup's window") {

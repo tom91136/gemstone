@@ -151,10 +151,10 @@ Overlap analysis is reported by `TimingReport`: the async overlap ratio (cycles 
 
 Validated by timing rather than Nsight Compute: ncu 2022.1.1 on this host does not support sm_89 (`--list-chips` has no AD106, and profiling fails with "Profiling is not supported on device 0"), and no newer ncu is installed. `TimingValidationSuite` runs two one-warp cp.async pipelines in the VM (512 bytes into shared plus 32 FFMAs on the copied value per round) and compares the replay with `clock64` rows measured on the RTX 4060 Ti: 134.04 cycles per round serial and 95.04 overlapped. The replay reproduces their ranking and ranks the double buffer's overlap ratio above the serial pipeline's, and its serial-over-overlapped ratio is checked against the measured one at the 25 percent tolerance. Absolute cycles are low because the asynchronous copy engine is modelled with the L1 latency floor and the compute block issues one instruction per cycle; that gap is recorded here rather than fitted.
 
+A try-wait's timeout operand is carried from the PTX form through VMIR, the machine algebra and the observation, so the replay bounds the wait and counts the timeout (`ProfileSuite`'s "a try_wait timeout bounds the replay's wait"). Scalar memory accesses are recorded as scalar in the observation and the stream, so the replay counts them against the wait counter the target uses: LGKM through RDNA 3 and KM from GFX12 (`ProfileSuite`'s "a scalar load then s_waitcnt lgkmcnt(0) blocks the replay" and "a scalar load on GFX12 blocks the replay on kmcnt").
+
 Open in this phase:
-- `mbarrier.try_wait`'s timeout operand is parsed by the PTX frontend but not carried into VMIR, so the VM cannot record it. The stream and the replay already carry a `Timeout` record and model a bounded wait (`TimingReplaySuite`), but nothing emits it until the operand is threaded through the form, VMIR, the machine algebra and observation.
-- `Architecture.issueOrder` is read by the replay. `branchRedirect`, `pipeRestart` and `waveIssueCycles` stay unused there: the recorded stream does not mark back-edges, loop extents or waves, so only the static block analysis can apply them.
-- The wait-counter classes come from one enum in `LaunchObserver`, but the AMDGPU VM reports scalar memory accesses as vector global accesses, so an `s_waitcnt lgkmcnt(0)` after a scalar load does not block the replay although it does on hardware. Telling them apart needs a scalar-access fact in the observation and the stream.
+- `Architecture.issueOrder` is read by the replay. `branchRedirect`, `pipeRestart` and `waveIssueCycles` stay unused there: the stream has the dynamic issue order per subgroup and the control-flow graph with each instruction's address, but no per-issue branch outcome, so a taken back-edge is only inferable by comparing consecutive addresses (and instructions need not record one); it has no loop-trip boundary for a pipe restart's first-result gate; and `waveIssueCycles` has no consumer or documented unit to apply.
 
 ### F5: more architectures and polish
 
@@ -186,9 +186,9 @@ Every place where the F0 to F4 model departs from the hardware, one sentence eac
 - A finding's cycles come from the architecture's throughput bound rather than from the replay, so they are an upper-bound estimate of the cycles the resource spends.
 - The replay's scheduler is round robin over ready units per partition rather than the hardware's exact policy, so only rankings and relative magnitudes are claimed.
 - The asynchronous copy engine is modelled with the L1 latency floor and the compute block issues one instruction per cycle, so absolute replay cycles are low; the gap is recorded rather than fitted.
-- `Architecture.issueOrder` is the only front-end control the replay uses, while `branchRedirect`, `pipeRestart` and `waveIssueCycles` apply only in the static block analysis, because the recorded stream marks no back-edges, loop extents or waves.
-- `mbarrier.try_wait`'s timeout operand is parsed but not carried into VMIR, so the replay models a bounded wait that nothing emits yet.
-- Wait counters come from one `LaunchObserver` enum, so the AMDGPU VM reports scalar memory accesses as vector global ones, and an `s_waitcnt lgkmcnt(0)` after a scalar load does not block the replay.
+- `Architecture.issueOrder` is the only front-end control the replay uses, while `branchRedirect` and `pipeRestart` apply only in the static block analysis, because the recorded stream marks no back-edges, loop extents or waves; `waveIssueCycles` is read by nothing.
+- Wait counters come from one `LaunchObserver` enum and are assigned from each access's space, kind and scalar flag rather than from the backend's own counter bookkeeping.
+- A try-wait's timeout hint is a suspend time in nanoseconds in PTX, while the replay treats it as cycles, so only the presence and relative size of a bounded wait are modelled.
 - Warp-state sampling validation is unavailable because ncu 2022.1.1 predates sm_89, so F4 is validated by timing cp.async pipelines against `clock64` rows on the RTX 4060 Ti at a 25 percent tolerance.
 - The memory model serves a request at a fixed tier latency plus a bandwidth-limited service time, not a queueing model of the memory system.
 

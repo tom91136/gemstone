@@ -50,9 +50,16 @@ object LaunchObserver {
       first.controlFlowLost(kernel)
       second.controlFlowLost(kernel)
     }
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit = {
-      first.access(lane, space, kind, address, bytes)
-      second.access(lane, space, kind, address, bytes)
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit = {
+      first.access(lane, space, kind, address, bytes, scalar)
+      second.access(lane, space, kind, address, bytes, scalar)
     }
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit = {
       first.asynchronous(lane, kind, target, bytes)
@@ -148,14 +155,16 @@ trait LaunchObserver derives CanEqual {
     * next. `lane` is the lane's index within its workgroup; `space` is the space the access resolved to, never
     * [[Space.Generic]], and `address` is in that space's own addressing. PTX `ld.param` reads report
     * [[Space.Constant]]; SASS constant-bank operands record no access. The profiler's global and shared models ignore
-    * that space.
+    * that space. `scalar` holds where the access is a scalar instruction's, shared by the whole wave rather than issued
+    * per lane.
     */
   def access(
       @unused lane: Int >= 0,
       @unused space: Space,
       @unused kind: LaunchObserver.AccessKind,
       @unused address: Long,
-      @unused bytes: Int >= 0
+      @unused bytes: Int >= 0,
+      @unused scalar: Boolean = false
   ): Unit = ()
 
   /** Called for each step of asynchronous work a lane makes, between [[instruction]] for its issue and the next. */

@@ -178,7 +178,14 @@ object Profiler {
       group
     }
 
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit =
       current.get(lane).foreach { held =>
         val ordinal = held.ordinal
         held.ordinal = ordinal + 1

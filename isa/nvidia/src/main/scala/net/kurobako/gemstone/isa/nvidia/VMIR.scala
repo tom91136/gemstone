@@ -1676,7 +1676,8 @@ private[isa] object VMIR {
         address: Value,
         phase: Value,
         parity: Boolean,
-        blocking: Boolean = true
+        blocking: Boolean = true,
+        timeout: Option[Value] = None
     )
     case MBarrierInvalidate(address: Value)
 

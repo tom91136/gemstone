@@ -992,11 +992,20 @@ private[isa] class VMMachineOps(val context: VMContext)
     }
   }
 
-  inline def mbarrierTest(lane: WorkgroupLane, barrier: Long, phase: Long, blocking: Boolean, parity: Boolean)(
-      inline next: Long => Flow[Unit]
-  ): Flow[Unit] = {
+  inline def mbarrierTest(
+      lane: WorkgroupLane,
+      barrier: Long,
+      phase: Long,
+      blocking: Boolean,
+      parity: Boolean,
+      timeout: Option[Long]
+  )(inline next: Long => Flow[Unit]): Flow[Unit] = {
     if (blocking)
       VMObservation.barrier(context, lane, AsyncKind.Wait, barrier, if (parity) phase else MBarrier.tokenParity(phase))
+    timeout match {
+      case Some(hint) => VMObservation.barrier(context, lane, AsyncKind.Timeout, barrier, hint)
+      case None       => ()
+    }
     VMMachineOps.mbarrierTest(context, barrier, phase, parity) match {
       case Left(fault)     => Left(fault)
       case Right(complete) =>

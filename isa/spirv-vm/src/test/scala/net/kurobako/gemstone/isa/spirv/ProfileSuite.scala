@@ -34,7 +34,8 @@ class ProfileSuite extends Suite {
         space: Space,
         kind: LaunchObserver.AccessKind,
         address: Long,
-        bytes: Int >= 0
+        bytes: Int >= 0,
+        scalar: Boolean
     ): Unit =
       accesses += ((current, (lane.raw, space, kind, address, bytes.raw)))
 

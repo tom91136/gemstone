@@ -104,7 +104,14 @@ object BlockAnalysis {
     private var current                                  = Option.empty[Long]
     override def issue(issue: ProfileStream.Issue): Unit =
       current = stream.instructions(issue.instruction).address.map(_.raw)
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit =
       if (space != Space.Constant && bytes > 0) current.foreach { at =>
         touched(
           per.getOrElseUpdate(at, new java.util.TreeMap[Long, Long]()),

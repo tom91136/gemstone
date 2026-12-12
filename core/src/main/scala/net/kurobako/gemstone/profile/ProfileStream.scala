@@ -44,14 +44,23 @@ object ProfileStream {
 
   /** The facts of a launch in the order its units issued them, as a [[ProfileRecorder]] saw them. */
   trait Visitor {
-    def issue(issue: Issue): Unit                                                                    = ()
-    def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit = ()
-    def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit               = ()
-    def transition(event: MachineEvent): Unit                                                        = ()
+    def issue(issue: Issue): Unit = ()
+
+    def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean = false
+    ): Unit = ()
+
+    def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit = ()
+    def transition(event: MachineEvent): Unit                                          = ()
   }
 
   private val Magic            = 0x47454d50524f4631L
-  private[profile] val Version = 7
+  private[profile] val Version = 8
 
   private val spaces = Space.values
   private val kinds  = AccessKind.values
@@ -267,13 +276,14 @@ class ProfileStream private (
           (header & BeginsBit) != 0L
         )
       )
-    case AccessTag =>
+    case AccessTag | ScalarAccessTag =>
       visitor.access(
         ((header >>> 9) & 0x7fffffL).toInt.unsafe,
         spaces(((header >>> 4) & 0x7L).toInt),
         kinds(((header >>> 7) & 0x3L).toInt),
         records(at + 1),
-        (header >>> 32).toInt.unsafe
+        (header >>> 32).toInt.unsafe,
+        (header & 0xfL) == ScalarAccessTag
       )
     case AsyncTag =>
       visitor.asynchronous(

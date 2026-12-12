@@ -46,8 +46,11 @@ object TimingReplay {
     case Barrier
   }
 
-  /** One request of a recorded issue: the lanes that accessed together, by space and kind. */
-  case class Access(space: Space, kind: AccessKind, addresses: Vec[Long], bytes: Vec[Int]) derives CanEqual
+  /** One request of a recorded issue: the lanes that accessed together, by space and kind, and whether a scalar
+    * instruction made it for the whole wave.
+    */
+  case class Access(space: Space, kind: AccessKind, addresses: Vec[Long], bytes: Vec[Int], scalar: Boolean = false)
+      derives CanEqual
 
   /** An asynchronous step of a recorded issue, aggregated over the lanes that reported the same one. */
   case class AsyncStep(kind: AsyncKind, target: Long, bytes: Long) derives CanEqual
@@ -241,7 +244,7 @@ object TimingReplay {
   private final class Demand(val resource: Int, val cycles: Long, val source: Architecture.Source)
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private final class Request(val space: Space, val kind: AccessKind) {
+  private final class Request(val space: Space, val kind: AccessKind, val scalar: Boolean) {
     var count                  = 0
     var addresses: Array[Long] = Array.ofDim(32)
     var bytes: Array[Int]      = Array.ofDim(32)
@@ -261,15 +264,16 @@ object TimingReplay {
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class Collect extends ProfileStream.Visitor {
     private val built = mutable.LinkedHashMap.empty[(Coordinates, Int), mutable.ArrayBuffer[Step]]
-    private val requests: mutable.LinkedHashMap[(Int, Space, AccessKind), Request] = mutable.LinkedHashMap.empty
-    private val async: mutable.ArrayBuffer[AsyncStep]                              = mutable.ArrayBuffer.empty
-    private val ordinals                                                           = mutable.HashMap.empty[Int, Int]
-    private var current: Option[(Coordinates, Int)]                                = None
-    private var park: Option[MachineUnit.Reason]                                   = None
-    private var instruction                                                        = 0
-    private var lanes                                                              = 0
-    private var issued                                                             = 0L
-    private var begins                                                             = true
+    private val requests: mutable.LinkedHashMap[(Int, Space, AccessKind, Boolean), Request] =
+      mutable.LinkedHashMap.empty
+    private val async: mutable.ArrayBuffer[AsyncStep] = mutable.ArrayBuffer.empty
+    private val ordinals                              = mutable.HashMap.empty[Int, Int]
+    private var current: Option[(Coordinates, Int)]   = None
+    private var park: Option[MachineUnit.Reason]      = None
+    private var instruction                           = 0
+    private var lanes                                 = 0
+    private var issued                                = 0L
+    private var begins                                = true
 
     def units: Vector[((Coordinates, Int), Vec[Step])] =
       built.toVector.map((key, steps) => (key, Vec.from(steps)))
@@ -280,7 +284,8 @@ object TimingReplay {
           request.space,
           request.kind,
           Vec.from(request.addresses.take(request.count)),
-          Vec.from(request.bytes.take(request.count))
+          Vec.from(request.bytes.take(request.count)),
+          request.scalar
         )
       )
       built.getOrElseUpdate(key, mutable.ArrayBuffer.empty) += Step(
@@ -308,10 +313,17 @@ object TimingReplay {
       issue.lanes.foreach(lane => ordinals(lane.raw) = 0)
     }
 
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit = {
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit = {
       val ordinal = ordinals.getOrElse(lane.raw, 0)
       ordinals(lane.raw) = ordinal + 1
-      requests.getOrElseUpdate((ordinal, space, kind), Request(space, kind)).add(address, bytes)
+      requests.getOrElseUpdate((ordinal, space, kind, scalar), Request(space, kind, scalar)).add(address, bytes)
     }
 
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
@@ -675,13 +687,18 @@ object TimingReplay {
           buffers += ((access.addresses.min, access.addresses.max))
       }
 
-    def counterClass(access: Access): Option[WaitCounter] = access.space match {
-      case Space.Shared   => Some(WaitCounter.Lgkm)
-      case Space.Global   => Some(if (access.kind == AccessKind.Read) WaitCounter.Vm else WaitCounter.Vs)
-      case Space.Local    => Some(WaitCounter.Vm)
-      case Space.Constant => None
-      case _              => Some(WaitCounter.Vm)
-    }
+    def counterClass(access: Access): Option[WaitCounter] =
+      if (access.scalar) {
+        architecture.scalarCounter.foreach(value => sources += value.source)
+        Some(architecture.scalarCounter.fold(WaitCounter.Lgkm)(_.value))
+      } else
+        access.space match {
+          case Space.Shared   => Some(WaitCounter.Lgkm)
+          case Space.Global   => Some(if (access.kind == AccessKind.Read) WaitCounter.Vm else WaitCounter.Vs)
+          case Space.Local    => Some(WaitCounter.Vm)
+          case Space.Constant => None
+          case _              => Some(WaitCounter.Vm)
+        }
 
     def issue(warp: Warp, t: Long): Unit = {
       val step        = warp.current

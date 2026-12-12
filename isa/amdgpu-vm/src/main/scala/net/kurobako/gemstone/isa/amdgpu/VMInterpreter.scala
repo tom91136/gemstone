@@ -4936,8 +4936,9 @@ private object VMInterpreter {
         space: Space,
         kind: LaunchObserver.AccessKind,
         address: Long,
-        bytes: Int
-    ): Unit = observer.access(workgroupLane(lane), space, kind, address, bytes.unsafe[Int >= 0])
+        bytes: Int,
+        scalar: Boolean = false
+    ): Unit = observer.access(workgroupLane(lane), space, kind, address, bytes.unsafe[Int >= 0], scalar)
 
     /** Reports an access to where `located` resolved it, which a discarded one does not reach. */
     private def raced(lane: Lane, kind: LaunchObserver.AccessKind, offset: Long, bytes: Int): Unit =
@@ -5072,7 +5073,7 @@ private object VMInterpreter {
     ): Unit = {
       if (barriers.global != null) racedGlobal(0, kind, at, bytes.toInt)
       if (barriers.globalInit != null && !overwrites) globalRead(0, kind, at, bytes.toInt)
-      observer.observed(emit(_, 0, Space.Global, kind, at, bytes.toInt))
+      observer.observed(emit(_, 0, Space.Global, kind, at, bytes.toInt, scalar = true))
     }
 
     /** A scalar wait reports each counter it constrains from the wave's first lane, as scalar accesses are. */

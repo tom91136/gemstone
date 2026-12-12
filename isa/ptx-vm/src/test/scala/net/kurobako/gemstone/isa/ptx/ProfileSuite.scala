@@ -15,7 +15,14 @@ import scala.collection.mutable
 class ProfileSuite extends Suite {
   private val base = RegionMemory.Base
 
-  private case class Seen(lane: Int, space: Space, kind: AccessKind, address: Long, bytes: Int) derives CanEqual
+  private case class Seen(
+      lane: Int,
+      space: Space,
+      kind: AccessKind,
+      address: Long,
+      bytes: Int,
+      scalar: Boolean = false
+  ) derives CanEqual
   private case class Step(lane: Int, kind: AsyncKind, target: Long, bytes: Long) derives CanEqual
 
   private class Result(val stream: ProfileStream) extends ProfileStream.Visitor {
@@ -24,8 +31,15 @@ class ProfileSuite extends Suite {
     val steps: mutable.ArrayBuffer[Step]                 = mutable.ArrayBuffer.empty
 
     override def issue(issue: ProfileStream.Issue): Unit = issues += issue
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
-      accesses += Seen(lane, space, kind, address, bytes)
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit =
+      accesses += Seen(lane, space, kind, address, bytes, scalar)
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       steps += Step(lane, kind, target, bytes)
     stream.foreach(this)
@@ -385,7 +399,9 @@ class ProfileSuite extends Suite {
     )
     val barrier = 256L
     assertEquals(
-      result.steps.toVector.filter(step => step.kind != AsyncKind.Wait && step.kind != AsyncKind.Init),
+      result.steps.toVector.filter(step =>
+        step.kind != AsyncKind.Wait && step.kind != AsyncKind.Init && step.kind != AsyncKind.Timeout
+      ),
       Vector(
         Step(0, AsyncKind.Transfer, barrier, 256L),
         Step(0, AsyncKind.Arrival, barrier, 1L),
@@ -395,6 +411,9 @@ class ProfileSuite extends Suite {
     val waits = result.steps.toVector.filter(_.kind eq AsyncKind.Wait)
     assertEquals(waits.map(_.lane).toSet, (0 until 64).toSet)
     assertEquals(waits.map(step => (step.target, step.bytes)).distinct, Vector((barrier, 0L)))
+    val timeouts = result.steps.toVector.filter(_.kind eq AsyncKind.Timeout)
+    assertEquals(timeouts.map(_.lane).toSet, (0 until 64).toSet)
+    assertEquals(timeouts.map(step => (step.target, step.bytes)).distinct, Vector((barrier, 1000L)))
   }
 
   test("cp.async groups commit and wait by count, bulk groups in their own class") {
@@ -469,6 +488,25 @@ class ProfileSuite extends Suite {
     )
     val timing = TimingReplay.replay(result.stream, Architecture.sm89)
     assert(!timing.counters.truncated)
+  }
+
+  test("a try_wait timeout bounds the replay's wait") {
+    val result = run(
+      """setp.eq.u32 %p0, %r0, 0;
+        |@%p0 mbarrier.init.shared::cta.b64 [bar], 1;
+        |fence.mbarrier_init.release.cluster;
+        |bar.sync 0;
+        |mbarrier.try_wait.parity.shared::cta.b64 %p1, [bar], 0, 100;""".stripMargin,
+      declarations = ".shared .align 8 .b64 bar;",
+      target = "sm_80"
+    )
+    assertEquals(
+      result.steps.toVector.filter(_.kind == AsyncKind.Timeout).map(step => (step.target, step.bytes)).distinct,
+      Vector((0L, 100L))
+    )
+    val timing = TimingReplay.replay(result.stream, Architecture.sm89, limit = 1000L)
+    assert(!timing.counters.truncated)
+    assertEquals(timing.counters.timeouts, 1L)
   }
 
   test("a PTX launch reports static and dynamic shared bytes with no registers") {

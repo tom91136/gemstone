@@ -23,7 +23,14 @@ class ProfileSuite extends Suite {
     val steps: mutable.ArrayBuffer[Step]                 = mutable.ArrayBuffer.empty
 
     override def issue(issue: ProfileStream.Issue): Unit = issues += issue
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit =
       accesses += Seen(lane, space, kind, address, bytes)
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       steps += Step(lane, kind, target, bytes)

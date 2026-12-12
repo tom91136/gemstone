@@ -2,6 +2,7 @@ package net.kurobako.gemstone.profile
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.string.*
+import net.kurobako.gemstone.vm.LaunchObserver.WaitCounter
 
 // each row pins a distinct chip with its own limits and citation; the shared column is a published measurement
 @SuppressWarnings(Array("bonsai:near-duplicate-code", "bonsai:constant-argument"))
@@ -1599,10 +1600,15 @@ object Architecture {
   private val unsourcedFp64 =
     Source.Estimate("no source read for this part; 8.0 is the RDNA2 value carried over, not checked")
 
+  private val gfx12ScalarCounter = Source.Estimate(
+    "GFX12's scalar memory waits on s_wait_kmcnt; s_wait_dscnt covers LDS"
+  )
+
   val gfx1200: Architecture = gfx1150
     .derived("gfx1200", "RDNA4 keeps the RDNA3 WGP, L0 line, and LDS; the VGPR file grows 1.5x and WMMA doubles")
     .copy(
       limits = rdnaLimits(64, 49152, 768, "gfx12"),
+      scalarCounter = Some(Sourced(WaitCounter.Km, gfx12ScalarCounter)),
       throughput = gfx1150.throughput.copy(
         fp64 = Sourced(8.0, unsourcedFp64),
         tensor = Sourced(
@@ -1650,6 +1656,7 @@ object Architecture {
         reservedShared = Sourced(0, llvm("no per-workgroup LDS reservation")),
         sharedGranule = Sourced(2048, llvm("getLdsDwGranularity, 512 dwords"))
       ),
+      scalarCounter = Some(Sourced(WaitCounter.Km, gfx12ScalarCounter)),
       throughput = gfx1150.throughput.copy(
         fp64 = Sourced(8.0, unsourcedFp64),
         fma = Sourced(128.0, gfx1250Estimate),
@@ -1775,6 +1782,10 @@ case class Architecture(
     waveIssueCycles: Option[Architecture.Sourced[Double]] = None,
     branchRedirect: Option[Architecture.Sourced[Int]] = None,
     issueOrder: Option[Architecture.Sourced[Architecture.IssueOrder]] = None,
+    /** The wait counter a scalar memory access increments, where it is not LGKM: GFX12's scalar memory waits on
+      * `s_wait_kmcnt`.
+      */
+    scalarCounter: Option[Architecture.Sourced[WaitCounter]] = None,
     /** Cycles a pipe cannot start a loop trip after its first result, when one warp per partition is resident; the
       * partitions sharing the pipe split it.
       */
@@ -1845,6 +1856,7 @@ case class Architecture(
       waveIssueCycles = waveIssueCycles.map(inherit(_)),
       branchRedirect = branchRedirect.map(inherit(_)),
       issueOrder = issueOrder.map(inherit(_)),
+      scalarCounter = scalarCounter.map(inherit(_)),
       pipeRestart = pipeRestart.view.mapValues(inherit(_)).toMap,
       fetchLine = fetchLine.map(inherit(_)),
       lineRedirect = lineRedirect.map(inherit(_)),

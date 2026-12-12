@@ -424,8 +424,8 @@ object RegisterUses {
         writeRegister(destination); readValue(token)
       case Instruction.MBarrierTransaction(address, bytes, _) =>
         readValues(Vec(address, bytes))
-      case Instruction.MBarrierTest(destination, address, phase, _, _) =>
-        writePredicate(destination); readValues(Vec(address, phase))
+      case Instruction.MBarrierTest(destination, address, phase, _, _, timeout) =>
+        writePredicate(destination); readValues(Vec(address, phase) ++ Vec.from(timeout))
       case Instruction.MBarrierInvalidate(address) =>
         readValue(address)
       case Instruction.AsyncCommit(_) =>

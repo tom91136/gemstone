@@ -109,15 +109,16 @@ private object VMAsyncCompiler {
         Some(transaction(address, count, complete = true))
       case Form.MbarrierTestWait(destination, None, address, phase)
           if mbarrierForm(Modifier.TestWait, Modifier.Parity, Modifier.B64) =>
-        Some(test(destination, address, phase, blocking = false, has(Modifier.Parity)))
+        Some(test(destination, address, phase, blocking = false, has(Modifier.Parity), None))
       case Form.MbarrierTryWait(
             completion = destination,
             reportValue = None,
             barrierAddr = address,
-            stateOrPhase = phase
+            stateOrPhase = phase,
+            timeHint = timeout
           )
           if mbarrierForm(Modifier.TryWait, Modifier.Parity, Modifier.B64) =>
-        Some(test(destination, address, phase, blocking = true, has(Modifier.Parity)))
+        Some(test(destination, address, phase, blocking = true, has(Modifier.Parity), timeout))
       case Form.MbarrierPendingCount(destination, state) =>
         Some((scope.register(destination), scope.value(state)).mapN(VMIR.Instruction.MBarrierPending(_, _)))
       case Form.CpAsyncMbarrierArrive(address) =>
@@ -428,11 +429,16 @@ private object VMAsyncCompiler {
   private def transaction(address: Operand, count: Operand, complete: Boolean)(using scope: Scope): Lowered =
     (scope.address(address), scope.value(count)).mapN(VMIR.Instruction.MBarrierTransaction(_, _, complete))
 
-  private def test(destination: Operand, address: Operand, phase: Operand, blocking: Boolean, parity: Boolean)(using
-      scope: Scope
-  ): Lowered =
-    (scope.predicate(destination), scope.address(address), scope.value(phase))
-      .mapN(VMIR.Instruction.MBarrierTest(_, _, _, parity, blocking))
+  private def test(
+      destination: Operand,
+      address: Operand,
+      phase: Operand,
+      blocking: Boolean,
+      parity: Boolean,
+      timeout: Option[Operand]
+  )(using scope: Scope): Lowered =
+    (scope.predicate(destination), scope.address(address), scope.value(phase), timeout.traverse(scope.value(_)))
+      .mapN(VMIR.Instruction.MBarrierTest(_, _, _, parity, blocking, _))
 
   private def bulkCopy(instruction: Instruction, copy: Form.CpAsyncBulkMBarrier, modifiers: Vec[Modifier])(using
       scope: Scope

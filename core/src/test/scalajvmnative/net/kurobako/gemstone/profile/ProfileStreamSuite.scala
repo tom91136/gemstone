@@ -37,8 +37,15 @@ class ProfileStreamSuite extends Suite {
   private class Collected extends ProfileStream.Visitor {
     val seen: mutable.ArrayBuffer[Any]                   = mutable.ArrayBuffer.empty
     override def issue(issue: ProfileStream.Issue): Unit = seen += issue
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
-      seen += ((lane, space, kind, address, bytes))
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit =
+      seen += ((lane, space, kind, address, bytes, scalar))
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       seen += ((lane, kind, target, bytes))
     override def transition(event: MachineEvent): Unit = seen += event
@@ -68,17 +75,19 @@ class ProfileStreamSuite extends Suite {
     recorder.transition(blocked)
     assertEquals(recorder.instruction(at(0x18L, 7), State(1L, 1, Vec(7), "bar.sync 0;", begins = false)), Right(()))
     recorder.access(7, Space.Shared, AccessKind.Atomic, 0x80L, 8)
+    recorder.access(0, Space.Global, AccessKind.Read, 0x2000L, 4, scalar = true)
 
     val stream = recorder.stream
     assertEquals(stream.instructions.map(_.text), Vec("ld.global.u32 %r1, [%rd1];", "bar.sync 0;"))
     val expected = Vec[Any](
       ProfileStream.Issue(0L, Coordinates(1, 2, 3), 0, 0, 32, lanes, true),
-      (0, Space.Global, AccessKind.Read, 0x1000L, 4),
-      (130, Space.Global, AccessKind.Read, 0x1208L, 4),
+      (0, Space.Global, AccessKind.Read, 0x1000L, 4, false),
+      (130, Space.Global, AccessKind.Read, 0x1208L, 4, false),
       (1, AsyncKind.Transfer, 0x40L, 128L),
       blocked.copy(at = Some(at(0x10L, 3).copy(workgroup = None, lane = None))),
       ProfileStream.Issue(1L, Coordinates(1, 2, 3), 1, 1, 32, Vec(7), false),
-      (7, Space.Shared, AccessKind.Atomic, 0x80L, 8)
+      (7, Space.Shared, AccessKind.Atomic, 0x80L, 8, false),
+      (0, Space.Global, AccessKind.Read, 0x2000L, 4, true)
     )
     assertEquals(replay(stream), expected)
 
@@ -198,7 +207,7 @@ class ProfileStreamSuite extends Suite {
     val seen = replay(recorder.stream)
     assertEquals(seen.collect { case issue: ProfileStream.Issue => issue.issued }, Vec.tabulate(200)(_.toLong))
     assertEquals(
-      seen.collect { case (_, _, _, address: Long, _) => address },
+      seen.collect { case (_, _, _, address: Long, _, _) => address },
       Vec.tabulate(200)(_.toLong)
     )
   }

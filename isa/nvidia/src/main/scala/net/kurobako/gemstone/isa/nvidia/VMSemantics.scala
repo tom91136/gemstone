@@ -207,8 +207,8 @@ private object VMSemantics {
         MachineSemantics.mbarrierArrive(machine)(destination, address, count, bytes, drop, complete)
       case Instruction.MBarrierTransaction(address, bytes, complete) =>
         MachineSemantics.mbarrierTransaction(machine)(address, bytes, complete)
-      case Instruction.MBarrierTest(destination, address, phase, parity, blocking) =>
-        MachineSemantics.mbarrierTest(machine)(destination, address, phase, blocking, parity)
+      case Instruction.MBarrierTest(destination, address, phase, parity, blocking, timeout) =>
+        MachineSemantics.mbarrierTest(machine)(destination, address, phase, blocking, parity, timeout)
       case Instruction.MBarrierPending(destination, token) =>
         MachineSemantics.mbarrierPending(Execute, machine)(destination, token)
       case Instruction.WarpBarrier(memberMask, exclusive) =>

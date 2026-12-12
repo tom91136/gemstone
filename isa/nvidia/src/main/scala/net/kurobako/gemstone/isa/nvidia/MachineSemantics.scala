@@ -1010,11 +1010,21 @@ private[isa] object MachineSemantics {
         address: Value,
         phase: Value,
         blocking: Boolean,
-        parity: Boolean
+        parity: Boolean,
+        timeout: Option[Value] = None
     ): F[Step] = machine.everyLane { lane =>
-      machine.mbarrierTest(lane, machine.read(lane, address), machine.read(lane, phase), blocking, parity) {
-        completed => machine.writePredicate(lane, destination, completed)(machine.done)
+      val hint = timeout match {
+        case Some(value) => Some(machine.read(lane, value))
+        case None        => None
       }
+      machine.mbarrierTest(
+        lane,
+        machine.read(lane, address),
+        machine.read(lane, phase),
+        blocking,
+        parity,
+        hint
+      )(completed => machine.writePredicate(lane, destination, completed)(machine.done))
     }(machine.advance)
   }
 

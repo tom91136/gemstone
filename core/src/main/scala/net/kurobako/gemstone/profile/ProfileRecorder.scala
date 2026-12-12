@@ -81,10 +81,10 @@ object ProfileRecorder {
       highest = -1
     }
 
-    def access(lane: Int, space: Space, kind: AccessKind, address: Long, bytes: Int): Unit = {
+    def access(lane: Int, space: Space, kind: AccessKind, address: Long, bytes: Int, scalar: Boolean): Unit = {
       reserve(2)
-      records(size) = AccessTag | (space.ordinal.toLong << 4) | (kind.ordinal.toLong << 7) | (lane.toLong << 9) |
-        (bytes.toLong << 32)
+      records(size) = (if (scalar) ScalarAccessTag else AccessTag) | (space.ordinal.toLong << 4) |
+        (kind.ordinal.toLong << 7) | (lane.toLong << 9) | (bytes.toLong << 32)
       records(size + 1) = address
       size += 2
     }
@@ -200,8 +200,15 @@ class ProfileRecorder extends LaunchObserver {
     }
   }
 
-  override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
-    buffer.access(lane, space, kind, address, bytes)
+  override def access(
+      lane: Int >= 0,
+      space: Space,
+      kind: AccessKind,
+      address: Long,
+      bytes: Int >= 0,
+      scalar: Boolean
+  ): Unit =
+    buffer.access(lane, space, kind, address, bytes, scalar)
 
   override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
     buffer.asynchronous(lane, kind, target, bytes)

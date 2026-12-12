@@ -136,8 +136,15 @@ object StaticProfile {
       }
     }
 
-    override def access(lane: Int >= 0, space: Space, kind: AccessKind, address: Long, bytes: Int >= 0): Unit =
-      if (inheriting) recorder.access(lane, space, kind, address, bytes)
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit =
+      if (inheriting) recorder.access(lane, space, kind, address, bytes, scalar)
 
     override def asynchronous(lane: Int >= 0, kind: AsyncKind, target: Long, bytes: Long): Unit =
       if (inheriting) recorder.asynchronous(lane, kind, target, bytes)

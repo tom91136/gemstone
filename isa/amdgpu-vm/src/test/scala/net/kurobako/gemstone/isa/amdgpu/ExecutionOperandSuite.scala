@@ -2901,7 +2901,8 @@ class ExecutionOperandSuite extends Suite {
         space: Space,
         kind: LaunchObserver.AccessKind,
         address: Long,
-        bytes: Int >= 0
+        bytes: Int >= 0,
+        scalar: Boolean
     ): Unit = accesses += ((kind, space, bytes))
   }
 

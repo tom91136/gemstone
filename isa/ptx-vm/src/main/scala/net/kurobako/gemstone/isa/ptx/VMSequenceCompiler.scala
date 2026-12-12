@@ -193,14 +193,15 @@ private object VMSequenceCompiler {
         ))
       case Form.MbarrierTestWait(completion, report, address, phase)
           if waitForm(modifiers, Modifier.TestWait) =>
-        Some(waitWithReport(completion, report, address, phase, blocking = false, has(Modifier.Parity)))
+        Some(waitWithReport(completion, report, address, phase, blocking = false, has(Modifier.Parity), None))
       case Form.MbarrierTryWait(
             completion = completion,
             reportValue = report,
             barrierAddr = address,
-            stateOrPhase = phase
+            stateOrPhase = phase,
+            timeHint = timeout
           ) if waitForm(modifiers, Modifier.TryWait) =>
-        Some(waitWithReport(completion, report, address, phase, blocking = true, has(Modifier.Parity)))
+        Some(waitWithReport(completion, report, address, phase, blocking = true, has(Modifier.Parity), timeout))
       case _ => None
     }
   }
@@ -281,7 +282,8 @@ private object VMSequenceCompiler {
       address: Operand,
       phase: Operand,
       blocking: Boolean,
-      parity: Boolean
+      parity: Boolean,
+      timeout: Option[Operand]
   )(using scope: Scope): Lowered = {
     val (complete, reported) = Operand.splitPredicate(completion)
     for {
@@ -290,7 +292,8 @@ private object VMSequenceCompiler {
       value    <- report.traverse(scope.register(_))
       barrier  <- scope.address(address)
       expected <- scope.value(phase)
-    } yield VMIR.Instruction.MBarrierTest(done, barrier, expected, parity, blocking = blocking) +:
+      hint     <- timeout.traverse(scope.value(_))
+    } yield VMIR.Instruction.MBarrierTest(done, barrier, expected, parity, blocking = blocking, timeout = hint) +:
       (flag.toVec.map(VMIR.Instruction.MovePredicate(_, Value.Immediate(0L))) ++
         value.toVec.map(VMIR.Instruction.Move(_, Value.Immediate(0L), 64)))
   }
