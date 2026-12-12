@@ -51,6 +51,7 @@ object SPIRVModel extends Model {
   private def domainOf(predicate: Predicate): Option[View.Domain] = predicate match {
     case Predicate.Scope           => Some(View.Domain("Scope", valuesOf(OperandKind.Scope)))
     case Predicate.MemorySemantics => Some(View.Domain("MemorySemantics", valuesOf(OperandKind.MemorySemantics)))
+    case Predicate.All(predicates) => predicates.flatMap(domainOf).headOption
     case _                         => None
   }
 

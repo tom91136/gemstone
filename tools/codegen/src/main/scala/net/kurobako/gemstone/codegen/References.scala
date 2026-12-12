@@ -453,13 +453,19 @@ object References {
         ),
         "khronos/spirv-registry",
         s"SPIRV-Registry-$SpirvRegistryCommit",
-        Vector("extensions/KHR/SPV_KHR_untyped_pointers.asciidoc")
+        Vector(
+          "extensions/KHR/SPV_KHR_untyped_pointers.asciidoc",
+          "extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc",
+          "extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"
+        )
       )
     ),
     expect = Vector(
       Expect("khronos/spirv-docs/latest/SPIRV.html"),
       Expect("khronos/spirv-docs/latest/GLSL.std.450.html"),
-      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc")
+      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"),
+      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc"),
+      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc")
     )
   )
 

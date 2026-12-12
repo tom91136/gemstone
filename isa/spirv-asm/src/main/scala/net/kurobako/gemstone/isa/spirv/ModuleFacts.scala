@@ -60,7 +60,9 @@ private[spirv] final class ModuleFacts private (
     val instructions: Vec[Instruction],
     private val types: Array[SPIRVType],
     val scopes: Long,
-    val memorySemanticsBits: Long
+    val memorySemanticsBits: Long,
+    val memoryModel: Int,
+    val addressingModel: Int
 ) {
   def hasAnyExtension(names: Vec[String]): Boolean = names.exists(extensions.contains)
 
@@ -86,9 +88,30 @@ private[spirv] final class ModuleFacts private (
   def isType(id: Int): Boolean = typeOf(id) != SPIRVType.Unknown
 
   lazy val controlFlow: ControlFlowFacts = ControlFlowFacts.of(instructions, definitions.length)
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  def constant(id: Int): Long = {
+    val instruction = definition(id)
+    if (instruction == null) ModuleFacts.NoConstant
+    else
+      instruction match {
+        case Instruction.Constant(resultType, _, value) if isInteger32(resultType) => Operand.unsigned(value)
+        case Instruction.ConstantNull(resultType, _) if isInteger32(resultType)    => 0L
+        case _                                                                     => ModuleFacts.NoConstant
+      }
+  }
+
+  def hasConstant(id: Int): Boolean = constant(id) != ModuleFacts.NoConstant
+
+  private def isInteger32(typeOperand: Operand): Boolean = typeOf(Operand.id(typeOperand)) match {
+    case SPIRVType.Integer(32, _) => true
+    case _                        => false
+  }
 }
 
 private[spirv] object ModuleFacts {
+
+  val NoConstant: Long = Long.MinValue
 
   private lazy val scopes: Long = mask(
     Instruction.operandKinds.get(OperandKind.Scope).fold(Vec.empty[Long])(_.enumerants.map(_.value))
@@ -115,13 +138,18 @@ private[spirv] object ModuleFacts {
     val definitions            = Array.fill(size)(-1)
     val forwardPointers        = mutable.HashMap.empty[Int, Int]
     var widths: Map[Word, Int] = Map.empty
+    var memoryModel            = -1
+    var addressingModel        = -1
     var index                  = 0
     while (index < module.instructions.length) {
       val instruction = module.instructions(index)
       instruction match {
-        case Instruction.Capability(capability) => declaredCapabilities += Operand.unsigned(capability).toInt
-        case Instruction.Extension(name)        => extensions += LiteralString.decode(name.words)
-        case _                                  =>
+        case Instruction.Capability(capability)          => declaredCapabilities += Operand.unsigned(capability).toInt
+        case Instruction.Extension(name)                 => extensions += LiteralString.decode(name.words)
+        case Instruction.MemoryModel(addressing, memory) =>
+          addressingModel = Operand.unsigned(addressing).toInt
+          memoryModel = Operand.unsigned(memory).toInt
+        case _ =>
       }
       val operands = instruction.operands
       var position = 0
@@ -183,7 +211,9 @@ private[spirv] object ModuleFacts {
       module.instructions,
       types,
       scopes,
-      memorySemanticsBits
+      memorySemanticsBits,
+      memoryModel,
+      addressingModel
     )
   }
 

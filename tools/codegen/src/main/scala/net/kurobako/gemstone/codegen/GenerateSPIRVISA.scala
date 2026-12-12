@@ -976,6 +976,7 @@ object GenerateSPIRVISA {
     case SPIRVRules.Predicate.StorageClassIs(values)      => values
     case SPIRVRules.Predicate.Relation(SPIRVRules.TypeRelation.StorageClassIn(names)) => names
     case SPIRVRules.Predicate.Pointer(storageClasses, _)                              => storageClasses
+    case SPIRVRules.Predicate.MaskedPointerStorageClass(_, _, values)                 => values
     case _                                                                            => Vector.empty
   }
 
@@ -1102,6 +1103,29 @@ object GenerateSPIRVISA {
         )
         s"Predicate.Pointer(${Emission.collection("Vec", storage.map(value => s"${value}L"))}, " +
           s"${Emission.collection("Vec", pointeeClasses.map(renderTypeClass))})"
+      case SPIRVRules.Predicate.IsConstant            => "Predicate.IsConstant"
+      case SPIRVRules.Predicate.MemoryModelIs(values) =>
+        s"Predicate.MemoryModelIs(${Emission.collection("Vec", values.map(value => s"MemoryModel.$value"))})"
+      case SPIRVRules.Predicate.ScopeIs(values) =>
+        s"Predicate.ScopeIs(${Emission.collection("Vec", values.map(value => s"Scope.$value"))})"
+      case SPIRVRules.Predicate.MemorySemanticsAtMostOne(values) =>
+        s"Predicate.MemorySemanticsAtMostOne(${values.map(value => s"MemorySemantics.$value").mkString(" | ")})"
+      case SPIRVRules.Predicate.MemorySemanticsExcludes(values) =>
+        s"Predicate.MemorySemanticsExcludes(${values.map(value => s"MemorySemantics.$value").mkString(" | ")})"
+      case SPIRVRules.Predicate.MemorySemanticsHasAny(values) =>
+        s"Predicate.MemorySemanticsHasAny(${values.map(value => s"MemorySemantics.$value").mkString(" | ")})"
+      case SPIRVRules.Predicate.MaskImplies(bit, required) =>
+        s"Predicate.MaskImplies(MemoryAccess.$bit, MemoryAccess.$required)"
+      case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(MemoryAccess.$bit)"
+      case SPIRVRules.Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
+        s"Predicate.MaskedPointerStorageClass(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), pointer)}, MemoryAccess.$bit, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
+      case SPIRVRules.Predicate.DecorationIs(values) =>
+        s"Predicate.DecorationIs(${Emission.collection("Vec", values.map(value => s"Decoration.$value"))})"
+      case SPIRVRules.Predicate.Not(predicate) =>
+        s"Predicate.Not(${renderPredicate(predicate, operands, enumerants)})"
+      case SPIRVRules.Predicate.Implies(condition, consequence) =>
+        s"Predicate.Implies(${renderPredicate(condition, operands, enumerants)}, ${renderPredicate(consequence, operands, enumerants)})"
+      case SPIRVRules.Predicate.VersionAtLeast(major, minor) => s"Predicate.VersionAtLeast($major, $minor)"
     }
 
   private def renderRelation(relation: SPIRVRules.TypeRelation): String = relation match {

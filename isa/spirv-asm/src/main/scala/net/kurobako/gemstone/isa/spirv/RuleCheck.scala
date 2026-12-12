@@ -83,7 +83,7 @@ object RuleCheck {
             val rule = rules(r)
             if (
               rule.environments.contains(environment) && covers(rule, position) &&
-              !holds(rule.predicate, instruction, position, facts)
+              holds(rule.predicate, instruction, position, facts) == Truth.False
             ) result += violation(instIndex, opcode, rule, position)
             r += 1
           }
@@ -92,7 +92,10 @@ object RuleCheck {
         var k      = 0
         while (k < ofKind.length) {
           val rule = ofKind(k)
-          if (rule.environments.contains(environment) && !holds(rule.predicate, instruction, position, facts)) {
+          if (
+            rule.environments.contains(environment) &&
+            holds(rule.predicate, instruction, position, facts) == Truth.False
+          ) {
             result += violation(instIndex, opcode, rule, position)
           }
           k += 1
@@ -108,12 +111,12 @@ object RuleCheck {
               if (rule.environments.contains(environment)) {
                 rule.target match {
                   case Rule.Target.ExtInst(_, _, index, _, _) if index < 0 =>
-                    if (!holds(rule.predicate, instruction, 0, facts))
+                    if (holds(rule.predicate, instruction, 0, facts) == Truth.False)
                       result += violation(instIndex, opcode, rule, 0)
                   case Rule.Target.ExtInst(_, _, index, _, _) =>
                     var source = index
                     while (source < srcs.length) {
-                      if (covers(rule, source) && !holds(rule.predicate, instruction, 4 + source, facts))
+                      if (covers(rule, source) && holds(rule.predicate, instruction, 4 + source, facts) == Truth.False)
                         result += violation(instIndex, opcode, rule, 4 + source)
                       source += 1
                     }
@@ -163,27 +166,55 @@ object RuleCheck {
     case Rule.Target.Kind(_)                                             => false
   }
 
+  private enum Truth derives CanEqual {
+    case True, False, Unknown
+
+    def not: Truth = this match {
+      case True    => False
+      case False   => True
+      case Unknown => Unknown
+    }
+
+    def and(other: Truth): Truth = (this, other) match {
+      case (False, _) | (_, False) => False
+      case (True, True)            => True
+      case _                       => Unknown
+    }
+
+    def or(other: Truth): Truth = (this, other) match {
+      case (True, _) | (_, True) => True
+      case (False, False)        => False
+      case _                     => Unknown
+    }
+
+    def implies(other: Truth): Truth = not.or(other)
+  }
+
+  private def truth(condition: Boolean): Truth = if (condition) Truth.True else Truth.False
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.null", "scalafix:DisableSyntax.var"))
-  private def holds(predicate: Predicate, instruction: Instruction, position: Int, facts: ModuleFacts): Boolean =
+  private def holds(predicate: Predicate, instruction: Instruction, position: Int, facts: ModuleFacts): Truth =
     predicate match {
       case Predicate.IsType =>
         val id = Operand.id(instruction.operands(position))
-        facts.definition(id) == null || facts.isType(id)
+        if (facts.definition(id) == null) Truth.Unknown else truth(facts.isType(id))
       case Predicate.Declares(opcodes) =>
         val declaration = facts.definition(Operand.id(instruction.operands(position)))
-        declaration == null || opcodes.contains(declaration.definition.opcode.raw)
+        if (declaration == null) Truth.Unknown
+        else truth(opcodes.contains(declaration.definition.opcode.raw))
       case Predicate.ValueOf(classes) =>
         val value = facts.definition(Operand.id(instruction.operands(position)))
-        if (value == null) true
+        if (value == null) Truth.Unknown
         else {
           val typeId = resultTypeOf(value)
-          if (typeId <= 0) false
-          else if (facts.definition(typeId) == null) true
-          else anyMatches(classes, facts.typeOf(typeId), facts)
+          if (typeId <= 0) Truth.False
+          else if (facts.definition(typeId) == null) Truth.Unknown
+          else truth(anyMatches(classes, facts.typeOf(typeId), facts))
         }
       case Predicate.TypeOf(classes) =>
         val id = Operand.id(instruction.operands(position))
-        facts.definition(id) == null || anyMatches(classes, facts.typeOf(id), facts)
+        if (facts.definition(id) == null) Truth.Unknown
+        else truth(anyMatches(classes, facts.typeOf(id), facts))
       case Predicate.Scope =>
         integer32Constant(facts, Operand.id(instruction.operands(position))) { value =>
           value >= 0 && value < 64 && (facts.scopes & (1L << value)) != 0
@@ -194,130 +225,142 @@ object RuleCheck {
         )
       case Predicate.ScalarComponent =>
         val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) true
+        if (facts.definition(id) == null) Truth.Unknown
         else {
           val tpe = facts.typeOf(id)
-          tpe.isScalar || (facts.hasCapability(Capability.MaskedGatherScatterINTEL.toLong) && isTypedPointer(tpe))
+          truth(tpe.isScalar ||
+            (facts.hasCapability(Capability.MaskedGatherScatterINTEL.toLong) && isTypedPointer(tpe)))
         }
       case Predicate.WholeBytes =>
         val width = Operand.unsigned(instruction.operands(position))
-        width > 0L && width % 8L == 0L
-      case Predicate.OneOf(values)   => values.contains(Operand.unsigned(instruction.operands(position)))
+        truth(width > 0L && width % 8L == 0L)
+      case Predicate.OneOf(values)   => truth(values.contains(Operand.unsigned(instruction.operands(position))))
       case Predicate.All(predicates) =>
         var index = 0
-        var held  = true
-        while (index < predicates.length && held) {
-          held = holds(predicates(index), instruction, position, facts)
+        var held  = Truth.True
+        while (index < predicates.length && held != Truth.False) {
+          held = held.and(holds(predicates(index), instruction, position, facts))
           index += 1
         }
         held
       case Predicate.AnyOf(predicates) =>
         var index = 0
-        var held  = false
-        while (index < predicates.length && !held) {
-          held = holds(predicates(index), instruction, position, facts)
+        var held  = Truth.False
+        while (index < predicates.length && held != Truth.True) {
+          held = held.or(holds(predicates(index), instruction, position, facts))
           index += 1
         }
         held
-      case Predicate.HasCapability(capability)           => facts.hasCapability(capability)
+      case Predicate.HasCapability(capability)           => truth(facts.hasCapability(capability))
       case Predicate.Relates(left, right, aspect, equal) =>
         val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
         val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
-        if (l < 0L || r < 0L) true else if (equal) l == r else l != r
+        if (l < 0L || r < 0L) Truth.Unknown else truth(if (equal) l == r else l != r)
       case Predicate.AtLeast(left, right, aspect) =>
         val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
         val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
-        l < 0L || r < 0L || l >= r
+        if (l < 0L || r < 0L) Truth.Unknown else truth(l >= r)
       case Predicate.PointerStorageClassMatches(operand) =>
         val storage =
           if (operand >= 0 && operand < instruction.operands.length)
             Operand.unsigned(instruction.operands(operand))
           else -1L
         facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
-          case SPIRVType.Pointer(storageClass, _)     => storage < 0L || storageClass == storage
-          case SPIRVType.UntypedPointer(storageClass) => storage < 0L || storageClass == storage
-          case _                                      => true
+          case SPIRVType.Pointer(storageClass, _) =>
+            if (storage < 0L) Truth.Unknown else truth(storageClass == storage)
+          case SPIRVType.UntypedPointer(storageClass) =>
+            if (storage < 0L) Truth.Unknown else truth(storageClass == storage)
+          case _ => Truth.Unknown
         }
       case Predicate.IntegerSignedness(values) =>
         scalarOf(facts.typeOf(operandTypeId(instruction.operands(position), facts)), facts) match {
-          case SPIRVType.Integer(_, signedness) => values.contains(signedness)
-          case _                                => true
+          case SPIRVType.Integer(_, signedness) => truth(values.contains(signedness))
+          case _                                => Truth.Unknown
         }
       case Predicate.ComponentWidth(values) =>
         componentWidth(facts.typeOf(operandTypeId(instruction.operands(position), facts)), facts) match {
-          case -1L   => true
-          case width => values.contains(width)
+          case -1L   => Truth.Unknown
+          case width => truth(values.contains(width))
         }
       case Predicate.PointerStorageClass(values) =>
         facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
-          case SPIRVType.Pointer(storage, _)     => values.contains(storage)
-          case SPIRVType.UntypedPointer(storage) => values.contains(storage)
-          case _                                 => true
+          case SPIRVType.Pointer(storage, _)     => truth(values.contains(storage))
+          case SPIRVType.UntypedPointer(storage) => truth(values.contains(storage))
+          case _                                 => Truth.Unknown
         }
-      case Predicate.StorageClassIs(values) => values.contains(Operand.unsigned(instruction.operands(position)))
-      case Predicate.NotOneOf(values)       => !values.contains(Operand.unsigned(instruction.operands(position)))
-      case Predicate.Relation(relation)     => relationHolds(relation, instruction.operands, position, facts)
-      case Predicate.Walk(walk)             => walkHolds(walk, instruction.operands, position, facts)
-      case Predicate.FixedSize              =>
+      case Predicate.StorageClassIs(values) =>
+        truth(values.contains(Operand.unsigned(instruction.operands(position))))
+      case Predicate.NotOneOf(values)   => truth(!values.contains(Operand.unsigned(instruction.operands(position))))
+      case Predicate.Relation(relation) => relationHolds(relation, instruction.operands, position, facts)
+      case Predicate.Walk(walk)         => walkHolds(walk, instruction.operands, position, facts)
+      case Predicate.FixedSize          =>
         val id = Operand.id(instruction.operands(position))
-        facts.definition(id) == null || fixedSize(facts, id)
+        if (facts.definition(id) == null) Truth.Unknown else truth(fixedSize(facts, id))
       case Predicate.PointeeFixedSize =>
         val typeId = typeIdOf(facts, Operand.id(instruction.operands(position)))
-        if (typeId < 0) true
+        if (typeId < 0) Truth.Unknown
         else
           facts.typeOf(typeId) match {
-            case SPIRVType.Pointer(_, pointee) => fixedSize(facts, pointee)
-            case _                             => true
+            case SPIRVType.Pointer(_, pointee) => truth(fixedSize(facts, pointee))
+            case _                             => Truth.Unknown
           }
       case Predicate.ComponentRange(first, second) =>
         val total = componentCount(facts, instruction.operands, first) +
           componentCount(facts, instruction.operands, second)
         val value = Operand.unsigned(instruction.operands(position))
-        total < 0 || value == 0xffffffffL || value < total.toLong
+        if (total < 0) Truth.Unknown else truth(value == 0xffffffffL || value < total.toLong)
       case Predicate.ComponentCount(resultType, componentsFrom) =>
         val typeId = typeIdOf(facts, idAt(instruction.operands, resultType))
         facts.typeOf(typeId) match {
-          case SPIRVType.Vector(_, count) => instruction.operands.length - componentsFrom == count.toInt
-          case _                          => true
+          case SPIRVType.Vector(_, count) => truth(instruction.operands.length - componentsFrom == count.toInt)
+          case _                          => Truth.Unknown
         }
-      case Predicate.CopySize                       => copySizeHolds(facts, Operand.id(instruction.operands(position)))
+      case Predicate.CopySize =>
+        val id = Operand.id(instruction.operands(position))
+        if (facts.definition(id) == null) Truth.Unknown else truth(copySizeHolds(facts, id))
       case Predicate.IntegerType(width, signedness) =>
         val id = Operand.id(instruction.operands(position))
-        facts.definition(id) == null ||
-        (facts.typeOf(id) match {
-          case SPIRVType.Integer(actualWidth, actualSignedness) =>
-            actualWidth == width && actualSignedness == signedness
-          case _ => false
-        })
+        if (facts.definition(id) == null) Truth.Unknown
+        else
+          facts.typeOf(id) match {
+            case SPIRVType.Integer(actualWidth, actualSignedness) =>
+              truth(actualWidth == width && actualSignedness == signedness)
+            case _ => Truth.False
+          }
       case Predicate.SameAsResult =>
         val value  = denotedType(facts, instruction.operands(position))
         val result = resultType(facts, instruction)
-        value == SPIRVType.Unknown || result == SPIRVType.Unknown || value == result
+        if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown else truth(value == result)
       case Predicate.SameShapeAsResult =>
         val value  = denotedType(facts, instruction.operands(position))
         val result = resultType(facts, instruction)
-        if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) true
+        if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown
         else
-          shapeCount(value) == shapeCount(result) &&
-          componentWidth(shapeComponent(facts, value), facts) ==
-            componentWidth(shapeComponent(facts, result), facts)
+          truth(
+            shapeCount(value) == shapeCount(result) &&
+              componentWidth(shapeComponent(facts, value), facts) ==
+              componentWidth(shapeComponent(facts, result), facts)
+          )
       case Predicate.Shape(classes, components, widths, signedness) =>
         val tpe = denotedType(facts, instruction.operands(position))
-        if (tpe == SPIRVType.Unknown) true
+        if (tpe == SPIRVType.Unknown) Truth.Unknown
         else {
           val component = shapeComponent(facts, tpe)
-          anyMatches(classes, component, facts) &&
-          (components.isEmpty || components.contains(shapeCount(tpe))) &&
-          (widths.isEmpty || widths.contains(componentWidth(component, facts))) &&
-          (signedness < 0 ||
-            (component match {
-              case SPIRVType.Integer(_, sign) => sign == signedness
-              case _                          => true
-            }))
+          truth(
+            anyMatches(classes, component, facts) &&
+              (components.isEmpty || components.contains(shapeCount(tpe))) &&
+              (widths.isEmpty || widths.contains(componentWidth(component, facts))) &&
+              (signedness < 0 ||
+                (component match {
+                  case SPIRVType.Integer(_, sign) => sign == signedness
+                  case _                          => true
+                }))
+          )
         }
       case Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer) =>
         val tpe = denotedType(facts, instruction.operands(position))
-        if (tpe == SPIRVType.Unknown) true
+        if (tpe == SPIRVType.Unknown) Truth.Unknown
+        else if (pointer && !isTypedPointer(tpe)) Truth.False
         else {
           val base =
             if (!pointer) tpe
@@ -326,17 +369,22 @@ object RuleCheck {
                 case SPIRVType.Pointer(_, target) => facts.typeOf(target)
                 case _                            => SPIRVType.Unknown
               }
-          val image = imageType(facts, base, throughSampledImage)
-          image != null &&
-          (dims.isEmpty || dims.contains(image.dim)) &&
-          (sampled.isEmpty || sampled.contains(image.sampled)) &&
-          (ms.isEmpty || ms.contains(image.ms)) &&
-          (arrayed.isEmpty || arrayed.contains(image.arrayed))
+          if (base == SPIRVType.Unknown) Truth.Unknown
+          else {
+            val image = imageType(facts, base, throughSampledImage)
+            truth(
+              image != null &&
+                (dims.isEmpty || dims.contains(image.dim)) &&
+                (sampled.isEmpty || sampled.contains(image.sampled)) &&
+                (ms.isEmpty || ms.contains(image.ms)) &&
+                (arrayed.isEmpty || arrayed.contains(image.arrayed))
+            )
+          }
         }
       case Predicate.ImageCoordinate(imageIndex, integer, extra) =>
         val coordinate = denotedType(facts, instruction.operands(position))
         val image      = operandImage(facts, instruction, imageIndex)
-        if (coordinate == SPIRVType.Unknown || image == null) true
+        if (coordinate == SPIRVType.Unknown || image == null) Truth.Unknown
         else {
           val component = shapeComponent(facts, coordinate)
           val classOk   = component match {
@@ -344,7 +392,7 @@ object RuleCheck {
             case SPIRVType.Floating(_, _) => !integer
             case _                        => false
           }
-          classOk && shapeCount(coordinate) == dimensionComponents(image) + extra
+          truth(classOk && shapeCount(coordinate) == dimensionComponents(image) + extra)
         }
       case Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         val value =
@@ -352,28 +400,70 @@ object RuleCheck {
           else if (valueIndex < instruction.operands.length) denotedType(facts, instruction.operands(valueIndex))
           else SPIRVType.Unknown
         val image = operandImage(facts, instruction, imageIndex)
-        if (value == SPIRVType.Unknown || image == null) true
+        if (value == SPIRVType.Unknown || image == null) Truth.Unknown
         else {
           val sampled = facts.typeOf(image.sampledType)
-          sampled == SPIRVType.Unknown || sampled == SPIRVType.Void || componentType(facts, value) == sampled
+          if (sampled == SPIRVType.Unknown || sampled == SPIRVType.Void) Truth.Unknown
+          else truth(componentType(facts, value) == sampled)
         }
       case Predicate.ImageOfResult(imageIndex) =>
         val result = resultTypeOf(instruction)
-        if (result == 0 || imageIndex < 0 || imageIndex >= instruction.operands.length) true
-        else if (!isImageType(facts.typeOf(result))) true
+        if (result == 0 || imageIndex < 0 || imageIndex >= instruction.operands.length) Truth.Unknown
+        else if (!isImageType(facts.typeOf(result))) Truth.Unknown
         else
           denotedType(facts, instruction.operands(imageIndex)) match {
-            case SPIRVType.SampledImage(image) => image == result
-            case _                             => true
+            case SPIRVType.SampledImage(image) => truth(image == result)
+            case _                             => Truth.Unknown
           }
       case Predicate.Pointer(storageClasses, pointeeClasses) =>
         denotedType(facts, instruction.operands(position)) match {
           case SPIRVType.Pointer(storageClass, target) =>
-            (storageClasses.isEmpty || storageClasses.contains(storageClass)) &&
-            (pointeeClasses.isEmpty || anyMatches(pointeeClasses, facts.typeOf(target), facts))
-          case SPIRVType.Unknown => true
-          case _                 => false
+            (if (storageClasses.isEmpty || storageClasses.contains(storageClass)) Truth.True else Truth.False)
+              .and(truth(pointeeClasses.isEmpty || anyMatches(pointeeClasses, facts.typeOf(target), facts)))
+          case SPIRVType.Unknown => Truth.Unknown
+          case _                 => Truth.False
         }
+      case Predicate.IsConstant =>
+        val id = Operand.id(instruction.operands(position))
+        if (facts.definition(id) == null) Truth.Unknown
+        else
+          facts.definition(id) match {
+            case Instruction.Constant(_, _, _) => Truth.True
+            case _                             => Truth.False
+          }
+      case Predicate.MemoryModelIs(values) => truth(values.contains(facts.memoryModel.toLong))
+      case Predicate.ScopeIs(values)       =>
+        val value = facts.constant(Operand.id(instruction.operands(position)))
+        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth(values.contains(value))
+      case Predicate.MemorySemanticsAtMostOne(bits) =>
+        val value = facts.constant(Operand.id(instruction.operands(position)))
+        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth(java.lang.Long.bitCount(value & bits) <= 1)
+      case Predicate.MemorySemanticsExcludes(bits) =>
+        val value = facts.constant(Operand.id(instruction.operands(position)))
+        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth((value & bits) == 0L)
+      case Predicate.MemorySemanticsHasAny(bits) =>
+        val value = facts.constant(Operand.id(instruction.operands(position)))
+        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth((value & bits) != 0L)
+      case Predicate.MaskImplies(bit, required) =>
+        val mask = Operand.unsigned(instruction.operands(position))
+        truth((mask & bit) == 0L || (mask & required) == required)
+      case Predicate.MaskExcludes(bit) => truth((Operand.unsigned(instruction.operands(position)) & bit) == 0L)
+      case Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
+        val mask = Operand.unsigned(instruction.operands(position))
+        if ((mask & bit) == 0L) Truth.True
+        else if (pointer < 0 || pointer >= instruction.operands.length) Truth.Unknown
+        else
+          facts.typeOf(operandTypeId(instruction.operands(pointer), facts)) match {
+            case SPIRVType.Pointer(storage, _)     => truth(classes.contains(storage))
+            case SPIRVType.UntypedPointer(storage) => truth(classes.contains(storage))
+            case _                                 => Truth.Unknown
+          }
+      case Predicate.DecorationIs(values) =>
+        truth(values.contains(Operand.unsigned(instruction.operands(position))))
+      case Predicate.Not(predicate)                  => holds(predicate, instruction, position, facts).not
+      case Predicate.Implies(condition, consequence) =>
+        holds(condition, instruction, position, facts).implies(holds(consequence, instruction, position, facts))
+      case Predicate.VersionAtLeast(major, minor) => truth(facts.version >= major * 256 + minor)
     }
 
   private final val UnknownType = -1
@@ -399,65 +489,69 @@ object RuleCheck {
       operands: Vec[Operand],
       position: Int,
       facts: ModuleFacts
-  ): Boolean = {
+  ): Truth = {
     val mine = typeIdOf(facts, idAt(operands, position))
     relation match {
       case TypeRelation.SameAs(other) =>
-        sameType(facts, mine, typeIdOf(facts, idAt(operands, other)))
+        val theirs = typeIdOf(facts, idAt(operands, other))
+        if (mine < 0 || theirs < 0) Truth.Unknown else truth(sameType(facts, mine, theirs))
       case TypeRelation.PointeeOf(other) =>
         facts.typeOf(mine) match {
-          case SPIRVType.Pointer(_, pointee) => sameType(facts, pointee, typeIdOf(facts, idAt(operands, other)))
-          case _                             => true
+          case SPIRVType.Pointer(_, pointee) =>
+            val theirs = typeIdOf(facts, idAt(operands, other))
+            if (theirs < 0) Truth.Unknown else truth(sameType(facts, pointee, theirs))
+          case _ => Truth.Unknown
         }
       case TypeRelation.PointsToSame(other) =>
         val theirs = facts.typeOf(typeIdOf(facts, idAt(operands, other)))
         facts.typeOf(mine) match {
           case SPIRVType.Pointer(_, left) =>
             theirs match {
-              case SPIRVType.Pointer(_, right) => left == right && facts.typeOf(left) != SPIRVType.Void
-              case _                           => facts.typeOf(left) != SPIRVType.Void
+              case SPIRVType.Pointer(_, right) => truth(left == right && facts.typeOf(left) != SPIRVType.Void)
+              case _                           => truth(facts.typeOf(left) != SPIRVType.Void)
             }
           case SPIRVType.UntypedPointer(_) =>
             theirs match {
-              case SPIRVType.Pointer(_, right) => facts.typeOf(right) != SPIRVType.Void
-              case _                           => true
+              case SPIRVType.Pointer(_, right) => truth(facts.typeOf(right) != SPIRVType.Void)
+              case _                           => Truth.Unknown
             }
-          case _ => true
+          case _ => Truth.Unknown
         }
       case TypeRelation.ComponentOf(other) =>
         val theirs = facts.typeOf(typeIdOf(facts, idAt(operands, other)))
         facts.typeOf(mine) match {
           case SPIRVType.Vector(left, _) =>
             theirs match {
-              case SPIRVType.Vector(right, _) => left == right
-              case _                          => true
+              case SPIRVType.Vector(right, _) => truth(left == right)
+              case _                          => Truth.Unknown
             }
-          case SPIRVType.Unknown => true
-          case _                 => false
+          case SPIRVType.Unknown => Truth.Unknown
+          case _                 => Truth.False
         }
       case TypeRelation.SameAsPointeeOf(other) =>
         facts.typeOf(typeIdOf(facts, idAt(operands, other))) match {
-          case SPIRVType.Pointer(_, pointee) => sameType(facts, mine, pointee)
-          case _                             => true
+          case SPIRVType.Pointer(_, pointee) =>
+            if (mine < 0) Truth.Unknown else truth(sameType(facts, mine, pointee))
+          case _ => Truth.Unknown
         }
       case TypeRelation.StorageClassIs(other) =>
         val theirs = storageClassAt(facts, operands, other)
         val here   = storageClassAt(facts, operands, position)
-        here < 0 || theirs < 0 || here == theirs
+        if (here < 0 || theirs < 0) Truth.Unknown else truth(here == theirs)
       case TypeRelation.StorageClassIn(values) =>
         val here = storageClassAt(facts, operands, position)
-        here < 0 || values.contains(here.toLong)
+        if (here < 0) Truth.Unknown else truth(values.contains(here.toLong))
       case TypeRelation.OneTyped(other) =>
         val theirs = facts.typeOf(typeIdOf(facts, idAt(operands, other)))
         facts.typeOf(mine) match {
-          case SPIRVType.Pointer(_, _)     => true
+          case SPIRVType.Pointer(_, _)     => Truth.True
           case SPIRVType.UntypedPointer(_) =>
             theirs match {
-              case SPIRVType.Pointer(_, _)     => true
-              case SPIRVType.UntypedPointer(_) => false
-              case _                           => true
+              case SPIRVType.Pointer(_, _)     => Truth.True
+              case SPIRVType.UntypedPointer(_) => Truth.False
+              case _                           => Truth.Unknown
             }
-          case _ => true
+          case _ => Truth.Unknown
         }
     }
   }
@@ -475,42 +569,45 @@ object RuleCheck {
         }
     }
 
-  private def walkHolds(walk: TypeWalk, operands: Vec[Operand], position: Int, facts: ModuleFacts): Boolean =
+  private def walkHolds(walk: TypeWalk, operands: Vec[Operand], position: Int, facts: ModuleFacts): Truth =
     walk match {
       case TypeWalk.Member(base, pointee, indexesFrom, strict) =>
         val start = startType(facts, operands, base, pointee)
-        if (start < 0) true
+        if (start < 0) Truth.Unknown
         else {
           val reached = walkType(facts, operands, start, indexesFrom, operands.length, strict)
-          if (reached < 0) true
-          else sameType(facts, typeIdOf(facts, idAt(operands, position)), reached)
+          if (reached < 0) Truth.Unknown
+          else {
+            val mine = typeIdOf(facts, idAt(operands, position))
+            if (mine < 0) Truth.Unknown else truth(sameType(facts, mine, reached))
+          }
         }
       case TypeWalk.PointerMember(base, pointee, indexesFrom) =>
         val start = startType(facts, operands, base, pointee)
-        if (start < 0) true
+        if (start < 0) Truth.Unknown
         else {
           val reached = walkType(facts, operands, start, indexesFrom, operands.length, strict = false)
-          if (reached < 0) true
+          if (reached < 0) Truth.Unknown
           else
             facts.typeOf(typeIdOf(facts, idAt(operands, position))) match {
-              case SPIRVType.Pointer(_, resultPointee) => sameType(facts, resultPointee, reached)
-              case _                                   => true
+              case SPIRVType.Pointer(_, resultPointee) => truth(sameType(facts, resultPointee, reached))
+              case _                                   => Truth.Unknown
             }
         }
       case TypeWalk.Index(base, pointee, indexesFrom, strict) =>
         val start = startType(facts, operands, base, pointee)
-        if (start < 0) true
+        if (start < 0) Truth.Unknown
         else {
           val reached = walkType(facts, operands, start, indexesFrom, position, strict)
-          if (reached < 0) true
-          else indexHolds(facts, operands(position), reached, strict)
+          if (reached < 0) Truth.Unknown
+          else truth(indexHolds(facts, operands(position), reached, strict))
         }
       case TypeWalk.LastMember(base) =>
         facts.typeOf(typeIdOf(facts, idAt(operands, base))) match {
-          case SPIRVType.Struct(members) => Operand.unsigned(operands(position)) == members.length - 1
-          case SPIRVType.Unknown         => true
-          case SPIRVType.Opaque(_)       => true
-          case _                         => false
+          case SPIRVType.Struct(members) => truth(Operand.unsigned(operands(position)) == members.length - 1)
+          case SPIRVType.Unknown         => Truth.Unknown
+          case SPIRVType.Opaque(_)       => Truth.Unknown
+          case _                         => Truth.False
         }
     }
 
@@ -779,17 +876,19 @@ object RuleCheck {
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
-  private def integer32Constant(facts: ModuleFacts, id: Int)(valid: Long => Boolean): Boolean = {
+  private def integer32Constant(facts: ModuleFacts, id: Int)(valid: Long => Boolean): Truth = {
     val value = facts.definition(id)
-    if (value == null) true
+    if (value == null) Truth.Unknown
     else {
       val typeId = resultTypeOf(value)
-      if (typeId <= 0) false
-      else if (facts.definition(typeId) == null) true
+      if (typeId <= 0) Truth.False
+      else if (facts.definition(typeId) == null) Truth.Unknown
       else
         facts.typeOf(typeId) match {
-          case SPIRVType.Integer(width, _) => width == 32L && (!isConstant(value) || valid(literal(value)))
-          case _                           => false
+          case SPIRVType.Integer(width, _) if width != 32L => Truth.False
+          case SPIRVType.Integer(_, _)                     =>
+            if (!facts.hasConstant(id)) Truth.Unknown else truth(valid(facts.constant(id)))
+          case _ => Truth.False
         }
     }
   }
@@ -805,17 +904,6 @@ object RuleCheck {
       i += 1
     }
     result
-  }
-
-  private def isConstant(instruction: Instruction): Boolean = instruction match {
-    case Instruction.Constant(_, _, _) => true
-    case _                             => false
-  }
-
-  private def literal(constant: Instruction): Long = constant match {
-    case Instruction.Constant(_, _, value) =>
-      Operand.unsigned(value) | (if (value.words.length > 1) value.words(1).toUnsigned.toLong << 32 else 0L)
-    case _ => 0L
   }
 
   private def denotedType(facts: ModuleFacts, operand: Operand): SPIRVType = {

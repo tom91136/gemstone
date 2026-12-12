@@ -22,9 +22,16 @@ class RuleCoverageSuite extends Suite {
     }
   }
 
-  private case class Case(opcode: String, changes: Vector[(Int, String)], expected: Vector[String])
+  private case class Case(
+      opcode: String,
+      changes: Vector[(Int, String)],
+      expected: Vector[String],
+      environment: Validation.Environment
+  )
 
   private object Case {
+    def apply(opcode: String, changes: Vector[(Int, String)], expected: Vector[String]): Case =
+      Case(opcode, changes, expected, Validation.Environment.OpenCLLibrary)
     def apply(
         rule: String,
         opcode: String,
@@ -44,11 +51,16 @@ class RuleCoverageSuite extends Suite {
       |%long = OpTypeInt 64 0
       |%float = OpTypeFloat 32
       |%ptr = OpTypePointer Function %int
+      |%fptr = OpTypePointer Function %float
+      |%wgptr = OpTypePointer Workgroup %int
+      |%privptr = OpTypePointer Private %int
       |%fn = OpTypeFunction %void
       |%one = OpConstant %int 1
       |%fval = OpConstant %float 1.0
       |%yes = OpConstantTrue %bool
       |%scope = OpConstant %int 2
+      |%subgroup = OpConstant %int 3
+      |%device = OpConstant %int 1
       |%scope64 = OpConstant %long 2
       |%notscope = OpConstant %int 9
       |%sem = OpConstant %int 264
@@ -56,7 +68,6 @@ class RuleCoverageSuite extends Suite {
       |%struct = OpTypeStruct %int %float
       |%sptr = OpTypePointer Function %struct
       |%elem = OpTypePointer Function %int
-      |%fptr = OpTypePointer Function %float
       |%pptr = OpTypePointer Private %int
       |%cptr = OpTypePointer CrossWorkgroup %int
       |%gptr = OpTypePointer Generic %int
@@ -72,12 +83,21 @@ class RuleCoverageSuite extends Suite {
       |%five = OpConstant %int 5
       |%vsint = OpTypeInt 32 1
       |%minus = OpConstant %vsint -1
+
+      |%wgvar = OpVariable %wgptr Workgroup
+      |%privvar = OpVariable %privptr Private
       |""".stripMargin
+
+  private val vulkanBase =
+    s"""OpCapability VulkanMemoryModel
+       |OpMemoryModel Logical Vulkan
+       |$base""".stripMargin
 
   private val vector             = "%vec4 = OpTypeVector %float 4\n"
   private val functionHead       = s"$base%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val functionTail       = "\nOpReturn\nOpFunctionEnd\n"
   private val variableHead       = s"$functionHead%var = OpVariable %ptr Function\n"
+  private val floatVariableHead  = s"$functionHead%fvar = OpVariable %fptr Function\n"
   private val vectorHead         = s"$base$vector%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val vectorVariableHead = s"$vectorHead%var = OpVariable %ptr Function\n%vu = OpUndef %vec4\n"
   private val compositeHead      = s"$functionHead%sv = OpUndef %struct\n"
@@ -87,6 +107,8 @@ class RuleCoverageSuite extends Suite {
   private val shuffleHead = s"$vectorHead%v4a = OpUndef %vec4\n%iv2 = OpUndef %vivec2\n"
   private val untypedHead =
     s"$functionHead%uvar = OpUntypedVariableKHR %uptr Function %struct\n%sv = OpUndef %struct\n"
+  private val vulkanFunctionHead = s"$vulkanBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
+  private val shaderVariableHead = s"OpCapability Shader\n$variableHead"
 
   private val l2Types =
     """%sint = OpTypeInt 32 1
@@ -198,8 +220,8 @@ class RuleCoverageSuite extends Suite {
     "OpSwitch"          -> Witness(functionHead, "OpSwitch", Vector("%one", "%entry"), functionTail),
     "OpSelectionMerge"  -> Witness(functionHead, "OpSelectionMerge", Vector("%entry", "None"), functionTail),
     "OpLoopMerge"       -> Witness(functionHead, "OpLoopMerge", Vector("%entry", "%entry", "None"), functionTail),
-    "OpLoad"            -> Witness(memoryHead, "OpLoad", Vector("%int", "%v", "%var"), functionTail),
-    "OpStore"           -> Witness(memoryHead, "OpStore", Vector("%var", "%one"), functionTail),
+    "OpLoad"            -> Witness(memoryHead, "OpLoad", Vector("%int", "%v", "%var", "None"), functionTail),
+    "OpStore"           -> Witness(memoryHead, "OpStore", Vector("%var", "%one", "None"), functionTail),
     "OpCopyMemory"      -> Witness(memoryHead, "OpCopyMemory", Vector("%var", "%var"), functionTail),
     "OpCopyMemorySized" ->
       Witness(memoryHead, "OpCopyMemorySized", Vector("%var", "%var", "%one"), functionTail),
@@ -275,7 +297,7 @@ class RuleCoverageSuite extends Suite {
     "OpIAdd"           -> Witness(functionHead, "OpIAdd", Vector("%int", "%sum", "%one", "%one"), functionTail),
     "OpControlBarrier" ->
       Witness(functionHead, "OpControlBarrier", Vector("%scope", "%scope", "%sem"), functionTail),
-    "OpMemoryBarrier"     -> Witness(functionHead, "OpMemoryBarrier", Vector("%scope", "%sem"), functionTail),
+    "OpMemoryBarrier"     -> Witness(vulkanFunctionHead, "OpMemoryBarrier", Vector("%scope", "%sem"), functionTail),
     "OpSNegate"           -> Witness(l2Head, "OpSNegate", Vector("%int", "%neg", "%one"), functionTail),
     "OpFNegate"           -> Witness(l2Head, "OpFNegate", Vector("%float", "%neg", "%fval"), functionTail),
     "OpISub"              -> Witness(l2Head, "OpISub", Vector("%int", "%r", "%one", "%one"), functionTail),
@@ -346,25 +368,25 @@ class RuleCoverageSuite extends Suite {
     "OpGroupNonUniformBroadcast" -> Witness(
       imageBase,
       "OpGroupNonUniformBroadcast",
-      Vector("%int", "%r", "%scope", "%one", "%one"),
+      Vector("%int", "%r", "%subgroup", "%one", "%one"),
       ""
     ),
     "OpGroupNonUniformBallot" -> Witness(
       imageBase,
       "OpGroupNonUniformBallot",
-      Vector("%v4int", "%r", "%scope", "%yes"),
+      Vector("%v4int", "%r", "%subgroup", "%yes"),
       ""
     ),
     "OpGroupNonUniformShuffle" -> Witness(
       imageBase,
       "OpGroupNonUniformShuffle",
-      Vector("%int", "%r", "%scope", "%one", "%one"),
+      Vector("%int", "%r", "%subgroup", "%one", "%one"),
       ""
     ),
     "OpGroupNonUniformQuadSwap" -> Witness(
       imageBase,
       "OpGroupNonUniformQuadSwap",
-      Vector("%int", "%r", "%scope", "%one", "%one"),
+      Vector("%int", "%r", "%subgroup", "%one", "%one"),
       ""
     ),
     "OpTypeSampledImage"  -> Witness(imageBase, "OpTypeSampledImage", Vector("%si2", "%img"), ""),
@@ -419,7 +441,220 @@ class RuleCoverageSuite extends Suite {
       "OpExtInst",
       Vector("%v2int", "%r", "%glsl", "UnpackDouble2x32", "%doubleVal"),
       extendedTail
-    )
+    ),
+    "OpMemoryModel"    -> Witness("; Version: 1.0\n", "OpMemoryModel", Vector("Logical", "GLSL450"), ""),
+    "OpDecorate"       -> Witness(vulkanBase, "OpDecorate", Vector("%privvar", "RelaxedPrecision"), ""),
+    "OpMemberDecorate" ->
+      Witness(
+        s"$vulkanBase%memberStruct = OpTypeStruct %int\n",
+        "OpMemberDecorate",
+        Vector("%memberStruct", "0", "RelaxedPrecision"),
+        ""
+      ),
+    "OpAtomicIIncrement" ->
+      Witness(variableHead, "OpAtomicIIncrement", Vector("%int", "%v", "%var", "%scope", "%sem"), functionTail),
+    "OpAtomicIDecrement" ->
+      Witness(variableHead, "OpAtomicIDecrement", Vector("%int", "%v", "%var", "%scope", "%sem"), functionTail),
+    "OpAtomicCompareExchangeWeak" ->
+      Witness(
+        variableHead,
+        "OpAtomicCompareExchangeWeak",
+        Vector("%int", "%v", "%var", "%scope", "%sem", "%sem", "%one", "%one"),
+        functionTail
+      ),
+    "OpAtomicISub" ->
+      Witness(
+        shaderVariableHead,
+        "OpAtomicISub",
+        Vector("%int", "%v", "%wgvar", "%scope", "%sem", "%one"),
+        functionTail
+      ),
+    "OpAtomicSMin" ->
+      Witness(variableHead, "OpAtomicSMin", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), functionTail),
+    "OpAtomicUMin" ->
+      Witness(variableHead, "OpAtomicUMin", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), functionTail),
+    "OpAtomicSMax" ->
+      Witness(variableHead, "OpAtomicSMax", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), functionTail),
+    "OpAtomicUMax" ->
+      Witness(variableHead, "OpAtomicUMax", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), functionTail),
+    "OpAtomicAnd" ->
+      Witness(variableHead, "OpAtomicAnd", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), functionTail),
+    "OpAtomicOr" ->
+      Witness(variableHead, "OpAtomicOr", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), functionTail),
+    "OpAtomicXor" ->
+      Witness(variableHead, "OpAtomicXor", Vector("%int", "%v", "%var", "%scope", "%sem", "%one"), functionTail),
+    "OpAtomicFlagTestAndSet" ->
+      Witness(variableHead, "OpAtomicFlagTestAndSet", Vector("%bool", "%v", "%var", "%scope", "%sem"), functionTail),
+    "OpAtomicFlagClear" ->
+      Witness(variableHead, "OpAtomicFlagClear", Vector("%var", "%scope", "%sem"), functionTail),
+    "OpAtomicFMinEXT" ->
+      Witness(
+        floatVariableHead,
+        "OpAtomicFMinEXT",
+        Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"),
+        functionTail
+      ),
+    "OpAtomicFMaxEXT" ->
+      Witness(
+        floatVariableHead,
+        "OpAtomicFMaxEXT",
+        Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"),
+        functionTail
+      ),
+    "OpAtomicFAddEXT" ->
+      Witness(
+        floatVariableHead,
+        "OpAtomicFAddEXT",
+        Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"),
+        functionTail
+      ),
+    "OpGroupNonUniformElect" ->
+      Witness(functionHead, "OpGroupNonUniformElect", Vector("%bool", "%r", "%subgroup"), functionTail),
+    "OpGroupNonUniformAll" ->
+      Witness(functionHead, "OpGroupNonUniformAll", Vector("%bool", "%r", "%subgroup", "%yes"), functionTail),
+    "OpGroupNonUniformAny" ->
+      Witness(functionHead, "OpGroupNonUniformAny", Vector("%bool", "%r", "%subgroup", "%yes"), functionTail),
+    "OpGroupNonUniformAllEqual" ->
+      Witness(functionHead, "OpGroupNonUniformAllEqual", Vector("%bool", "%r", "%subgroup", "%one"), functionTail),
+    "OpGroupNonUniformBroadcastFirst" ->
+      Witness(functionHead, "OpGroupNonUniformBroadcastFirst", Vector("%int", "%r", "%subgroup", "%one"), functionTail),
+    "OpGroupNonUniformInverseBallot" ->
+      Witness(l2Head, "OpGroupNonUniformInverseBallot", Vector("%bool", "%r", "%subgroup", "%ivec"), functionTail),
+    "OpGroupNonUniformBallotBitExtract" ->
+      Witness(
+        l2Head,
+        "OpGroupNonUniformBallotBitExtract",
+        Vector("%bool", "%r", "%subgroup", "%ivec", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformBallotBitCount" ->
+      Witness(
+        l2Head,
+        "OpGroupNonUniformBallotBitCount",
+        Vector("%int", "%r", "%subgroup", "Reduce", "%ivec"),
+        functionTail
+      ),
+    "OpGroupNonUniformBallotFindLSB" ->
+      Witness(l2Head, "OpGroupNonUniformBallotFindLSB", Vector("%int", "%r", "%subgroup", "%ivec"), functionTail),
+    "OpGroupNonUniformBallotFindMSB" ->
+      Witness(l2Head, "OpGroupNonUniformBallotFindMSB", Vector("%int", "%r", "%subgroup", "%ivec"), functionTail),
+    "OpGroupNonUniformShuffleXor" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformShuffleXor",
+        Vector("%int", "%r", "%subgroup", "%one", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformShuffleUp" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformShuffleUp",
+        Vector("%int", "%r", "%subgroup", "%one", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformShuffleDown" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformShuffleDown",
+        Vector("%int", "%r", "%subgroup", "%one", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformIAdd" ->
+      Witness(functionHead, "OpGroupNonUniformIAdd", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
+    "OpGroupNonUniformFAdd" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformFAdd",
+        Vector("%float", "%r", "%subgroup", "Reduce", "%fval"),
+        functionTail
+      ),
+    "OpGroupNonUniformIMul" ->
+      Witness(functionHead, "OpGroupNonUniformIMul", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
+    "OpGroupNonUniformFMul" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformFMul",
+        Vector("%float", "%r", "%subgroup", "Reduce", "%fval"),
+        functionTail
+      ),
+    "OpGroupNonUniformSMin" ->
+      Witness(functionHead, "OpGroupNonUniformSMin", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
+    "OpGroupNonUniformUMin" ->
+      Witness(functionHead, "OpGroupNonUniformUMin", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
+    "OpGroupNonUniformFMin" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformFMin",
+        Vector("%float", "%r", "%subgroup", "Reduce", "%fval"),
+        functionTail
+      ),
+    "OpGroupNonUniformSMax" ->
+      Witness(functionHead, "OpGroupNonUniformSMax", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
+    "OpGroupNonUniformUMax" ->
+      Witness(functionHead, "OpGroupNonUniformUMax", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
+    "OpGroupNonUniformFMax" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformFMax",
+        Vector("%float", "%r", "%subgroup", "Reduce", "%fval"),
+        functionTail
+      ),
+    "OpGroupNonUniformBitwiseAnd" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformBitwiseAnd",
+        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformBitwiseOr" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformBitwiseOr",
+        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformBitwiseXor" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformBitwiseXor",
+        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformLogicalAnd" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformLogicalAnd",
+        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
+        functionTail
+      ),
+    "OpGroupNonUniformLogicalOr" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformLogicalOr",
+        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
+        functionTail
+      ),
+    "OpGroupNonUniformLogicalXor" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformLogicalXor",
+        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
+        functionTail
+      ),
+    "OpGroupNonUniformQuadBroadcast" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformQuadBroadcast",
+        Vector("%int", "%r", "%subgroup", "%one", "%one"),
+        functionTail
+      ),
+    "OpGroupNonUniformRotateKHR" ->
+      Witness(
+        functionHead,
+        "OpGroupNonUniformRotateKHR",
+        Vector("%int", "%r", "%subgroup", "%one", "%one"),
+        functionTail
+      )
   )
 
   private val cases: Vector[Case] = Vector(
@@ -757,6 +992,8 @@ class RuleCoverageSuite extends Suite {
     Case("OpImage.SampledImage.ImageType", "OpImage", 2, "%siBufferVal"),
     Case("OpImageTexelPointer.IdResultType", "OpImageTexelPointer", 0, "%ptr", also = Vector(2 -> "%imageIntPtrVal")),
     Case("OpImageTexelPointer.Image", "OpImageTexelPointer", 2, "%intPtrVal"),
+    Case("OpImageTexelPointer.Image", "OpImageTexelPointer", 2, "%one"),
+    Case("OpImageTexelPointer.Image", "OpImageTexelPointer", 2, "%imgVal"),
     Case("OpImageTexelPointer.Image.SampledType", "OpImageTexelPointer", 2, "%imageIntPtrVal"),
     Case("OpImageTexelPointer.Coordinate.Dimensions", "OpImageTexelPointer", 3, "%v3intVal"),
     Case("OpImageTexelPointer.Sample", "OpImageTexelPointer", 4, "%fval"),
@@ -794,13 +1031,100 @@ class RuleCoverageSuite extends Suite {
     Case("GLSL.std.450.Step.x.Type", "OpExtInst.Step", 5, "%one"),
     Case("GLSL.std.450.PackSnorm4x8.v.Components", "OpExtInst.PackSnorm4x8", 4, "%v2floatVal"),
     Case("GLSL.std.450.PackSnorm4x8.ResultType.ResultType", "OpExtInst.PackSnorm4x8", 0, "%v2int"),
-    Case("GLSL.std.450.UnpackDouble2x32.ResultType.ResultType", "OpExtInst.UnpackDouble2x32", 0, "%int")
+    Case("GLSL.std.450.UnpackDouble2x32.ResultType.ResultType", "OpExtInst.UnpackDouble2x32", 0, "%int"),
+    Case(
+      "OpMemoryModel",
+      Vector(1 -> "Vulkan"),
+      Vector("OpMemoryModel.MemoryModel", "OpMemoryModel.MemoryModel.version")
+    ),
+    Case("OpDecorate", Vector(1 -> "Coherent"), Vector("OpDecorate.Decoration")),
+    Case("OpDecorate", Vector(1 -> "Volatile"), Vector("OpDecorate.Decoration")),
+    Case("OpMemberDecorate", Vector(2 -> "Volatile"), Vector("OpMemberDecorate.Decoration")),
+    Case("OpMemberDecorate", Vector(2 -> "Coherent"), Vector("OpMemberDecorate.Decoration")),
+    Case("OpMemoryBarrier", Vector(0 -> "%device"), Vector("IdScope")),
+    Case("OpLoad", Vector(3 -> "NonPrivatePointer"), Vector("OpLoad.MemoryAccess")),
+    Case(
+      "OpLoad",
+      Vector(3 -> "MakePointerAvailable %scope"),
+      Vector("MemoryAccess", "OpLoad.MemoryAccess")
+    ),
+    Case("OpStore", Vector(2 -> "NonPrivatePointer"), Vector("OpStore.MemoryAccess")),
+    Case(
+      "OpStore",
+      Vector(2 -> "MakePointerVisible %scope"),
+      Vector("MemoryAccess", "OpStore.MemoryAccess")
+    ),
+    Case("OpAtomicLoad", Vector(2 -> "%privvar"), Vector("OpAtomicLoad.Pointer.storage")),
+    Case("OpAtomicStore", Vector(0 -> "%privvar"), Vector("OpAtomicStore.Pointer.storage")),
+    Case("OpAtomicExchange", Vector(2 -> "%privvar"), Vector("OpAtomicExchange.Pointer.storage")),
+    Case("OpAtomicCompareExchange", Vector(2 -> "%privvar"), Vector("OpAtomicCompareExchange.Pointer.storage")),
+    Case("OpAtomicCompareExchangeWeak", Vector(2 -> "%privvar"), Vector("OpAtomicCompareExchangeWeak.Pointer.storage")),
+    Case("OpAtomicIIncrement", Vector(2 -> "%privvar"), Vector("OpAtomicIIncrement.Pointer.storage")),
+    Case("OpAtomicIDecrement", Vector(2 -> "%privvar"), Vector("OpAtomicIDecrement.Pointer.storage")),
+    Case("OpAtomicIAdd", Vector(2 -> "%privvar"), Vector("OpAtomicIAdd.Pointer.storage")),
+    Case("OpAtomicISub", Vector(2 -> "%privvar"), Vector("OpAtomicISub.Pointer.storage")),
+    Case("OpAtomicSMin", Vector(2 -> "%privvar"), Vector("OpAtomicSMin.Pointer.storage")),
+    Case("OpAtomicUMin", Vector(2 -> "%privvar"), Vector("OpAtomicUMin.Pointer.storage")),
+    Case("OpAtomicSMax", Vector(2 -> "%privvar"), Vector("OpAtomicSMax.Pointer.storage")),
+    Case("OpAtomicUMax", Vector(2 -> "%privvar"), Vector("OpAtomicUMax.Pointer.storage")),
+    Case("OpAtomicAnd", Vector(2 -> "%privvar"), Vector("OpAtomicAnd.Pointer.storage")),
+    Case("OpAtomicOr", Vector(2 -> "%privvar"), Vector("OpAtomicOr.Pointer.storage")),
+    Case("OpAtomicXor", Vector(2 -> "%privvar"), Vector("OpAtomicXor.Pointer.storage")),
+    Case("OpAtomicFlagTestAndSet", Vector(2 -> "%privvar"), Vector("OpAtomicFlagTestAndSet.Pointer.storage")),
+    Case("OpAtomicFlagClear", Vector(0 -> "%privvar"), Vector("OpAtomicFlagClear.Pointer.storage")),
+    Case("OpAtomicFMinEXT", Vector(2 -> "%privvar"), Vector("OpAtomicFMinEXT.Pointer.storage")),
+    Case("OpAtomicFMaxEXT", Vector(2 -> "%privvar"), Vector("OpAtomicFMaxEXT.Pointer.storage")),
+    Case("OpAtomicFAddEXT", Vector(2 -> "%privvar"), Vector("OpAtomicFAddEXT.Pointer.storage")),
+    Case(
+      "OpAtomicISub",
+      Vector(2 -> "%var"),
+      Vector("OpAtomicISub.Pointer.storage"),
+      Validation.Environment.VulkanCompute
+    ),
+    Case("OpGroupNonUniformElect", Vector(2 -> "%scope"), Vector("OpGroupNonUniformElect.Execution")),
+    Case("OpGroupNonUniformAll", Vector(2 -> "%scope"), Vector("OpGroupNonUniformAll.Execution")),
+    Case("OpGroupNonUniformAny", Vector(2 -> "%scope"), Vector("OpGroupNonUniformAny.Execution")),
+    Case("OpGroupNonUniformAllEqual", Vector(2 -> "%scope"), Vector("OpGroupNonUniformAllEqual.Execution")),
+    Case("OpGroupNonUniformBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBroadcast.Execution")),
+    Case("OpGroupNonUniformBroadcastFirst", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBroadcastFirst.Execution")),
+    Case("OpGroupNonUniformBallot", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBallot.Execution")),
+    Case("OpGroupNonUniformInverseBallot", Vector(2 -> "%scope"), Vector("OpGroupNonUniformInverseBallot.Execution")),
+    Case(
+      "OpGroupNonUniformBallotBitExtract",
+      Vector(2 -> "%scope"),
+      Vector("OpGroupNonUniformBallotBitExtract.Execution")
+    ),
+    Case("OpGroupNonUniformBallotBitCount", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBallotBitCount.Execution")),
+    Case("OpGroupNonUniformBallotFindLSB", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBallotFindLSB.Execution")),
+    Case("OpGroupNonUniformBallotFindMSB", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBallotFindMSB.Execution")),
+    Case("OpGroupNonUniformShuffle", Vector(2 -> "%scope"), Vector("OpGroupNonUniformShuffle.Execution")),
+    Case("OpGroupNonUniformShuffleXor", Vector(2 -> "%scope"), Vector("OpGroupNonUniformShuffleXor.Execution")),
+    Case("OpGroupNonUniformShuffleUp", Vector(2 -> "%scope"), Vector("OpGroupNonUniformShuffleUp.Execution")),
+    Case("OpGroupNonUniformShuffleDown", Vector(2 -> "%scope"), Vector("OpGroupNonUniformShuffleDown.Execution")),
+    Case("OpGroupNonUniformIAdd", Vector(2 -> "%scope"), Vector("OpGroupNonUniformIAdd.Execution")),
+    Case("OpGroupNonUniformFAdd", Vector(2 -> "%scope"), Vector("OpGroupNonUniformFAdd.Execution")),
+    Case("OpGroupNonUniformIMul", Vector(2 -> "%scope"), Vector("OpGroupNonUniformIMul.Execution")),
+    Case("OpGroupNonUniformFMul", Vector(2 -> "%scope"), Vector("OpGroupNonUniformFMul.Execution")),
+    Case("OpGroupNonUniformSMin", Vector(2 -> "%scope"), Vector("OpGroupNonUniformSMin.Execution")),
+    Case("OpGroupNonUniformUMin", Vector(2 -> "%scope"), Vector("OpGroupNonUniformUMin.Execution")),
+    Case("OpGroupNonUniformFMin", Vector(2 -> "%scope"), Vector("OpGroupNonUniformFMin.Execution")),
+    Case("OpGroupNonUniformSMax", Vector(2 -> "%scope"), Vector("OpGroupNonUniformSMax.Execution")),
+    Case("OpGroupNonUniformUMax", Vector(2 -> "%scope"), Vector("OpGroupNonUniformUMax.Execution")),
+    Case("OpGroupNonUniformFMax", Vector(2 -> "%scope"), Vector("OpGroupNonUniformFMax.Execution")),
+    Case("OpGroupNonUniformBitwiseAnd", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBitwiseAnd.Execution")),
+    Case("OpGroupNonUniformBitwiseOr", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBitwiseOr.Execution")),
+    Case("OpGroupNonUniformBitwiseXor", Vector(2 -> "%scope"), Vector("OpGroupNonUniformBitwiseXor.Execution")),
+    Case("OpGroupNonUniformLogicalAnd", Vector(2 -> "%scope"), Vector("OpGroupNonUniformLogicalAnd.Execution")),
+    Case("OpGroupNonUniformLogicalOr", Vector(2 -> "%scope"), Vector("OpGroupNonUniformLogicalOr.Execution")),
+    Case("OpGroupNonUniformLogicalXor", Vector(2 -> "%scope"), Vector("OpGroupNonUniformLogicalXor.Execution")),
+    Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
+    Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
+    Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
   )
 
   test("every rule has a valid module and a module that breaks it") {
-    val environment = Validation.Environment.OpenCLLibrary
-    val failures    = Vector.newBuilder[String]
-    val ids         = RuleTable.rules.map(_.id)
+    val failures = Vector.newBuilder[String]
+    val ids      = RuleTable.rules.map(_.id)
     if (ids.distinct.size != ids.size) failures += s"duplicate rule ids ${ids.diff(ids.distinct)}"
     val live    = RuleTable.rules.map(rule => rule.id -> rule).toMap
     val covered = cases.flatMap(_.expected).toSet
@@ -812,6 +1136,7 @@ class RuleCoverageSuite extends Suite {
       witnesses.get(testCase.opcode) match {
         case None          => failures += s"${testCase.opcode}: no witness"
         case Some(witness) =>
+          val environment     = testCase.environment
           val validViolations = RuleCheck.violations(assemble(witness.text(witness.operands)), environment)
           if (validViolations.nonEmpty) failures +=
             s"${testCase.opcode}: valid witness reports ${validViolations.map(_.rule)}"

@@ -10,7 +10,10 @@ object RuleTable {
   val rules: Vec[Rule] = kinds ++ typeDeclarations ++ controlFlow ++ memory ++ atomics ++ composites ++
     l2ArithmeticInteger ++ l2ArithmeticFloating ++ l2ConversionNumeric ++ l2ConversionWidth ++
     l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer ++ groups ++
-    images ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ extendedGlsl
+    images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
+    l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
+    l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
+    extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -23,16 +26,55 @@ object RuleTable {
     Rule(
       "IdScope",
       Rule.Target.Kind(OperandKind.IdScope),
-      Predicate.Scope,
+      Predicate.All(Vec(
+        Predicate.Scope,
+        Predicate.Implies(Predicate.HasCapability(Capability.Shader.toLong), Predicate.IsConstant),
+        Predicate.Implies(
+          Predicate.All(Vec(Predicate.ScopeIs(Vec(Scope.Device)), Predicate.MemoryModelIs(Vec(MemoryModel.Vulkan)))),
+          Predicate.HasCapability(Capability.VulkanMemoryModelDeviceScope.toLong)
+        ),
+        Predicate.Implies(
+          Predicate.ScopeIs(Vec(Scope.QueueFamily)),
+          Predicate.HasCapability(Capability.VulkanMemoryModel.toLong)
+        )
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.2.26 Scope <id>: \"Must be an <id> of a 32-bit integer scalar.\""
+      "SPIR-V 1.6 rev 8, section 3.2.26 Scope <id>: \"Must be an <id> of a 32-bit integer scalar. Its value is expected to be one of the values in the table below. If validation rules or the client API require a constant <id>, it is invalid for it to not be one of these values.\""
     ),
     Rule(
       "IdMemorySemantics",
       Rule.Target.Kind(OperandKind.IdMemorySemantics),
-      Predicate.MemorySemantics,
+      Predicate.All(Vec(
+        Predicate.MemorySemantics,
+        Predicate.Implies(Predicate.HasCapability(Capability.Shader.toLong), Predicate.IsConstant),
+        Predicate.MemorySemanticsAtMostOne(MemorySemantics.Acquire | MemorySemantics.Release |
+          MemorySemantics.AcquireRelease | MemorySemantics.SequentiallyConsistent),
+        Predicate.Implies(
+          Predicate.MemoryModelIs(Vec(MemoryModel.Vulkan)),
+          Predicate.MemorySemanticsExcludes(MemorySemantics.SequentiallyConsistent)
+        ),
+        Predicate.Implies(
+          Predicate.MemorySemanticsHasAny(MemorySemantics.OutputMemory | MemorySemantics.MakeAvailable |
+            MemorySemantics.MakeVisible | MemorySemantics.Volatile),
+          Predicate.HasCapability(Capability.VulkanMemoryModel.toLong)
+        ),
+        Predicate.Implies(
+          Predicate.MemorySemanticsHasAny(MemorySemantics.UniformMemory),
+          Predicate.HasCapability(Capability.Shader.toLong)
+        )
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.2.24 Memory Semantics <id>: \"The value\u2019s type must be a 32-bit integer scalar.\""
+      "SPIR-V 1.6 rev 8, section 3.2.24 Memory Semantics <id>: \"The value\u2019s type must be a 32-bit integer scalar. This value is expected to be formed only from the bits in the table below, where at most one of these four bits can be set: Acquire, Release, AcquireRelease, or SequentiallyConsistent.\""
+    ),
+    Rule(
+      "MemoryAccess",
+      Rule.Target.Kind(OperandKind.MemoryAccess),
+      Predicate.All(Vec(
+        Predicate.MaskImplies(MemoryAccess.MakePointerAvailable, MemoryAccess.NonPrivatePointer),
+        Predicate.MaskImplies(MemoryAccess.MakePointerVisible, MemoryAccess.NonPrivatePointer)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.25 Memory Operands: \"Requires NonPrivatePointer to also be set.\""
     )
   )
 
@@ -1961,6 +2003,1041 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageQuerySizeLod: \"Level of Detail is used to compute which mipmap level to query and must be a 32-bit integer type scalar.\""
+    )
+  )
+
+  private def l6MemoryModel: Vec[Rule] = Vec(
+    Rule(
+      "OpMemoryModel.MemoryModel",
+      Rule.Target.Operand("OpMemoryModel", 1, "MemoryModel", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Implies(
+          Predicate.MemoryModelIs(Vec(MemoryModel.Vulkan)),
+          Predicate.HasCapability(Capability.VulkanMemoryModel.toLong)
+        ),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.VulkanMemoryModel.toLong),
+          Predicate.MemoryModelIs(Vec(MemoryModel.Vulkan))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.4 Memory Model: \"This memory model must be declared if and only if the VulkanMemoryModel capability is declared.\""
+    ),
+    Rule(
+      "OpMemoryModel.MemoryModel.version",
+      Rule.Target.Operand("OpMemoryModel", 1, "MemoryModel", OperandQuantifier.One),
+      Predicate.Implies(Predicate.MemoryModelIs(Vec(MemoryModel.Vulkan)), Predicate.VersionAtLeast(1, 3)),
+      Environments.All,
+      "SPV_KHR_vulkan_memory_model rev 4: \"This extension requires SPIR-V 1.3.\""
+    )
+  )
+
+  private def l6MemoryOperands: Vec[Rule] = Vec(
+    Rule(
+      "OpLoad.MemoryAccess",
+      Rule.Target.Operand("OpLoad", 3, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.All(Vec(
+        Predicate.MaskExcludes(MemoryAccess.MakePointerAvailable),
+        Predicate.MaskedPointerStorageClass(
+          2,
+          MemoryAccess.NonPrivatePointer,
+          Vec(
+            StorageClass.Uniform,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.Image,
+            StorageClass.StorageBuffer
+          )
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.25 Memory Operands: \"Requires NonPrivatePointer to also be set. Only valid with instructions writing memory.\""
+    ),
+    Rule(
+      "OpStore.MemoryAccess",
+      Rule.Target.Operand("OpStore", 2, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.All(Vec(
+        Predicate.MaskExcludes(MemoryAccess.MakePointerVisible),
+        Predicate.MaskedPointerStorageClass(
+          0,
+          MemoryAccess.NonPrivatePointer,
+          Vec(
+            StorageClass.Uniform,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.Image,
+            StorageClass.StorageBuffer
+          )
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.25 Memory Operands: \"Requires NonPrivatePointer to also be set. Only valid with instructions reading memory.\""
+    )
+  )
+
+  private def l6AtomicStorageLoadStore: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicLoad.Pointer.storage",
+      Rule.Target.Operand("OpAtomicLoad", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicStore.Pointer.storage",
+      Rule.Target.Operand("OpAtomicStore", 0, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    )
+  )
+
+  private def l6AtomicStorageExchange: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicExchange.Pointer.storage",
+      Rule.Target.Operand("OpAtomicExchange", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicCompareExchange.Pointer.storage",
+      Rule.Target.Operand("OpAtomicCompareExchange", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicCompareExchangeWeak.Pointer.storage",
+      Rule.Target.Operand("OpAtomicCompareExchangeWeak", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicIIncrement.Pointer.storage",
+      Rule.Target.Operand("OpAtomicIIncrement", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicIDecrement.Pointer.storage",
+      Rule.Target.Operand("OpAtomicIDecrement", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicIAdd.Pointer.storage",
+      Rule.Target.Operand("OpAtomicIAdd", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicISub.Pointer.storage",
+      Rule.Target.Operand("OpAtomicISub", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    )
+  )
+
+  private def l6AtomicStorageBitwise: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicSMin.Pointer.storage",
+      Rule.Target.Operand("OpAtomicSMin", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicUMin.Pointer.storage",
+      Rule.Target.Operand("OpAtomicUMin", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicSMax.Pointer.storage",
+      Rule.Target.Operand("OpAtomicSMax", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicUMax.Pointer.storage",
+      Rule.Target.Operand("OpAtomicUMax", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicAnd.Pointer.storage",
+      Rule.Target.Operand("OpAtomicAnd", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicOr.Pointer.storage",
+      Rule.Target.Operand("OpAtomicOr", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicXor.Pointer.storage",
+      Rule.Target.Operand("OpAtomicXor", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    )
+  )
+
+  private def l6AtomicStorageFlags: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicFlagTestAndSet.Pointer.storage",
+      Rule.Target.Operand("OpAtomicFlagTestAndSet", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicFlagClear.Pointer.storage",
+      Rule.Target.Operand("OpAtomicFlagClear", 0, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    )
+  )
+
+  private def l6AtomicStorageFloat: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicFMinEXT.Pointer.storage",
+      Rule.Target.Operand("OpAtomicFMinEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicFMaxEXT.Pointer.storage",
+      Rule.Target.Operand("OpAtomicFMaxEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    ),
+    Rule(
+      "OpAtomicFAddEXT.Pointer.storage",
+      Rule.Target.Operand("OpAtomicFAddEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.PointerStorageClass(Vec(
+          StorageClass.Uniform,
+          StorageClass.StorageBuffer,
+          StorageClass.PhysicalStorageBuffer,
+          StorageClass.Workgroup,
+          StorageClass.CrossWorkgroup,
+          StorageClass.Generic,
+          StorageClass.AtomicCounter,
+          StorageClass.Image,
+          StorageClass.Function
+        )),
+        Predicate.Implies(
+          Predicate.HasCapability(Capability.Shader.toLong),
+          Predicate.PointerStorageClass(Vec(
+            StorageClass.Uniform,
+            StorageClass.StorageBuffer,
+            StorageClass.PhysicalStorageBuffer,
+            StorageClass.Workgroup,
+            StorageClass.CrossWorkgroup,
+            StorageClass.Generic,
+            StorageClass.AtomicCounter,
+            StorageClass.Image
+          ))
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 2.16.1 Universal Validation Rules: \"The pointers taken by atomic operation instructions must be a pointer into one of the following Storage Classes: Uniform when used with the BufferBlock Decoration StorageBuffer PhysicalStorageBuffer Workgroup CrossWorkgroup Generic AtomicCounter Image Function\""
+    )
+  )
+
+  private def l6Decorations: Vec[Rule] = Vec(
+    Rule(
+      "OpDecorate.Decoration",
+      Rule.Target.Operand("OpDecorate", 1, "Decoration", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.DecorationIs(Vec(Decoration.Coherent, Decoration.Volatile)),
+        Predicate.Not(Predicate.MemoryModelIs(Vec(MemoryModel.Vulkan)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Coherent is not allowed if the declared memory model is Vulkan.\""
+    ),
+    Rule(
+      "OpMemberDecorate.Decoration",
+      Rule.Target.Operand("OpMemberDecorate", 2, "Decoration", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.DecorationIs(Vec(Decoration.Coherent, Decoration.Volatile)),
+        Predicate.Not(Predicate.MemoryModelIs(Vec(MemoryModel.Vulkan)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.19 Decoration: \"Coherent is not allowed if the declared memory model is Vulkan.\""
+    )
+  )
+
+  private def l6ExecutionScope: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformElect.Execution",
+      Rule.Target.Operand("OpGroupNonUniformElect", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformElect: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAll.Execution",
+      Rule.Target.Operand("OpGroupNonUniformAll", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAll: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAny.Execution",
+      Rule.Target.Operand("OpGroupNonUniformAny", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAny: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAllEqual.Execution",
+      Rule.Target.Operand("OpGroupNonUniformAllEqual", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAllEqual: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcast.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBroadcast", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBroadcast: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcastFirst.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBroadcastFirst", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBroadcastFirst: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallot.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBallot", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallot: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformInverseBallot.Execution",
+      Rule.Target.Operand("OpGroupNonUniformInverseBallot", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformInverseBallot: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotBitExtract.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBallotBitExtract", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitExtract: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotBitCount.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBallotBitCount", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitCount: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotFindLSB.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBallotFindLSB", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotFindLSB: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotFindMSB.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBallotFindMSB", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotFindMSB: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffle.Execution",
+      Rule.Target.Operand("OpGroupNonUniformShuffle", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffle: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleXor.Execution",
+      Rule.Target.Operand("OpGroupNonUniformShuffleXor", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleXor: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleUp.Execution",
+      Rule.Target.Operand("OpGroupNonUniformShuffleUp", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleUp: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleDown.Execution",
+      Rule.Target.Operand("OpGroupNonUniformShuffleDown", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleDown: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIAdd.Execution",
+      Rule.Target.Operand("OpGroupNonUniformIAdd", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFAdd.Execution",
+      Rule.Target.Operand("OpGroupNonUniformFAdd", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIMul.Execution",
+      Rule.Target.Operand("OpGroupNonUniformIMul", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMul.Execution",
+      Rule.Target.Operand("OpGroupNonUniformFMul", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMin.Execution",
+      Rule.Target.Operand("OpGroupNonUniformSMin", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMin.Execution",
+      Rule.Target.Operand("OpGroupNonUniformUMin", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMin.Execution",
+      Rule.Target.Operand("OpGroupNonUniformFMin", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMax.Execution",
+      Rule.Target.Operand("OpGroupNonUniformSMax", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMax.Execution",
+      Rule.Target.Operand("OpGroupNonUniformUMax", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMax.Execution",
+      Rule.Target.Operand("OpGroupNonUniformFMax", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseAnd.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseOr.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseXor.Execution",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalAnd.Execution",
+      Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalOr.Execution",
+      Rule.Target.Operand("OpGroupNonUniformLogicalOr", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalXor.Execution",
+      Rule.Target.Operand("OpGroupNonUniformLogicalXor", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
+    )
+  )
+
+  private def l6QuadExecutionScope: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformQuadBroadcast.Execution",
+      Rule.Target.Operand("OpGroupNonUniformQuadBroadcast", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadBroadcast: \"Execution is a Scope, but has no effect on the behavior of this instruction. It must be Subgroup.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadSwap.Execution",
+      Rule.Target.Operand("OpGroupNonUniformQuadSwap", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadSwap: \"Execution is a Scope, but has no effect on the behavior of this instruction. It must be Subgroup.\""
+    )
+  )
+
+  private def l6RotateExecutionScope: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformRotateKHR.Execution",
+      Rule.Target.Operand("OpGroupNonUniformRotateKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Subgroup, Scope.Workgroup)),
+      Environments.All,
+      "SPV_KHR_subgroup_rotate: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
     )
   )
 

@@ -93,21 +93,40 @@ object SPIRVRules {
     case ComponentOfImage(valueIndex: Int, imageIndex: Int)
     case ImageOfResult(imageIndex: Int)
     case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])
+    case IsConstant
+    case MemoryModelIs(values: Vector[String])
+    case ScopeIs(values: Vector[String])
+    case MemorySemanticsAtMostOne(values: Vector[String])
+    case MemorySemanticsExcludes(values: Vector[String])
+    case MemorySemanticsHasAny(values: Vector[String])
+    case MaskImplies(bit: String, required: String)
+    case MaskExcludes(bit: String)
+    case MaskedPointerStorageClass(pointer: String, bit: String, classes: Vector[String])
+    case DecorationIs(values: Vector[String])
+    case Not(predicate: Predicate)
+    case Implies(condition: Predicate, consequence: Predicate)
+    case VersionAtLeast(major: Int, minor: Int)
   }
 
   enum Document derives CanEqual {
-    case SPIRV, UntypedPointers, GlslStd450
+    case SPIRV, UntypedPointers, GlslStd450, VulkanMemoryModel, SubgroupRotate
 
     def title: String = this match {
-      case SPIRV           => "SPIR-V 1.6 rev 8"
-      case UntypedPointers => "SPV_KHR_untyped_pointers rev 4"
-      case GlslStd450      => "GLSL.std.450"
+      case SPIRV             => "SPIR-V 1.6 rev 8"
+      case UntypedPointers   => "SPV_KHR_untyped_pointers rev 4"
+      case GlslStd450        => "GLSL.std.450"
+      case VulkanMemoryModel => "SPV_KHR_vulkan_memory_model rev 4"
+      case SubgroupRotate    => "SPV_KHR_subgroup_rotate"
     }
 
     def path: String = this match {
-      case SPIRV           => "khronos/spirv-docs/latest/SPIRV.html"
-      case UntypedPointers => "khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"
-      case GlslStd450      => "khronos/spirv-docs/latest/GLSL.std.450.html"
+      case SPIRV             => "khronos/spirv-docs/latest/SPIRV.html"
+      case UntypedPointers   => "khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"
+      case GlslStd450        => "khronos/spirv-docs/latest/GLSL.std.450.html"
+      case VulkanMemoryModel =>
+        "khronos/spirv-registry/extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc"
+      case SubgroupRotate =>
+        "khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"
     }
   }
 
@@ -163,6 +182,40 @@ object SPIRVRules {
       detail: String = ""
   )
 
+  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
+
+  private val shaderCapability = Predicate.HasCapability("Shader")
+
+  private val scopeRule: Predicate = all(
+    Predicate.Scope,
+    Predicate.Implies(shaderCapability, Predicate.IsConstant),
+    Predicate.Implies(
+      all(Predicate.ScopeIs(Vector("Device")), Predicate.MemoryModelIs(Vector("Vulkan"))),
+      Predicate.HasCapability("VulkanMemoryModelDeviceScope")
+    ),
+    Predicate.Implies(Predicate.ScopeIs(Vector("QueueFamily")), Predicate.HasCapability("VulkanMemoryModel"))
+  )
+
+  private val memorySemanticsRule: Predicate = all(
+    Predicate.MemorySemantics,
+    Predicate.Implies(shaderCapability, Predicate.IsConstant),
+    Predicate.MemorySemanticsAtMostOne(Vector("Acquire", "Release", "AcquireRelease", "SequentiallyConsistent")),
+    Predicate.Implies(
+      Predicate.MemoryModelIs(Vector("Vulkan")),
+      Predicate.MemorySemanticsExcludes(Vector("SequentiallyConsistent"))
+    ),
+    Predicate.Implies(
+      Predicate.MemorySemanticsHasAny(Vector("OutputMemory", "MakeAvailable", "MakeVisible", "Volatile")),
+      Predicate.HasCapability("VulkanMemoryModel")
+    ),
+    Predicate.Implies(Predicate.MemorySemanticsHasAny(Vector("UniformMemory")), shaderCapability)
+  )
+
+  private val memoryAccessRule: Predicate = all(
+    Predicate.MaskImplies("MakePointerAvailable", "NonPrivatePointer"),
+    Predicate.MaskImplies("MakePointerVisible", "NonPrivatePointer")
+  )
+
   val kinds: Vector[(String, Predicate, Citation)] = Vector(
     (
       "IdResultType",
@@ -175,13 +228,30 @@ object SPIRVRules {
     ),
     (
       "IdScope",
-      Predicate.Scope,
-      Citation.core("3.2.26 Scope <id>", "", "Must be an <id> of a 32-bit integer scalar.")
+      scopeRule,
+      Citation.core(
+        "3.2.26 Scope <id>",
+        "",
+        "Must be an <id> of a 32-bit integer scalar. Its value is expected to be one of the values in the table below. If validation rules or the client API require a constant <id>, it is invalid for it to not be one of these values."
+      )
     ),
     (
       "IdMemorySemantics",
-      Predicate.MemorySemantics,
-      Citation.core("3.2.24 Memory Semantics <id>", "", "The value\u2019s type must be a 32-bit integer scalar.")
+      memorySemanticsRule,
+      Citation.core(
+        "3.2.24 Memory Semantics <id>",
+        "",
+        "The value\u2019s type must be a 32-bit integer scalar. This value is expected to be formed only from the bits in the table below, where at most one of these four bits can be set: Acquire, Release, AcquireRelease, or SequentiallyConsistent."
+      )
+    ),
+    (
+      "MemoryAccess",
+      memoryAccessRule,
+      Citation.core(
+        "3.2.25 Memory Operands",
+        "",
+        "Requires NonPrivatePointer to also be set."
+      )
     )
   )
 
@@ -306,7 +376,7 @@ object SPIRVRules {
       ),
       Rule("OpGroupAll", "Predicate", Predicate.ValueOf(Vector(TypeClass.Bool)), groupSource)
     )
-  ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families
+  ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++ SPIRVRulesL6Memory.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] = SPIRVRulesL2GroupsImages.extended
 }

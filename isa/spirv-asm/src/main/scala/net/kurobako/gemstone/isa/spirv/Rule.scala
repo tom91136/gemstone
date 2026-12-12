@@ -81,6 +81,19 @@ enum Predicate derives CanEqual {
   case ComponentOfImage(valueIndex: Int, imageIndex: Int)
   case ImageOfResult(imageIndex: Int)
   case Pointer(storageClasses: Vec[Long], pointeeClasses: Vec[TypeClass])
+  case IsConstant
+  case MemoryModelIs(values: Vec[Long])
+  case ScopeIs(values: Vec[Long])
+  case MemorySemanticsAtMostOne(bits: Long)
+  case MemorySemanticsExcludes(bits: Long)
+  case MemorySemanticsHasAny(bits: Long)
+  case MaskImplies(bit: Long, required: Long)
+  case MaskExcludes(bit: Long)
+  case MaskedPointerStorageClass(pointer: Int, bit: Long, classes: Vec[Long])
+  case DecorationIs(values: Vec[Long])
+  case Not(predicate: Predicate)
+  case Implies(condition: Predicate, consequence: Predicate)
+  case VersionAtLeast(major: Int, minor: Int)
 
   def describe: String = this match {
     case IsType               => "a type"
@@ -147,6 +160,20 @@ enum Predicate derives CanEqual {
     case ComponentOfImage(valueIndex, imageIndex) =>
       val value = if (valueIndex < 0) "Result Type" else s"operand $valueIndex"
       s"a type whose component type is the Sampled Type of operand $imageIndex, for $value"
+    case IsConstant                               => "a constant"
+    case MemoryModelIs(values)                    => s"memory model ${values.mkString(" or ")}"
+    case ScopeIs(values)                          => s"scope ${values.mkString(" or ")}"
+    case MemorySemanticsAtMostOne(_)              => "at most one memory order bit"
+    case MemorySemanticsExcludes(_)               => "no excluded memory semantics bit"
+    case MemorySemanticsHasAny(_)                 => "one of the memory semantics bits"
+    case MaskImplies(bit, required)               => s"bit $required when bit $bit is set"
+    case MaskExcludes(bit)                        => s"without bit $bit"
+    case MaskedPointerStorageClass(_, _, classes) =>
+      s"a pointer to storage class ${classes.mkString(" or ")}"
+    case DecorationIs(values)            => s"decoration ${values.mkString(" or ")}"
+    case Not(predicate)                  => s"not ${predicate.describe}"
+    case Implies(condition, consequence) => s"${consequence.describe} when ${condition.describe}"
+    case VersionAtLeast(major, minor)    => s"SPIR-V $major.$minor or later"
   }
 }
 
