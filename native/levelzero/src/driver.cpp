@@ -185,6 +185,16 @@ std::string recordRemoteError(std::string message) {
   return message;
 }
 
+ze_result_t lostStatus(Device *device, std::string reason) {
+  recordRemoteError(std::move(reason));
+  return reportStatus(device, ZE_RESULT_ERROR_DEVICE_LOST);
+}
+
+std::string connectionError() {
+  const auto error = remote.error();
+  return error.empty() ? "Gemstone execution service is not connected" : error;
+}
+
 constexpr size_t PageSize = 4096U;
 constexpr size_t DeviceAllocationGranularity = size_t{64} * 1024U;
 constexpr size_t MirrorChunkSize = size_t{1} * 1024 * 1024;
@@ -1544,7 +1554,7 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
   if (remote.mode() == ClientMode::Misconfigured) return ZE_RESULT_ERROR_UNINITIALIZED;
   if (remote.mode() != ClientMode::Ready) return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
   // Ordinary host pointers are serviced by exact interpreter accesses.
-  if (!remote.client()->call(EnableHostMemory{})) return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
+  if (!remote.client()->call(EnableHostMemory{})) return lostStatus(kernel.device, "host memory enable failed: " + remote.error());
   const auto started = std::chrono::steady_clock::now();
   LaunchPerformance performance;
   const auto relocations = collectPointerRelocations(kernel, performance);
@@ -3191,7 +3201,7 @@ ze_result_t ZE_APICALL moduleFunctionPointer(ze_module_handle_t handle, const ch
   auto *module = cast<Module>(handle);
   if (!module) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!name || !pointer) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  if (remote.mode() != ClientMode::Ready) return reportStatus(module->device, ZE_RESULT_ERROR_DEVICE_LOST);
+  if (remote.mode() != ClientMode::Ready) return lostStatus(module->device, connectionError());
   auto described = [&] {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
     return remote.client()->call(
@@ -3217,7 +3227,7 @@ ze_result_t ZE_APICALL moduleGetKernelNames(ze_module_handle_t handle, uint32_t 
   {
     std::scoped_lock const namesLock(module->namesMutex);
     if (!module->kernelNames) {
-      if (remote.mode() != ClientMode::Ready) return reportStatus(module->device, ZE_RESULT_ERROR_DEVICE_LOST);
+      if (remote.mode() != ClientMode::Ready) return lostStatus(module->device, connectionError());
       auto described = [&] {
         std::scoped_lock const rpcLock(rpcTransactionMutex);
         return remote.client()->call(DescribeProgram{.program = ProgramId{static_cast<int64_t>(module->program->id)}});
@@ -3256,7 +3266,7 @@ ze_result_t bindModuleGlobal(Module *module, const char *name, size_t *size, voi
       return ZE_RESULT_SUCCESS;
     }
   }
-  if (remote.mode() != ClientMode::Ready) return reportStatus(module->device, ZE_RESULT_ERROR_DEVICE_LOST);
+  if (remote.mode() != ClientMode::Ready) return lostStatus(module->device, connectionError());
   auto described = [&] {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
     return remote.client()->call(DescribeGlobal{.program = ProgramId{static_cast<int64_t>(module->program->id)}, .name = {name}});
@@ -3293,7 +3303,7 @@ ze_result_t bindModuleGlobal(Module *module, const char *name, size_t *size, voi
   const auto allocation = retainAllocation(base, bytes);
   if (!allocation || !allocation->id) {
     discard();
-    return reportStatus(module->device, ZE_RESULT_ERROR_DEVICE_LOST);
+    return lostStatus(module->device, "program global has no registered allocation");
   }
   bool bound = false;
   {
@@ -3498,7 +3508,7 @@ ze_result_t ZE_APICALL kernelCreate(ze_module_handle_t moduleHandle, const ze_ke
   if (!kernel) return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
   if (remote.mode() != ClientMode::Ready) {
     delete kernel;
-    return reportStatus(module->device, ZE_RESULT_ERROR_DEVICE_LOST);
+    return lostStatus(module->device, connectionError());
   }
   auto described = remote.client()->call(
       DescribeKernel{.program = ProgramId{static_cast<int64_t>(module->program->id)}, .name = {kernel->linkageName()}});
@@ -3674,7 +3684,7 @@ ze_result_t ZE_APICALL kernelSourceAttributes(ze_kernel_handle_t handle, uint32_
   auto *kernel = cast<Kernel>(handle);
   if (!kernel) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!size) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  if (remote.mode() != ClientMode::Ready) return reportStatus(kernel->module->device, ZE_RESULT_ERROR_DEVICE_LOST);
+  if (remote.mode() != ClientMode::Ready) return lostStatus(kernel->module->device, connectionError());
   auto described = remote.client()->call(
       DescribeKernel{.program = ProgramId{static_cast<int64_t>(kernel->module->program->id)}, .name = {kernel->linkageName()}});
   if (!described) {

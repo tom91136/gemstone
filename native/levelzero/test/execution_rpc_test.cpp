@@ -96,6 +96,7 @@ struct MockServer {
   uint64_t allocationId = 0;
   std::atomic<uint32_t> writeRequests{0};
   std::atomic<bool> failNextCompletion{false};
+  std::atomic<bool> failHostMemory{false};
   std::atomic<FailureKind> completionFailure{FailureKind::Failed};
   std::atomic<bool> pauseCompletion{false};
   std::atomic<bool> completionEntered{false};
@@ -158,7 +159,13 @@ private:
       if (!payload.empty()) receiveAll(connection, payload.data(), payload.size());
 
       if (operationTag == operation::EnableHostMemory || operationTag == operation::Ping) {
-        respond(connection);
+        if (operationTag == operation::EnableHostMemory && failHostMemory.load()) {
+          std::vector<uint8_t> failure;
+          gemstone_test::encodePayload(failure, gemstone_test::executionFailure(FailureKind::Failed, "host memory unavailable"));
+          respond(connection, failure, true);
+        } else {
+          respond(connection);
+        }
       } else if (operationTag == operation::RegisterAllocation) {
         registerAllocation(connection, payload);
       } else if (operationTag == operation::RegisterAllocationAddress) {
@@ -1160,6 +1167,19 @@ TEST_CASE("Level Zero device lost is sticky", "[level-zero][rpc]") {
     CHECK((outcome.signal == 0));
     CHECK((outcome.exitCode == 0));
   }
+}
+
+TEST_CASE("Level Zero launch records why host memory could not be enabled", "[level-zero][rpc]") {
+  DeviceLost lost;
+  lost.setUp();
+  lost.server.failHostMemory.store(true);
+  ze_fence_handle_t fence = nullptr;
+  REQUIRE((zeFenceCreate(lost.queue, &lost.fenceDesc, &fence) == ZE_RESULT_SUCCESS));
+  CHECK((zeCommandQueueExecuteCommandLists(lost.queue, 1, &lost.list, fence) == ZE_RESULT_ERROR_DEVICE_LOST));
+  const char *launchError = nullptr;
+  REQUIRE((zeDriverGetLastErrorDescription(lost.driver, &launchError) == ZE_RESULT_SUCCESS));
+  CHECK((launchError && std::string(launchError).contains("host memory enable failed")));
+  REQUIRE((zeFenceDestroy(fence) == ZE_RESULT_SUCCESS));
 }
 
 TEST_CASE("Level Zero fault child fenced", "[.]") {
