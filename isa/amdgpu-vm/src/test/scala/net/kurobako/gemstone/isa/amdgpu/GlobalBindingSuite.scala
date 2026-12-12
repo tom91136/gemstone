@@ -174,14 +174,14 @@ class GlobalBindingSuite extends Suite {
       memory = memory,
       kernargAddress = VMDispatchMemory.KernargAddress
     )
-    val extended = -1L << 48
-    assertEquals(value(routing, extended | (AddressLayout.ProgramBase + 0x2000L), 4), Right(0x11111111L))
-    assert(!routing.isExternal(extended | (AddressLayout.ProgramBase + 0x2000L), 4))
-    assertEquals(routing.writeValue(extended | bound, 42L, 4), Right(()))
+    def signExtended(address: Long): Long = (address << 16) >> 16
+    assertEquals(value(routing, signExtended(AddressLayout.ProgramBase + 0x2000L), 4), Right(0x11111111L))
+    assert(!routing.isExternal(signExtended(AddressLayout.ProgramBase + 0x2000L), 4))
+    assertEquals(routing.writeValue(signExtended(bound), 42L, 4), Right(()))
     assertEquals(LittleEndian.decode(memory.array(global), 8, 4), 42L)
-    assertEquals(value(routing, extended | bound, 4), Right(42L))
-    assert(!routing.isExternal(extended | bound, 4))
-    val outside = extended | 0x1234L
+    assertEquals(value(routing, signExtended(bound), 4), Right(42L))
+    assert(!routing.isExternal(signExtended(bound), 4))
+    val outside = (-1L << 48) | 0x1234L
     assert(routing.isExternal(outside, 4))
     assert(value(routing, outside, 4).isLeft)
     assertEquals(located.toVector, Vector(outside))

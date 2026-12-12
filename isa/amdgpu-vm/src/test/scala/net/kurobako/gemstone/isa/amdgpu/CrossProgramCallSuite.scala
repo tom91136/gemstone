@@ -16,7 +16,7 @@ class CrossProgramCallSuite extends Suite {
 
   private def window(id: Long): Long = CodeWindows.Base + id * CodeWindows.Stride
 
-  private def canonical(address: Long): Long = address | (-1L << 48)
+  private def signExtended(address: Long): Long = (address << 16) >> 16
 
   private def programId(id: Long): ProgramId = ProgramId(id.unsafe[Long > 0])
 
@@ -174,13 +174,13 @@ class CrossProgramCallSuite extends Suite {
   }
 
   test("a call through a sign-extended function pointer enters the code of another program") {
-    val first   = caller(canonical(window(2) + TextOffset))
+    val first   = caller(signExtended(window(2) + TextOffset))
     val context = session(first, program(0xbf920001))
     assertEquals(run(first, context), trapAt(1, window(2) + TextOffset))
   }
 
   test("a callee reads its own program's globals through a sign-extended address") {
-    val global = canonical(window(2) + BssOffset)
+    val global = signExtended(window(2) + BssOffset)
     val callee = program(
       0xbe8600ff,
       global.toInt,
