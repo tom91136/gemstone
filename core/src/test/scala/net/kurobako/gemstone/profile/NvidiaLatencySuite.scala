@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.profile
 
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.testing.*
 
 class NvidiaLatencySuite extends Suite {
@@ -157,7 +158,8 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("LDG.E.64.CONSTANT R2, [R2.64];"), Some(Ldg32))
     assertEquals(NvidiaLatency.producer("LDG.E R4, [R4.64];"), Some(Ldg32))
     assertEquals(NvidiaLatency.producer("SHFL.DOWN PT, R4, R7, 0x8, 0x1f;"), Some(ShflDown))
-    assertEquals(NvidiaLatency.producer("SHFL.IDX PT, R3, R0, R2, 0x1f;"), None)
+    assertEquals(NvidiaLatency.producer("SHFL.IDX PT, R3, R0, R2, 0x1f;"), Some(Shfl))
+    assertEquals(NvidiaLatency.producer("SHFL.BFLY PT, R3, R0, 0x10, 0x1f;"), Some(Shfl))
     assertEquals(NvidiaLatency.producer("DMUL R4, R4, R22;"), Some(Dmul64))
     assertEquals(NvidiaLatency.producer("DADD R4, R8, -c[0][0x180];"), Some(Dadd64))
     assertEquals(NvidiaLatency.producer("MUFU.RCP64H R17, R5;"), Some(Rcp64H))
@@ -193,11 +195,36 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.measured(89, Fadd32), None)
   }
 
+  test("the remaining variable-latency forms name their producer") {
+    assertEquals(NvidiaLatency.producer("DSETP.GEU.AND P0, PT, R12, c[3][0x8], PT;"), Some(Dsetp))
+    assertEquals(NvidiaLatency.producer("FCHK P0, R3, R2;"), Some(Fchk))
+    assertEquals(NvidiaLatency.producer("F2F.F64.F32 R4, R4;"), Some(F2f))
+    assertEquals(NvidiaLatency.producer("F2F.F32.F16 R4, R4;"), Some(F2f))
+    assertEquals(NvidiaLatency.producer("MUFU.EX2 R3, R3;"), Some(Mufu))
+    assertEquals(NvidiaLatency.producer("MUFU.RSQ R4, R4;"), Some(Mufu))
+  }
+
+  test("a producer with no direct probe carries a latency inherited from the probe of its unit") {
+    val inherited = Vec(Shfl, Dsetp, Fchk, F2f).map(producer => NvidiaLatency.inherited(89, producer))
+    assertEquals(inherited.map(_.map(_.value)), Vec(Some(25.0), Some(48.0), Some(13.0), Some(17.0)))
+    assertEquals(inherited.flatMap(_.map(_.source.kind)), Vec.fill(4)("inherited"))
+    assertEquals(NvidiaLatency.inherited(90, Shfl), None)
+  }
+
+  test("a MUFU operation without its own probe carries an estimate, not an inheritance") {
+    val mufu = NvidiaLatency.estimated(89, Mufu)
+    assertEquals(mufu.map(_.value), Some(28.0))
+    assertEquals(mufu.map(_.source.kind), Some("estimate"))
+    assert(mufu.exists(_.source.detail.contains("RCP64H")), mufu)
+    assertEquals(NvidiaLatency.inherited(89, Mufu), None)
+    assertEquals(NvidiaLatency.estimated(90, Mufu), None)
+  }
+
   test("an instruction text names its producer by mnemonic, ignoring predicate and modifiers") {
     assertEquals(NvidiaLatency.producer("@!P0 FFMA R9, R9, R0, c[0][0x180];"), Some(Ffma32))
     assertEquals(NvidiaLatency.producer("IADD3.X R7, RZ, c[0][0x174], RZ, P0, !PT;"), Some(Iadd32))
     assertEquals(NvidiaLatency.producer("MUFU.RCP R8, R8;"), Some(Rcp32))
-    assertEquals(NvidiaLatency.producer("MUFU.RSQ R8, R8;"), None)
+    assertEquals(NvidiaLatency.producer("MUFU.RSQ R8, R8;"), Some(Mufu))
     assertEquals(NvidiaLatency.producer("ISETP.GE.AND P0, PT, R4, c[0][0x178], PT;"), Some(Isetp))
   }
 

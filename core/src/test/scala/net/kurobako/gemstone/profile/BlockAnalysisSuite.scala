@@ -3,6 +3,7 @@ package net.kurobako.gemstone.profile
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.flow.*
+import net.kurobako.gemstone.semantics.Space
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
@@ -13,7 +14,8 @@ class BlockAnalysisSuite extends Suite {
       val issued: Long,
       val text: String,
       override val schedule: Option[Schedule] = None,
-      override val pipe: Option[Pipe] = None
+      override val pipe: Option[Pipe] = None,
+      override val space: Option[Space] = None
   ) extends ArchitecturalState {
     def begins: Boolean   = true
     def unit: MachineUnit =
@@ -205,6 +207,89 @@ class BlockAnalysisSuite extends Suite {
       BlockAnalysis.region(stream, Architecture.sm89, None, "k/loop@0x18").map(_.label),
       Right("k/loop@0x18")
     )
+  }
+
+  test("a variable-latency producer with a table latency is analysed") {
+    val texts = Vec(
+      "DSETP.GEU.AND P0, PT, R12, c[3][0x8], PT;",
+      "FCHK P0, R3, R2;",
+      "SHFL.BFLY PT, R3, R0, 0x10, 0x1f;",
+      "MUFU.RSQ R4, R4;",
+      "F2F.F64.F32 R4, R4;"
+    )
+    val cfg       = ControlFlowGraph(Vec(Some(Vec(1)), Some(Vec(2)), Some(Vec(3)), Some(Vec(4)), None), 0)
+    val addresses = Vec[Long](0x10L, 0x18L, 0x20L, 0x28L, 0x30L)
+    val recorder  = ProfileRecorder()
+    recorder.controlFlow("k", cfg, addresses)
+    texts.zipWithIndex.foreach { (text, index) =>
+      val state = State(
+        index.toLong,
+        text,
+        Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = true)),
+        Some(Pipe.Alu)
+      )
+      assertEquals(recorder.instruction(at(addresses(index)), state), Right(()))
+      recorder.registers(index.toLong, RegisterUse(Vec.empty, Vec.empty))
+    }
+    val analysis = BlockAnalysis.of(recorder.stream, Architecture.sm89).fold(fail(_), identity)
+    val withheld = analysis.regions.flatMap { region =>
+      region.status match {
+        case BlockAnalysis.Status.Withheld(reason) => Some(s"${region.label}: $reason")
+        case _                                     => None
+      }
+    }
+    assertEquals(withheld, Vec.empty[String])
+  }
+
+  test("an irreducible graph is analysed with each cyclic component as one loop") {
+    val cfg       = ControlFlowGraph(Vec(Some(Vec(1, 2)), Some(Vec(2, 3)), Some(Vec(1, 3)), None), 0)
+    val addresses = Vec[Long](0x10L, 0x18L, 0x20L, 0x28L)
+    val recorder  = ProfileRecorder()
+    recorder.controlFlow("k", cfg, addresses)
+    addresses.zipWithIndex.foreach { (address, index) =>
+      val state = State(index.toLong, s"op$index", Some(Schedule.Estimated(1.unsafe[Int >= 0])))
+      assertEquals(recorder.instruction(at(address), state), Right(()))
+      recorder.registers(index.toLong, RegisterUse(Vec.empty, Vec.empty))
+    }
+    val json = report(recorder.stream)
+    val loop = region(json, "k/loop@0x18")
+    assertEquals(loop("status").str, "executed")
+    assert(loop("cyclesPerIteration").num > 0.0)
+    assertEquals(region(json, "k/block@0x10")("status").str, "executed")
+  }
+
+  test("a whole-graph component is labelled at the entry") {
+    val cfg       = ControlFlowGraph(Vec(Some(Vec(1, 2)), Some(Vec(0)), Some(Vec(0, 1))), 2)
+    val addresses = Vec[Long](0x10L, 0x18L, 0x20L)
+    val recorder  = ProfileRecorder()
+    recorder.controlFlow("k", cfg, addresses)
+    addresses.zipWithIndex.foreach { (address, index) =>
+      val state = State(index.toLong, s"op$index", Some(Schedule.Estimated(1.unsafe[Int >= 0])))
+      assertEquals(recorder.instruction(at(address), state), Right(()))
+      recorder.registers(index.toLong, RegisterUse(Vec.empty, Vec.empty))
+    }
+    assertEquals(region(report(recorder.stream), "k/loop@0x20")("status").str, "executed")
+  }
+
+  test("a static memory instruction without recorded accesses is analysed at an assumed first-level tier") {
+    val recorder = ProfileRecorder()
+    recorder.controlFlow("k", graph, addresses)
+    Vec(0, 1).zipWithIndex.foreach { (index, issued) =>
+      val state = State(
+        issued.toLong,
+        s"LDG R$index",
+        Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = true)),
+        None,
+        Some(Space.Global)
+      )
+      assertEquals(recorder.instruction(at(addresses(index)), state), Right(()))
+      recorder.registers(issued.toLong, RegisterUse(Vec.empty, Vec.empty))
+    }
+    val block = region(report(recorder.stream), "k/block@0x10")
+    assertEquals(block("status").str, "executed")
+    assertEquals(block("source")("kind").str, "estimate")
+    assertEqualsDouble(block("cyclesPerIteration").num, expected = 41.0, delta = 1e-9)
+    assert(block("source")("detail").str.contains("39.97"), block("source"))
   }
 
   test("a stream without control flow graphs is rejected") {

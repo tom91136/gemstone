@@ -236,6 +236,16 @@ class SASSBlockCostSuite extends Suite {
   private val trips     = 3L
   private val arguments = LaunchFixtures.arguments(s"buffer:4096,buffer:4096,i32:${4L + trips}")
 
+  test("a parameter load is not refused as memory under a stated launch") {
+    val (graph, _, code) = SASSModel.staticCode(loops, sum).fold(fail(_), identity)
+    val at               = code.indexWhere(_.mnemonic.raw == "ULDC")
+    assert(at >= 0, code.map(_.mnemonic.raw))
+    val window = Window(graph.blockOf(at), at, at, Set.empty, Set.empty)
+    val result = SASSBlockCost.of(loops, sum, targetName, launch).flatMap(_.cost(window, body(loops, window)))
+    assert(!result.left.exists(_.contains("reaches memory")), result)
+    assert(result.isRight, result)
+  }
+
   private def launched(image: Vec[Byte]): ProfileStream =
     LaunchRecording.record(Language.SASS, image, sum, 32, 1, arguments).fold(fail(_), identity)
 

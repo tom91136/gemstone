@@ -1767,8 +1767,11 @@ private object VMIR {
       }
 
       for (index <- 0 until count) {
-        val cycles = issues(index).fold(0)(issued => issued.cycles + requests(index).map(charge(index, _)).sum)
-        result(index) = issues(index).map(_ => Schedule.Estimated(cycles.unsafe[Int >= 0]))
+        val cycles = issues(index).fold(1)(issued => issued.cycles + requests(index).map(charge(index, _)).sum)
+        result(index) = issues(index) match {
+          case Some(_) => Some(Schedule.Estimated(cycles.unsafe[Int >= 0]))
+          case None    => Some(Schedule.Assumed(1.unsafe[Int >= 0]))
+        }
         prefix(index + 1) = prefix(index) + cycles
         issues(index).foreach { issued =>
           if (issued.vector) vectorProducers += ((index, issued.latency))

@@ -365,6 +365,7 @@ object TimingReplay {
     case Schedule.Encoded(_, _) =>
       Architecture.Source.Inherited("compiler encoding", "the compiler's encoded issue stalls")
     case Schedule.Estimated(_) => Architecture.Source.Estimate("LLVM scheduling-model estimates")
+    case Schedule.Assumed(_)   => Architecture.Source.Estimate("one issue cycle where no scheduling row decodes")
   }
 
   private def latencyOf(
@@ -383,6 +384,8 @@ object TimingReplay {
         NvidiaLatency
           .measured(sm, producer)
           .map(latency => math.round(latency.value).toInt)
+          .orElse(NvidiaLatency.inherited(sm, producer).map(latency => math.round(latency.value).toInt))
+          .orElse(NvidiaLatency.estimated(sm, producer).map(latency => math.round(latency.value).toInt))
           .orElse(NvidiaLatency.fixed(sm, producer).map(_.value))
       }
     }
@@ -729,6 +732,7 @@ object TimingReplay {
       val hold = instruction.schedule.filter(_ => step.begins) match {
         case Some(Schedule.Encoded(stall, _)) => math.max(1, stall)
         case Some(Schedule.Estimated(cycles)) => math.max(1, cycles)
+        case Some(Schedule.Assumed(cycles))   => math.max(1, cycles)
         case None                             => 1
       }
       warp.next = t + hold.toLong

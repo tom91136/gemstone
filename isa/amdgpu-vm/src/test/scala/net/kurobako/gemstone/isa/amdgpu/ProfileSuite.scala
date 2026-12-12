@@ -546,6 +546,15 @@ class ProfileSuite extends Suite {
     )
   }
 
+  test("a row whose text does not decode still gets a one-cycle schedule") {
+    val target = gfx1030
+    val mode   = TargetMode(target, 32.unsafe[Int in (32, 64)])
+    val end    = asm.Assembler.encode(asm.Parser.parse("s_endpgm").value, mode).value
+    val code   = Vec[Byte](0xff.toByte, 0x0a, 0x0a, 0x5a, 0x00, 0x00, 0x80.toByte, 0x2f) ++ end
+    val kernel = compileKernel(codeKernel(target = target, code = code))
+    assertEquals(kernel.schedule(0), Some(Schedule.Assumed(1.unsafe[Int >= 0])))
+  }
+
   test("s_nop charges its count plus one cycles within the field width of each ISA") {
     assertEquals(planned(run("s_nop 7", target = gfx906), "s_nop"), 8L)
     assertEquals(planned(run("s_nop 15", target = gfx1030, threads = 32), "s_nop"), 16L)

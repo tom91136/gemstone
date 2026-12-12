@@ -144,14 +144,97 @@ object BlockAnalysis {
     lines.put(start, end)
   }
 
-  private def spansOf(cfg: ControlFlowGraph): Vec[Span] = {
+  private def spansOf(cfg: ControlFlowGraph): Vec[Span] =
+    if (cfg.reducible) reducibleSpans(cfg) else componentSpans(cfg)
+
+  private def reducibleSpans(cfg: ControlFlowGraph): Vec[Span] = {
     val loops =
-      if (cfg.reducible) cfg.loops.map(loop => Span(Kind.Loop, loop.header, loop.body.sorted, loop.latches))
-      else Vec.empty[Span]
+      cfg.loops.map(loop => Span(Kind.Loop, loop.header, loop.body.sorted, loop.latches))
     val inLoop   = loops.flatMap(_.blocks).toSet
     val unlooped = cfg.blocks.indices.filterNot(inLoop.contains)
     val straight = Vec.from(unlooped.map(block => Span(Kind.Block, block, Vec(block), Vec.empty)))
     (loops ++ straight).sortBy(_.header)
+  }
+
+  private def componentSpans(cfg: ControlFlowGraph): Vec[Span] = {
+    val predecessors = cfg.blocks.indices
+      .flatMap(source => cfg.blocks(source).successors.map(target => target -> source))
+      .groupMap(_._1)(_._2)
+    val cycles = components(cfg).filter { component =>
+      component.size > 1 || component.exists(block => cfg.blocks(block).successors.contains(block))
+    }
+    val cyclic = cycles.flatten.toSet
+    val loops  = cycles.map { component =>
+      val members = component.toVector.sorted
+      val header  =
+        if (component.contains(cfg.entry)) cfg.entry
+        else
+          members
+            .find(block => predecessors.getOrElse(block, Seq.empty).exists(!component.contains(_)))
+            .getOrElse(members.head)
+      val closing = members.filter(block => cfg.blocks(block).successors.contains(header))
+      val latches =
+        if (closing.nonEmpty) closing
+        else members.filter(block => cfg.blocks(block).successors.exists(target => component.contains(target)))
+      Span(Kind.Loop, header, Vec.from(members), Vec.from(latches))
+    }
+    val straight = cfg.blocks.indices
+      .filterNot(block => cyclic.contains(block))
+      .map(block => Span(Kind.Block, block, Vec(block), Vec.empty))
+    (loops ++ straight).sortBy(_.header)
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def components(cfg: ControlFlowGraph): Vec[Set[Int]] = {
+    val count        = cfg.blocks.size
+    val nodes        = cfg.blocks.indices.filter(block => cfg.reachable(block))
+    val reachable    = Array.tabulate(count)(block => cfg.reachable(block))
+    val successors   = Array.tabulate(count)(block => cfg.blocks(block).successors.toArray)
+    val predecessors = Array.fill(count)(mutable.ArrayBuffer.empty[Int])
+    successors.zipWithIndex.foreach((targets, source) => targets.foreach(target => predecessors(target) += source))
+    val visited = Array.fill(count)(false)
+    val order   = mutable.ArrayBuffer.empty[Int]
+    nodes.foreach { start =>
+      if (!visited(start)) {
+        visited(start) = true
+        val stack = mutable.ArrayBuffer((start, 0))
+        while (stack.nonEmpty) {
+          val (block, next) = stack(stack.size - 1)
+          if (next < predecessors(block).size) {
+            stack(stack.size - 1) = (block, next + 1)
+            val target = predecessors(block)(next)
+            if (!visited(target) && reachable(target)) {
+              visited(target) = true
+              stack += ((target, 0))
+            }
+          } else {
+            order += block
+            stack.remove(stack.size - 1)
+          }
+        }
+      }
+    }
+    val assigned = Array.fill(count)(false)
+    val found    = mutable.ArrayBuffer.empty[Set[Int]]
+    order.reverse.foreach { start =>
+      if (!assigned(start)) {
+        val component = mutable.Set.empty[Int]
+        val stack     = mutable.ArrayBuffer(start)
+        assigned(start) = true
+        while (stack.nonEmpty) {
+          val block = stack.remove(stack.size - 1)
+          component += block
+          successors(block).foreach { target =>
+            if (!assigned(target) && reachable(target)) {
+              assigned(target) = true
+              stack += target
+            }
+          }
+        }
+        found += component.toSet
+      }
+    }
+    Vec.from(found.toVector)
   }
 
   private def labelOf(graph: ProfileStream.Graph, span: Span): String =
@@ -184,7 +267,6 @@ object BlockAnalysis {
     val label          = labelOf(graph, span)
     val status: Status =
       if (!members.exists(_.issues > 0L)) Status.NotExecuted
-      else if (!cfg.reducible) Status.Withheld("irreducible control flow")
       else timing(prepared, span.kind, slots, members, closing, placement)
         .fold(Status.Withheld(_), Status.Executed(_))
     Region(label, span.kind, graph.kernel, members, status)
@@ -311,6 +393,9 @@ object BlockAnalysis {
     case estimated: Schedule.Estimated =>
       val (_, basis) = ProfileReport.modelledPlanning
       Architecture.Sourced(estimated.plannedCycles, Architecture.Source.Estimate(basis))
+    case assumed: Schedule.Assumed =>
+      val (_, basis) = ProfileReport.assumedPlanning
+      Architecture.Sourced(assumed.plannedCycles, Architecture.Source.Estimate(basis))
   }
 
   /** The load-to-use latency of the nearest memory tier that holds `footprint`, the working set an instruction touched:
@@ -324,6 +409,17 @@ object BlockAnalysis {
     else if (l1.exists(_.value >= footprint)) latency.l1.getOrElse(latency.global._1)
     else if (l2.exists(_.value >= footprint)) latency.l2.getOrElse(latency.dram)
     else latency.dram
+  }
+
+  private def assumedTier(architecture: Architecture, space: Space): Architecture.Sourced[Double] = {
+    val latency = if (space == Space.Shared) architecture.latency.shared
+    else architecture.latency.l1.getOrElse(architecture.latency.global._1)
+    Architecture.Sourced(
+      latency.value,
+      Architecture.Source.Estimate(
+        s"a static view records no accesses; assumed a first-level hit at the ${latency.value} cycle latency of the target table"
+      )
+    )
   }
 
   private def memoryTier(
@@ -358,9 +454,20 @@ object BlockAnalysis {
       .orElse(for {
         sm      <- sm
         p       <- producer
+        latency <- NvidiaLatency.inherited(sm, p)
+      } yield whole(latency))
+      .orElse(for {
+        sm      <- sm
+        p       <- producer
+        latency <- NvidiaLatency.estimated(sm, p)
+      } yield whole(latency))
+      .orElse(for {
+        sm      <- sm
+        p       <- producer
         latency <- NvidiaLatency.fixed(sm, p)
       } yield latency)
       .orElse(instruction.pipe.flatMap(architecture.pipeLatency.get))
+      .orElse(instruction.space.map(space => whole(assumedTier(architecture, space))))
   }
 
   private def latencyOf(

@@ -27,7 +27,8 @@ object KernelAnalysis {
       status: String,
       reason: Option[String],
       cycles: Option[Double],
-      binding: Option[String]
+      binding: Option[String],
+      source: Option[Architecture.Source]
   )
 
   /** One kernel's outcome over all of its regions. */
@@ -201,7 +202,8 @@ object KernelAnalysis {
         Printer.print(code._3(index).operation).getOrElse(code._3(index).mnemonic.raw),
         timing(index).pipe,
         timing(index).schedule,
-        code._2(index)
+        code._2(index),
+        space = timing(index).space
       )
     }
     stream   <- StaticProfile.stream(kernel, code._1, rows, rows.indices.toVec, resources)
@@ -231,19 +233,21 @@ object KernelAnalysis {
 
   private def regionsOf(analysis: BlockAnalysis, rows: Vec[StaticProfile.Row]): Vec[Region] =
     analysis.regions.map { region =>
-      val (status, reason, cycles, binding): (String, Option[String], Option[Double], Option[String]) =
-        region.status match {
-          case BlockAnalysis.Status.Executed(timing) =>
-            (
-              "executed",
-              None,
-              Some(timing.block.cyclesPerIteration),
-              Some(BlockAnalysisReport.bottleneck(timing.block))
-            )
-          case BlockAnalysis.Status.Withheld(detail) => ("withheld", Some(described(detail, rows)), None, None)
-          case BlockAnalysis.Status.NotExecuted      => ("not executed", None, None, None)
-        }
-      Region(region.label, region.kind.name, status, reason, cycles, binding)
+      val outcome = region.status match {
+        case BlockAnalysis.Status.Executed(timing) =>
+          (
+            "executed",
+            None,
+            Some(timing.block.cyclesPerIteration),
+            Some(BlockAnalysisReport.bottleneck(timing.block)),
+            Some(timing.block.source)
+          )
+        case BlockAnalysis.Status.Withheld(detail) =>
+          ("withheld", Some(described(detail, rows)), None, None, None)
+        case BlockAnalysis.Status.NotExecuted => ("not executed", None, None, None, None)
+      }
+      val (status, reason, cycles, binding, source) = outcome
+      Region(region.label, region.kind.name, status, reason, cycles, binding, source)
     }
 
   private val Address = "0x([0-9a-f]+)".r
@@ -256,8 +260,9 @@ object KernelAnalysis {
 
   private def renderText(result: Result): String = {
     val reason = result.reason.fold("")(detail => s", $detail")
+    val source = result.regions.flatMap(_.source).maxOption.fold("")(value => s", source ${value.kind}")
     val counts = s"${result.regions.size} regions, ${result.regions.count(_.status == "executed")} executed"
-    s"${result.file} ${result.kernel} (${result.target}): ${result.status}$reason [$counts]"
+    s"${result.file} ${result.kernel} (${result.target}): ${result.status}$reason$source [$counts]"
   }
 
   private def renderJson(result: Result): String = ujson.write(
@@ -274,7 +279,10 @@ object KernelAnalysis {
           "status"             -> region.status,
           "reason"             -> region.reason.fold[ujson.Value](ujson.Null)(ujson.Str(_)),
           "cyclesPerIteration" -> region.cycles.fold[ujson.Value](ujson.Null)(ujson.Num(_)),
-          "binding"            -> region.binding.fold[ujson.Value](ujson.Null)(ujson.Str(_))
+          "binding"            -> region.binding.fold[ujson.Value](ujson.Null)(ujson.Str(_)),
+          "source"             -> region.source.fold[ujson.Value](ujson.Null)(source =>
+            ujson.Obj("kind" -> source.kind, "detail" -> source.detail)
+          )
         )
       })
     ),

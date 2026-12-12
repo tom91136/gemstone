@@ -6,7 +6,8 @@ object NvidiaLatency {
 
   enum Producer derives CanEqual {
     case Fadd32, Fmul32, Ffma32, Iadd32, Imul32, Lop32, Shl32, I2f32, F2i32, Fma64, Rcp32, Ldg32, Lds32, Isetp,
-      S2rThread, S2rBlock, S2ur, LdgConstant, ShflDown, Dmul64, Dadd64, Rcp64H, Brev, Flo, FloSh, Frnd, Popc
+      S2rThread, S2rBlock, S2ur, LdgConstant, ShflDown, Shfl, Dmul64, Dadd64, Rcp64H, Brev, Flo, FloSh, Frnd, Popc,
+      Mufu, Dsetp, Fchk, F2f
   }
 
   import Producer.*
@@ -76,11 +77,15 @@ object NvidiaLatency {
     "I2FP"           -> I2f32,
     "DFMA"           -> Fma64,
     "MUFU.RCP"       -> Rcp32,
+    "MUFU"           -> Mufu,
     "LDG"            -> Ldg32,
     "LDS"            -> Lds32,
     "ISETP"          -> Isetp,
     "LDG.E.CONSTANT" -> LdgConstant,
     "SHFL.DOWN"      -> ShflDown,
+    "SHFL"           -> Shfl,
+    "DSETP"          -> Dsetp,
+    "FCHK"           -> Fchk,
     "DMUL"           -> Dmul64,
     "DADD"           -> Dadd64,
     "MUFU.RCP64H"    -> Rcp64H,
@@ -109,6 +114,7 @@ object NvidiaLatency {
       .orElse(mnemonics.get(parts.take(3).mkString(".")))
       .orElse(mnemonics.get(parts.take(2).mkString(".")))
       .orElse(Option.when(parts.head == "F2I" && !parts.exists(wideF2i))(F2i32))
+      .orElse(Option.when(parts.head == "F2F")(F2f))
       .orElse(Option.when(parts.head == "FLO" && parts.contains("SH"))(FloSh))
       .orElse(Option.when(parts.head == "FRND" && !parts.exists(wideFrnd))(Frnd))
       .orElse(mnemonics.get(parts.head))
@@ -232,6 +238,53 @@ object NvidiaLatency {
 
   def measured(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
     if (sm == 89) measured89.get(producer) else None
+
+  private val inherited89: Map[Producer, Architecture.Sourced[Double]] = Map(
+    Shfl -> Architecture.Sourced(
+      25.00,
+      Architecture.Source.Inherited(
+        "sm_89",
+        "the SHFL.DOWN probe; the modes differ only in lane routing"
+      )
+    ),
+    Dsetp -> Architecture.Sourced(
+      48.00,
+      Architecture.Source.Inherited(
+        "sm_89",
+        "the DMUL/DADD probe; DSETP is a 64-bit floating-point operation on the same FP64 datapath"
+      )
+    ),
+    Fchk -> Architecture.Sourced(
+      13.00,
+      Architecture.Source.Inherited(
+        "sm_89",
+        "the ISETP probe; FCHK is a floating-point test that writes a predicate, as ISETP does"
+      )
+    ),
+    F2f -> Architecture.Sourced(
+      17.00,
+      Architecture.Source.Inherited(
+        "sm_89",
+        "the F2I probe; F2F converts between floating formats on the same conversion datapath"
+      )
+    )
+  )
+
+  def inherited(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
+    if (sm == 89) inherited89.get(producer) else None
+
+  private val estimated89: Map[Producer, Architecture.Sourced[Double]] = Map(
+    Mufu -> Architecture.Sourced(
+      28.00,
+      Architecture.Source.Estimate(
+        "the MUFU.RCP probe is the only measured MUFU row and is assumed for the other operations; " +
+          "MUFU.RCP64H was measured at 17 cycles, so the classes may differ"
+      )
+    )
+  )
+
+  def estimated(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
+    if (sm == 89) estimated89.get(producer) else None
 
   def operandRate(architecture: Architecture, text: String): Option[Architecture.Sourced[Double]] =
     Option.when(producer(text).contains(Fma64) && text.contains("c[0"))(

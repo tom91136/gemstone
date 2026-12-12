@@ -270,9 +270,13 @@ class LoadedProgram(
         )
     }
 
-  /** The byte offset, pipe and planned issue cycles of each instruction, as a launch of the kernel profiles them. */
+  /** The byte offset, pipe, planned issue cycles and memory space of each instruction, as a launch of the kernel
+    * profiles them.
+    */
   def staticTiming(name: NonEmpty[String]): Either[Fault, Vec[StaticTiming.Row]] =
-    compileAnalysed(name).map(lowered => StaticTiming.of(lowered.kernel.entry.routine.program, lowered.offsets))
+    compileAnalysed(name).map(lowered =>
+      StaticTiming.of(lowered.kernel.entry.routine.program, lowered.offsets, lowered.function.instructions)
+    )
 
   /** What a launch of the kernel with `workgroupLanes` lanes and `dynamicShared` further shared bytes reports. */
   def staticResources(

@@ -22,7 +22,8 @@ object StaticProfile {
       pipe: Option[Pipe],
       schedule: Option[Schedule],
       use: RegisterUse,
-      accesses: Vec[Access] = Vec.empty
+      accesses: Vec[Access] = Vec.empty,
+      space: Option[Space] = None
   )
 
   /** Where the issues of one recorded instruction go: the rows issued in its place, in order, and which of them takes
@@ -43,6 +44,7 @@ object StaticProfile {
     def text: String                             = row.text
     override def schedule: Option[Schedule]      = row.schedule
     override def pipe: Option[Pipe]              = row.pipe
+    override def space: Option[Space]            = row.space
     def eachLane(each: (Int >= 0) => Unit): Unit = lanes.foreach(each(_))
   }
 

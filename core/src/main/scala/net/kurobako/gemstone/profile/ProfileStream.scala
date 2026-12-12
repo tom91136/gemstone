@@ -13,8 +13,8 @@ import net.kurobako.gemstone.vm.LaunchObserver.*
 object ProfileStream {
 
   /** A static instruction of the launch, named as the backend located it, with the registers it reads and writes, the
-    * static schedule its compiler encoded where the ISA encodes one, and the compute pipe it issues to where the ISA
-    * says.
+    * static schedule its compiler encoded where the ISA encodes one, the compute pipe it issues to where the ISA says,
+    * and the memory space it reaches where the ISA says without a recorded access.
     */
   case class Instruction(
       kernel: NonEmpty[String],
@@ -23,7 +23,8 @@ object ProfileStream {
       text: String,
       use: RegisterUse,
       schedule: Option[Schedule],
-      pipe: Option[Pipe]
+      pipe: Option[Pipe],
+      space: Option[Space] = None
   ) derives CanEqual
 
   /** The control flow of a launched kernel, with the address of each of its instructions. */
@@ -60,7 +61,7 @@ object ProfileStream {
   }
 
   private val Magic            = 0x47454d50524f4631L
-  private[profile] val Version = 8
+  private[profile] val Version = 9
 
   private val spaces = Space.values
   private val kinds  = AccessKind.values
@@ -106,6 +107,7 @@ object ProfileStream {
     val reaching = readNames(in)
     val schedule = Option.when(in.readBoolean())(readSchedule(in))
     val pipe     = Option.when(in.readBoolean())(readPipe(in))
+    val space    = Option.when(in.readBoolean())(spaces(in.readUnsignedByte()))
     Instruction(
       kernel,
       function,
@@ -113,7 +115,8 @@ object ProfileStream {
       text,
       RegisterUse(reads, writes, units.toMap, reaching),
       schedule,
-      pipe
+      pipe,
+      space
     )
   }
 
@@ -122,6 +125,7 @@ object ProfileStream {
       val stall = in.readInt().refine[Int in 0 ~ 15].getOrElse(throw IOException("stall out of range"))
       Schedule.Encoded(stall, in.readBoolean())
     case 1 => Schedule.Estimated(in.readInt().refine[Int >= 0].getOrElse(throw IOException("cycles out of range")))
+    case 2 => Schedule.Assumed(in.readInt().refine[Int >= 0].getOrElse(throw IOException("cycles out of range")))
     case _ => throw IOException("unknown schedule kind")
   }
 
@@ -333,9 +337,14 @@ class ProfileStream private (
         case Schedule.Estimated(cycles) =>
           out.writeByte(1)
           out.writeInt(cycles.raw)
+        case Schedule.Assumed(cycles) =>
+          out.writeByte(2)
+          out.writeInt(cycles.raw)
       }
       out.writeBoolean(instruction.pipe.nonEmpty)
       instruction.pipe.foreach(pipe => out.writeByte(pipe.ordinal))
+      out.writeBoolean(instruction.space.nonEmpty)
+      instruction.space.foreach(space => out.writeByte(space.ordinal))
     }
     val indices = instructions.view.map(locate(_)).zipWithIndex.toMap
     out.writeInt(events.size)

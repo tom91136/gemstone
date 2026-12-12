@@ -30,11 +30,13 @@ object ProfileReport {
 
   val encodedPlanning: (String, String)  = ("compiler encoding", "the compiler's encoded issue stalls")
   val modelledPlanning: (String, String) = ("LLVM scheduling model", "LLVM scheduling-model estimates")
+  val assumedPlanning: (String, String)  = ("issue default", "one issue cycle where no scheduling row decodes")
 
   private def planning(profile: Profile): Vec[(String, String)] =
     profile.instructions.flatMap(_._1.schedule).map {
       case Schedule.Encoded(_, _) => encodedPlanning
       case Schedule.Estimated(_)  => modelledPlanning
+      case Schedule.Assumed(_)    => assumedPlanning
     }.distinct
 
   private def ranked(found: Iterable[Finding]): Vec[Finding] =
@@ -307,8 +309,10 @@ object ProfileReport {
         val (topBinding, bound, _) = terms.maxBy(_._2)
         val binds                  = if (path.exists(_ > bound)) Binding.Path else topBinding
         val cycles                 = path.fold(bound)(_.max(bound))
-        val scheduler              = instruction.schedule.collect { case Schedule.Estimated(_) =>
-          Architecture.Source.Estimate(modelledPlanning._2)
+        val scheduler              = instruction.schedule.flatMap {
+          case Schedule.Estimated(_) => Some(Architecture.Source.Estimate(modelledPlanning._2))
+          case Schedule.Assumed(_)   => Some(Architecture.Source.Estimate(assumedPlanning._2))
+          case _                     => None
         }
         val pathSources   = Option.when(path.exists(_ > 0.0))(tiers.map(_.source) ++ limitSources ++ scheduler)
         val sources       = terms.map(_._3) ++ pathSources.getOrElse(Vec.empty[Architecture.Source])

@@ -8,6 +8,7 @@ import net.kurobako.gemstone.isa.sass.*
 import net.kurobako.gemstone.isa.sass.asm.*
 import net.kurobako.gemstone.profile.Architecture
 import net.kurobako.gemstone.profile.StaticProfile
+import net.kurobako.gemstone.semantics.Space
 import net.kurobako.gemstone.vm.KernelResources
 import net.kurobako.gemstone.vm.RegisterUse
 import net.kurobako.gemstone.vm.Workgroups
@@ -116,7 +117,7 @@ final class SASSBlockCost private (
       static.instructions.map(text),
       static.timing.map(_.offset.toInt),
       static.uses,
-      index => Right(static.timing(index).memory)
+      index => Right(static.timing(index).space.exists(_ != Space.Constant))
     )
 
   private def refused(index: Int): String =
@@ -274,8 +275,9 @@ final class SASSBlockCost private (
             (),
             s"the loop at ${region.label} has more than one path and no recorded issue counts"
           )
-          _ <- region.order.find(index => laid.timing(index).memory).toLeft(()).left.map(index =>
-            s"${rows(index).text} reaches memory, and a stated launch records no traffic"
+          _ <- region.order.find(index => laid.timing(index).space.exists(_ != Space.Constant)).toLeft(()).left.map(
+            index =>
+              s"${rows(index).text} reaches memory, and a stated launch records no traffic"
           )
           stream <- StaticProfile.stream(name, laid.graph, rows, region.order, occupied)
         } yield stream

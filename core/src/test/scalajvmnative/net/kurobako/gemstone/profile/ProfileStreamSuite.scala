@@ -23,7 +23,8 @@ class ProfileStreamSuite extends Suite {
       val text: String,
       val begins: Boolean = true,
       override val schedule: Option[Schedule] = None,
-      override val pipe: Option[Pipe] = None
+      override val pipe: Option[Pipe] = None,
+      override val space: Option[Space] = None
   ) extends ArchitecturalState {
     def unit: MachineUnit =
       MachineUnit(Coordinates(1, 2, 3), ordinal, lanes.size.unsafe[Int >= 0], MachineUnit.State.Running)
@@ -130,13 +131,18 @@ class ProfileStreamSuite extends Suite {
     val lanes    = Vec[Int >= 0](0)
     val stalled  = Schedule.Encoded(4.unsafe[Int in 0 ~ 15], writeBarrier = true)
     val modelled = Schedule.Estimated(9.unsafe[Int >= 0])
+    val assumed  = Schedule.Assumed(2.unsafe[Int >= 0])
     assertEquals(recorder.instruction(at(0x10L, 0), State(0L, 0, lanes, "ldg", schedule = Some(stalled))), Right(()))
     assertEquals(recorder.instruction(at(0x18L, 0), State(1L, 0, lanes, "fadd")), Right(()))
     assertEquals(recorder.instruction(at(0x20L, 0), State(2L, 0, lanes, "v_rcp", schedule = Some(modelled))), Right(()))
+    assertEquals(recorder.instruction(at(0x28L, 0), State(3L, 0, lanes, "v_sqrt", schedule = Some(assumed))), Right(()))
     val bytes = ByteArrayOutputStream()
     recorder.stream.write(DataOutputStream(bytes))
     val read = ProfileStream.read(DataInputStream(ByteArrayInputStream(bytes.toByteArray)))
-    assertEquals(read.map(_.instructions.map(_.schedule)), Right(Vec(Some(stalled), None, Some(modelled))))
+    assertEquals(
+      read.map(_.instructions.map(_.schedule)),
+      Right(Vec(Some(stalled), None, Some(modelled), Some(assumed)))
+    )
   }
 
   test("the address registers of each instruction survive a round trip") {
@@ -174,6 +180,31 @@ class ProfileStreamSuite extends Suite {
       assertEquals(recorder.instruction(at(0x10L, 0), state), Right(()))
     }
     assertEquals(recorder.stream.instructions.map(_.pipe), Vec[Option[Pipe]](Some(Pipe.Alu)))
+  }
+
+  test("the memory space of each instruction survives a round trip") {
+    val recorder = ProfileRecorder()
+    val lanes    = Vec[Int >= 0](0)
+    val spaces   = List(Some(Space.Global), None, Some(Space.Shared), Some(Space.Local), Some(Space.Constant))
+    spaces.zipWithIndex.foreach { (space, index) =>
+      val state = State(index.toLong, 0, lanes, s"op$index", space = space)
+      assertEquals(recorder.instruction(at(0x10L + 8L * index, 0), state), Right(()))
+    }
+    val bytes = ByteArrayOutputStream()
+    recorder.stream.write(DataOutputStream(bytes))
+    val read = ProfileStream.read(DataInputStream(ByteArrayInputStream(bytes.toByteArray)))
+    assertEquals(read.map(_.instructions.map(_.space)), Right(Vec.from(spaces)))
+  }
+
+  test("a space reported after a pipe at one location is kept") {
+    val recorder = ProfileRecorder()
+    val lanes    = Vec[Int >= 0](0)
+    assertEquals(recorder.instruction(at(0x10L, 0), State(0L, 0, lanes, "ldg", pipe = Some(Pipe.Alu))), Right(()))
+    assertEquals(recorder.instruction(at(0x10L, 0), State(1L, 0, lanes, "ldg", space = Some(Space.Global))), Right(()))
+    assertEquals(
+      recorder.stream.instructions.map(instruction => (instruction.pipe, instruction.space)),
+      Vec((Some(Pipe.Alu), Some(Space.Global)))
+    )
   }
 
   test("every asynchronous kind replays with its target and bytes after a round trip") {
