@@ -2,6 +2,7 @@ package net.kurobako.gemstone.server.recording
 
 import java.nio.ByteBuffer
 import java.nio.file.Path
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.*
@@ -49,4 +50,13 @@ private object journals {
     files.temporary(directory => body(directory.resolve("recording.gmj")))
   def capture(file: Path)(body: Journal.Writer => Unit): Unit =
     Using.resource(Journal.Writer(file, Journal.Header(profile)))(body)
+  def helloed(
+      writer: Journal.Writer,
+      client: ClientId,
+      base: Long = AddressLayout.Host.reservedBase
+  ): Journal.Connection = {
+    val connection = writer.connection(client)
+    connection.hello(base)
+    connection
+  }
 }

@@ -151,11 +151,11 @@ object protocol {
   }
 
   /** Establish exact schema and guest address layout agreement before any execution requests. */
-  def hello(input: DataInputStream, output: DataOutputStream): Unit = {
+  def hello(input: DataInputStream, output: DataOutputStream, layout: AddressLayout.ReservedLayout): Unit = {
     val schema = ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8)
     require(schema.length <= ExecutionRPC.MaximumSchemaBytes, "execution schema exceeds its byte limit")
     output.writeInt(ExecutionRPC.HelloMagic)
-    output.writeLong(AddressLayout.ReservedBase)
+    output.writeLong(layout.reservedBase)
     output.writeInt(schema.length)
     output.write(schema)
     output.flush()
@@ -167,7 +167,7 @@ object protocol {
     if (status != 0) throw IOException(s"execution RPC handshake refused: $message")
   }
 
-  def acceptHello(input: DataInputStream, output: DataOutputStream): Boolean = {
+  def acceptHello(input: DataInputStream, output: DataOutputStream): Option[AddressLayout.ReservedLayout] = {
     val clientBase = input.readLong()
     val size       = input.readInt().refine[Int > 0]
       .fold(message => throw IllegalArgumentException(s"invalid execution schema size: $message"), identity)
@@ -175,18 +175,18 @@ object protocol {
     val received       = readExactly(input, size, EOFException(_))
     val schemaAccepted =
       java.util.Arrays.equals(received, ExecutionRPC.Schema.canonical.getBytes(StandardCharsets.UTF_8))
-    val layoutAccepted = clientBase == AddressLayout.ReservedBase
-    val status         = if (!schemaAccepted) 1 else if (!layoutAccepted) 2 else 0
-    val message        =
+    val layout  = Option.when(clientBase == AddressLayout.Host.reservedBase)(AddressLayout.Host)
+    val status  = if (!schemaAccepted) 1 else if (layout.isEmpty) 2 else 0
+    val message =
       if (!schemaAccepted) "execution schema differs from the server"
-      else if (!layoutAccepted)
-        f"guest address layout differs: client reserved base 0x$clientBase%016x, server 0x${AddressLayout.ReservedBase}%016x"
+      else if (layout.isEmpty)
+        f"guest address layout differs: client reserved base 0x$clientBase%016x, server 0x${AddressLayout.Host.reservedBase}%016x"
       else ""
     output.writeInt(ExecutionRPC.HelloResponseMagic)
     output.writeInt(status)
     writeHelloMessage(output, message)
     output.flush()
-    schemaAccepted && layoutAccepted
+    if (schemaAccepted) layout else None
   }
 
   private def writeHelloMessage(output: DataOutputStream, message: String): Unit = {

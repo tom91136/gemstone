@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.Transport.*
@@ -40,7 +41,7 @@ object Connection {
         @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
         var lease = Option.empty[clients.Lease]
         @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-        var negotiated = false
+        var negotiated = Option.empty[AddressLayout.ReservedLayout]
 
         // The first accepted request binds the connection to its client and process session, as journalled.
         def session(header: Header): Either[ExecutionFailure, ExecutionSession] =
@@ -129,14 +130,15 @@ object Connection {
                 }
                 false
               case ExecutionRPC.HelloMagic =>
-                require(!negotiated, "execution schema already negotiated")
+                require(negotiated.isEmpty, "execution schema already negotiated")
                 negotiated = recording match {
                   case Some(capture) => capture.unrecorded(acceptHello(input, output))
                   case None          => acceptHello(input, output)
                 }
-                negotiated
+                negotiated.foreach(layout => recording.foreach(_.hello(layout.reservedBase)))
+                negotiated.isDefined
               case ExecutionRPC.RequestMagic =>
-                require(negotiated, "execution request precedes schema negotiation")
+                require(negotiated.isDefined, "execution request precedes schema negotiation")
                 execution()
               case value => reject(f"invalid request magic: 0x$value%08x"); false
             }

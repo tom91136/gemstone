@@ -8,6 +8,7 @@ import java.nio.ByteBuffer
 import java.nio.file.Path
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.*
@@ -32,12 +33,16 @@ object Replay {
       extraCompletionPolls: Long >= 0
   )
 
-  private def connect(target: Target, timeoutMillis: Int > 0): ReplayConnection = {
+  private def connect(
+      target: Target,
+      timeoutMillis: Int > 0,
+      layout: AddressLayout.ReservedLayout
+  ): ReplayConnection = {
     val channel = Sockets.connect(target.endpoint, timeoutMillis)
     try {
       val input  = DataInputStream(channel.input)
       val output = DataOutputStream(channel.output)
-      protocol.hello(input, output)
+      protocol.hello(input, output, layout)
       ReplayConnection(channel, input, output)
     } catch {
       case error: Exception => channel.close(); throw error
@@ -146,16 +151,24 @@ object Replay {
     private def replay(event: Journal.Event): Unit = {
       val frame = if (event.kind.hasFrame) reader.frame(event) else Array.emptyByteArray
       event.kind match {
+        case Journal.Kind.Hello =>
+          val connection = event.connection.getOrElse(throw IOException("RPC replay: hello has no connection"))
+          if (connections.contains(connection)) throw IOException("RPC replay: hello repeated on its connection")
+          val base   = ByteBuffer.wrap(frame).getLong
+          val layout = AddressLayout.of(base).getOrElse(
+            throw IOException(f"RPC replay: unknown guest address layout 0x$base%016x")
+          )
+          connections.update(
+            connection,
+            Active(connect(target, options.timeoutMillis, layout), event.client, Array.emptyByteArray)
+          )
         case Journal.Kind.Request =>
           val connection = event.connection.getOrElse(throw IOException("RPC replay: request has no connection"))
           val active     = connections.get(connection) match {
             case Some(existing) if existing.client != event.client =>
               throw IOException("RPC replay: connection changed client")
             case Some(existing) => existing.request = frame; existing
-            case None           =>
-              val created = Active(connect(target, options.timeoutMillis), event.client, frame)
-              connections.update(connection, created)
-              created
+            case None           => throw IOException("RPC replay: request before hello")
           }
           active.wire.send(identified(frame, event.client)); requests += 1
         case Journal.Kind.Response =>

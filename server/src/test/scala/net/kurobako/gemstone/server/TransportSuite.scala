@@ -9,6 +9,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.Transport.*
 import net.kurobako.gemstone.server.protocol.*
@@ -76,7 +77,7 @@ class TransportSuite extends Suite {
         Using.resource(Sockets.connect(server.endpoint, 2000)) { channel =>
           try {
             // A completed handshake proves the server accepted this connection before shutdown.
-            protocol.hello(DataInputStream(channel.input), DataOutputStream(channel.output))
+            protocol.hello(DataInputStream(channel.input), DataOutputStream(channel.output), AddressLayout.Host)
             val closed = CompletableFuture.runAsync(() => server.close())
             closed.get(5L, TimeUnit.SECONDS)
             assertEquals(channel.input.read(), -1)

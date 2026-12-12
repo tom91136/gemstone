@@ -34,6 +34,8 @@ class Recording(writer: Journal.Writer, source: InputStream, destination: Output
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private var connection: Option[Journal.Connection] = None
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private var negotiated: Option[Long] = None
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private var requestAccepted = false
   private class CapturedInput extends InputStream {
     override def read(): Int = {
@@ -58,8 +60,16 @@ class Recording(writer: Journal.Writer, source: InputStream, destination: Output
   val input: InputStream               = CapturedInput()
   val output: OutputStream             = CapturedOutput()
   def begin(): Unit                    = { incoming.reset(); outgoing.reset(); requestAccepted = false }
+  def hello(base: Long): Unit          = negotiated = Some(base)
   def accepted(client: ClientId): Unit = {
-    if (connection.isEmpty) connection = Some(writer.connection(client))
+    if (connection.isEmpty) {
+      connection = Some(writer.connection(client))
+      for {
+        base     <- negotiated
+        recorded <- connection
+      } recorded.hello(base)
+      negotiated = None
+    }
     connection.foreach(_.request(incoming.take()))
     requestAccepted = true
   }

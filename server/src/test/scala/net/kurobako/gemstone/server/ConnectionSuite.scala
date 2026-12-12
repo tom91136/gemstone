@@ -236,7 +236,8 @@ class ConnectionSuite extends Suite {
       }
       Using.resource(Journal.open(archive)) { reader =>
         assert(reader.summary.replayable)
-        assertEquals(reader.summary.frames.raw, 2)
+        assertEquals(reader.summary.frames.raw, 3)
+        assertEquals(reader.events.count(_.kind == Journal.Kind.Hello), 1)
         assertEquals(reader.events.count(_.kind == Journal.Kind.Request), 1)
         assertEquals(reader.events.count(_.kind == Journal.Kind.Response), 1)
       }
@@ -302,7 +303,11 @@ class ConnectionSuite extends Suite {
     replyOutput.write(bytes)
     val sent  = ByteArrayOutputStream()
     val error = intercept[IOException] {
-      protocol.hello(DataInputStream(ByteArrayInputStream(reply.toByteArray)), DataOutputStream(sent))
+      protocol.hello(
+        DataInputStream(ByteArrayInputStream(reply.toByteArray)),
+        DataOutputStream(sent),
+        AddressLayout.Host
+      )
     }
     assert(error.getMessage.contains(message), error.getMessage)
     val sentInput = DataInputStream(ByteArrayInputStream(sent.toByteArray))
@@ -334,7 +339,8 @@ class ConnectionSuite extends Suite {
     val error = intercept[IOException] {
       protocol.hello(
         DataInputStream(ByteArrayInputStream(reply.toByteArray)),
-        DataOutputStream(ByteArrayOutputStream())
+        DataOutputStream(ByteArrayOutputStream()),
+        AddressLayout.Host
       )
     }
     assert(error.getMessage.contains("0x12345678"), error.getMessage)
@@ -414,7 +420,7 @@ class ConnectionSuite extends Suite {
       }
       Using.resource(Journal.open(archive)) { reader =>
         assert(reader.summary.replayable)
-        assertEquals(reader.summary.frames.raw, 2)
+        assertEquals(reader.summary.frames.raw, 3)
         assertEquals(reader.summary.header.schema, ExecutionRPC.Schema.canonical)
       }
     }

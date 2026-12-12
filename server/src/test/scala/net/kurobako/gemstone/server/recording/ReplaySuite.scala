@@ -83,7 +83,7 @@ class ReplaySuite extends Suite {
           }
           output.flush(); active = false
         } else if (magic == ExecutionRPC.HelloMagic) {
-          assert(protocol.acceptHello(input, output))
+          assert(protocol.acceptHello(input, output).isDefined)
         } else {
           assertEquals(magic, ExecutionRPC.RequestMagic)
           val header = ExecutionRPC.RequestHeaderBytes.raw
@@ -113,8 +113,8 @@ class ReplaySuite extends Suite {
   test("replay preserves multiple live connections, surrogate clients and response order") {
     temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(ClientId(1L))) { a =>
-          Using.resource(w.connection(ClientId(2L))) { b =>
+        Using.resource(helloed(w, ClientId(1L))) { a =>
+          Using.resource(helloed(w, ClientId(2L))) { b =>
             a.request(execution(session = 77)); b.request(execution(session = 77))
             b.response(response()); a.response(response())
           }
@@ -144,7 +144,7 @@ class ReplaySuite extends Suite {
   test("completion timing permits earlier success and waits for recorded terminal results") {
     for (early <- Seq(false, true)) temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(client)) { c =>
+        Using.resource(helloed(w, client)) { c =>
           c.request(query); c.response(completion(1)); c.request(query);
           c.response(completion(2))
         }
@@ -162,7 +162,7 @@ class ReplaySuite extends Suite {
   test("pending timing does not hide failures and terminal waits are bounded") {
     for (failed <- Seq(false, true)) temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(client)) { c =>
+        Using.resource(helloed(w, client)) { c =>
           c.request(query); c.response(completion(1))
           c.request(query); c.response(completion(2))
         }
@@ -185,7 +185,7 @@ class ReplaySuite extends Suite {
   test("a silent peer during a terminal wait reports the pending completion") {
     temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(client)) { c =>
+        Using.resource(helloed(w, client)) { c =>
           c.request(query); c.response(completion(2))
         }
       }
@@ -202,7 +202,7 @@ class ReplaySuite extends Suite {
   test("recorded terminal failures wait through pending replies and compare the actual status") {
     temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(client)) { c =>
+        Using.resource(helloed(w, client)) { c =>
           c.request(query); c.response(completion(0))
         }
       }
@@ -219,7 +219,7 @@ class ReplaySuite extends Suite {
   test("response mismatches close the endpoint and preserve cleanup failures as suppressed") {
     temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(client)) { c =>
+        Using.resource(helloed(w, client)) { c =>
           c.request(execution()); c.response(response())
         }
       }

@@ -2,6 +2,7 @@ package net.kurobako.gemstone.server.recording
 
 import java.io.IOException
 import java.io.RandomAccessFile
+import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
@@ -25,10 +26,7 @@ class JournalSuite extends Suite {
       val value                       = upickle.default.readBinary[ujson.Value](payload)
       def visit(v: ujson.Value): Unit = v match {
         case obj: ujson.Obj =>
-          if (obj.value.contains("version")) {
-            obj.value("version") = ujson.Num(4)
-            obj.value.remove("reservedBase")
-          }
+          if (obj.value.contains("version")) obj.value("version") = ujson.Num(5)
           obj.value.values.foreach(visit)
         case arr: ujson.Arr => arr.value.foreach(visit)
         case _              => ()
@@ -46,36 +44,55 @@ class JournalSuite extends Suite {
       output.close()
       Files.write(file, archive.toByteArray)
       val error = intercept[IOException](Journal.open(file))
-      assert(error.getMessage.contains("version 4"), error.getMessage)
       assert(error.getMessage.contains("version 5"), error.getMessage)
+      assert(error.getMessage.contains("version 6"), error.getMessage)
     }
   }
-  test("an archive from another host layout is refused and names both bases") {
+  test("an archive of another guest layout opens and keeps its hello base") {
     temporary { file =>
-      val other = AddressLayout.ReservedBase ^ 0x1000L
-      Using.resource(Journal.Writer(file, Journal.Header(profile, reservedBase = other)))(_.close())
-      val error = intercept[IOException](Journal.open(file))
-      assert(error.getMessage.contains(f"0x$other%016x"), error.getMessage)
-      assert(error.getMessage.contains(f"0x${AddressLayout.ReservedBase}%016x"), error.getMessage)
+      val other = AddressLayout.all.find(_.base != AddressLayout.Host.base).get
+      capture(file) { writer =>
+        Using.resource(helloed(writer, client, other.base)) { connection =>
+          connection.request(execution())
+          connection.response(response())
+        }
+      }
+      Using.resource(Journal.open(file)) { reader =>
+        assert(reader.summary.replayable)
+        val hello = reader.events.find(_.kind == Journal.Kind.Hello).get
+        assertEquals(ByteBuffer.wrap(reader.frame(hello)).getLong, other.base)
+      }
+    }
+  }
+  test("a connection starts with exactly one hello") {
+    temporary { file =>
+      Using.resource(Journal.Writer(file, Journal.Header(profile))) { writer =>
+        val connection = writer.connection(client)
+        val _          = intercept[IOException](connection.request(execution()))
+        connection.hello(AddressLayout.Host.reservedBase)
+        val _ = intercept[IOException](connection.hello(AddressLayout.Host.reservedBase))
+      }
+      assert(!Journal.inspect(file).replayable)
     }
   }
   test("archive preserves sequenced frames and normalises client identities") {
     temporary { file =>
       capture(file) { writer =>
-        Using.resource(writer.connection(client)) { generic =>
+        Using.resource(helloed(writer, client)) { generic =>
           for (_ <- 0 until 2) { generic.request(execution()); generic.response(response()) }
         }
         writer.clientClosed(client)
       }
       Using.resource(Journal.open(file)) { reader =>
         assert(reader.summary.replayable)
-        assertEquals(reader.events.size, 6)
-        assertEquals(reader.summary.frames.raw, 4)
+        assertEquals(reader.events.size, 7)
+        assertEquals(reader.summary.frames.raw, 5)
         assertEquals(
           reader.events.filter(_.kind == Journal.Kind.Request).map(_.client).toSet,
           Set(Journal.RecordedClientId(1L))
         )
-        val first = reader.frame(reader.events.head)
+        val request = reader.events.find(_.kind == Journal.Kind.Request).get
+        val first   = reader.frame(request)
         assertEquals(
           first.toSeq,
           Journal.Frames.normalised(
@@ -85,7 +102,7 @@ class JournalSuite extends Suite {
           ).toSeq
         )
         first(0) = 0
-        assertEquals(Frame.magic(reader.frame(reader.events.head)), ExecutionRPC.RequestMagic)
+        assertEquals(Frame.magic(reader.frame(request)), ExecutionRPC.RequestMagic)
       }
       val _ = intercept[IOException](Journal.Writer(file, Journal.Header(profile)))
     }
@@ -96,7 +113,7 @@ class JournalSuite extends Suite {
       capture(file) { writer =>
         writer.clientClosed(ClientId(7L))
         for (owner <- List(client, client, other))
-          Using.resource(writer.connection(owner)) { connection =>
+          Using.resource(helloed(writer, owner)) { connection =>
             connection.request(execution())
             connection.response(response())
           }
@@ -138,7 +155,7 @@ class JournalSuite extends Suite {
   test("truncated and corrupt archives fail instead of replaying a prefix") {
     temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(client)) { c =>
+        Using.resource(helloed(w, client)) { c =>
           c.request(execution())
           c.response(response())
         }
@@ -156,7 +173,7 @@ class JournalSuite extends Suite {
   test("unfinished exchanges and capture limits are explicitly unreplayable") {
     temporary { file =>
       capture(file) { w =>
-        Using.resource(w.connection(client)) { c =>
+        Using.resource(helloed(w, client)) { c =>
           c.request(execution())
         }
       }
@@ -176,7 +193,7 @@ class JournalSuite extends Suite {
         .fold(message => fail(message), value => value)
       Using.resource(Journal.Writer(file, Journal.Header(profile, Journal.Limits(maxFrameBytes = maximum)))) {
         writer =>
-          val connection = writer.connection(client)
+          val connection = helloed(writer, client)
           val _          = intercept[IOException](connection.request(frame))
       }
       assert(!Journal.inspect(file).replayable)
@@ -184,8 +201,8 @@ class JournalSuite extends Suite {
   }
   test("frame bounds include headers and lifecycle ordering is validated") {
     temporary { file =>
-      Using.resource(Journal.Writer(file, Journal.Header(profile, Journal.Limits(maxEvents = 2)))) { writer =>
-        val c = writer.connection(client)
+      Using.resource(Journal.Writer(file, Journal.Header(profile, Journal.Limits(maxEvents = 3)))) { writer =>
+        val c = helloed(writer, client)
         c.request(execution()); c.response(response())
         val _ = intercept[IOException](c.close())
       }
@@ -193,7 +210,7 @@ class JournalSuite extends Suite {
     }
     temporary { file =>
       capture(file) { writer =>
-        val _ = intercept[IOException](writer.connection(client).response(response()))
+        val _ = intercept[IOException](helloed(writer, client).response(response()))
       }
       assert(!Journal.inspect(file).replayable)
     }

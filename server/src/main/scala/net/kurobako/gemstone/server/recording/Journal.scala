@@ -30,7 +30,7 @@ import upickle.implicits.key
   */
 object Journal {
   private val Format                 = "gemstone-rpc-journal"
-  private val Version                = 5
+  private val Version                = 6
   private val RecordFramingBytes     = 8L
   private val RecordOverheadBytes    = 4096
   private val MetadataRecordLimit    = 4096
@@ -78,14 +78,14 @@ object Journal {
   case class Header(
       executionProfile: ExecutionProfile,
       limits: Limits = Limits(),
-      schema: String = ExecutionRPC.Schema.canonical,
-      reservedBase: Long = AddressLayout.ReservedBase
+      schema: String = ExecutionRPC.Schema.canonical
   )
   enum Kind(val code: Int, val hasFrame: Boolean) derives CanEqual {
     case Request         extends Kind(1, hasFrame = true)
     case Response        extends Kind(2, hasFrame = true)
     case ConnectionClose extends Kind(3, hasFrame = false)
     case ClientClose     extends Kind(4, hasFrame = false)
+    case Hello           extends Kind(5, hasFrame = true)
   }
   case class Event(
       sequence: EventId,
@@ -119,13 +119,16 @@ object Journal {
 
     def validate(kind: Kind, bytes: Array[Byte], maximum: FrameByteSize): Unit = {
       if (bytes.length > maximum.raw) throw IOException("RPC journal: frame exceeds archive bounds")
-      Frame.validatePrefix(bytes, bytes.length.toLong)
-      val expectedMagic = kind match {
-        case Kind.Request  => ExecutionRPC.RequestMagic
-        case Kind.Response => ExecutionRPC.ResponseMagic
-        case _             => throw IOException("RPC journal: event has no frame")
+      kind match {
+        case Kind.Hello =>
+          if (bytes.length != java.lang.Long.BYTES) throw IOException("RPC journal: hello frame is not a reserved base")
+        case Kind.Request | Kind.Response =>
+          Frame.validatePrefix(bytes, bytes.length.toLong)
+          val expectedMagic = if (kind == Kind.Request) ExecutionRPC.RequestMagic else ExecutionRPC.ResponseMagic
+          if (Frame.magic(bytes) != expectedMagic) throw IOException("RPC journal: frame kind/magic differ")
+        case Kind.ConnectionClose | Kind.ClientClose =>
+          throw IOException("RPC journal: event has no frame")
       }
-      if (Frame.magic(bytes) != expectedMagic) throw IOException("RPC journal: frame kind/magic differ")
     }
 
     def validateNormalised(kind: Kind, bytes: Array[Byte], maximum: FrameByteSize): Unit = {
@@ -141,7 +144,6 @@ object Journal {
       format: String,
       version: Int,
       schema: String,
-      reservedBase: Long,
       maxFrameBytes: Int,
       maxArchiveBytes: Long,
       maxEvents: Int,
@@ -172,7 +174,8 @@ object Journal {
   private case class ConnectionState(
       client: RecordedClientId,
       requestPending: Boolean = false,
-      closed: Boolean = false
+      closed: Boolean = false,
+      hello: Boolean = false
   )
 
   private def failureReason(raw: String): FailureReason =
@@ -263,10 +266,16 @@ object Journal {
         val previous   = connections.getOrElse(connection, ConnectionState(event.client))
         ensure(previous.client == event.client && !previous.closed, "connection changed client or was already closed")
         val next = event.kind match {
+          case Kind.Hello =>
+            ensure(
+              !closedClients(event.client) && !previous.hello && !previous.requestPending,
+              "hello is not the first event of its connection"
+            )
+            previous.copy(hello = true)
           case Kind.Request =>
             ensure(
-              !closedClients(event.client) && !previous.requestPending,
-              "request after client close or while another request is pending"
+              !closedClients(event.client) && previous.hello && !previous.requestPending,
+              "request before hello or while another request is pending"
             )
             previous.copy(requestPending = true)
           case Kind.Response =>
@@ -277,7 +286,8 @@ object Journal {
         }
         connections.update(connection, next)
       }
-    def complete: Boolean = connections.values.view.forall(state => state.closed && !state.requestPending)
+    def complete: Boolean =
+      connections.values.view.forall(state => state.closed && state.hello && !state.requestPending)
   }
 
   // Archive state advances monotonically behind Writer's lock.
@@ -304,7 +314,6 @@ object Journal {
       Format,
       Version,
       header.schema,
-      header.reservedBase,
       header.limits.maxFrameBytes.raw,
       header.limits.maxArchiveBytes.raw,
       header.limits.maxEvents,
@@ -409,7 +418,11 @@ object Journal {
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     private var started = false
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-    private var closed                     = false
+    private var closed          = false
+    def hello(base: Long): Unit = {
+      writer.append(Kind.Hello, client, Some(id), ByteBuffer.allocate(java.lang.Long.BYTES).putLong(base).array())
+      started = true
+    }
     def request(frame: Array[Byte]): Unit  = { writer.append(Kind.Request, client, Some(id), frame); started = true }
     def response(frame: Array[Byte]): Unit = writer.append(Kind.Response, client, Some(id), frame)
     override def close(): Unit             =
@@ -489,10 +502,6 @@ object Journal {
       case value: HeaderRecord => value
       case _                   => invalid("archive does not start with a header")
     }
-    ensure(
-      headerRecord.reservedBase == AddressLayout.ReservedBase,
-      f"archive reserved base 0x${headerRecord.reservedBase}%016x differs from this host's 0x${AddressLayout.ReservedBase}%016x"
-    )
     val maxFrameBytes = headerRecord.maxFrameBytes.refine[FrameByteSize]
       .fold(message => invalid(s"invalid frame byte limit: $message"), value => value)
     val maxArchiveBytes = headerRecord.maxArchiveBytes.refine[ArchiveByteSize]
@@ -511,8 +520,7 @@ object Journal {
       .fold(message => invalid(s"invalid maximum instruction count: $message"), value => value)
     val parallelism = headerRecord.executionProfile.parallelism.refine[Int > 0]
       .fold(message => invalid(s"invalid execution parallelism: $message"), value => value)
-    Header(ExecutionProfile(maxInstructions, parallelism), declared, headerRecord.schema, headerRecord.reservedBase) ->
-      declared
+    Header(ExecutionProfile(maxInstructions, parallelism), declared, headerRecord.schema) -> declared
   }
 
   private def readEvents(
@@ -574,8 +582,8 @@ object Journal {
             replayable,
             failure
           ))
-        case Some((_, HeaderRecord(_, _, _, _, _, _, _, _))) => invalid("duplicate archive header")
-        case None                                            => invalid("incomplete archive/footer")
+        case Some((_, HeaderRecord(_, _, _, _, _, _, _))) => invalid("duplicate archive header")
+        case None                                         => invalid("incomplete archive/footer")
       }
     (events.result(), locations.toMap, summary.getOrElse(invalid("archive footer is absent")))
   }

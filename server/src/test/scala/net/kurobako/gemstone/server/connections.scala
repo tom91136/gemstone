@@ -6,6 +6,7 @@ import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import net.kurobako.gemstone.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.server.Transport.*
@@ -31,13 +32,14 @@ private object connections {
       endpoint: Endpoint,
       client: ClientId,
       process: Long = 42L,
-      incarnation: Long = 17L
+      incarnation: Long = 17L,
+      layout: AddressLayout.ReservedLayout = AddressLayout.Host
   ) extends AutoCloseable {
     private val socket = Sockets.connect(endpoint, 10000)
     private val input  = DataInputStream(socket.input)
     private val output = DataOutputStream(socket.output)
 
-    protocol.hello(input, output)
+    protocol.hello(input, output, layout)
 
     def call[A](operation: Operation[A]): Either[ExecutionFailure, A] = {
       val (operationTag, payload) = Wire.Protocol[Operation].encodePayload(operation, ExecutionRPC.Limits)

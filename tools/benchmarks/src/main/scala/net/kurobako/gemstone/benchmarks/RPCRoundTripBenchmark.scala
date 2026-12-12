@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import net.kurobako.gemstone.benchmarks.BenchmarkArguments.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.memory.AddressLayout
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.server.*
 import net.kurobako.gemstone.server.Transport.*
@@ -33,7 +34,7 @@ object RPCRoundTripBenchmark {
         val channel = use(Sockets.connect(server.endpoint, 10000))
         val input   = DataInputStream(channel.input)
         val output  = DataOutputStream(channel.output)
-        protocol.hello(input, output)
+        protocol.hello(input, output, AddressLayout.Host)
         val operation       = ExecutionRPC.Operation.Ping
         val (name, payload) = Wire.Protocol[ExecutionRPC.Operation].encodePayload(operation, ExecutionRPC.Limits)
           .fold(error => throw IllegalArgumentException(error), identity)
