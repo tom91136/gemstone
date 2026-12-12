@@ -61,7 +61,7 @@ hipDeviceGetStreamPriorityRange	stub
 hipDeviceGetTexture1DLinearMaxWidth	stub
 hipDeviceGetUuid	boundary
 hipDeviceGraphMemTrim	stub
-hipDevicePrimaryCtxGetState	stub
+hipDevicePrimaryCtxGetState	boundary
 hipDevicePrimaryCtxRelease	boundary
 hipDevicePrimaryCtxReset	stub
 hipDevicePrimaryCtxRetain	boundary

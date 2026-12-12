@@ -1195,6 +1195,15 @@ extern "C" hipError_t hipDevicePrimaryCtxRelease(hipDevice_t device) {
   return remember(hipSuccess);
 }
 
+extern "C" hipError_t hipDevicePrimaryCtxGetState(hipDevice_t device, unsigned int *flags, int *active) {
+  if (!validDevice(device) || !flags || !active) return remember(hipErrorInvalidValue);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  *flags = 0;
+  *active = runtime.primaryContextReferences[static_cast<size_t>(device)] == 0 ? 0 : 1;
+  return remember(hipSuccess);
+}
+
 extern "C" hipError_t hipCtxPushCurrent(hipCtx_t context) {
   const auto device = contextDevice(context);
   if (!device) return remember(hipErrorInvalidContext);

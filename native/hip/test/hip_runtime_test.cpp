@@ -155,6 +155,23 @@ TEST_CASE("HIP primary context can be pushed", "[hip]") {
   REQUIRE((hipDevicePrimaryCtxRelease(0) == hipSuccess));
 }
 
+TEST_CASE("HIP primary context state reports its references", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  unsigned int flags = 1;
+  int active = -1;
+  REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
+  CHECK((active == 0));
+  hipCtx_t context = nullptr;
+  REQUIRE((hipDevicePrimaryCtxRetain(&context, 0) == hipSuccess));
+  REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
+  CHECK((active == 1));
+  REQUIRE((hipDevicePrimaryCtxRelease(0) == hipSuccess));
+  REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
+  CHECK((active == 0));
+}
+
 TEST_CASE("HIP stream callback reports completed work", "[hip]") {
   hipStream_t stream = nullptr;
   REQUIRE((hipStreamCreate(&stream) == hipSuccess));

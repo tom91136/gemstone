@@ -38,6 +38,7 @@ hipError_t hipDeviceGetName(char *, int, hipDevice_t) __asm__("gemstone_impl_hip
 hipError_t hipDeviceGetP2PAttribute(int *, hipDeviceP2PAttr, int, int) __asm__("gemstone_impl_hipDeviceGetP2PAttribute");
 hipError_t hipDeviceGetPCIBusId(char *, int, int) __asm__("gemstone_impl_hipDeviceGetPCIBusId");
 hipError_t hipDeviceGetUuid(hipUUID *, hipDevice_t) __asm__("gemstone_impl_hipDeviceGetUuid");
+hipError_t hipDevicePrimaryCtxGetState(hipDevice_t, unsigned int *, int *) __asm__("gemstone_impl_hipDevicePrimaryCtxGetState");
 hipError_t hipDevicePrimaryCtxRelease(hipDevice_t) __asm__("gemstone_impl_hipDevicePrimaryCtxRelease");
 hipError_t hipDevicePrimaryCtxRetain(hipCtx_t *, hipDevice_t) __asm__("gemstone_impl_hipDevicePrimaryCtxRetain");
 hipError_t hipDeviceReset() __asm__("gemstone_impl_hipDeviceReset");
