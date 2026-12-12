@@ -47,6 +47,12 @@ private object VMInvocation {
         if (forward.isEmpty) forward else forward.clone()
       )
 
+    def restore(saved: InvocationValues): Unit = {
+      System.arraycopy(saved.scalars, 0, scalars, 0, scalars.length)
+      System.arraycopy(saved.objects, 0, objects, 0, objects.length)
+      System.arraycopy(saved.forward, 0, forward, 0, forward.length)
+    }
+
     /** Whether the forward-referenced id at `index` has been defined in this invocation. */
     def forwardExecuted(index: Int): Boolean = (forward(index >>> 6) & (1L << (index & 63))) != 0L
 
@@ -153,7 +159,8 @@ private object VMInvocation {
       predecessor: Int,
       resultType: Int,
       destination: Int,
-      stack: Int
+      stack: Int,
+      saved: Option[InvocationValues]
   )
 
   /** An op that calls a function several times, in progress: the call it issued last, and the values the calls before

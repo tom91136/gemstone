@@ -657,8 +657,11 @@ private object VMLoader {
     }
     if (invalidDescriptorArray)
       return Left(Fault.Unsupported("descriptor arrays require one fixed dimension of at most 4096 elements"))
-    val definedFunctions = functions.toMap
     val definedNames     = names.toMap
+    val recursive        = recursiveFunctions(module, functions.toMap)
+    val definedFunctions = functions.toMap.view.mapValues { function =>
+      function.copy(recursive = recursive.contains(function.id))
+    }.toMap
     Right(Tables(
       module = module,
       types = types.toMap,
@@ -801,6 +804,77 @@ private object VMLoader {
       }
     }
     result.toSet
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def recursiveFunctions(module: Module, functions: Map[Int, Function]): Set[Int] = {
+    def body(function: Function): Iterator[Instruction] =
+      Iterator.range(function.start + 1, function.end).map(module.instructions(_))
+    val all    = functions.keySet
+    val direct = functions.values.map { function =>
+      function.id -> body(function).collect { case Instruction.FunctionCall(function = called) => id(called) }.toSet
+    }.toMap
+    val indirect = functions.values.collect {
+      case function
+          if body(function).exists {
+            case Instruction.FunctionPointerCallINTEL(_, _, sources) => sources.nonEmpty
+            case _                                                   => false
+          } =>
+        function.id
+    }.toSet
+    def successors(function: Int): Iterator[Int] =
+      direct.getOrElse(function, Set.empty).iterator ++
+        (if (indirect.contains(function)) all.iterator
+         else Iterator.empty)
+    val index     = mutable.HashMap.empty[Int, Int]
+    val low       = mutable.HashMap.empty[Int, Int]
+    val onStack   = mutable.HashSet.empty[Int]
+    val stack     = mutable.ArrayBuffer.empty[Int]
+    val frames    = mutable.ArrayBuffer.empty[(Int, Iterator[Int])]
+    val members   = mutable.ArrayBuffer.empty[Int]
+    val recursive = mutable.HashSet.empty[Int]
+    var next      = 0
+    functions.keysIterator.foreach { root =>
+      if (!index.contains(root)) {
+        index(root) = next
+        low(root) = next
+        next += 1
+        stack += root
+        onStack += root
+        frames += ((root, successors(root)))
+        while (frames.nonEmpty) {
+          val (function, edges) = frames.last
+          if (edges.hasNext) {
+            val called = edges.next()
+            if (!index.contains(called)) {
+              index(called) = next
+              low(called) = next
+              next += 1
+              stack += called
+              onStack += called
+              frames += ((called, successors(called)))
+            } else if (onStack.contains(called)) low(function) = math.min(low(function), index(called))
+          } else {
+            frames.remove(frames.size - 1)
+            if (low(function) == index(function)) {
+              members.clear()
+              var member = -1
+              while (member != function) {
+                member = stack.remove(stack.size - 1)
+                onStack -= member
+                members += member
+              }
+              if (members.size > 1 || successors(function).contains(function)) recursive ++= members
+            }
+            if (frames.nonEmpty) {
+              val caller = frames.last._1
+              low(caller) = math.min(low(caller), low(function))
+            }
+          }
+        }
+      }
+    }
+    recursive.toSet
   }
 
   private def collective(instruction: Instruction, names: Map[Int, String]): Boolean = instruction match {

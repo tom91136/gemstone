@@ -109,11 +109,13 @@ private object InvocationMachine {
     if (execution.calls.size >= 128) Left(Fault.Backend("SPIR-V function call depth exceeds 128 frames"))
     else {
       val function = callee.function
+      val saved    = if (function.recursive) Some(execution.values.copy()) else None
+      val source   = saved.getOrElse(execution.values)
       var index    = 0
       var failure  = Option.empty[Fault]
       while (index < callee.arguments.length && failure.isEmpty) {
         val (parameterId, parameterType) = function.parameters(index)
-        transfer(execution.values, callee.arguments(index), parameterId, parameterType) match {
+        transfer(source, execution.values, callee.arguments(index), parameterId, parameterType) match {
           case Left(error) => failure = Some(error)
           case Right(())   => ()
         }
@@ -128,7 +130,8 @@ private object InvocationMachine {
             execution.predecessor,
             callee.resultType,
             callee.destination,
-            execution.storage.top
+            execution.storage.top,
+            saved
           )
         )
         if (execution.tracksInstances) execution.enterCall(execution.pc)
@@ -153,7 +156,7 @@ private object InvocationMachine {
       started
   }
 
-  private def enterSweep(execution: InvocationState, sweep: Sweep): Unit = {
+  private def enterSweep(execution: InvocationState, sweep: Sweep, saved: Option[InvocationValues]): Unit = {
     val function = sweep.function
     execution.calls.append(
       CallFrame(
@@ -163,7 +166,8 @@ private object InvocationMachine {
         execution.predecessor,
         sweep.resultType,
         function.parameters.head._1,
-        execution.storage.top
+        execution.storage.top,
+        saved
       )
     )
     if (execution.tracksInstances) execution.enterCall(execution.pc)
@@ -184,19 +188,21 @@ private object InvocationMachine {
     } else if (execution.calls.size >= 128) Left(Fault.Backend("SPIR-V function call depth exceeds 128 frames"))
     else {
       val previous = if (loop.call == 0) 0L else loop.results(loop.call - 1)
+      val saved    = if (sweep.function.recursive) Some(execution.values.copy()) else None
+      val source   = saved.getOrElse(execution.values)
       var index    = 0
       var failure  = Option.empty[Fault]
       while (index < sweep.fixed.length && failure.isEmpty) {
         val (parameterId, parameterType) = sweep.function.parameters(index)
         if (sweep.fixed(index) >= 0)
-          transfer(execution.values, sweep.fixed(index), parameterId, parameterType) match {
+          transfer(source, execution.values, sweep.fixed(index), parameterId, parameterType) match {
             case Left(error) => failure = Some(error)
             case Right(())   => ()
           }
         else execution.values.updateScalar(parameterId, parameterType, argument(loop.call, previous, index))
         index += 1
       }
-      failure.toLeft(enterSweep(execution, sweep))
+      failure.toLeft(enterSweep(execution, sweep, saved))
     }
   }
 
@@ -229,6 +235,7 @@ private object InvocationMachine {
 
   private def resume(execution: InvocationState, frame: CallFrame): Unit = {
     if (execution.tracksInstances) execution.leaveCall()
+    frame.saved.foreach(execution.values.restore)
     execution.storage.top = frame.stack
     execution.currentFunction = frame.function
     execution.pc = frame.pc
@@ -265,8 +272,8 @@ private object InvocationMachine {
           execution.calls.removeLastOption() match {
             case None        => Left(Fault.InvalidRequest("SPIR-V entry point returned a value"))
             case Some(frame) =>
-              execution.values.update(frame.destination, retag(returned, frame.resultType))
               resume(execution, frame)
+              execution.values.update(frame.destination, retag(returned, frame.resultType))
               Done
           }
       }

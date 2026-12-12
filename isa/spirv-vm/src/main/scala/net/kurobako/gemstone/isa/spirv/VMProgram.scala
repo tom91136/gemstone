@@ -124,8 +124,14 @@ private object VMProgram {
 
   case class GlobalImage(variable: Int, global: Global, bytes: Vec[Byte], fixups: Vec[Fixup])
 
-  case class Function(id: Int, parameters: Vec[(Int, Int)], start: Int, end: Int, labels: Map[Int, Int])
-      derives CanEqual
+  case class Function(
+      id: Int,
+      parameters: Vec[(Int, Int)],
+      start: Int,
+      end: Int,
+      labels: Map[Int, Int],
+      recursive: Boolean = false
+  ) derives CanEqual
 
   case class Global(pointerType: Int, storageClass: Int, initialiser: Option[Int])
 

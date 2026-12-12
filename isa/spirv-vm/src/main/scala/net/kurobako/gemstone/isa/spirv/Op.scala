@@ -140,11 +140,21 @@ private object Op {
 
   /** Copies value `from` into `to` under the static type of `to`. */
   def transfer(values: InvocationValues, from: Int, to: Int, typeId: Int): Either[Fault, Unit] =
-    if (values.program.scalarSlot(from) && values.program.scalarSlot(to)) {
-      values.scalars(to) = values.scalars(from)
+    transfer(values, values, from, to, typeId)
+
+  /** Copies value `from` of `source` into `to` of `target` under the static type of `to`. */
+  def transfer(
+      source: InvocationValues,
+      target: InvocationValues,
+      from: Int,
+      to: Int,
+      typeId: Int
+  ): Either[Fault, Unit] =
+    if (source.program.scalarSlot(from) && source.program.scalarSlot(to)) {
+      target.scalars(to) = source.scalars(from)
       Right(())
-    } else values.get(from) match {
-      case Some(value) => Right(values.update(to, retag(value, typeId)))
+    } else source.get(from) match {
+      case Some(value) => Right(target.update(to, retag(value, typeId)))
       case None        => Left(undefined(from))
     }
 }
