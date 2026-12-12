@@ -142,7 +142,6 @@ private object Op {
   def transfer(values: InvocationValues, from: Int, to: Int, typeId: Int): Either[Fault, Unit] =
     transfer(values, values, from, to, typeId)
 
-  /** Copies value `from` of `source` into `to` of `target` under the static type of `to`. */
   def transfer(
       source: InvocationValues,
       target: InvocationValues,

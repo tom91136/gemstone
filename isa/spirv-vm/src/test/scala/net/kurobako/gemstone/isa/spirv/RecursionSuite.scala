@@ -441,7 +441,7 @@ class RecursionSuite extends Suite {
     100L -> 5050L
   )
 
-  test("reconvergence of a recursive function with a subgroup collective after the call") {
+  test("a subgroup collective after recursive selections converges") {
     val module = spv"""
       ${openCLWith("OpCapability Groups")}
       OpEntryPoint Kernel %main "reconverge" %lid
@@ -459,11 +459,15 @@ class RecursionSuite extends Suite {
       %subgroup = OpConstant %uint 3
       %four = OpConstant %uint 4
       %ten = OpConstant %uint 10
+      %sixteen = OpConstant %uint 16
       %main = OpFunction %void None %fn
       %out = OpFunctionParameter %uint_ptr
       %entry = OpLabel
       %lane = OpLoad %uint %lid
       %called = OpFunctionCall %void %walk %out %lane %lane
+      %sum = OpGroupNonUniformIAdd %uint %subgroup Reduce %lane
+      %total_ptr = OpPtrAccessChain %uint_ptr %out %sixteen
+      OpStore %total_ptr %sum
       OpReturn
       OpFunctionEnd
       %walk = OpFunction %void None %walk_fn
@@ -477,25 +481,24 @@ class RecursionSuite extends Suite {
       %arm = OpLabel
       %next = OpISub %uint %depth %one
       %inner = OpFunctionCall %void %walk %w_out %next %w_lane
+      OpBranch %merge
+      %merge = OpLabel
       %tens = OpIMul %uint %depth %ten
       %value = OpIAdd %uint %tens %w_lane
-      %sum = OpGroupNonUniformIAdd %uint %subgroup Reduce %value
       %slots = OpIMul %uint %depth %four
       %slot = OpIAdd %uint %slots %w_lane
       %ptr = OpPtrAccessChain %uint_ptr %w_out %slot
-      OpStore %ptr %sum
-      OpBranch %merge
-      %merge = OpLabel
+      OpStore %ptr %value
       OpReturn
       OpFunctionEnd
     """
     val memory = RegionMemory()
-    val out    = memory.allocate(64L)
+    val out    = memory.allocate(68L)
     val kernel = task("reconverge", Vec(buffer(out)), local = testDimensions(4))
     assertEquals(execute(load(module).value, kernel, memory), Right(()))
     assertEquals(
-      words(memory, out, offset = 0, count = 16),
-      Vec(0L, 0L, 0L, 0L, 0L, 36L, 36L, 36L, 0L, 0L, 45L, 45L, 0L, 0L, 0L, 33L)
+      words(memory, out, offset = 0, count = 17),
+      Vec(0L, 1L, 2L, 3L, 0L, 11L, 12L, 13L, 0L, 0L, 22L, 23L, 0L, 0L, 0L, 33L, 6L)
     )
   }
 
@@ -613,6 +616,68 @@ class RecursionSuite extends Suite {
         Right(())
       )
       assertEquals(words(memory, out, offset = 0, count = 2), expected)
+    }
+  }
+
+  test("writes to Private and Function storage survive a recursive return") {
+    val module = spv"""
+      $openCL
+      OpEntryPoint Kernel %main "storage"
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %bool = OpTypeBool
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %function_ptr = OpTypePointer Function %uint
+      %private_ptr = OpTypePointer Private %uint
+      %private = OpVariable %private_ptr Private
+      %fn = OpTypeFunction %void %uint_ptr %uint
+      %walk_fn = OpTypeFunction %uint %function_ptr %private_ptr %uint
+      %zero = OpConstant %uint 0
+      %one = OpConstant %uint 1
+      %seven = OpConstant %uint 7
+      %nine = OpConstant %uint 9
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %uint_ptr
+      %n = OpFunctionParameter %uint
+      %entry = OpLabel
+      %local = OpVariable %function_ptr Function
+      %top = OpFunctionCall %uint %walk %local %private %n
+      %local_value = OpLoad %uint %local
+      %private_value = OpLoad %uint %private
+      %pair = OpIAdd %uint %local_value %private_value
+      OpStore %out %top
+      %second = OpPtrAccessChain %uint_ptr %out %one
+      OpStore %second %pair
+      OpReturn
+      OpFunctionEnd
+      %walk = OpFunction %uint None %walk_fn
+      %local_arg = OpFunctionParameter %function_ptr
+      %private_arg = OpFunctionParameter %private_ptr
+      %depth = OpFunctionParameter %uint
+      %w_entry = OpLabel
+      %positive = OpUGreaterThan %bool %depth %zero
+      OpSelectionMerge %merge None
+      OpBranchConditional %positive %arm %base
+      %arm = OpLabel
+      %minus = OpISub %uint %depth %one
+      %inner = OpFunctionCall %uint %walk %local_arg %private_arg %minus
+      OpBranch %merge
+      %base = OpLabel
+      OpStore %local_arg %seven
+      OpStore %private_arg %nine
+      OpBranch %merge
+      %merge = OpLabel
+      %local_read = OpLoad %uint %local_arg
+      %private_read = OpLoad %uint %private_arg
+      %sum = OpIAdd %uint %local_read %private_read
+      OpReturnValue %sum
+      OpFunctionEnd
+    """
+    for (n <- Seq(0L, 1L, 2L)) {
+      val memory = RegionMemory()
+      val out    = memory.allocate(8L)
+      assertEquals(run(module, "storage", memory, Vec(buffer(out), scalar(n, 4))), Right(()))
+      assertEquals(words(memory, out, offset = 0, count = 2), Vec(16L, 16L))
     }
   }
 }
