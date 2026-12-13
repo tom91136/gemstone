@@ -24,7 +24,8 @@ object files {
 
   def snapshot(root: Path): Map[String, String] = Using.resource(Files.walk(root)) { paths =>
     paths.toList.asScala.filter(Files.isRegularFile(_)).map { path =>
-      root.relativize(path).toString -> Files.readString(path)
+      val relative = root.relativize(path)
+      (0 until relative.getNameCount).map(relative.getName).mkString("/") -> Files.readString(path)
     }.toMap
   }
 }
