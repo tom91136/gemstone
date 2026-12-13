@@ -853,28 +853,31 @@ private[spirv] object VulkanCheck {
                     !facts.decorationsInTypeGraph(variable).exists(_.decoration == Decoration.BuiltIn.toLong)
                 )
                 .distinct
-              val (findings, _) = variables.foldLeft((Vector.empty[Finding], Map.empty[(Long, Long), (Int, Long)])) {
-                case ((found, occupied), variable) =>
-                  val index            = facts.decorationParameters(variable.id, Decoration.Index).getOrElse(-1L)
-                  val (conflict, next) = facts.interfaceSlots(variable).foldLeft((false, occupied)) {
-                    case ((conflict, slots), slot) =>
-                      slots.get(slot) match {
-                        case Some((owner, ownerIndex)) if owner != variable.id && (!sameIndex || ownerIndex == index) =>
-                          (true, slots)
-                        case Some(_) => (conflict, slots)
-                        case None    => (conflict, slots.updated(slot, (variable.id, index)))
-                      }
-                  }
-                  if (conflict)
-                    (
-                      found :+ Finding(
-                        variable.instruction,
-                        s"${storageClassName(storageClass)} location assignment overlaps another variable"
-                      ),
-                      next
-                    )
-                  else (found, next)
-              }
+              val (findings, _) =
+                variables.foldLeft((Vector.empty[Finding], Map.empty[(Long, Long, Long), (Int, Long)])) {
+                  case ((found, occupied), variable) =>
+                    val index            = facts.decorationParameters(variable.id, Decoration.Index).getOrElse(-1L)
+                    val stream           = facts.decorationParameters(variable.id, Decoration.Stream).getOrElse(0L)
+                    val (conflict, next) = facts.interfaceSlots(variable).foldLeft((false, occupied)) {
+                      case ((conflict, slots), (location, component)) =>
+                        slots.get((location, component, stream)) match {
+                          case Some((owner, ownerIndex))
+                              if owner != variable.id && (!sameIndex || ownerIndex == index) =>
+                            (true, slots)
+                          case Some(_) => (conflict, slots)
+                          case None    => (conflict, slots.updated((location, component, stream), (variable.id, index)))
+                        }
+                    }
+                    if (conflict)
+                      (
+                        found :+ Finding(
+                          variable.instruction,
+                          s"${storageClassName(storageClass)} location assignment overlaps another variable"
+                        ),
+                        next
+                      )
+                    else (found, next)
+                }
               Vec.from(findings)
             }
           }

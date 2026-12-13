@@ -445,6 +445,9 @@ private[spirv] object VulkanFacts {
         case Instruction.ExecutionMode(entryPoint, mode) =>
           modes.getOrElseUpdate(Operand.id(entryPoint), mutable.ArrayBuffer.empty) +=
             ExecutionMode(index, Operand.id(entryPoint), Operand.unsigned(mode), trailing(mode))
+        case Instruction.ExecutionModeId(entryPoint, mode) =>
+          modes.getOrElseUpdate(Operand.id(entryPoint), mutable.ArrayBuffer.empty) +=
+            ExecutionMode(index, Operand.id(entryPoint), Operand.unsigned(mode), Vec.empty)
         case Instruction.Variable(resultType, dest, storageClass, initializer) =>
           variables += Variable(
             index,

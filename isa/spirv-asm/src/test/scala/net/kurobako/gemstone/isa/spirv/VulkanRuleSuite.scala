@@ -18,6 +18,19 @@ class VulkanRuleSuite extends Suite {
        |OpReturn
        |OpFunctionEnd""".stripMargin
 
+  private val computeLocalSizeId =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionModeId %main LocalSizeId %uint_1 %uint_1 %uint_1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%uint_1 = OpConstant %uint 1
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
   private val graphics =
     s"""$vulkan
        |OpEntryPoint Vertex %main "main" %in
@@ -1602,6 +1615,27 @@ class VulkanRuleSuite extends Suite {
     """|%struct = OpTypeStruct %v4
        |%inPtr = OpTypePointer Input %struct
        |%in = OpVariable %inPtr Input""".stripMargin
+
+  private val geometryStreamOutputs =
+    s"""${vulkanWith("OpCapability Geometry\nOpCapability GeometryStreams")}
+       |OpEntryPoint Geometry %main "main" %out0 %out1
+       |OpExecutionMode %main Triangles
+       |OpExecutionMode %main OutputPoints
+       |OpExecutionMode %main OutputVertices 1
+       |OpDecorate %out0 Location 1
+       |OpDecorate %out0 Stream 0
+       |OpDecorate %out1 Location 1
+       |OpDecorate %out1 Stream 1
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%outPtr = OpTypePointer Output %float
+       |%out0 = OpVariable %outPtr Output
+       |%out1 = OpVariable %outPtr Output
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
 
   private val missingLocationVector = interfaceModule(
     "Vertex",
@@ -3276,6 +3310,11 @@ class VulkanRuleSuite extends Suite {
     ),
     accepted("VUID-StandaloneSpirv-None-10685", "a compute entry point with a local size is accepted", compute),
     accepted(
+      "VUID-StandaloneSpirv-None-10685",
+      "a compute entry point with a local size id is accepted",
+      computeLocalSizeId
+    ),
+    accepted(
       "VUID-StandaloneSpirv-OpEntryPoint-06674",
       "one statically used PushConstant variable is accepted",
       onePushConstantUse
@@ -3542,6 +3581,12 @@ class VulkanRuleSuite extends Suite {
       "VUID-StandaloneSpirv-Output-10586",
       "distinct vertex Outputs are accepted",
       graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Output-10586",
+      "Outputs at the same location in different streams are accepted",
+      geometryStreamOutputs,
       graphicsEnvironment
     ),
     accepted(
