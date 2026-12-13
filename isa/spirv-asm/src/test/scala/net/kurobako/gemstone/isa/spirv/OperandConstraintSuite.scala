@@ -224,7 +224,14 @@ class OperandConstraintSuite extends Suite {
   test("the table names the constraint on an operand by its position or kind") {
     assertEquals(
       RuleCheck.of("OpTypeVector", 2, OperandKind.LiteralInteger).map(_.predicate),
-      Some(Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)))
+      Some(
+        Predicate.AnyOf(
+          Vec(
+            Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
+            Predicate.All(Vec(Predicate.HasCapability(Capability.LongVectorEXT.toLong), Predicate.NotOneOf(Vec(0L))))
+          )
+        )
+      )
     )
     assertEquals(RuleCheck.of("OpUndef", 0, OperandKind.IdResultType).map(_.predicate), Some(Predicate.IsType))
     assertEquals(RuleCheck.of("OpUndef", 1, OperandKind.IdRef), None)

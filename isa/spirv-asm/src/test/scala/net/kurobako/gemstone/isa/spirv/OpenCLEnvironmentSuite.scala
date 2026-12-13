@@ -124,7 +124,7 @@ class OpenCLEnvironmentSuite extends Suite {
       ) match {
         case Validation.Report(ValidationOutcome.Rejected(issues), _, _) =>
           issues.map(rule).filter(_.contains("printf"))
-        case other => Vec.empty[String]
+        case _ => Vec.empty[String]
       }
     assertEquals(printfRules(""), Vec("OpenCL.std.printf.format.Pointer"))
     assertEquals(
