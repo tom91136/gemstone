@@ -377,8 +377,9 @@ private object VMMemory {
 
     /** The byte offset of `size` bytes at `address` within `bytes`, or -1 when they do not fit. */
     private def offsetIn(bytes: Array[Byte], address: Long, size: Int): Int = {
-      val offset = address & OffsetMask
-      val limit  = extent(bytes, address)
+      val offset =
+        if (aperture(address) == WorkgroupAperture) address & 0xffffffffL else address & OffsetMask
+      val limit = extent(bytes, address)
       if (offset <= limit && size.toLong <= limit - offset) offset.toInt else -1
     }
 
