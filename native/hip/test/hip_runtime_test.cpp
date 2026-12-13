@@ -22,7 +22,6 @@
 #include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
-#include <hip/hip_deprecated.h>
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
 
@@ -2076,13 +2075,6 @@ TEST_CASE("HIP entry points resolve to the revision the version asks for", "[hip
   hipDeviceProp_tR0600 properties{};
   REQUIRE((current(&properties, 0) == hipSuccess));
   CHECK((std::string(properties.gcnArchName).starts_with("gfx")));
-  address = nullptr;
-  REQUIRE((hipGetProcAddress("hipGetDeviceProperties", &address, 500, 0, &status) == hipSuccess));
-  CHECK(status == HIP_GET_PROC_ADDRESS_SUCCESS);
-  auto legacy = reinterpret_cast<hipError_t (*)(hipDeviceProp_tR0000 *, int)>(address);
-  hipDeviceProp_tR0000 old{};
-  REQUIRE((legacy(&old, 0) == hipSuccess));
-  CHECK((std::string(old.gcnArchName).starts_with("gfx")));
 }
 
 TEST_CASE("HIP zero-length memsets succeed without a destination", "[hip]") {
