@@ -20,7 +20,7 @@ enum HostPlatform derives CanEqual {
 
   def providers: Set[API] = this match {
     case Linux  => API.values.toSet
-    case Darwin => Set(API.OpenCL)
+    case Darwin => Set(API.OpenCL, API.Vulkan)
   }
 
   def preloads: Boolean = this match {
