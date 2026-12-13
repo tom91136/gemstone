@@ -1,3 +1,2 @@
-# T389: every discovered AMDGPU.jl case on the hip route, plus the AMDGPU BabelStream variant.
 extends = "interpreters"
 include_programs = ['julia_tests_amdgpu', 'julia_babelstream_amdgpu']
