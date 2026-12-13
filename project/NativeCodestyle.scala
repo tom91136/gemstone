@@ -12,7 +12,7 @@ import scala.sys.process.ProcessLogger
 object NativeCodestyle {
   private val ExcludedSegments   = Set("generated", "licences", "third_party", "vendor")
   private val CompiledExtensions = Set("c", "cc", "cpp", "cu", "cxx", "hip")
-  private val TidyJobBytes       = 4L << 30
+  private val TidyJobBytes       = 2L << 30
   private val AvailableMemory    = raw"(?m)^MemAvailable:\s+(\d+) kB$$".r
   private val DatabaseFile       = raw""""file"\s*:\s*"((?:[^"\\]|\\.)*)"""".r
 
@@ -58,12 +58,12 @@ object NativeCodestyle {
     } finally pool.shutdown()
   }
 
-  // template-heavy translation units take several GiB each, so memory bounds parallelism before cores do
+  // a translation unit peaks at about a GiB resident, so memory bounds parallelism before cores do
   private def tidyJobs: Int = {
     val cores = BuildEnvironment.threadCount
     ManagementFactory.getOperatingSystemMXBean match {
       case system: OperatingSystemMXBean =>
-        val limit     = system.getTotalMemorySize - Runtime.getRuntime.totalMemory
+        val limit     = system.getTotalMemorySize - Runtime.getRuntime.maxMemory
         val available = hostAvailableMemory.getOrElse(system.getFreeMemorySize).min(limit)
         (available / TidyJobBytes).toInt.max(1).min(cores)
       case _ => cores
