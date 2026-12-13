@@ -104,6 +104,33 @@ class RuleFormCoverageSuite extends Suite {
       .mapValues(_.map(_._2))
       .toMap
 
+  private def maskParametersOf(predicate: Predicate): Vector[(Long, Int)] = predicate match {
+    case Predicate.MaskParameter(bit, parameter, _) => Vector(bit -> parameter)
+    case Predicate.All(predicates)                  => predicates.toVector.flatMap(maskParametersOf)
+    case Predicate.AnyOf(predicates)                => predicates.toVector.flatMap(maskParametersOf)
+    case Predicate.Not(predicate)                   => maskParametersOf(predicate)
+    case Predicate.Implies(condition, consequence)  => maskParametersOf(condition) ++ maskParametersOf(consequence)
+    case _                                          => Vector.empty
+  }
+
+  private val checkedMaskParameters: Map[OperandKind, Set[OperandKind]] =
+    kindRules.toVector
+      .flatMap { (mask, rules) =>
+        val enumerants = Instruction.operandKinds.get(mask).toVector.flatMap(_.enumerants.toVector)
+        rules
+          .flatMap(rule => maskParametersOf(rule.predicate))
+          .flatMap { (bit, parameter) =>
+            enumerants
+              .find(_.value == bit)
+              .flatMap(_.parameterKinds.toVector.lift(parameter))
+              .map(mask -> _)
+          }
+      }
+      .groupMap(_._1)(_._2)
+      .view
+      .mapValues(_.toSet)
+      .toMap
+
   private def positionRule(opcode: String, index: Int): Option[Rule] =
     positionRules
       .get(opcode)
@@ -136,20 +163,23 @@ class RuleFormCoverageSuite extends Suite {
       .toVector
       .flatMap(_.enumerants.toVector.flatMap(_.parameterKinds.toVector))
 
-  private def nestedKinds(kind: OperandKind): Vector[OperandKind] = {
-    def walk(current: OperandKind, seen: Set[OperandKind]): Vector[OperandKind] =
+  private case class Nested(kind: OperandKind, parent: Option[OperandKind])
+
+  private def nestedKinds(kind: OperandKind): Vector[Nested] = {
+    def walk(current: OperandKind, parent: Option[OperandKind], seen: Set[OperandKind]): Vector[Nested] =
       if (seen(current)) Vector.empty
       else
-        current +:
+        Nested(current, parent) +:
           ((if (current.category == OperandKind.Category.Composite) current.components
-            else parameterKinds(current)).distinct.flatMap(walk(_, seen + current)))
-    walk(kind, Set.empty).distinct
+            else parameterKinds(current)).distinct.flatMap(walk(_, Some(current), seen + current)))
+    walk(kind, None, Set.empty).distinct
   }
 
   private case class Position(
       opcode: String,
       index: Int,
       kind: OperandKind,
+      parent: Option[OperandKind],
       requirements: Option[InstructionRequirements]
   )
 
@@ -157,14 +187,17 @@ class RuleFormCoverageSuite extends Suite {
     Instruction.definitions.toVector.flatMap { definition =>
       val requirements = InstructionRequirements.all.get(definition.opcodeNumber.toInt)
       definition.shapes.toVector.zipWithIndex.flatMap { (shape, index) =>
-        nestedKinds(shape.kind).map(kind => Position(definition.opcode.raw, index, kind, requirements))
+        nestedKinds(shape.kind).map(nested =>
+          Position(definition.opcode.raw, index, nested.kind, nested.parent, requirements)
+        )
       }
     }
 
   private def uncoveredByRule(position: Position): Boolean =
     positionRule(position.opcode, position.index).isEmpty &&
       kindRules.getOrElse(position.kind, Vector.empty).isEmpty &&
-      !grammarChecked(position.kind)
+      !grammarChecked(position.kind) &&
+      !position.parent.exists(parent => checkedMaskParameters.getOrElse(parent, Set.empty).contains(position.kind))
 
   private def reasonsFor(position: Position): Vector[Reason] =
     reasons.filter(reason =>

@@ -86,11 +86,11 @@ V9 sizes the remaining transcription from `RuleFormCoverageSuite`: each row is t
 | Reason class | Operand positions |
 |---|---|
 | capability `Kernel` | 25 |
-| capability `Shader` | 9 |
+| capability `Shader` (done) | 0 |
 | capability `GroupNonUniform*` (done) | 0 |
 | class Atomic (done) | 0 |
 | class Memory (done) | 0 |
-| class Image | 89 |
+| class Image (done) | 0 |
 | class Bit (done) | 0 |
 | class Constant-Creation (done) | 0 |
 | OpenCL.std operands | 46 |
