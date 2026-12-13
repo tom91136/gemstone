@@ -59,7 +59,10 @@ using namespace std::chrono_literals;
 struct TemporaryDirectory {
   fs::path path =
       fs::temp_directory_path() / fmt::format("conformance-test-{}", std::chrono::steady_clock::now().time_since_epoch().count());
-  TemporaryDirectory() { fs::create_directories(path); }
+  TemporaryDirectory() {
+    fs::create_directories(path);
+    path = fs::canonical(path);
+  }
   TemporaryDirectory(const TemporaryDirectory &) = delete;
   TemporaryDirectory &operator=(const TemporaryDirectory &) = delete;
   ~TemporaryDirectory() {

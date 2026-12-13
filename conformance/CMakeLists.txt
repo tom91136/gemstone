@@ -93,7 +93,7 @@ add_compile_options(
 # NVHPC targets the build machine's CPU by default, which the machine running the artifacts may lack
 add_compile_options("$<$<COMPILE_LANG_AND_ID:C,NVHPC>:-tp=x86-64-v3>" "$<$<COMPILE_LANG_AND_ID:CXX,NVHPC>:-tp=x86-64-v3>")
 add_link_options("$<$<LINK_LANG_AND_ID:C,NVHPC>:-tp=x86-64-v3>" "$<$<LINK_LANG_AND_ID:CXX,NVHPC>:-tp=x86-64-v3>")
-if(UNIX)
+if(UNIX AND NOT APPLE)
   foreach(_conformance_language IN ITEMS C CXX CUDA HIP)
     set(CMAKE_${_conformance_language}_ARCHIVE_CREATE
       "<CMAKE_AR> qcD <TARGET> <LINK_FLAGS> <OBJECTS>")
@@ -259,6 +259,7 @@ if(BUILD_TESTING OR CONFORMANCE_BUILD_UNIFIED OR CONFORMANCE_BUILD_CTS OR
     CONFORMANCE_BUILD_MINIAPPS OR CONFORMANCE_BUILD_VENDOR)
   FetchContent_MakeAvailable(Catch2)
   add_subdirectory("${catch2_SOURCE_DIR}" "${catch2_BINARY_DIR}" EXCLUDE_FROM_ALL)
+  target_compile_features(Catch2 PUBLIC cxx_std_17)
   mark_system_includes(Catch2)
   mark_system_includes(Catch2WithMain)
 
@@ -336,6 +337,16 @@ if(BUILD_TESTING)
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/JuliaPatchesTest.cmake")
     add_test(NAME conformance_amdgpu_tests_environment
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/AmdgpuTestsEnvironmentTest.cmake")
+    if(APPLE)
+      set(conformance_linux_pipeline_tests
+        conformance_targets conformance_shards conformance_floor conformance_jobserver
+        conformance_verify_relocation conformance_verify_cudadevrt conformance_management_cases
+        conformance_amdsmi_cases conformance_package_tests)
+      foreach(test IN LISTS conformance_linux_pipeline_tests)
+        set_tests_properties("${test}" PROPERTIES DISABLED TRUE)
+      endforeach()
+      message(STATUS "Disabled on macOS, the Linux artifact pipeline's tests: ${conformance_linux_pipeline_tests}")
+    endif()
   endif()
 
   add_executable(conformance_fixture tests/fixture.cpp)

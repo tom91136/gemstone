@@ -19,7 +19,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <syncstream>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -35,6 +34,9 @@
 #endif
 
 #include <aspartame/all.hpp>
+
+#include <conformance/platform.hpp>
+#include <conformance/sync_stream.hpp>
 
 #include "driver.hpp"
 #include <fmt/format.h>
@@ -56,7 +58,7 @@ class LineSink {
   std::function<void(std::string_view)> observe;
 
   void emit(std::string_view line) {
-    if (stream) std::osyncstream(*stream) << prefix << line << '\n' << std::flush;
+    if (stream) conformance::SyncStream(*stream) << prefix << line << '\n' << std::flush;
     if (observe) observe(line);
   }
 
@@ -147,11 +149,14 @@ int waitForExit(int32_t pid, std::chrono::steady_clock::time_point deadline, boo
   }
 }
 
+constexpr std::chrono::milliseconds JuliaBacktraceGrace{5000};
+
+#ifdef __linux__
 constexpr std::chrono::milliseconds StackToolTimeout{10000};
 constexpr std::chrono::milliseconds StackCaptureBudget{30000};
-constexpr std::chrono::milliseconds JuliaBacktraceGrace{5000};
 constexpr size_t StackOutputLimit = size_t{64} * 1024;
 constexpr size_t StackProcessLimit = 32;
+#endif
 
 #ifdef __linux__
 std::optional<std::string> findExecutable(std::string_view name) {
@@ -243,6 +248,7 @@ bool processAlive(const ProcessEntry &process) {
 }
 #endif
 
+#ifdef __linux__
 struct ToolOutput {
   std::string text;
   bool truncated = false;
@@ -320,6 +326,7 @@ ToolOutput runBounded(const std::vector<std::string> &command, std::chrono::mill
   reap(child);
   return result;
 }
+#endif
 
 #ifdef __linux__
 size_t captureTimeoutStacks(int32_t leader, std::string_view tool, std::ostream *outputLog, const std::string &prefix) {
@@ -480,7 +487,7 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
       ::dup2(errorPipe[1], 2);
       closePipes();
       if (::chdir(working.c_str()) != 0) std::_Exit(127);
-      environ = environmentPointers.data();
+      conformance::setEnvironment(environmentPointers.data());
       ::execvp(arguments.front(), arguments.data());
       std::_Exit(127);
     }

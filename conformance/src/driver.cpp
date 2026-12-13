@@ -25,7 +25,6 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <syncstream>
 #include <system_error>
 #include <thread>
 #include <tuple>
@@ -49,6 +48,7 @@
 
 #include "conformance/device.hpp"
 #include "conformance/environment_keys.hpp"
+#include "conformance/sync_stream.hpp"
 
 #include "device_selector.hpp"
 #include "environment.hpp"
@@ -1223,7 +1223,7 @@ void warmUpJit(std::vector<TargetExecution> &targets, uint32_t jobs, double time
           const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - started;
           const bool usable = result.status == 0 || skipped(result);
           const std::scoped_lock lock(mutex);
-          std::osyncstream message(std::cout);
+          conformance::SyncStream message(std::cout);
           message << fmt::format("conformance JIT warm-up {}/{} ... {} {:.2f} s\n", target.id, warmup.test.program,
                                  usable ? "Passed" : "***Failed", elapsed.count());
           if (!usable) {
@@ -1470,7 +1470,7 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
   const auto width = fmt::to_string(total).size();
   const auto publish = [&](size_t index, size_t position, CaseResult result) {
     const auto &test = targets[index].tests[position];
-    std::osyncstream message(std::cout);
+    conformance::SyncStream message(std::cout);
     message << fmt::format("[{:>{}}/{}] {}/{}/{} ... {} {:.2f} s\n", ++finished, width, total, targets[index].id, test.program,
                            test.identity, resultLabel(result), result.elapsed.count());
     if (result.expectedFailure) message << "  expected failure: " << *result.expectedFailure << "\n";
@@ -1611,17 +1611,17 @@ int32_t run(RunOptions configuration) {
           if (index >= targets.size()) break;
           const auto &target = targets[index];
           try {
-            std::osyncstream(std::cout) << "conformance discovering " << target.id << '\n' << std::flush;
+            conformance::SyncStream(std::cout) << "conformance discovering " << target.id << '\n' << std::flush;
             auto value = prepareTarget(configuration, workload, target, reports);
             if (value) {
-              std::osyncstream message(std::cout);
+              conformance::SyncStream message(std::cout);
               message << "conformance target " << value->id;
               if (value->config.deviceLock) message << " resolved to " << value->config.device;
               message << " with " << value->tests.size() << " test(s)\n" << std::flush;
             } else {
-              std::osyncstream(std::cout) << "conformance target " << target.id << " omitted: no tests match workload "
-                                          << configuration.workload << '\n'
-                                          << std::flush;
+              conformance::SyncStream(std::cout)
+                  << "conformance target " << target.id << " omitted: no tests match workload " << configuration.workload << '\n'
+                  << std::flush;
             }
             discovered[index] = std::move(value);
           } catch (...) {

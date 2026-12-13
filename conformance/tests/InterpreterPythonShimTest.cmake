@@ -3,6 +3,7 @@ get_filename_component(interpreters "${CMAKE_CURRENT_LIST_DIR}/../interpreters" 
 
 execute_process(COMMAND mktemp -d /tmp/conformance-python-shim-test-XXXXXX
   OUTPUT_VARIABLE directory OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
+get_filename_component(directory "${directory}" REALPATH)
 
 function(fail text)
   file(REMOVE_RECURSE "${directory}")
