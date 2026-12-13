@@ -34,7 +34,11 @@ private object generator {
       case (`opcode`, SPIRVForwardReferences.Allowance.IdsAfter(index)) => index + 2
     }.getOrElse(0)
 
-  def ruleInstructions(omitted: Set[String] = Set.empty, omittedOperands: Set[String] = Set.empty): String =
+  def ruleInstructions(
+      omitted: Set[String] = Set.empty,
+      omittedOperands: Set[String] = Set.empty,
+      duplicatedOperands: Set[String] = Set.empty
+  ): String =
     ruleEntries.zipWithIndex.filterNot(pair => omitted(pair._1._1)).map { case ((opcode, rules), index) =>
       val selectors = rules.map(_.operand).filterNot(_ == "IdResultType").map { selector =>
         val hash = selector.indexOf('#')
@@ -44,7 +48,7 @@ private object generator {
       val counts = selectors.groupBy(_._1).map { case (name, at) =>
         name -> (at.foldLeft(0)((highest, entry) => math.max(highest, entry._2)) + 1)
       }
-      val named       = names.flatMap(name => Vector.fill(counts(name))(name))
+      val named = names.flatMap(name => Vector.fill(counts(name) + (if (duplicatedOperands(name)) 1 else 0))(name))
       val lastPresent = rules.flatMap(rule => presentOperands(rule.predicate)).maxOption.getOrElse(-1)
       val operands    =
         (Vector("""{"kind":"IdResultType"}""", """{"kind":"IdResult"}""") ++

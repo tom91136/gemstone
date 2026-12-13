@@ -1133,8 +1133,13 @@ object GenerateSPIRVISA {
     val positions  = entry.operands.zipWithIndex.collect {
       case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == base => index
     }
-    require(positions.size > occurrence, s"${entry.name} has ${positions.size} operands named $base")
-    positions(occurrence)
+    if (hash >= 0) {
+      require(positions.size > occurrence, s"${entry.name} has ${positions.size} operands named $base")
+      positions(occurrence)
+    } else {
+      require(positions.size == 1, s"${entry.name} has ${positions.size} operands named $name")
+      positions.head
+    }
   }
 
   private def checkCitations(documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]): Unit = {

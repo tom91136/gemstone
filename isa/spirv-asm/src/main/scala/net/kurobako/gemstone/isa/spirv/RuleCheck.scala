@@ -565,11 +565,10 @@ object RuleCheck {
       val mask = Operand.unsigned(instruction.operands(position))
       truth(java.lang.Long.bitCount(mask & bits.foldLeft(0L)((all, bit) => all | bit)) <= 1)
     case Predicate.PairDeclares(opcodes) =>
-      val words       = instruction.operands(position).words
-      val id          = words(words.length - 1).raw
-      val declaration = facts.definition(id)
-      if (declaration == null) Truth.Unknown
-      else truth(opcodes.contains(declaration.definition.opcode.raw))
+      val words = instruction.operands(position).words
+      val id    = words(words.length - 1).raw
+      if (!facts.isDefined(id)) Truth.Unknown
+      else truth(opcodes.contains(facts.definition(id).definition.opcode.raw))
     case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
       argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
   }

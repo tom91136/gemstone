@@ -6,7 +6,6 @@ import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
-import net.kurobako.gemstone.codegen.SPIRVRules.TypeRelation
 
 object SPIRVRulesL2Composite {
 
@@ -30,8 +29,6 @@ object SPIRVRulesL2Composite {
     "Result Type must not equal the type of Operand (see OpCopyObject), but Result Type must logically match the " +
       "Operand type."
   private val copyObjectQuote = "Result Type must equal Operand type. Result Type can be any type except OpTypeVoid."
-
-  private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
   val families: Vector[(String, Vector[Rule])] = Vector(
     "l2CompositeOperands" -> Vector(
