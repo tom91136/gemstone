@@ -95,7 +95,7 @@ capability:DeviceEnqueue	*	operand type rules are not transcribed yet
 capability:LiteralSampler	*	operand type rules are not transcribed yet
 capability:NamedBarrier	*	operand type rules are not transcribed yet
 capability:Pipes	IdRef	SPIR-V 1.6 rev 8, OpReadPipe: "Pipe must have a type of OpTypePipe with ReadOnly access qualifier."; OpReservedReadPipe: "Reserve Id must have a type of OpTypeReserveId." - the type algebra does not model a pipe's access qualifier or OpTypeReserveId
-capability:SparseResidency	*	the projected sparse sample forms are Reserved in SPIR-V 1.6 rev 8; the other sparse operand rules are transcribed
+capability:SparseResidency	*	SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: "Resident Code is a value from an OpImageSparse… instruction that results in a resident code" - the type algebra does not follow the first member of a sparse result structure back to its producer; the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved in SPIR-V 1.6 rev 8, so the specification states no operand rules for them
 capability:SparseResidency	IdRef	an Image Operands parameter id is checked by the ImageOperands kind rules; it is not a separate operand
 capability:SubgroupDispatch	IdRef	SPIR-V 1.6 rev 8, OpGetKernelLocalSizeForSubgroupCount: "Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar." - the type algebra cannot relate a parameter to its function or test the pointee's 8-bit width
 capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it
