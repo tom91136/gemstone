@@ -27,6 +27,7 @@ object PlatformBenchmarks {
     Entry("ptx-cache", Some(Platform.Nvidia), PTXCacheBenchmark.benchmark),
     Entry("ptx-bulk-copy", Some(Platform.Nvidia), PTXBulkCopyBenchmark.benchmark),
     Entry("spirv-execution", Some(Platform.Portable), SPIRVExecutionBenchmark.benchmark),
+    Entry("spirv-subgroup-step", Some(Platform.Portable), SPIRVSubgroupStepBenchmark.benchmark),
     Entry("spirv-cooperative-matrix", Some(Platform.Portable), SPIRVCooperativeMatrixBenchmark.benchmark),
     Entry("spirv-image-sampling", Some(Platform.Portable), SPIRVImageSamplingBenchmark.benchmark),
     Entry("opencl-cts-async-copy", Some(Platform.Portable), OpenCLCTSCopyBenchmark.benchmark),

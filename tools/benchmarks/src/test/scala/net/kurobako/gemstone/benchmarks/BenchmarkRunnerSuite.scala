@@ -261,6 +261,18 @@ class BenchmarkRunnerSuite extends Suite {
       3L,
       false
     ),
+    (
+      "spirv-subgroup-step",
+      Vector("fixed", "--iterations", "2", "--groups", "3", "--exchanges", "2", "--workers", "2"),
+      2L,
+      false
+    ),
+    (
+      "spirv-subgroup-step",
+      Vector("plain", "--iterations", "2", "--groups", "3", "--exchanges", "2", "--workers", "2"),
+      2L,
+      false
+    ),
     ("amdgpu-vector-copy", Vector("--iterations", "2", "--groups", "2"), 2L, false),
     ("amdgpu-dwordx4-copy", Vector("--iterations", "2"), 2L, false),
     ("amdgpu-alu", Vector("--iterations", "2", "--instructions", "4", "--mode", "binary"), 2L, false),
