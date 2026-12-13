@@ -185,7 +185,7 @@ class ConnectionSuite extends Suite {
       Wire.Protocol[Operation].encodePayload(Operation.EnableHostMemory, ExecutionRPC.Limits).toOption.get
     val factories = AtomicInteger()
     val output    = ByteArrayOutputStream()
-    Using.resource(Clients { () =>
+    Using.resource(Clients { _ =>
       if (factories.incrementAndGet() == 1) throw OutOfMemoryError("Java heap space")
       ExecutionSession(Nil, layout = AddressLayout.Host)
     }) { clients =>
