@@ -132,6 +132,21 @@ class RuleCoverageSuite extends Suite {
   private val callHead =
     s"$base%fnParam = OpTypeFunction %void %int\n%main = OpFunction %void None %fnParam\n" +
       "%param = OpFunctionParameter %int\n%entry = OpLabel\n"
+  private val constantCompositeHead =
+    s"""$base%two = OpConstant %int 2
+       |%three = OpConstant %int 3
+       |%arr2 = OpTypeArray %int %two
+       |%arr3 = OpTypeArray %int %three
+       |%mat2 = OpTypeMatrix %vec2f 2
+       |%mat3 = OpTypeMatrix %vec2f 3
+       |%vec4 = OpTypeVector %float 4
+       |%struct3 = OpTypeStruct %int %float %int
+       |%v2c = OpConstantComposite %vec2f %fval %fval
+       |""".stripMargin
+  private val arraySpecHead =
+    s"$base%specTwo = OpSpecConstant %int 2\n%arrSpec = OpTypeArray %int %specTwo\n"
+  private val prefetchHead =
+    s"$functionHead%nullInt = OpConstantNull %int\n%specOne = OpSpecConstant %int 1\n%undefInt = OpUndef %int\n"
   private val vulkanFunctionHead = s"$vulkanBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val shaderVariableHead = s"OpCapability Shader\n$variableHead"
 
@@ -628,7 +643,7 @@ class RuleCoverageSuite extends Suite {
     )
   )
 
-  private val witnesses: Map[String, Witness] = Map(
+  private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
     "OpTypeMatrix"   -> Witness(s"$base$vector", "OpTypeMatrix", Vector("%m", "%vec4", "3"), ""),
     "OpTypeInt"      -> Witness(base, "OpTypeInt", Vector("%i", "32", "0"), ""),
@@ -774,10 +789,10 @@ class RuleCoverageSuite extends Suite {
     "OpUntypedVariableNoType" ->
       Witness(untypedNoTypeHead, "OpUntypedVariableKHR", Vector("%uuni", "%uv", "Uniform"), functionTail),
     "OpUntypedPrefetchFull" ->
-      Witness(functionHead, "OpUntypedPrefetchKHR", Vector("%cptr", "%one", "%one", "%one", "%one"), functionTail),
-    "OpPtrEqual"    -> Witness(variableHead, "OpPtrEqual", Vector("%bool", "%pe", "%var", "%var"), functionTail),
+      Witness(prefetchHead, "OpUntypedPrefetchKHR", Vector("%cptr", "%one", "%one", "%one", "%one"), functionTail),
+    "OpPtrEqual"    -> Witness(memoryHead, "OpPtrEqual", Vector("%bool", "%pe", "%var", "%var"), functionTail),
     "OpPtrNotEqual" ->
-      Witness(variableHead, "OpPtrNotEqual", Vector("%bool", "%pne", "%var", "%var"), functionTail),
+      Witness(memoryHead, "OpPtrNotEqual", Vector("%bool", "%pne", "%var", "%var"), functionTail),
     "OpConstantComposite" ->
       Witness(base, "OpConstantComposite", Vector("%struct", "%cc", "%one", "%fval"), ""),
     "OpSpecConstantComposite" ->
@@ -796,6 +811,18 @@ class RuleCoverageSuite extends Suite {
     "OpReturnValue"          -> Witness(returnHead, "OpReturnValue", Vector("%one"), "\nOpFunctionEnd\n"),
     "OpFunctionCallArgument" ->
       Witness(callHead, "OpFunctionCall", Vector("%void", "%call", "%main", "%one"), functionTail),
+    "OpConstantCompositeArray" ->
+      Witness(constantCompositeHead, "OpConstantComposite", Vector("%arr2", "%ac", "%one", "%one"), ""),
+    "OpConstantCompositeMatrix" ->
+      Witness(constantCompositeHead, "OpConstantComposite", Vector("%mat2", "%mc", "%v2c", "%v2c"), ""),
+    "OpConstantCompositeStruct" ->
+      Witness(constantCompositeHead, "OpConstantComposite", Vector("%struct", "%sc", "%one", "%fval"), ""),
+    "OpConstantCompositeVector" ->
+      Witness(constantCompositeHead, "OpConstantComposite", Vector("%vec2f", "%vc", "%fval", "%fval"), ""),
+    "OpConstantCompositeArraySpec" ->
+      Witness(arraySpecHead, "OpConstantComposite", Vector("%arrSpec", "%acs", "%one", "%one"), ""),
+    "OpVariableParameter" ->
+      Witness(parameterBase, "OpVariable", Vector("%ptr", "%var", "Function", "%one"), ""),
     "OpGroupAll"       -> Witness(functionHead, "OpGroupAll", Vector("%bool", "%g", "%scope", "%yes"), functionTail),
     "OpIAdd"           -> Witness(functionHead, "OpIAdd", Vector("%int", "%sum", "%one", "%one"), functionTail),
     "OpControlBarrier" ->
@@ -1390,7 +1417,7 @@ class RuleCoverageSuite extends Suite {
 
   private def pointerComparisonCases(opcode: String): Vector[Case] = Vector(
     Case(opcode, Vector(0 -> "%int"), Vector(s"$opcode.IdResultType.Type")),
-    Case(opcode, Vector(2 -> "%fvar"), Vector(s"$opcode.Operand1.Type")),
+    Case(opcode, Vector(2 -> "%fvar"), Vector(s"$opcode.Operand1.Type", s"$opcode.Operand2.Type")),
     Case(
       opcode,
       Vector(2 -> "%wgvar"),
@@ -1401,7 +1428,7 @@ class RuleCoverageSuite extends Suite {
         s"$opcode.Operand2.Type"
       )
     ),
-    Case(opcode, Vector(3 -> "%fvar"), Vector(s"$opcode.Operand2.Type")),
+    Case(opcode, Vector(3 -> "%fvar"), Vector(s"$opcode.Operand1.Type", s"$opcode.Operand2.Type")),
     Case(
       opcode,
       Vector(3 -> "%wgvar"),
@@ -1562,7 +1589,77 @@ class RuleCoverageSuite extends Suite {
     )
   )
 
-  private val cases: Vector[Case] = Vector(
+  private val constantExtraCases: Vector[Case] = Vector(
+    Case(
+      "OpConstantComposite",
+      Vector(0 -> "%arr3"),
+      Vector("OpConstantComposite.Constituents.Count"),
+      Validation.Environment.VulkanCompute,
+      "OpConstantCompositeArray"
+    ),
+    Case(
+      "OpConstantComposite",
+      Vector(0 -> "%mat3"),
+      Vector("OpConstantComposite.Constituents.Count"),
+      Validation.Environment.VulkanCompute,
+      "OpConstantCompositeMatrix"
+    ),
+    Case(
+      "OpConstantComposite",
+      Vector(0 -> "%struct3"),
+      Vector("OpConstantComposite.Constituents.Count"),
+      Validation.Environment.VulkanCompute,
+      "OpConstantCompositeStruct"
+    ),
+    Case(
+      "OpConstantComposite",
+      Vector(0 -> "%vec4"),
+      Vector("OpConstantComposite.Constituents.Count"),
+      Validation.Environment.VulkanCompute,
+      "OpConstantCompositeVector"
+    ),
+    Case(
+      "OpConstantComposite",
+      Vector.empty,
+      Vector.empty,
+      Validation.Environment.VulkanCompute,
+      "OpConstantCompositeArraySpec"
+    )
+  )
+
+  private val unknownCases: Vector[Case] = Vector(
+    Case(
+      "OpUntypedPrefetchKHR",
+      Vector(2 -> "%nullInt"),
+      Vector.empty,
+      Validation.Environment.VulkanCompute,
+      "OpUntypedPrefetchFull"
+    ),
+    Case(
+      "OpUntypedPrefetchKHR",
+      Vector(2 -> "%specOne"),
+      Vector.empty,
+      Validation.Environment.VulkanCompute,
+      "OpUntypedPrefetchFull"
+    ),
+    Case(
+      "OpUntypedPrefetchKHR",
+      Vector(2 -> "%undefInt"),
+      Vector("OpUntypedPrefetchKHR.RW.Value"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedPrefetchFull"
+    ),
+    Case(
+      "OpVariable",
+      Vector(3 -> "%param"),
+      Vector("OpVariable.Initializer.Class"),
+      Validation.Environment.VulkanCompute,
+      "OpVariableParameter"
+    ),
+    Case("OpPtrEqual", Vector(2 -> "%entry"), Vector.empty)
+  )
+
+  private lazy val cases: Vector[Case] = Vector(
     Case("OpIAdd", Vector(0 -> "%one"), Vector("IdResultType", "OpIAdd.IdResultType")),
     Case("OpControlBarrier", Vector(0 -> "%notscope"), Vector("IdScope")),
     Case("OpMemoryBarrier", Vector(1 -> "%unknown_sem"), Vector("IdMemorySemantics")),
@@ -2025,7 +2122,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ controlFlowCases ++ functionCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ constantExtraCases ++ unknownCases ++ controlFlowCases ++ functionCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
@@ -2551,5 +2648,40 @@ class RuleCoverageSuite extends Suite {
     }
 
     assertEquals(failures.result(), Vector.empty[String])
+  }
+
+  test("a large constant composite does not rescan its constituents") {
+    val constituents = Vector.fill(200000)("%one").mkString(" ")
+    val module       = assemble(
+      s"""%void = OpTypeVoid
+         |%int = OpTypeInt 32 0
+         |%len = OpConstant %int 200000
+         |%arr = OpTypeArray %int %len
+         |%one = OpConstant %int 1
+         |%big = OpConstantComposite %arr $constituents
+         |""".stripMargin
+    )
+    Deadline.completesWithin(5000)(RuleCheck.violations(module, Validation.Environment.VulkanCompute))
+  }
+
+  test("deeply shared composite types do not make the logical copy check visit every path") {
+    def chain(name: String, leaf: String): String =
+      s"%${name}0 = OpTypeStruct $leaf\n" +
+        (1 to 48).map(level => s"%$name$level = OpTypeStruct %$name${level - 1} %$name${level - 1}").mkString("\n")
+    val module = assemble(
+      s"""$base${chain("a", "%int")}
+         |${chain("b", "%int")}
+         |%main = OpFunction %void None %fn
+         |%entry = OpLabel
+         |%sv = OpUndef %a48
+         |%cl = OpCopyLogical %b48 %sv
+         |OpReturn
+         |OpFunctionEnd
+         |""".stripMargin
+    )
+    val reported = Deadline.completesWithin(2000)(
+      RuleCheck.violations(module, Validation.Environment.VulkanCompute).map(_.rule).toVector
+    )
+    assertEquals(reported, Vector("OpCopyLogical.Operand.Logical"))
   }
 }

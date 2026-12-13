@@ -94,24 +94,17 @@ private[spirv] final class ModuleFacts private (
 
   def isDefined(id: Int): Boolean = id >= 0 && id < definitions.length && definitions(id) >= 0
 
-  /** Whether `id` is defined in the module scope region, before the first function. */
   def isGlobalScope(id: Int): Boolean = {
     val at = if (id >= 0 && id < definitions.length) definitions(id) else -1
     at >= 0 && at < firstFunction
   }
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private lazy val firstFunction: Int = {
-    var index = 0
-    var found = instructions.length
-    while (index < instructions.length && found == instructions.length) {
-      instructions(index) match {
-        case Instruction.Function(_, _, _, _) => found = index
-        case _                                => ()
-      }
-      index += 1
+    val index = instructions.indexWhere {
+      case Instruction.Function(_, _, _, _) => true
+      case _                                => false
     }
-    found
+    if (index < 0) instructions.length else index
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
