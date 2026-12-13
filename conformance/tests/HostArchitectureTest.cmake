@@ -44,7 +44,6 @@ foreach(route IN ITEMS hip/gfx906 hsa/gfx906 opencl sycl levelzero openacc/sm_90
   endif()
 endforeach()
 
-# Naming a backend that the host cannot have is an error that names the vendor, not a silent skip.
 foreach(backend IN ITEMS hip opencl sycl levelzero openacc)
   set(arguments "-DCONFORMANCE_BACKENDS=${backend}")
   if(backend STREQUAL "hip" OR backend STREQUAL "hsa")
@@ -97,7 +96,7 @@ if(NOT aarch64_definition MATCHES "argument=TARGET_ARCH=aarch64")
   fail("aarch64 CUDA stage does not pass TARGET_ARCH: ${aarch64_definition}")
 endif()
 foreach(argument IN ITEMS "RHEL_TRIPLE=aarch64-redhat-linux" "GNU_TRIPLE=aarch64-linux-gnu"
-    "CUDA_TARGET_TRIPLE=sbsa-linux" "LLVM_ARCHIVE=Linux-ARM64")
+    "CUDA_TARGET_TRIPLE=sbsa-linux" "CUDA_REPOSITORY_ARCH=sbsa" "LLVM_ARCHIVE=Linux-ARM64")
   if(NOT aarch64_definition MATCHES "argument=${argument}")
     fail("aarch64 CUDA stage does not pass ${argument}: ${aarch64_definition}")
   endif()

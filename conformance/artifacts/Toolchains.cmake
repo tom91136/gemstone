@@ -82,6 +82,7 @@ if(conformance_native_architecture STREQUAL "aarch64")
   set(conformance_native_llvm_target_triple aarch64-unknown-linux-gnu)
   set(conformance_native_llvm_host_target AArch64)
   set(conformance_native_cuda_target_triple sbsa-linux)
+  set(conformance_native_cuda_repository_arch sbsa)
   set(conformance_native_ubuntu_image
     "docker.io/library/ubuntu@sha256:0441d7a15b4d567b3e581c598cea45bd2f38cb2834c3b706550c8bebf075064f")
 else()
@@ -91,6 +92,7 @@ else()
   set(conformance_native_llvm_target_triple x86_64-unknown-linux-gnu)
   set(conformance_native_llvm_host_target X86)
   set(conformance_native_cuda_target_triple x86_64-linux)
+  set(conformance_native_cuda_repository_arch x86_64)
   set(conformance_native_ubuntu_image "")
 endif()
 set(conformance_clang_build_arguments
@@ -120,7 +122,8 @@ if(NOT conformance_native_architecture STREQUAL "x86_64")
     --build-arg "GNU_TRIPLE=${conformance_native_sysroot_gnu_triple}"
     --build-arg "LLVM_ARCHIVE=${conformance_native_llvm_archive}"
     --build-arg "LLVM_HOST_TARGET=${conformance_native_llvm_host_target}"
-    --build-arg "CUDA_TARGET_TRIPLE=${conformance_native_cuda_target_triple}")
+    --build-arg "CUDA_TARGET_TRIPLE=${conformance_native_cuda_target_triple}"
+    --build-arg "CUDA_REPOSITORY_ARCH=${conformance_native_cuda_repository_arch}")
 endif()
 
 set(conformance_vendor_platforms_cuda x86_64 aarch64)
