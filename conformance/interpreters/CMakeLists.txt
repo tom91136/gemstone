@@ -25,6 +25,14 @@ foreach(package IN LISTS CONFORMANCE_INTERPRETER_PACKAGES)
     list(APPEND hip_packages "${package}")
   endif()
 endforeach()
+
+set(interpreter_data_directories)
+function(record_interpreter_data destination)
+  get_filename_component(name "${destination}" NAME)
+  list(APPEND interpreter_data_directories "${name}")
+  set(interpreter_data_directories "${interpreter_data_directories}" PARENT_SCOPE)
+endfunction()
+
 set(HIP_ROCSPARSE_CODE_OBJECTS "")
 set(HIP_ROCBLAS_CODE_OBJECTS "")
 if(hip_packages)
@@ -91,6 +99,7 @@ if("python" IN_LIST languages)
       "${CMAKE_CURRENT_LIST_DIR}/python/cupy_cases_pytest.py"
       "${CMAKE_CURRENT_LIST_DIR}/python/cupy.ini"
       DESTINATION data/interpreters/python COMPONENT architecture)
+    record_interpreter_data(data/interpreters/python/cupy-tests)
     install(FILES "${DEPENDENCY_CACHE}/cupy_tests/tests/conftest.py"
       DESTINATION data/interpreters/python/cupy-tests COMPONENT architecture)
     install(DIRECTORY
@@ -110,6 +119,7 @@ if(triton_packages)
   if(NOT EXISTS "${triton}/python/test/unit")
     message(FATAL_ERROR "The Triton source is missing from ${triton}")
   endif()
+  record_interpreter_data(data/interpreters/python/triton-tests)
   install(FILES "${triton}/python/conftest.py"
     DESTINATION data/interpreters/python/triton-tests COMPONENT architecture)
   install(FILES "${triton}/python/test/conftest.py"
@@ -138,8 +148,10 @@ endfunction()
 foreach(package IN LISTS CONFORMANCE_INTERPRETER_PACKAGES)
   foreach(program IN LISTS conformance_interpreter_package_${package}_programs)
     if(program STREQUAL "python_torch")
+      record_interpreter_data(data/interpreters/python/torch-tests)
       install_torch_test_module(torch-tests torch_test_cuda)
     elseif(program STREQUAL "python_torch_amd")
+      record_interpreter_data(data/interpreters/python/torch-amd-tests)
       install_torch_test_module(torch-amd-tests torch_test_cuda_amd)
     endif()
   endforeach()
@@ -159,3 +171,7 @@ if("julia" IN_LIST languages)
   install(FILES "${babelstream}/LICENSE"
     DESTINATION licences RENAME BabelStream-julia.txt COMPONENT support)
 endif()
+
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DDIRECTORY=${CMAKE_CURRENT_LIST_DIR}/python"
+    "-DDIRECTORIES=${interpreter_data_directories}"
+    -P "${CMAKE_CURRENT_LIST_DIR}/python/CheckDataNames.cmake" COMMAND_ERROR_IS_FATAL ANY)
