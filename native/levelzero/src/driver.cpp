@@ -242,7 +242,7 @@ AllocationExtents allocationExtentsLocked() {
   for (const auto &[base, allocation] : allocations) {
     if (!allocation->id) continue;
     const auto start = reinterpret_cast<uintptr_t>(base);
-    extents.push_back({start, start + allocation->size, *allocation->id});
+    extents.push_back({.base = start, .end = start + allocation->size, .id = *allocation->id});
   }
   return AllocationExtents(std::move(extents));
 }
