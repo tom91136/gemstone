@@ -28,7 +28,8 @@ object SPIRVSandbox {
       predecessor: Int,
       callDepth: Int,
       ordinal: Int,
-      values: Vec[(Int, InvocationView.Value)]
+      values: Vec[(Int, InvocationView.Value)],
+      structural: Boolean = false
   )
 
   /** One launch: its issues, its parking and resuming transitions, final register values and memory, and the fault that
@@ -203,7 +204,8 @@ object SPIRVSandbox {
             view.predecessor,
             view.callDepth,
             view.unit.ordinal.raw,
-            values
+            values,
+            view.structural
           )
         case _ => ()
       }

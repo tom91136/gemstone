@@ -11,5 +11,6 @@ case class TraceStep(
     location: Fault.Location,
     unit: MachineUnit,
     values: Vec[RegisterValue],
-    use: RegisterUse = RegisterUse.empty
+    use: RegisterUse = RegisterUse.empty,
+    structural: Boolean = false
 )

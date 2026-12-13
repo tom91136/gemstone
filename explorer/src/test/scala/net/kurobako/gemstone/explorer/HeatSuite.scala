@@ -51,10 +51,16 @@ class HeatSuite extends Suite {
     run.trace.steps.flatMap(step => listing.find(step.location)).toSet
   }
 
+  private def structural(program: ProgramRun.Loaded, run: ProgramRun.Run): Set[ProgramLine] = {
+    val listing = program.listing.toOption.get
+    run.trace.steps.filter(_.structural).flatMap(step => listing.find(step.location)).toSet
+  }
+
   private def landsOnIssued(program: ProgramRun.Loaded, run: ProgramRun.Run, heats: Vec[Option[LineHeat]]): Unit = {
     val heated = program.lines.zip(heats).collect { case (line, Some(_)) => line }.toSet
     assert(heated.nonEmpty, "no line carries a profile")
-    assertEquals(heated, ran(program, run))
+    assertEquals(heated, ran(program, run) -- structural(program, run))
+    assert(structural(program, run).intersect(heated).isEmpty, "a structural issue carries heat")
     assert(heats.flatten.forall(_.issues > 0L))
   }
 

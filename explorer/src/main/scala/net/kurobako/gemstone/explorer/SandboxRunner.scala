@@ -236,7 +236,8 @@ object SandboxRunner {
         step.issued,
         Fault.Location(kernel, None, Some(pc), None, Some(ordinal)),
         unit,
-        spirvRegisters(step.values)
+        spirvRegisters(step.values),
+        structural = step.structural
       )
     }
     Trace(steps, result.transitions)

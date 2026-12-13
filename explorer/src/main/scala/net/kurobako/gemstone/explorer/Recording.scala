@@ -37,7 +37,7 @@ class Recording extends LaunchObserver {
       val values =
         if (issued.size < Recording.ValueLimit) Registers.of(state, Recording.Lanes, Recording.Registers)
         else Vec.empty[RegisterValue]
-      issued += TraceStep(state.issued, at, state.unit, values)
+      issued += TraceStep(state.issued, at, state.unit, values, structural = state.structural)
     }
     Right(())
   }
