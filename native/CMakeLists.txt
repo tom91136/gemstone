@@ -55,6 +55,7 @@ if(GEMSTONE_ENABLE_CUDA OR GEMSTONE_ENABLE_HIP)
   FetchContent_Declare(zstd
     URL https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz
     URL_HASH SHA256=eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3
+    INACTIVITY_TIMEOUT 60
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR build/cmake)
   FetchContent_MakeAvailable(zstd)
@@ -72,6 +73,7 @@ if(GEMSTONE_ENABLE_CUDA)
   FetchContent_Declare(lz4
     URL https://github.com/lz4/lz4/archive/refs/tags/v1.10.0.tar.gz
     URL_HASH SHA256=537512904744b35e232912055ccf8ec66d768639ff3abe5788d90d792ec5f48b
+    INACTIVITY_TIMEOUT 60
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     SOURCE_SUBDIR build/cmake)
   FetchContent_MakeAvailable(lz4)
@@ -124,6 +126,7 @@ if(BUILD_TESTING)
   FetchContent_Declare(Catch2
     URL https://github.com/catchorg/Catch2/archive/refs/tags/v3.15.3.tar.gz
     URL_HASH SHA256=b0299ae552918220a7a6e21e7de5b714777f4e8c883fb70c4bb23fe01df8c6e3
+    INACTIVITY_TIMEOUT 60
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
   FetchContent_MakeAvailable(Catch2)
   list(APPEND CMAKE_MODULE_PATH "${catch2_SOURCE_DIR}/extras")
