@@ -20,7 +20,7 @@ import scala.util.Using
 class TransportSuite extends Suite {
 
   test("endpoints preserve escaped Unix paths and distinguish bind port zero from a destination") {
-    val endpoint = Endpoint.Unix(Path.of("/tmp/socket with # and % and λ"))
+    val endpoint = Endpoint.Unix(Path.of("/tmp/socket with # and % and λ").toAbsolutePath)
     assertEquals(Endpoint.parse(endpoint.toString), Right(endpoint))
     assert(Bind.parse("tcp://127.0.0.1:0").isRight)
     assert(Endpoint.parse("tcp://127.0.0.1:0").isLeft)
