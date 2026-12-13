@@ -59,6 +59,23 @@ class InstructionSuite extends Suite {
     )
   }
 
+  test("a decoration an extension defines outside the grammar decodes with its parameters") {
+    val raw = RawInstruction(
+      Instruction.Definition.Decorate.opcodeNumber,
+      Vec(Word(1), Word(6147), Word(3), Word(0x656d616e), Word(0))
+    )
+    Instruction.decode(raw, Map.empty).fold(
+      error => fail(error.message),
+      {
+        case Instruction.Decorate(target, decoration) =>
+          assertEquals(Operand.id(target), 1)
+          assertEquals(Operand.unsigned(decoration), 6147L)
+          assertEquals(decoration.words.drop(1).map(_.toUnsigned.toLong), Seq(3L, 0x656d616eL, 0L))
+        case other => fail(s"decoded $other")
+      }
+    )
+  }
+
   test("a per-form decoder rejects a raw instruction for another definition") {
     val raw = RawInstruction(Instruction.Definition.Undef.opcodeNumber, Vec.empty)
     assertEquals(
