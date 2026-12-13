@@ -401,7 +401,7 @@ class ExecutionSessionSuite extends Suite {
     Using.resource(WorkerPool(4)) { workers =>
       val backend = TestBackend { (_, memory, _) =>
         workers.parallelFor(2L) { lane =>
-          if (lane == 0) memory.read(GuestAddress(2L * page - 8L), 16).map(_ => ())
+          if (lane == 0) { val _ = memory.read(GuestAddress(2L * page - 8L), 16); Right(()) }
           else {
             if (!after.await(60L, TimeUnit.SECONDS)) throw IllegalStateException("release did not happen")
             try memory.write(GuestAddress(3L * page), Vec.fill(8)(1.toByte))
