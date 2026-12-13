@@ -6620,7 +6620,11 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
     }
 
     auto described = client->call(DescribeGlobal{.program = ProgramId{static_cast<int64_t>(owner->program)}, .name = {name}});
-    if (!described) return CUDA_ERROR_NOT_FOUND;
+    if (!described) {
+      if (gemstone::traceEnabled("cuda"))
+        std::fprintf(stderr, "Gemstone CUDA global %s is not described: %s\n", name, described.error().detail.c_str());
+      return CUDA_ERROR_NOT_FOUND;
+    }
 
     const auto &description = described.value();
     const auto size = static_cast<uint64_t>(description.size.value);
