@@ -33,7 +33,14 @@ object CoreRuleCases {
     "OpNamedBarrierInitialize.SubgroupCount",
     "OpConstantSampler.Param",
     "OpTranspose.Matrix.Type",
-    "OpTranspose.Matrix.Component"
+    "OpTranspose.Matrix.Component",
+    "OpGenericPtrMemSemantics.Pointer",
+    "OpGroupAsyncCopy.Destination",
+    "OpGroupAsyncCopy.NumElements.Width",
+    "OpGroupAsyncCopy.Stride.Width",
+    "OpGroupWaitEvents.NumEvents",
+    "OpLifetimeStart.Pointer",
+    "OpLifetimeStop.Pointer"
   )
 }
 
@@ -110,6 +117,28 @@ class CoreRuleCoverageSuite extends Suite {
 
   private val smallTail = "\nOpReturn\nOpFunctionEnd\n"
 
+  private val kernelBase =
+    base +
+      """%genptr = OpTypePointer Generic %int
+        |%genval = OpUndef %genptr
+        |%event = OpTypeEvent
+        |%eventval = OpConstantNull %event
+        |%evptr = OpTypePointer Private %event
+        |%evvar = OpVariable %evptr Private
+        |%wgptr = OpTypePointer Workgroup %int
+        |%wgvar = OpVariable %wgptr Workgroup
+        |%cptr = OpTypePointer CrossWorkgroup %int
+        |%cvar = OpVariable %cptr CrossWorkgroup
+        |%privptr = OpTypePointer Private %int
+        |%privvar = OpVariable %privptr Private
+        |%scope2 = OpConstant %int 2
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |%var = OpVariable %ptr Function
+        |""".stripMargin
+
+  private val kernelTail = "\nOpReturn\nOpFunctionEnd\n"
+
   private val witnesses: Map[String, Witness] = Map(
     "OpTypeArray"          -> Witness(base, "OpTypeArray", Vector("%arr", "%int", "%one"), ""),
     "OpTypeFunction"       -> Witness(base, "OpTypeFunction", Vector("%fn2", "%void", "%struct"), ""),
@@ -146,7 +175,20 @@ class CoreRuleCoverageSuite extends Suite {
       Witness(smallBase, "OpNamedBarrierInitialize", Vector("%nb", "%bar", "%one"), smallTail),
     "OpConstantSampler" ->
       Witness(smallBase, "OpConstantSampler", Vector("%sampler", "%s", "None", "0", "Nearest"), smallTail),
-    "OpTranspose" -> Witness(smallBase, "OpTranspose", Vector("%m32", "%t", "%matval"), smallTail)
+    "OpTranspose"              -> Witness(smallBase, "OpTranspose", Vector("%m32", "%t", "%matval"), smallTail),
+    "OpGenericPtrMemSemantics" ->
+      Witness(kernelBase, "OpGenericPtrMemSemantics", Vector("%int", "%m", "%genval"), kernelTail),
+    "OpGroupAsyncCopy" ->
+      Witness(
+        kernelBase,
+        "OpGroupAsyncCopy",
+        Vector("%event", "%ev", "%scope2", "%wgvar", "%cvar", "%one", "%one", "%eventval"),
+        kernelTail
+      ),
+    "OpGroupWaitEvents" ->
+      Witness(kernelBase, "OpGroupWaitEvents", Vector("%scope2", "%one", "%evvar"), kernelTail),
+    "OpLifetimeStart" -> Witness(kernelBase, "OpLifetimeStart", Vector("%var", "0"), kernelTail),
+    "OpLifetimeStop"  -> Witness(kernelBase, "OpLifetimeStop", Vector("%var", "0"), kernelTail)
   )
 
   private val cases: Vector[Case] = Vector(
@@ -178,7 +220,14 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpNamedBarrierInitialize.SubgroupCount", "OpNamedBarrierInitialize", 2, "%fval"),
     new Case("OpConstantSampler.Param", "OpConstantSampler", 3, "2"),
     new Case("OpTranspose.Matrix.Type", "OpTranspose", 2, "%vecval"),
-    new Case("OpTranspose.Matrix.Component", "OpTranspose", 2, "%matvali")
+    new Case("OpTranspose.Matrix.Component", "OpTranspose", 2, "%matvali"),
+    new Case("OpGenericPtrMemSemantics.Pointer", "OpGenericPtrMemSemantics", 2, "%wgvar"),
+    new Case("OpGroupAsyncCopy.Destination", "OpGroupAsyncCopy", 3, "%privvar"),
+    new Case("OpGroupAsyncCopy.NumElements.Width", "OpGroupAsyncCopy", 5, "%fval"),
+    new Case("OpGroupAsyncCopy.Stride.Width", "OpGroupAsyncCopy", 6, "%fval"),
+    new Case("OpGroupWaitEvents.NumEvents", "OpGroupWaitEvents", 1, "%fval"),
+    new Case("OpLifetimeStart.Pointer", "OpLifetimeStart", 0, "%wgvar"),
+    new Case("OpLifetimeStop.Pointer", "OpLifetimeStop", 0, "%wgvar")
   )
 
   test("every core rule has a valid module and a module that breaks it") {
