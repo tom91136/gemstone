@@ -948,7 +948,7 @@ TEST_CASE("CUDA device allocations past 2 GiB reach both ends and every power-of
   check(library.load<decltype(&cuCtxDestroy_v2)>("cuCtxDestroy_v2")(context));
 }
 
-TEST_CASE("CUDA host-backed allocations past 2 GiB report out of memory", "[cuda][integration][large-memory]") {
+TEST_CASE("CUDA host-backed allocations past 2 GiB accept accesses at both ends", "[cuda][integration][large-memory]") {
   const SharedLibrary library{cudaLibraryPath().c_str()};
   check(library.load<decltype(&cuInit)>("cuInit")(0));
   CUcontext context{};
@@ -956,9 +956,28 @@ TEST_CASE("CUDA host-backed allocations past 2 GiB report out of memory", "[cuda
   constexpr size_t size = size_t{1} << 31;
 
   CUdeviceptr managed{};
-  CHECK(library.load<decltype(&cuMemAllocManaged)>("cuMemAllocManaged")(&managed, size, CU_MEM_ATTACH_GLOBAL) == CUDA_ERROR_OUT_OF_MEMORY);
+  check(library.load<decltype(&cuMemAllocManaged)>("cuMemAllocManaged")(&managed, size, CU_MEM_ATTACH_GLOBAL));
+  auto *const managedBytes = reinterpret_cast<uint8_t *>(managed);
+  managedBytes[0] = 1;
+  managedBytes[size / 2] = 2;
+  managedBytes[size - 1] = 3;
+  CHECK(managedBytes[0] == 1);
+  CHECK(managedBytes[size / 2] == 2);
+  CHECK(managedBytes[size - 1] == 3);
+  check(library.load<decltype(&cuMemFree)>("cuMemFree_v2")(managed));
   void *pinned = nullptr;
-  CHECK(library.load<decltype(&cuMemHostAlloc)>("cuMemHostAlloc")(&pinned, size, 0) == CUDA_ERROR_OUT_OF_MEMORY);
+  check(library.load<decltype(&cuMemHostAlloc)>("cuMemHostAlloc")(&pinned, size, 0));
+  REQUIRE(pinned != nullptr);
+  auto *const bytes = static_cast<uint8_t *>(pinned);
+  bytes[0] = 1;
+  bytes[size / 2 - 1] = 2;
+  bytes[size / 2] = 3;
+  bytes[size - 1] = 4;
+  CHECK(bytes[0] == 1);
+  CHECK(bytes[size / 2 - 1] == 2);
+  CHECK(bytes[size / 2] == 3);
+  CHECK(bytes[size - 1] == 4);
+  check(library.load<decltype(&cuMemFreeHost)>("cuMemFreeHost")(pinned));
   check(library.load<decltype(&cuCtxDestroy_v2)>("cuCtxDestroy_v2")(context));
 }
 

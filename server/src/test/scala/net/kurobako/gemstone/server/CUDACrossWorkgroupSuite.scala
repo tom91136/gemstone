@@ -51,7 +51,7 @@ class CUDACrossWorkgroupSuite extends Suite {
   for (
     name <- Vec(
       "CUDA device allocations past 2 GiB reach both ends and every power-of-two boundary",
-      "CUDA host-backed allocations past 2 GiB report out of memory"
+      "CUDA host-backed allocations past 2 GiB accept accesses at both ends"
     )
   ) test(s"native large-memory case: $name") {
     val directory = runtimeDirectory
