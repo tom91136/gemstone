@@ -1032,7 +1032,7 @@ object RuleCheck {
     else {
       val mask       = Operand.unsigned(operand)
       val enumerants =
-        Instruction.operandKinds.get(OperandKind.ImageOperands).map(_.enumerants).getOrElse(Vec.empty)
+        Instruction.operandKinds.get(OperandKind.ImageOperands).map(_.enumerants).getOrElse(Vec.empty[OperandEnumerant])
       var offset = 1
       var found  = -1
       var index  = 0
@@ -1044,7 +1044,7 @@ object RuleCheck {
         }
         index += 1
       }
-      if (found >= 0 && found < operand.words.length) Some(Operand.id(operand.words(found))) else None
+      if (found >= 0 && found < operand.words.length) Some(operand.words(found).raw) else None
     }
 
   private def maskParameterHolds(check: MaskParameterCheck, id: Int, facts: ModuleFacts): Truth =
@@ -1071,8 +1071,11 @@ object RuleCheck {
                 )
               case MaskParameterCheck.Constant =>
                 definition match {
-                  case Instruction.Constant(_, _, _) => Truth.True
-                  case _                             => Truth.False
+                  case Instruction.Constant(_, _, _) | Instruction.ConstantComposite(_, _, _) |
+                      Instruction.ConstantNull(_, _) | Instruction.SpecConstant(_, _, _) |
+                      Instruction.SpecConstantComposite(_, _, _) | Instruction.SpecConstantOp(_, _, _, _) =>
+                    Truth.True
+                  case _ => Truth.False
                 }
               case MaskParameterCheck.ArrayOf(classes, components, count, widths) =>
                 tpe match {

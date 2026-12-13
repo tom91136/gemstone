@@ -175,6 +175,126 @@ object RuleTable {
       Predicate.PositiveStride(Decoration.MatrixStride.toLong),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each ArrayStride and MatrixStride must be greater than zero.\""
+    ),
+    Rule(
+      "ImageOperands.NonZero",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.NotOneOf(Vec(0L)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"At least one bit must be set\""
+    ),
+    Rule(
+      "ImageOperands.Bias",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.Bias,
+        0,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit floating-point type scalar using the IEEE 754 encoding.\""
+    ),
+    Rule(
+      "ImageOperands.Lod",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.Lod,
+        0,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec(32L)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"For sampling operations, it must be a 32-bit floating-point type scalar using the IEEE 754 encoding. For fetch operations, it must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "ImageOperands.Grad.Dx",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.Grad,
+        0,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding.\""
+    ),
+    Rule(
+      "ImageOperands.Grad.Dy",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.Grad,
+        1,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding.\""
+    ),
+    Rule(
+      "ImageOperands.ConstOffset",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.ConstOffset,
+        0,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L)), MaskParameterCheck.Constant)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be an <id> of a constant instruction with a 32-bit scalar or vector integer type.\""
+    ),
+    Rule(
+      "ImageOperands.Offset",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.Offset,
+        0,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit scalar or vector of integer type.\""
+    ),
+    Rule(
+      "ImageOperands.ConstOffsets",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.ConstOffsets,
+        0,
+        Vec(MaskParameterCheck.ArrayOf(Vec(TypeClass.Integer), 2L, 4L, Vec(32L)), MaskParameterCheck.Constant)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"Offsets must be an <id> of a constant instruction making an array of size four of vectors of two 32-bits integer components.\""
+    ),
+    Rule(
+      "ImageOperands.Sample",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.Sample,
+        0,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "ImageOperands.MinLod",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(
+        ImageOperands.MinLod,
+        0,
+        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L)))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit floating-point type scalar using the IEEE 754 encoding.\""
+    ),
+    Rule(
+      "ImageOperands.MakeTexelAvailable",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(ImageOperands.MakeTexelAvailable, 0, Vec(MaskParameterCheck.Scope)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"A following operand is the memory scope that controls the availability operation.\""
+    ),
+    Rule(
+      "ImageOperands.MakeTexelVisible",
+      Rule.Target.Kind(OperandKind.ImageOperands),
+      Predicate.MaskParameter(ImageOperands.MakeTexelVisible, 0, Vec(MaskParameterCheck.Scope)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"A following operand is the memory scope that controls the visibility operation.\""
     )
   )
 

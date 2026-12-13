@@ -223,6 +223,11 @@ class RuleCoverageSuite extends Suite {
        |%ptrVal = OpUndef %ptr
        |%texelPtrVal = OpUndef %texelPtr
        |%v2intVal = OpUndef %v2int
+       |%v2intConst = OpConstantComposite %v2int %zero %zero
+       |%v2floatConst = OpConstantComposite %v2float %fval %fval
+       |%four = OpConstant %int 4
+       |%arr4v2int = OpTypeArray %v2int %four
+       |%offsetsConst = OpConstantComposite %arr4v2int %v2intConst %v2intConst %v2intConst %v2intConst
        |%v3intVal = OpUndef %v3int
        |%v4intVal = OpUndef %v4int
        |%v2floatVal = OpUndef %v2float
@@ -933,11 +938,18 @@ class RuleCoverageSuite extends Suite {
       Vector("%texelPtr", "%r", "%imagePtrVal", "%v2intVal", "%one"),
       ""
     ),
-    "OpImageFetch"  -> Witness(imageBase, "OpImageFetch", Vector("%v4float", "%r", "%imgVal", "%v2intVal"), ""),
+    "OpImageFetch" ->
+      Witness(imageBase, "OpImageFetch", Vector("%v4float", "%r", "%imgVal", "%v2intVal", "Sample", "%one"), ""),
     "OpImageGather" -> Witness(
       imageBase,
       "OpImageGather",
-      Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%one"),
+      Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%one", "Offset", "%v2intVal"),
+      ""
+    ),
+    "OpImageGather.constoffsets" -> Witness(
+      imageBase,
+      "OpImageGather",
+      Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%one", "ConstOffsets", "%offsetsConst"),
       ""
     ),
     "OpImageDrefGather" ->
@@ -945,13 +957,19 @@ class RuleCoverageSuite extends Suite {
     "OpImageSampleImplicitLod" -> Witness(
       imageBase,
       "OpImageSampleImplicitLod",
-      Vector("%v4float", "%r", "%siVal", "%v2floatVal"),
+      Vector("%v4float", "%r", "%siVal", "%v2floatVal", "Bias", "%fval"),
       ""
     ),
     "OpImageSampleExplicitLod" -> Witness(
       imageBase,
       "OpImageSampleExplicitLod",
       Vector("%v4float", "%r", "%siVal", "%v2floatVal", "Lod", "%fval"),
+      ""
+    ),
+    "OpImageSampleExplicitLod.grad" -> Witness(
+      imageBase,
+      "OpImageSampleExplicitLod",
+      Vector("%v4float", "%r", "%siVal", "%v2floatVal", "Grad", "%v2floatVal", "%v2floatVal"),
       ""
     ),
     "OpImageSampleDrefImplicitLod" -> Witness(
@@ -990,8 +1008,20 @@ class RuleCoverageSuite extends Suite {
       Vector("%float", "%r", "%siVal", "%v3floatVal", "%fval", "Lod", "%fval"),
       ""
     ),
-    "OpImageRead"  -> Witness(imageBase, "OpImageRead", Vector("%v4float", "%r", "%imgStorageVal", "%v2intVal"), ""),
-    "OpImageWrite" -> Witness(imageBase, "OpImageWrite", Vector("%imgStorageVal", "%v2intVal", "%v4float"), ""),
+    "OpImageRead" ->
+      Witness(
+        imageBase,
+        "OpImageRead",
+        Vector("%v4float", "%r", "%imgStorageVal", "%v2intVal", "MakeTexelVisible", "%scope"),
+        ""
+      ),
+    "OpImageWrite" ->
+      Witness(
+        imageBase,
+        "OpImageWrite",
+        Vector("%imgStorageVal", "%v2intVal", "%v4float", "MakeTexelAvailable", "%scope"),
+        ""
+      ),
     "OpImageQuerySizeLod" -> Witness(
       imageBase,
       "OpImageQuerySizeLod",
@@ -2163,6 +2193,37 @@ class RuleCoverageSuite extends Suite {
     Case("OpImageDrefGather.Dref", "OpImageDrefGather", 4, "%v2floatVal"),
     Case("OpImageRead.Coordinate.Dimensions", "OpImageRead", 3, "%one"),
     Case("OpImageWrite.Coordinate.Dimensions", "OpImageWrite", 1, "%one"),
+    Case("ImageOperands.NonZero", "OpImageSampleImplicitLod", 4, "None", also = Vector(5 -> "")),
+    Case("ImageOperands.Bias", "OpImageSampleImplicitLod", 5, "%v2floatVal"),
+    Case("ImageOperands.MinLod", "OpImageSampleImplicitLod", 4, "MinLod", also = Vector(5 -> "%v2floatVal")),
+    Case("ImageOperands.Lod", "OpImageSampleExplicitLod", 5, "%v2floatVal"),
+    Case(
+      "OpImageSampleExplicitLod",
+      Vector(5 -> "%v2intVal"),
+      Vector("ImageOperands.Grad.Dx"),
+      Validation.Environment.VulkanCompute,
+      "OpImageSampleExplicitLod.grad"
+    ),
+    Case(
+      "OpImageSampleExplicitLod",
+      Vector(6 -> "%v2intVal"),
+      Vector("ImageOperands.Grad.Dy"),
+      Validation.Environment.VulkanCompute,
+      "OpImageSampleExplicitLod.grad"
+    ),
+    Case("ImageOperands.ConstOffset", "OpImageGather", 5, "ConstOffset", also = Vector(6 -> "%v2intVal")),
+    Case("ImageOperands.ConstOffset", "OpImageGather", 5, "ConstOffset", also = Vector(6 -> "%v2floatConst")),
+    Case("ImageOperands.Offset", "OpImageGather", 6, "%v2floatVal"),
+    Case(
+      "OpImageGather",
+      Vector(6 -> "%v2intConst"),
+      Vector("ImageOperands.ConstOffsets"),
+      Validation.Environment.VulkanCompute,
+      "OpImageGather.constoffsets"
+    ),
+    Case("ImageOperands.Sample", "OpImageFetch", 5, "%fval"),
+    Case("ImageOperands.MakeTexelAvailable", "OpImageWrite", 4, "%notscope"),
+    Case("ImageOperands.MakeTexelVisible", "OpImageRead", 5, "%notscope"),
     Case("OpImageQuerySizeLod.IdResultType", "OpImageQuerySizeLod", 0, "%float"),
     Case("OpImageQuerySizeLod.Image", "OpImageQuerySizeLod", 2, "%siVal"),
     Case("OpImageQuerySizeLod.LevelofDetail", "OpImageQuerySizeLod", 3, "%fval"),

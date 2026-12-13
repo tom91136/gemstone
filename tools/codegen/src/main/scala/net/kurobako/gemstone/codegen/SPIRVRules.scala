@@ -335,7 +335,7 @@ object SPIRVRules {
         "Requires NonPrivatePointer to also be set."
       )
     )
-  ) ++ SPIRVRulesL4Layout.kinds
+  ) ++ SPIRVRulesL4Layout.kinds ++ SPIRVRulesL2Image.kinds
 
   private val typeSource      = "SPIRV-Tools validate_type.cpp"
   private val imageSource     = "SPIRV-Tools validate_image.cpp ValidateTypeImage"

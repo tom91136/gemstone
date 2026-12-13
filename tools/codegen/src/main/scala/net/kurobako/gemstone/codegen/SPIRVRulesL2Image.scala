@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
+import net.kurobako.gemstone.codegen.SPIRVRules.MaskParameterCheck
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
@@ -468,6 +469,148 @@ object SPIRVRulesL2Image {
       Predicate.Implies(explicitCoordinate, Predicate.ImageCoordinateAtLeast(0, 0)),
       spec("OpImageWrite", "as needed by the definition of Image"),
       detail = "Dimensions"
+    )
+  )
+
+  private def imageMask(bit: String, parameter: Int, checks: Vector[MaskParameterCheck]): Predicate =
+    Predicate.MaskParameter(bit, parameter, checks)
+
+  private val maskSection = "3.2.13 Image Operands"
+
+  val kinds: Vector[(String, String, Predicate, Citation)] = Vector(
+    (
+      "ImageOperands.NonZero",
+      "ImageOperands",
+      Predicate.NotOneOf(Vector(0L)),
+      Citation.core(maskSection, "", "At least one bit must be set")
+    ),
+    (
+      "ImageOperands.Bias",
+      "ImageOperands",
+      imageMask("Bias", 0, Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
+      Citation.core(
+        maskSection,
+        "",
+        "It must be a 32-bit floating-point type scalar using the IEEE 754 encoding."
+      )
+    ),
+    (
+      "ImageOperands.Lod",
+      "ImageOperands",
+      imageMask(
+        "Lod",
+        0,
+        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(1L), Vector(32L)))
+      ),
+      Citation.core(
+        maskSection,
+        "",
+        "For sampling operations, it must be a 32-bit floating-point type scalar using the IEEE 754 encoding. For fetch operations, it must be a 32-bit integer type scalar."
+      )
+    ),
+    (
+      "ImageOperands.Grad.Dx",
+      "ImageOperands",
+      imageMask(
+        "Grad",
+        0,
+        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
+      ),
+      Citation.core(
+        maskSection,
+        "",
+        "They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding."
+      )
+    ),
+    (
+      "ImageOperands.Grad.Dy",
+      "ImageOperands",
+      imageMask(
+        "Grad",
+        1,
+        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
+      ),
+      Citation.core(
+        maskSection,
+        "",
+        "They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding."
+      )
+    ),
+    (
+      "ImageOperands.ConstOffset",
+      "ImageOperands",
+      imageMask(
+        "ConstOffset",
+        0,
+        Vector(
+          MaskParameterCheck.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L)),
+          MaskParameterCheck.Constant
+        )
+      ),
+      Citation.core(
+        maskSection,
+        "",
+        "It must be an <id> of a constant instruction with a 32-bit scalar or vector integer type."
+      )
+    ),
+    (
+      "ImageOperands.Offset",
+      "ImageOperands",
+      imageMask(
+        "Offset",
+        0,
+        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L)))
+      ),
+      Citation.core(maskSection, "", "It must be a 32-bit scalar or vector of integer type.")
+    ),
+    (
+      "ImageOperands.ConstOffsets",
+      "ImageOperands",
+      imageMask(
+        "ConstOffsets",
+        0,
+        Vector(
+          MaskParameterCheck.ArrayOf(Vector(TypeClass.Integer), 2L, 4L, Vector(32L)),
+          MaskParameterCheck.Constant
+        )
+      ),
+      Citation.core(
+        maskSection,
+        "",
+        "Offsets must be an <id> of a constant instruction making an array of size four of vectors of two 32-bits integer components."
+      )
+    ),
+    (
+      "ImageOperands.Sample",
+      "ImageOperands",
+      imageMask("Sample", 0, Vector(MaskParameterCheck.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L)))),
+      Citation.core(maskSection, "", "It must be a 32-bit integer type scalar.")
+    ),
+    (
+      "ImageOperands.MinLod",
+      "ImageOperands",
+      imageMask("MinLod", 0, Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
+      Citation.core(
+        maskSection,
+        "",
+        "It must be a 32-bit floating-point type scalar using the IEEE 754 encoding."
+      )
+    ),
+    (
+      "ImageOperands.MakeTexelAvailable",
+      "ImageOperands",
+      imageMask("MakeTexelAvailable", 0, Vector(MaskParameterCheck.Scope)),
+      Citation.core(
+        maskSection,
+        "",
+        "A following operand is the memory scope that controls the availability operation."
+      )
+    ),
+    (
+      "ImageOperands.MakeTexelVisible",
+      "ImageOperands",
+      imageMask("MakeTexelVisible", 0, Vector(MaskParameterCheck.Scope)),
+      Citation.core(maskSection, "", "A following operand is the memory scope that controls the visibility operation.")
     )
   )
 
