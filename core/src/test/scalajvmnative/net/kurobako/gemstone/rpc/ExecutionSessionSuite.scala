@@ -216,14 +216,15 @@ class ExecutionSessionSuite extends Suite {
 
   test("host mirror pages are charged to the session budget and returned when the completion retires") {
     val budget = MemoryBudget(1L << 20)
-    Using.resource(ExecutionSession(List(TestBackend(hostWrite)), memory = budget)) { service =>
-      assertEquals(service.enableHostMemory(), Right(()))
-      val program    = service.load(encoding, Vec[Byte](1)).toOption.get
-      val completion = service.launch(program, task("host")).toOption.get
-      assertEquals(service.awaitCompletion(completion), Right(()))
-      assert(budget.used > 0L, "host mirror pages were not charged")
-      assertEquals(service.releaseCompletion(completion), Right(()))
-      assertEquals(budget.used, 0L)
+    Using.resource(ExecutionSession(List(TestBackend(hostWrite)), layout = AddressLayout.Host, memory = budget)) {
+      service =>
+        assertEquals(service.enableHostMemory(), Right(()))
+        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+        val completion = service.launch(program, task("host")).toOption.get
+        assertEquals(service.awaitCompletion(completion), Right(()))
+        assert(budget.used > 0L, "host mirror pages were not charged")
+        assertEquals(service.releaseCompletion(completion), Right(()))
+        assertEquals(budget.used, 0L)
     }
   }
 
@@ -232,7 +233,7 @@ class ExecutionSessionSuite extends Suite {
     val backend = TestBackend((_, memory, _) =>
       memory.write(GuestAddress(0x1000L), Vec.fill(8)(1.toByte)).flatMap(_ => Left(Fault.Trap("host fault")))
     )
-    Using.resource(ExecutionSession(List(backend), memory = budget)) { service =>
+    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host, memory = budget)) { service =>
       assertEquals(service.enableHostMemory(), Right(()))
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val completion = service.launch(program, task("host")).toOption.get
@@ -245,14 +246,15 @@ class ExecutionSessionSuite extends Suite {
 
   test("closing a session returns the mirror charge of an unreleased completion") {
     val budget = MemoryBudget(1L << 20)
-    Using.resource(ExecutionSession(List(TestBackend(hostWrite)), memory = budget)) { service =>
-      assertEquals(service.enableHostMemory(), Right(()))
-      val program    = service.load(encoding, Vec[Byte](1)).toOption.get
-      val completion = service.launch(program, task("host")).toOption.get
-      assertEquals(service.awaitCompletion(completion), Right(()))
-      assert(budget.used > 0L, "host mirror pages were not charged")
-      service.close()
-      assertEquals(budget.used, 0L)
+    Using.resource(ExecutionSession(List(TestBackend(hostWrite)), layout = AddressLayout.Host, memory = budget)) {
+      service =>
+        assertEquals(service.enableHostMemory(), Right(()))
+        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+        val completion = service.launch(program, task("host")).toOption.get
+        assertEquals(service.awaitCompletion(completion), Right(()))
+        assert(budget.used > 0L, "host mirror pages were not charged")
+        service.close()
+        assertEquals(budget.used, 0L)
     }
   }
 
@@ -275,6 +277,7 @@ class ExecutionSessionSuite extends Suite {
           List(ProgramBackend(WaitingProgram())),
           executionContext = workers,
           parallelism = workers.parallelism,
+          layout = AddressLayout.Host,
           memory = budget
         )
       ) { service =>
@@ -299,11 +302,18 @@ class ExecutionSessionSuite extends Suite {
     )
     Using.resource(WorkerPool(2)) { workers =>
       Using.resources(
-        ExecutionSession(List(greedy), executionContext = workers, parallelism = workers.parallelism, memory = budget),
+        ExecutionSession(
+          List(greedy),
+          executionContext = workers,
+          parallelism = workers.parallelism,
+          layout = AddressLayout.Host,
+          memory = budget
+        ),
         ExecutionSession(
           List(TestBackend()),
           executionContext = workers,
           parallelism = workers.parallelism,
+          layout = AddressLayout.Host,
           memory = budget
         )
       ) { (failing, working) =>
@@ -319,6 +329,56 @@ class ExecutionSessionSuite extends Suite {
         val second = working.launch(workingProgram, task("write", KernelTask.Argument.Memory(buffer, 0L))).toOption.get
         assertEquals(working.awaitCompletion(second), Right(()))
         assertEquals(failing.releaseCompletion(first), Right(()))
+      }
+    }
+  }
+
+  test("a refused page in a host memory reply ends the reading completion and returns its charge") {
+    val budget    = MemoryBudget(4608L)
+    val firstPage = AtomicBoolean(true)
+    val backend   = TestBackend { (_, memory, _) =>
+      val at = if (firstPage.getAndSet(false)) 0x1ff8L else 0x1000L
+      memory.read(GuestAddress(at), 16).map(_ => ())
+    }
+    Using.resource(WorkerPool(2)) { workers =>
+      Using.resource(
+        ExecutionSession(
+          List(backend),
+          executionContext = workers,
+          parallelism = workers.parallelism,
+          layout = AddressLayout.Host,
+          memory = budget
+        )
+      ) { service =>
+        assertEquals(service.enableHostMemory(), Right(()))
+        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+        val completion = service.launch(program, task("read")).toOption.get
+        val batch      = service.pollHostMemory(completion).toOption.get
+        assertEquals(batch.reads.map(_.address.raw), Vec(0x1000L))
+        assertEquals(batch.reads.map(_.size.raw), Vec(8192))
+        val supplied = service.supplyHostMemory(
+          completion,
+          batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(1.toByte)))
+        )
+        assert(supplied.isLeft, s"supplied both pages: $supplied")
+        service.awaitCompletion(completion) match {
+          case Left(ExecutionFailure.OutOfResources(detail)) => assert(detail.contains("host memory"), detail)
+          case other                                         => fail(s"expected out of resources, got $other")
+        }
+        assertEquals(service.releaseCompletion(completion), Right(()))
+        assertEquals(budget.used, 0L)
+        val next      = service.launch(program, task("read")).toOption.get
+        val nextBatch = service.pollHostMemory(next).toOption.get
+        assertEquals(
+          service.supplyHostMemory(
+            next,
+            nextBatch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(2.toByte)))
+          ),
+          Right(())
+        )
+        assertEquals(service.awaitCompletion(next), Right(()))
+        assertEquals(service.releaseCompletion(next), Right(()))
+        assertEquals(budget.used, 0L)
       }
     }
   }

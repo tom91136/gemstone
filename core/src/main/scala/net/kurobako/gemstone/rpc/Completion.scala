@@ -114,7 +114,6 @@ private class Completion(
 
   val hostMemory: HostMemoryMirror = HostMemoryMirror(budget = memory)
 
-  /** Returns the mirror's charge to the session budget; the mirror dies with the completion. */
   def releaseHostMemory(): Unit = hostMemory.release()
   // Each worker owns its intervals; merge only after all workgroups complete.
   private val dirtyWrites = java.util.concurrent.ConcurrentHashMap[Thread, Completion.DirtyWrites]()

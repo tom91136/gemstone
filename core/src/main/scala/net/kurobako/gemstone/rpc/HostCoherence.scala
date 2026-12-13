@@ -127,11 +127,21 @@ private class HostCoherence(
     completions(id) match {
       case None                                     => Left(ExecutionFailure.NotFound(s"completion $id does not exist"))
       case Some(completion) if completion.isPending =>
-        val supplied = completion.hostMemory.supply(ranges)
-        completion.endPublication()
-        if (supplied.isRight) completion.answerReads()
-        changed.signalAll()
-        supplied.left.map(ExecutionFailure.InvalidRequest(_))
+        try {
+          val supplied = completion.hostMemory.supply(ranges)
+          completion.endPublication()
+          if (supplied.isRight) completion.answerReads()
+          changed.signalAll()
+          supplied.left.map(ExecutionFailure.InvalidRequest(_))
+        } catch {
+          // the page could not be kept, so this dispatch must end rather than wait for an answer it will never get
+          case error: OutOfMemoryError =>
+            completion.endPublication()
+            val failure = ExecutionFailure.OutOfResources(s"server heap exhausted: ${throwables.detail(error)}")
+            completion.finish(CompletionStatus.Failed(failure))
+            changed.signalAll()
+            Left(failure)
+        }
       // the demand ended with the dispatch while the reply travelled
       case Some(_) => Right(())
     }
@@ -268,9 +278,11 @@ private class HostCoherence(
   def flushReads(completion: Completion): Either[Fault, Unit] = lock.withLock {
     val issued = completion.beginReadWait()
     changed.signalAll()
-    while (!closed() && completion.hostMemory.hasPending && !completion.answeredReadsAfter(issued)) changed.await()
+    while (
+      !closed() && completion.isPending && completion.hostMemory.hasPending && !completion.answeredReadsAfter(issued)
+    ) changed.await()
     completion.endReadWait()
-    if (closed()) Left(Fault.Cancelled) else Right(())
+    if (closed() || !completion.isPending) Left(Fault.Cancelled) else Right(())
   }
 
   def invalidate(completion: Completion): Unit = completion.hostMemory.invalidateClean()
