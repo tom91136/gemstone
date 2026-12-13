@@ -200,6 +200,7 @@ class RuleCoverageSuite extends Suite {
        |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
        |%imgBuffer = OpTypeImage %float Buffer 0 0 0 1 Unknown
        |%imgStorage = OpTypeImage %float 2D 0 0 0 2 Unknown
+       |%imgMS = OpTypeImage %float 2D 0 0 1 1 Unknown
        |%si = OpTypeSampledImage %img
        |%siBuffer = OpTypeSampledImage %imgBuffer
        |%sampler = OpTypeSampler
@@ -207,6 +208,8 @@ class RuleCoverageSuite extends Suite {
        |%texelPtr = OpTypePointer Image %float
        |%imgVal = OpUndef %img
        |%imgStorageVal = OpUndef %imgStorage
+       |%imgMSVal = OpUndef %imgMS
+       |%imgBufferVal = OpUndef %imgBuffer
        |%siVal = OpUndef %si
        |%siBufferVal = OpUndef %siBuffer
        |%sampVal = OpUndef %sampler
@@ -943,7 +946,14 @@ class RuleCoverageSuite extends Suite {
       Vector("%v2int", "%r", "%imgVal", "%one"),
       ""
     ),
-    "OpExtInst.Sqrt" ->
+    "OpImageQueryFormat" -> Witness(imageBase, "OpImageQueryFormat", Vector("%int", "%r", "%imgVal"), ""),
+    "OpImageQueryOrder"  -> Witness(imageBase, "OpImageQueryOrder", Vector("%int", "%r", "%imgVal"), ""),
+    "OpImageQuerySize"   -> Witness(imageBase, "OpImageQuerySize", Vector("%v2int", "%r", "%imgStorageVal"), ""),
+    "OpImageQueryLod"    ->
+      Witness(imageBase, "OpImageQueryLod", Vector("%v2float", "%r", "%siVal", "%v2floatVal"), ""),
+    "OpImageQueryLevels"  -> Witness(imageBase, "OpImageQueryLevels", Vector("%int", "%r", "%imgVal"), ""),
+    "OpImageQuerySamples" -> Witness(imageBase, "OpImageQuerySamples", Vector("%int", "%r", "%imgMSVal"), ""),
+    "OpExtInst.Sqrt"      ->
       Witness(extendedHead, "OpExtInst", Vector("%float", "%r", "%glsl", "Sqrt", "%fval"), extendedTail),
     "OpExtInst.FAbs" ->
       Witness(extendedHead, "OpExtInst", Vector("%float", "%r", "%glsl", "FAbs", "%fval"), extendedTail),
@@ -2019,6 +2029,20 @@ class RuleCoverageSuite extends Suite {
     Case("OpImageQuerySizeLod.IdResultType", "OpImageQuerySizeLod", 0, "%float"),
     Case("OpImageQuerySizeLod.Image", "OpImageQuerySizeLod", 2, "%siVal"),
     Case("OpImageQuerySizeLod.LevelofDetail", "OpImageQuerySizeLod", 3, "%fval"),
+    Case("OpImageQueryFormat.IdResultType", "OpImageQueryFormat", 0, "%float"),
+    Case("OpImageQueryFormat.Image", "OpImageQueryFormat", 2, "%one"),
+    Case("OpImageQueryOrder.IdResultType", "OpImageQueryOrder", 0, "%float"),
+    Case("OpImageQueryOrder.Image", "OpImageQueryOrder", 2, "%one"),
+    Case("OpImageQuerySize.IdResultType", "OpImageQuerySize", 0, "%float"),
+    Case("OpImageQuerySize.Image", "OpImageQuerySize", 2, "%siVal"),
+    Case("OpImageQuerySize.Image.MSOrSampled", "OpImageQuerySize", 2, "%imgVal"),
+    Case("OpImageQueryLod.IdResultType", "OpImageQueryLod", 0, "%v4float"),
+    Case("OpImageQueryLod.SampledImage", "OpImageQueryLod", 2, "%siBufferVal"),
+    Case("OpImageQueryLod.Coordinate", "OpImageQueryLod", 3, "%v2intVal"),
+    Case("OpImageQueryLevels.IdResultType", "OpImageQueryLevels", 0, "%float"),
+    Case("OpImageQueryLevels.Image", "OpImageQueryLevels", 2, "%imgBufferVal"),
+    Case("OpImageQuerySamples.IdResultType", "OpImageQuerySamples", 0, "%float"),
+    Case("OpImageQuerySamples.Image", "OpImageQuerySamples", 2, "%imgVal"),
     Case("GLSL.std.450.Sqrt.x.Component", "OpExtInst.Sqrt", 4, "%one", also = Vector(0 -> "%int")),
     Case("GLSL.std.450.Sqrt.x.SameType", "OpExtInst.Sqrt", 4, "%v2floatVal"),
     Case("GLSL.std.450.FAbs.x.Component", "OpExtInst.FAbs", 4, "%one", also = Vector(0 -> "%int")),

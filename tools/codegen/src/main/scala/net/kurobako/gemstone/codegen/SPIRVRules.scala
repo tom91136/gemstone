@@ -451,7 +451,8 @@ object SPIRVRules {
   ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++ SPIRVRulesL6Memory.families ++
     SPIRVRulesL2Relational.families ++ SPIRVRulesL2Bit.families ++ SPIRVRulesL2Atomic.families ++
     SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL2Constant.families ++
-    SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL4Layout.families
+    SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL2Image.families ++
+    SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

@@ -103,7 +103,6 @@ capability:GroupNonUniformQuad	*	operand type rules are not transcribed yet
 capability:GroupNonUniformShuffle	*	operand type rules are not transcribed yet
 capability:GroupNonUniformShuffleRelative	*	operand type rules are not transcribed yet
 capability:GroupNonUniformVote	*	operand type rules are not transcribed yet
-capability:ImageQuery	*	operand type rules are not transcribed yet
 capability:Kernel	*	operand type rules are not transcribed yet
 capability:LiteralSampler	*	operand type rules are not transcribed yet
 capability:Matrix	*	operand type rules are not transcribed yet
