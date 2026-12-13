@@ -102,6 +102,26 @@ class HostMemoryMirrorSuite extends Suite {
     assertEquals(budget.used, 0L)
   }
 
+  test("a released mirror keeps its charge returned") {
+    val budget = MemoryBudget(1L << 20)
+    val mirror = HostMemoryMirror(pageSize = PageSize, budget = budget)
+    mirror.write(at(0x1000), Vec.fill(16)(1.toByte))
+    mirror.write(at(0x2000), Vec.fill(16)(2.toByte))
+    mirror.invalidateClean()
+    assert(budget.used > 0L, "the mirror was not charged")
+    mirror.release()
+    assertEquals(budget.used, 0L)
+    try {
+      mirror.write(at(0x3000), Vec[Byte](3))
+      fail("a released mirror created a page")
+    } catch {
+      case _: GuestMemoryExhausted => ()
+    }
+    mirror.discard(Vec(page(0x2000L), page(0x1000L)))
+    assertEquals(budget.used, 0L)
+    assertEquals(mirror.residentBytes, 0L)
+  }
+
   test("a page refused by the budget raises guest memory exhaustion that names host memory copies") {
     val budget = MemoryBudget(100L)
     val mirror = HostMemoryMirror(pageSize = PageSize, budget = budget)

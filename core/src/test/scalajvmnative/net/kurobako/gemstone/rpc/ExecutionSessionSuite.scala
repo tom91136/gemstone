@@ -383,6 +383,51 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
+  test("a completion released after a refused reply leaves no charge behind") {
+    val budget  = MemoryBudget(4616L)
+    val after   = CountDownLatch(1)
+    val done    = CountDownLatch(1)
+    val refused = AtomicBoolean()
+    Using.resource(WorkerPool(4)) { workers =>
+      val backend = TestBackend { (_, memory, _) =>
+        workers.parallelFor(2L) { lane =>
+          if (lane == 0) memory.read(GuestAddress(0x1ff8L), 16).map(_ => ())
+          else {
+            if (!after.await(60L, TimeUnit.SECONDS)) throw IllegalStateException("release did not happen")
+            try memory.write(GuestAddress(0x3000L), Vec.fill(8)(1.toByte))
+            catch { case _: GuestMemoryExhausted => refused.set(true); Right(()) }
+            finally done.countDown()
+          }
+        }
+      }
+      Using.resource(
+        ExecutionSession(
+          List(backend),
+          executionContext = workers,
+          parallelism = workers.parallelism,
+          layout = AddressLayout.Host,
+          memory = budget
+        )
+      ) { service =>
+        assertEquals(service.enableHostMemory(), Right(()))
+        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+        val completion = service.launch(program, task("read")).toOption.get
+        val batch      = service.pollHostMemory(completion).toOption.get
+        assert(
+          service.supplyHostMemory(
+            completion,
+            batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(1.toByte)))
+          ).isLeft
+        )
+        assertEquals(service.releaseCompletion(completion), Right(()))
+        after.countDown()
+        assert(done.await(60L, TimeUnit.SECONDS), "the second lane did not finish")
+        assert(refused.get(), "a released mirror created a page")
+        assertEquals(budget.used, 0L)
+      }
+    }
+  }
+
   private def sharing(epoch: Long = 7L): (IpcExports, ExecutionSession, ExecutionSession) = {
     val exports = IpcExports(epoch)
     (

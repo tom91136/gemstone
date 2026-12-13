@@ -134,7 +134,6 @@ private class HostCoherence(
           changed.signalAll()
           supplied.left.map(ExecutionFailure.InvalidRequest(_))
         } catch {
-          // the page could not be kept, so this dispatch must end rather than wait for an answer it will never get
           case error: OutOfMemoryError =>
             completion.endPublication()
             val failure = ExecutionFailure.OutOfResources(s"server heap exhausted: ${throwables.detail(error)}")

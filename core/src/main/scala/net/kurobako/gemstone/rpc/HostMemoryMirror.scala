@@ -43,24 +43,30 @@ private class HostMemoryMirror(
     bitsBytes(pageSize) + bitsBytes(pageSize / 2) + bitsBytes(pageSize / 4) + bitsBytes(pageSize / 8)
 
   private val held = AtomicLong(0L)
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private var released = false
 
   @SuppressWarnings(Array("bonsai:test-only-member"))
   def residentBytes: Long = held.get()
 
-  def release(): Unit = {
-    val bytes = held.getAndSet(0L)
-    if (bytes != 0L) budget.release(bytes)
+  def release(): Unit = locked(EveryShard) {
+    if (!released) {
+      released = true
+      val bytes = held.getAndSet(0L)
+      if (bytes != 0L) budget.release(bytes)
+    }
   }
 
   private def charge(bytes: Long): Unit = {
-    if (!budget.reserve(bytes)) throw GuestMemoryExhausted.mirror(held.get() + bytes)
+    if (released || !budget.reserve(bytes)) throw GuestMemoryExhausted.mirror(held.get() + bytes)
     val _ = held.addAndGet(bytes)
   }
 
-  private def refund(bytes: Long): Unit = {
-    budget.release(bytes)
-    val _ = held.addAndGet(-bytes)
-  }
+  private def refund(bytes: Long): Unit =
+    if (!released) {
+      budget.release(bytes)
+      val _ = held.addAndGet(-bytes)
+    }
 
   private def charged[A](bytes: Long)(create: => A): A = {
     charge(bytes)
@@ -434,13 +440,10 @@ private class HostMemoryMirror(
     }
 
     private def prune(): Unit = {
-      var dropped = 0L
-      limits.filterInPlace { (_, bits) =>
-        val keep = !bits.isEmpty
-        if (!keep) dropped += 1
-        keep
-      }
-      if (dropped != 0L) refund(dropped * ValidBytes)
+      val before = limits.size
+      limits.filterInPlace((_, bits) => !bits.isEmpty)
+      val dropped = before - limits.size
+      if (dropped != 0) refund(dropped.toLong * ValidBytes)
     }
   }
 
