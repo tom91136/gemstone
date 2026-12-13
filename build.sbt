@@ -213,10 +213,10 @@ lazy val nativeGC = scala.scalanative.build.GC.boehm
 
 // Scala Native has no class path: a binary embeds the resources its modules read at runtime.
 lazy val nativeTestSettings = Seq(
-  Test / nativeConfig ~= { config =>
-    config.withMode(scala.scalanative.build.Mode.debug).withEmbedResources(true)
-      .withGC(nativeGC).withCheckFatalWarnings(true)
-  },
+  Test / nativeConfig ~=
+    (_.withMode(
+      scala.scalanative.build.Mode.debug
+    ).withEmbedResources(true).withGC(nativeGC).withCheckFatalWarnings(true)),
   Test / nativeLink / logLevel           := Level.Warn,
   Test / loadedTestFrameworks / logLevel := Level.Warn,
   Test / parallelExecution               := false
