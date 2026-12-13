@@ -4311,7 +4311,7 @@ object RuleTable {
     Rule(
       "OpCopyObject.Operand.Same",
       Rule.Target.Operand("OpCopyObject", 2, "Operand", OperandQuantifier.One),
-      Predicate.Relation(TypeRelation.SameAs(0)),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.12, OpCopyObject: \"Result Type must equal Operand type. Result Type can be any type except OpTypeVoid.\""
     ),
@@ -4346,7 +4346,7 @@ object RuleTable {
     Rule(
       "OpVectorInsertDynamic.Vector.Same",
       Rule.Target.Operand("OpVectorInsertDynamic", 2, "Vector", OperandQuantifier.One),
-      Predicate.Relation(TypeRelation.SameAs(0)),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.12, OpVectorInsertDynamic: \"Vector must have the same type as Result Type and is the vector that the non-written components are copied from.\""
     ),

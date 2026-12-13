@@ -4,6 +4,7 @@ import cats.data.Chain
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import scala.annotation.tailrec
 
 private object OperandDecoder {
   case class DecodedOperands(fields: Vec[Vec[Operand]]) {
@@ -137,6 +138,7 @@ private object OperandDecoder {
         }
       }
 
+    @tailrec
     private def decodeRepeated(
         kind: OperandKind,
         offset: Int,
@@ -144,8 +146,9 @@ private object OperandDecoder {
     ): Either[InstructionDecodeError, (Chain[Operand], Int)] =
       if (offset >= words.size) Right(operands -> offset)
       else
-        decodeOne(kind, offset).flatMap { case (operand, next) =>
-          decodeRepeated(kind, next, operands.append(operand))
+        decodeOne(kind, offset) match {
+          case Left(error)            => Left(error)
+          case Right((operand, next)) => decodeRepeated(kind, next, operands.append(operand))
         }
 
     private def decodeOne(kind: OperandKind, offset: Int): Either[InstructionDecodeError, (Operand, Int)] =

@@ -858,7 +858,7 @@ object GenerateSPIRVISA {
     }
     val allFamilies = SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families
     val families    = allFamilies.map { (family, rules) =>
-      val rows = rules.map { rule =>
+      val rows = rules.flatMap { rule =>
         require(entries.contains(rule.opcode), s"${rule.opcode} is not in the grammar")
         renderOperandRule(entries(rule.opcode), rule, known)
       }
@@ -1101,40 +1101,46 @@ object GenerateSPIRVISA {
       entry: Entry,
       rule: SPIRVRules.Rule,
       enumerants: Map[String, Long]
-  ): String = {
-    val index   = operandIndex(entry, rule.operand)
-    val operand = entry.operands(index)
-    val prior   = entry.operands.take(index)
-    require(
-      prior.forall(_.quantifier.forall(_.raw != "*")),
-      s"${rule.opcode} ${rule.operand} follows a repeated operand"
-    )
-    val quantifier = operand.quantifier match {
-      case Some(value) if value.raw == "*" => "Repeated"
-      case Some(_)                         => "Optional"
-      case None                            => "One"
+  ): Option[String] =
+    operandIndex(entry, rule.operand).map { index =>
+      val operand = entry.operands(index)
+      val prior   = entry.operands.take(index)
+      require(
+        prior.forall(_.quantifier.forall(_.raw != "*")),
+        s"${rule.opcode} ${rule.operand} follows a repeated operand"
+      )
+      val quantifier = operand.quantifier match {
+        case Some(value) if value.raw == "*" => "Repeated"
+        case Some(_)                         => "Optional"
+        case None                            => "One"
+      }
+      val id      = if (rule.name.nonEmpty) rule.name else ruleId(rule.opcode, rule.operand, rule.detail)
+      val display = rule.operand.takeWhile(_ != '#')
+      renderRule(
+        id,
+        s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(display)}, " +
+          s"OperandQuantifier.$quantifier)",
+        renderPredicate(rule.predicate, Some((entry, index)), enumerants),
+        rule.citation.text,
+        rule.environments
+      )
     }
-    val id      = if (rule.name.nonEmpty) rule.name else ruleId(rule.opcode, rule.operand, rule.detail)
-    val display = rule.operand.takeWhile(_ != '#')
-    renderRule(
-      id,
-      s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(display)}, " +
-        s"OperandQuantifier.$quantifier)",
-      renderPredicate(rule.predicate, Some((entry, index)), enumerants),
-      rule.citation.text,
-      rule.environments
-    )
-  }
 
-  private def operandIndex(entry: Entry, name: String): Int = {
+  private def requiredOperandIndex(entry: Entry, name: String): Int =
+    operandIndex(entry, name).getOrElse(throw IllegalArgumentException(s"${entry.name} has no operand named $name"))
+
+  private def operandIndex(entry: Entry, name: String): Option[Int] = {
     val hash       = name.indexOf('#')
     val base       = if (hash < 0) name else name.take(hash)
     val occurrence = if (hash < 0) 0 else name.drop(hash + 1).toInt
     val positions  = entry.operands.zipWithIndex.collect {
       case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == base => index
     }
-    require(positions.size > occurrence, s"${entry.name} has ${positions.size} operands named $base")
-    positions(occurrence)
+    if (hash >= 0) positions.lift(occurrence)
+    else {
+      require(positions.size == 1, s"${entry.name} has ${positions.size} operands named $name")
+      positions.headOption
+    }
   }
 
   private def checkCitations(documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]): Unit = {
@@ -1214,13 +1220,13 @@ object GenerateSPIRVISA {
     case SPIRVRules.TypeRef.TargetPointee =>
       s"TypeRef.OperandPointee(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
     case SPIRVRules.TypeRef.Operand(name) =>
-      s"TypeRef.Operand(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+      s"TypeRef.Operand(${requiredOperandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
     case SPIRVRules.TypeRef.OperandComponent(name) =>
-      s"TypeRef.OperandComponent(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+      s"TypeRef.OperandComponent(${requiredOperandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
     case SPIRVRules.TypeRef.OperandScalar(name) =>
-      s"TypeRef.OperandScalar(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+      s"TypeRef.OperandScalar(${requiredOperandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
     case SPIRVRules.TypeRef.OperandPointee(name) =>
-      s"TypeRef.OperandPointee(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+      s"TypeRef.OperandPointee(${requiredOperandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
   }
 
   private def renderPredicate(
@@ -1254,7 +1260,7 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.AtLeast(left, right, aspect) =>
         s"Predicate.AtLeast(${renderTypeRef(left, operands)}, ${renderTypeRef(right, operands)}, TypeAspect.$aspect)"
       case SPIRVRules.Predicate.PointerStorageClassMatches(operand) =>
-        s"Predicate.PointerStorageClassMatches(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), operand)})"
+        s"Predicate.PointerStorageClassMatches(${requiredOperandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), operand)})"
       case SPIRVRules.Predicate.IntegerSignedness(values) =>
         s"Predicate.IntegerSignedness(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
       case SPIRVRules.Predicate.ComponentWidth(values) =>
@@ -1317,7 +1323,7 @@ object GenerateSPIRVISA {
         s"Predicate.MaskImplies(MemoryAccess.$bit, MemoryAccess.$required)"
       case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(MemoryAccess.$bit)"
       case SPIRVRules.Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
-        s"Predicate.MaskedPointerStorageClass(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), pointer)}, MemoryAccess.$bit, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
+        s"Predicate.MaskedPointerStorageClass(${requiredOperandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), pointer)}, MemoryAccess.$bit, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
       case SPIRVRules.Predicate.DecorationIs(values) =>
         s"Predicate.DecorationIs(${Emission.collection("Vec", values.map(value => s"Decoration.$value"))})"
       case SPIRVRules.Predicate.Not(predicate) =>

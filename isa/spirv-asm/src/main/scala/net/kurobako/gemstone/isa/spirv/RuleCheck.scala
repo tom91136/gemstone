@@ -529,33 +529,47 @@ object RuleCheck {
       case Predicate.BlockPointerArrayStride => blockPointerArrayStride(instruction, facts)
       case Predicate.BlockNotNested          =>
         blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
-      case Predicate.Constituents(aspect) => constituentsHolds(aspect, instruction, position, facts, fields)
-      case Predicate.IdClassOf(classes)   =>
-        val id = Operand.id(instruction.operands(position))
-        if (!facts.isDefined(id)) Truth.Unknown
-        else idClassOf(facts, id).fold(Truth.False)(cls => truth(classes.contains(cls)))
-      case Predicate.ConstantInteger =>
-        constantInteger(facts, Operand.id(instruction.operands(position))).fold(Truth.False)(_ => Truth.True)
-      case Predicate.ConstantValueIn(values) =>
-        constantInteger(facts, Operand.id(instruction.operands(position))) match {
-          case None          => Truth.False
-          case Some(None)    => Truth.Unknown
-          case Some(Some(v)) => truth(values.contains(v))
-        }
-      case Predicate.Present(operand) =>
-        truth(fieldPresent(fields, operand))
-      case Predicate.MaskAtMostOne(bits) =>
-        val mask = Operand.unsigned(instruction.operands(position))
-        truth(java.lang.Long.bitCount(mask & bits.foldLeft(0L)((all, bit) => all | bit)) <= 1)
-      case Predicate.PairDeclares(opcodes) =>
-        val words       = instruction.operands(position).words
-        val id          = words(words.length - 1).raw
-        val declaration = facts.definition(id)
-        if (declaration == null) Truth.Unknown
-        else truth(opcodes.contains(declaration.definition.opcode.raw))
-      case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
-        argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
+      case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
+          Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.MaskAtMostOne(_) |
+          Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _)) =>
+        holdsExtension(predicate, instruction, position, facts, fields)
     }
+
+  private def holdsExtension(
+      predicate: Predicate,
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts,
+      fields: Array[Int]
+  ): Truth = predicate match {
+    case Predicate.Constituents(aspect) => constituentsHolds(aspect, instruction, position, facts, fields)
+    case Predicate.IdClassOf(classes)   =>
+      val id = Operand.id(instruction.operands(position))
+      if (!facts.isDefined(id)) Truth.Unknown
+      else idClassOf(facts, id).fold(Truth.False)(cls => truth(classes.contains(cls)))
+    case Predicate.ConstantInteger =>
+      constantInteger(facts, Operand.id(instruction.operands(position))).fold(Truth.False)(_ => Truth.True)
+    case Predicate.ConstantValueIn(values) =>
+      constantInteger(facts, Operand.id(instruction.operands(position))) match {
+        case None          => Truth.False
+        case Some(None)    => Truth.Unknown
+        case Some(Some(v)) => truth(values.contains(v))
+      }
+    case Predicate.Present(operand) =>
+      truth(fieldPresent(fields, operand))
+    case Predicate.MaskAtMostOne(bits) =>
+      val mask = Operand.unsigned(instruction.operands(position))
+      truth(java.lang.Long.bitCount(mask & bits.foldLeft(0L)((all, bit) => all | bit)) <= 1)
+    case Predicate.PairDeclares(opcodes) =>
+      val words       = instruction.operands(position).words
+      val id          = words(words.length - 1).raw
+      val declaration = facts.definition(id)
+      if (declaration == null) Truth.Unknown
+      else truth(opcodes.contains(declaration.definition.opcode.raw))
+    case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
+      argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
+    case _ => Truth.Unknown
+  }
 
   private final val UnknownType = -1
   private final val InvalidWalk = -2
@@ -1167,10 +1181,10 @@ object RuleCheck {
     InstructionRequirements.all.get(instruction.definition.opcodeNumber.toInt).exists(_.grammarClass ==
       "Constant-Creation")
 
-  private def constantInteger(facts: ModuleFacts, id: Int): Option[Option[Long]] = {
-    val definition = facts.definition(id)
-    if (definition == null) None
+  private def constantInteger(facts: ModuleFacts, id: Int): Option[Option[Long]] =
+    if (!facts.isDefined(id)) None
     else {
+      val definition = facts.definition(id)
       val resultType = resultTypeOf(definition)
       if (resultType <= 0 || !facts.isDefined(resultType)) None
       else
@@ -1190,10 +1204,9 @@ object RuleCheck {
           case _ => None
         }
     }
-  }
 
   private def logicallyMatches(facts: ModuleFacts, left: Int, right: Int): Boolean =
-    logicallyMatches(facts, left, right, facts.idBound, scala.collection.mutable.HashSet.empty[(Int, Int)])
+    logicallyMatches(facts, left, right, 255, scala.collection.mutable.HashSet.empty[(Int, Int)])
 
   private def logicallyMatches(
       facts: ModuleFacts,

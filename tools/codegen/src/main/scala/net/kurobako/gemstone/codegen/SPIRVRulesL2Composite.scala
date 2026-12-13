@@ -87,7 +87,7 @@ object SPIRVRulesL2Composite {
       Rule(
         "OpCopyObject",
         "Operand",
-        Predicate.Relation(TypeRelation.SameAs(0)),
+        Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, equal = true),
         cite("OpCopyObject", copyObjectQuote),
         ".Same"
       ),
@@ -122,7 +122,7 @@ object SPIRVRulesL2Composite {
       Rule(
         "OpVectorInsertDynamic",
         "Vector",
-        Predicate.Relation(TypeRelation.SameAs(0)),
+        Predicate.Relates(TypeRef.Target, TypeRef.Result, TypeAspect.Type, equal = true),
         cite(
           "OpVectorInsertDynamic",
           "Vector must have the same type as Result Type and is the vector that the non-written components are " +
