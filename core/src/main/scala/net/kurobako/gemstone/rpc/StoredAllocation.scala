@@ -11,8 +11,15 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.vm.GlobalInitShadow
 
-private[rpc] final class GuestMemoryExhausted(bytes: Long)
-    extends OutOfMemoryError(s"guest memory budget exhausted: a $bytes byte segment was refused")
+private[rpc] final class GuestMemoryExhausted(message: String) extends OutOfMemoryError(message)
+
+private[rpc] object GuestMemoryExhausted {
+  def segment(bytes: Long): GuestMemoryExhausted =
+    GuestMemoryExhausted(s"guest memory budget exhausted: a $bytes byte segment was refused")
+
+  def mirror(bytes: Long): GuestMemoryExhausted =
+    GuestMemoryExhausted(s"guest memory budget exhausted: copies of host memory took $bytes bytes")
+}
 
 // tests observe resident bytes to check allocation lifetimes
 @SuppressWarnings(Array("bonsai:test-only-member"))
@@ -181,7 +188,7 @@ private object StoredAllocation {
           if (raced.nonEmpty) raced
           else {
             val length = math.min(SegmentBytes.toLong, size - (index.toLong << SegmentShift)).toInt
-            if (!budget.reserve(length.toLong)) throw GuestMemoryExhausted(length.toLong)
+            if (!budget.reserve(length.toLong)) throw GuestMemoryExhausted.segment(length.toLong)
             val created =
               try Array.ofDim[Byte](length)
               catch {

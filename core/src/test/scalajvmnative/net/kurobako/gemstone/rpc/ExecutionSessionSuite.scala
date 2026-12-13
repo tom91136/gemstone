@@ -212,6 +212,117 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
+  private val hostWrite: Execute = (_, memory, _) => memory.write(GuestAddress(0x1000L), Vec.fill(8)(1.toByte))
+
+  test("host mirror pages are charged to the session budget and returned when the completion retires") {
+    val budget = MemoryBudget(1L << 20)
+    Using.resource(ExecutionSession(List(TestBackend(hostWrite)), memory = budget)) { service =>
+      assertEquals(service.enableHostMemory(), Right(()))
+      val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+      val completion = service.launch(program, task("host")).toOption.get
+      assertEquals(service.awaitCompletion(completion), Right(()))
+      assert(budget.used > 0L, "host mirror pages were not charged")
+      assertEquals(service.releaseCompletion(completion), Right(()))
+      assertEquals(budget.used, 0L)
+    }
+  }
+
+  test("a failed host-memory completion returns its mirror charge") {
+    val budget  = MemoryBudget(1L << 20)
+    val backend = TestBackend((_, memory, _) =>
+      memory.write(GuestAddress(0x1000L), Vec.fill(8)(1.toByte)).flatMap(_ => Left(Fault.Trap("host fault")))
+    )
+    Using.resource(ExecutionSession(List(backend), memory = budget)) { service =>
+      assertEquals(service.enableHostMemory(), Right(()))
+      val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+      val completion = service.launch(program, task("host")).toOption.get
+      assert(service.awaitCompletion(completion).isLeft)
+      assert(budget.used > 0L, "host mirror pages were not charged")
+      assertEquals(service.releaseCompletion(completion), Right(()))
+      assertEquals(budget.used, 0L)
+    }
+  }
+
+  test("closing a session returns the mirror charge of an unreleased completion") {
+    val budget = MemoryBudget(1L << 20)
+    Using.resource(ExecutionSession(List(TestBackend(hostWrite)), memory = budget)) { service =>
+      assertEquals(service.enableHostMemory(), Right(()))
+      val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+      val completion = service.launch(program, task("host")).toOption.get
+      assertEquals(service.awaitCompletion(completion), Right(()))
+      assert(budget.used > 0L, "host mirror pages were not charged")
+      service.close()
+      assertEquals(budget.used, 0L)
+    }
+  }
+
+  test("closing a session returns the mirror charge of a cancelled dispatch") {
+    val budget   = MemoryBudget(1L << 20)
+    val finished = CountDownLatch(1)
+    val disposed = CountDownLatch(1)
+    class WaitingProgram extends Program(AtomicBoolean()) {
+      override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] =
+        try
+          context.memory
+            .write(GuestAddress(0x1000L), Vec.fill(8)(1.toByte))
+            .flatMap(_ => context.memory.fenceHostMemory())
+        finally finished.countDown()
+      override def close(): Unit = { disposed.countDown(); super.close() }
+    }
+    Using.resource(WorkerPool(1)) { workers =>
+      Using.resource(
+        ExecutionSession(
+          List(ProgramBackend(WaitingProgram())),
+          executionContext = workers,
+          parallelism = workers.parallelism,
+          memory = budget
+        )
+      ) { service =>
+        assertEquals(service.enableHostMemory(), Right(()))
+        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+        val completion = service.launch(program, task("wait")).toOption.get
+        assert(service.pollHostMemory(completion).toOption.get.sync.nonEmpty)
+        assert(budget.used > 0L, "host mirror pages were not charged")
+        service.close()
+        assert(finished.await(5, TimeUnit.SECONDS))
+        assert(disposed.await(5, TimeUnit.SECONDS))
+        assertEquals(budget.used, 0L)
+      }
+    }
+  }
+
+  test("a refused host mirror page fails only its completion while another session keeps running") {
+    val budget = MemoryBudget(4616L)
+    val greedy = TestBackend((_, memory, _) =>
+      memory.write(GuestAddress(0x1000L), Vec.fill(4096)(1.toByte))
+        .flatMap(_ => memory.write(GuestAddress(0x2000L), Vec.fill(4096)(2.toByte)))
+    )
+    Using.resource(WorkerPool(2)) { workers =>
+      Using.resources(
+        ExecutionSession(List(greedy), executionContext = workers, parallelism = workers.parallelism, memory = budget),
+        ExecutionSession(
+          List(TestBackend()),
+          executionContext = workers,
+          parallelism = workers.parallelism,
+          memory = budget
+        )
+      ) { (failing, working) =>
+        assertEquals(failing.enableHostMemory(), Right(()))
+        val failingProgram = failing.load(encoding, Vec[Byte](1)).toOption.get
+        val first          = failing.launch(failingProgram, task("host")).toOption.get
+        failing.awaitCompletion(first) match {
+          case Left(ExecutionFailure.OutOfResources(detail)) => assert(detail.contains("host memory"), detail)
+          case other                                         => fail(s"expected out of resources, got $other")
+        }
+        val buffer         = working.registerAllocation(8L.unsafe[Long > 0]).toOption.get
+        val workingProgram = working.load(encoding, Vec[Byte](2)).toOption.get
+        val second = working.launch(workingProgram, task("write", KernelTask.Argument.Memory(buffer, 0L))).toOption.get
+        assertEquals(working.awaitCompletion(second), Right(()))
+        assertEquals(failing.releaseCompletion(first), Right(()))
+      }
+    }
+  }
+
   private def sharing(epoch: Long = 7L): (IpcExports, ExecutionSession, ExecutionSession) = {
     val exports = IpcExports(epoch)
     (

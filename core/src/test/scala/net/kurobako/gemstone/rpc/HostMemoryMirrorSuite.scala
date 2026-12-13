@@ -58,6 +58,48 @@ class HostMemoryMirrorSuite extends Suite {
     assertEquals(apart.requests(), Vec(HostMemoryRange(at(0x20000L), size), HostMemoryRange(at(0x90000L), size)))
   }
 
+  test("a page allocates its atomic width bitsets only when an atomic store arrives") {
+    val mirror = fourK()
+    mirror.write(at(0x1000), Vec.fill(8)(1.toByte))
+    val withoutAtomics = mirror.residentBytes
+    mirror.write(at(0x1000), Vec.fill(4)(2.toByte), 4)
+    val withAtomics = mirror.residentBytes
+    assert(withAtomics > withoutAtomics, s"$withAtomics after an atomic store, $withoutAtomics before")
+    assertEquals(mirror.takeDirty().map(_.atomicWidth.raw), Vec(4, 0))
+  }
+
+  test("a page whose bytes are all valid returns its validity bits") {
+    val mirror = fourK()
+    mirror.write(at(0x1000), Vec.fill(PageSize)(1.toByte))
+    assertEquals(mirror.residentBytes, PageSize.toLong)
+  }
+
+  test("the mirror charges its pages to the budget and returns them when it retires") {
+    val budget = MemoryBudget(1L << 20)
+    val mirror = HostMemoryMirror(pageSize = PageSize, budget = budget)
+    assertEquals(mirror.residentBytes, 0L)
+    mirror.write(at(0x1000), Vec[Byte](1, 2, 3, 4))
+    assert(mirror.residentBytes > 0L)
+    assertEquals(budget.used, mirror.residentBytes)
+    mirror.write(at(0x2000), Vec.fill(4)(5.toByte), 4)
+    assertEquals(budget.used, mirror.residentBytes)
+    mirror.release()
+    assertEquals(mirror.residentBytes, 0L)
+    assertEquals(budget.used, 0L)
+  }
+
+  test("a page refused by the budget raises guest memory exhaustion that names host memory copies") {
+    val budget = MemoryBudget(100L)
+    val mirror = HostMemoryMirror(pageSize = PageSize, budget = budget)
+    try {
+      mirror.write(at(0x1000), Vec[Byte](1))
+      fail("a page was created past the budget")
+    } catch {
+      case error: GuestMemoryExhausted => assert(error.getMessage.contains("host memory"), error.getMessage)
+    }
+    assertEquals(budget.used, 0L)
+  }
+
   test("sequential misses double the window up to the batch budget") {
     val mirror  = fourK(maxBatchBytes = 32768)
     val windows = (0 until 6).foldLeft((0x10000L, Vector.empty[Long])) { case ((next, sizes), _) =>

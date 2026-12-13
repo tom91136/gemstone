@@ -27,7 +27,8 @@ import scala.collection.mutable
 private class HostMemoryMirror(
     maxBatchBytes: Int >= 8 = 1048576,
     maxBatchRanges: Int > 0 = 1024,
-    pageSize: Int > 0 = PlatformPageSize.bytes.unsafe[Int > 0]
+    pageSize: Int > 0 = PlatformPageSize.bytes.unsafe[Int > 0],
+    budget: MemoryBudget = MemoryBudget.Unlimited
 ) {
   require(
     pageSize.raw == java.lang.Integer.highestOneBit(pageSize.raw),
@@ -35,34 +36,240 @@ private class HostMemoryMirror(
   )
   private val pageShift = java.lang.Integer.numberOfTrailingZeros(pageSize)
 
+  private def bitsBytes(bits: Int): Long = math.max(8L, (bits.toLong + 63L) / 64L * 8L)
+  private val PageBytes: Long            = pageSize.toLong
+  private val ValidBytes: Long           = bitsBytes(pageSize)
+  private val WordsBytes: Long           =
+    bitsBytes(pageSize) + bitsBytes(pageSize / 2) + bitsBytes(pageSize / 4) + bitsBytes(pageSize / 8)
+
+  private val held = AtomicLong(0L)
+
+  @SuppressWarnings(Array("bonsai:test-only-member"))
+  def residentBytes: Long = held.get()
+
+  def release(): Unit = {
+    val bytes = held.getAndSet(0L)
+    if (bytes != 0L) budget.release(bytes)
+  }
+
+  private def charge(bytes: Long): Unit = {
+    if (!budget.reserve(bytes)) throw GuestMemoryExhausted.mirror(held.get() + bytes)
+    val _ = held.addAndGet(bytes)
+  }
+
+  private def refund(bytes: Long): Unit = {
+    budget.release(bytes)
+    val _ = held.addAndGet(-bytes)
+  }
+
+  private def charged[A](bytes: Long)(create: => A): A = {
+    charge(bytes)
+    try create
+    catch {
+      case error: OutOfMemoryError => refund(bytes); throw error
+    }
+  }
+
+  private def newPage(): Page = charged(PageBytes + ValidBytes)(Page())
+
+  private def retirePage(page: Page): Unit = refund(page.liveBytes)
+
   private def number(address: Long): Long = address >>> pageShift
   private def offset(address: Long): Int  = (address & (pageSize - 1).toLong).toInt
 
   // validity is byte-exact so that a fetch never replaces a byte another lane has written
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private class Page {
     // whether any store has recorded an atomic width, which plain stores must then clear
-    var atomics                  = false
-    val bytes: Array[Byte]       = Array.ofDim[Byte](pageSize)
-    val valid: java.util.BitSet  = java.util.BitSet(pageSize)
-    val words1: java.util.BitSet = java.util.BitSet(pageSize)
-    val words2: java.util.BitSet = java.util.BitSet(pageSize / 2)
-    val words4: java.util.BitSet = java.util.BitSet(pageSize / 4)
-    val words8: java.util.BitSet = java.util.BitSet(pageSize / 8)
+    var atomics                                 = false
+    val bytes: Array[Byte]                      = Array.ofDim[Byte](pageSize)
+    private var valid: java.util.BitSet | Null  = java.util.BitSet(pageSize)
+    private var remaining                       = pageSize.raw
+    private var words1: java.util.BitSet | Null = null
+    private var words2: java.util.BitSet | Null = null
+    private var words4: java.util.BitSet | Null = null
+    private var words8: java.util.BitSet | Null = null
 
-    def wordsOf(width: Int): java.util.BitSet = width match {
+    def liveBytes: Long =
+      PageBytes + (if (valid eq null) 0L else ValidBytes) + (if (words1 eq null) 0L else WordsBytes)
+
+    private def dropValid(): Unit = {
+      valid = null
+      remaining = 0
+      refund(ValidBytes)
+    }
+
+    private def restoreValid(): java.util.BitSet = valid match {
+      case null =>
+        val made = charged(ValidBytes) {
+          val bits = java.util.BitSet(pageSize)
+          bits.set(0, pageSize)
+          bits
+        }
+        valid = made
+        remaining = 0
+        made
+      case bits => bits
+    }
+
+    def isValid(at: Int): Boolean = valid match {
+      case null => true
+      case bits => bits.get(at)
+    }
+
+    def fullyValid(from: Int, until: Int): Boolean = valid match {
+      case null => true
+      case bits => bits.nextClearBit(from) >= until
+    }
+
+    def firstClear(from: Int): Int = valid match {
+      case null => pageSize
+      case bits => bits.nextClearBit(from)
+    }
+
+    def nextValid(from: Int): Int = valid match {
+      case null => if (from < pageSize.raw) from else -1
+      case bits => bits.nextSetBit(from)
+    }
+
+    def includeValid(target: java.util.BitSet): Unit = valid match {
+      case null => target.set(0, pageSize)
+      case bits => target.or(bits)
+    }
+
+    def andNotValid(target: java.util.BitSet): Unit = valid match {
+      case null => target.clear()
+      case bits => target.andNot(bits)
+    }
+
+    def retainValid(target: java.util.BitSet): Unit = valid match {
+      case null => ()
+      case bits => target.and(bits)
+    }
+
+    def copyValidInto(from: Int, until: Int, target: Array[Byte], at: Int): Unit = valid match {
+      case null => Array.copy(bytes, from, target, at, until - from)
+      case bits =>
+        runs(bits.get(from, until))((start, end) =>
+          Array.copy(bytes, from + start, target, at + start, end - start)
+        )
+    }
+
+    def setValid(from: Int, until: Int): Unit = valid match {
+      case null => ()
+      case bits =>
+        if (bits.nextClearBit(from) >= until) ()
+        else if (bits.nextSetBit(from) >= until) {
+          remaining -= until - from
+          bits.set(from, until)
+          if (remaining == 0) dropValid()
+        } else {
+          bits.set(from, until)
+          remaining = pageSize.raw - bits.cardinality
+          if (remaining == 0) dropValid()
+        }
+    }
+
+    def addValid(wanted: java.util.BitSet): Unit = valid match {
+      case null => ()
+      case bits =>
+        bits.or(wanted)
+        remaining = pageSize.raw - bits.cardinality
+        if (remaining == 0) dropValid()
+    }
+
+    def clearValid(dropped: java.util.BitSet): Unit =
+      if (!dropped.isEmpty) {
+        val bits = restoreValid()
+        bits.andNot(dropped)
+        remaining = pageSize.raw - bits.cardinality
+      }
+
+    def hasValid: Boolean = valid match {
+      case null => true
+      case bits => !bits.isEmpty
+    }
+
+    def validSize: Int = pageSize.raw - remaining
+
+    private def allocateWords(): Unit = {
+      val w1 = java.util.BitSet(pageSize)
+      val w2 = java.util.BitSet(pageSize / 2)
+      val w4 = java.util.BitSet(pageSize / 4)
+      val w8 = java.util.BitSet(pageSize / 8)
+      words1 = w1
+      words2 = w2
+      words4 = w4
+      words8 = w8
+    }
+
+    private def ensureWords(): Unit = if (words1 eq null) charged(WordsBytes)(allocateWords())
+
+    private def wordAt(width: Int): java.util.BitSet | Null = width match {
       case 8 => words8
       case 4 => words4
       case 2 => words2
       case _ => words1
     }
 
-    def atomicWidth(offset: Int): Int in (0, 1, 2, 4, 8) =
-      if (words8.get(offset / 8)) 8
-      else if (words4.get(offset / 4)) 4
-      else if (words2.get(offset / 2)) 2
-      else if (words1.get(offset)) 1
+    def wordNextSet(width: Int, from: Int): Int = wordAt(width) match {
+      case null => -1
+      case bits => bits.nextSetBit(from)
+    }
+
+    def wordNextClear(width: Int, from: Int): Int = wordAt(width) match {
+      case null => from
+      case bits => bits.nextClearBit(from)
+    }
+
+    def atomicWidth(offset: Int): Int in (0, 1, 2, 4, 8) = {
+      def set(width: Int, index: Int): Boolean = wordAt(width) match {
+        case null => false
+        case bits => bits.get(index)
+      }
+      if (set(8, offset / 8)) 8
+      else if (set(4, offset / 4)) 4
+      else if (set(2, offset / 2)) 2
+      else if (set(1, offset)) 1
       else 0
+    }
+
+    def clearWords(from: Int, until: Int): Unit = {
+      def clear(bits: java.util.BitSet | Null, width: Int): Unit = bits match {
+        case null  => ()
+        case words => words.clear(from / width, (until + width - 1) / width)
+      }
+      clear(words1, 1)
+      clear(words2, 2)
+      clear(words4, 4)
+      clear(words8, 8)
+    }
+
+    def markWord(offset: Int, width: Int): Unit = {
+      ensureWords()
+      wordAt(width) match {
+        case null  => ()
+        case words => words.set(offset / width)
+      }
+    }
+
+    def expandAtomics(mask: java.util.BitSet): Unit = {
+      def expand(bits: java.util.BitSet | Null, width: Int): Unit = bits match {
+        case null  => ()
+        case words =>
+          var index = words.nextSetBit(0)
+          while (index >= 0) {
+            val start = index * width
+            val next  = mask.nextSetBit(start)
+            if (next >= start && next < start + width) mask.set(start, start + width)
+            index = words.nextSetBit(index + 1)
+          }
+      }
+      expand(words8, 8)
+      expand(words4, 4)
+      expand(words2, 2)
+      expand(words1, 1)
+    }
   }
 
   private class Addresses {
@@ -279,7 +486,7 @@ private class HostMemoryMirror(
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     def present(number: Long, offset: Int, length: Int): Boolean = {
       val page = pages.getOrNull(number)
-      page != null && page.valid.nextClearBit(offset) >= offset + length
+      page != null && page.fullyValid(offset, offset + length)
     }
 
     def copy(number: Long, offset: Int, length: Int, into: Array[Byte], at: Int): Unit =
@@ -291,15 +498,11 @@ private class HostMemoryMirror(
         val page   = pages.get(number)
         val usable = kept.usable(since)
         usable.andNot(kept.unreadable)
-        page.foreach(current => usable.or(current.valid))
+        page.foreach(_.includeValid(usable))
         val found = usable.nextClearBit(offset) >= offset + length
         if (found && into.nonEmpty) {
           Array.copy(kept.bytes, offset, into, at, length)
-          page.foreach(current =>
-            runs(current.valid.get(offset, offset + length))((from, until) =>
-              Array.copy(current.bytes, offset + from, into, at + from, until - from)
-            )
-          )
+          page.foreach(_.copyValidInto(offset, offset + length, into, at))
         }
         found
       }
@@ -309,15 +512,15 @@ private class HostMemoryMirror(
         withdrawn.get(number).exists { kept =>
           val lost = kept.usable(since)
           lost.and(kept.unreadable)
-          pages.get(number).foreach(current => lost.andNot(current.valid))
+          pages.get(number).foreach(_.andNotValid(lost))
           lost.and(rangeBits(offset, offset + length))
           !lost.isEmpty
         }
 
     def unrequested(number: Long, offset: Int, length: Int): Boolean = {
-      val valid     = pages.get(number).map(_.valid)
+      val page      = pages.get(number)
       val requested = missing.pages.get(number)
-      (offset until offset + length).exists(at => !valid.exists(_.get(at)) && !requested.exists(_.get(at)))
+      (offset until offset + length).exists(at => !page.exists(_.isValid(at)) && !requested.exists(_.get(at)))
     }
 
     def retire(address: Long, size: Int = 1): Unit = {
@@ -334,11 +537,11 @@ private class HostMemoryMirror(
       pages.get(number) match {
         case None       => request(from, until)
         case Some(page) =>
-          var gap = page.valid.nextClearBit(from)
+          var gap = page.firstClear(from)
           while (gap < until) {
-            val filled = page.valid.nextSetBit(gap) match { case -1 => until; case next => math.min(next, until) }
+            val filled = page.nextValid(gap) match { case -1 => until; case next => math.min(next, until) }
             request(gap, filled)
-            gap = page.valid.nextClearBit(filled)
+            gap = page.firstClear(filled)
           }
       }
     }
@@ -354,22 +557,14 @@ private class HostMemoryMirror(
       }
 
     def write(number: Long, offset: Int, length: Int, values: Vec[Byte], consumed: Int, word: Int): Unit = {
-      val page = pages.getOrElseUpdate(number, Page())
-      if (page.atomics) {
-        page.words1.clear(offset, offset + length)
-        page.words2.clear(offset / 2, (offset + length + 1) / 2)
-        page.words4.clear(offset / 4, (offset + length + 3) / 4)
-        page.words8.clear(offset / 8, (offset + length + 7) / 8)
-      }
+      val page = pages.getOrElseUpdate(number, newPage())
+      if (page.atomics) page.clearWords(offset, offset + length)
       var at = 0
       while (at < length) { page.bytes(offset + at) = values(consumed + at); at += 1 }
-      page.valid.set(offset, offset + length)
+      page.setValid(offset, offset + length)
       if (word != 0) {
         page.atomics = true
-        if (word == 8) page.words8.set(offset / 8)
-        else if (word == 4) page.words4.set(offset / 4)
-        else if (word == 2) page.words2.set(offset / 2)
-        else page.words1.set(offset)
+        page.markWord(offset, word)
       }
       val address = (number << pageShift) + offset.toLong
       changed.add(address, length)
@@ -379,10 +574,10 @@ private class HostMemoryMirror(
 
     def observe(address: Long, value: Byte): Unit =
       if (!changed.contains(address)) {
-        val page  = pages.getOrElseUpdate(number(address), Page())
+        val page  = pages.getOrElseUpdate(number(address), newPage())
         val index = offset(address)
         page.bytes(index) = value
-        page.valid.set(index)
+        page.setValid(index, index + 1)
         retire(address)
       }
 
@@ -407,11 +602,11 @@ private class HostMemoryMirror(
           wanted.andNot(late)
         }
       }
-      pages.get(number).foreach(page => wanted.andNot(page.valid))
+      pages.get(number).foreach(_.andNotValid(wanted))
       if (!wanted.isEmpty) {
-        val page = pages.getOrElseUpdate(number, Page())
+        val page = pages.getOrElseUpdate(number, newPage())
         store(wanted, page.bytes, offset, values, consumed)
-        page.valid.or(wanted)
+        page.addValid(wanted)
       }
       retire(base, length)
       issued.remove(base, length)
@@ -467,7 +662,7 @@ private class HostMemoryMirror(
 
     private def clean(number: Long, page: Page, from: Int, until: Int): java.util.BitSet = {
       val found = rangeBits(from, until)
-      found.and(page.valid)
+      page.retainValid(found)
       changed.pages.get(number).foreach(found.andNot)
       found
     }
@@ -476,7 +671,7 @@ private class HostMemoryMirror(
     private def withdraw(number: Long, from: Int, until: Int, acquire: Long): Unit = {
       // dirty bytes are valid, so equal counts leave nothing to withdraw
       pages.get(number)
-        .filter(page => page.valid.cardinality > changed.pages.get(number).fold(0)(_.cardinality))
+        .filter(page => page.validSize > changed.pages.get(number).fold(0)(_.cardinality))
         .foreach { page =>
           val dropped = clean(number, page, from, until)
           if (!dropped.isEmpty) {
@@ -484,7 +679,7 @@ private class HostMemoryMirror(
             runs(kept.claim(acquire, dropped))((start, end) =>
               Array.copy(page.bytes, start, kept.bytes, start, end - start)
             )
-            page.valid.andNot(dropped)
+            page.clearValid(dropped)
           }
         }
       unreadable.pages.get(number).foreach { marked =>
@@ -508,12 +703,14 @@ private class HostMemoryMirror(
       unreadable.pages.keys.toArray.foreach(withdraw(_, 0, pageSize, acquire))
       pages.filterInPlace { (number, page) =>
         withdraw(number, 0, pageSize, acquire)
-        !page.valid.isEmpty
+        val kept = page.hasValid
+        if (!kept) retirePage(page)
+        kept
       }
     }
 
     def discard(number: Long, offset: Int, length: Int): Unit = {
-      pages.get(number).foreach(page => page.valid.andNot(clean(number, page, offset, offset + length)))
+      pages.get(number).foreach(page => page.clearValid(clean(number, page, offset, offset + length)))
       withdrawn.get(number).foreach { kept =>
         kept.forget(offset, offset + length)
         if (kept.isEmpty) { val _ = withdrawn.subtractOne(number) }
@@ -641,20 +838,8 @@ private class HostMemoryMirror(
       val shard = shardAt(number)
       shard.changed.pages.get(number).foreach { dirty =>
         shard.pages.get(number).foreach { page =>
-          val base                                                              = number << pageShift
-          def expand(words: java.util.BitSet, width: Int in (1, 2, 4, 8)): Unit = {
-            var index = words.nextSetBit(0)
-            while (index >= 0) {
-              val start = index * width
-              val next  = mask.nextSetBit(start)
-              if (next >= start && next < start + width) mask.set(start, start + width)
-              index = words.nextSetBit(index + 1)
-            }
-          }
-          expand(page.words8, 8)
-          expand(page.words4, 4)
-          expand(page.words2, 2)
-          expand(page.words1, 1)
+          val base = number << pageShift
+          page.expandAtomics(mask)
           mask.and(dirty)
           var offset = mask.nextSetBit(0)
           while (offset >= 0) {
@@ -848,11 +1033,11 @@ private class HostMemoryMirror(
 
   // the first byte at or after `from` in the page that belongs to a naturally aligned atomic word of any width
   private def nextAtomicByte(page: Page, from: Int): Int = {
-    def next(words: java.util.BitSet, width: Int): Int = words.nextSetBit(from / width) match {
+    def next(width: Int): Int = page.wordNextSet(width, from / width) match {
       case -1    => Int.MaxValue
       case index => index * width
     }
-    math.min(math.min(next(page.words8, 8), next(page.words4, 4)), math.min(next(page.words2, 2), next(page.words1, 1)))
+    math.min(math.min(next(8), next(4)), math.min(next(2), next(1)))
   }
 
   private val wordWidths = List(2, 4, 8)
@@ -863,9 +1048,9 @@ private class HostMemoryMirror(
     if (width == 0) math.min(until, nextAtomicByte(page, from)) - from
     else {
       val first = from / width
-      val last  = math.min(page.wordsOf(width).nextClearBit(first), (until + width - 1) / width)
+      val last  = math.min(page.wordNextClear(width, first), (until + width - 1) / width)
       val wider = wordWidths.filter(_ > width).map(w =>
-        page.wordsOf(w).nextSetBit(from / w) match {
+        page.wordNextSet(w, from / w) match {
           case -1    => Int.MaxValue
           case index => math.max(index * w, from + 1)
         }

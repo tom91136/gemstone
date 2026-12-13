@@ -77,7 +77,8 @@ private class Completion(
     val allocations: Set[AllocationId],
     val control: TaskControl,
     val device: Int,
-    maxPrintEvents: Int > 0
+    maxPrintEvents: Int > 0,
+    memory: MemoryBudget = MemoryBudget.Unlimited
 ) {
   private var currentGraphicsStatistics: Option[GraphicsStatistics] = None
   private var currentStatus: CompletionStatus                       = CompletionStatus.Pending
@@ -111,7 +112,10 @@ private class Completion(
     if (output.size >= maxPrintEvents) Left(ExecutionFailure.Failed("device printf event limit exceeded"))
     else { output += event; Right(()) }
 
-  val hostMemory: HostMemoryMirror = HostMemoryMirror()
+  val hostMemory: HostMemoryMirror = HostMemoryMirror(budget = memory)
+
+  /** Returns the mirror's charge to the session budget; the mirror dies with the completion. */
+  def releaseHostMemory(): Unit = hostMemory.release()
   // Each worker owns its intervals; merge only after all workgroups complete.
   private val dirtyWrites = java.util.concurrent.ConcurrentHashMap[Thread, Completion.DirtyWrites]()
   @volatile private var exchange: Option[Completion.HostSync] = None

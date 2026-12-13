@@ -667,7 +667,7 @@ class ExecutionSession(
       races = checks.monitor(handleEvent(id, _), module),
       strict = checks.strictMonitor(handleEvent(id, _))
     )
-    val completion = Completion(id, program, execute, references, control, device, maxPrintEvents)
+    val completion = Completion(id, program, execute, references, control, device, maxPrintEvents, memory)
     state.set(current.copy(completions = current.completions.updated(id, completion), nextCompletion = id.next))
     pendingCompletions.enqueue(completion)
     id
@@ -880,6 +880,7 @@ class ExecutionSession(
       else {
         state.set(current.withoutAllocations.withoutPrograms)
         current.addresses.allocations.foreach(retire)
+        current.completions.values.foreach(_.releaseHostMemory())
         Some(current.programs.values.map(_.loaded).toVector)
       }
     }
@@ -967,6 +968,7 @@ class ExecutionSession(
       else {
         val current = state.get()
         state.set(current.copy(completions = current.completions.removed(id)))
+        record.releaseHostMemory()
         Right(())
       }
     }
