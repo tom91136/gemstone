@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <string>
 #include <variant>
 #include <vector>
@@ -53,5 +55,43 @@ template <class Visit> void scanPointers(const void *bytes, size_t size, Visit v
     visit(offset, value);
   }
 }
+
+class AllocationExtents {
+public:
+  struct Extent {
+    uintptr_t base;
+    uintptr_t end;
+    uint64_t id;
+  };
+
+  explicit AllocationExtents(std::vector<Extent> values) : extents(std::move(values)) {
+    std::sort(extents.begin(), extents.end(), [](const Extent &lhs, const Extent &rhs) { return lhs.base < rhs.base; });
+  }
+
+  [[nodiscard]] bool empty() const { return extents.empty(); }
+  [[nodiscard]] uintptr_t low() const { return extents.front().base; }
+  [[nodiscard]] uintptr_t high() const { return extents.back().end; }
+
+  bool classify(uintptr_t pointer, uint64_t &allocation, uint64_t &offset) const {
+    const auto next = std::upper_bound(extents.begin(), extents.end(), pointer,
+                                       [](uintptr_t value, const Extent &extent) { return value < extent.base; });
+    if (next == extents.begin()) return false;
+    const auto &candidate = *std::prev(next);
+    if (pointer < candidate.end) {
+      allocation = candidate.id;
+      offset = pointer - candidate.base;
+      return true;
+    }
+    if (pointer == candidate.end) {
+      allocation = candidate.id;
+      offset = candidate.end - candidate.base;
+      return true;
+    }
+    return false;
+  }
+
+private:
+  std::vector<Extent> extents;
+};
 
 } // namespace gemstone::execution

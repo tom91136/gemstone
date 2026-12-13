@@ -236,54 +236,52 @@ bool classifyPointerValueLocked(uintptr_t pointer, uint64_t &allocationId, uint6
   return false;
 }
 
-struct AllocationSpan {
-  uintptr_t low = std::numeric_limits<uintptr_t>::max();
-  uintptr_t high = 0;
-  [[nodiscard]] bool contains(uint64_t pointer) const { return pointer >= low && pointer <= high; }
-};
-
-AllocationSpan allocationSpanLocked() {
-  AllocationSpan span;
+AllocationExtents allocationExtentsLocked() {
+  std::vector<AllocationExtents::Extent> extents;
+  extents.reserve(allocations.size());
   for (const auto &[base, allocation] : allocations) {
-    span.low = std::min(span.low, reinterpret_cast<uintptr_t>(base));
-    span.high = std::max(span.high, reinterpret_cast<uintptr_t>(base) + allocation->size);
+    if (!allocation->id) continue;
+    const auto start = reinterpret_cast<uintptr_t>(base);
+    extents.push_back({start, start + allocation->size, *allocation->id});
   }
-  return span;
+  return AllocationExtents(std::move(extents));
 }
 
 std::vector<PointerRelocation> collectPointerRelocations(const KernelLaunch &kernel, LaunchPerformance &performance) {
   std::vector<PointerRelocation> result;
   if (kernel.indirect) {
     std::scoped_lock const lock(allocationsMutex);
-    const auto span = allocationSpanLocked();
-    for (const auto &[base, source] : allocations) {
-      if (source->type != ZE_MEMORY_TYPE_DEVICE || !source->id || source->size < sizeof(uintptr_t)) continue;
-      performance.relocationScanBytes += source->size;
-      scanPointers(base, source->size, [&](size_t offset, uint64_t pointer) {
-        if (!span.contains(pointer)) return;
-        uint64_t targetId = 0;
-        uint64_t targetOffset = 0;
-        if (classifyPointerValueLocked(pointer, targetId, targetOffset))
-          result.push_back({.source = RelocationSourceMemory{AllocationId{static_cast<int64_t>(*source->id)}},
-                            .sourceOffset = LongPositive0{static_cast<int64_t>(offset)},
-                            .target = AllocationId{static_cast<int64_t>(targetId)},
-                            .targetOffset = LongPositive0{static_cast<int64_t>(targetOffset)}});
-      });
+    const auto extents = allocationExtentsLocked();
+    if (!extents.empty()) {
+      for (const auto &[base, source] : allocations) {
+        if (source->type != ZE_MEMORY_TYPE_DEVICE || !source->id || source->size < sizeof(uintptr_t)) continue;
+        performance.relocationScanBytes += source->size;
+        scanPointers(base, source->size, [&](size_t offset, uint64_t pointer) {
+          if (pointer < extents.low() || pointer > extents.high()) return;
+          uint64_t targetId = 0;
+          uint64_t targetOffset = 0;
+          if (extents.classify(pointer, targetId, targetOffset))
+            result.push_back({.source = RelocationSourceMemory{AllocationId{static_cast<int64_t>(*source->id)}},
+                              .sourceOffset = LongPositive0{static_cast<int64_t>(offset)},
+                              .target = AllocationId{static_cast<int64_t>(targetId)},
+                              .targetOffset = LongPositive0{static_cast<int64_t>(targetOffset)}});
+        });
+      }
     }
   }
   {
     std::scoped_lock const lock(allocationsMutex);
-    const auto span = allocationSpanLocked();
+    const auto extents = allocationExtentsLocked();
     for (size_t argument = 0; argument < kernel.arguments.size(); ++argument) {
       const auto &input = kernel.arguments[argument];
       if (input.local || input.bytes.size() < sizeof(uintptr_t)) continue;
       if (argument < kernel.parameters.size() && !kernel.parameters[argument].containsPointer) continue;
       performance.relocationScanBytes += input.bytes.size();
       scanPointers(input.bytes.data(), input.bytes.size(), [&](size_t offset, uint64_t pointer) {
-        if (!span.contains(pointer)) return;
+        if (extents.empty() || pointer < extents.low() || pointer > extents.high()) return;
         uint64_t targetId = 0;
         uint64_t targetOffset = 0;
-        if (classifyPointerValueLocked(pointer, targetId, targetOffset))
+        if (extents.classify(pointer, targetId, targetOffset))
           result.push_back({.source = RelocationSourceArgument{IntPositive0{static_cast<int32_t>(argument)}},
                             .sourceOffset = LongPositive0{static_cast<int64_t>(offset)},
                             .target = AllocationId{static_cast<int64_t>(targetId)},
