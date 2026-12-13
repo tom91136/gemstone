@@ -67,7 +67,7 @@ object ProfileRecorder {
       reserve(5 + count)
       val unit = state.unit
       records(size) = IssueTag | (count.toLong << 4) | (first.toLong << 12) | (instruction.toLong << 32) |
-        (if (state.begins) BeginsBit else 0L)
+        (if (state.begins) BeginsBit else 0L) | (if (state.structural) StructuralBit else 0L)
       records(size + 1) = state.issued
       records(size + 2) = (unit.workgroup.x.toLong & 0xffffffffL) | (unit.workgroup.y.toLong << 32)
       records(size + 3) = (unit.workgroup.z.toLong & 0xffffffffL) | (unit.ordinal.toLong << 32)

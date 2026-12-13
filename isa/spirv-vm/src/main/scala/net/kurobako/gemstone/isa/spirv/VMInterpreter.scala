@@ -818,13 +818,9 @@ private object VMInterpreter {
   private def located(fault: Fault, timeline: VMTimeline, execution: InvocationState): Fault =
     fault.at(timeline.location(execution.pc, execution.invocation.groupId, execution.ordinal))
 
-  /** The program's ops, each preceded by a call to `observer` when one is attached; an op that only moves the
-    * interpreter through the module issues no hardware instruction, so it is not observed.
-    */
+  /** The program's ops, each preceded by a call to `observer` when one is attached. */
   private def instrumented(ops: Array[Op], timeline: VMTimeline): Array[Op] =
-    timeline.observer.fold(ops)(observer =>
-      ops.map(op => if (op.structural) op else Observed(op, timeline, observer))
-    )
+    timeline.observer.fold(ops)(observer => ops.map(Observed(_, timeline, observer)))
 
   private class Observed(op: Op, timeline: VMTimeline, observer: LaunchObserver) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] = {
@@ -833,21 +829,22 @@ private object VMInterpreter {
       observer
         .instruction(
           timeline.location(execution.pc, execution.invocation.groupId, execution.ordinal),
-          View(execution, issue)
+          View(execution, issue, op.structural)
         )
         .flatMap(_ => op.run(execution, memory))
     }
   }
 
-  private class View(execution: InvocationState, issue: Long) extends InvocationView {
-    def function: Int             = execution.currentFunction.id
-    def unit: MachineUnit         = execution.unit(MachineUnit.State.Running)
-    def issued: Long              = issue
-    def begins: Boolean           = true
-    override def pc: Int          = execution.pc
-    override def label: Int       = execution.currentLabel
-    override def predecessor: Int = execution.predecessor
-    override def callDepth: Int   = execution.calls.size
+  private class View(execution: InvocationState, issue: Long, structuralIssue: Boolean) extends InvocationView {
+    def function: Int                = execution.currentFunction.id
+    def unit: MachineUnit            = execution.unit(MachineUnit.State.Running)
+    def issued: Long                 = issue
+    def begins: Boolean              = true
+    override def pc: Int             = execution.pc
+    override def label: Int          = execution.currentLabel
+    override def predecessor: Int    = execution.predecessor
+    override def callDepth: Int      = execution.calls.size
+    override def structural: Boolean = structuralIssue
 
     override def pipe: Option[Pipe] = {
       val program = execution.values.program

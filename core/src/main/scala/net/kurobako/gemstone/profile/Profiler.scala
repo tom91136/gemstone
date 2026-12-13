@@ -51,7 +51,13 @@ object Profiler {
     * more can.
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class SubgroupIssue(val key: SubgroupKey, val subgroupSize: Int, val begun: Boolean, val expected: Int) {
+  private class SubgroupIssue(
+      val key: SubgroupKey,
+      val subgroupSize: Int,
+      val begun: Boolean,
+      val structural: Boolean,
+      val expected: Int
+  ) {
     var lanes                                                                 = 0
     var holders                                                               = 0
     val successors: mutable.HashSet[Int]                                      = mutable.HashSet.empty
@@ -180,7 +186,7 @@ object Profiler {
         if (perLane) workgroupLanes.fold(size)(total => (total - key.subgroup * size).min(size).max(1)) else 0
       if (tracksUse)
         sequences.getOrElseUpdate(SubgroupId(key.workgroup, key.subgroup), IntSequence()) += key.instruction
-      val group = SubgroupIssue(key, size, issue.begins, expected)
+      val group = SubgroupIssue(key, size, issue.begins, issue.structural, expected)
       peakOpen = peakOpen.max(open.size + 1)
       group
     }
@@ -268,6 +274,7 @@ object Profiler {
       memory.updated(key, memory.getOrElse(key, Profile.Memory.zero) + measureRequest(request, architecture))
     }
     if (!group.begun) Profile.Counters.zero.copy(memory = memory)
+    else if (group.structural) Profile.Counters.zero
     else
       Profile.Counters(
         issues = 1L,

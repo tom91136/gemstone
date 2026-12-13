@@ -31,7 +31,7 @@ object ProfileStream {
   case class Graph(kernel: String, controlFlow: ControlFlowGraph, offsets: Vec[Long])
 
   /** One issue: `unit` of `workgroup` ran `instruction` for `lanes`, indices within the workgroup, and `begins` as
-    * [[ArchitecturalState.begins]].
+    * [[ArchitecturalState.begins]]. `structural` marks an issue that produces no hardware instruction.
     */
   case class Issue(
       issued: Long,
@@ -40,7 +40,8 @@ object ProfileStream {
       instruction: Int >= 0,
       subgroupSize: Int > 0,
       lanes: Vec[Int >= 0],
-      begins: Boolean
+      begins: Boolean,
+      structural: Boolean = false
   ) derives CanEqual
 
   /** The facts of a launch in the order its units issued them, as a [[ProfileRecorder]] saw them. */
@@ -286,7 +287,8 @@ class ProfileStream private (
           (header >>> 32).toInt.unsafe,
           records(at + 4).toInt.unsafe,
           lanes.result(),
-          (header & BeginsBit) != 0L
+          (header & BeginsBit) != 0L,
+          (header & StructuralBit) != 0L
         )
       )
     case AccessTag | ScalarAccessTag =>

@@ -309,13 +309,16 @@ object TimingReplay {
 
     override def issue(issue: ProfileStream.Issue): Unit = {
       flush()
-      val subgroup = issue.lanes.headOption.fold(issue.unit.raw)(lane => lane.raw / issue.subgroupSize.raw)
-      current = Some((issue.workgroup, subgroup))
-      instruction = issue.instruction.raw
-      lanes = issue.lanes.size
-      issued = issue.issued
-      begins = issue.begins
-      issue.lanes.foreach(lane => ordinals(lane.raw) = 0)
+      if (issue.structural) current = None
+      else {
+        val subgroup = issue.lanes.headOption.fold(issue.unit.raw)(lane => lane.raw / issue.subgroupSize.raw)
+        current = Some((issue.workgroup, subgroup))
+        instruction = issue.instruction.raw
+        lanes = issue.lanes.size
+        issued = issue.issued
+        begins = issue.begins
+        issue.lanes.foreach(lane => ordinals(lane.raw) = 0)
+      }
     }
 
     override def access(

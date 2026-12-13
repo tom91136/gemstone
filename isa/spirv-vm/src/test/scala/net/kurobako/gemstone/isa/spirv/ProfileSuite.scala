@@ -51,7 +51,7 @@ class ProfileSuite extends Suite {
     }
   }
 
-  private def record(
+  private def recordStream(
       module: Module,
       entry: NonEmpty[String],
       memory: RegionMemory,
@@ -59,7 +59,7 @@ class ProfileSuite extends Suite {
       local: Dimensions
   )(
       using munit.Location
-  ): Facts = {
+  ): ProfileStream = {
     val recorder = ProfileRecorder()
     val result   = load(module).flatMap(program =>
       execute(
@@ -70,7 +70,19 @@ class ProfileSuite extends Suite {
       )
     )
     assertEquals(result, Right(()))
-    val stream = recorder.stream
+    recorder.stream
+  }
+
+  private def record(
+      module: Module,
+      entry: NonEmpty[String],
+      memory: RegionMemory,
+      arguments: Vec[KernelTask.Argument],
+      local: Dimensions
+  )(
+      using munit.Location
+  ): Facts = {
+    val stream = recordStream(module, entry, memory, arguments, local)
     val facts  = Facts()
     facts.instructions = stream.instructions
     stream.foreach(facts)
@@ -161,11 +173,15 @@ class ProfileSuite extends Suite {
   }
 
   test("structural instructions charge no issue") {
-    val (facts, _, _) = copyFacts(1)
-    val texts         = facts.issues.map(_.text).toVector
-    assert(texts.exists(_.contains("OpLoad")))
-    assertEquals(texts.filter(text => text.contains("OpLabel")), Vector.empty)
-    assertEquals(texts.filter(text => text.contains("OpFunctionParameter")), Vector.empty)
+    val memory = RegionMemory()
+    val in     = memory.allocate((4L * Lanes).refine[Long > 0].value)
+    val out    = memory.allocate((4L * Lanes).refine[Long > 0].value)
+    val stream = recordStream(copy(1), "copy", memory, Vec(buffer(in), buffer(out)), Group)
+    val issues = stream.instructions.zip(Profiler.run(stream, Architecture.sm89).instructions).map {
+      case (instruction, (_, counted)) => instruction.text -> counted.issues
+    }
+    assert(issues.collect { case (text, count) if text.contains("OpLabel") => count }.forall(_ == 0L), issues)
+    assert(issues.exists { case (text, count) => text.contains("OpLoad") && count > 0L }, issues)
   }
 
   test("workgroup stores and loads report offsets within the workgroup's shared window") {

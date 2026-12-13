@@ -10,6 +10,7 @@ private object ProfileRecords {
   inline val TransitionTag: 4L   = 4L
   inline val ScalarAccessTag: 5L = 5L
   val BeginsBit: Long            = 1L << 28
+  val StructuralBit: Long        = 1L << 29
 
   /** How many longs the record that `header` starts takes. */
   def recordLength(header: Long): Int = (header & 0xfL) match {
