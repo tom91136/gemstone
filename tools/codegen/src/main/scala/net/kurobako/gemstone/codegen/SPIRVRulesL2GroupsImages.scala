@@ -320,8 +320,14 @@ object SPIRVRulesL2GroupsImages {
     rule(
       "OpImageSampleImplicitLod",
       "Coordinate",
-      float32,
-      spec("OpImageSampleImplicitLod", "Coordinate must be a scalar or vector of 32-bit floating-point type.")
+      Predicate.AnyOf(Vector(
+        float32,
+        Predicate.All(Vector(
+          Predicate.HasCapability("Float16ImageAMD"),
+          Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(16L), -1L)
+        ))
+      )),
+      Citation.halfFloatFetch("scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type")
     ),
     rule(
       "OpImageSampleImplicitLod",

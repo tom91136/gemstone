@@ -195,6 +195,8 @@ class RuleCoverageSuite extends Suite {
        |%v4int = OpTypeVector %int 4
        |%v2float = OpTypeVector %float 2
        |%v2double = OpTypeVector %double 2
+       |%half = OpTypeFloat 16
+       |%v2half = OpTypeVector %half 2
        |%v3float = OpTypeVector %float 3
        |%v4float = OpTypeVector %float 4
        |%double = OpTypeFloat 64
@@ -250,6 +252,7 @@ class RuleCoverageSuite extends Suite {
        |%v4intVal = OpUndef %v4int
        |%v2floatVal = OpUndef %v2float
        |%v2doubleVal = OpUndef %v2double
+       |%v2halfVal = OpUndef %v2half
        |%v3floatVal = OpUndef %v3float
        |%v4floatVal = OpUndef %v4float
        |%longVal = OpUndef %long
@@ -985,6 +988,13 @@ class RuleCoverageSuite extends Suite {
       imageBase,
       "OpImageSampleImplicitLod",
       Vector("%v4float", "%r", "%siVal", "%v2floatVal", "Bias", "%fval"),
+      ""
+    ),
+    "OpImageSampleImplicitLod.half" -> Witness(
+      s"""OpCapability Float16ImageAMD
+         |$imageBase""".stripMargin,
+      "OpImageSampleImplicitLod",
+      Vector("%v4float", "%r", "%siVal", "%v2halfVal"),
       ""
     ),
     "OpImageSampleExplicitLod" -> Witness(
@@ -2163,6 +2173,14 @@ class RuleCoverageSuite extends Suite {
     Case("OpImageSampleImplicitLod.SampledImage.Constraints", "OpImageSampleImplicitLod", 2, "%siBufferVal"),
     Case("OpImageSampleImplicitLod.Coordinate", "OpImageSampleImplicitLod", 3, "%v2intVal"),
     Case("OpImageSampleImplicitLod.Coordinate.Dimensions", "OpImageSampleImplicitLod", 3, "%fval"),
+    Case(
+      "OpImageSampleImplicitLod",
+      Vector(3 -> "%v2intVal"),
+      Vector("OpImageSampleImplicitLod.Coordinate"),
+      Validation.Environment.VulkanCompute,
+      "OpImageSampleImplicitLod.half"
+    ),
+    Case("OpImageSampleImplicitLod.Coordinate", "OpImageSampleImplicitLod", 3, "%v2halfVal"),
     Case("OpImageSampleExplicitLod.IdResultType.Components", "OpImageSampleExplicitLod", 0, "%float"),
     Case("OpImageSampleExplicitLod.IdResultType.SampledType", "OpImageSampleExplicitLod", 0, "%v4int"),
     Case("OpImageSampleExplicitLod.SampledImage.Class", "OpImageSampleExplicitLod", 2, "%imgVal"),

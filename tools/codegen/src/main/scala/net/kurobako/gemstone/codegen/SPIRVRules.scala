@@ -163,7 +163,8 @@ object SPIRVRules {
   }
 
   enum Document derives CanEqual {
-    case SPIRV, UntypedPointers, GlslStd450, OpenCLStd, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment, Vulkan
+    case SPIRV, UntypedPointers, GlslStd450, OpenCLStd, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment, Vulkan,
+      HalfFloatFetch
 
     def title: String = this match {
       case SPIRV             => "SPIR-V 1.6 rev 8"
@@ -174,6 +175,7 @@ object SPIRVRules {
       case SubgroupRotate    => "SPV_KHR_subgroup_rotate"
       case OpenCLEnvironment => "OpenCL SPIR-V Environment Specification v3.1.2"
       case Vulkan            => "Vulkan 1.4.341 SPIR-V environment appendix"
+      case HalfFloatFetch    => "SPV_AMD_gpu_shader_half_float_fetch"
     }
 
     def path: String = this match {
@@ -187,7 +189,9 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"
       case OpenCLEnvironment =>
         "khronos/opencl-registry/specs/unified/html/OpenCL_Env.html"
-      case Vulkan => "khronos/vulkan/registry/validusage.json"
+      case Vulkan         => "khronos/vulkan/registry/validusage.json"
+      case HalfFloatFetch =>
+        "khronos/spirv-registry/extensions/AMD/SPV_AMD_gpu_shader_half_float_fetch.asciidoc"
     }
   }
 
@@ -220,6 +224,9 @@ object SPIRVRules {
 
     def opencl(instruction: String, quote: String): Citation =
       Quoted(Document.OpenCLStd, "", instruction, quote)
+
+    def halfFloatFetch(quote: String): Citation =
+      Quoted(Document.HalfFloatFetch, "", "", quote)
   }
 
   case class Rule(

@@ -219,9 +219,43 @@ object SPIRVRulesL2Image {
       )
   )
 
-  private def coordinateOperand(opcode: String, extra: Int, typePredicate: Predicate, typeQuote: String): Vector[Rule] =
+  private val halfFloat = Predicate.HasCapability("Float16ImageAMD")
+
+  private def float16(components: Vector[Long]): Predicate =
+    Predicate.Shape(Vector(TypeClass.Floating), components, Vector(16L), -1L)
+
+  private def halfOr(shape32: Predicate, components16: Vector[Long]): Predicate =
+    Predicate.AnyOf(Vector(shape32, Predicate.All(Vector(halfFloat, float16(components16)))))
+
+  private val coordinateHalfQuote = "scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type"
+
+  private def maskHalfOr(
+      bit: String,
+      parameter: Int,
+      classes: Vector[TypeClass],
+      components: Vector[Long]
+  ): Predicate =
+    Predicate.AnyOf(Vector(
+      Predicate.MaskParameter(bit, parameter, Vector(TypeCheck.Shape(classes, components, Vector(32L)))),
+      Predicate.All(Vector(
+        halfFloat,
+        Predicate.MaskParameter(
+          bit,
+          parameter,
+          Vector(TypeCheck.Shape(Vector(TypeClass.Floating), components, Vector(16L)))
+        )
+      ))
+    ))
+
+  private def coordinateOperand(opcode: String, extra: Int, typePredicate: Predicate): Vector[Rule] =
     Vector(
-      rule(opcode, "Coordinate", typePredicate, spec(opcode, typeQuote), detail = "Type"),
+      rule(
+        opcode,
+        "Coordinate",
+        halfOr(typePredicate, Vector.empty[Long]),
+        Citation.halfFloatFetch(coordinateHalfQuote),
+        detail = "Type"
+      ),
       rule(
         opcode,
         "Coordinate",
@@ -250,12 +284,7 @@ object SPIRVRulesL2Image {
     ) ++
       fourComponentResult("OpImageSampleExplicitLod") ++
       sampledImageOperand("OpImageSampleExplicitLod", proj = false) ++
-      coordinateOperand(
-        "OpImageSampleExplicitLod",
-        0,
-        explicitCoordinate,
-        "Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type."
-      ) ++
+      coordinateOperand("OpImageSampleExplicitLod", 0, explicitCoordinate) ++
       Vector(
         rule(
           "OpImageSampleExplicitLod",
@@ -270,7 +299,7 @@ object SPIRVRulesL2Image {
       ) ++
       drefResult("OpImageSampleDrefImplicitLod") ++
       sampledImageOperand("OpImageSampleDrefImplicitLod", proj = false) ++
-      coordinateOperand("OpImageSampleDrefImplicitLod", 0, float32, coordinateFloatQuoteText) ++
+      coordinateOperand("OpImageSampleDrefImplicitLod", 0, float32) ++
       Vector(
         rule(
           "OpImageSampleDrefImplicitLod",
@@ -282,7 +311,7 @@ object SPIRVRulesL2Image {
       ) ++
       drefResult("OpImageSampleDrefExplicitLod") ++
       sampledImageOperand("OpImageSampleDrefExplicitLod", proj = false) ++
-      coordinateOperand("OpImageSampleDrefExplicitLod", 0, float32, coordinateFloatQuoteText) ++
+      coordinateOperand("OpImageSampleDrefExplicitLod", 0, float32) ++
       Vector(
         rule(
           "OpImageSampleDrefExplicitLod",
@@ -294,18 +323,13 @@ object SPIRVRulesL2Image {
       ) ++
       fourComponentResult("OpImageSampleProjImplicitLod") ++
       sampledImageOperand("OpImageSampleProjImplicitLod", proj = true) ++
-      coordinateOperand("OpImageSampleProjImplicitLod", 1, float32, coordinateVectorQuoteText) ++
+      coordinateOperand("OpImageSampleProjImplicitLod", 1, float32) ++
       fourComponentResult("OpImageSampleProjExplicitLod") ++
       sampledImageOperand("OpImageSampleProjExplicitLod", proj = true) ++
-      coordinateOperand("OpImageSampleProjExplicitLod", 1, float32, coordinateVectorQuoteText) ++
+      coordinateOperand("OpImageSampleProjExplicitLod", 1, float32) ++
       drefResult("OpImageSampleProjDrefImplicitLod") ++
       sampledImageOperand("OpImageSampleProjDrefImplicitLod", proj = true) ++
-      coordinateOperand(
-        "OpImageSampleProjDrefImplicitLod",
-        1,
-        float32,
-        coordinateVectorQuoteText
-      ) ++
+      coordinateOperand("OpImageSampleProjDrefImplicitLod", 1, float32) ++
       Vector(
         rule(
           "OpImageSampleProjDrefImplicitLod",
@@ -317,12 +341,7 @@ object SPIRVRulesL2Image {
       ) ++
       drefResult("OpImageSampleProjDrefExplicitLod") ++
       sampledImageOperand("OpImageSampleProjDrefExplicitLod", proj = true) ++
-      coordinateOperand(
-        "OpImageSampleProjDrefExplicitLod",
-        1,
-        float32,
-        coordinateVectorQuoteText
-      ) ++
+      coordinateOperand("OpImageSampleProjDrefExplicitLod", 1, float32) ++
       Vector(
         rule(
           "OpImageSampleProjDrefExplicitLod",
@@ -506,20 +525,16 @@ object SPIRVRulesL2Image {
     rule(opcode, "Dref", drefScalar, spec(opcode, "It must be a 32-bit floating-point type scalar."), detail = "Value")
   )
 
-  private def sparseCoordinate(opcode: String, coordinateType: Predicate, quote: String): Vector[Rule] =
-    coordinateOperand(opcode, 0, coordinateType, quote)
+  private def sparseCoordinate(opcode: String, coordinateType: Predicate): Vector[Rule] =
+    coordinateOperand(opcode, 0, coordinateType)
 
   private val sparseInstructions: Vector[Rule] =
     sparseResult("OpImageSparseSampleImplicitLod", texelVector, vectorTexelQuote) ++
       sampledImageOperand("OpImageSparseSampleImplicitLod", proj = false) ++
-      sparseCoordinate("OpImageSparseSampleImplicitLod", float32, coordinateFloatQuoteText) ++
+      sparseCoordinate("OpImageSparseSampleImplicitLod", float32) ++
       sparseResult("OpImageSparseSampleExplicitLod", texelVector, vectorTexelQuote) ++
       sampledImageOperand("OpImageSparseSampleExplicitLod", proj = false) ++
-      sparseCoordinate(
-        "OpImageSparseSampleExplicitLod",
-        explicitCoordinate,
-        "Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type."
-      ) ++
+      sparseCoordinate("OpImageSparseSampleExplicitLod", explicitCoordinate) ++
       Vector(
         rule(
           "OpImageSparseSampleExplicitLod",
@@ -534,11 +549,11 @@ object SPIRVRulesL2Image {
       ) ++
       sparseResult("OpImageSparseSampleDrefImplicitLod", texelScalar, scalarTexelQuote) ++
       sampledImageOperand("OpImageSparseSampleDrefImplicitLod", proj = false) ++
-      sparseCoordinate("OpImageSparseSampleDrefImplicitLod", float32, coordinateFloatQuoteText) ++
+      sparseCoordinate("OpImageSparseSampleDrefImplicitLod", float32) ++
       sparseDref("OpImageSparseSampleDrefImplicitLod") ++
       sparseResult("OpImageSparseSampleDrefExplicitLod", texelScalar, scalarTexelQuote) ++
       sampledImageOperand("OpImageSparseSampleDrefExplicitLod", proj = false) ++
-      sparseCoordinate("OpImageSparseSampleDrefExplicitLod", float32, coordinateFloatQuoteText) ++
+      sparseCoordinate("OpImageSparseSampleDrefExplicitLod", float32) ++
       sparseDref("OpImageSparseSampleDrefExplicitLod") ++
       Vector(
         rule(
@@ -720,54 +735,28 @@ object SPIRVRulesL2Image {
     (
       "ImageOperands.Bias",
       "ImageOperands",
-      imageMask("Bias", 0, Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
-      Citation.core(
-        maskSection,
-        "",
-        "It must be a 32-bit floating-point type scalar using the IEEE 754 encoding."
-      )
+      maskHalfOr("Bias", 0, Vector(TypeClass.Floating), Vector(1L)),
+      Citation.halfFloatFetch("floating-point type (incl. 16-bit OpTypeFloat) scalar")
     ),
     (
       "ImageOperands.Lod",
       "ImageOperands",
-      imageMask(
-        "Lod",
-        0,
-        Vector(TypeCheck.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(1L), Vector(32L)))
-      ),
-      Citation.core(
-        maskSection,
-        "",
-        "For sampling operations, it must be a 32-bit floating-point type scalar using the IEEE 754 encoding. For fetch operations, it must be a 32-bit integer type scalar."
+      maskHalfOr("Lod", 0, Vector(TypeClass.Floating, TypeClass.Integer), Vector(1L)),
+      Citation.halfFloatFetch(
+        "For sampling operations, it must be a floating-point type (incl. 16-bit OpTypeFloat) scalar."
       )
     ),
     (
       "ImageOperands.Grad.Dx",
       "ImageOperands",
-      imageMask(
-        "Grad",
-        0,
-        Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
-      ),
-      Citation.core(
-        maskSection,
-        "",
-        "They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding."
-      )
+      maskHalfOr("Grad", 0, Vector(TypeClass.Floating), Vector.empty[Long]),
+      Citation.halfFloatFetch("incl. 16-bit OpTypeFloat")
     ),
     (
       "ImageOperands.Grad.Dy",
       "ImageOperands",
-      imageMask(
-        "Grad",
-        1,
-        Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
-      ),
-      Citation.core(
-        maskSection,
-        "",
-        "They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding."
-      )
+      maskHalfOr("Grad", 1, Vector(TypeClass.Floating), Vector.empty[Long]),
+      Citation.halfFloatFetch("incl. 16-bit OpTypeFloat")
     ),
     (
       "ImageOperands.ConstOffset",
@@ -822,12 +811,8 @@ object SPIRVRulesL2Image {
     (
       "ImageOperands.MinLod",
       "ImageOperands",
-      imageMask("MinLod", 0, Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
-      Citation.core(
-        maskSection,
-        "",
-        "It must be a 32-bit floating-point type scalar using the IEEE 754 encoding."
-      )
+      maskHalfOr("MinLod", 0, Vector(TypeClass.Floating), Vector(1L)),
+      Citation.halfFloatFetch("floating-point type (incl. 16-bit OpTypeFloat) scalar")
     ),
     (
       "ImageOperands.MakeTexelAvailable",

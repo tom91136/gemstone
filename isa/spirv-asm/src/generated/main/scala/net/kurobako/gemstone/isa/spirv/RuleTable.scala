@@ -17,16 +17,17 @@ object RuleTable {
     l2RelationalInteger_0 ++ l2RelationalInteger_1 ++ l2RelationalFloating_0 ++ l2RelationalFloating_1 ++
     l2RelationalFloating_2 ++ l2RelationalLogical_0 ++ l2RelationalLogical_1 ++ l2RelationalLogical_2 ++ l2Bit_0 ++
     l2Bit_1 ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands_0 ++ l2MemoryOperands_1 ++ l2ConstantComposite ++
-    l2ControlFlow ++ l2Function ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
-    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
-    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
-    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
-    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
-    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
-    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
-    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
-    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
-    extendedOpenCL_16
+    l2ControlFlow ++ l2Function ++ imageQueries ++ imageSampling_0 ++ imageSampling_1 ++ imageSampling_2 ++
+    imageFetchGather_0 ++ imageFetchGather_1 ++ imageSparse_0 ++ imageSparse_1 ++ imageSparse_2 ++ imageSparse_3 ++
+    explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++
+    l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++
+    l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++ extendedGlsl ++
+    extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++ extendedGlslOperands_3 ++
+    extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++ extendedGlslOperands_7 ++
+    extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++
+    extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++
+    extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++
+    extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++ extendedOpenCL_16
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -186,46 +187,86 @@ object RuleTable {
     Rule(
       "ImageOperands.Bias",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(
-        ImageOperands.Bias,
-        0,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L)))
-      ),
+      Predicate.AnyOf(Vec(
+        Predicate.MaskParameter(
+          ImageOperands.Bias,
+          0,
+          Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L)))
+        ),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.MaskParameter(
+            ImageOperands.Bias,
+            0,
+            Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(16L)))
+          )
+        ))
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit floating-point type scalar using the IEEE 754 encoding.\""
+      "SPV_AMD_gpu_shader_half_float_fetch: \"floating-point type (incl. 16-bit OpTypeFloat) scalar\""
     ),
     Rule(
       "ImageOperands.Lod",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(
-        ImageOperands.Lod,
-        0,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec(32L)))
-      ),
+      Predicate.AnyOf(Vec(
+        Predicate.MaskParameter(
+          ImageOperands.Lod,
+          0,
+          Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec(32L)))
+        ),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.MaskParameter(
+            ImageOperands.Lod,
+            0,
+            Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(16L)))
+          )
+        ))
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"For sampling operations, it must be a 32-bit floating-point type scalar using the IEEE 754 encoding. For fetch operations, it must be a 32-bit integer type scalar.\""
+      "SPV_AMD_gpu_shader_half_float_fetch: \"For sampling operations, it must be a floating-point type (incl. 16-bit OpTypeFloat) scalar.\""
     ),
     Rule(
       "ImageOperands.Grad.Dx",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(
-        ImageOperands.Grad,
-        0,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
-      ),
+      Predicate.AnyOf(Vec(
+        Predicate.MaskParameter(
+          ImageOperands.Grad,
+          0,
+          Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
+        ),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.MaskParameter(
+            ImageOperands.Grad,
+            0,
+            Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L)))
+          )
+        ))
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding.\""
+      "SPV_AMD_gpu_shader_half_float_fetch: \"incl. 16-bit OpTypeFloat\""
     ),
     Rule(
       "ImageOperands.Grad.Dy",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(
-        ImageOperands.Grad,
-        1,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
-      ),
+      Predicate.AnyOf(Vec(
+        Predicate.MaskParameter(
+          ImageOperands.Grad,
+          1,
+          Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
+        ),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.MaskParameter(
+            ImageOperands.Grad,
+            1,
+            Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L)))
+          )
+        ))
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding.\""
+      "SPV_AMD_gpu_shader_half_float_fetch: \"incl. 16-bit OpTypeFloat\""
     ),
     Rule(
       "ImageOperands.ConstOffset",
@@ -233,7 +274,7 @@ object RuleTable {
       Predicate.MaskParameter(
         ImageOperands.ConstOffset,
         0,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L)), MaskParameterCheck.Constant)
+        Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L)), TypeCheck.Constant)
       ),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be an <id> of a constant instruction with a 32-bit scalar or vector integer type.\""
@@ -244,7 +285,7 @@ object RuleTable {
       Predicate.MaskParameter(
         ImageOperands.Offset,
         0,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L)))
+        Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L)))
       ),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit scalar or vector of integer type.\""
@@ -255,7 +296,7 @@ object RuleTable {
       Predicate.MaskParameter(
         ImageOperands.ConstOffsets,
         0,
-        Vec(MaskParameterCheck.ArrayOf(Vec(TypeClass.Integer), 2L, 4L, Vec(32L)), MaskParameterCheck.Constant)
+        Vec(TypeCheck.ArrayOf(Vec(TypeClass.Integer), 2L, 4L, Vec(32L)), TypeCheck.Constant)
       ),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"Offsets must be an <id> of a constant instruction making an array of size four of vectors of two 32-bits integer components.\""
@@ -263,36 +304,42 @@ object RuleTable {
     Rule(
       "ImageOperands.Sample",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(
-        ImageOperands.Sample,
-        0,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L)))
-      ),
+      Predicate.MaskParameter(ImageOperands.Sample, 0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L)))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit integer type scalar.\""
     ),
     Rule(
       "ImageOperands.MinLod",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(
-        ImageOperands.MinLod,
-        0,
-        Vec(MaskParameterCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L)))
-      ),
+      Predicate.AnyOf(Vec(
+        Predicate.MaskParameter(
+          ImageOperands.MinLod,
+          0,
+          Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L)))
+        ),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.MaskParameter(
+            ImageOperands.MinLod,
+            0,
+            Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(16L)))
+          )
+        ))
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit floating-point type scalar using the IEEE 754 encoding.\""
+      "SPV_AMD_gpu_shader_half_float_fetch: \"floating-point type (incl. 16-bit OpTypeFloat) scalar\""
     ),
     Rule(
       "ImageOperands.MakeTexelAvailable",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(ImageOperands.MakeTexelAvailable, 0, Vec(MaskParameterCheck.Scope)),
+      Predicate.MaskParameter(ImageOperands.MakeTexelAvailable, 0, Vec(TypeCheck.Scope)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"A following operand is the memory scope that controls the availability operation.\""
     ),
     Rule(
       "ImageOperands.MakeTexelVisible",
       Rule.Target.Kind(OperandKind.ImageOperands),
-      Predicate.MaskParameter(ImageOperands.MakeTexelVisible, 0, Vec(MaskParameterCheck.Scope)),
+      Predicate.MaskParameter(ImageOperands.MakeTexelVisible, 0, Vec(TypeCheck.Scope)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"A following operand is the memory scope that controls the visibility operation.\""
     )
@@ -2123,9 +2170,15 @@ object RuleTable {
     Rule(
       "OpImageSampleImplicitLod.Coordinate",
       Rule.Target.Operand("OpImageSampleImplicitLod", 3, "Coordinate", OperandQuantifier.One),
-      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
       Environments.All,
-      "SPIR-V 1.6 rev 8, OpImageSampleImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     )
   )
 
@@ -4850,6 +4903,1121 @@ object RuleTable {
       Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.9, OpFunctionCall: \"Argument N is the object to copy to parameter N of Function.\""
+    )
+  )
+
+  private def imageQueries: Vec[Rule] = Vec(
+    Rule(
+      "OpImageQueryFormat.IdResultType",
+      Rule.Target.Operand("OpImageQueryFormat", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryFormat: \"Result Type must be a scalar integer type.\""
+    ),
+    Rule(
+      "OpImageQueryFormat.Image",
+      Rule.Target.Operand("OpImageQueryFormat", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryFormat: \"Image must be an object whose type is OpTypeImage.\""
+    ),
+    Rule(
+      "OpImageQueryOrder.IdResultType",
+      Rule.Target.Operand("OpImageQueryOrder", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryOrder: \"Result Type must be a scalar integer type.\""
+    ),
+    Rule(
+      "OpImageQueryOrder.Image",
+      Rule.Target.Operand("OpImageQueryOrder", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryOrder: \"Image must be an object whose type is OpTypeImage.\""
+    ),
+    Rule(
+      "OpImageQuerySize.IdResultType",
+      Rule.Target.Operand("OpImageQuerySize", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQuerySize: \"Result Type must be an integer type scalar or vector.\""
+    ),
+    Rule(
+      "OpImageQuerySize.Image",
+      Rule.Target.Operand("OpImageQuerySize", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L, 4L, 5L), Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQuerySize: \"Image must be an object whose type is OpTypeImage. Its Dim operand must be one of those listed under Result Type, above.\""
+    ),
+    Rule(
+      "OpImageQuerySize.Image.MSOrSampled",
+      Rule.Target.Operand("OpImageQuerySize", 2, "Image", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Image(false, Vec(0L, 1L, 2L, 3L), Vec.empty, Vec.empty, Vec.empty, false),
+        Predicate.AnyOf(Vec(
+          Predicate.Image(false, Vec.empty, Vec.empty, Vec(1L), Vec.empty, false),
+          Predicate.Image(false, Vec.empty, Vec(0L, 2L), Vec.empty, Vec.empty, false)
+        ))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQuerySize: \"Additionally, if its Dim is 1D, 2D, 3D, or Cube, it must also have either an MS of 1 or a Sampled of 0 or 2.\""
+    ),
+    Rule(
+      "OpImageQueryLod.IdResultType",
+      Rule.Target.Operand("OpImageQueryLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryLod: \"Result Type must be a two-component floating-point type vector.\""
+    ),
+    Rule(
+      "OpImageQueryLod.SampledImage",
+      Rule.Target.Operand("OpImageQueryLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryLod: \"Sampled Image must be an object whose type is OpTypeSampledImage. Its OpTypeImage Dim operand must be one of 1D, 2D, 3D, or Cube, and its MS must be 0.\""
+    ),
+    Rule(
+      "OpImageQueryLod.Coordinate",
+      Rule.Target.Operand("OpImageQueryLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+    ),
+    Rule(
+      "OpImageQueryLevels.IdResultType",
+      Rule.Target.Operand("OpImageQueryLevels", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryLevels: \"Result Type must be a scalar integer type.\""
+    ),
+    Rule(
+      "OpImageQueryLevels.Image",
+      Rule.Target.Operand("OpImageQueryLevels", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQueryLevels: \"Image must be an object whose type is OpTypeImage. Its Dim operand must be one of 1D, 2D, 3D, or Cube, and its MS must be 0.\""
+    ),
+    Rule(
+      "OpImageQuerySamples.IdResultType",
+      Rule.Target.Operand("OpImageQuerySamples", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQuerySamples: \"Result Type must be a scalar integer type.\""
+    ),
+    Rule(
+      "OpImageQuerySamples.Image",
+      Rule.Target.Operand("OpImageQuerySamples", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(1L), Vec.empty, Vec(1L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQuerySamples: \"Image must be an object whose type is OpTypeImage. Its Dim operand must be one of 2D and MS of 1.\""
+    )
+  )
+
+  private def imageSampling_0: Vec[Rule] = Vec(
+    Rule(
+      "OpImageSampleImplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSampleImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleImplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleExplicitLod.IdResultType.Components",
+      Rule.Target.Operand("OpImageSampleExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleExplicitLod: \"Result Type must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSampleExplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleExplicitLod: \"Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageSampleExplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleExplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleExplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleExplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSampleExplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSampleExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSampleExplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSampleExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleExplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleExplicitLod.Coordinate.Kernel",
+      Rule.Target.Operand("OpImageSampleExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.HasCapability(Capability.Kernel.toLong)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleExplicitLod: \"Unless the Kernel capability is declared, it must be floating point.\""
+    ),
+    Rule(
+      "OpImageSampleDrefImplicitLod.IdResultType.Class",
+      Rule.Target.Operand("OpImageSampleDrefImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefImplicitLod: \"Result Type must be a scalar of integer type or floating-point type.\""
+    ),
+    Rule(
+      "OpImageSampleDrefImplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleDrefImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefImplicitLod: \"It must be the same as Sampled Type of the underlying OpTypeImage.\""
+    ),
+    Rule(
+      "OpImageSampleDrefImplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleDrefImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefImplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleDrefImplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleDrefImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefImplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSampleDrefImplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSampleDrefImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSampleDrefImplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSampleDrefImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefImplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleDrefImplicitLod.Dref.Value",
+      Rule.Target.Operand("OpImageSampleDrefImplicitLod", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefImplicitLod: \"It must be a 32-bit floating-point type scalar.\""
+    ),
+    Rule(
+      "OpImageSampleDrefExplicitLod.IdResultType.Class",
+      Rule.Target.Operand("OpImageSampleDrefExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefExplicitLod: \"Result Type must be a scalar of integer type or floating-point type.\""
+    )
+  )
+
+  private def imageSampling_1: Vec[Rule] = Vec(
+    Rule(
+      "OpImageSampleDrefExplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleDrefExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefExplicitLod: \"It must be the same as Sampled Type of the underlying OpTypeImage.\""
+    ),
+    Rule(
+      "OpImageSampleDrefExplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleDrefExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefExplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleDrefExplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleDrefExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefExplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSampleDrefExplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSampleDrefExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSampleDrefExplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSampleDrefExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefExplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleDrefExplicitLod.Dref.Value",
+      Rule.Target.Operand("OpImageSampleDrefExplicitLod", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefExplicitLod: \"It must be a 32-bit floating-point type scalar.\""
+    ),
+    Rule(
+      "OpImageSampleProjImplicitLod.IdResultType.Components",
+      Rule.Target.Operand("OpImageSampleProjImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjImplicitLod: \"Result Type must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSampleProjImplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleProjImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjImplicitLod: \"Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageSampleProjImplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleProjImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjImplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleProjImplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleProjImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 4L), Vec.empty, Vec(0L), Vec(0L), false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjImplicitLod: \"The Dim operand of the underlying OpTypeImage must be 1D, 2D, 3D, or Rect, and the Arrayed and MS operands must be 0.\""
+    ),
+    Rule(
+      "OpImageSampleProjImplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSampleProjImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSampleProjImplicitLod.Coordinate.ProjDimensions",
+      Rule.Target.Operand("OpImageSampleProjImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 1),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjImplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleProjExplicitLod.IdResultType.Components",
+      Rule.Target.Operand("OpImageSampleProjExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjExplicitLod: \"Result Type must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSampleProjExplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleProjExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjExplicitLod: \"Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageSampleProjExplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleProjExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjExplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleProjExplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleProjExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 4L), Vec.empty, Vec(0L), Vec(0L), false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjExplicitLod: \"The Dim operand of the underlying OpTypeImage must be 1D, 2D, 3D, or Rect, and the Arrayed and MS operands must be 0.\""
+    )
+  )
+
+  private def imageSampling_2: Vec[Rule] = Vec(
+    Rule(
+      "OpImageSampleProjExplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSampleProjExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSampleProjExplicitLod.Coordinate.ProjDimensions",
+      Rule.Target.Operand("OpImageSampleProjExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 1),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjExplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefImplicitLod.IdResultType.Class",
+      Rule.Target.Operand("OpImageSampleProjDrefImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefImplicitLod: \"Result Type must be a scalar of integer type or floating-point type.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefImplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleProjDrefImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefImplicitLod: \"It must be the same as Sampled Type of the underlying OpTypeImage.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefImplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleProjDrefImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefImplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefImplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleProjDrefImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 4L), Vec.empty, Vec(0L), Vec(0L), false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefImplicitLod: \"The Dim operand of the underlying OpTypeImage must be 1D, 2D, 3D, or Rect, and the Arrayed and MS operands must be 0.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefImplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSampleProjDrefImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefImplicitLod.Coordinate.ProjDimensions",
+      Rule.Target.Operand("OpImageSampleProjDrefImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 1),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefImplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefImplicitLod.Dref.Value",
+      Rule.Target.Operand("OpImageSampleProjDrefImplicitLod", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefImplicitLod: \"must be a 32-bit floating-point type scalar\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefExplicitLod.IdResultType.Class",
+      Rule.Target.Operand("OpImageSampleProjDrefExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefExplicitLod: \"Result Type must be a scalar of integer type or floating-point type.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefExplicitLod.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageSampleProjDrefExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefExplicitLod: \"It must be the same as Sampled Type of the underlying OpTypeImage.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefExplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSampleProjDrefExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefExplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefExplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSampleProjDrefExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 4L), Vec.empty, Vec(0L), Vec(0L), false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefExplicitLod: \"The Dim operand of the underlying OpTypeImage must be 1D, 2D, 3D, or Rect, and the Arrayed and MS operands must be 0.\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefExplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSampleProjDrefExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefExplicitLod.Coordinate.ProjDimensions",
+      Rule.Target.Operand("OpImageSampleProjDrefExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 1),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefExplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSampleProjDrefExplicitLod.Dref.Value",
+      Rule.Target.Operand("OpImageSampleProjDrefExplicitLod", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefExplicitLod: \"must be a 32-bit floating-point type scalar\""
+    )
+  )
+
+  private def imageFetchGather_0: Vec[Rule] = Vec(
+    Rule(
+      "OpImageFetch.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageFetch", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageFetch: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageGather.IdResultType.Components",
+      Rule.Target.Operand("OpImageGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageGather: \"Result Type must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageGather.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageGather: \"Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageGather.SampledImage.Class",
+      Rule.Target.Operand("OpImageGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageGather: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageGather.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(1L, 3L, 4L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageGather: \"Its OpTypeImage must have a Dim of 2D, Cube, or Rect. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageGather.Coordinate",
+      Rule.Target.Operand("OpImageGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+    ),
+    Rule(
+      "OpImageGather.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageGather: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageGather.Component",
+      Rule.Target.Operand("OpImageGather", 4, "Component", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageGather: \"It must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpImageDrefGather.IdResultType.Components",
+      Rule.Target.Operand("OpImageDrefGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"Result Type must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageDrefGather.IdResultType.SampledType",
+      Rule.Target.Operand("OpImageDrefGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ComponentOfImage(valueIndex = -1, imageIndex = 2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid).\""
+    ),
+    Rule(
+      "OpImageDrefGather.SampledImage.Class",
+      Rule.Target.Operand("OpImageDrefGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageDrefGather.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageDrefGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(1L, 3L, 4L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"Its OpTypeImage must have a Dim of 2D, Cube, or Rect. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageDrefGather.Coordinate",
+      Rule.Target.Operand("OpImageDrefGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+    ),
+    Rule(
+      "OpImageDrefGather.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageDrefGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageDrefGather.Dref",
+      Rule.Target.Operand("OpImageDrefGather", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"It must be a 32-bit floating-point type scalar.\""
+    ),
+    Rule(
+      "OpImageRead.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageRead", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageRead: \"as needed by the definition of Image\""
+    )
+  )
+
+  private def imageFetchGather_1: Vec[Rule] = Vec(
+    Rule(
+      "OpImageWrite.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageWrite", 1, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 0, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageWrite: \"as needed by the definition of Image\""
+    )
+  )
+
+  private def imageSparse_0: Vec[Rule] = Vec(
+    Rule(
+      "OpImageSparseSampleImplicitLod.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseSampleImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleImplicitLod: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "OpImageSparseSampleImplicitLod.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseSampleImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleImplicitLod: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseSampleImplicitLod.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseSampleImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleImplicitLod: \"The second member must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSparseSampleImplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSparseSampleImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleImplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSparseSampleImplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSparseSampleImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleImplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSparseSampleImplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSparseSampleImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSparseSampleImplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseSampleImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleImplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"The second member must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSparseSampleExplicitLod.Coordinate.Kernel",
+      Rule.Target.Operand("OpImageSparseSampleExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.HasCapability(Capability.Kernel.toLong)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"Unless the Kernel capability is declared, it must be floating point.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"Result Type must be an OpTypeStruct with two members.\""
+    )
+  )
+
+  private def imageSparse_1: Vec[Rule] = Vec(
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"The second member must be a scalar of integer type or floating-point type.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefImplicitLod.Dref.Value",
+      Rule.Target.Operand("OpImageSparseSampleDrefImplicitLod", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"It must be a 32-bit floating-point type scalar.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"The second member must be a scalar of integer type or floating-point type.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.SampledImage.Class",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(0L, 1L, 2L, 3L, 4L, 6L), Vec.empty, Vec(0L), Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0.\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.Coordinate.Type",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.Float16ImageAMD.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSparseSampleDrefExplicitLod.Dref.Value",
+      Rule.Target.Operand("OpImageSparseSampleDrefExplicitLod", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"It must be a 32-bit floating-point type scalar.\""
+    ),
+    Rule(
+      "OpImageSparseFetch.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseFetch", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseFetch: \"Result Type must be an OpTypeStruct with two members.\""
+    )
+  )
+
+  private def imageSparse_2: Vec[Rule] = Vec(
+    Rule(
+      "OpImageSparseFetch.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseFetch", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseFetch: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseFetch.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseFetch", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseFetch: \"The second member must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSparseFetch.Image.NotCube",
+      Rule.Target.Operand("OpImageSparseFetch", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 4L, 5L, 6L), Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseFetch: \"Image must be an object whose type is OpTypeImage. Its Dim operand must not be Cube.\""
+    ),
+    Rule(
+      "OpImageSparseFetch.Coordinate",
+      Rule.Target.Operand("OpImageSparseFetch", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseFetch: \"Coordinate must be a 32-bit scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpImageSparseFetch.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseFetch", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseFetch: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSparseGather.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "OpImageSparseGather.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseGather.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"The second member must be a vector of four components of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSparseGather.SampledImage.Class",
+      Rule.Target.Operand("OpImageSparseGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSparseGather.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSparseGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(1L, 3L, 4L), Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"Its OpTypeImage must have a Dim of 2D, Cube, or Rect.\""
+    ),
+    Rule(
+      "OpImageSparseGather.Coordinate",
+      Rule.Target.Operand("OpImageSparseGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+    ),
+    Rule(
+      "OpImageSparseGather.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSparseGather.Component",
+      Rule.Target.Operand("OpImageSparseGather", 4, "Component", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseGather: \"It must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpImageSparseDrefGather.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseDrefGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "OpImageSparseDrefGather.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseDrefGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseDrefGather.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseDrefGather", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(4L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"The second member must be a vector of four components of floating-point type or integer type.\""
+    )
+  )
+
+  private def imageSparse_3: Vec[Rule] = Vec(
+    Rule(
+      "OpImageSparseDrefGather.SampledImage.Class",
+      Rule.Target.Operand("OpImageSparseDrefGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"Sampled Image must be an object whose type is OpTypeSampledImage.\""
+    ),
+    Rule(
+      "OpImageSparseDrefGather.SampledImage.Constraints",
+      Rule.Target.Operand("OpImageSparseDrefGather", 2, "Sampled Image", OperandQuantifier.One),
+      Predicate.Image(true, Vec(1L, 3L, 4L), Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"Its OpTypeImage must have a Dim of 2D, Cube, or Rect.\""
+    ),
+    Rule(
+      "OpImageSparseDrefGather.Coordinate",
+      Rule.Target.Operand("OpImageSparseDrefGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+    ),
+    Rule(
+      "OpImageSparseDrefGather.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseDrefGather", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"as needed by the definition of Sampled Image\""
+    ),
+    Rule(
+      "OpImageSparseDrefGather.Dref",
+      Rule.Target.Operand("OpImageSparseDrefGather", 4, "Dref", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, 32L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseDrefGather: \"It must be a 32-bit floating-point type scalar.\""
+    ),
+    Rule(
+      "OpImageSparseTexelsResident.IdResultType",
+      Rule.Target.Operand("OpImageSparseTexelsResident", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: \"Result Type must be a Boolean type scalar.\""
+    ),
+    Rule(
+      "OpImageSparseRead.IdResultType.Struct",
+      Rule.Target.Operand("OpImageSparseRead", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "OpImageSparseRead.IdResultType.ResidencyCode",
+      Rule.Target.Operand("OpImageSparseRead", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"type must be an integer type scalar\""
+    ),
+    Rule(
+      "OpImageSparseRead.IdResultType.Texel",
+      Rule.Target.Operand("OpImageSparseRead", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(1, Vec(TypeCheck.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec.empty))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"The second member must be a scalar or vector of floating-point type or integer type.\""
+    ),
+    Rule(
+      "OpImageSparseRead.Image",
+      Rule.Target.Operand("OpImageSparseRead", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec(2L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"Image must be an object whose type is OpTypeImage with a Sampled operand of 2.\""
+    ),
+    Rule(
+      "OpImageSparseRead.Image.NotSubpass",
+      Rule.Target.Operand("OpImageSparseRead", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec(0L, 1L, 2L, 3L, 4L, 5L), Vec.empty, Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"The Image Dim operand must not be SubpassData.\""
+    ),
+    Rule(
+      "OpImageSparseRead.Coordinate",
+      Rule.Target.Operand("OpImageSparseRead", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type.\""
+    ),
+    Rule(
+      "OpImageSparseRead.Coordinate.Dimensions",
+      Rule.Target.Operand("OpImageSparseRead", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+        Predicate.ImageCoordinateAtLeast(imageIndex = 2, extra = 0)
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"as needed by the definition of Image\""
     )
   )
 
