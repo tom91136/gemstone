@@ -34,6 +34,16 @@ if("${MODULE_NAME_LOWER}" IN_LIST CONFORMANCE_OPENCL_RELEASE_CATEGORIES)
 endif()
 target_link_libraries(${${MODULE_NAME}_OUT} Catch2::Catch2 conformance_device)
 set_target_properties(${${MODULE_NAME}_OUT} PROPERTIES OUTPUT_NAME "opencl_cts_${MODULE_NAME_LOWER}")]=])
+patch_exact("${staging}/test_common/harness/typeWrappers.cpp"
+  [=[#if defined(__APPLE__)
+#define kPageSize 4096
+#include <sys/mman.h>
+#include <stdlib.h>]=]
+  [=[#if defined(__APPLE__)
+#define kPageSize (getpagesize())
+#include <sys/mman.h>
+#include <unistd.h>
+#include <stdlib.h>]=])
 commit_staged_source("${staging}" "${staged_source}")
 
 set(CL_INCLUDE_DIR "${opencl_headers_SOURCE_DIR}")
