@@ -39,6 +39,7 @@ object PlatformBenchmarks {
     Entry("hip-cloverleaf-flux", Some(Platform.Amdgpu), HIPCloverleafFluxBenchmark.benchmark),
     Entry("journal-inspection", None, JournalInspectionBenchmark.benchmark),
     Entry("session-memory", None, SessionMemoryBenchmark.benchmark),
+    Entry("host-memory", None, HostMemoryBenchmark.benchmark),
     Entry("rpc-roundtrip", None, RPCRoundTripBenchmark.benchmark)
   )
 
