@@ -1,5 +1,6 @@
 #include <climits>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -169,4 +170,41 @@ TEST_CASE("cuda core: a repeated host registration is reported as such", "[cuda]
   REQUIRE(cuMemHostUnregister(pointer) == CUDA_SUCCESS);
   REQUIRE(cuMemHostRegister_v2(pointer, size, CU_MEMHOSTREGISTER_DEVICEMAP) == CUDA_SUCCESS);
   CHECK(cuMemHostUnregister(pointer) == CUDA_SUCCESS);
+}
+
+TEST_CASE("cuda core: a module's globals share one allocation", "[cuda][core-cudadrv]") {
+  initialise();
+  CUmodule module = nullptr;
+  REQUIRE(cuModuleLoadData(&module, SupportedPtx) == CUDA_SUCCESS);
+  const auto allocations = fixture.allocationCount();
+  fixture.describeGlobal("probe_first", 4);
+  fixture.describeGlobal("probe_second", 8);
+  fixture.expectGlobalBinding("probe_first", 0, {});
+  fixture.expectGlobalBinding("probe_second", 256, {});
+  CUdeviceptr first = 0;
+  CUdeviceptr second = 0;
+  size_t firstBytes = 0;
+  size_t secondBytes = 0;
+  REQUIRE(cuModuleGetGlobal_v2(&first, &firstBytes, module, "probe_first") == CUDA_SUCCESS);
+  REQUIRE(cuModuleGetGlobal_v2(&second, &secondBytes, module, "probe_second") == CUDA_SUCCESS);
+  CHECK(firstBytes == 4);
+  CHECK(secondBytes == 8);
+  CHECK(second - first == 256);
+  CHECK(fixture.allocationCount() == allocations + 1);
+  CUdeviceptr base = 0;
+  size_t extent = 0;
+  REQUIRE(cuMemGetAddressRange_v2(&base, &extent, first) == CUDA_SUCCESS);
+  CHECK(base == first);
+  CHECK(extent == 4);
+  REQUIRE(cuMemGetAddressRange_v2(&base, &extent, second) == CUDA_SUCCESS);
+  CHECK(base == second);
+  CHECK(extent == 8);
+  uint64_t start = 0;
+  REQUIRE(cuPointerGetAttribute(&start, CU_POINTER_ATTRIBUTE_RANGE_START_ADDR, second) == CUDA_SUCCESS);
+  CHECK(start == second);
+  uint64_t size = 0;
+  REQUIRE(cuPointerGetAttribute(&size, CU_POINTER_ATTRIBUTE_RANGE_SIZE, second) == CUDA_SUCCESS);
+  CHECK(size == 8);
+  REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
+  CHECK(fixture.allocationCount() == allocations);
 }

@@ -1160,9 +1160,10 @@ CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
     address = nextDeviceAddress;
     nextDeviceAddress += span;
   }
-  auto id = bindAllocation(span, address, false, AllocationKind::Device);
-  if (!id && span != bytes) id = bindAllocation(bytes, address, false, AllocationKind::Device);
-  if (!id) return CUDA_ERROR_UNKNOWN;
+  gemstone::execution::Error failure;
+  auto id = bindAllocation(span, address, false, AllocationKind::Device, &failure);
+  if (!id && span != bytes) id = bindAllocation(bytes, address, false, AllocationKind::Device, &failure);
+  if (!id) return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
   if (const auto status = trackPointer(address, bytes, *id, module, AllocationKind::Device); status != CUDA_SUCCESS) {
     (void)releaseAllocation(*id);
     return status;
@@ -1700,8 +1701,14 @@ template <class T> CUresult memset2D(CUdeviceptr destination, size_t pitch, T va
 struct Global {
   std::string name;
   CUdeviceptr address{};
+  size_t size{};
+};
+
+struct GlobalRegion {
+  CUdeviceptr address{};
   uint64_t allocation{};
   size_t size{};
+  size_t used{};
 };
 
 std::atomic<uint32_t> moduleSerials{0};
@@ -1719,7 +1726,39 @@ struct Module {
   std::recursive_mutex loadMutex;
   std::mutex mutex;
   std::vector<std::unique_ptr<Global>> globals;
+  std::vector<GlobalRegion> globalRegions;
 };
+
+constexpr size_t GlobalRegionBytes = 1 << 16;
+constexpr size_t GlobalAlignment = 256;
+
+CUresult allocateGlobal(Module &owner, size_t size, CUdeviceptr *address, size_t *offset, size_t *regionIndex) {
+  const size_t aligned = (size + GlobalAlignment - 1) & ~(GlobalAlignment - 1);
+  for (size_t index = 0; index < owner.globalRegions.size(); ++index) {
+    auto &region = owner.globalRegions[index];
+    if (region.size - region.used < aligned) continue;
+    *address = region.address + region.used;
+    *offset = region.used;
+    *regionIndex = index;
+    region.used += aligned;
+    return CUDA_SUCCESS;
+  }
+  GlobalRegion region;
+  region.size = std::max(GlobalRegionBytes, aligned);
+  if (const auto status = allocate(&region.address, region.size, &owner); status != CUDA_SUCCESS) return status;
+  const auto binding = pointerBinding(region.address);
+  if (!binding) {
+    (void)cuMemFree_v2(region.address);
+    return CUDA_ERROR_UNKNOWN;
+  }
+  region.allocation = binding->allocation;
+  region.used = aligned;
+  *address = region.address;
+  *offset = 0;
+  *regionIndex = owner.globalRegions.size();
+  owner.globalRegions.push_back(region);
+  return CUDA_SUCCESS;
+}
 
 struct Function {
   // PTX has virtual registers; use one synthetic allocation unit when no
@@ -1740,6 +1779,24 @@ struct Function {
 };
 
 std::vector<std::unique_ptr<Module>> modules;
+
+std::optional<std::pair<CUdeviceptr, size_t>> moduleGlobalRange(CUdeviceptr pointer) {
+  std::vector<Module *> snapshot;
+  {
+    const std::scoped_lock lock(stateMutex);
+    for (const auto &module : modules)
+      snapshot.push_back(module.get());
+  }
+  for (auto *module : snapshot) {
+    const std::scoped_lock lock(module->mutex);
+    if (const auto global = module->globals | find_cref([pointer](const auto &value) {
+                              return pointer >= value->address && pointer - value->address < value->size;
+                            }))
+      return std::pair{global->get()->address, global->get()->size};
+  }
+  return std::nullopt;
+}
+
 std::vector<std::unique_ptr<Function>> functions;
 
 constexpr std::array<uint16_t, 33> ToolsDomainCallbackCounts{0, 8,  105, 18, 5,  5, 877, 1024, 13, 4, 3,  4, 8, 11, 3,  14, 7,
@@ -5419,6 +5476,11 @@ CUresult cuMemGetInfo(unsigned int *freeBytes, unsigned int *totalBytes) {
 }
 
 CUresult cuMemGetAddressRange_v2(CUdeviceptr *base, size_t *size, CUdeviceptr pointer) {
+  if (const auto global = moduleGlobalRange(pointer)) {
+    if (base) *base = global->first;
+    if (size) *size = global->second;
+    return CUDA_SUCCESS;
+  }
   const auto allocation = pointerMetadata(pointer);
   if (!allocation) return CUDA_ERROR_INVALID_VALUE;
   if (base) *base = allocation->base;
@@ -5627,9 +5689,17 @@ CUresult cuPointerGetAttribute(void *data, CUpointer_attribute attribute, CUdevi
     case CU_POINTER_ATTRIBUTE_ACCESS_FLAGS:
       *static_cast<unsigned *>(data) = CU_POINTER_ATTRIBUTE_ACCESS_FLAG_READWRITE;
       return CUDA_SUCCESS;
-    case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR:
+    case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR: {
+      const auto global = moduleGlobalRange(pointer);
+      *static_cast<uint64_t *>(data) = global ? global->first : metadata.base;
+      return CUDA_SUCCESS;
+    }
+    case CU_POINTER_ATTRIBUTE_RANGE_SIZE: {
+      const auto global = moduleGlobalRange(pointer);
+      *static_cast<uint64_t *>(data) = global ? global->second : metadata.size;
+      return CUDA_SUCCESS;
+    }
     case CU_POINTER_ATTRIBUTE_MAPPING_BASE_ADDR: *static_cast<uint64_t *>(data) = metadata.base; return CUDA_SUCCESS;
-    case CU_POINTER_ATTRIBUTE_RANGE_SIZE:
     case CU_POINTER_ATTRIBUTE_MAPPING_SIZE: *static_cast<uint64_t *>(data) = metadata.size; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_BUFFER_ID:
     case CU_POINTER_ATTRIBUTE_MEMORY_BLOCK_ID: *static_cast<uint64_t *>(data) = metadata.id; return CUDA_SUCCESS;
@@ -6583,13 +6653,15 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
       if (const auto found = *managedGlobals | find_cref([name](const auto &entry) { return std::strcmp(entry.name, name) == 0; }))
         managed = &found->get();
     void *managedHost = nullptr;
+    size_t offset = 0;
+    size_t regionIndex = 0;
     auto status = CUDA_SUCCESS;
     if (managed) {
       if (managed->size > size) status = CUDA_ERROR_INVALID_VALUE;
       else status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false);
       address = reinterpret_cast<CUdeviceptr>(managedHost);
     } else {
-      status = allocate(&address, static_cast<size_t>(size), owner);
+      status = allocateGlobal(*owner, static_cast<size_t>(size), &address, &offset, &regionIndex);
     }
     if (status == CUDA_SUCCESS && !initial.empty()) status = cuMemcpyHtoD_v2(address, initial.data(), initial.size());
 
@@ -6598,24 +6670,30 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
                        && client->call(BindProgramGlobal{.program = ProgramId{static_cast<int64_t>(owner->program)},
                                                          .name = {name},
                                                          .allocation = AllocationId{static_cast<int64_t>(binding->allocation)},
-                                                         .offset = {0}});
+                                                         .offset = {static_cast<int64_t>(offset)}});
     if (binding) invalidateBuilds(*owner);
     if (!bound) {
-      if (managedHost) (void)freeMirror(reinterpret_cast<uintptr_t>(managedHost));
-      else if (address != 0) (void)cuMemFree_v2(address);
+      if (managedHost) {
+        (void)freeMirror(reinterpret_cast<uintptr_t>(managedHost));
+      } else if (address != 0) {
+        auto &region = owner->globalRegions[regionIndex];
+        region.used = offset;
+        if (region.used == 0) {
+          (void)releaseAllocation(region.allocation);
+          owner->globalRegions.erase(owner->globalRegions.begin() + static_cast<ptrdiff_t>(regionIndex));
+        }
+      }
       return status == CUDA_SUCCESS ? CUDA_ERROR_UNKNOWN : status;
     }
     if (managed) *managed->hostPointerAddress = managedHost;
 
     global->address = address;
-    global->allocation = binding->allocation;
     global->size = static_cast<size_t>(size);
     owner->globals.push_back(std::move(global));
     if (pointer) *pointer = address;
     if (bytes) *bytes = static_cast<size_t>(size);
     return CUDA_SUCCESS;
   } catch (...) {
-    if (address != 0) (void)cuMemFree_v2(address);
     return CUDA_ERROR_UNKNOWN;
   }
 }
@@ -6658,9 +6736,10 @@ CUresult cuModuleUnload(CUmodule module) {
     if (!removed) return CUDA_ERROR_INVALID_VALUE;
 
     untrackPointers([owner](const PointerMetadata &p) { return p.module == owner; });
-    for (const auto &global : removed->globals) {
-      if (const auto mirrored = freeMirror(global->address); !mirrored) (void)releaseAllocation(global->allocation);
-    }
+    for (const auto &global : removed->globals)
+      (void)freeMirror(global->address);
+    for (const auto &region : removed->globalRegions)
+      (void)releaseAllocation(region.allocation);
     return CUDA_SUCCESS;
   } catch (...) {
     return CUDA_ERROR_UNKNOWN;
