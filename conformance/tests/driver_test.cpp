@@ -562,7 +562,7 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
       {"python_cupy", "interpreters-cupy"},
       {"python_amdsmi", ""},
       {"python_torch", "interpreters-torch"},
-      {"python_torch_amd", "interpreters-torch-amd"},
+      {"python_torch_amd", ""},
       {"julia_babelstream_cuda", ""},
       {"julia_tests_cuda", ""},
       {"julia_babelstream_amdgpu", ""},
@@ -621,6 +621,22 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
   CHECK(unrelated.includeCases.empty());
   CHECK(unrelated.excludeCases.empty());
   CHECK(load("all").programCases.empty());
+  for (const auto *workloadName : {"long", "xlong"}) {
+    CAPTURE(workloadName);
+    CHECK(!conformance::driver::programSelected(load(workloadName), "python_torch_amd"));
+  }
+  {
+    const auto bounded = load("interpreters-torch-amd");
+    CHECK(conformance::driver::programSelected(bounded, "python_torch_amd"));
+    REQUIRE(!bounded.includeCases.empty());
+    const auto scoped = conformance::driver::caseFilter(bounded, "python_torch_amd");
+    for (const auto &pattern : bounded.includeCases) {
+      CAPTURE(pattern);
+      std::string instantiated = pattern;
+      std::replace(instantiated.begin(), instantiated.end(), '*', 'x');
+      CHECK(conformance::driver::caseSelected(bounded, scoped, instantiated));
+    }
+  }
 }
 
 TEST_CASE("interpreters-bounded keeps the numba and cupy modules", "[driver][workload-budget]") {
