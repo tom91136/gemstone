@@ -120,18 +120,23 @@ def driver_entry_points():
     return sorted(referenced)
 
 
+def library_pattern():
+    shared = ["/torch/lib/libtorch", "/torch/lib/libc10"]
+    libraries = {
+        "cuda": [
+            r"libcuda\.so", "libnvidia", "libcublas", "libcudnn", "libnvrtc", "libcufft", "libcurand",
+            "libcusparse", "libcusolver", "libnccl", "libnvJitLink", "libcupti", "/torch/lib/libtorch_cuda",
+        ],
+        "amd": [
+            "libamdhip64", "libamd_smi", "libhsa-runtime64", "librocblas", "libhipblas", "libhipfft", "libhiprand",
+            "libhipsparse", "libhipsolver", "libmiopen", "librocsparse", "librocsolver", "librccl", "librocm_smi",
+        ],
+    }[BACKEND] + shared
+    return re.compile("(" + "|".join(libraries) + ")")
+
+
 def loaded_libraries():
-    common = r"/torch/lib/libtorch|/torch/lib/libc10"
-    patterns = {
-        "cuda": re.compile(
-            r"(libcuda\.so|libnvidia|libcublas|libcudnn|libnvrtc|libcufft|libcurand|libcusparse|libcusolver"
-            r"|libnccl|libnvJitLink|libcupti" + common + r"|/torch/lib/libtorch_cuda)"
-        ),
-        "amd": re.compile(
-            r"(libamdhip64|libamd_smi|libhsa-runtime64|librocblas|libhipblas|libhipfft|libhiprand|libhipsparse"
-            r"|libhipsolver|libmiopen|librocsparse|librocsolver|librccl|librocm_smi" + common + r")"
-        ),
-    }[BACKEND]
+    patterns = library_pattern()
     libraries = set()
     with open("/proc/self/maps") as handle:
         for line in handle:

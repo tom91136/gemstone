@@ -562,7 +562,7 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
       {"python_cupy", "interpreters-cupy"},
       {"python_amdsmi", ""},
       {"python_torch", "interpreters-torch"},
-      {"python_torch_amd", ""},
+      {"python_torch_amd", "interpreters-torch-amd"},
       {"julia_babelstream_cuda", ""},
       {"julia_tests_cuda", ""},
       {"julia_babelstream_amdgpu", ""},
@@ -580,7 +580,7 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
   };
   std::set<std::string> listing{"unbounded"};
   std::map<std::string, std::set<std::string>> boundedNames;
-  for (const auto *name : {"interpreters-cupy", "interpreters-torch"}) {
+  for (const auto *name : {"interpreters-cupy", "interpreters-torch", "interpreters-torch-amd"}) {
     const auto bounded = load(name);
     REQUIRE(!bounded.includeCases.empty());
     for (const auto &pattern : bounded.includeCases) {

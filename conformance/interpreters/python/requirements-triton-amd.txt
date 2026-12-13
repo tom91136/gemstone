@@ -1,7 +1,5 @@
 # Triton 3.9.0 on the AMD backend with a ROCm PyTorch build. Triton's AMD driver reports itself active
-# only under a ROCm torch (torch.version.hip), and the driver queries the device through torch.cuda. The
-# same environment runs the ROCm PyTorch cases (python_torch_amd), so it also carries psutil and
-# expecttest, which the vendored CUDA test module and torch's test internals import.
+# only under a ROCm torch (torch.version.hip), and the driver queries the device through torch.cuda.
 # Installed with --require-hashes --only-binary=:all: and --no-deps (the dependency set is listed here),
 # into the environment cache.
 --extra-index-url https://download.pytorch.org/whl/rocm7.1
