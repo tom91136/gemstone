@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.server.recording
 
+import java.io.BufferedOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.EOFException
@@ -61,7 +62,8 @@ class ReplaySuite extends Suite {
       Replay.Target(Endpoint.Tcp("127.0.0.1", port), () => close())
     }
     private def serve(socket: Socket): Unit = {
-      val input = DataInputStream(socket.getInputStream); val output = DataOutputStream(socket.getOutputStream)
+      val input  = DataInputStream(socket.getInputStream)
+      val output = DataOutputStream(BufferedOutputStream(socket.getOutputStream))
       @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
       var active = true
       while (active) {
