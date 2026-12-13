@@ -77,9 +77,9 @@ struct Workload {
   std::vector<std::string> excludeCases;
   // Case-identity globs kept after discovery. Empty keeps every discovered case.
   std::vector<std::string> includeCases;
+  std::vector<ExpectedFailure> expectedFailures;
   std::vector<ProgramCases> programCases;
   std::map<std::string, std::vector<std::string>> programArguments;
-  std::vector<ExpectedFailure> expectedFailures;
 };
 struct ArtifactMetadata {
   std::string backend, architecture, support, code;
