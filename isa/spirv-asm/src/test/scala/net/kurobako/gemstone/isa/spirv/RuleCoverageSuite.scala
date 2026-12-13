@@ -964,6 +964,15 @@ class RuleCoverageSuite extends Suite {
       Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%one", "Offset", "%v2intVal"),
       ""
     ),
+    "OpImageGather.replicate" -> Witness(
+      s"""OpCapability ReplicatedCompositesEXT
+         |OpExtension "SPV_EXT_replicated_composites"
+         |$imageBase%v2intRep = OpConstantCompositeReplicateEXT %v2int %one
+         |""".stripMargin,
+      "OpImageGather",
+      Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%one", "ConstOffset", "%v2intRep"),
+      ""
+    ),
     "OpImageGather.constoffsets" -> Witness(
       imageBase,
       "OpImageGather",
@@ -2273,6 +2282,13 @@ class RuleCoverageSuite extends Suite {
       Vector("ImageOperands.ConstOffsets"),
       Validation.Environment.VulkanCompute,
       "OpImageGather.constoffsets"
+    ),
+    Case(
+      "OpImageGather",
+      Vector(6 -> "%v2floatConst"),
+      Vector("ImageOperands.ConstOffset"),
+      Validation.Environment.VulkanCompute,
+      "OpImageGather.replicate"
     ),
     Case("ImageOperands.Sample", "OpImageFetch", 5, "%fval"),
     Case("ImageOperands.MakeTexelAvailable", "OpImageWrite", 4, "%notscope"),

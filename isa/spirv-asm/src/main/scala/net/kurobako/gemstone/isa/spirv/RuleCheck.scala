@@ -565,14 +565,15 @@ object RuleCheck {
       else truth(opcodes.contains(facts.definition(id).definition.opcode.raw))
     case Predicate.ImageCoordinateAtLeast(imageIndex, extra) =>
       val coordinate = denotedType(facts, instruction.operands(position))
-      val image      = operandImage(facts, instruction, imageIndex)
-      if (coordinate == SPIRVType.Unknown || image == null) Truth.Unknown
-      else
-        shapeComponent(facts, coordinate) match {
-          case SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
-            truth(shapeCount(coordinate) >= dimensionComponents(image) + extra)
-          case _ => Truth.Unknown
-        }
+      Option(operandImage(facts, instruction, imageIndex)) match {
+        case None        => Truth.Unknown
+        case Some(image) =>
+          shapeComponent(facts, coordinate) match {
+            case SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
+              truth(shapeCount(coordinate) >= dimensionComponents(image) + extra)
+            case _ => Truth.Unknown
+          }
+      }
     case Predicate.MaskParameter(bit, parameter, checks) =>
       maskParameterId(instruction.operands(position), bit, parameter) match {
         case None     => Truth.True
@@ -1062,16 +1063,14 @@ object RuleCheck {
       case _                  => valueTypeHolds(check, id, facts)
     }
 
-  private def valueTypeHolds(check: TypeCheck, id: Int, facts: ModuleFacts): Truth = {
-    val definition = facts.definition(id)
-    if (definition == null) Truth.Unknown
+  private def valueTypeHolds(check: TypeCheck, id: Int, facts: ModuleFacts): Truth =
+    if (!facts.isDefined(id)) Truth.Unknown
     else {
-      val typeId = resultTypeOf(definition)
+      val typeId = resultTypeOf(facts.definition(id))
       if (typeId <= 0) Truth.False
-      else if (facts.definition(typeId) == null) Truth.Unknown
+      else if (!facts.isDefined(typeId)) Truth.Unknown
       else typeHolds(check, facts.typeOf(typeId), facts)
     }
-  }
 
   private def typeHolds(check: TypeCheck, tpe: SPIRVType, facts: ModuleFacts): Truth = check match {
     case TypeCheck.TypeOf(classes)                    => truth(anyMatches(classes, tpe, facts))
@@ -1102,14 +1101,8 @@ object RuleCheck {
   }
 
   private def constantInstruction(facts: ModuleFacts, id: Int): Truth =
-    facts.definition(id) match {
-      case Instruction.Constant(_, _, _) | Instruction.ConstantComposite(_, _, _) | Instruction.ConstantNull(_, _) |
-          Instruction.SpecConstant(_, _, _) | Instruction.SpecConstantComposite(_, _, _) |
-          Instruction.SpecConstantOp(_, _, _, _) =>
-        Truth.True
-      case null => Truth.Unknown
-      case _    => Truth.False
-    }
+    if (!facts.isDefined(id)) Truth.Unknown
+    else truth(isConstantCreation(facts.definition(id)))
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def resultTypeOf(instruction: Instruction): Int = {
