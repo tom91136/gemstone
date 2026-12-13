@@ -12,8 +12,8 @@ Small and medium items, in priority order. Larger efforts have their own plans, 
 | 6 | Parked SPIR-V and NV renders | Explorer renders for the SPIR-V image level and descriptor logic, device enqueue and event forms, and the NV tensor layouts and views | `isa/spirv-vm`, `isa/nvidia` render instances | M | VM semantics for the parked forms | audited, blocked |
 | 7 | nvidia barrier cohort queue | Waiters are already queued per barrier key; the remaining release and arrival scans cost about 2% of samples in a 1024-thread barrier loop (32 warps at most), so nothing is worth landing. The whole-build `bonsaiAnalyse` runs out of heap, so the two findings could not be re-checked | `isa/nvidia/.../VMInterpreter.scala` | M | | measured, no change |
 | 8 | AMDGPU gfx1250 and gfx1251 | About 1025 forms are NotImplemented and need hardware evidence | `explorer/src/test/resources/coverage/policy.tsv` | L | hardware access | blocked |
-| 9 | Conformance coverage verification | Code items are closed; the `all` tier, emulated release samples and remaining container builds are not yet run | `conformance-coverage.md` | L | | open |
-| 10 | SPIR-V validation | Only header, version, environment and 46 operand constraint rows are checked; V0 to V8 not started | `spirv-validation.md` | L | | open |
+| 9 | Conformance coverage verification | Code items are closed and the `all` tier and the emulated release samples have run; what is left is item 19's open oneMKL failures and the container builds that did not complete | `conformance-coverage.md` | L | | open |
+| 10 | SPIR-V validation | Done to V8, the rule coverage check; V9, the operand rule transcription behind its recorded reasons, is in progress | `spirv-validation.md` | L | | open |
 | 11 | Cooperative-groups syscalls beyond sm_89 and PTX mode | `CGS_sync` and `CGS_get_intrinsic_handle` are linked and run from the SASS path; the wrapper ABI was read from sm_80 and sm_89 only, and PTX mode rejects `cudaCG*` calls | `isa/sass-asm/.../Cubin.scala`, `isa/ptx-vm/.../VMInstructionCompiler.scala` | M | | done |
 
 ## 1. Render-cycle refactor benchmark
