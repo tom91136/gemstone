@@ -57,6 +57,24 @@ object SPIRVRulesCoreCapabilities {
         detail = ".Width"
       ),
       Rule(
+        "OpGroupAsyncCopy",
+        "Source",
+        Predicate.Relation(SPIRVRules.TypeRelation.PointsToSame(3)),
+        cite(groupInstructions, "OpGroupAsyncCopy", "The type of Source must be the same as Destination.")
+      ),
+      Rule(
+        "OpGroupAsyncCopy",
+        "Event",
+        Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypeEvent"))),
+        cite(groupInstructions, "OpGroupAsyncCopy", "Event must have a type of OpTypeEvent.")
+      ),
+      Rule(
+        "OpGroupWaitEvents",
+        "Events List",
+        Predicate.Pointer(Vector.empty, Vector(TypeClass.Opaque("OpTypeEvent"))),
+        cite(groupInstructions, "OpGroupWaitEvents", "Events List must be a pointer to OpTypeEvent.")
+      ),
+      Rule(
         "OpGroupWaitEvents",
         "Num Events",
         Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), -1L),

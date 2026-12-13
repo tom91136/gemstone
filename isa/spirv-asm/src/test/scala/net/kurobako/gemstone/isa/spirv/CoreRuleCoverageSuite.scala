@@ -102,7 +102,10 @@ object CoreRuleCases {
       breaks("IdResultType", 0, "%float", "OpArrayLength") ++
       breaks("Structure", 2, "%one", "OpArrayLength") ++
       paired("IdResultType", "P", 0, "%int", "OpDPdx", "OpDPdy", "OpFwidth") ++
-      breaks("P", 2, "%one", "OpDPdx", "OpDPdy", "OpFwidth")
+      breaks("P", 2, "%one", "OpDPdx", "OpDPdy", "OpFwidth") ++
+      breaks("Source", 4, "%wgfloatvar", "OpGroupAsyncCopy") ++
+      breaks("Event", 7, "%one", "OpGroupAsyncCopy") ++
+      breaks("EventsList", 2, "%one", "OpGroupWaitEvents")
 
   val owned: Set[String] = Set(
     "OpTypeArray.Length",
@@ -228,6 +231,8 @@ class CoreRuleCoverageSuite extends Suite {
         |%evvar = OpVariable %evptr Private
         |%wgptr = OpTypePointer Workgroup %int
         |%wgvar = OpVariable %wgptr Workgroup
+        |%wgfloat = OpTypePointer Workgroup %float
+        |%wgfloatvar = OpVariable %wgfloat Workgroup
         |%cptr = OpTypePointer CrossWorkgroup %int
         |%cvar = OpVariable %cptr CrossWorkgroup
         |%privptr = OpTypePointer Private %int

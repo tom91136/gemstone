@@ -7163,6 +7163,27 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.21 Group and Subgroup Instructions, OpGroupAsyncCopy: \"Stride and NumElements must be a 32-bit integer type scalar if the addressing model is Physical32 and 64 bit integer type scalar if the Addressing Model is Physical64.\""
     ),
     Rule(
+      "OpGroupAsyncCopy.Source",
+      Rule.Target.Operand("OpGroupAsyncCopy", 4, "Source", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.PointsToSame(3)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.21 Group and Subgroup Instructions, OpGroupAsyncCopy: \"The type of Source must be the same as Destination.\""
+    ),
+    Rule(
+      "OpGroupAsyncCopy.Event",
+      Rule.Target.Operand("OpGroupAsyncCopy", 7, "Event", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.21 Group and Subgroup Instructions, OpGroupAsyncCopy: \"Event must have a type of OpTypeEvent.\""
+    ),
+    Rule(
+      "OpGroupWaitEvents.EventsList",
+      Rule.Target.Operand("OpGroupWaitEvents", 2, "Events List", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Opaque("OpTypeEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.21 Group and Subgroup Instructions, OpGroupWaitEvents: \"Events List must be a pointer to OpTypeEvent.\""
+    ),
+    Rule(
       "OpGroupWaitEvents.NumEvents",
       Rule.Target.Operand("OpGroupWaitEvents", 1, "Num Events", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),

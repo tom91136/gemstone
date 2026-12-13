@@ -92,7 +92,6 @@ capability:Addresses	*	operand type rules are not transcribed yet
 capability:AtomicFloat16AddEXT	*	SPIR-V 1.6 rev 8, OpAtomicFAddEXT: "Reserved." - the specification states no operand rules for it
 capability:AtomicFloat16MinMaxEXT	*	SPIR-V 1.6 rev 8, OpAtomicFMinEXT and OpAtomicFMaxEXT: "Reserved." - the specification states no operand rules for them
 capability:DeviceEnqueue	*	operand type rules are not transcribed yet
-capability:Kernel	*	operand type rules are not transcribed yet
 capability:LiteralSampler	*	operand type rules are not transcribed yet
 capability:NamedBarrier	*	operand type rules are not transcribed yet
 capability:Pipes	IdRef	SPIR-V 1.6 rev 8, OpReadPipe: "Pipe must have a type of OpTypePipe with ReadOnly access qualifier."; OpReservedReadPipe: "Reserve Id must have a type of OpTypeReserveId." - the type algebra does not model a pipe's access qualifier or OpTypeReserveId
