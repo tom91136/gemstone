@@ -52,7 +52,8 @@ private object InstructionDecoder {
 
   private val NoEncodings = Vec.empty[(Opcode, Metadata.Encoding)]
 
-  private val DualFormats = Set(EncodingFormat.VOPDXY, EncodingFormat.VOPD3XY)
+  private val DualFormats     = Set(EncodingFormat.VOPDXY, EncodingFormat.VOPD3XY)
+  private val DualFormatOrder = DualFormats.toVec
 
   private val SourceFields = Set(
     EncodingField.SRC0,
@@ -171,7 +172,7 @@ private object InstructionDecoder {
     val bytes  = stream.bytes
     val target = stream.target
     Option.when(bytes.length - offset >= 4)(LittleEndian.decode(bytes, offset, 4)).flatMap { low =>
-      DualFormats.toVec.flatMap(InstructionLayout.Catalogue.forFormat(target, _))
+      DualFormatOrder.flatMap(InstructionLayout.Catalogue.forFormat(target, _))
         .find(layout => (low & layout.wordMask.low & 0xffffffffL) == (layout.wordPrefix.low & 0xffffffffL))
         .map { layout =>
           val width = layout.bits / 8

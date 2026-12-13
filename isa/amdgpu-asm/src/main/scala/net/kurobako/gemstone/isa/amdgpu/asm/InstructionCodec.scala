@@ -145,10 +145,13 @@ private[amdgpu] object InstructionCodec {
       acc.flatMap(builder => f(value).map(builder.addOne))
     }.map(_.result())
 
+  private def fieldsOf(values: Map[EncodingField, BigInt]): EncodingField => Option[Long] =
+    field => values.get(field).map(_.toLong)
+
   private def schema(
       value: Metadata.Encoding,
       opcode: String,
-      fields: Map[EncodingField, BigInt],
+      fields: EncodingField => Option[Long],
       mode: TargetMode,
       count: Option[Int] = None
   ): Vec[OperandInfo] = {
@@ -175,23 +178,19 @@ private[amdgpu] object InstructionCodec {
         normalised.copy(kind = OperandKind.VGPR_OR_ACCVGPR)
       else normalised
     }
-    val returning = fields.getOrElse(EncodingField.GLC, BigInt(0)) != 0 || fields.getOrElse(
-      EncodingField.SC0,
-      BigInt(0)
-    ) != 0 || fields.getOrElse(EncodingField.TH, BigInt(0)).testBit(0)
+    val returning = fields(EncodingField.GLC).exists(_ != 0L) || fields(EncodingField.SC0).exists(_ != 0L) ||
+      fields(EncodingField.TH).exists(value => (value & 1L) != 0L)
     val memory =
       value.format.isFlat || PartialFunction.cond(value.format) {
         case EncodingFormat.VFLAT | EncodingFormat.VGLOBAL | EncodingFormat.VSCRATCH => true
       }
     val data =
       if (
-        memory && ((opcode.contains("atomic") && !returning) || fields.getOrElse(
-          EncodingField.LDS,
-          BigInt(0)
-        ) != 0 || opcode.contains("_load_lds_"))
+        memory && ((opcode.contains("atomic") && !returning) || fields(EncodingField.LDS).exists(_ != 0L) ||
+          opcode.contains("_load_lds_"))
       )
         original.filterNot(_.field.contains(EncodingField.VDST))
-      else if (value.format == EncodingFormat.MUBUF && fields.getOrElse(EncodingField.LDS, BigInt(0)) != 0)
+      else if (value.format == EncodingFormat.MUBUF && fields(EncodingField.LDS).exists(_ != 0L))
         original.filterNot(_.field.contains(EncodingField.VDATA))
       else if (opcode.startsWith("ds_") && opcode.contains("_src2_"))
         original.filter(info => info.field.contains(EncodingField.ADDR))
@@ -199,7 +198,7 @@ private[amdgpu] object InstructionCodec {
     if (
       value.format == EncodingFormat.VFLAT && (count.contains(
         data.size - 1
-      ) || fields.get(EncodingField.SADDR).contains(BigInt(Fixed.M0)))
+      ) || fields(EncodingField.SADDR).contains(Fixed.M0.toLong))
     )
       data.filterNot(_.field.contains(EncodingField.SADDR))
     else data
@@ -212,18 +211,22 @@ private[amdgpu] object InstructionCodec {
       unused: Map[EncodingField, BigInt] = Map.empty
   )
 
-  private def unusedSources(value: Metadata.Encoding, layout: InstructionLayout, used: Set[EncodingField])
-      : Set[EncodingField] =
+  private def unusedSources(
+      value: Metadata.Encoding,
+      layout: InstructionLayout,
+      used: => Set[EncodingField]
+  ): Set[EncodingField] =
     if (
       layout.format.isVOP3 && (layout.isa.isRDNA || PartialFunction.cond(layout.isa) {
         case ISA.CDNA5 | ISA.GFX11_7 => true
       }) && (!LaneModifiers.supports(layout.format) || value.operands.exists(_.kind == OperandKind.EXEC))
-    )
+    ) {
+      lazy val named = used
       SourceFields.filter(field =>
-        layout.byName.contains(field) && !used.contains(field) &&
+        layout.byName.contains(field) && !named.contains(field) &&
           !(field == EncodingField.SRC0 && LaneModifiers.supports(layout.format))
       )
-    else Set.empty[EncodingField]
+    } else Set.empty[EncodingField]
 
   private def layout(value: Metadata.Encoding): Option[InstructionLayout] =
     if (value.format == EncodingFormat.VOPDXY || value.format == EncodingFormat.VOPD3XY) None
@@ -239,7 +242,7 @@ private[amdgpu] object InstructionCodec {
   def operandSchema(instruction: Instruction, target: Target, value: Metadata.Encoding): Option[Vec[OperandInfo]] =
     layout(value).flatMap { layout =>
       modifiers(instruction, layout, value.operands.filterNot(_.implicitOperand)).map { fields =>
-        schema(value, instruction.opcode.raw, fields, TargetMode(target), Some(instruction.operands.size))
+        schema(value, instruction.opcode.raw, fieldsOf(fields), TargetMode(target), Some(instruction.operands.size))
       }
     }
 
@@ -365,7 +368,7 @@ private[amdgpu] object InstructionCodec {
     val operands                         = schema(
       value,
       instruction.opcode.raw,
-      parsedMods.getOrElse(Map.empty),
+      fieldsOf(parsedMods.getOrElse(Map.empty)),
       mode,
       Some(instruction.operands.size)
     )
@@ -546,33 +549,26 @@ private[amdgpu] object InstructionCodec {
     layout.isa == ISA.CDNA4 && info.field.exists(field => field == EncodingField.SRC0 || field == EncodingField.SRC1) &&
       (layout.format == EncodingFormat.VOP3PX2 || (layout.format == EncodingFormat.VOP3P_MFMA && info.bits == 256))
 
-  private def registerWidth(info: OperandInfo, layout: InstructionLayout, fields: Map[EncodingField, BigInt]): Int =
+  private def registerWidth(info: OperandInfo, layout: InstructionLayout, fields: EncodingField => Option[Long]): Int =
     if (selectsFormats(info, layout)) {
-      val format = fields.getOrElse(
-        if (info.field.contains(EncodingField.SRC0)) EncodingField.CBSZ else EncodingField.BLGP,
-        BigInt(0)
-      ).toInt
+      val format = fields(
+        if (info.field.contains(EncodingField.SRC0)) EncodingField.CBSZ else EncodingField.BLGP
+      ).fold(0)(_.toInt)
       (if (format <= 1) 8 else if (format <= 3) 6 else 4) * 32
     } else if (
-      layout.isa == ISA.CDNA5 && layout.format.isVOP3PX && fields.getOrElse(
-        EncodingField.OP_SEL_HI,
-        BigInt(0)
-      ) < 5 && info.field.exists(field => field == EncodingField.SRC0 || field == EncodingField.SRC1)
+      layout.isa == ISA.CDNA5 && layout.format.isVOP3PX && fields(EncodingField.OP_SEL_HI).getOrElse(0L) < 5 &&
+      info.field.exists(field => field == EncodingField.SRC0 || field == EncodingField.SRC1)
     ) {
-      val format = fields.getOrElse(
-        if (info.field.contains(EncodingField.SRC0)) EncodingField.OP_SEL else EncodingField.OP_SEL_HI,
-        BigInt(0)
-      ).toInt
+      val format = fields(
+        if (info.field.contains(EncodingField.SRC0)) EncodingField.OP_SEL else EncodingField.OP_SEL_HI
+      ).fold(0)(_.toInt)
       val bits = if (format <= 1) 8 else if (format <= 3) 6 else 4
       info.bits.raw * bits / 8
     } else if (info.field.contains(EncodingField.VDATA) && layout.format.isBuffer) info.bits.raw.max(32) +
-      (if (fields.get(EncodingField.TFE).contains(BigInt(1))) 32 else 0)
+      (if (fields(EncodingField.TFE).contains(1L)) 32 else 0)
     else if (info.field.contains(EncodingField.VADDR) && layout.format.isBuffer)
-      if (fields.get(EncodingField.ADDR64).contains(BigInt(1))) 64
-      else 32 * (fields.getOrElse(
-        EncodingField.OFFEN,
-        BigInt(0)
-      ).toInt + fields.getOrElse(EncodingField.IDXEN, BigInt(0)).toInt).max(1)
+      if (fields(EncodingField.ADDR64).contains(1L)) 64
+      else 32 * (fields(EncodingField.OFFEN).fold(0)(_.toInt) + fields(EncodingField.IDXEN).fold(0)(_.toInt)).max(1)
     else if (
       info.field.exists(field => field == EncodingField.ADDR || field == EncodingField.VADDR) && layout.format.isScratch
     ) 32
@@ -581,8 +577,7 @@ private[amdgpu] object InstructionCodec {
         layout.format
       ) { case EncodingFormat.FLAT_GLBL | EncodingFormat.FLAT_GLOBAL | EncodingFormat.VGLOBAL | EncodingFormat.VFLAT =>
         true
-      } &&
-      fields.get(EncodingField.SADDR).exists(_ != nullRegister(layout))
+      } && fields(EncodingField.SADDR).exists(_ != nullRegister(layout))
     ) 32
     else info.bits.raw.max(32)
 
@@ -662,8 +657,8 @@ private[amdgpu] object InstructionCodec {
               if (file == RegisterFile.VectorRegister || file == RegisterFile.Accumulator) && first >= 0 && first < 256 && last - first + 1 == (registerWidth(
                 info,
                 layout,
-                mods
-              ) + 31) / 32 && OperandCodec.aligned(target, file, first, registerWidth(info, layout, mods)) =>
+                fieldsOf(mods)
+              ) + 31) / 32 && OperandCodec.aligned(target, file, first, registerWidth(info, layout, fieldsOf(mods))) =>
             val accumulator = file == RegisterFile.Accumulator
             val cd          = matrixResult(field, info)
             if ((accumulator && !info.kind.acceptsAccumulator) || (!accumulator && info.kind.isBareAccumulator)) None
@@ -849,8 +844,13 @@ private[amdgpu] object InstructionCodec {
           case Operand.Register(RegisterFile.VectorRegister, first, last)
               if vectorRegister(info.kind) && first >= 0 && first < 256 &&
                 last - first + 1 ==
-                (registerWidth(info, layout, mods) + 31) / 32 &&
-                OperandCodec.aligned(target, RegisterFile.VectorRegister, first, registerWidth(info, layout, mods)) =>
+                (registerWidth(info, layout, fieldsOf(mods)) + 31) / 32 &&
+                OperandCodec.aligned(
+                  target,
+                  RegisterFile.VectorRegister,
+                  first,
+                  registerWidth(info, layout, fieldsOf(mods))
+                ) =>
             result(first + (if (SourceFields(field)) 256 else 0))
           case Operand.Register(RegisterFile.Scalar, first, last)
               if scalarRegister(info.kind) && last - first + 1 == (info.bits.raw + 31) / 32 &&
@@ -956,7 +956,7 @@ private[amdgpu] object InstructionCodec {
     val word       = decoded.word
     val definition = decoded.definition
     val value      = decoded.encoding
-    val fields     = layout.fields.map(field => field.name -> BigInt(field.get(word))).toMap
+    val fields     = (field: EncodingField) => layout.byName.get(field).map(_.get(word))
     val operands   = schema(value, definition.mnemonic.raw, fields, mode)
     val unused     = unusedSources(value, layout, operands.flatMap(_.field).toSet).map(field =>
       field -> BigInt(layout.get(word, field))

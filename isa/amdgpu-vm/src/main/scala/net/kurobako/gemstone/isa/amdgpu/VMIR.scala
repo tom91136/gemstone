@@ -1661,11 +1661,9 @@ private object VMIR {
       val cached = assemblies(index)
       if (cached.nonEmpty) cached
       else {
-        val text =
-          asm.Binary.decodeStatementAt(textBytes, instructionOffsets(index).unsafe[Int >= 0], source.mode).fold(
-            _ => instructions(index).toString,
-            decoded => asm.Printer.render(asm.Program(Vec(decoded.statement)))
-          )
+        val text = statements(index).fold(instructions(index).toString)(statement =>
+          asm.Printer.render(asm.Program(Vec(statement)))
+        )
         assemblies(index) = text
         text
       }
