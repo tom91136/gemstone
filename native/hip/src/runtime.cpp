@@ -2950,7 +2950,7 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void 
   }
   hsa_agent_t cpu{};
   hsa_region_t region{};
-  if (hsa_iterate_agents(findAgent<HSA_DEVICE_TYPE_CPU>, &cpu) != HSA_STATUS_INFO_BREAK
+  if (!ensureInitialised() || hsa_iterate_agents(findAgent<HSA_DEVICE_TYPE_CPU>, &cpu) != HSA_STATUS_INFO_BREAK
       || hsa_agent_iterate_regions(cpu, findRegion<HSA_REGION_GLOBAL_FLAG_FINE_GRAINED>, &region) != HSA_STATUS_INFO_BREAK) {
     std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: no host memory region\n", name);
     return;
