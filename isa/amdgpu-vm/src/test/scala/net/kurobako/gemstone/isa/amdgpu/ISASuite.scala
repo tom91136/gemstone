@@ -103,4 +103,50 @@ class ISASuite extends Suite {
     assertEquals("gfx90c".refine[Target].map(_.isa), Right(ISA.GFX9))
     assertEquals("gfx1201".refine[Target].map(_.isa), Right(ISA.RDNA4))
   }
+
+  test("generic targets cover their family and nothing else") {
+    assert(typeChecks("""net.kurobako.gemstone.isa.amdgpu.Target("gfx9-generic")"""))
+    assert(typeChecks("""net.kurobako.gemstone.isa.amdgpu.Target("gfx10-3-generic")"""))
+    assertEquals(Target("gfx10-3-generic").isas, Vector(ISA.RDNA2))
+    assertEquals(Target("gfx11-generic").isas, Vector(ISA.RDNA3, ISA.RDNA3_5))
+    assertEquals(Target("gfx9-4-generic").isas, Vector(ISA.CDNA3, ISA.CDNA4))
+    assertEquals(Target("gfx11-generic").generic.map(_.raw), Some("gfx11-generic"))
+    assertEquals(Target("gfx1150").generic, None)
+    assert(Target("gfx11-generic").compatible(Target("gfx1150")))
+    assert(Target("gfx1150").compatible(Target("gfx11-generic")))
+    assert(!Target("gfx11-generic").compatible(Target("gfx1036")))
+    assert(Target("gfx9-generic").compatible(Target("gfx906")))
+    assert(!Target("gfx9-generic").compatible(Target("gfx908")))
+    assert(!Target("gfx9-generic").compatible(Target("gfx90a")))
+    assert(Target("gfx9-4-generic").compatible(Target("gfx942")))
+    assert(Target("gfx9-4-generic").compatible(Target("gfx950")))
+    assert(Target("gfx12-generic").compatible(Target("gfx1201")))
+    assert(!Target("gfx12-generic").compatible(Target("gfx1100")))
+  }
+
+  test("a generic target keeps only the encodings every member has") {
+    val pairs = InstructionDefs.definitions.flatMap(definition =>
+      definition.meta.encodings.map(encoding => (definition, encoding))
+    )
+    val present: Map[(ISA, EncodingFormat, Int), Set[String]] =
+      pairs.groupMapReduce((_, encoding) => (encoding.isa, encoding.format, encoding.opcode))((definition, _) =>
+        Set(definition.mnemonic.raw)
+      )(_ ++ _)
+    def has(isa: ISA, definition: Opcode, encoding: Metadata.Encoding): Boolean =
+      present.getOrElse((isa, encoding.format, encoding.opcode), Set.empty).contains(definition.mnemonic.raw)
+
+    for (generic <- Vector(Target("gfx11-generic"), Target("gfx9-4-generic"))) {
+      val accepted = pairs.filter((definition, encoding) => generic.accepts(definition, encoding))
+      assert(accepted.nonEmpty)
+      accepted.foreach { (definition, encoding) =>
+        generic.isas.foreach(isa => assert(has(isa, definition, encoding), s"$generic ${definition.mnemonic} $isa"))
+      }
+      val exclusive = pairs.filter { (definition, encoding) =>
+        generic.isas.exists(isa => !has(isa, definition, encoding)) &&
+        generic.isas.exists(isa => has(isa, definition, encoding))
+      }
+      assert(exclusive.nonEmpty)
+      exclusive.foreach((definition, encoding) => assert(!generic.accepts(definition, encoding)))
+    }
+  }
 }

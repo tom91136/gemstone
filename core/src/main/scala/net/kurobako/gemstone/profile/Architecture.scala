@@ -1856,7 +1856,7 @@ object Architecture {
     "stoney"   -> "gfx810",
     "gfx9"     -> "gfx900",
     "gfx12"    -> "gfx1200"
-  )
+  ) ++ AmdgpuGeneric.table.map((generic, members) => generic -> members.head)
 
   /** One shipping card of a target's own silicon. A target without one has no device memory values. */
   case class Card(

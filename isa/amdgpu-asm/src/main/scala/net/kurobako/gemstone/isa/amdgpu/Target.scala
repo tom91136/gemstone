@@ -2,6 +2,7 @@ package net.kurobako.gemstone.isa.amdgpu
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.profile.AmdgpuGeneric
 import scala.compiletime.constValue
 import scala.compiletime.erasedValue
 import scala.compiletime.summonInline
@@ -62,7 +63,7 @@ object Target extends Newtype[NonEmpty[String]] {
     case (_, names) *: tail => Tuple.Concat[names & Tuple, Names[tail]]
   }
 
-  type Supported = Tuple.Union[Names[Processors]]
+  type Supported = Tuple.Union[Names[Processors]] | AmdgpuGeneric.Supported
 
   private inline def names[T <: Tuple]: Vector[String] =
     inline erasedValue[T] match {
@@ -78,10 +79,31 @@ object Target extends Newtype[NonEmpty[String]] {
         names[processors & Tuple].map(_ -> value) ++ entries[tail]
     }
 
-  private val classifications = entries[Processors].toMap
+  private val processorClassifications = entries[Processors].toMap
+
+  private val familyMembers: Map[String, Vector[String]] = AmdgpuGeneric.members
+  private val familyIsas: Map[String, Vector[ISA]]       = familyMembers.map { case (name, members) =>
+    name -> members.map(member =>
+      processorClassifications.getOrElse(
+        member,
+        throw IllegalArgumentException(s"generic processor $name names unknown member $member")
+      )
+    ).distinct
+  }
+  private val memberships: Map[String, Vector[ISA]] =
+    processorClassifications.map { case (name, isa) => name -> Vector(isa) } ++ familyIsas
+  private val classifications: Map[String, ISA] = memberships.view.mapValues(_.head).toMap
+
+  private def sameOperands(left: Vec[OperandInfo], right: Vec[OperandInfo]): Boolean =
+    left.size == right.size && left.indices.forall(index =>
+      (left(index).field, left(index).kind, left(index).implicitOperand, left(index).bits, left(index).output) ==
+        (right(index).field, right(index).kind, right(index).implicitOperand, right(index).bits, right(index).output)
+    )
 
   /** Every accepted processor name and alias, in catalogue order. */
-  lazy val all: Vec[Target] = Vec.from(entries[Processors].map((name, _) => apply(name.unsafe[NonEmpty[String]])))
+  lazy val all: Vec[Target] = Vec.from(
+    (entries[Processors].map(_._1) ++ AmdgpuGeneric.table.map(_._1)).map(name => apply(name.unsafe[NonEmpty[String]]))
+  )
 
   override protected def violation(value: NonEmpty[String]): Option[NonEmpty[String]] =
     Option.unless[NonEmpty[String]](classifications.contains(value))(s"unsupported AMDGPU processor target: $value")
@@ -91,6 +113,22 @@ object Target extends Newtype[NonEmpty[String]] {
 
   extension (target: Target) {
     def name: NonEmpty[String] = target.unwrap
-    def isa: ISA               = classifications(target.raw)
+
+    def isa: ISA = classifications(target.raw)
+
+    def isas: Vector[ISA] = memberships(target.raw)
+
+    def generic: Option[NonEmpty[String]] = Option.when(familyMembers.contains(target.raw))(target.name)
+
+    def compatible(other: Target): Boolean = isas.exists(other.isas.contains)
+
+    def accepts(definition: Opcode, encoding: Metadata.Encoding): Boolean =
+      encoding.supports(target) &&
+        (isas.size <= 1 || isas.forall(member =>
+          OpcodeIndex.encodings(member, encoding.format).get(encoding.opcode).exists(_.exists {
+            case (candidate, other) =>
+              candidate.mnemonic == definition.mnemonic && sameOperands(other.operands, encoding.operands)
+          })
+        ))
   }
 }

@@ -186,7 +186,7 @@ private object InstructionDecoder {
             half = (opcode: EncodingField, destination: EncodingField) =>
               OpcodeIndex.canonical(
                 duals.getOrElse((layout.isa, layout.format, destination, layout.get(word, opcode).toInt), NoEncodings)
-                  .filter(_._2.supports(target)),
+                  .filter((definition, encoding) => target.accepts(definition, encoding)),
                 target
               )(_._1)
             x = half(EncodingField.OPX, EncodingField.VDSTX)
@@ -262,7 +262,7 @@ private object InstructionDecoder {
   ): Option[Decoded] = {
     val (definition, encoding) = candidate
     val bytes                  = stream.bytes
-    if (!encoding.supports(stream.target)) None
+    if (!stream.target.accepts(definition, encoding)) None
     else {
       val embedded     = layout.embedded
       var source       = 0

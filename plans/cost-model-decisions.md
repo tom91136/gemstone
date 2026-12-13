@@ -143,11 +143,11 @@ The sources report, kept with the probe kit, lists in section 4 the amd.com docu
 
 ## Generic aliases
 
-`gfx9` and `gfx12` stay aliases of `gfx900` and `gfx1200`, with no code change. Recommendation: approve. Veto to add the generic names to `Target`.
+`gfx9` and `gfx12` stay aliases of `gfx900` and `gfx1200`. The LLVM generic processor names are decoder targets of their own, from one table in `Target` that lists the processors each runs on; the cost model aliases each generic to its first member.
 
 LLVM 23.1.0 `gfx12-generic` differs from `gfx1200` only by `FeatureRequiresCOV6`, a code object requirement the catalogue does not model. Timing and decode do not need it, so the alias already behaves as the generic does. `gfx9-generic` omits `FeatureMadMixInsts`, so the `gfx9` alias decodes `mad_mix` forms that `gfx9-generic` lacks. Code built for `gfx9-generic` never contains them.
 
-Code objects with a generic mach are a separate gap. `Target` rejects `gfx9-generic`, so an ELF with mach 0x51 fails with an unsupported processor target error.
+Code objects with a generic mach load: the ELF mach name from `EncodingConstants.ELFMachine` refines to a target, and a generic target decodes only the encodings every member shares.
 
 ## Output review notes
 

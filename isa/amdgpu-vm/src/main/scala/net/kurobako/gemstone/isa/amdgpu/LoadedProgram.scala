@@ -149,7 +149,7 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
       libraries.computeIfAbsent(
         caller.waveSize.raw,
         _ =>
-          if (program.index.target.isa != caller.target.isa)
+          if (!program.index.target.compatible(caller.target))
             Left(Fault.Unsupported(s"AMDGPU code for ${program.index.target.name} cannot run on ${caller.target.name}"))
           else {
             val code = program.index.library(caller.waveSize)
