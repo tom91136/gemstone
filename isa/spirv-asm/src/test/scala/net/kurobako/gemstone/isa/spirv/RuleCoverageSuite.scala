@@ -280,6 +280,11 @@ class RuleCoverageSuite extends Suite {
     Atomic("OpAtomicFAddEXT", Vector("%float", "%v", "%fvar", "%scope", "%sem", "%fval"), result = true, None)
   )
 
+  private def comparatorRules(opcode: String): Vector[String] =
+    if (opcode == "OpAtomicCompareExchange" || opcode == "OpAtomicCompareExchangeWeak")
+      Vector(s"$opcode.Comparator")
+    else Vector.empty
+
   private val integerAtomics: Set[String] = Set(
     "OpAtomicLoad",
     "OpAtomicStore",
@@ -323,6 +328,23 @@ class RuleCoverageSuite extends Suite {
       )
     )
 
+  private val atomicComparatorCases: Vector[Case] = Vector(
+    Case(
+      "OpAtomicCompareExchange",
+      Vector(7 -> "%fval"),
+      Vector("OpAtomicCompareExchange.Comparator"),
+      witness = "OpAtomicCompareExchange.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    ),
+    Case(
+      "OpAtomicCompareExchangeWeak",
+      Vector(7 -> "%fval"),
+      Vector("OpAtomicCompareExchangeWeak.Comparator"),
+      witness = "OpAtomicCompareExchangeWeak.opencl",
+      environment = Validation.Environment.OpenCLCompute
+    )
+  )
+
   private val atomicExtraCases: Vector[Case] = {
     val int64 = atomics.flatMap { atomic =>
       val integer = integerAtomics(atomic.opcode)
@@ -333,7 +355,7 @@ class RuleCoverageSuite extends Suite {
             Case(
               atomic.opcode,
               Vector(0 -> "%short"),
-              Vector(s"${atomic.opcode}.IdResultType.OpenCL.Int64"),
+              Vector(s"${atomic.opcode}.IdResultType.OpenCL.Int64") ++ comparatorRules(atomic.opcode),
               witness = witness,
               environment = Validation.Environment.OpenCLCompute
             )
@@ -406,7 +428,7 @@ class RuleCoverageSuite extends Suite {
           Case(
             atomic.opcode,
             Vector(0 -> "%long"),
-            Vector(s"${atomic.opcode}.IdResultType.OpenCL"),
+            Vector(s"${atomic.opcode}.IdResultType.OpenCL") ++ comparatorRules(atomic.opcode),
             witness = s"${atomic.opcode}.opencl",
             environment = Validation.Environment.OpenCLCompute
           )
@@ -1672,7 +1694,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ relationalCases ++ bitCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 

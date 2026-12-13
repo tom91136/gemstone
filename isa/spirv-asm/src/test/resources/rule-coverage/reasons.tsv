@@ -91,6 +91,8 @@ extension:SPV_QCOM_image_processing2	*	operand type rules are not transcribed ye
 extension:SPV_QCOM_image_processing3	*	operand type rules are not transcribed yet
 extension:SPV_VALVE_mixed_float_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
 capability:Addresses	*	operand type rules are not transcribed yet
+capability:AtomicFloat16AddEXT	*	SPIR-V 1.6 rev 8, OpAtomicFAddEXT: "Reserved." - the specification states no operand rules for it
+capability:AtomicFloat16MinMaxEXT	*	SPIR-V 1.6 rev 8, OpAtomicFMinEXT and OpAtomicFMaxEXT: "Reserved." - the specification states no operand rules for them
 capability:DerivativeControl	*	operand type rules are not transcribed yet
 capability:DeviceEnqueue	*	operand type rules are not transcribed yet
 capability:GeometryStreams	*	operand type rules are not transcribed yet
@@ -112,7 +114,6 @@ capability:Shader	*	operand type rules are not transcribed yet
 capability:SparseResidency	*	operand type rules are not transcribed yet
 capability:SubgroupDispatch	*	operand type rules are not transcribed yet
 capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it
-class:Atomic	*	the L6 rules cover the pointer storage class; the value, scope and semantics type relations are not transcribed yet
 class:Annotation	*	decoration semantics and the types they may decorate are V5 layout rules
 class:Type-Declaration	*	the remaining type-declaration operand rules are V5 layout rules or type rules not transcribed
 class:Composite	*	the remaining composite operand rules need type relations the engine does not have (plan V3b notes)

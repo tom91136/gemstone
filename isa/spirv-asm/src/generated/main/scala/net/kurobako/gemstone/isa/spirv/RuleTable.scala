@@ -13,8 +13,9 @@ object RuleTable {
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
-    l2RelationalLogical ++ l2Bit ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
-    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
+    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++
+    l2UntypedPointers ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++
+    extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -4237,6 +4238,23 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Integer)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldUExtract: \"The semantics are the same as with OpBitFieldSExtract with the exception that there is no sign extension.\""
+    )
+  )
+
+  private def l2Atomic: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicCompareExchange.Comparator",
+      Rule.Target.Operand("OpAtomicCompareExchange", 7, "Comparator", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(7), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.18 Atomic Instructions, OpAtomicCompareExchange: \"This type must also match the type of Comparator.\""
+    ),
+    Rule(
+      "OpAtomicCompareExchangeWeak.Comparator",
+      Rule.Target.Operand("OpAtomicCompareExchangeWeak", 7, "Comparator", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(7), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.18 Atomic Instructions, OpAtomicCompareExchangeWeak: \"Has the same semantics as OpAtomicCompareExchange.\""
     )
   )
 
