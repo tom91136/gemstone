@@ -26,6 +26,7 @@ private object VMProgram {
     case Void
     case Bool
     case Integer(width: ScalarBitWidth, signed: Boolean)
+    case WideInteger(words: Int > 0, signed: Boolean)
     case Floating(width: Int in (16, 32, 64))
     case Float8(format: Minifloat)
     case VectorType(component: Int, count: Int > 0)
@@ -184,6 +185,7 @@ private object VMProgram {
             Some(RuntimeType.Event) | Some(RuntimeType.NamedBarrier) | Some(RuntimeType.ReserveId) |
             Some(RuntimeType.DeviceEvent) |
             Some(RuntimeType.Queue) | Some(RuntimeType.Pointer(_, _)) => Right(1)
+        case Some(RuntimeType.WideInteger(words, _))        => Right(words.widen[Int >= 0])
         case Some(RuntimeType.VectorType(component, count)) =>
           nested(component).flatMap(value => leafProduct(typeId, value, count.widen[Long >= 0]))
         case Some(RuntimeType.MatrixType(column, count)) =>
@@ -434,6 +436,17 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
       .orElse(floatingShape(typeId).map((width, count) => width.widen[Int in 1 ~ 64] -> count))
       .orElse(booleanLanes(typeId).map((8: Int in 1 ~ 64) -> _))
 
+  def wideInteger(typeId: Int): Boolean = {
+    def loop(current: Int, depth: Int): Boolean =
+      if (depth <= 0) false
+      else runtimeType(current) match {
+        case Some(RuntimeType.WideInteger(_, _))        => true
+        case Some(RuntimeType.VectorType(component, _)) => loop(component, depth - 1)
+        case _                                          => false
+      }
+    loop(typeId, idBound)
+  }
+
   /** Scalar Boolean or Boolean vector lane count. */
   def booleanLanes(typeId: Int): Option[Int] = runtimeType(typeId) match {
     case Some(RuntimeType.Bool)                                                                              => Some(1)
@@ -500,10 +513,11 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   private def typeSizeUncached(typeId: Int): Int >= 0 =
     if (recursive(typeId)) throw IllegalArgumentException(s"SPIR-V type %$typeId contains itself")
     else runtimeType(typeId) match {
-      case Some(RuntimeType.Bool)              => 1
-      case Some(RuntimeType.Integer(width, _)) => width.toScalarByteWidth.widen[Int >= 0]
-      case Some(RuntimeType.Floating(width))   => width.toFloatByteWidth
-      case Some(RuntimeType.Float8(_))         => 1
+      case Some(RuntimeType.Bool)                  => 1
+      case Some(RuntimeType.Integer(width, _))     => width.toScalarByteWidth.widen[Int >= 0]
+      case Some(RuntimeType.WideInteger(words, _)) => words.widen[Int >= 0] * 8
+      case Some(RuntimeType.Floating(width))       => width.toFloatByteWidth
+      case Some(RuntimeType.Float8(_))             => 1
       case Some(RuntimeType.MultisampledTexture(_) | RuntimeType.InputAttachment(_, _) | RuntimeType.Event |
           RuntimeType.NamedBarrier |
           RuntimeType.ReserveId | RuntimeType.DeviceEvent | RuntimeType.Queue | RuntimeType.Pipe |
@@ -706,6 +720,13 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
         var index  = 0
         while (index < count) {
           visit(base + scaled(index.unsafe, stride), component)
+          index += 1
+        }
+      case Some(RuntimeType.WideInteger(words, _)) =>
+        val stride: Int >= 0 = 8
+        var index            = 0
+        while (index < words.raw) {
+          visit(base + scaled(index.unsafe, stride), typeId)
           index += 1
         }
       case Some(RuntimeType.Bool | RuntimeType.Integer(_, _) | RuntimeType.Floating(_) | RuntimeType.Pointer(_, _) |
@@ -1086,7 +1107,8 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   }
 
   private def leafBytes(scalar: Int): Int in 1 ~ 8 = runtimeType(scalar) match {
-    case Some(RuntimeType.Pointer(_, _)) => 8
-    case _                               => scalarWidth(scalar).toScalarByteWidth
+    case Some(RuntimeType.Pointer(_, _))     => 8
+    case Some(RuntimeType.WideInteger(_, _)) => 8
+    case _                                   => scalarWidth(scalar).toScalarByteWidth
   }
 }

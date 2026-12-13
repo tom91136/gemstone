@@ -274,7 +274,11 @@ private object ComparisonOps {
           case (Some(conditionCount), Right(resultCount)) =>
             val trueCount  = program.scalarLeafCount(trueType).fold(_ => -1, _.raw)
             val falseCount = program.scalarLeafCount(falseType).fold(_ => -1, _.raw)
-            if (
+            if (program.wideInteger(ids.resultType) && conditionCount != 1)
+              Fail(Fault.Unsupported(
+                s"OpSelect of a $conditionCount-lane condition for a 128-bit integer is unsupported"
+              ))
+            else if (
               trueCount == resultCount.raw && falseCount == resultCount.raw &&
               (conditionCount == 1 || conditionCount == resultCount.raw)
             )

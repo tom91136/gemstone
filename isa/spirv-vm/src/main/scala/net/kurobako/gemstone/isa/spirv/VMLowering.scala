@@ -132,7 +132,26 @@ private object VMLowering {
   def unsupported(instruction: Instruction): Fault =
     Fault.Unsupported(s"${instruction.opcode} execution is not implemented")
 
-  private def lower(site: Site, instruction: Instruction): Op =
-    families(site).view.map(_._2.applyOrElse(instruction, _ => unmatched)).find(_ ne unmatched)
+  private def laneMoving(instruction: Instruction): Boolean = instruction match {
+    case _: Instruction.Bitcast | _: Instruction.CompositeExtract | _: Instruction.CompositeInsert |
+        _: Instruction.Load | _: Instruction.Store | _: Instruction.Phi | _: Instruction.Select => true
+    case _ => false
+  }
+
+  private def usesWideInteger(program: VMProgram, instruction: Instruction): Boolean =
+    instruction.operands.exists { operand =>
+      operand.kind.category == OperandKind.Category.Id && {
+        val typeId =
+          if (operand.kind == OperandKind.IdResultType) Operand.id(operand)
+          else program.valueType(Operand.id(operand))
+        program.wideInteger(typeId)
+      }
+    }
+
+  private def lower(site: Site, instruction: Instruction): Op = {
+    val op = families(site).view.map(_._2.applyOrElse(instruction, _ => unmatched)).find(_ ne unmatched)
       .getOrElse(Op.Fail(unsupported(instruction)))
+    if (laneMoving(instruction) || !usesWideInteger(site.program, instruction)) op
+    else Op.Fail(Fault.Unsupported(s"${instruction.opcode} on a 128-bit integer is unsupported"))
+  }
 }

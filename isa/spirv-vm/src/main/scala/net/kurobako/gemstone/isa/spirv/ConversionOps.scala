@@ -180,7 +180,13 @@ private object ConversionOps {
 
   private def bitShape(program: VMProgram, typeId: Int): Option[(Int in 1 ~ 64, Int)] =
     program.runtimeType(typeId) match {
-      case Some(RuntimeType.Pointer(_, _)) => Some((64, 1))
+      case Some(RuntimeType.Pointer(_, _))                                                  => Some((64, 1))
+      case Some(RuntimeType.WideInteger(words, _))                                          => Some((64, words.raw))
+      case Some(RuntimeType.VectorType(component, count)) if program.wideInteger(component) =>
+        bitShape(program, component).flatMap { (width, lanes) =>
+          val total = lanes.toLong * count.raw
+          if (total > Int.MaxValue) None else Some((width, total.toInt))
+        }
       case _ => program.numericShape(typeId).orElse(program.float8Shape(typeId).map((_, lanes) => (8, lanes)))
     }
 

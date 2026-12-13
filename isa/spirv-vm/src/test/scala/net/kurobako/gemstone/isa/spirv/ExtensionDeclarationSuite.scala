@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.spirv
 
 import fixtures.*
+import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.testing.*
@@ -488,5 +489,224 @@ class ExtensionDeclarationSuite extends Suite {
     val out    = memory.allocate(4L)
     assert(load(module, strict = true).isLeft)
     assertEquals(run(module, "main", memory, Vec(buffer(out))), Right(()))
+  }
+
+  test("a 128-bit integer moves its two words through bitcasts and a composite extract") {
+    val module = spv"""
+      ${openCLWith(
+        capabilities = "OpCapability ArbitraryPrecisionIntegersALTERA",
+        extensions = "OpExtension \"SPV_INTEL_arbitrary_precision_integers\""
+      )}
+      OpEntryPoint Kernel %main "main"
+      %double = OpTypeFloat 64
+      %v4double = OpTypeVector %double 4
+      %v2double = OpTypeVector %double 2
+      %u128 = OpTypeInt 128 0
+      %v2u128 = OpTypeVector %u128 2
+      %v2double_ptr = OpTypePointer CrossWorkgroup %v2double
+      %fn = OpTypeFunction %void %v2double_ptr
+      %a = OpConstant %double 1.5
+      %b = OpConstant %double 2.5
+      %c = OpConstant %double 3.5
+      %d = OpConstant %double 4.5
+      %v4 = OpConstantComposite %v4double %a %b %c %d
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %v2double_ptr
+      %entry = OpLabel
+      %pair = OpBitcast %v2u128 %v4
+      %high = OpCompositeExtract %u128 %pair 1
+      %v2 = OpBitcast %v2double %high
+      OpStore %out %v2
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(16L)
+    assertEquals(run(module, "main", memory, Vec(buffer(out))), Right(()))
+    assertEquals(
+      Seq(LittleEndian.decode(memory.bytes(out), 0, 8), LittleEndian.decode(memory.bytes(out), 8, 8)),
+      Seq(floatingBits(3.5, 64), floatingBits(4.5, 64))
+    )
+  }
+
+  test("a dynamic vector extract of a 128-bit component is refused") {
+    val module = spv"""
+      ${openCLWith(
+        capabilities = "OpCapability ArbitraryPrecisionIntegersALTERA",
+        extensions = "OpExtension \"SPV_INTEL_arbitrary_precision_integers\""
+      )}
+      OpEntryPoint Kernel %main "main"
+      %double = OpTypeFloat 64
+      %v4double = OpTypeVector %double 4
+      %uint = OpTypeInt 32 0
+      %u128 = OpTypeInt 128 0
+      %v2u128 = OpTypeVector %u128 2
+      %fn = OpTypeFunction %void
+      %one = OpConstant %uint 1
+      %a = OpConstant %double 1.5
+      %b = OpConstant %double 2.5
+      %c = OpConstant %double 3.5
+      %d = OpConstant %double 4.5
+      %v4 = OpConstantComposite %v4double %a %b %c %d
+      %main = OpFunction %void None %fn
+      %entry = OpLabel
+      %pair = OpBitcast %v2u128 %v4
+      %word = OpVectorExtractDynamic %u128 %pair %one
+      OpReturn
+      OpFunctionEnd
+    """
+    run(module, "main", RegionMemory()) match {
+      case Left(Fault.Unsupported(message)) => assert(message.contains("OpVectorExtractDynamic"), message)
+      case other                            => fail(s"expected an unsupported dynamic extract, found $other")
+    }
+  }
+
+  private def wideKernel(operation: String, declarations: String = ""): String =
+    s"""
+      ${openCLWith(
+        capabilities = "OpCapability ArbitraryPrecisionIntegersALTERA",
+        extensions = "OpExtension \"SPV_INTEL_arbitrary_precision_integers\""
+      )}
+      OpEntryPoint Kernel %main "main"
+      %void = OpTypeVoid
+      %bool = OpTypeBool
+      %double = OpTypeFloat 64
+      %uint = OpTypeInt 32 0
+      %ulong = OpTypeInt 64 0
+      %u128 = OpTypeInt 128 0
+      %ptr = OpTypePointer CrossWorkgroup %u128
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %fn = OpTypeFunction %void %ptr %ptr %uint_ptr %ptr
+      %true = OpConstantTrue %bool
+      %one = OpConstant %uint 1
+      %zero = OpConstant %uint 0
+      %one64 = OpConstant %ulong 1
+      $declarations
+      %main = OpFunction %void None %fn
+      %in = OpFunctionParameter %ptr
+      %in2 = OpFunctionParameter %ptr
+      %flag = OpFunctionParameter %uint_ptr
+      %out = OpFunctionParameter %ptr
+      %entry = OpLabel
+      %a = OpLoad %u128 %in
+      %b = OpLoad %u128 %in2
+      %f = OpLoad %uint %flag
+      %cond = OpIEqual %bool %f %zero
+      $operation
+      OpReturn
+      OpFunctionEnd
+    """
+
+  test("only lane-moving operations accept a 128-bit integer") {
+    case class Row(
+        name: String,
+        operation: String,
+        flag: Int = 0,
+        expected: Option[Seq[Long]] = None,
+        declarations: String = ""
+    )
+    val first  = Seq(0x1111111111111111L, 0x2222222222222222L)
+    val second = Seq(0x1111111111111111L, 0x3333333333333333L)
+    val cases  = Seq(
+      Row("OpIAdd", "%r = OpIAdd %u128 %a %b"),
+      Row("OpISub", "%r = OpISub %u128 %a %b"),
+      Row("OpIMul", "%r = OpIMul %u128 %a %b"),
+      Row("OpUDiv", "%r = OpUDiv %u128 %a %b"),
+      Row("OpShiftLeftLogical", "%r = OpShiftLeftLogical %u128 %a %b"),
+      Row("OpShiftRightLogical", "%r = OpShiftRightLogical %u128 %a %b"),
+      Row("OpSNegate", "%r = OpSNegate %u128 %a"),
+      Row("OpBitwiseAnd", "%r = OpBitwiseAnd %u128 %a %b"),
+      Row("OpNot", "%r = OpNot %u128 %a"),
+      Row("OpBitCount", "%r = OpBitCount %u128 %a"),
+      Row("OpUConvertTo64", "%r = OpUConvert %ulong %a"),
+      Row("OpUConvertFrom64", "%r = OpUConvert %u128 %one64"),
+      Row("OpConvertUToF", "%r = OpConvertUToF %double %a"),
+      Row("OpIEqual", "%r = OpIEqual %bool %a %b"),
+      Row("OpULessThan", "%r = OpULessThan %bool %a %b"),
+      Row("OpAtomicIAdd", "%r = OpAtomicIAdd %u128 %in %one %zero %a"),
+      Row("OpSelectTrue", "%r = OpSelect %u128 %cond %a %b\nOpStore %out %r", expected = Some(first)),
+      Row("OpSelectFalse", "%r = OpSelect %u128 %cond %a %b\nOpStore %out %r", flag = 1, expected = Some(second)),
+      Row(
+        "OpPhiFromLeft",
+        """OpSelectionMerge %join None
+          |OpBranchConditional %cond %left %right
+          |%left = OpLabel
+          |OpBranch %join
+          |%right = OpLabel
+          |OpBranch %join
+          |%join = OpLabel
+          |%r = OpPhi %u128 %a %left %b %right
+          |OpStore %out %r""".stripMargin,
+        expected = Some(first)
+      ),
+      Row(
+        "OpPhiFromRight",
+        """OpSelectionMerge %join None
+          |OpBranchConditional %cond %left %right
+          |%left = OpLabel
+          |OpBranch %join
+          |%right = OpLabel
+          |OpBranch %join
+          |%join = OpLabel
+          |%r = OpPhi %u128 %a %left %b %right
+          |OpStore %out %r""".stripMargin,
+        flag = 1,
+        expected = Some(second)
+      ),
+      Row(
+        "OpSelectTwoLaneCondition",
+        "%r = OpSelect %u128 %cond2 %a %b",
+        declarations =
+          """%false = OpConstantFalse %bool
+            |%v2bool = OpTypeVector %bool 2
+            |%cond2 = OpConstantComposite %v2bool %true %false""".stripMargin
+      ),
+      Row(
+        "OpSelectFourLaneCondition",
+        "%pair = OpBitcast %v2u128 %v4\n%r = OpSelect %v2u128 %cond4 %pair %pair",
+        declarations =
+          """%false = OpConstantFalse %bool
+            |%v4bool = OpTypeVector %bool 4
+            |%cond4 = OpConstantComposite %v4bool %true %false %true %false
+            |%v2u128 = OpTypeVector %u128 2
+            |%v4double = OpTypeVector %double 4
+            |%d0 = OpConstant %double 0.0
+            |%d1 = OpConstant %double 1.0
+            |%d2 = OpConstant %double 2.0
+            |%d3 = OpConstant %double 3.0
+            |%v4 = OpConstantComposite %v4double %d0 %d1 %d2 %d3""".stripMargin
+      ),
+      Row("OpLoadOpStore", "OpStore %out %a", expected = Some(first))
+    )
+    for (row <- cases) {
+      val memory = RegionMemory()
+      val in     = memory.allocate(16L)
+      val in2    = memory.allocate(16L)
+      val flag   = memory.allocate(4L)
+      val out    = memory.allocate(16L)
+      Seq(first, second).zip(Seq(in, in2)).foreach { (words, region) =>
+        LittleEndian.write(words(0), memory.array(region), 0, 8)
+        LittleEndian.write(words(1), memory.array(region), 8, 8)
+      }
+      LittleEndian.write(row.flag.toLong, memory.array(flag), 0, 4)
+      run(
+        assemble(wideKernel(row.operation, row.declarations)),
+        "main",
+        memory,
+        Vec(buffer(in), buffer(in2), buffer(flag), buffer(out))
+      ) match {
+        case Right(()) if row.expected.nonEmpty =>
+          assertEquals(
+            Seq(LittleEndian.decode(memory.bytes(out), 0, 8), LittleEndian.decode(memory.bytes(out), 8, 8)),
+            row.expected.get,
+            row.name
+          )
+        case Right(()) =>
+          fail(s"${row.name} produced a value instead of refusing a 128-bit integer")
+        case Left(Fault.Unsupported(message)) =>
+          assert(row.expected.isEmpty, s"${row.name} refused: $message")
+        case other => fail(s"${row.name}: $other")
+      }
+    }
   }
 }

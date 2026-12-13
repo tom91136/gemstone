@@ -5,8 +5,7 @@ import net.kurobako.gemstone.constraint.*
 
 /** Enumerants that extension specifications define outside the core grammar and that their producers emit: the
   * component flags SPV_INTEL_joint_matrix adds to the cooperative matrix operands, which Intel's compilers set for
-  * bfloat16 and TF32 matrices, and the global-variable decorations of the retired SPV_INTEL_global_variable_decorations
-  * extension, which DPC++ still emits.
+  * bfloat16 and TF32 matrices.
   */
 object ExtensionEnumerants {
   private def flag(name: NonEmpty[String], value: Long): OperandEnumerant =

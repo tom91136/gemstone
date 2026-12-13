@@ -80,7 +80,9 @@ private object VMLoader {
         case Instruction.TypeVoid(dest)                   => types.update(id(dest), RuntimeType.Void)
         case Instruction.TypeBool(dest)                   => types.update(id(dest), RuntimeType.Bool)
         case Instruction.TypeInt(dest, width, signedness) =>
-          id(width).refine[ScalarBitWidth] match {
+          if (id(width) == 128)
+            types.update(id(dest), RuntimeType.WideInteger(2, unsigned(signedness) != 0L))
+          else id(width).refine[ScalarBitWidth] match {
             case Left(_)     => return Left(Fault.Unsupported(s"SPIR-V integer width ${id(width)} is unsupported"))
             case Right(bits) => types.update(id(dest), RuntimeType.Integer(bits, unsigned(signedness) != 0L))
           }
@@ -161,7 +163,12 @@ private object VMLoader {
         case Instruction.SpecConstantFalse(resultType, dest) =>
           constants.update(id(dest), Constant.Bits(id(resultType), Vec(0L)))
         case ScalarConstant(resultType, dest, value) =>
-          constants.update(id(dest), Constant.Bits(id(resultType), Vec(literalBits(types, id(resultType), value))))
+          types.get(id(resultType)) match {
+            case Some(RuntimeType.WideInteger(_, _)) =>
+              return Left(Fault.Unsupported(s"SPIR-V 128-bit integer constant %${id(dest)} is unsupported"))
+            case _ =>
+              constants.update(id(dest), Constant.Bits(id(resultType), Vec(literalBits(types, id(resultType), value))))
+          }
         case CompositeConstant(resultType, dest, constituents) =>
           constantComposite(types, constants, globals, resultType, dest, constituents) match {
             case Left(error)  => return Left(error)

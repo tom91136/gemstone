@@ -27,7 +27,7 @@ private object LaneOps {
     if (typeId < 0) Typed.Undefined(key)
     else site.program.runtimeType(typeId) match {
       case Some(VMProgram.RuntimeType.Bool | VMProgram.RuntimeType.Integer(_, _) | VMProgram.RuntimeType.Floating(_) |
-          VMProgram.RuntimeType.Float8(_) |
+          VMProgram.RuntimeType.Float8(_) | VMProgram.RuntimeType.WideInteger(_, _) |
           VMProgram.RuntimeType.VectorType(
             _,
             _
