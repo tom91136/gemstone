@@ -4,6 +4,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.explorer.*
 import net.kurobako.gemstone.flow.Window
+import net.kurobako.gemstone.isa.amdgpu.Target
 import net.kurobako.gemstone.profile.Architecture
 import net.kurobako.gemstone.profile.BlockAnalysis
 import net.kurobako.gemstone.profile.HardwareLoops
@@ -283,5 +284,37 @@ class AMDGPUBlockCostSuite extends Suite {
         .fold(fail(_), _.cycles)
       assert(grown >= original, s"a dead instruction at $at costs $grown against $original")
     }
+  }
+
+  test("a rewrite is charged the hazard nops it needs, and refused when the model cannot describe the block") {
+    val gfx1036 = Target("gfx1036")
+    val atomic  = "global_atomic_fmin v[0:1], v2, off"
+    assertEquals(
+      AMDGPUBlockCost.hazardWaitStates(Vec(atomic), Vec(atomic, "s_denorm_mode 0"), gfx1036),
+      Right(3)
+    )
+    assertEquals(
+      AMDGPUBlockCost.hazardWaitStates(
+        Vec(atomic, "s_mov_b32 s0, 0"),
+        Vec(atomic, "s_mov_b32 s0, 0", "s_denorm_mode 0"),
+        gfx1036
+      ),
+      Right(2)
+    )
+    assertEquals(
+      AMDGPUBlockCost.hazardWaitStates(Vec("s_mov_b32 s0, 0"), Vec("s_mov_b32 s0, 0", "s_denorm_mode 0"), gfx1036),
+      Right(0)
+    )
+    assertEquals(
+      AMDGPUBlockCost.hazardWaitStates(
+        Vec(atomic),
+        Vec(atomic, "s_mov_b32 s0, 0", "s_mov_b32 s1, 0", "s_mov_b32 s2, 0", "s_denorm_mode 0"),
+        gfx1036
+      ),
+      Right(0)
+    )
+    val refused =
+      AMDGPUBlockCost.hazardWaitStates(Vec("s_mov_b32 s0, 0"), Vec("global_atomic_fmin v[0:1], v2, off glc"), gfx1036)
+    assert(refused.left.exists(_.contains("has no encoding for gfx1036")), refused)
   }
 }

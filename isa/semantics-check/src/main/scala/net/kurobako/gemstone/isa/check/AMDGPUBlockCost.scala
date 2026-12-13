@@ -90,6 +90,19 @@ object AMDGPUBlockCost {
       case _                                         => Left(s"not a single instruction: $text")
     })
 
+  private def statements(text: Vec[String]): Either[String, Vec[Program.Statement]] =
+    BlockRegion.each(text)(instruction).map(_.map(Program.Statement.Instruction(_)))
+
+  private[check] def hazardWaitStates(
+      before: Vec[String],
+      after: Vec[String],
+      target: Target
+  ): Either[String, Int] =
+    for {
+      beforeStates <- statements(before).flatMap(ControlWords.nopWaitStates(_, target))
+      afterStates  <- statements(after).flatMap(ControlWords.nopWaitStates(_, target))
+    } yield math.max(0, afterStates - beforeStates)
+
   private case class Move(origin: Int, size: Int, start: Int, boundary: Int, shift: Int, base: Int) {
     def apply(address: Long): Long =
       if (address < origin || address >= origin + size) address
@@ -258,6 +271,19 @@ final class AMDGPUBlockCost private (
   private def memory(text: String): Either[String, Unit] =
     reaches(text).flatMap(found => Either.cond(!found, (), s"no recorded memory traffic for $text"))
 
+  private def blockText(static: Static, block: Int): Vec[String] = {
+    val home = static.graph.blocks(block)
+    Vec.from(home.first to home.last).map(static.text(_))
+  }
+
+  private def hazardNops(laid: Static, block: Int, anchor: Int): Either[String, Int] = {
+    val home = laid.graph.blocks.indexWhere(found => found.first <= anchor && anchor <= found.last)
+    for {
+      _    <- Either.cond(home >= 0, (), s"no block of the rewritten kernel holds instruction $anchor")
+      nops <- AMDGPUBlockCost.hazardWaitStates(blockText(original, block), blockText(laid, home), target)
+    } yield nops
+  }
+
   private def costed(laid: Static, anchor: Int, shift: Int, window: Window, count: Int): Either[String, Cost] = {
     val graph  = laid.graph
     val region = BlockRegion.of(function.raw, graph, laid.offsets, anchor)
@@ -291,7 +317,8 @@ final class AMDGPUBlockCost private (
     for {
       stream <- issued
       timing <- BlockRegion.timing(stream, architecture, launch.placement, region.label)
-    } yield Cost(timing.block.cyclesPerIteration, timing.block.source, shift, timing.block.noise)
+      nops   <- hazardNops(laid, window.block, anchor)
+    } yield Cost(timing.block.cyclesPerIteration + nops, timing.block.source, shift, timing.block.noise)
   }
 
   /** The cost of the region holding `window` once `replacement` stands in the window's place. A region that the

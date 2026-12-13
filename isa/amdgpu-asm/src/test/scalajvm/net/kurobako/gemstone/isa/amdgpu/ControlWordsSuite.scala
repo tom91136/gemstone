@@ -193,6 +193,21 @@ class ControlWordsSuite extends Suite {
     assertEquals(nopImmediates(block.target, block.statements), Vector.empty[BigInt], block.name)
   }
 
+  test("the nop wait states are the wait each hazard nop holds") {
+    val gfx1036 = Target("gfx1036")
+    val atomic  = "global_atomic_fmin v[0:1], v2, off"
+    assertEquals(ControlWords.nopWaitStates(program(s"$atomic\ns_denorm_mode 0"), gfx1036), Right(3))
+    assertEquals(
+      ControlWords.nopWaitStates(program(s"$atomic\ns_mov_b32 s0, 0\ns_denorm_mode 0"), gfx1036),
+      Right(2)
+    )
+    assertEquals(ControlWords.nopWaitStates(program("s_mov_b32 s0, 0"), gfx1036), Right(0))
+    assertEquals(
+      ControlWords.nopWaitStates(program("global_atomic_fmin v[0:1], v2, off glc"), gfx1036).left.toOption,
+      Some("global_atomic_fmin has no encoding for gfx1036")
+    )
+  }
+
   test("a returning FP atomic printed without its destination has no encoding") {
     val gfx1036 = Target("gfx1036")
     assert(ControlWords.regenerate(program("global_atomic_fmin v4, v[0:1], v2, off glc"), gfx1036).isRight)

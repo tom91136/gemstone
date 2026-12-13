@@ -137,6 +137,12 @@ object ControlWords {
   private[amdgpu] def hazards(block: Vec[Program.Statement], target: Target): Either[String, Set[Hazard]] =
     simulate(block, target).map(_.fired)
 
+  private[gemstone] def nopWaitStates(block: Vec[Program.Statement], target: Target): Either[String, Int] =
+    simulate(block, target).map(_.out.collect {
+      case Program.Statement.Instruction(value) if value.opcode.raw == Nop =>
+        value.operands.collectFirst { case Operand.IntegerLiteral(count, _) => count.toInt + 1 }.getOrElse(1)
+    }.sum)
+
   private def simulate(block: Vec[Program.Statement], target: Target): Either[String, State] =
     for {
       steps <- block.toVector.filterNot(controlWord).traverse(describe(_, target))
