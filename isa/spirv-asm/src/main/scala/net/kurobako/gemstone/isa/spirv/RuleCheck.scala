@@ -417,6 +417,12 @@ object RuleCheck {
               truth(shapeCount(coordinate) >= dimensionComponents(image) + extra)
             case _ => Truth.Unknown
           }
+      case Predicate.MaskParameter(bit, parameter, checks) =>
+        maskParameterId(instruction.operands(position), bit, parameter) match {
+          case None     => Truth.True
+          case Some(id) =>
+            checks.foldLeft(Truth.True: Truth)((held, check) => held.and(maskParameterHolds(check, id, facts)))
+        }
       case Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         val value =
           if (valueIndex < 0) resultType(facts, instruction)
@@ -1019,6 +1025,76 @@ object RuleCheck {
         }
     }
   }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def maskParameterId(operand: Operand, bit: Long, parameter: Int): Option[Int] =
+    if (operand.kind != OperandKind.ImageOperands) None
+    else {
+      val mask       = Operand.unsigned(operand)
+      val enumerants =
+        Instruction.operandKinds.get(OperandKind.ImageOperands).map(_.enumerants).getOrElse(Vec.empty)
+      var offset = 1
+      var found  = -1
+      var index  = 0
+      while (index < enumerants.length && found < 0) {
+        val enumerant = enumerants(index)
+        if (enumerant.value != 0L && (mask & enumerant.value) != 0L) {
+          if (enumerant.value == bit) found = offset + parameter
+          offset += enumerant.parameterKinds.length
+        }
+        index += 1
+      }
+      if (found >= 0 && found < operand.words.length) Some(Operand.id(operand.words(found))) else None
+    }
+
+  private def maskParameterHolds(check: MaskParameterCheck, id: Int, facts: ModuleFacts): Truth =
+    check match {
+      case MaskParameterCheck.Scope =>
+        integer32Constant(facts, id)(value => value >= 0 && value < 64 && (facts.scopes & (1L << value)) != 0)
+      case _ =>
+        val definition = facts.definition(id)
+        if (definition == null) Truth.Unknown
+        else {
+          val typeId = resultTypeOf(definition)
+          if (typeId <= 0) Truth.False
+          else if (facts.definition(typeId) == null) Truth.Unknown
+          else {
+            val tpe = facts.typeOf(typeId)
+            check match {
+              case MaskParameterCheck.TypeOf(classes)                    => truth(anyMatches(classes, tpe, facts))
+              case MaskParameterCheck.Shape(classes, components, widths) =>
+                val component = shapeComponent(facts, tpe)
+                truth(
+                  anyMatches(classes, component, facts) &&
+                    (components.isEmpty || components.contains(shapeCount(tpe))) &&
+                    (widths.isEmpty || widths.contains(componentWidth(component, facts)))
+                )
+              case MaskParameterCheck.Constant =>
+                definition match {
+                  case Instruction.Constant(_, _, _) => Truth.True
+                  case _                             => Truth.False
+                }
+              case MaskParameterCheck.ArrayOf(classes, components, count, widths) =>
+                tpe match {
+                  case SPIRVType.Array(element, lengthId) =>
+                    val length = facts.constant(lengthId)
+                    if (length == ModuleFacts.NoConstant) Truth.Unknown
+                    else {
+                      val elementType = facts.typeOf(element)
+                      val component   = shapeComponent(facts, elementType)
+                      truth(
+                        length == count && shapeCount(elementType) == components &&
+                          anyMatches(classes, component, facts) &&
+                          (widths.isEmpty || widths.contains(componentWidth(component, facts)))
+                      )
+                    }
+                  case _ => Truth.False
+                }
+              case MaskParameterCheck.Scope => Truth.Unknown
+            }
+          }
+        }
+    }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def resultTypeOf(instruction: Instruction): Int = {

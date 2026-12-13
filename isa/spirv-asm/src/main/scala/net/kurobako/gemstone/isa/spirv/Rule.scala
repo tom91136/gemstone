@@ -83,6 +83,31 @@ enum DecorationSubject derives CanEqual {
   }
 }
 
+enum MaskParameterCheck derives CanEqual {
+  case TypeOf(classes: Vec[TypeClass])
+  case Shape(classes: Vec[TypeClass], components: Vec[Long], widths: Vec[Long])
+  case Constant
+  case Scope
+  case ArrayOf(classes: Vec[TypeClass], components: Long, count: Long, widths: Vec[Long])
+
+  def describe: String = this match {
+    case TypeOf(classes)                    => s"a ${classes.map(_.valueDescription).mkString(" or ")} value"
+    case Shape(classes, components, widths) =>
+      val component = classes.map(_.valueDescription).mkString(" or ")
+      val shape     =
+        if (components.isEmpty) s"a scalar or vector of $component"
+        else if (components == Vec(1L)) s"a scalar of $component"
+        else s"a vector of ${components.mkString(" or ")} components of $component"
+      val sized = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
+      s"$shape type$sized"
+    case Constant                                    => "a constant instruction"
+    case Scope                                       => "a 32-bit integer naming a Scope"
+    case ArrayOf(classes, components, count, widths) =>
+      s"an array of $count vectors of $components ${classes.map(_.valueDescription).mkString(" or ")} components" +
+        (if (widths.isEmpty) "" else s" of ${widths.mkString(" or ")} bits")
+  }
+}
+
 enum Predicate derives CanEqual {
   case IsType
   case Declares(opcodes: Vec[String])
@@ -132,6 +157,7 @@ enum Predicate derives CanEqual {
   )
   case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
   case ImageCoordinateAtLeast(imageIndex: Int, extra: Int)
+  case MaskParameter(bit: Long, parameter: Int, checks: Vec[MaskParameterCheck])
   case ComponentOfImage(valueIndex: Int, imageIndex: Int)
   case ImageOfResult(imageIndex: Int)
   case Pointer(storageClasses: Vec[Long], pointeeClasses: Vec[TypeClass])
@@ -222,6 +248,8 @@ enum Predicate derives CanEqual {
     case ImageCoordinateAtLeast(imageIndex, extra) =>
       val more = if (extra > 0) s" plus $extra" else ""
       s"a scalar or vector covering at least the dimensions of operand $imageIndex$more"
+    case MaskParameter(bit, parameter, checks) =>
+      s"parameter $parameter of mask bit $bit to be ${checks.map(_.describe).mkString(" and ")}"
     case ImageOfResult(imageIndex) =>
       s"an OpTypeSampledImage whose Image Type is the Result Type of operand $imageIndex"
     case Pointer(storageClasses, pointeeClasses) =>

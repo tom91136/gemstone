@@ -64,6 +64,14 @@ object SPIRVRules {
     case LastMember(base: Int)
   }
 
+  enum MaskParameterCheck derives CanEqual {
+    case TypeOf(classes: Vector[TypeClass])
+    case Shape(classes: Vector[TypeClass], components: Vector[Long], widths: Vector[Long])
+    case Constant
+    case Scope
+    case ArrayOf(classes: Vector[TypeClass], components: Long, count: Long, widths: Vector[Long])
+  }
+
   enum Predicate derives CanEqual {
     case IsType
     case Declares(opcodes: Vector[String])
@@ -114,6 +122,7 @@ object SPIRVRules {
     )
     case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
     case ImageCoordinateAtLeast(imageIndex: Int, extra: Int)
+    case MaskParameter(bit: String, parameter: Int, checks: Vector[MaskParameterCheck])
     case ComponentOfImage(valueIndex: Int, imageIndex: Int)
     case ImageOfResult(imageIndex: Int)
     case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])

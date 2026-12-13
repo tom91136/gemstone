@@ -1224,6 +1224,43 @@ object GenerateSPIRVISA {
     case other                                        => s"TypeClass.$other"
   }
 
+  private def renderMaskParameterCheck(check: SPIRVRules.MaskParameterCheck): String = check match {
+    case SPIRVRules.MaskParameterCheck.TypeOf(classes) =>
+      s"MaskParameterCheck.TypeOf(${Emission.collection("Vec", classes.map(renderTypeClass))})"
+    case SPIRVRules.MaskParameterCheck.Shape(classes, components, widths) =>
+      s"MaskParameterCheck.Shape(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
+        s"${Emission.collection("Vec", components.map(value => s"${value}L"))}, " +
+        s"${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
+    case SPIRVRules.MaskParameterCheck.Constant                                    => "MaskParameterCheck.Constant"
+    case SPIRVRules.MaskParameterCheck.Scope                                       => "MaskParameterCheck.Scope"
+    case SPIRVRules.MaskParameterCheck.ArrayOf(classes, components, count, widths) =>
+      s"MaskParameterCheck.ArrayOf(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
+        s"${components}L, ${count}L, ${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
+  }
+
+  private def renderTypeRef(ref: SPIRVRules.TypeRef, operands: Option[(Entry, Int)]): String = ref match {
+    case SPIRVRules.TypeRef.Result                    => "TypeRef.Result"
+    case SPIRVRules.TypeRef.ResultComponent           => "TypeRef.ResultComponent"
+    case SPIRVRules.TypeRef.ResultScalar              => "TypeRef.ResultScalar"
+    case SPIRVRules.TypeRef.ResultStructMember(index) => s"TypeRef.ResultStructMember($index)"
+    case SPIRVRules.TypeRef.ResultPointee             => "TypeRef.ResultPointee"
+    case SPIRVRules.TypeRef.Target                    =>
+      s"TypeRef.Operand(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.TargetComponent =>
+      s"TypeRef.OperandComponent(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.TargetScalar =>
+      s"TypeRef.OperandScalar(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.TargetPointee =>
+      s"TypeRef.OperandPointee(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
+    case SPIRVRules.TypeRef.Operand(name) =>
+      s"TypeRef.Operand(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+    case SPIRVRules.TypeRef.OperandComponent(name) =>
+      s"TypeRef.OperandComponent(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+    case SPIRVRules.TypeRef.OperandScalar(name) =>
+      s"TypeRef.OperandScalar(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+    case SPIRVRules.TypeRef.OperandPointee(name) =>
+      s"TypeRef.OperandPointee(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+
   private case class OperandPositions(current: Int, indexOf: String => Int)
 
   private def renderTypeRef(ref: SPIRVRules.TypeRef, operands: Option[OperandPositions]): String = {
@@ -1324,6 +1361,9 @@ object GenerateSPIRVISA {
         s"Predicate.ImageCoordinate(imageIndex = $imageIndex, integer = $integer, extra = $extra)"
       case SPIRVRules.Predicate.ImageCoordinateAtLeast(imageIndex, extra) =>
         s"Predicate.ImageCoordinateAtLeast(imageIndex = $imageIndex, extra = $extra)"
+      case SPIRVRules.Predicate.MaskParameter(bit, parameter, checks) =>
+        s"Predicate.MaskParameter(ImageOperands.$bit, $parameter, " +
+          s"${Emission.collection("Vec", checks.map(renderMaskParameterCheck))})"
       case SPIRVRules.Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         s"Predicate.ComponentOfImage(valueIndex = $valueIndex, imageIndex = $imageIndex)"
       case SPIRVRules.Predicate.ImageOfResult(imageIndex)               => s"Predicate.ImageOfResult($imageIndex)"
