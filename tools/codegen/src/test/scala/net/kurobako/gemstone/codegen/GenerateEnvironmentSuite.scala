@@ -6,11 +6,12 @@ import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.files.*
 
 class GenerateEnvironmentSuite extends Suite {
-  private val name        = "GEMSTONE_" + "TIMEOUT"
-  private val owned       = "CONFORMANCE_" + "TIMEOUT"
-  private val arguments   = Vector(name, "7")
-  private def entries     = GenerateEnvironment.parse("GEMSTONE", arguments)
-  private def conformance = GenerateEnvironment.parse("CONFORMANCE", Vector(owned, ""))
+  private val name                              = "GEMSTONE_" + "TIMEOUT"
+  private val owned                             = "CONFORMANCE_" + "TIMEOUT"
+  private val arguments                         = Vector(name, "7")
+  private def entries                           = GenerateEnvironment.parse("GEMSTONE", arguments)
+  private def conformance                       = GenerateEnvironment.parse("CONFORMANCE", Vector(owned, ""))
+  private def portable(message: String): String = message.replace('\\', '/')
 
   test("table rejects duplicate names, symbol collisions, malformed names and invalid defaults") {
     for (
@@ -119,7 +120,7 @@ class GenerateEnvironmentSuite extends Suite {
       ) {
         val path  = write(root, file, content)
         val error = intercept[IllegalArgumentException](check())
-        assert(error.getMessage.contains(s"$file:1"), error.getMessage)
+        assert(portable(error.getMessage).contains(s"$file:1"), error.getMessage)
         Files.delete(path)
       }
       val _ = write(root, "fixture.cpp", s"""getenv("$name");""")
@@ -149,7 +150,7 @@ class GenerateEnvironmentSuite extends Suite {
         s"""set_tests_properties(smoke PROPERTIES ENVIRONMENT "$undeclared=1")"""
       )
       val error = intercept[IllegalArgumentException](GenerateEnvironment.checkNames(root, entries, conformance))
-      assert(error.getMessage.contains("native/CMakeLists.txt:1"), error.getMessage)
+      assert(portable(error.getMessage).contains("native/CMakeLists.txt:1"), error.getMessage)
     }
   }
 
@@ -182,7 +183,7 @@ class GenerateEnvironmentSuite extends Suite {
         s"""set_tests_properties(smoke PROPERTIES ENVIRONMENT "$definition=1")"""
       )
       val error = intercept[IllegalArgumentException](GenerateEnvironment.checkNames(root, entries, conformance))
-      assert(error.getMessage.contains("native/CMakeLists.txt:1"), error.getMessage)
+      assert(portable(error.getMessage).contains("native/CMakeLists.txt:1"), error.getMessage)
     }
   }
 }
