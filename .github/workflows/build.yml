@@ -497,7 +497,7 @@ jobs:
           for archive in target/ci/*.tar.zst; do zstd -dc --long=31 "$archive" | tar -xf -; done
       - name: Clear the x86_64 native outputs
         if: ${{ matrix.native }}
-        run: rm -rf target/native/build target/native/container
+        run: rm -rf target/native/build target/native/container target/conformance/host
       - name: Download memory fixtures
         if: ${{ matrix.native && !env.ACT }}
         uses: actions/download-artifact@v8
@@ -511,7 +511,7 @@ jobs:
           echo "GEMSTONE_PREBUILT_MEMORY_FIXTURES=$GITHUB_WORKSPACE/target/native/container/rpc/memory-fixtures" >> "$GITHUB_ENV"
       - name: Native build and test
         if: ${{ matrix.native }}
-        run: sbt --server --batch native/build native/test
+        run: sbt --server --batch native/build native/test conformance/conformanceHost
       - *toolchain-image-export
       - *toolchain-image-save
       - name: Empty native directory
