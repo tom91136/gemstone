@@ -13,6 +13,7 @@ object NativeCodestyle {
   private val ExcludedSegments   = Set("generated", "licences", "third_party", "vendor")
   private val CompiledExtensions = Set("c", "cc", "cpp", "cu", "cxx", "hip")
   private val TidyJobBytes       = 4L << 30
+  private val AvailableMemory    = raw"(?m)^MemAvailable:\s+(\d+) kB$$".r
   private val DatabaseFile       = raw""""file"\s*:\s*"((?:[^"\\]|\\.)*)"""".r
 
   def format(roots: Seq[Path], container: Option[ToolchainContainer] = None): Unit =
@@ -57,13 +58,22 @@ object NativeCodestyle {
     } finally pool.shutdown()
   }
 
-  // template-heavy translation units take several GiB each, so free memory bounds parallelism before cores do
+  // template-heavy translation units take several GiB each, so memory bounds parallelism before cores do
   private def tidyJobs: Int = {
     val cores = BuildEnvironment.threadCount
     ManagementFactory.getOperatingSystemMXBean match {
-      case system: OperatingSystemMXBean => (system.getFreeMemorySize / TidyJobBytes).toInt.max(1).min(cores)
-      case _                             => cores
+      case system: OperatingSystemMXBean =>
+        val limit     = system.getTotalMemorySize - Runtime.getRuntime.totalMemory
+        val available = hostAvailableMemory.getOrElse(system.getFreeMemorySize).min(limit)
+        (available / TidyJobBytes).toInt.max(1).min(cores)
+      case _ => cores
     }
+  }
+
+  private def hostAvailableMemory: Option[Long] = {
+    val meminfo = Path.of("/proc/meminfo")
+    Option.when(Files.isReadable(meminfo))(Files.readString(meminfo)).flatMap(AvailableMemory.findFirstMatchIn(_))
+      .map(_.group(1).toLong << 10)
   }
 
   private def clangFormat(
