@@ -27,19 +27,34 @@ class WarpRaceSuite extends Suite {
       "EXIT"
     ).mkString("; ")
 
+  private def predicatedExchange(sync: String): String =
+    Vector(
+      "S2R R0, SR_TID.X",
+      "IMAD R1, R0, 0x4, RZ",
+      "IADD3 R6, R0, 0x1, RZ",
+      "IADD3 R5, R1, -0x40, RZ",
+      "ISETP.GE.U32.AND P0, PT, R0, 16, PT",
+      "MOV R4, RZ",
+      "@!P0 STS [R1], R6",
+      sync,
+      "@P0 LDS R4, [R5]",
+      "LDC.64 R2, c[0x0][0x160]",
+      "IMAD.WIDE.U32 R2, R0, 0x4, R2",
+      "STG.E [R2.64], R4",
+      "EXIT"
+    ).mkString("; ")
+
   private val unsynchronised = "NOP"
   private val syncwarp       = "WARPSYNC R9"
   private val shuffle        = "SHFL.IDX PT, R7, R6, 0x0, 0x1f"
 
-  private def reports(sm: Int, sync: String): Vector[String] = {
+  private def reportsOf(sm: Int, text: String): Vector[String] = {
     val checked = RaceMonitor(_ => Right(()))
-    program(
-      sm,
-      exchange(sync),
-      shared = 256
-    ).launch(32, control = TaskControl(races = Some(checked)))(Arg.zeros(128)): Unit
+    program(sm, text, shared = 256).launch(32, control = TaskControl(races = Some(checked)))(Arg.zeros(128)): Unit
     checked.reports.map(_.describe).toVector
   }
+
+  private def reports(sm: Int, sync: String): Vector[String] = reportsOf(sm, exchange(sync))
 
   test("diverged lanes of a warp that exchange shared memory without a warp sync race on sm_70 and newer") {
     for (sm <- Seq(70, 80, 86, 90))
@@ -60,6 +75,15 @@ class WarpRaceSuite extends Suite {
 
   test("the same exchange on sm_60 reports nothing") {
     assertEquals(reports(60, unsynchronised), Vector.empty[String])
+  }
+
+  test("halves of one warp that never diverge are ordered without a warp sync") {
+    for (sm <- Seq(70, 80, 86, 90))
+      assertEquals(reportsOf(sm, predicatedExchange(unsynchronised)), Vector.empty[String], s"sm_$sm")
+  }
+
+  test("a collective between predicated halves keeps them ordered") {
+    assertEquals(reportsOf(86, predicatedExchange(shuffle)), Vector.empty[String])
   }
 
   test("with checks off the racy kernel runs and gives the result it gives with checks on") {
