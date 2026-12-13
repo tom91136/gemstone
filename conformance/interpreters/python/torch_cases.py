@@ -20,7 +20,7 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_MODULE = "test_cuda"
-TEST_FILE = os.path.join(HERE, "torch", TEST_MODULE + ".py")
+TEST_FILE = os.path.join(HERE, "torch-tests", TEST_MODULE + ".py")
 SKIP_STATUS = 4
 
 EMULATOR_ERRORS = (

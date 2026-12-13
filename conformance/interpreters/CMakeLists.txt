@@ -133,7 +133,7 @@ if("torch" IN_LIST CONFORMANCE_INTERPRETER_PACKAGES)
     message(FATAL_ERROR "The PyTorch CUDA test source is missing from ${torchTestCuda}")
   endif()
   install(FILES "${torchTestCuda}/test_cuda.py"
-    DESTINATION data/interpreters/python/torch COMPONENT architecture)
+    DESTINATION data/interpreters/python/torch-tests COMPONENT architecture)
 endif()
 if("julia" IN_LIST languages)
   install(FILES
