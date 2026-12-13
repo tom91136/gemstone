@@ -231,6 +231,25 @@ class GlobalVariableSuite extends Suite {
     )
   }
 
+  test("a host access decoration names the global the host looks up") {
+    val module = spv"""
+      $openCL
+      OpCapability GlobalVariableHostAccessINTEL
+      OpEntryPoint Kernel %main "host_name"
+      OpName %table "table"
+      OpDecorate %table HostAccessINTEL WriteINTEL "_Z5table"
+      %uint = OpTypeInt 32 0
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %table = OpVariable %uint_ptr CrossWorkgroup
+      %fn = OpTypeFunction %void
+      %main = OpFunction %void None %fn
+      %entry = OpLabel
+      OpReturn
+      OpFunctionEnd
+    """
+    assertEquals(load(module).value.symbols.value.globals.map(_.name.raw), Seq("_Z5table"))
+  }
+
   test("bound program globals persist across dispatches and pointer initialisers address their bound storage") {
     val program = load(programGlobals).value
     val memory  = RegionMemory()

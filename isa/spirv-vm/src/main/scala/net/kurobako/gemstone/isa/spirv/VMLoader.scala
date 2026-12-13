@@ -396,6 +396,8 @@ private object VMLoader {
               if (decoration.words.length != 2 || argument.toUnsigned.raw > FPRoundingMode.RTN)
                 return Left(Fault.InvalidRequest("FPRoundingMode requires RTE, RTZ, RTP or RTN"))
               roundingModes.update(id(target), argument.raw)
+            case value if hostAccessDecorations.contains(value) && decoration.words.length >= 3 =>
+              names.update(id(target), LiteralString.decode(decoration.words.drop(2)))
             case _ => ()
           }
         case Instruction.Decorate(target, decoration) =>
@@ -990,6 +992,9 @@ private object VMLoader {
   }
 
   private val pointerCasts = Set(SPIRV.Opcode.PtrCastToGeneric, SPIRV.Opcode.GenericCastToPtr, SPIRV.Opcode.Bitcast)
+
+  private val hostAccessDecorations =
+    Set(Decoration.HostAccessINTEL.toLong, ExtensionEnumerants.legacyHostAccess.value)
 
   private def isAddress(constant: Option[Constant]): Boolean = constant.exists {
     case Constant.GlobalAddress(_, _, _, _) => true
