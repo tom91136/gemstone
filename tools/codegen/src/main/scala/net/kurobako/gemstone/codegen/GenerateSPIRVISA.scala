@@ -821,9 +821,6 @@ object GenerateSPIRVISA {
     val kindNames = grammar.kinds.toVector.map(_.kind.raw).toSet
     checkStorageClasses(grammar)
     if (documents.nonEmpty) checkCitations(documents)
-    val parametricKinds = grammar.kinds.collect {
-      case value if value.enumerants.exists(_.parameters.nonEmpty) => value.kind.raw
-    }.toSet
     val grammarKinds = grammar.kinds.toVector.map(operandKind => operandKind.kind.raw -> operandKind).toMap
     val enumerants   = Vector("Dim", "StorageClass").foldLeft(Map.empty[String, Long]) { (values, kind) =>
       grammarKinds.get(kind) match {
@@ -858,7 +855,7 @@ object GenerateSPIRVISA {
     val families    = allFamilies.map { (family, rules) =>
       val rows = rules.map { rule =>
         require(entries.contains(rule.opcode), s"${rule.opcode} is not in the grammar")
-        renderOperandRule(parametricKinds, entries(rule.opcode), rule, known)
+        renderOperandRule(entries(rule.opcode), rule, known)
       }
       familyRows(family, rows)
     }
@@ -1096,22 +1093,16 @@ object GenerateSPIRVISA {
 
   /** The row `RuleTable` holds for `rule`. */
   private def renderOperandRule(
-      parametricKinds: Set[String],
       entry: Entry,
       rule: SPIRVRules.Rule,
       enumerants: Map[String, Long]
   ): String = {
     val index   = operandIndex(entry, rule.operand)
     val operand = entry.operands(index)
+    val prior   = entry.operands.take(index)
     require(
-      operand.quantifier.forall(_.raw == "*") ||
-        (operand.quantifier.exists(_.raw == "?") && index == entry.operands.length - 1),
-      s"${rule.opcode} ${rule.operand} is optional before another operand"
-    )
-    val prior = entry.operands.take(index)
-    require(
-      prior.forall(earlier => earlier.quantifier.isEmpty && !parametricKinds(earlier.kind.raw)),
-      s"${rule.opcode} ${rule.operand} follows an optional, repeated or parametric operand"
+      prior.forall(_.quantifier.forall(_.raw != "*")),
+      s"${rule.opcode} ${rule.operand} follows a repeated operand"
     )
     val quantifier = operand.quantifier match {
       case Some(value) if value.raw == "*" => "Repeated"
@@ -1341,7 +1332,24 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ExplicitDistinctOffsets => "Predicate.ExplicitDistinctOffsets"
       case SPIRVRules.Predicate.BlockPointerArrayStride => "Predicate.BlockPointerArrayStride"
       case SPIRVRules.Predicate.BlockNotNested          => "Predicate.BlockNotNested"
+      case SPIRVRules.Predicate.Constituents(aspect)    =>
+        s"Predicate.Constituents(ConstituentAspect.${aspectName(aspect)})"
+      case SPIRVRules.Predicate.IdClassOf(classes) =>
+        s"Predicate.IdClassOf(${Emission.collection("Vec", classes.map(name => s"IdClass.$name"))})"
+      case SPIRVRules.Predicate.ConstantInteger         => "Predicate.ConstantInteger"
+      case SPIRVRules.Predicate.ConstantValueIn(values) =>
+        s"Predicate.ConstantValueIn(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
+      case SPIRVRules.Predicate.Present(operand) => s"Predicate.Present($operand)"
     }
+
+  private def aspectName(aspect: SPIRVRules.ConstituentAspect): String = aspect match {
+    case SPIRVRules.ConstituentAspect.Type(vectorException) =>
+      s"Type(vectorException = $vectorException)"
+    case SPIRVRules.ConstituentAspect.Count(vectorException) =>
+      s"Count(vectorException = $vectorException)"
+    case SPIRVRules.ConstituentAspect.ComponentTotal => "ComponentTotal"
+    case SPIRVRules.ConstituentAspect.Minimum        => "Minimum"
+  }
 
   private def decoration(name: String, enumerants: Map[String, Long]): String = {
     val _ = enumerants.getOrElse(

@@ -27,13 +27,43 @@ enum TypeRef derives CanEqual {
 }
 
 enum TypeAspect derives CanEqual {
-  case Type, ComponentCount, ComponentWidth, TotalBits
+  case Type, ComponentCount, ComponentWidth, TotalBits, Logical
 
   def description: String = this match {
     case Type           => "type"
     case ComponentCount => "component count"
     case ComponentWidth => "component width"
     case TotalBits      => "total bit width"
+    case Logical        => "logical type"
+  }
+}
+
+enum ConstituentAspect derives CanEqual {
+  case Type(vectorException: Boolean)
+  case Count(vectorException: Boolean)
+  case ComponentTotal
+  case Minimum
+
+  def description: String = this match {
+    case Type(vectorException) =>
+      if (vectorException) "constituent type of the matching result member or vector component type"
+      else "constituent type of the matching result member"
+    case Count(vectorException) =>
+      if (vectorException) "one constituent for each result member, or the vector's components"
+      else "one constituent for each result member"
+    case ComponentTotal => "constituent components totalling the result vector's"
+    case Minimum        => "at least two constituents for a vector result"
+  }
+}
+
+enum IdClass derives CanEqual {
+  case Constant, SpecConstant, Undef, GlobalVariable
+
+  def description: String = this match {
+    case Constant       => "constant instruction"
+    case SpecConstant   => "specialization constant instruction"
+    case Undef          => "OpUndef"
+    case GlobalVariable => "global variable"
   }
 }
 
@@ -122,6 +152,11 @@ enum Predicate derives CanEqual {
   case ExplicitDistinctOffsets
   case BlockPointerArrayStride
   case BlockNotNested
+  case Constituents(aspect: ConstituentAspect)
+  case IdClassOf(classes: Vec[IdClass])
+  case ConstantInteger
+  case ConstantValueIn(values: Vec[Long])
+  case Present(operand: Int)
 
   def describe: String = this match {
     case IsType               => "a type"
@@ -216,6 +251,11 @@ enum Predicate derives CanEqual {
     case ExplicitDistinctOffsets => "a member whose Offset differs from every other member's"
     case BlockPointerArrayStride => "a pointer to a block without an ArrayStride decoration"
     case BlockNotNested          => "a block structure type that is not nested in another block structure type"
+    case Constituents(aspect)    => aspect.description
+    case IdClassOf(classes)      => s"an id of ${classes.map(_.description).mkString(" or ")}"
+    case ConstantInteger         => "a constant instruction of integer scalar type"
+    case ConstantValueIn(values) => s"a constant value of ${values.mkString(" or ")}"
+    case Present(operand)        => s"operand $operand to be present"
   }
 }
 

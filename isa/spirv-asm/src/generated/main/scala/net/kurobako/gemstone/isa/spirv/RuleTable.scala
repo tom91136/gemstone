@@ -13,9 +13,9 @@ object RuleTable {
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
-    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++
-    l2UntypedPointers ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++
-    extendedGlsl
+    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ explicitLayout ++ l2Composite ++ l2Memory ++
+    l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++
+    l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -4255,6 +4255,114 @@ object RuleTable {
       Predicate.Relates(TypeRef.Operand(7), TypeRef.Result, TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.18 Atomic Instructions, OpAtomicCompareExchangeWeak: \"Has the same semantics as OpAtomicCompareExchange.\""
+    )
+  )
+
+  private def l2CompositeOperands: Vec[Rule] = Vec(
+    Rule(
+      "OpCompositeConstruct.Constituents.Type",
+      Rule.Target.Operand("OpCompositeConstruct", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.Type(vectorException = true)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCompositeConstruct: \"Result Type must be a composite type, whose top-level members/elements/components/columns have the same type as the types of the operands, with one exception. The exception is that for constructing a vector, the operands may also be vectors with the same component type as the Result Type component type.\""
+    ),
+    Rule(
+      "OpCompositeConstruct.Constituents.Components",
+      Rule.Target.Operand("OpCompositeConstruct", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.ComponentTotal),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCompositeConstruct: \"If constructing a vector, the total number of components in all the operands must equal the number of components in Result Type.\""
+    ),
+    Rule(
+      "OpCompositeConstruct.Constituents.Count",
+      Rule.Target.Operand("OpCompositeConstruct", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.Count(vectorException = true)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCompositeConstruct: \"There must be exactly one Constituent for each top-level member/element/component/column of the result, with one exception.\""
+    ),
+    Rule(
+      "OpCompositeConstruct.Constituents.Minimum",
+      Rule.Target.Operand("OpCompositeConstruct", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.Minimum),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCompositeConstruct: \"If constructing a vector, there must be at least two Constituent operands.\""
+    ),
+    Rule(
+      "OpCompositeExtract.Composite.Type",
+      Rule.Target.Operand("OpCompositeExtract", 2, "Composite", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCompositeExtract: \"Extract a part of a composite object.\""
+    ),
+    Rule(
+      "OpCompositeInsert.Composite.Type",
+      Rule.Target.Operand("OpCompositeInsert", 3, "Composite", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCompositeInsert: \"Make a copy of a composite object, while modifying one part of it.\""
+    ),
+    Rule(
+      "OpCopyObject.IdResultType.NotVoid",
+      Rule.Target.Operand("OpCopyObject", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Not(Predicate.TypeOf(Vec(TypeClass.Void))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCopyObject: \"Result Type must equal Operand type. Result Type can be any type except OpTypeVoid.\""
+    ),
+    Rule(
+      "OpCopyObject.Operand.Same",
+      Rule.Target.Operand("OpCopyObject", 2, "Operand", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAs(0)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCopyObject: \"Result Type must equal Operand type. Result Type can be any type except OpTypeVoid.\""
+    ),
+    Rule(
+      "OpCopyLogical.IdResultType.NotSame",
+      Rule.Target.Operand("OpCopyLogical", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(2), TypeAspect.Type, false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCopyLogical: \"Result Type must not equal the type of Operand (see OpCopyObject), but Result Type must logically match the Operand type.\""
+    ),
+    Rule(
+      "OpCopyLogical.Operand.Logical",
+      Rule.Target.Operand("OpCopyLogical", 2, "Operand", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Logical, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpCopyLogical: \"Result Type must not equal the type of Operand (see OpCopyObject), but Result Type must logically match the Operand type.\""
+    ),
+    Rule(
+      "OpVectorExtractDynamic.IdResultType.Type",
+      Rule.Target.Operand("OpVectorExtractDynamic", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpVectorExtractDynamic: \"Result Type must be a scalar type.\""
+    ),
+    Rule(
+      "OpVectorInsertDynamic.IdResultType.Type",
+      Rule.Target.Operand("OpVectorInsertDynamic", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Vector)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpVectorInsertDynamic: \"Result Type must be an OpTypeVector.\""
+    ),
+    Rule(
+      "OpVectorInsertDynamic.Vector.Same",
+      Rule.Target.Operand("OpVectorInsertDynamic", 2, "Vector", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAs(0)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpVectorInsertDynamic: \"Vector must have the same type as Result Type and is the vector that the non-written components are copied from.\""
+    ),
+    Rule(
+      "OpVectorInsertDynamic.Component.Component",
+      Rule.Target.Operand("OpVectorInsertDynamic", 3, "Component", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.ResultComponent, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpVectorInsertDynamic: \"Component is the value supplied for the component selected by Index. It must have the same type as the type of components in Result Type.\""
+    ),
+    Rule(
+      "OpVectorInsertDynamic.Index.Type",
+      Rule.Target.Operand("OpVectorInsertDynamic", 4, "Index", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.12, OpVectorInsertDynamic: \"Index must be a scalar integer.\""
     )
   )
 

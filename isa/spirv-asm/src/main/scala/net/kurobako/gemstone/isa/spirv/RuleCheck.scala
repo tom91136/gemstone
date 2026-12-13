@@ -74,6 +74,7 @@ object RuleCheck {
       val opcode      = instruction.definition.opcode.raw
       val rules       = operandRules.get(opcode)
       val operands    = instruction.operands
+      val fields      = fieldIndexes(instruction)
       var position    = 0
       while (position < operands.length) {
         val operand = operands(position)
@@ -82,7 +83,7 @@ object RuleCheck {
           while (r < rules.length) {
             val rule = rules(r)
             if (
-              rule.environments.contains(environment) && covers(rule, position) &&
+              rule.environments.contains(environment) && covers(rule, fields(position)) &&
               holds(rule.predicate, instruction, position, facts) == Truth.False
             ) result += violation(instIndex, opcode, rule, position)
             r += 1
@@ -116,8 +117,10 @@ object RuleCheck {
                   case Rule.Target.ExtInst(_, _, index, _, _) =>
                     var source = index
                     while (source < srcs.length) {
-                      if (covers(rule, source) && holds(rule.predicate, instruction, 4 + source, facts) == Truth.False)
-                        result += violation(instIndex, opcode, rule, 4 + source)
+                      if (
+                        coversExtInst(rule, source) &&
+                        holds(rule.predicate, instruction, 4 + source, facts) == Truth.False
+                      ) result += violation(instIndex, opcode, rule, 4 + source)
                       source += 1
                     }
                   case _ =>
@@ -158,12 +161,16 @@ object RuleCheck {
     OperandViolation(instruction, opcode, operand, index, rule.describe, rule.id, rule.citation)
   }
 
-  private def covers(rule: Rule, position: Int): Boolean = rule.target match {
-    case Rule.Target.Operand(_, index, _, OperandQuantifier.Repeated)    => position >= index
-    case Rule.Target.Operand(_, index, _, _)                             => position == index
+  private def covers(rule: Rule, field: Int): Boolean = rule.target match {
+    case Rule.Target.Operand(_, index, _, _) => field == index
+    case Rule.Target.Kind(_)                 => false
+    case Rule.Target.ExtInst(_, _, _, _, _)  => false
+  }
+
+  private def coversExtInst(rule: Rule, position: Int): Boolean = rule.target match {
     case Rule.Target.ExtInst(_, _, index, _, OperandQuantifier.Repeated) => position >= index
     case Rule.Target.ExtInst(_, _, index, _, _)                          => position == index
-    case Rule.Target.Kind(_)                                             => false
+    case _                                                               => false
   }
 
   private enum Truth derives CanEqual {
@@ -253,9 +260,17 @@ object RuleCheck {
         held
       case Predicate.HasCapability(capability)           => truth(facts.hasCapability(capability))
       case Predicate.Relates(left, right, aspect, equal) =>
-        val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
-        val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
-        if (l < 0L || r < 0L) Truth.Unknown else truth(if (equal) l == r else l != r)
+        aspect match {
+          case TypeAspect.Logical =>
+            val l = resolve(left, instruction, facts)
+            val r = resolve(right, instruction, facts)
+            if (l <= 0 || r <= 0) Truth.Unknown
+            else truth(logicallyMatches(facts, facts.typeOf(l), facts.typeOf(r), facts.idBound) == equal)
+          case _ =>
+            val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
+            val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
+            if (l < 0L || r < 0L) Truth.Unknown else truth(if (equal) l == r else l != r)
+        }
       case Predicate.AtLeast(left, right, aspect) =>
         val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
         val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
@@ -502,6 +517,19 @@ object RuleCheck {
       case Predicate.BlockPointerArrayStride => blockPointerArrayStride(instruction, facts)
       case Predicate.BlockNotNested          =>
         blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
+      case Predicate.Constituents(aspect) => constituentsHolds(aspect, instruction, position, facts)
+      case Predicate.IdClassOf(classes)   =>
+        idClassOf(facts, Operand.id(instruction.operands(position))).fold(Truth.False)(cls =>
+          truth(classes.contains(cls))
+        )
+      case Predicate.ConstantInteger =>
+        constantInteger(facts, Operand.id(instruction.operands(position))).fold(Truth.False)(_ => Truth.True)
+      case Predicate.ConstantValueIn(values) =>
+        constantInteger(facts, Operand.id(instruction.operands(position))).fold(Truth.False)(value =>
+          truth(values.contains(value))
+        )
+      case Predicate.Present(operand) =>
+        truth(operand >= 0 && operand < instruction.operands.length)
     }
 
   private final val UnknownType = -1
@@ -872,6 +900,7 @@ object RuleCheck {
           val width = componentWidth(facts.typeOf(typeId), facts)
           val count = componentCount(facts.typeOf(typeId))
           if (width < 0L || count < 0L) -1L else width * count
+        case TypeAspect.Logical => -1L
       }
 
   private def componentCount(tpe: SPIRVType): Long = tpe match {
@@ -964,6 +993,191 @@ object RuleCheck {
     val id = resultTypeOf(instruction)
     if (id == 0 || facts.definition(id) == null) SPIRVType.Unknown else facts.typeOf(id)
   }
+
+  /** The grammar shape each flat operand position belongs to. Optionals are filled in order, so a position's shape
+    * follows from the shapes before it, and a repeated shape owns every position left.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def fieldIndexes(instruction: Instruction): Array[Int] = {
+    val shapes = instruction.definition.shapes
+    val fields = new Array[Int](instruction.operands.length)
+    var cursor = 0
+    var shape  = 0
+    while (shape < shapes.length && cursor < fields.length) {
+      shapes(shape).quantifier match {
+        case OperandQuantifier.Repeated =>
+          while (cursor < fields.length) {
+            fields(cursor) = shape
+            cursor += 1
+          }
+        case _ =>
+          fields(cursor) = shape
+          cursor += 1
+      }
+      shape += 1
+    }
+    while (cursor < fields.length) {
+      fields(cursor) = shapes.length - 1
+      cursor += 1
+    }
+    fields
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def fieldStart(fields: Array[Int], field: Int): Int = {
+    var index = 0
+    while (index < fields.length && fields(index) < field) index += 1
+    index
+  }
+
+  private def constituentsHolds(
+      aspect: ConstituentAspect,
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth = {
+    val result = resultType(facts, instruction)
+    if (result == SPIRVType.Unknown) Truth.Unknown
+    else {
+      val operands = instruction.operands
+      val fields   = fieldIndexes(instruction)
+      val start    = fieldStart(fields, fields(position))
+      aspect match {
+        case ConstituentAspect.Type(vectorException) =>
+          constituentType(facts, operands, position, start, result, vectorException)
+        case ConstituentAspect.Count(vectorException) =>
+          result match {
+            case SPIRVType.Vector(_, _) if vectorException => Truth.True
+            case _                                         =>
+              topLevelCount(result) match {
+                case count if count < 0 => Truth.Unknown
+                case count              => truth(operands.length - start == count)
+              }
+          }
+        case ConstituentAspect.ComponentTotal =>
+          result match {
+            case SPIRVType.Vector(_, count) =>
+              var index = start
+              var total = 0L
+              var known = true
+              while (index < operands.length && known) {
+                val components = componentCount(denotedType(facts, operands(index)))
+                if (components < 0) known = false else total += components
+                index += 1
+              }
+              if (!known) Truth.Unknown else truth(total == count)
+            case _ => Truth.True
+          }
+        case ConstituentAspect.Minimum =>
+          result match {
+            case SPIRVType.Vector(_, _) => truth(operands.length - start >= 2)
+            case _                      => Truth.True
+          }
+      }
+    }
+  }
+
+  private def constituentType(
+      facts: ModuleFacts,
+      operands: Vec[Operand],
+      position: Int,
+      start: Int,
+      result: SPIRVType,
+      vectorException: Boolean
+  ): Truth = {
+    val constituent = denotedType(facts, operands(position))
+    if (constituent == SPIRVType.Unknown) Truth.Unknown
+    else {
+      val index = position - start
+      result match {
+        case SPIRVType.Vector(component, _) =>
+          val expected = facts.typeOf(component)
+          constituent match {
+            case SPIRVType.Vector(actual, _) if vectorException => truth(actual == component)
+            case SPIRVType.Vector(_, _)                         => Truth.False
+            case scalar                                         => truth(scalar == expected)
+          }
+        case SPIRVType.Struct(members) =>
+          truth(index >= 0 && index < members.length && constituent == facts.typeOf(members(index)))
+        case SPIRVType.Array(element, _)     => truth(constituent == facts.typeOf(element))
+        case SPIRVType.RuntimeArray(element) => truth(constituent == facts.typeOf(element))
+        case SPIRVType.Matrix(column, _)     => truth(constituent == facts.typeOf(column))
+        case _                               => Truth.Unknown
+      }
+    }
+  }
+
+  private def topLevelCount(tpe: SPIRVType): Int = tpe match {
+    case SPIRVType.Struct(members)  => members.length
+    case SPIRVType.Array(_, _)      => 1
+    case SPIRVType.RuntimeArray(_)  => 1
+    case SPIRVType.Matrix(_, _)     => 1
+    case SPIRVType.Vector(_, count) => count.toInt
+    case _                          => -1
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def idClassOf(facts: ModuleFacts, id: Int): Option[IdClass] = {
+    val instruction = facts.definition(id)
+    if (instruction == null) None
+    else {
+      val opcode = instruction.definition.opcode.raw
+      if (opcode == "OpUndef") Some(IdClass.Undef)
+      else if (opcode.startsWith("OpSpecConstant")) Some(IdClass.SpecConstant)
+      else if (facts.isGlobalScope(id)) Some(IdClass.GlobalVariable)
+      else if (isConstantCreation(instruction)) Some(IdClass.Constant)
+      else None
+    }
+  }
+
+  private def isConstantCreation(instruction: Instruction): Boolean =
+    InstructionRequirements.all.get(instruction.definition.opcodeNumber.toInt).exists(_.grammarClass ==
+      "Constant-Creation")
+
+  private def constantInteger(facts: ModuleFacts, id: Int): Option[Long] = facts.definition(id) match {
+    case Instruction.Constant(resultType, _, value) =>
+      facts.typeOf(Operand.id(resultType)) match {
+        case SPIRVType.Integer(_, _) =>
+          val words = value.words
+          Some(
+            if (words.length > 1) words(0).toUnsigned.toLong | (words(1).toUnsigned.toLong << 32)
+            else words(0).toUnsigned.toLong
+          )
+        case _ => None
+      }
+    case _ => None
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def logicallyMatches(facts: ModuleFacts, left: SPIRVType, right: SPIRVType, budget: Int): Boolean =
+    if (budget <= 0) true
+    else
+      (left, right) match {
+        case (SPIRVType.Struct(members), SPIRVType.Struct(other)) =>
+          var index = 0
+          var held  = members.length == other.length
+          while (index < members.length && held) {
+            held = members(index) == other(index) ||
+              logicallyMatches(facts, facts.typeOf(members(index)), facts.typeOf(other(index)), budget - 1)
+            index += 1
+          }
+          held
+        case (SPIRVType.Array(element, length), SPIRVType.Array(other, otherLength)) =>
+          length == otherLength &&
+          (element == other || logicallyMatches(facts, facts.typeOf(element), facts.typeOf(other), budget - 1))
+        case (SPIRVType.Vector(component, count), SPIRVType.Vector(other, otherCount)) =>
+          count == otherCount &&
+          logicallyMatches(facts, facts.typeOf(component), facts.typeOf(other), budget - 1)
+        case (SPIRVType.Matrix(column, count), SPIRVType.Matrix(other, otherCount)) =>
+          count == otherCount &&
+          logicallyMatches(facts, facts.typeOf(column), facts.typeOf(other), budget - 1)
+        case (SPIRVType.Pointer(storage, pointee), SPIRVType.Pointer(otherStorage, otherPointee)) =>
+          storage == otherStorage &&
+          logicallyMatches(facts, facts.typeOf(pointee), facts.typeOf(otherPointee), budget - 1)
+        case (SPIRVType.RuntimeArray(element), SPIRVType.RuntimeArray(other)) =>
+          logicallyMatches(facts, facts.typeOf(element), facts.typeOf(other), budget - 1)
+        case _ => left == right
+      }
 
   private def shapeComponent(facts: ModuleFacts, tpe: SPIRVType): SPIRVType = tpe match {
     case SPIRVType.Vector(component, _) => facts.typeOf(component)

@@ -111,6 +111,11 @@ class RuleCoverageSuite extends Suite {
   private val shuffleHead = s"$vectorHead%v4a = OpUndef %vec4\n%iv2 = OpUndef %vivec2\n"
   private val untypedHead =
     s"$functionHead%uvar = OpUntypedVariableKHR %uptr Function %struct\n%sv = OpUndef %struct\n"
+  private val logicalHead =
+    s"$base%logicalB = OpTypeStruct %int %float\n%logicalC = OpTypeStruct %int %long\n" +
+      "%main = OpFunction %void None %fn\n%entry = OpLabel\n%sv = OpUndef %struct\n"
+  private val struct3Head =
+    s"$base%struct3 = OpTypeStruct %int %float %int\n%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val vulkanFunctionHead = s"$vulkanBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val shaderVariableHead = s"OpCapability Shader\n$variableHead"
 
@@ -708,6 +713,14 @@ class RuleCoverageSuite extends Suite {
       ),
     "OpVectorExtractDynamic" ->
       Witness(vectorVariableHead, "OpVectorExtractDynamic", Vector("%float", "%v", "%vu", "%one"), functionTail),
+    "OpCopyObject"          -> Witness(functionHead, "OpCopyObject", Vector("%int", "%copy", "%one"), functionTail),
+    "OpCopyLogical"         -> Witness(logicalHead, "OpCopyLogical", Vector("%logicalB", "%cl", "%sv"), functionTail),
+    "OpVectorInsertDynamic" ->
+      Witness(l2Head, "OpVectorInsertDynamic", Vector("%vec4", "%vi", "%vec", "%fval", "%one"), functionTail),
+    "OpCompositeConstructVector" ->
+      Witness(l2Head, "OpCompositeConstruct", Vector("%vec4", "%ccv", "%vec2f", "%vec2f"), functionTail),
+    "OpCompositeConstructCount" ->
+      Witness(struct3Head, "OpCompositeConstruct", Vector("%struct", "%ccc", "%one", "%fval"), functionTail),
     "OpGroupAll"       -> Witness(functionHead, "OpGroupAll", Vector("%bool", "%g", "%scope", "%yes"), functionTail),
     "OpIAdd"           -> Witness(functionHead, "OpIAdd", Vector("%int", "%sum", "%one", "%one"), functionTail),
     "OpControlBarrier" ->
@@ -1231,6 +1244,55 @@ class RuleCoverageSuite extends Suite {
       Case("OpUnordered", Vector(3 -> "%one"), Vector("OpUnordered.y"))
     )
 
+  private val compositeCases: Vector[Case] = Vector(
+    Case("OpCompositeConstruct", Vector(2 -> "%fval"), Vector("OpCompositeConstruct.Constituents.Type")),
+    Case(
+      "OpCompositeConstruct",
+      Vector(0 -> "%struct3"),
+      Vector("OpCompositeConstruct.Constituents.Count"),
+      Validation.Environment.VulkanCompute,
+      "OpCompositeConstructCount"
+    ),
+    Case(
+      "OpCompositeConstruct",
+      Vector(2 -> "%vec3val", 3 -> "%vec3val"),
+      Vector("OpCompositeConstruct.Constituents.Components"),
+      Validation.Environment.VulkanCompute,
+      "OpCompositeConstructVector"
+    ),
+    Case(
+      "OpCompositeExtract",
+      Vector(2 -> "%one"),
+      Vector("OpCompositeExtract.Composite.Type", "OpCompositeExtract.Indexes.Bounds")
+    ),
+    Case(
+      "OpCompositeInsert",
+      Vector(3 -> "%one"),
+      Vector(
+        "OpCompositeInsert.Composite.Type",
+        "OpCompositeInsert.IdResultType.Same",
+        "OpCompositeInsert.Indexes.Bounds"
+      )
+    ),
+    Case("OpCopyObject", Vector(2 -> "%fval"), Vector("OpCopyObject.Operand.Same")),
+    Case(
+      "OpCopyObject",
+      Vector(0 -> "%void"),
+      Vector("OpCopyObject.IdResultType.NotVoid", "OpCopyObject.Operand.Same")
+    ),
+    Case("OpCopyLogical", Vector(0 -> "%struct"), Vector("OpCopyLogical.IdResultType.NotSame")),
+    Case("OpCopyLogical", Vector(0 -> "%logicalC"), Vector("OpCopyLogical.Operand.Logical")),
+    Case("OpVectorExtractDynamic", Vector(0 -> "%vec4"), Vector("OpVectorExtractDynamic.IdResultType.Type")),
+    Case(
+      "OpVectorInsertDynamic",
+      Vector(0 -> "%int"),
+      Vector("OpVectorInsertDynamic.IdResultType.Type", "OpVectorInsertDynamic.Vector.Same")
+    ),
+    Case("OpVectorInsertDynamic", Vector(2 -> "%ivec"), Vector("OpVectorInsertDynamic.Vector.Same")),
+    Case("OpVectorInsertDynamic", Vector(3 -> "%one"), Vector("OpVectorInsertDynamic.Component.Component")),
+    Case("OpVectorInsertDynamic", Vector(4 -> "%fval"), Vector("OpVectorInsertDynamic.Index.Type"))
+  )
+
   private val cases: Vector[Case] = Vector(
     Case("OpIAdd", Vector(0 -> "%one"), Vector("IdResultType", "OpIAdd.IdResultType")),
     Case("OpControlBarrier", Vector(0 -> "%notscope"), Vector("IdScope")),
@@ -1694,7 +1756,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
@@ -2018,6 +2080,31 @@ class RuleCoverageSuite extends Suite {
       "OpTypeStruct.MemberOffset",
       deepModule(offset = true),
       deepModule(offset = false)
+    ),
+    ModuleCase(
+      "OpCompositeConstruct.Constituents.Minimum",
+      """%void = OpTypeVoid
+        |%float = OpTypeFloat 32
+        |%vec4 = OpTypeVector %float 4
+        |%f1 = OpConstant %float 1.0
+        |%fn = OpTypeFunction %void
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |%cc = OpCompositeConstruct %vec4 %f1 %f1 %f1 %f1
+        |OpReturn
+        |OpFunctionEnd
+        |""".stripMargin,
+      """%void = OpTypeVoid
+        |%float = OpTypeFloat 32
+        |%vec4 = OpTypeVector %float 4
+        |%fn = OpTypeFunction %void
+        |%vu = OpUndef %vec4
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |%cc = OpCompositeConstruct %vec4 %vu
+        |OpReturn
+        |OpFunctionEnd
+        |""".stripMargin
     )
   )
 

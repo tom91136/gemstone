@@ -27,7 +27,18 @@ object SPIRVRules {
   }
 
   enum TypeAspect derives CanEqual {
-    case Type, ComponentCount, ComponentWidth, TotalBits
+    case Type, ComponentCount, ComponentWidth, TotalBits, Logical
+  }
+
+  enum ConstituentAspect derives CanEqual {
+    case Type(vectorException: Boolean)
+    case Count(vectorException: Boolean)
+    case ComponentTotal
+    case Minimum
+  }
+
+  enum IdClass derives CanEqual {
+    case Constant, SpecConstant, Undef, GlobalVariable
   }
 
   enum DecorationSubject derives CanEqual {
@@ -122,6 +133,11 @@ object SPIRVRules {
     case ExplicitDistinctOffsets
     case BlockPointerArrayStride
     case BlockNotNested
+    case Constituents(aspect: ConstituentAspect)
+    case IdClassOf(classes: Vector[IdClass])
+    case ConstantInteger
+    case ConstantValueIn(values: Vector[Long])
+    case Present(operand: Int)
   }
 
   enum Document derives CanEqual {
@@ -418,7 +434,7 @@ object SPIRVRules {
     )
   ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++ SPIRVRulesL6Memory.families ++
     SPIRVRulesL2Relational.families ++ SPIRVRulesL2Bit.families ++ SPIRVRulesL2Atomic.families ++
-    SPIRVRulesL4Layout.families
+    SPIRVRulesL2Composite.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] = SPIRVRulesL2GroupsImages.extended
 }

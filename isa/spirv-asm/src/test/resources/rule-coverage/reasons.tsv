@@ -116,7 +116,6 @@ capability:SubgroupDispatch	*	operand type rules are not transcribed yet
 capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it
 class:Annotation	*	decoration semantics and the types they may decorate are V5 layout rules
 class:Type-Declaration	*	the remaining type-declaration operand rules are V5 layout rules or type rules not transcribed
-class:Composite	*	the remaining composite operand rules need type relations the engine does not have (plan V3b notes)
 class:Mode-Setting	*	entry point and execution mode targets are V5 and V6 environment rules
 class:Image	*	image operand rules are listed in the plan V3c remaining list
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
