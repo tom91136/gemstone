@@ -841,7 +841,12 @@ object GenerateSPIRVISA {
         (enumerant.name +: enumerant.aliases).map(_.raw -> enumerant.value)
       ).toMap
     )
-    val known = enumerants ++ decorations.map((name, value) => s"Decoration.$name" -> value)
+    val masks = Vector("FunctionControl", "LoopControl", "SelectionControl", "MemoryAccess").flatMap { kind =>
+      grammarKinds.get(kind).toVector.flatMap(_.enumerants.flatMap(enumerant =>
+        (enumerant.name +: enumerant.aliases).map(name => s"$kind.${name.raw}" -> enumerant.value)
+      ))
+    }.toMap
+    val known = enumerants ++ decorations.map((name, value) => s"Decoration.$name" -> value) ++ masks
     val kinds = SPIRVRules.kinds.collect {
       case (id, kind, predicate, citation) if kindNames(kind) =>
         renderRule(
@@ -1343,8 +1348,22 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ConstantInteger         => "Predicate.ConstantInteger"
       case SPIRVRules.Predicate.ConstantValueIn(values) =>
         s"Predicate.ConstantValueIn(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
-      case SPIRVRules.Predicate.Present(operand) => s"Predicate.Present($operand)"
+      case SPIRVRules.Predicate.Present(operand)          => s"Predicate.Present($operand)"
+      case SPIRVRules.Predicate.MaskAtMostOne(kind, bits) =>
+        s"Predicate.MaskAtMostOne(${maskBits(kind, bits, enumerants)})"
+      case SPIRVRules.Predicate.PairDeclares(opcodes) =>
+        s"Predicate.PairDeclares(${Emission.collection("Vec", opcodes.map(Emission.literal))})"
+      case SPIRVRules.Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
+        s"Predicate.ArgumentMatchesFunction(function = $function, argumentsFrom = $argumentsFrom)"
     }
+
+  private def maskBits(kind: String, names: Vector[String], enumerants: Map[String, Long]): String =
+    Emission.collection(
+      "Vec",
+      names.map(name =>
+        s"${enumerants.getOrElse(s"$kind.$name", throw IllegalArgumentException(s"no $kind $name in the grammar"))}L"
+      )
+    )
 
   private def aspectName(aspect: SPIRVRules.ConstituentAspect): String = aspect match {
     case SPIRVRules.ConstituentAspect.Type(vectorException) =>

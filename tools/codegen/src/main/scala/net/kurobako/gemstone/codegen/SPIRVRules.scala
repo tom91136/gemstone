@@ -139,6 +139,9 @@ object SPIRVRules {
     case ConstantInteger
     case ConstantValueIn(values: Vector[Long])
     case Present(operand: Int)
+    case MaskAtMostOne(kind: String, bits: Vector[String])
+    case PairDeclares(opcodes: Vector[String])
+    case ArgumentMatchesFunction(function: Int, argumentsFrom: Int)
   }
 
   enum Document derives CanEqual {
@@ -436,7 +439,7 @@ object SPIRVRules {
   ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++ SPIRVRulesL6Memory.families ++
     SPIRVRulesL2Relational.families ++ SPIRVRulesL2Bit.families ++ SPIRVRulesL2Atomic.families ++
     SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL2Constant.families ++
-    SPIRVRulesL4Layout.families
+    SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] = SPIRVRulesL2GroupsImages.extended
 }

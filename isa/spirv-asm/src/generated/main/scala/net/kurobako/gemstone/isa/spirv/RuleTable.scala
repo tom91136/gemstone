@@ -14,7 +14,7 @@ object RuleTable {
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
     l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands ++ l2ConstantComposite ++
-    explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++
+    l2ControlFlow ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++
     l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
@@ -4622,6 +4622,51 @@ object RuleTable {
       Predicate.IdClassOf(Vec(IdClass.SpecConstant, IdClass.Constant, IdClass.Undef)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.7, OpSpecConstantComposite: \"The Constituents must be the <id> of other specialization constants, constant declarations, or an OpUndef.\""
+    )
+  )
+
+  private def l2ControlFlow: Vec[Rule] = Vec(
+    Rule(
+      "OpLoopMerge.LoopControl.Unroll",
+      Rule.Target.Operand("OpLoopMerge", 2, "LoopControl", OperandQuantifier.One),
+      Predicate.MaskAtMostOne(Vec(1L, 2L)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.22 Loop Control: \"This must not be used with the DontUnroll bit.\""
+    ),
+    Rule(
+      "OpLoopMerge.LoopControl.Peel",
+      Rule.Target.Operand("OpLoopMerge", 2, "LoopControl", OperandQuantifier.One),
+      Predicate.MaskAtMostOne(Vec(2L, 128L)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.22 Loop Control: \"This must not be used with the Unroll, PeelCount, or PartialCount bits.\""
+    ),
+    Rule(
+      "OpLoopMerge.LoopControl.Partial",
+      Rule.Target.Operand("OpLoopMerge", 2, "LoopControl", OperandQuantifier.One),
+      Predicate.MaskAtMostOne(Vec(2L, 256L)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.2.22 Loop Control: \"This must not be used with the Unroll, PeelCount, or PartialCount bits.\""
+    ),
+    Rule(
+      "OpPhi.Variable.Type",
+      Rule.Target.Operand("OpPhi", 2, "Variable, Parent, ...", OperandQuantifier.Repeated),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.17, OpPhi: \"All Variables must have a type matching Result Type.\""
+    ),
+    Rule(
+      "OpReturnValue.Value.NotVoid",
+      Rule.Target.Operand("OpReturnValue", 0, "Value", OperandQuantifier.One),
+      Predicate.Not(Predicate.ValueOf(Vec(TypeClass.Void))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.17, OpReturnValue: \"Value must not have type OpTypeVoid.\""
+    ),
+    Rule(
+      "OpSwitch.Target.Label",
+      Rule.Target.Operand("OpSwitch", 2, "Target", OperandQuantifier.Repeated),
+      Predicate.PairDeclares(Vec("OpLabel")),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.17, OpSwitch: \"Target must be alternating scalar integer literals and the <id> of a label.\""
     )
   )
 

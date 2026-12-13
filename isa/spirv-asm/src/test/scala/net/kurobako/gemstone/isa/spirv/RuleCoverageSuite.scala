@@ -126,6 +126,9 @@ class RuleCoverageSuite extends Suite {
   private val parameterBase =
     s"$base%fnParam = OpTypeFunction %void %int\n%main = OpFunction %void None %fnParam\n" +
       "%param = OpFunctionParameter %int\n%entry = OpLabel\nOpReturn\nOpFunctionEnd\n"
+  private val returnHead =
+    s"$base%undefVoid = OpUndef %void\n%fnInt = OpTypeFunction %int\n%main = OpFunction %int None %fnInt\n" +
+      "%entry = OpLabel\n"
   private val vulkanFunctionHead = s"$vulkanBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val shaderVariableHead = s"OpCapability Shader\n$variableHead"
 
@@ -784,6 +787,10 @@ class RuleCoverageSuite extends Suite {
       Witness(parameterBase, "OpConstantComposite", Vector("%struct", "%ccp", "%one", "%fval"), ""),
     "OpSpecConstantCompositeClass" ->
       Witness(parameterBase, "OpSpecConstantComposite", Vector("%struct", "%scp", "%one", "%fval"), ""),
+    "OpPhi"          -> Witness(functionHead, "OpPhi", Vector("%int", "%p", "%one", "%entry"), functionTail),
+    "OpSwitchTarget" ->
+      Witness(functionHead, "OpSwitch", Vector("%one", "%entry", "0 %entry"), functionTail),
+    "OpReturnValue"    -> Witness(returnHead, "OpReturnValue", Vector("%one"), "\nOpFunctionEnd\n"),
     "OpGroupAll"       -> Witness(functionHead, "OpGroupAll", Vector("%bool", "%g", "%scope", "%yes"), functionTail),
     "OpIAdd"           -> Witness(functionHead, "OpIAdd", Vector("%int", "%sum", "%one", "%one"), functionTail),
     "OpControlBarrier" ->
@@ -1505,6 +1512,21 @@ class RuleCoverageSuite extends Suite {
     )
   )
 
+  private val controlFlowCases: Vector[Case] = Vector(
+    Case("OpLoopMerge", Vector(2 -> "Unroll|DontUnroll"), Vector("OpLoopMerge.LoopControl.Unroll")),
+    Case("OpLoopMerge", Vector(2 -> "DontUnroll|PeelCount 2"), Vector("OpLoopMerge.LoopControl.Peel")),
+    Case("OpLoopMerge", Vector(2 -> "DontUnroll|PartialCount 2"), Vector("OpLoopMerge.LoopControl.Partial")),
+    Case("OpPhi", Vector(2 -> "%fval"), Vector("OpPhi.Variable.Type")),
+    Case("OpReturnValue", Vector(0 -> "%undefVoid"), Vector("OpReturnValue.Value.NotVoid")),
+    Case(
+      "OpSwitch",
+      Vector(2 -> "0 %one"),
+      Vector("OpSwitch.Target.Label"),
+      Validation.Environment.VulkanCompute,
+      "OpSwitchTarget"
+    )
+  )
+
   private val cases: Vector[Case] = Vector(
     Case("OpIAdd", Vector(0 -> "%one"), Vector("IdResultType", "OpIAdd.IdResultType")),
     Case("OpControlBarrier", Vector(0 -> "%notscope"), Vector("IdScope")),
@@ -1968,7 +1990,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases ++ memoryCases ++ constantCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases ++ memoryCases ++ constantCases ++ controlFlowCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 

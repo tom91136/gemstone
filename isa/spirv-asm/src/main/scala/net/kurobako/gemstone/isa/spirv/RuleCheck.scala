@@ -530,6 +530,17 @@ object RuleCheck {
         )
       case Predicate.Present(operand) =>
         truth(fieldPresent(instruction, operand))
+      case Predicate.MaskAtMostOne(bits) =>
+        val mask = Operand.unsigned(instruction.operands(position))
+        truth(java.lang.Long.bitCount(mask & bits.foldLeft(0L)((all, bit) => all | bit)) <= 1)
+      case Predicate.PairDeclares(opcodes) =>
+        val words       = instruction.operands(position).words
+        val id          = words(words.length - 1).raw
+        val declaration = facts.definition(id)
+        if (declaration == null) Truth.Unknown
+        else truth(opcodes.contains(declaration.definition.opcode.raw))
+      case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
+        argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
     }
 
   private final val UnknownType = -1
@@ -1206,6 +1217,35 @@ object RuleCheck {
           logicallyMatches(facts, facts.typeOf(element), facts.typeOf(other), budget - 1)
         case _ => left == right
       }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def argumentMatches(
+      facts: ModuleFacts,
+      operands: Vec[Operand],
+      position: Int,
+      function: Int,
+      argumentsFrom: Int
+  ): Truth =
+    if (function < 0 || function >= operands.length) Truth.Unknown
+    else {
+      val callee = facts.definition(Operand.id(operands(function)))
+      if (callee == null) Truth.Unknown
+      else
+        callee match {
+          case Instruction.Function(_, _, _, functionType) =>
+            facts.typeOf(Operand.id(functionType)) match {
+              case SPIRVType.Function(_, parameters) =>
+                val index = position - argumentsFrom
+                if (index < 0 || index >= parameters.length) Truth.False
+                else {
+                  val argument = typeIdOf(facts, Operand.id(operands(position)))
+                  if (argument < 0) Truth.Unknown else truth(sameType(facts, argument, parameters(index)))
+                }
+              case _ => Truth.Unknown
+            }
+          case _ => Truth.Unknown
+        }
+    }
 
   private def shapeComponent(facts: ModuleFacts, tpe: SPIRVType): SPIRVType = tpe match {
     case SPIRVType.Vector(component, _) => facts.typeOf(component)

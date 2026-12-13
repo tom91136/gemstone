@@ -21,7 +21,11 @@ class RuleFormCoverageSuite extends Suite {
       case _                 => false
     }
 
-    def matchesInstruction(requirements: Option[InstructionRequirements], kind: OperandKind): Boolean = {
+    def matchesInstruction(
+        opcode: String,
+        requirements: Option[InstructionRequirements],
+        kind: OperandKind
+    ): Boolean = {
       val selected = selector match {
         case s"capability:$name" => requirements.exists(_.capabilities.contains(name))
         case s"extension:$name"  =>
@@ -31,8 +35,9 @@ class RuleFormCoverageSuite extends Suite {
                 capabilityExtensions.getOrElse(capability, Set.empty).contains(name)
               )
           )
-        case s"class:$name" => requirements.exists(_.grammarClass == name)
-        case _              => false
+        case s"class:$name"  => requirements.exists(_.grammarClass == name)
+        case s"opcode:$name" => opcode == name
+        case _               => false
       }
       selected && (operand == "*" || operand == kind.toString)
     }
@@ -163,7 +168,7 @@ class RuleFormCoverageSuite extends Suite {
 
   private def reasonsFor(position: Position): Vector[Reason] =
     reasons.filter(reason =>
-      !reason.isKindReason && reason.matchesInstruction(position.requirements, position.kind)
+      !reason.isKindReason && reason.matchesInstruction(position.opcode, position.requirements, position.kind)
     )
 
   private def uncoveredKinds: Vector[OperandKind] =
@@ -230,7 +235,8 @@ class RuleFormCoverageSuite extends Suite {
     val stale = reasons.filter { reason =>
       if (reason.isKindReason) !openKinds.exists(reason.matchesKind)
       else if (reason.selector.startsWith("set:")) !openExtended.exists((set, _, _) => reason.matchesSet(set))
-      else !uncovered.exists(position => reason.matchesInstruction(position.requirements, position.kind))
+      else
+        !uncovered.exists(position => reason.matchesInstruction(position.opcode, position.requirements, position.kind))
     }
     assert(stale.isEmpty, stale.map(reason => s"${reason.selector} ${reason.operand}: ${reason.text}").mkString("\n"))
   }
@@ -242,6 +248,7 @@ class RuleFormCoverageSuite extends Suite {
     val kindNames      = OperandKind.values.toVector.map(_.toString).toSet
     val categoryNames  = OperandKind.Category.values.toVector.map(_.toString).toSet
     val classNames     = InstructionRequirements.all.toVector.map(_._2.grammarClass).toSet
+    val opcodeNames    = Instruction.definitions.toVector.map(_.opcode.raw).toSet
     val extensionNames = InstructionRequirements.all.toVector
       .flatMap(_._2.extensions)
       .toSet ++ capabilityExtensions.values.flatten
@@ -253,6 +260,7 @@ class RuleFormCoverageSuite extends Suite {
         case ("capability", name) => capabilityNames(name)
         case ("extension", name)  => extensionNames(name)
         case ("class", name)      => classNames(name)
+        case ("opcode", name)     => opcodeNames(name)
         case ("set", name)        => setNames(name)
         case ("kind", name)       => kindNames(name)
         case ("category", name)   => categoryNames(name)

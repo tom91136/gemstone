@@ -157,6 +157,9 @@ enum Predicate derives CanEqual {
   case ConstantInteger
   case ConstantValueIn(values: Vec[Long])
   case Present(operand: Int)
+  case MaskAtMostOne(bits: Vec[Long])
+  case PairDeclares(opcodes: Vec[String])
+  case ArgumentMatchesFunction(function: Int, argumentsFrom: Int)
 
   def describe: String = this match {
     case IsType               => "a type"
@@ -256,6 +259,11 @@ enum Predicate derives CanEqual {
     case ConstantInteger         => "a constant instruction of integer scalar type"
     case ConstantValueIn(values) => s"a constant value of ${values.mkString(" or ")}"
     case Present(operand)        => s"operand $operand to be present"
+    case MaskAtMostOne(_)        => "at most one of the mask bits"
+    case PairDeclares(opcodes)   =>
+      if (opcodes.size == 1) s"a pair whose id is an ${opcodes.head}"
+      else s"a pair whose id is one of ${opcodes.mkString(", ")}"
+    case ArgumentMatchesFunction(_, _) => "a type matching the function's parameter"
   }
 }
 
