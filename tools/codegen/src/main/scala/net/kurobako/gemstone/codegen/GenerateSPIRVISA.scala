@@ -1224,17 +1224,17 @@ object GenerateSPIRVISA {
     case other                                        => s"TypeClass.$other"
   }
 
-  private def renderMaskParameterCheck(check: SPIRVRules.MaskParameterCheck): String = check match {
-    case SPIRVRules.MaskParameterCheck.TypeOf(classes) =>
-      s"MaskParameterCheck.TypeOf(${Emission.collection("Vec", classes.map(renderTypeClass))})"
-    case SPIRVRules.MaskParameterCheck.Shape(classes, components, widths) =>
-      s"MaskParameterCheck.Shape(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
+  private def renderTypeCheck(check: SPIRVRules.TypeCheck): String = check match {
+    case SPIRVRules.TypeCheck.TypeOf(classes) =>
+      s"TypeCheck.TypeOf(${Emission.collection("Vec", classes.map(renderTypeClass))})"
+    case SPIRVRules.TypeCheck.Shape(classes, components, widths) =>
+      s"TypeCheck.Shape(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
         s"${Emission.collection("Vec", components.map(value => s"${value}L"))}, " +
         s"${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
-    case SPIRVRules.MaskParameterCheck.Constant                                    => "MaskParameterCheck.Constant"
-    case SPIRVRules.MaskParameterCheck.Scope                                       => "MaskParameterCheck.Scope"
-    case SPIRVRules.MaskParameterCheck.ArrayOf(classes, components, count, widths) =>
-      s"MaskParameterCheck.ArrayOf(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
+    case SPIRVRules.TypeCheck.Constant                                    => "TypeCheck.Constant"
+    case SPIRVRules.TypeCheck.Scope                                       => "TypeCheck.Scope"
+    case SPIRVRules.TypeCheck.ArrayOf(classes, components, count, widths) =>
+      s"TypeCheck.ArrayOf(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
         s"${components}L, ${count}L, ${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
   }
 
@@ -1363,7 +1363,9 @@ object GenerateSPIRVISA {
         s"Predicate.ImageCoordinateAtLeast(imageIndex = $imageIndex, extra = $extra)"
       case SPIRVRules.Predicate.MaskParameter(bit, parameter, checks) =>
         s"Predicate.MaskParameter(ImageOperands.$bit, $parameter, " +
-          s"${Emission.collection("Vec", checks.map(renderMaskParameterCheck))})"
+          s"${Emission.collection("Vec", checks.map(renderTypeCheck))})"
+      case SPIRVRules.Predicate.ResultMember(index, checks) =>
+        s"Predicate.ResultMember($index, ${Emission.collection("Vec", checks.map(renderTypeCheck))})"
       case SPIRVRules.Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         s"Predicate.ComponentOfImage(valueIndex = $valueIndex, imageIndex = $imageIndex)"
       case SPIRVRules.Predicate.ImageOfResult(imageIndex)               => s"Predicate.ImageOfResult($imageIndex)"

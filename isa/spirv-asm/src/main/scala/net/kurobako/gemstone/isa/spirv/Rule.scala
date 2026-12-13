@@ -83,7 +83,7 @@ enum DecorationSubject derives CanEqual {
   }
 }
 
-enum MaskParameterCheck derives CanEqual {
+enum TypeCheck derives CanEqual {
   case TypeOf(classes: Vec[TypeClass])
   case Shape(classes: Vec[TypeClass], components: Vec[Long], widths: Vec[Long])
   case Constant
@@ -157,7 +157,8 @@ enum Predicate derives CanEqual {
   )
   case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
   case ImageCoordinateAtLeast(imageIndex: Int, extra: Int)
-  case MaskParameter(bit: Long, parameter: Int, checks: Vec[MaskParameterCheck])
+  case MaskParameter(bit: Long, parameter: Int, checks: Vec[TypeCheck])
+  case ResultMember(index: Int, checks: Vec[TypeCheck])
   case ComponentOfImage(valueIndex: Int, imageIndex: Int)
   case ImageOfResult(imageIndex: Int)
   case Pointer(storageClasses: Vec[Long], pointeeClasses: Vec[TypeClass])
@@ -250,6 +251,8 @@ enum Predicate derives CanEqual {
       s"a scalar or vector covering at least the dimensions of operand $imageIndex$more"
     case MaskParameter(bit, parameter, checks) =>
       s"parameter $parameter of mask bit $bit to be ${checks.map(_.describe).mkString(" and ")}"
+    case ResultMember(index, checks) =>
+      s"member $index of Result Type to be ${checks.map(_.describe).mkString(" and ")}"
     case ImageOfResult(imageIndex) =>
       s"an OpTypeSampledImage whose Image Type is the Result Type of operand $imageIndex"
     case Pointer(storageClasses, pointeeClasses) =>

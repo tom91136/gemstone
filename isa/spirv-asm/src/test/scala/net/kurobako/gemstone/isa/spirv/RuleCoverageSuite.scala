@@ -228,6 +228,24 @@ class RuleCoverageSuite extends Suite {
        |%four = OpConstant %int 4
        |%arr4v2int = OpTypeArray %v2int %four
        |%offsetsConst = OpConstantComposite %arr4v2int %v2intConst %v2intConst %v2intConst %v2intConst
+       |%imgCube = OpTypeImage %float Cube 0 0 0 1 Unknown
+       |%imgCubeVal = OpUndef %imgCube
+       |%imgSubpass = OpTypeImage %float SubpassData 0 0 0 2 Unknown
+       |%imgSubpassVal = OpUndef %imgSubpass
+       |%sparseStruct = OpTypeStruct %int %v4float
+       |%sparseScalarStruct = OpTypeStruct %int %float
+       |%sparseAnyStruct = OpTypeStruct %int %v4int
+       |%sparseFloatStruct = OpTypeStruct %float %v4float
+       |%sparseIntStruct = OpTypeStruct %int %int
+       |%sparseBoolStruct = OpTypeStruct %int %bool
+       |%sparseFloatScalarStruct = OpTypeStruct %float %float
+       |%sparseVal = OpUndef %sparseStruct
+       |%sparseScalarVal = OpUndef %sparseScalarStruct
+       |%sparseAnyVal = OpUndef %sparseAnyStruct
+       |%sparseFloatVal = OpUndef %sparseFloatStruct
+       |%sparseIntVal = OpUndef %sparseIntStruct
+       |%sparseBoolVal = OpUndef %sparseBoolStruct
+       |%sparseFloatScalarVal = OpUndef %sparseFloatScalarStruct
        |%v3intVal = OpUndef %v3int
        |%v4intVal = OpUndef %v4int
        |%v2floatVal = OpUndef %v2float
@@ -1035,7 +1053,42 @@ class RuleCoverageSuite extends Suite {
       Witness(imageBase, "OpImageQueryLod", Vector("%v2float", "%r", "%siVal", "%v2floatVal"), ""),
     "OpImageQueryLevels"  -> Witness(imageBase, "OpImageQueryLevels", Vector("%int", "%r", "%imgVal"), ""),
     "OpImageQuerySamples" -> Witness(imageBase, "OpImageQuerySamples", Vector("%int", "%r", "%imgMSVal"), ""),
-    "OpExtInst.Sqrt"      ->
+    "OpImageSparseSampleImplicitLod" ->
+      Witness(imageBase, "OpImageSparseSampleImplicitLod", Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal"), ""),
+    "OpImageSparseSampleExplicitLod" -> Witness(
+      imageBase,
+      "OpImageSparseSampleExplicitLod",
+      Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal", "Lod", "%fval"),
+      ""
+    ),
+    "OpImageSparseSampleDrefImplicitLod" -> Witness(
+      imageBase,
+      "OpImageSparseSampleDrefImplicitLod",
+      Vector("%sparseScalarStruct", "%r", "%siVal", "%v2floatVal", "%fval"),
+      ""
+    ),
+    "OpImageSparseSampleDrefExplicitLod" -> Witness(
+      imageBase,
+      "OpImageSparseSampleDrefExplicitLod",
+      Vector("%sparseScalarStruct", "%r", "%siVal", "%v2floatVal", "%fval", "Lod", "%fval"),
+      ""
+    ),
+    "OpImageSparseFetch" ->
+      Witness(imageBase, "OpImageSparseFetch", Vector("%sparseStruct", "%r", "%imgVal", "%v2intVal"), ""),
+    "OpImageSparseGather" ->
+      Witness(imageBase, "OpImageSparseGather", Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal", "%one"), ""),
+    "OpImageSparseDrefGather" ->
+      Witness(
+        imageBase,
+        "OpImageSparseDrefGather",
+        Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal", "%fval"),
+        ""
+      ),
+    "OpImageSparseTexelsResident" ->
+      Witness(imageBase, "OpImageSparseTexelsResident", Vector("%bool", "%r", "%one"), ""),
+    "OpImageSparseRead" ->
+      Witness(imageBase, "OpImageSparseRead", Vector("%sparseAnyStruct", "%r", "%imgStorageVal", "%v2intVal"), ""),
+    "OpExtInst.Sqrt" ->
       Witness(extendedHead, "OpExtInst", Vector("%float", "%r", "%glsl", "Sqrt", "%fval"), extendedTail),
     "OpExtInst.FAbs" ->
       Witness(extendedHead, "OpExtInst", Vector("%float", "%r", "%glsl", "FAbs", "%fval"), extendedTail),
@@ -2224,6 +2277,117 @@ class RuleCoverageSuite extends Suite {
     Case("ImageOperands.Sample", "OpImageFetch", 5, "%fval"),
     Case("ImageOperands.MakeTexelAvailable", "OpImageWrite", 4, "%notscope"),
     Case("ImageOperands.MakeTexelVisible", "OpImageRead", 5, "%notscope"),
+    Case("OpImageSparseSampleImplicitLod.IdResultType.Struct", "OpImageSparseSampleImplicitLod", 0, "%v4float"),
+    Case(
+      "OpImageSparseSampleImplicitLod.IdResultType.ResidencyCode",
+      "OpImageSparseSampleImplicitLod",
+      0,
+      "%sparseFloatStruct"
+    ),
+    Case("OpImageSparseSampleImplicitLod.IdResultType.Texel", "OpImageSparseSampleImplicitLod", 0, "%sparseIntStruct"),
+    Case("OpImageSparseSampleImplicitLod.SampledImage.Class", "OpImageSparseSampleImplicitLod", 2, "%imgVal"),
+    Case(
+      "OpImageSparseSampleImplicitLod.SampledImage.Constraints",
+      "OpImageSparseSampleImplicitLod",
+      2,
+      "%siBufferVal"
+    ),
+    Case("OpImageSparseSampleImplicitLod.Coordinate.Type", "OpImageSparseSampleImplicitLod", 3, "%v2intVal"),
+    Case("OpImageSparseSampleImplicitLod.Coordinate.Dimensions", "OpImageSparseSampleImplicitLod", 3, "%fval"),
+    Case("OpImageSparseSampleExplicitLod.IdResultType.Struct", "OpImageSparseSampleExplicitLod", 0, "%v4float"),
+    Case(
+      "OpImageSparseSampleExplicitLod.IdResultType.ResidencyCode",
+      "OpImageSparseSampleExplicitLod",
+      0,
+      "%sparseFloatStruct"
+    ),
+    Case("OpImageSparseSampleExplicitLod.IdResultType.Texel", "OpImageSparseSampleExplicitLod", 0, "%sparseIntStruct"),
+    Case("OpImageSparseSampleExplicitLod.SampledImage.Class", "OpImageSparseSampleExplicitLod", 2, "%imgVal"),
+    Case(
+      "OpImageSparseSampleExplicitLod.SampledImage.Constraints",
+      "OpImageSparseSampleExplicitLod",
+      2,
+      "%siBufferVal"
+    ),
+    Case("OpImageSparseSampleExplicitLod.Coordinate.Type", "OpImageSparseSampleExplicitLod", 3, "%v2doubleVal"),
+    Case("OpImageSparseSampleExplicitLod.Coordinate.Dimensions", "OpImageSparseSampleExplicitLod", 3, "%fval"),
+    Case("OpImageSparseSampleDrefImplicitLod.IdResultType.Struct", "OpImageSparseSampleDrefImplicitLod", 0, "%v4float"),
+    Case(
+      "OpImageSparseSampleDrefImplicitLod.IdResultType.ResidencyCode",
+      "OpImageSparseSampleDrefImplicitLod",
+      0,
+      "%sparseFloatScalarStruct"
+    ),
+    Case(
+      "OpImageSparseSampleDrefImplicitLod.IdResultType.Texel",
+      "OpImageSparseSampleDrefImplicitLod",
+      0,
+      "%sparseStruct"
+    ),
+    Case("OpImageSparseSampleDrefImplicitLod.SampledImage.Class", "OpImageSparseSampleDrefImplicitLod", 2, "%imgVal"),
+    Case(
+      "OpImageSparseSampleDrefImplicitLod.SampledImage.Constraints",
+      "OpImageSparseSampleDrefImplicitLod",
+      2,
+      "%siBufferVal"
+    ),
+    Case("OpImageSparseSampleDrefImplicitLod.Coordinate.Type", "OpImageSparseSampleDrefImplicitLod", 3, "%v2intVal"),
+    Case("OpImageSparseSampleDrefImplicitLod.Coordinate.Dimensions", "OpImageSparseSampleDrefImplicitLod", 3, "%fval"),
+    Case("OpImageSparseSampleDrefExplicitLod.IdResultType.Struct", "OpImageSparseSampleDrefExplicitLod", 0, "%v4float"),
+    Case(
+      "OpImageSparseSampleDrefExplicitLod.IdResultType.ResidencyCode",
+      "OpImageSparseSampleDrefExplicitLod",
+      0,
+      "%sparseFloatScalarStruct"
+    ),
+    Case(
+      "OpImageSparseSampleDrefExplicitLod.IdResultType.Texel",
+      "OpImageSparseSampleDrefExplicitLod",
+      0,
+      "%sparseStruct"
+    ),
+    Case("OpImageSparseSampleDrefExplicitLod.SampledImage.Class", "OpImageSparseSampleDrefExplicitLod", 2, "%imgVal"),
+    Case(
+      "OpImageSparseSampleDrefExplicitLod.SampledImage.Constraints",
+      "OpImageSparseSampleDrefExplicitLod",
+      2,
+      "%siBufferVal"
+    ),
+    Case("OpImageSparseSampleDrefExplicitLod.Coordinate.Type", "OpImageSparseSampleDrefExplicitLod", 3, "%v2intVal"),
+    Case("OpImageSparseSampleDrefExplicitLod.Coordinate.Dimensions", "OpImageSparseSampleDrefExplicitLod", 3, "%fval"),
+    Case("OpImageSparseSampleExplicitLod.Coordinate.Kernel", "OpImageSparseSampleExplicitLod", 3, "%v2intVal"),
+    Case("OpImageSparseSampleDrefImplicitLod.Dref.Value", "OpImageSparseSampleDrefImplicitLod", 4, "%v2floatVal"),
+    Case("OpImageSparseSampleDrefExplicitLod.Dref.Value", "OpImageSparseSampleDrefExplicitLod", 4, "%v2floatVal"),
+    Case("OpImageSparseFetch.IdResultType.Struct", "OpImageSparseFetch", 0, "%v4float"),
+    Case("OpImageSparseFetch.IdResultType.ResidencyCode", "OpImageSparseFetch", 0, "%sparseFloatStruct"),
+    Case("OpImageSparseFetch.IdResultType.Texel", "OpImageSparseFetch", 0, "%sparseIntStruct"),
+    Case("OpImageSparseFetch.Image.NotCube", "OpImageSparseFetch", 2, "%imgCubeVal", also = Vector(3 -> "%v3intVal")),
+    Case("OpImageSparseFetch.Coordinate", "OpImageSparseFetch", 3, "%fval"),
+    Case("OpImageSparseFetch.Coordinate.Dimensions", "OpImageSparseFetch", 3, "%one"),
+    Case("OpImageSparseGather.IdResultType.Struct", "OpImageSparseGather", 0, "%v4float"),
+    Case("OpImageSparseGather.IdResultType.ResidencyCode", "OpImageSparseGather", 0, "%sparseFloatStruct"),
+    Case("OpImageSparseGather.IdResultType.Texel", "OpImageSparseGather", 0, "%sparseIntStruct"),
+    Case("OpImageSparseGather.SampledImage.Class", "OpImageSparseGather", 2, "%imgVal"),
+    Case("OpImageSparseGather.SampledImage.Constraints", "OpImageSparseGather", 2, "%siBufferVal"),
+    Case("OpImageSparseGather.Coordinate", "OpImageSparseGather", 3, "%v2intVal"),
+    Case("OpImageSparseGather.Coordinate.Dimensions", "OpImageSparseGather", 3, "%fval"),
+    Case("OpImageSparseDrefGather.IdResultType.Struct", "OpImageSparseDrefGather", 0, "%v4float"),
+    Case("OpImageSparseDrefGather.IdResultType.ResidencyCode", "OpImageSparseDrefGather", 0, "%sparseFloatStruct"),
+    Case("OpImageSparseDrefGather.IdResultType.Texel", "OpImageSparseDrefGather", 0, "%sparseIntStruct"),
+    Case("OpImageSparseDrefGather.SampledImage.Class", "OpImageSparseDrefGather", 2, "%imgVal"),
+    Case("OpImageSparseDrefGather.SampledImage.Constraints", "OpImageSparseDrefGather", 2, "%siBufferVal"),
+    Case("OpImageSparseDrefGather.Coordinate", "OpImageSparseDrefGather", 3, "%v2intVal"),
+    Case("OpImageSparseDrefGather.Coordinate.Dimensions", "OpImageSparseDrefGather", 3, "%fval"),
+    Case("OpImageSparseGather.Component", "OpImageSparseGather", 4, "%v2intVal"),
+    Case("OpImageSparseDrefGather.Dref", "OpImageSparseDrefGather", 4, "%v2floatVal"),
+    Case("OpImageSparseTexelsResident.IdResultType", "OpImageSparseTexelsResident", 0, "%int"),
+    Case("OpImageSparseRead.IdResultType.Struct", "OpImageSparseRead", 0, "%v4float"),
+    Case("OpImageSparseRead.IdResultType.ResidencyCode", "OpImageSparseRead", 0, "%sparseFloatStruct"),
+    Case("OpImageSparseRead.IdResultType.Texel", "OpImageSparseRead", 0, "%sparseBoolStruct"),
+    Case("OpImageSparseRead.Image", "OpImageSparseRead", 2, "%imgVal"),
+    Case("OpImageSparseRead.Image.NotSubpass", "OpImageSparseRead", 2, "%imgSubpassVal"),
+    Case("OpImageSparseRead.Coordinate", "OpImageSparseRead", 3, "%doubleVal"),
+    Case("OpImageSparseRead.Coordinate.Dimensions", "OpImageSparseRead", 3, "%one"),
     Case("OpImageQuerySizeLod.IdResultType", "OpImageQuerySizeLod", 0, "%float"),
     Case("OpImageQuerySizeLod.Image", "OpImageQuerySizeLod", 2, "%siVal"),
     Case("OpImageQuerySizeLod.LevelofDetail", "OpImageQuerySizeLod", 3, "%fval"),

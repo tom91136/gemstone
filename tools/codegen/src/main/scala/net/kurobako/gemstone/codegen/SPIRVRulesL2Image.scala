@@ -1,9 +1,9 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
-import net.kurobako.gemstone.codegen.SPIRVRules.MaskParameterCheck
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeCheck
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
 
 object SPIRVRulesL2Image {
@@ -147,6 +147,7 @@ object SPIRVRulesL2Image {
   private val drefScalar        = Predicate.Shape(Vector(TypeClass.Floating), Vector(1L), Vector.empty[Long], 32L)
   private val sampledImageValue = Predicate.ValueOf(Vector(TypeClass.SampledImage))
   private val nonBufferDims     = Vector("1D", "2D", "3D", "Cube", "Rect", "SubpassData")
+  private val nonSubpassDims    = Vector("1D", "2D", "3D", "Cube", "Rect", "Buffer")
   private val projDims          = Vector("1D", "2D", "3D", "Rect")
 
   private def fourComponentResult(opcode: String): Vector[Rule] = Vector(
@@ -472,7 +473,239 @@ object SPIRVRulesL2Image {
     )
   )
 
-  private def imageMask(bit: String, parameter: Int, checks: Vector[MaskParameterCheck]): Predicate =
+  private val texelVector =
+    TypeCheck.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(4L), Vector.empty[Long])
+  private val texelScalar =
+    TypeCheck.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(1L), Vector.empty[Long])
+  private val texelAny =
+    TypeCheck.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector.empty[Long], Vector.empty[Long])
+  private val vectorTexelQuote =
+    "The second member must be a vector of four components of floating-point type or integer type."
+  private val scalarTexelQuote = "The second member must be a scalar of integer type or floating-point type."
+  private val anyTexelQuote    = "The second member must be a scalar or vector of floating-point type or integer type."
+
+  private def sparseResult(opcode: String, second: TypeCheck, secondQuote: String): Vector[Rule] = Vector(
+    rule(
+      opcode,
+      "IdResultType",
+      Predicate.TypeOf(Vector(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+      spec(opcode, "Result Type must be an OpTypeStruct with two members."),
+      detail = "Struct"
+    ),
+    rule(
+      opcode,
+      "IdResultType",
+      Predicate.ResultMember(0, Vector(TypeCheck.Shape(Vector(TypeClass.Integer), Vector(1L), Vector.empty[Long]))),
+      spec(opcode, "type must be an integer type scalar"),
+      detail = "ResidencyCode"
+    ),
+    rule(opcode, "IdResultType", Predicate.ResultMember(1, Vector(second)), spec(opcode, secondQuote), detail = "Texel")
+  )
+
+  private def sparseDref(opcode: String): Vector[Rule] = Vector(
+    rule(opcode, "Dref", drefScalar, spec(opcode, "It must be a 32-bit floating-point type scalar."), detail = "Value")
+  )
+
+  private def sparseCoordinate(opcode: String, coordinateType: Predicate, quote: String): Vector[Rule] =
+    coordinateOperand(opcode, 0, coordinateType, quote)
+
+  private val sparseInstructions: Vector[Rule] =
+    sparseResult("OpImageSparseSampleImplicitLod", texelVector, vectorTexelQuote) ++
+      sampledImageOperand("OpImageSparseSampleImplicitLod", proj = false) ++
+      sparseCoordinate("OpImageSparseSampleImplicitLod", float32, coordinateFloatQuoteText) ++
+      sparseResult("OpImageSparseSampleExplicitLod", texelVector, vectorTexelQuote) ++
+      sampledImageOperand("OpImageSparseSampleExplicitLod", proj = false) ++
+      sparseCoordinate(
+        "OpImageSparseSampleExplicitLod",
+        explicitCoordinate,
+        "Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type."
+      ) ++
+      Vector(
+        rule(
+          "OpImageSparseSampleExplicitLod",
+          "Coordinate",
+          Predicate.Implies(integer32, Predicate.HasCapability("Kernel")),
+          spec(
+            "OpImageSparseSampleExplicitLod",
+            "Unless the Kernel capability is declared, it must be floating point."
+          ),
+          detail = "Kernel"
+        )
+      ) ++
+      sparseResult("OpImageSparseSampleDrefImplicitLod", texelScalar, scalarTexelQuote) ++
+      sampledImageOperand("OpImageSparseSampleDrefImplicitLod", proj = false) ++
+      sparseCoordinate("OpImageSparseSampleDrefImplicitLod", float32, coordinateFloatQuoteText) ++
+      sparseDref("OpImageSparseSampleDrefImplicitLod") ++
+      sparseResult("OpImageSparseSampleDrefExplicitLod", texelScalar, scalarTexelQuote) ++
+      sampledImageOperand("OpImageSparseSampleDrefExplicitLod", proj = false) ++
+      sparseCoordinate("OpImageSparseSampleDrefExplicitLod", float32, coordinateFloatQuoteText) ++
+      sparseDref("OpImageSparseSampleDrefExplicitLod") ++
+      Vector(
+        rule(
+          "OpImageSparseFetch",
+          "IdResultType",
+          Predicate.TypeOf(Vector(TypeClass.StructOf(2L, TypeClass.NonPointer))),
+          spec("OpImageSparseFetch", "Result Type must be an OpTypeStruct with two members."),
+          detail = "Struct"
+        ),
+        rule(
+          "OpImageSparseFetch",
+          "IdResultType",
+          Predicate.ResultMember(
+            0,
+            Vector(TypeCheck.Shape(Vector(TypeClass.Integer), Vector(1L), Vector.empty[Long]))
+          ),
+          spec("OpImageSparseFetch", "type must be an integer type scalar"),
+          detail = "ResidencyCode"
+        ),
+        rule(
+          "OpImageSparseFetch",
+          "IdResultType",
+          Predicate.ResultMember(1, Vector(texelVector)),
+          spec("OpImageSparseFetch", vectorTexelQuote),
+          detail = "Texel"
+        ),
+        rule(
+          "OpImageSparseFetch",
+          "Image",
+          image(throughSampledImage = false, dims = Vector("1D", "2D", "3D", "Rect", "Buffer", "SubpassData")),
+          spec(
+            "OpImageSparseFetch",
+            "Image must be an object whose type is OpTypeImage. Its Dim operand must not be Cube."
+          ),
+          detail = "NotCube"
+        ),
+        rule(
+          "OpImageSparseFetch",
+          "Coordinate",
+          integer32,
+          spec("OpImageSparseFetch", "Coordinate must be a 32-bit scalar or vector of integer type.")
+        ),
+        rule(
+          "OpImageSparseFetch",
+          "Coordinate",
+          Predicate.Implies(integer32, Predicate.ImageCoordinateAtLeast(2, 0)),
+          spec("OpImageSparseFetch", "as needed by the definition of Sampled Image"),
+          detail = "Dimensions"
+        )
+      ) ++
+      sparseResult("OpImageSparseGather", texelVector, vectorTexelQuote) ++
+      Vector(
+        rule(
+          "OpImageSparseGather",
+          "Sampled Image",
+          sampledImageValue,
+          spec("OpImageSparseGather", "Sampled Image must be an object whose type is OpTypeSampledImage."),
+          detail = "Class"
+        ),
+        rule(
+          "OpImageSparseGather",
+          "Sampled Image",
+          image(throughSampledImage = true, dims = gatherSampledImageDims),
+          spec(
+            "OpImageSparseGather",
+            "Its OpTypeImage must have a Dim of 2D, Cube, or Rect."
+          ),
+          detail = "Constraints"
+        ),
+        rule(
+          "OpImageSparseGather",
+          "Coordinate",
+          float32,
+          spec("OpImageSparseGather", "Coordinate must be a scalar or vector of 32-bit floating-point type.")
+        ),
+        rule(
+          "OpImageSparseGather",
+          "Coordinate",
+          Predicate.Implies(float32, Predicate.ImageCoordinateAtLeast(2, 0)),
+          spec("OpImageSparseGather", "as needed by the definition of Sampled Image"),
+          detail = "Dimensions"
+        ),
+        rule(
+          "OpImageSparseGather",
+          "Component",
+          integer32Scalar,
+          spec("OpImageSparseGather", "It must be a 32-bit integer type scalar.")
+        )
+      ) ++
+      sparseResult("OpImageSparseDrefGather", texelVector, vectorTexelQuote) ++
+      Vector(
+        rule(
+          "OpImageSparseDrefGather",
+          "Sampled Image",
+          sampledImageValue,
+          spec("OpImageSparseDrefGather", "Sampled Image must be an object whose type is OpTypeSampledImage."),
+          detail = "Class"
+        ),
+        rule(
+          "OpImageSparseDrefGather",
+          "Sampled Image",
+          image(throughSampledImage = true, dims = gatherSampledImageDims),
+          spec("OpImageSparseDrefGather", "Its OpTypeImage must have a Dim of 2D, Cube, or Rect."),
+          detail = "Constraints"
+        ),
+        rule(
+          "OpImageSparseDrefGather",
+          "Coordinate",
+          float32,
+          spec("OpImageSparseDrefGather", "Coordinate must be a scalar or vector of 32-bit floating-point type.")
+        ),
+        rule(
+          "OpImageSparseDrefGather",
+          "Coordinate",
+          Predicate.Implies(float32, Predicate.ImageCoordinateAtLeast(2, 0)),
+          spec("OpImageSparseDrefGather", "as needed by the definition of Sampled Image"),
+          detail = "Dimensions"
+        ),
+        rule(
+          "OpImageSparseDrefGather",
+          "Dref",
+          drefScalar,
+          spec("OpImageSparseDrefGather", "It must be a 32-bit floating-point type scalar.")
+        )
+      ) ++
+      Vector(
+        rule(
+          "OpImageSparseTexelsResident",
+          "IdResultType",
+          Predicate.TypeOf(Vector(TypeClass.Bool)),
+          spec("OpImageSparseTexelsResident", "Result Type must be a Boolean type scalar.")
+        )
+      ) ++
+      sparseResult("OpImageSparseRead", texelAny, anyTexelQuote) ++
+      Vector(
+        rule(
+          "OpImageSparseRead",
+          "Image",
+          image(throughSampledImage = false, sampled = Vector(2L)),
+          spec("OpImageSparseRead", "Image must be an object whose type is OpTypeImage with a Sampled operand of 2.")
+        ),
+        rule(
+          "OpImageSparseRead",
+          "Image",
+          image(throughSampledImage = false, dims = nonSubpassDims),
+          spec("OpImageSparseRead", "The Image Dim operand must not be SubpassData."),
+          detail = "NotSubpass"
+        ),
+        rule(
+          "OpImageSparseRead",
+          "Coordinate",
+          explicitCoordinate,
+          spec(
+            "OpImageSparseRead",
+            "Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type."
+          )
+        ),
+        rule(
+          "OpImageSparseRead",
+          "Coordinate",
+          Predicate.Implies(explicitCoordinate, Predicate.ImageCoordinateAtLeast(2, 0)),
+          spec("OpImageSparseRead", "as needed by the definition of Image"),
+          detail = "Dimensions"
+        )
+      )
+
+  private def imageMask(bit: String, parameter: Int, checks: Vector[TypeCheck]): Predicate =
     Predicate.MaskParameter(bit, parameter, checks)
 
   private val maskSection = "3.2.13 Image Operands"
@@ -487,7 +720,7 @@ object SPIRVRulesL2Image {
     (
       "ImageOperands.Bias",
       "ImageOperands",
-      imageMask("Bias", 0, Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
+      imageMask("Bias", 0, Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
       Citation.core(
         maskSection,
         "",
@@ -500,7 +733,7 @@ object SPIRVRulesL2Image {
       imageMask(
         "Lod",
         0,
-        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(1L), Vector(32L)))
+        Vector(TypeCheck.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(1L), Vector(32L)))
       ),
       Citation.core(
         maskSection,
@@ -514,7 +747,7 @@ object SPIRVRulesL2Image {
       imageMask(
         "Grad",
         0,
-        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
+        Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
       ),
       Citation.core(
         maskSection,
@@ -528,7 +761,7 @@ object SPIRVRulesL2Image {
       imageMask(
         "Grad",
         1,
-        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
+        Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(32L)))
       ),
       Citation.core(
         maskSection,
@@ -543,8 +776,8 @@ object SPIRVRulesL2Image {
         "ConstOffset",
         0,
         Vector(
-          MaskParameterCheck.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L)),
-          MaskParameterCheck.Constant
+          TypeCheck.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L)),
+          TypeCheck.Constant
         )
       ),
       Citation.core(
@@ -559,7 +792,7 @@ object SPIRVRulesL2Image {
       imageMask(
         "Offset",
         0,
-        Vector(MaskParameterCheck.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L)))
+        Vector(TypeCheck.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L)))
       ),
       Citation.core(maskSection, "", "It must be a 32-bit scalar or vector of integer type.")
     ),
@@ -570,8 +803,8 @@ object SPIRVRulesL2Image {
         "ConstOffsets",
         0,
         Vector(
-          MaskParameterCheck.ArrayOf(Vector(TypeClass.Integer), 2L, 4L, Vector(32L)),
-          MaskParameterCheck.Constant
+          TypeCheck.ArrayOf(Vector(TypeClass.Integer), 2L, 4L, Vector(32L)),
+          TypeCheck.Constant
         )
       ),
       Citation.core(
@@ -583,13 +816,13 @@ object SPIRVRulesL2Image {
     (
       "ImageOperands.Sample",
       "ImageOperands",
-      imageMask("Sample", 0, Vector(MaskParameterCheck.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L)))),
+      imageMask("Sample", 0, Vector(TypeCheck.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L)))),
       Citation.core(maskSection, "", "It must be a 32-bit integer type scalar.")
     ),
     (
       "ImageOperands.MinLod",
       "ImageOperands",
-      imageMask("MinLod", 0, Vector(MaskParameterCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
+      imageMask("MinLod", 0, Vector(TypeCheck.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L)))),
       Citation.core(
         maskSection,
         "",
@@ -599,7 +832,7 @@ object SPIRVRulesL2Image {
     (
       "ImageOperands.MakeTexelAvailable",
       "ImageOperands",
-      imageMask("MakeTexelAvailable", 0, Vector(MaskParameterCheck.Scope)),
+      imageMask("MakeTexelAvailable", 0, Vector(TypeCheck.Scope)),
       Citation.core(
         maskSection,
         "",
@@ -609,7 +842,7 @@ object SPIRVRulesL2Image {
     (
       "ImageOperands.MakeTexelVisible",
       "ImageOperands",
-      imageMask("MakeTexelVisible", 0, Vector(MaskParameterCheck.Scope)),
+      imageMask("MakeTexelVisible", 0, Vector(TypeCheck.Scope)),
       Citation.core(maskSection, "", "A following operand is the memory scope that controls the visibility operation.")
     )
   )
@@ -617,6 +850,7 @@ object SPIRVRulesL2Image {
   val families: Vector[(String, Vector[Rule])] = Vector(
     "imageQueries"     -> queries,
     "imageSampling"    -> sampling,
-    "imageFetchGather" -> fetchGather
+    "imageFetchGather" -> fetchGather,
+    "imageSparse"      -> sparseInstructions
   )
 }

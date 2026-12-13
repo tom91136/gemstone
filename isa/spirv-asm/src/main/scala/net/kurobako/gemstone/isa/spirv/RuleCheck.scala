@@ -407,22 +407,6 @@ object RuleCheck {
           }
           truth(classOk && shapeCount(coordinate) == dimensionComponents(image) + extra)
         }
-      case Predicate.ImageCoordinateAtLeast(imageIndex, extra) =>
-        val coordinate = denotedType(facts, instruction.operands(position))
-        val image      = operandImage(facts, instruction, imageIndex)
-        if (coordinate == SPIRVType.Unknown || image == null) Truth.Unknown
-        else
-          shapeComponent(facts, coordinate) match {
-            case SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
-              truth(shapeCount(coordinate) >= dimensionComponents(image) + extra)
-            case _ => Truth.Unknown
-          }
-      case Predicate.MaskParameter(bit, parameter, checks) =>
-        maskParameterId(instruction.operands(position), bit, parameter) match {
-          case None     => Truth.True
-          case Some(id) =>
-            checks.foldLeft(Truth.True: Truth)((held, check) => held.and(maskParameterHolds(check, id, facts)))
-        }
       case Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         val value =
           if (valueIndex < 0) resultType(facts, instruction)
@@ -539,13 +523,15 @@ object RuleCheck {
         blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
       case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
           Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.MaskAtMostOne(_) |
-          Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _)) =>
+          Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _) | Predicate.ImageCoordinateAtLeast(_, _) |
+          Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _)) =>
         holdsOperandFact(predicate, instruction, position, facts, fields)
     }
 
   private type OperandFact = Predicate.Constituents | Predicate.IdClassOf | Predicate.ConstantInteger.type |
     Predicate.ConstantValueIn | Predicate.Present | Predicate.MaskAtMostOne | Predicate.PairDeclares |
-    Predicate.ArgumentMatchesFunction
+    Predicate.ArgumentMatchesFunction | Predicate.ImageCoordinateAtLeast | Predicate.MaskParameter |
+    Predicate.ResultMember
 
   private def holdsOperandFact(
       predicate: OperandFact,
@@ -577,6 +563,27 @@ object RuleCheck {
       val id    = words(words.length - 1).raw
       if (!facts.isDefined(id)) Truth.Unknown
       else truth(opcodes.contains(facts.definition(id).definition.opcode.raw))
+    case Predicate.ImageCoordinateAtLeast(imageIndex, extra) =>
+      val coordinate = denotedType(facts, instruction.operands(position))
+      val image      = operandImage(facts, instruction, imageIndex)
+      if (coordinate == SPIRVType.Unknown || image == null) Truth.Unknown
+      else
+        shapeComponent(facts, coordinate) match {
+          case SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
+            truth(shapeCount(coordinate) >= dimensionComponents(image) + extra)
+          case _ => Truth.Unknown
+        }
+    case Predicate.MaskParameter(bit, parameter, checks) =>
+      maskParameterId(instruction.operands(position), bit, parameter) match {
+        case None     => Truth.True
+        case Some(id) =>
+          checks.foldLeft(Truth.True: Truth)((held, check) => held.and(maskParameterHolds(check, id, facts)))
+      }
+    case Predicate.ResultMember(index, checks) =>
+      val member = resolve(TypeRef.ResultStructMember(index), instruction, facts)
+      if (member < 0) Truth.Unknown
+      else
+        checks.foldLeft(Truth.True: Truth)((held, check) => held.and(typeHolds(check, facts.typeOf(member), facts)))
     case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
       argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
   }
@@ -1047,56 +1054,61 @@ object RuleCheck {
       if (found >= 0 && found < operand.words.length) Some(operand.words(found).raw) else None
     }
 
-  private def maskParameterHolds(check: MaskParameterCheck, id: Int, facts: ModuleFacts): Truth =
+  private def maskParameterHolds(check: TypeCheck, id: Int, facts: ModuleFacts): Truth =
     check match {
-      case MaskParameterCheck.Scope =>
+      case TypeCheck.Scope =>
         integer32Constant(facts, id)(value => value >= 0 && value < 64 && (facts.scopes & (1L << value)) != 0)
-      case _ =>
-        val definition = facts.definition(id)
-        if (definition == null) Truth.Unknown
-        else {
-          val typeId = resultTypeOf(definition)
-          if (typeId <= 0) Truth.False
-          else if (facts.definition(typeId) == null) Truth.Unknown
+      case TypeCheck.Constant => constantInstruction(facts, id)
+      case _                  => valueTypeHolds(check, id, facts)
+    }
+
+  private def valueTypeHolds(check: TypeCheck, id: Int, facts: ModuleFacts): Truth = {
+    val definition = facts.definition(id)
+    if (definition == null) Truth.Unknown
+    else {
+      val typeId = resultTypeOf(definition)
+      if (typeId <= 0) Truth.False
+      else if (facts.definition(typeId) == null) Truth.Unknown
+      else typeHolds(check, facts.typeOf(typeId), facts)
+    }
+  }
+
+  private def typeHolds(check: TypeCheck, tpe: SPIRVType, facts: ModuleFacts): Truth = check match {
+    case TypeCheck.TypeOf(classes)                    => truth(anyMatches(classes, tpe, facts))
+    case TypeCheck.Shape(classes, components, widths) =>
+      val component = shapeComponent(facts, tpe)
+      truth(
+        anyMatches(classes, component, facts) &&
+          (components.isEmpty || components.contains(shapeCount(tpe))) &&
+          (widths.isEmpty || widths.contains(componentWidth(component, facts)))
+      )
+    case TypeCheck.ArrayOf(classes, components, count, widths) =>
+      tpe match {
+        case SPIRVType.Array(element, lengthId) =>
+          val length = facts.constant(lengthId)
+          if (length == ModuleFacts.NoConstant) Truth.Unknown
           else {
-            val tpe = facts.typeOf(typeId)
-            check match {
-              case MaskParameterCheck.TypeOf(classes)                    => truth(anyMatches(classes, tpe, facts))
-              case MaskParameterCheck.Shape(classes, components, widths) =>
-                val component = shapeComponent(facts, tpe)
-                truth(
-                  anyMatches(classes, component, facts) &&
-                    (components.isEmpty || components.contains(shapeCount(tpe))) &&
-                    (widths.isEmpty || widths.contains(componentWidth(component, facts)))
-                )
-              case MaskParameterCheck.Constant =>
-                definition match {
-                  case Instruction.Constant(_, _, _) | Instruction.ConstantComposite(_, _, _) |
-                      Instruction.ConstantNull(_, _) | Instruction.SpecConstant(_, _, _) |
-                      Instruction.SpecConstantComposite(_, _, _) | Instruction.SpecConstantOp(_, _, _, _) =>
-                    Truth.True
-                  case _ => Truth.False
-                }
-              case MaskParameterCheck.ArrayOf(classes, components, count, widths) =>
-                tpe match {
-                  case SPIRVType.Array(element, lengthId) =>
-                    val length = facts.constant(lengthId)
-                    if (length == ModuleFacts.NoConstant) Truth.Unknown
-                    else {
-                      val elementType = facts.typeOf(element)
-                      val component   = shapeComponent(facts, elementType)
-                      truth(
-                        length == count && shapeCount(elementType) == components &&
-                          anyMatches(classes, component, facts) &&
-                          (widths.isEmpty || widths.contains(componentWidth(component, facts)))
-                      )
-                    }
-                  case _ => Truth.False
-                }
-              case MaskParameterCheck.Scope => Truth.Unknown
-            }
+            val elementType = facts.typeOf(element)
+            val component   = shapeComponent(facts, elementType)
+            truth(
+              length == count && shapeCount(elementType) == components &&
+                anyMatches(classes, component, facts) &&
+                (widths.isEmpty || widths.contains(componentWidth(component, facts)))
+            )
           }
-        }
+        case _ => Truth.False
+      }
+    case TypeCheck.Constant | TypeCheck.Scope => Truth.Unknown
+  }
+
+  private def constantInstruction(facts: ModuleFacts, id: Int): Truth =
+    facts.definition(id) match {
+      case Instruction.Constant(_, _, _) | Instruction.ConstantComposite(_, _, _) | Instruction.ConstantNull(_, _) |
+          Instruction.SpecConstant(_, _, _) | Instruction.SpecConstantComposite(_, _, _) |
+          Instruction.SpecConstantOp(_, _, _, _) =>
+        Truth.True
+      case null => Truth.Unknown
+      case _    => Truth.False
     }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))

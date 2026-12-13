@@ -110,7 +110,7 @@ capability:NamedBarrier	*	operand type rules are not transcribed yet
 capability:PipeStorage	*	operand type rules are not transcribed yet
 capability:Pipes	*	operand type rules are not transcribed yet
 capability:Shader	*	operand type rules are not transcribed yet
-capability:SparseResidency	*	operand type rules are not transcribed yet
+capability:SparseResidency	*	the projected sparse sample forms are Reserved in SPIR-V 1.6 rev 8; the other sparse operand rules are transcribed
 capability:SubgroupDispatch	*	operand type rules are not transcribed yet
 capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it
 class:Annotation	*	decoration semantics and the types they may decorate are V5 layout rules
