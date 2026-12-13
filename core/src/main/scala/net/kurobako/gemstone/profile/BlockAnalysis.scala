@@ -456,10 +456,14 @@ object BlockAnalysis {
     val constantLoads = counters.memory.exists { case ((space, _), m) => space == Space.Constant && m.nonUniform > 0 }
     val scalar        = counters.memory.values.exists(_.scalar > 0L)
     val global        = counters.memory.exists { case ((space, _), m) => space == Space.Global && m.scalar == 0L }
-    val scalarTier    = Option.when(scalar)(architecture.latency.scalar).flatten
-    val tiers         = Vec(
+    val scalarTier    = Option.when(scalar) {
+      val fits = architecture.memory.flatMap(_.l1Bytes).forall(_.value >= footprint)
+      if (fits) architecture.latency.scalar.getOrElse(architecture.latency.global._1)
+      else globalTier(architecture, footprint)
+    }
+    val tiers = Vec(
       Option.when(shared)(architecture.latency.shared),
-      scalarTier.orElse(Option.when(scalar)(architecture.latency.global._1)),
+      scalarTier,
       Option.when(global || constantLoads)(globalTier(architecture, footprint))
     ).flatten
     tiers.maxByOption(_.value)
