@@ -140,9 +140,9 @@ private object MemoryOps {
     (shared, if (source.isEmpty) shared else alignment(source))
   }
 
-  private def promised(inner: Op, accesses: (Int, Int)*): Op = {
+  private def promised(inner: Op, accesses: (Int, Int)*)(using site: Site): Op = {
     val checked = accesses.filter(_._2 > 1)
-    if (checked.isEmpty) inner else PromisedAlignment(inner, Vec.from(checked))
+    if (!site.strict || checked.isEmpty) inner else PromisedAlignment(inner, Vec.from(checked))
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))

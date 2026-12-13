@@ -12,14 +12,15 @@ private object VMLowering {
 
   def lower(
       program: VMProgram,
-      forwardReferences: Vec[Validation.ForwardReference] = Vec.empty
+      forwardReferences: Vec[Validation.ForwardReference] = Vec.empty,
+      strict: Boolean = false
   ): Array[Op] = {
     val functions = Array.fill[Option[Function]](program.module.instructions.size)(None)
     program.functions.values.foreach(function =>
       (function.start to function.end).foreach(functions(_) = Some(function))
     )
     val ops = Array.tabulate(program.module.instructions.size) { pc =>
-      val site        = Site(program, pc, functions(pc))
+      val site        = Site(program, pc, functions(pc), strict)
       val instruction = program.module.instructions(pc)
       try lower(site, instruction)
       catch {

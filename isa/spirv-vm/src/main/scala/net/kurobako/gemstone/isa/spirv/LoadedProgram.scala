@@ -22,7 +22,7 @@ private object LoadedProgram {
     val report = Validation.check(module, environment, policy)
     report.warnings.foreach(issue => Console.err.println(s"SPIR-V validation warning: ${issue.message}"))
     report.outcome match {
-      case ValidationOutcome.Accepted         => loadUnchecked(module, workgroups, report.forwardReferences)
+      case ValidationOutcome.Accepted         => loadUnchecked(module, workgroups, report.forwardReferences, strict)
       case ValidationOutcome.Rejected(issues) =>
         Left(Fault.InvalidRequest(s"invalid SPIR-V module: ${issues.map(_.message).mkString("; ")}"))
       case ValidationOutcome.Incomplete(issues) =>
@@ -33,11 +33,12 @@ private object LoadedProgram {
   def loadUnchecked(
       module: Module,
       workgroups: Workgroups = Workgroups.Sequential,
-      forwardReferences: Vec[Validation.ForwardReference] = Vec.empty
+      forwardReferences: Vec[Validation.ForwardReference] = Vec.empty,
+      strict: Boolean = false
   ): Either[Fault, LoadedProgram] =
     try
       VMLoader.tables(ModuleNormalisation.mergeContinuations(ModuleNormalisation.expandDecorationGroups(module)))
-        .map(LoadedProgram(_, workgroups, forwardReferences))
+        .map(LoadedProgram(_, workgroups, forwardReferences, strict))
     catch {
       case NonFatal(error) =>
         Left(Fault.InvalidRequest(s"malformed SPIR-V execution state: ${throwables.detail(error)}"))
@@ -48,10 +49,11 @@ private object LoadedProgram {
 private class LoadedProgram(
     tables: Tables,
     workgroups: Workgroups,
-    forwardReferences: Vec[Validation.ForwardReference]
+    forwardReferences: Vec[Validation.ForwardReference],
+    strict: Boolean
 ) extends VMProgram(tables) {
   override def forwardCount: Int = forwardReferences.map(_.id).toVector.distinct.size
-  val ops: Array[Op]             = VMLowering.lower(this, forwardReferences)
+  val ops: Array[Op]             = VMLowering.lower(this, forwardReferences, strict)
 
   override def execute(task: KernelTask, context: TaskContext): Either[Fault, Unit] =
     VMInterpreter.execute(this, ops, KernelLaunch(task, context, workgroups))

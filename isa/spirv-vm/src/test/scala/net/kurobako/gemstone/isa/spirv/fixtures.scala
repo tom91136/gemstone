@@ -20,8 +20,12 @@ private object fixtures extends munit.Assertions {
 
   type Program = VMProgram
 
-  def load(module: Module, workgroups: Workgroups = Workgroups.Sequential): Either[Fault, Program] =
-    LoadedProgram.load(module, environment(module), workgroups)
+  def load(
+      module: Module,
+      workgroups: Workgroups = Workgroups.Sequential,
+      strict: Boolean = false
+  ): Either[Fault, Program] =
+    LoadedProgram.load(module, environment(module), workgroups, strict)
 
   /** For deliberately invalid modules that validation would reject. */
   def loadUnchecked(module: Module, workgroups: Workgroups = Workgroups.Sequential): Either[Fault, Program] =

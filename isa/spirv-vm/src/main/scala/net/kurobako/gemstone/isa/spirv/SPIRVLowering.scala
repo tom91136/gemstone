@@ -24,7 +24,7 @@ object SPIRVLowering {
   ).toOption
 
   private lazy val site: Option[Site] =
-    minimal.flatMap(LoadedProgram.load(_, Validation.Environment.OpenCLCompute).toOption).map(Site(_, 0, None))
+    minimal.flatMap(LoadedProgram.load(_, Validation.Environment.OpenCLCompute).toOption).map(Site(_, 0, None, false))
 
   /** What the ops of the VM family that lowers `instruction` run, or the fault where no family takes it. */
   def family(instruction: Instruction): Either[Fault, String] =

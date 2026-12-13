@@ -62,7 +62,7 @@ class StrictSuite extends Suite {
     val region = memory.allocate(4L)
     assertEquals(
       execute(
-        load(module).value,
+        load(module, strict = strict.isDefined).value,
         task("reduce", Vec(buffer(region, 0L, Some(4L))), local = testDimensions(64)),
         memory,
         TaskControl(strict = strict)
@@ -180,7 +180,7 @@ class StrictSuite extends Suite {
     val region = memory.allocate(4L)
     assertEquals(
       execute(
-        load(module).value,
+        load(module, strict = strict.isDefined).value,
         task("reduce", Vec(buffer(region, 0L, Some(4L))), local = testDimensions(4)),
         memory,
         TaskControl(strict = strict)
@@ -265,7 +265,7 @@ class StrictSuite extends Suite {
     val region = memory.allocate(32L)
     assertEquals(
       execute(
-        load(module).value,
+        load(module, strict = strict.isDefined).value,
         task("reduce", Vec(buffer(region, 0L, Some(32L))), local = testDimensions(8)),
         memory,
         TaskControl(strict = strict)
@@ -421,7 +421,7 @@ class StrictSuite extends Suite {
     def launch(module: Module, name: String, strict: Option[StrictMonitor]): Unit =
       assertEquals(
         execute(
-          load(module).value,
+          load(module, strict = strict.isDefined).value,
           task(
             name.unsafe[NonEmpty[String]],
             Vec(buffer(source, 0L, Some(4L)), buffer(out, 0L, Some(4L))),
@@ -527,7 +527,7 @@ class StrictSuite extends Suite {
     val region = memory.allocate(8L)
     assertEquals(
       execute(
-        load(module).value,
+        load(module, strict = strict.isDefined).value,
         task(
           "promise",
           Vec(buffer(region, source, Some(4L)), buffer(region, target, Some(4L))),
@@ -613,5 +613,21 @@ class StrictSuite extends Suite {
 
   test("with strict off a misaligned access runs and reports nothing") {
     runPromised(alignedLoad, 2L, 0L, None)
+  }
+
+  test("a program loaded without strict builds no alignment check") {
+    val checked = monitor()
+    val memory  = RegionMemory()
+    val region  = memory.allocate(8L)
+    assertEquals(
+      execute(
+        load(alignedLoad, strict = false).value,
+        task("promise", Vec(buffer(region, 2L, Some(4L)), buffer(region, 0L, Some(4L))), local = testDimensions(1)),
+        memory,
+        TaskControl(strict = Some(checked))
+      ),
+      Right(())
+    )
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 }
