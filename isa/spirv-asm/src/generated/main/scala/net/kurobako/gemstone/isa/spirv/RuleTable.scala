@@ -13,7 +13,7 @@ object RuleTable {
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
-    l2RelationalLogical ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
+    l2RelationalLogical ++ l2Bit ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
     l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
@@ -4007,6 +4007,236 @@ object RuleTable {
       Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUnordered: \"y must have the same type as x.\""
+    )
+  )
+
+  private def l2Bit: Vec[Rule] = Vec(
+    Rule(
+      "OpBitwiseAnd.Operand1",
+      Rule.Target.Operand("OpBitwiseAnd", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitwiseAnd: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpBitwiseAnd.Operand2",
+      Rule.Target.Operand("OpBitwiseAnd", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitwiseAnd: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpBitwiseOr.Operand1",
+      Rule.Target.Operand("OpBitwiseOr", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitwiseOr: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpBitwiseOr.Operand2",
+      Rule.Target.Operand("OpBitwiseOr", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitwiseOr: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpBitwiseXor.Operand1",
+      Rule.Target.Operand("OpBitwiseXor", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitwiseXor: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpBitwiseXor.Operand2",
+      Rule.Target.Operand("OpBitwiseXor", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitwiseXor: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpShiftLeftLogical.Base",
+      Rule.Target.Operand("OpShiftLeftLogical", 2, "Base", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpShiftLeftLogical: \"The type of each Base and Shift must be a scalar or vector of integer type. Base and Shift must have the same number of components. The number of components and bit width of the type of Base must be the same as in Result Type.\""
+    ),
+    Rule(
+      "OpShiftLeftLogical.Shift",
+      Rule.Target.Operand("OpShiftLeftLogical", 3, "Shift", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpShiftLeftLogical: \"The type of each Base and Shift must be a scalar or vector of integer type. Base and Shift must have the same number of components. The number of components and bit width of the type of Base must be the same as in Result Type.\""
+    ),
+    Rule(
+      "OpShiftRightLogical.Base",
+      Rule.Target.Operand("OpShiftRightLogical", 2, "Base", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpShiftRightLogical: \"The type of each Base and Shift must be a scalar or vector of integer type. Base and Shift must have the same number of components. The number of components and bit width of the type of Base must be the same as in Result Type.\""
+    ),
+    Rule(
+      "OpShiftRightLogical.Shift",
+      Rule.Target.Operand("OpShiftRightLogical", 3, "Shift", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpShiftRightLogical: \"The type of each Base and Shift must be a scalar or vector of integer type. Base and Shift must have the same number of components. The number of components and bit width of the type of Base must be the same as in Result Type.\""
+    ),
+    Rule(
+      "OpShiftRightArithmetic.Base",
+      Rule.Target.Operand("OpShiftRightArithmetic", 2, "Base", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpShiftRightArithmetic: \"The type of each Base and Shift must be a scalar or vector of integer type. Base and Shift must have the same number of components. The number of components and bit width of the type of Base must be the same as in Result Type.\""
+    ),
+    Rule(
+      "OpShiftRightArithmetic.Shift",
+      Rule.Target.Operand("OpShiftRightArithmetic", 3, "Shift", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpShiftRightArithmetic: \"The type of each Base and Shift must be a scalar or vector of integer type. Base and Shift must have the same number of components. The number of components and bit width of the type of Base must be the same as in Result Type.\""
+    ),
+    Rule(
+      "OpNot.Operand",
+      Rule.Target.Operand("OpNot", 2, "Operand", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpNot: \"It must have the same number of components as Result Type. The component width must equal the component width in Result Type.\""
+    ),
+    Rule(
+      "OpBitCount.Base",
+      Rule.Target.Operand("OpBitCount", 2, "Base", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitCount: \"Base must be a scalar or vector of integer type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpBitReverse.Base",
+      Rule.Target.Operand("OpBitReverse", 2, "Base", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitReverse: \"The type of Base must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpBitFieldInsert.Base",
+      Rule.Target.Operand("OpBitFieldInsert", 2, "Base", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldInsert: \"The type of Base and Insert must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpBitFieldInsert.Insert",
+      Rule.Target.Operand("OpBitFieldInsert", 3, "Insert", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldInsert: \"The type of Base and Insert must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpBitFieldInsert.Offset",
+      Rule.Target.Operand("OpBitFieldInsert", 4, "Offset", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldInsert: \"Offset must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpBitFieldInsert.Count",
+      Rule.Target.Operand("OpBitFieldInsert", 5, "Count", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldInsert: \"Count must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpBitFieldSExtract.Base",
+      Rule.Target.Operand("OpBitFieldSExtract", 2, "Base", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldSExtract: \"The type of Base must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpBitFieldSExtract.Offset",
+      Rule.Target.Operand("OpBitFieldSExtract", 3, "Offset", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldSExtract: \"Offset must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpBitFieldSExtract.Count",
+      Rule.Target.Operand("OpBitFieldSExtract", 4, "Count", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldSExtract: \"Count must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpBitFieldUExtract.Base",
+      Rule.Target.Operand("OpBitFieldUExtract", 2, "Base", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldUExtract: \"The semantics are the same as with OpBitFieldSExtract with the exception that there is no sign extension.\""
+    ),
+    Rule(
+      "OpBitFieldUExtract.Offset",
+      Rule.Target.Operand("OpBitFieldUExtract", 3, "Offset", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldUExtract: \"The semantics are the same as with OpBitFieldSExtract with the exception that there is no sign extension.\""
+    ),
+    Rule(
+      "OpBitFieldUExtract.Count",
+      Rule.Target.Operand("OpBitFieldUExtract", 4, "Count", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldUExtract: \"The semantics are the same as with OpBitFieldSExtract with the exception that there is no sign extension.\""
     )
   )
 

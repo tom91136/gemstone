@@ -1048,7 +1048,7 @@ class RuleCoverageSuite extends Suite {
         Vector("%int", "%r", "%subgroup", "%one", "%one"),
         functionTail
       )
-  ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses
+  ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses
 
   private lazy val integerComparisons = Vector(
     "OpIEqual",
@@ -1104,6 +1104,54 @@ class RuleCoverageSuite extends Suite {
         "OpOrdered"   -> Witness(l2Head, "OpOrdered", Vector("%bvec4", "%r", "%vec", "%vec"), functionTail),
         "OpUnordered" -> Witness(l2Head, "OpUnordered", Vector("%bvec4", "%r", "%vec", "%vec"), functionTail)
       )).toMap
+
+  private lazy val bitWitnesses: Map[String, Witness] =
+    (Vector("OpBitwiseAnd", "OpBitwiseOr", "OpBitwiseXor").map(opcode =>
+      opcode -> Witness(l2Head, opcode, Vector("%int", "%r", "%one", "%one"), functionTail)
+    ) ++
+      Vector("OpShiftLeftLogical", "OpShiftRightLogical", "OpShiftRightArithmetic").map(opcode =>
+        opcode -> Witness(l2Head, opcode, Vector("%int", "%r", "%one", "%one"), functionTail)
+      ) ++
+      Map(
+        "OpNot"            -> Witness(l2Head, "OpNot", Vector("%int", "%r", "%one"), functionTail),
+        "OpBitCount"       -> Witness(l2Head, "OpBitCount", Vector("%int", "%r", "%one"), functionTail),
+        "OpBitReverse"     -> Witness(l2Head, "OpBitReverse", Vector("%int", "%r", "%one"), functionTail),
+        "OpBitFieldInsert" ->
+          Witness(l2Head, "OpBitFieldInsert", Vector("%int", "%r", "%one", "%one", "%one", "%one"), functionTail),
+        "OpBitFieldSExtract" ->
+          Witness(l2Head, "OpBitFieldSExtract", Vector("%int", "%r", "%one", "%one", "%one"), functionTail),
+        "OpBitFieldUExtract" ->
+          Witness(l2Head, "OpBitFieldUExtract", Vector("%int", "%r", "%one", "%one", "%one"), functionTail)
+      )).toMap
+
+  private val bitCases: Vector[Case] =
+    Vector("OpBitwiseAnd", "OpBitwiseOr", "OpBitwiseXor").flatMap { opcode =>
+      Vector(
+        Case(opcode, Vector(2 -> "%fval"), Vector(s"$opcode.Operand1")),
+        Case(opcode, Vector(3 -> "%fval"), Vector(s"$opcode.Operand2"))
+      )
+    } ++
+      Vector("OpShiftLeftLogical", "OpShiftRightLogical", "OpShiftRightArithmetic").flatMap { opcode =>
+        Vector(
+          Case(opcode, Vector(2 -> "%fval"), Vector(s"$opcode.Base")),
+          Case(opcode, Vector(3 -> "%fval"), Vector(s"$opcode.Shift"))
+        )
+      } ++
+      Vector(
+        Case("OpNot", Vector(2 -> "%fval"), Vector("OpNot.Operand")),
+        Case("OpBitCount", Vector(2 -> "%fval"), Vector("OpBitCount.Base")),
+        Case("OpBitReverse", Vector(2 -> "%fval"), Vector("OpBitReverse.Base")),
+        Case("OpBitFieldInsert", Vector(2 -> "%fval"), Vector("OpBitFieldInsert.Base")),
+        Case("OpBitFieldInsert", Vector(3 -> "%fval"), Vector("OpBitFieldInsert.Insert")),
+        Case("OpBitFieldInsert", Vector(4 -> "%fval"), Vector("OpBitFieldInsert.Offset")),
+        Case("OpBitFieldInsert", Vector(5 -> "%fval"), Vector("OpBitFieldInsert.Count")),
+        Case("OpBitFieldSExtract", Vector(2 -> "%fval"), Vector("OpBitFieldSExtract.Base")),
+        Case("OpBitFieldSExtract", Vector(3 -> "%fval"), Vector("OpBitFieldSExtract.Offset")),
+        Case("OpBitFieldSExtract", Vector(4 -> "%fval"), Vector("OpBitFieldSExtract.Count")),
+        Case("OpBitFieldUExtract", Vector(2 -> "%fval"), Vector("OpBitFieldUExtract.Base")),
+        Case("OpBitFieldUExtract", Vector(3 -> "%fval"), Vector("OpBitFieldUExtract.Offset")),
+        Case("OpBitFieldUExtract", Vector(4 -> "%fval"), Vector("OpBitFieldUExtract.Count"))
+      )
 
   private val relationalCases: Vector[Case] =
     integerComparisons.flatMap { opcode =>
@@ -1624,7 +1672,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ relationalCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ relationalCases ++ bitCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
