@@ -308,6 +308,12 @@ public:
                        ^ exists([&](uint64_t id, uint64_t base) { return address >= base && address - base < allocations.at(id).size(); });
     GEMSTONE_RPC_REQUIRE(found == present);
   }
+  uint64_t allocationSizeOf(const void *pointer) {
+    std::scoped_lock const lock(stateMutex);
+    const auto found = allocationAt(pointer);
+    GEMSTONE_RPC_REQUIRE(found != allocationAddresses.end());
+    return allocations.at(found->first).size();
+  }
   void checkHostBacked(const void *pointer) {
     std::scoped_lock const lock(stateMutex);
     const auto found = allocationAt(pointer);

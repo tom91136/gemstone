@@ -9185,7 +9185,8 @@ extern "C" void __cudaRegisterManagedVar(void **handle, void **hostVarPtrAddress
     if (!(fatBinaries ^ exists([fat](const auto &candidate) { return candidate.get() == fat; }))) return;
     auto *registered = entry.get();
     registeredVariables.push_back(std::move(entry));
-    if (fat->module) (void)resolveManagedGlobal(*registered);
+    if (fat->module && resolveManagedGlobal(*registered) != CUDA_SUCCESS)
+      std::fprintf(stderr, "Gemstone CUDA cannot register managed variable %s\n", deviceName);
   } catch (const std::exception &) {
     std::fprintf(stderr, "Gemstone CUDA cannot register managed variable %s\n", deviceName);
   }

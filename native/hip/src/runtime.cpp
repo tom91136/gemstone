@@ -233,6 +233,7 @@ struct Variable {
   std::string deviceName;
   size_t size = 0;
   std::shared_ptr<Module> module;
+  bool managed = false;
 };
 
 struct ModuleInstance {
@@ -251,6 +252,11 @@ struct ModuleInstance {
   }
 };
 
+struct ManagedVariable {
+  std::string name;
+  void *host = nullptr;
+};
+
 struct Module {
   std::mutex lock;
   // The address of this member is the opaque value passed back to the HIP
@@ -266,6 +272,7 @@ struct Module {
   std::vector<uint8_t> fileImage;
   std::vector<gemstone::hsa::ExecutableKernelMetadata> metadata;
   std::vector<const void *> variables;
+  std::vector<ManagedVariable> managedVariables;
 
   void reset() {
     for (auto &instance : instances)
@@ -707,6 +714,15 @@ bool loadModule(Module &module, int device) {
     hsa_executable_destroy(instance.executable);
     instance.executable = {};
     return false;
+  }
+  for (const auto &managed : module.managedVariables) {
+    void *host = managed.host;
+    if (gemstone_hsa_executable_write_global(instance.executable, managed.name.c_str(), &host, sizeof(host), 0) != HSA_STATUS_SUCCESS) {
+      module.error = "public HSA rejected a managed variable";
+      hsa_executable_destroy(instance.executable);
+      instance.executable = {};
+      return false;
+    }
   }
   instance.loaded = true;
   module.loaded = true;
@@ -1848,6 +1864,7 @@ static hipError_t copySymbol(const void *symbol, const void *source, size_t size
   if ((!symbol || !source) && size != 0) return remember(hipErrorInvalidValue);
   std::shared_ptr<Module> module;
   std::string deviceName;
+  bool managed = false;
   {
     std::scoped_lock const guard(state().lock);
     const auto found = state().variables.find(symbol);
@@ -1856,7 +1873,9 @@ static hipError_t copySymbol(const void *symbol, const void *source, size_t size
     if (size != 0) std::memcpy(static_cast<unsigned char *>(found->second.host) + offset, source, size);
     module = found->second.module;
     deviceName = found->second.deviceName;
+    managed = found->second.managed;
   }
+  if (managed) return remember(hipSuccess);
   if (!ensureModuleLoaded(module, currentDevice)) return remember(hipErrorInvalidImage);
   hsa_executable_t executable{};
   {
@@ -1871,6 +1890,7 @@ static hipError_t copySymbol(const void *symbol, const void *source, size_t size
 static hipError_t deviceVariable(const void *symbol, void **address, size_t *size) {
   std::shared_ptr<Module> module;
   std::string deviceName;
+  bool managed = false;
   {
     std::scoped_lock const guard(state().lock);
     const auto found = state().variables.find(symbol);
@@ -1878,7 +1898,10 @@ static hipError_t deviceVariable(const void *symbol, void **address, size_t *siz
     module = found->second.module;
     deviceName = found->second.deviceName;
     *size = found->second.size;
+    managed = found->second.managed;
+    if (managed) *address = found->second.host;
   }
+  if (managed) return hipSuccess;
   if (!ensureInitialised()) return hipErrorNoDevice;
   if (!ensureModuleLoaded(module, currentDevice)) return hipErrorInvalidImage;
   hsa_executable_t executable{};
@@ -2912,37 +2935,60 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterVar(void **modules, void *var, 
 }
 
 extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void **pointer, void *initValue, const char *name, size_t size,
-                                                            unsigned) {
+                                                            unsigned align) {
   if (!modules || !pointer || !name || size == 0) return;
   std::shared_ptr<Module> module;
   {
     auto &runtime = state();
     std::scoped_lock const guard(runtime.lock);
     const auto found = runtime.modules.find(static_cast<void **>(modules));
-    if (found == runtime.modules.end()) return;
+    if (found == runtime.modules.end()) {
+      std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: unknown module\n", name);
+      return;
+    }
     module = found->second;
   }
-  if (!ensureModuleLoaded(module, currentDevice)) return;
-  hsa_executable_t executable{};
+  hsa_agent_t cpu{};
+  hsa_region_t region{};
+  if (hsa_iterate_agents(findAgent<HSA_DEVICE_TYPE_CPU>, &cpu) != HSA_STATUS_INFO_BREAK
+      || hsa_agent_iterate_regions(cpu, findRegion<HSA_REGION_GLOBAL_FLAG_FINE_GRAINED>, &region) != HSA_STATUS_INFO_BREAK) {
+    std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: no host memory region\n", name);
+    return;
+  }
+  const size_t alignment = align == 0 ? 1 : align;
+  if (size > SIZE_MAX - alignment) {
+    std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: size overflows\n", name);
+    return;
+  }
+  void *base = nullptr;
+  if (hsa_memory_allocate(region, size + alignment, &base) != HSA_STATUS_SUCCESS) {
+    std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: allocation failed\n", name);
+    return;
+  }
+  void *host = reinterpret_cast<void *>((reinterpret_cast<uintptr_t>(base) + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1));
+  if (initValue) std::memcpy(host, initValue, size);
+  else std::memset(host, 0, size);
+  *pointer = host;
   {
     std::scoped_lock const guard(module->lock);
-    executable = module->instances[static_cast<size_t>(currentDevice)].executable;
+    module->managedVariables.push_back({name, host});
   }
-  if (executable.handle == 0) return;
-  hsa_executable_symbol_t variable{};
-  const hsa_agent_t agent = gpuAgent(currentDevice);
-  if (hsa_executable_get_symbol_by_name(executable, name, &agent, &variable) != HSA_STATUS_SUCCESS) return;
-  uint64_t address = 0;
-  if (hsa_executable_symbol_get_info(variable, HSA_EXECUTABLE_SYMBOL_INFO_VARIABLE_ADDRESS, &address) != HSA_STATUS_SUCCESS) return;
-  if (address == 0) return;
-  if (initValue) std::memcpy(reinterpret_cast<void *>(address), initValue, size);
-  *pointer = reinterpret_cast<void *>(address);
+  if (!ensureModuleLoaded(module, currentDevice)) {
+    std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: %s\n", name,
+                 module->error.empty() ? "module load failed" : module->error.c_str());
+    return;
+  }
+  {
+    std::scoped_lock const guard(module->lock);
+    const auto &instance = module->instances[static_cast<size_t>(currentDevice)];
+    if (instance.executable.handle != 0) (void)gemstone_hsa_executable_write_global(instance.executable, name, &host, sizeof(host), 0);
+  }
   auto &runtime = state();
   std::scoped_lock const guard(runtime.lock);
   const auto [iterator, inserted] =
-      runtime.variables.insert_or_assign(*pointer, Variable{.host = *pointer, .deviceName = name, .size = size, .module = module});
+      runtime.variables.insert_or_assign(host, Variable{.host = host, .deviceName = name, .size = size, .module = module, .managed = true});
   (void)iterator;
-  if (inserted) module->variables.push_back(*pointer);
+  if (inserted) module->variables.push_back(host);
 }
 
 extern "C" GEMSTONE_PUBLIC_API void __hipUnregisterFatBinary(void **modules) {

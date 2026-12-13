@@ -1457,11 +1457,15 @@ TEST_CASE("HIP managed variable registration shares one address between host and
   const auto bundle = offloadBundle(gemstone::hsa::test::variableObjectFixture());
   const std::array<const void *, 3> wrapper{nullptr, bundle.data(), nullptr};
   void **const token = __hipRegisterFatBinary(wrapper.data());
-  std::array<uint8_t, 8> initial{1, 2, 3, 4, 5, 6, 7, 8};
+  std::array<uint8_t, 32> initial{};
+  for (size_t index = 0; index < initial.size(); ++index)
+    initial[index] = static_cast<uint8_t>(index + 1);
   std::array<char, 16> name{"arbitrary_data"};
   void *managed = nullptr;
-  __hipRegisterManagedVar(token, &managed, initial.data(), name.data(), initial.size(), 8);
+  __hipRegisterManagedVar(token, &managed, initial.data(), name.data(), initial.size(), 32);
   REQUIRE((managed != nullptr));
+  // The device symbol is a pointer-sized slot, so the host address is its own allocation, large enough for the data.
+  CHECK((fixture.allocationSizeOf(managed) >= initial.size()));
   for (size_t index = 0; index < initial.size(); ++index)
     CHECK(static_cast<uint8_t *>(managed)[index] == initial[index]);
 
