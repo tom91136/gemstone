@@ -4,6 +4,7 @@ object SPIRVRules {
   enum TypeClass derives CanEqual {
     case Void, Bool, Integer, Floating, FloatingWithoutEncoding, Scalar, Vector, Matrix, Pointer, TypedPointer,
       UntypedPointer, Composite, NonPointer, Function, Image, SampledImage, Sampler
+    case Opaque(opcode: String)
     case OneOf(classes: Vector[TypeClass])
     case VectorOf(component: TypeClass)
     case MatrixOf(column: TypeClass)
@@ -475,6 +476,8 @@ object SPIRVRules {
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL2Image.families ++
     SPIRVRulesCoreTypes.families ++ SPIRVRulesCoreAnnotations.families ++ SPIRVRulesCoreModeSetting.families ++
     SPIRVRulesCoreSmall.families ++ SPIRVRulesCoreCapabilities.families ++ SPIRVRulesCoreAddresses.families ++
+    SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
+    SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
     SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =

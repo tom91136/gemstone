@@ -1,11 +1,109 @@
 package net.kurobako.gemstone.isa.spirv
 
 import assembly.*
-import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.testing.*
 
 object CoreRuleCases {
+  final case class Break(expected: Vector[String], opcode: String, index: Int, value: String)
+
+  private def breaks(suffix: String, at: Int, value: String, opcodes: String*): Vector[Break] =
+    opcodes.toVector.map(opcode => Break(Vector(s"$opcode.$suffix"), opcode, at, value))
+
+  private def paired(suffix: String, other: String, at: Int, value: String, opcodes: String*): Vector[Break] =
+    opcodes.toVector.map(opcode => Break(Vector(s"$opcode.$suffix", s"$opcode.$other"), opcode, at, value))
+
+  val breaks: Vector[Break] =
+    breaks(
+      "IdResultType",
+      0,
+      "%bool",
+      "OpReadPipe",
+      "OpWritePipe",
+      "OpReservedReadPipe",
+      "OpReservedWritePipe",
+      "OpGetNumPipePackets",
+      "OpGetMaxPipePackets"
+    ) ++
+      breaks("IdResultType", 0, "%int", "OpIsValidReserveId") ++
+      breaks("Pointer", 3, "%wgval", "OpReadPipe", "OpWritePipe") ++
+      breaks("Pointer", 5, "%wgval", "OpReservedReadPipe", "OpReservedWritePipe") ++
+      breaks(
+        "PacketSize",
+        4,
+        "%fval",
+        "OpReadPipe",
+        "OpWritePipe",
+        "OpReserveReadPipePackets",
+        "OpReserveWritePipePackets"
+      ) ++
+      breaks("PacketSize", 6, "%fval", "OpReservedReadPipe", "OpReservedWritePipe") ++
+      breaks("PacketSize", 2, "%fval", "OpCommitReadPipe", "OpCommitWritePipe") ++
+      breaks(
+        "PacketSize",
+        3,
+        "%fval",
+        "OpGetNumPipePackets",
+        "OpGetMaxPipePackets",
+        "OpGroupCommitReadPipe",
+        "OpGroupCommitWritePipe"
+      ) ++
+      breaks("PacketSize", 5, "%fval", "OpGroupReserveReadPipePackets", "OpGroupReserveWritePipePackets") ++
+      breaks(
+        "PacketAlignment",
+        5,
+        "%fval",
+        "OpReadPipe",
+        "OpWritePipe",
+        "OpReserveReadPipePackets",
+        "OpReserveWritePipePackets"
+      ) ++
+      breaks("PacketAlignment", 7, "%fval", "OpReservedReadPipe", "OpReservedWritePipe") ++
+      breaks("PacketAlignment", 3, "%fval", "OpCommitReadPipe", "OpCommitWritePipe") ++
+      breaks(
+        "PacketAlignment",
+        4,
+        "%fval",
+        "OpGetNumPipePackets",
+        "OpGetMaxPipePackets",
+        "OpGroupCommitReadPipe",
+        "OpGroupCommitWritePipe"
+      ) ++
+      breaks("PacketAlignment", 6, "%fval", "OpGroupReserveReadPipePackets", "OpGroupReserveWritePipePackets") ++
+      breaks("Index", 4, "%fval", "OpReservedReadPipe", "OpReservedWritePipe") ++
+      breaks("NumPackets", 3, "%fval", "OpReserveReadPipePackets", "OpReserveWritePipePackets") ++
+      breaks("NumPackets", 4, "%fval", "OpGroupReserveReadPipePackets", "OpGroupReserveWritePipePackets") ++
+      breaks("PipeStorage", 2, "%pipe", "OpCreatePipeFromPipeStorage") ++
+      breaks("NumEvents", 3, "%fval", "OpEnqueueMarker") ++
+      breaks("NumEvents", 5, "%fval", "OpEnqueueKernel") ++
+      breaks("Flags", 3, "%fval", "OpEnqueueKernel") ++ breaks("Flags", 3, "%v2ival", "OpEnqueueKernel") ++
+      breaks("Invoke", 8, "%one", "OpEnqueueKernel") ++
+      breaks("Invoke", 3, "%one", "OpGetKernelNDrangeSubGroupCount", "OpGetKernelNDrangeMaxSubGroupSize") ++
+      breaks("Invoke", 2, "%one", "OpGetKernelWorkGroupSize", "OpGetKernelPreferredWorkGroupSizeMultiple") ++
+      breaks("ParamSize", 10, "%fval", "OpEnqueueKernel") ++
+      breaks("ParamSize", 5, "%fval", "OpGetKernelNDrangeSubGroupCount", "OpGetKernelNDrangeMaxSubGroupSize") ++
+      breaks("ParamSize", 4, "%fval", "OpGetKernelWorkGroupSize", "OpGetKernelPreferredWorkGroupSizeMultiple") ++
+      breaks("ParamAlign", 11, "%fval", "OpEnqueueKernel") ++
+      breaks("ParamAlign", 6, "%fval", "OpGetKernelNDrangeSubGroupCount", "OpGetKernelNDrangeMaxSubGroupSize") ++
+      breaks("ParamAlign", 5, "%fval", "OpGetKernelWorkGroupSize", "OpGetKernelPreferredWorkGroupSizeMultiple") ++
+      breaks("Status", 1, "%fval", "OpSetUserEventStatus") ++
+      breaks("ProfilingInfo", 1, "%fval", "OpCaptureEventProfilingInfo") ++
+      breaks("ProfilingInfo", 1, "%v2ival", "OpCaptureEventProfilingInfo") ++
+      breaks("LocalWorkSize", 3, "%fval", "OpBuildNDRange") ++
+      breaks("GlobalWorkOffset", 4, "%fval", "OpBuildNDRange") ++
+      breaks("IdResultType", 0, "%float", "OpGetKernelLocalSizeForSubgroupCount", "OpGetKernelMaxNumSubgroups") ++
+      breaks("SubgroupCount", 2, "%fval", "OpGetKernelLocalSizeForSubgroupCount") ++
+      breaks("Invoke", 3, "%one", "OpGetKernelLocalSizeForSubgroupCount") ++
+      breaks("Invoke", 2, "%one", "OpGetKernelMaxNumSubgroups") ++
+      breaks("ParamSize", 5, "%fval", "OpGetKernelLocalSizeForSubgroupCount") ++
+      breaks("ParamSize", 4, "%fval", "OpGetKernelMaxNumSubgroups") ++
+      breaks("ParamAlign", 6, "%fval", "OpGetKernelLocalSizeForSubgroupCount") ++
+      breaks("ParamAlign", 5, "%fval", "OpGetKernelMaxNumSubgroups") ++
+      breaks("IdResultType", 0, "%float", "OpArrayLength") ++
+      breaks("Structure", 2, "%one", "OpArrayLength") ++
+      paired("IdResultType", "P", 0, "%int", "OpDPdx", "OpDPdy", "OpFwidth") ++
+      breaks("P", 2, "%one", "OpDPdx", "OpDPdy", "OpFwidth")
+
   val owned: Set[String] = Set(
     "OpTypeArray.Length",
     "OpTypeFunction.ParameterType",
@@ -44,7 +142,7 @@ object CoreRuleCases {
     "OpPtrDiff.Operand1",
     "OpPtrDiff.Operand2",
     "OpSizeOf.Pointer"
-  )
+  ) ++ breaks.flatMap(_.expected)
 }
 
 class CoreRuleCoverageSuite extends Suite {
@@ -150,6 +248,65 @@ class CoreRuleCoverageSuite extends Suite {
         |%p3 = OpUndef %intptr
         |""".stripMargin
 
+  private val pipeBase =
+    base +
+      """%scope2 = OpConstant %int 2
+        |%pipe = OpTypePipe ReadOnly
+        |%wpipe = OpTypePipe WriteOnly
+        |%rid = OpTypeReserveId
+        |%pst = OpTypePipeStorage
+        |%psptr = OpTypePointer UniformConstant %pst
+        |%psvar = OpVariable %psptr UniformConstant
+        |%psloaded = OpLoad %pst %psvar
+        |%genptr = OpTypePointer Generic %int
+        |%genval = OpUndef %genptr
+        |%wgptr = OpTypePointer Workgroup %int
+        |%wgval = OpUndef %wgptr
+        |""".stripMargin
+
+  private val deviceBase =
+    base +
+      """%v2i = OpTypeVector %int 2
+        |%v2ival = OpUndef %v2i
+        |%queue = OpTypeQueue
+        |%qptr = OpTypePointer Private %queue
+        |%qvar = OpVariable %qptr Private
+        |%event = OpTypeDeviceEvent
+        |%evptr = OpTypePointer Private %event
+        |%evvar = OpVariable %evptr Private
+        |%nd = OpTypeStruct %int
+        |%ndval = OpUndef %nd
+        |%cwptr = OpTypePointer CrossWorkgroup %int
+        |%cwval = OpUndef %cwptr
+        |%kern = OpFunction %void None %fn
+        |%klabel = OpLabel
+        |OpReturn
+        |OpFunctionEnd
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |""".stripMargin
+
+  private val deviceTail = "\nOpReturn\nOpFunctionEnd\n"
+
+  private val subgroupBase =
+    base +
+      """%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |""".stripMargin
+
+  private val subgroupTail = deviceTail
+
+  private val shaderBase =
+    base +
+      """%long = OpTypeInt 64 0
+        |%iptr = OpTypePointer Function %struct
+        |%ptrval = OpUndef %iptr
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |""".stripMargin
+
+  private val shaderTail = deviceTail
+
   private val witnesses: Map[String, Witness] = Map(
     "OpTypeArray"          -> Witness(base, "OpTypeArray", Vector("%arr", "%int", "%one"), ""),
     "OpTypeFunction"       -> Witness(base, "OpTypeFunction", Vector("%fn2", "%void", "%struct"), ""),
@@ -201,7 +358,133 @@ class CoreRuleCoverageSuite extends Suite {
     "OpLifetimeStart" -> Witness(kernelBase, "OpLifetimeStart", Vector("%var", "0"), kernelTail),
     "OpLifetimeStop"  -> Witness(kernelBase, "OpLifetimeStop", Vector("%var", "0"), kernelTail),
     "OpPtrDiff"       -> Witness(addressBase, "OpPtrDiff", Vector("%int", "%d", "%p1", "%p2"), ""),
-    "OpSizeOf"        -> Witness(addressBase, "OpSizeOf", Vector("%int", "%s", "%p1"), "")
+    "OpSizeOf"        -> Witness(addressBase, "OpSizeOf", Vector("%int", "%s", "%p1"), ""),
+    "OpReadPipe"      ->
+      Witness(pipeBase, "OpReadPipe", Vector("%int", "%r", "%pipe", "%genval", "%one", "%one"), ""),
+    "OpWritePipe" ->
+      Witness(pipeBase, "OpWritePipe", Vector("%int", "%r", "%wpipe", "%genval", "%one", "%one"), ""),
+    "OpReservedReadPipe" ->
+      Witness(
+        pipeBase,
+        "OpReservedReadPipe",
+        Vector("%int", "%r", "%pipe", "%rid", "%one", "%genval", "%one", "%one"),
+        ""
+      ),
+    "OpReservedWritePipe" ->
+      Witness(
+        pipeBase,
+        "OpReservedWritePipe",
+        Vector("%int", "%r", "%wpipe", "%rid", "%one", "%genval", "%one", "%one"),
+        ""
+      ),
+    "OpReserveReadPipePackets" ->
+      Witness(pipeBase, "OpReserveReadPipePackets", Vector("%rid", "%r", "%pipe", "%one", "%one", "%one"), ""),
+    "OpReserveWritePipePackets" ->
+      Witness(pipeBase, "OpReserveWritePipePackets", Vector("%rid", "%r", "%wpipe", "%one", "%one", "%one"), ""),
+    "OpCommitReadPipe"    -> Witness(pipeBase, "OpCommitReadPipe", Vector("%pipe", "%rid", "%one", "%one"), ""),
+    "OpCommitWritePipe"   -> Witness(pipeBase, "OpCommitWritePipe", Vector("%wpipe", "%rid", "%one", "%one"), ""),
+    "OpGetNumPipePackets" ->
+      Witness(pipeBase, "OpGetNumPipePackets", Vector("%int", "%n", "%pipe", "%one", "%one"), ""),
+    "OpGetMaxPipePackets" ->
+      Witness(pipeBase, "OpGetMaxPipePackets", Vector("%int", "%n", "%pipe", "%one", "%one"), ""),
+    "OpGroupReserveReadPipePackets" ->
+      Witness(
+        pipeBase,
+        "OpGroupReserveReadPipePackets",
+        Vector("%rid", "%r", "%scope2", "%pipe", "%one", "%one", "%one"),
+        ""
+      ),
+    "OpGroupReserveWritePipePackets" ->
+      Witness(
+        pipeBase,
+        "OpGroupReserveWritePipePackets",
+        Vector("%rid", "%r", "%scope2", "%wpipe", "%one", "%one", "%one"),
+        ""
+      ),
+    "OpGroupCommitReadPipe" ->
+      Witness(pipeBase, "OpGroupCommitReadPipe", Vector("%scope2", "%pipe", "%rid", "%one", "%one"), ""),
+    "OpGroupCommitWritePipe" ->
+      Witness(pipeBase, "OpGroupCommitWritePipe", Vector("%scope2", "%wpipe", "%rid", "%one", "%one"), ""),
+    "OpIsValidReserveId" ->
+      Witness(pipeBase, "OpIsValidReserveId", Vector("%bool", "%b", "%rid"), ""),
+    "OpCreatePipeFromPipeStorage" ->
+      Witness(pipeBase, "OpCreatePipeFromPipeStorage", Vector("%pipe", "%p", "%psloaded"), ""),
+    "OpEnqueueMarker" ->
+      Witness(deviceBase, "OpEnqueueMarker", Vector("%int", "%r", "%qvar", "%one", "%evvar", "%evvar"), deviceTail),
+    "OpEnqueueKernel" ->
+      Witness(
+        deviceBase,
+        "OpEnqueueKernel",
+        Vector(
+          "%int",
+          "%r",
+          "%qvar",
+          "%one",
+          "%ndval",
+          "%one",
+          "%evvar",
+          "%evvar",
+          "%kern",
+          "%evvar",
+          "%one",
+          "%one",
+          "%one"
+        ),
+        deviceTail
+      ),
+    "OpGetKernelNDrangeSubGroupCount" ->
+      Witness(
+        deviceBase,
+        "OpGetKernelNDrangeSubGroupCount",
+        Vector("%int", "%r", "%ndval", "%kern", "%evvar", "%one", "%one"),
+        deviceTail
+      ),
+    "OpGetKernelNDrangeMaxSubGroupSize" ->
+      Witness(
+        deviceBase,
+        "OpGetKernelNDrangeMaxSubGroupSize",
+        Vector("%int", "%r", "%ndval", "%kern", "%evvar", "%one", "%one"),
+        deviceTail
+      ),
+    "OpGetKernelWorkGroupSize" ->
+      Witness(
+        deviceBase,
+        "OpGetKernelWorkGroupSize",
+        Vector("%int", "%r", "%kern", "%evvar", "%one", "%one"),
+        deviceTail
+      ),
+    "OpGetKernelPreferredWorkGroupSizeMultiple" ->
+      Witness(
+        deviceBase,
+        "OpGetKernelPreferredWorkGroupSizeMultiple",
+        Vector("%int", "%r", "%kern", "%evvar", "%one", "%one"),
+        deviceTail
+      ),
+    "OpSetUserEventStatus" ->
+      Witness(deviceBase, "OpSetUserEventStatus", Vector("%evvar", "%one"), deviceTail),
+    "OpCaptureEventProfilingInfo" ->
+      Witness(deviceBase, "OpCaptureEventProfilingInfo", Vector("%evvar", "%one", "%cwval"), deviceTail),
+    "OpBuildNDRange" ->
+      Witness(deviceBase, "OpBuildNDRange", Vector("%nd", "%r", "%one", "%one", "%one"), deviceTail),
+    "OpGetKernelLocalSizeForSubgroupCount" ->
+      Witness(
+        subgroupBase,
+        "OpGetKernelLocalSizeForSubgroupCount",
+        Vector("%int", "%r", "%one", "%kern", "%one", "%one", "%one"),
+        subgroupTail
+      ),
+    "OpGetKernelMaxNumSubgroups" ->
+      Witness(
+        subgroupBase,
+        "OpGetKernelMaxNumSubgroups",
+        Vector("%int", "%r", "%kern", "%one", "%one", "%one"),
+        subgroupTail
+      ),
+    "OpArrayLength" ->
+      Witness(shaderBase, "OpArrayLength", Vector("%int", "%r", "%ptrval", "0"), shaderTail),
+    "OpDPdx"   -> Witness(shaderBase, "OpDPdx", Vector("%float", "%r", "%fval"), shaderTail),
+    "OpDPdy"   -> Witness(shaderBase, "OpDPdy", Vector("%float", "%r", "%fval"), shaderTail),
+    "OpFwidth" -> Witness(shaderBase, "OpFwidth", Vector("%float", "%r", "%fval"), shaderTail)
   )
 
   private val cases: Vector[Case] = Vector(
@@ -243,7 +526,7 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpLifetimeStop.Pointer", "OpLifetimeStop", 0, "%wgvar"),
     Case("OpPtrDiff", Vector(2 -> "%one"), Vector("OpPtrDiff.Operand1", "OpPtrDiff.Operand2")),
     new Case("OpSizeOf.Pointer", "OpSizeOf", 2, "%one")
-  )
+  ) ++ CoreRuleCases.breaks.map(b => new Case(b.opcode, Vector(b.index -> b.value), b.expected))
 
   test("every core rule has a valid module and a module that breaks it") {
     val owned    = CoreRuleCases.owned
@@ -272,5 +555,42 @@ class CoreRuleCoverageSuite extends Suite {
       }
     }
     assertEquals(failures.result(), Vector.empty[String])
+  }
+
+  test("a forward reference resolves to its later declaration") {
+    val module = assemble(
+      """%void = OpTypeVoid
+        |%int = OpTypeInt 32 0
+        |%fn = OpTypeFunction %void
+        |OpEntryPoint GLCompute %main "main"
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |OpReturn
+        |OpFunctionEnd
+        |""".stripMargin
+    )
+    assertEquals(
+      RuleCheck.violations(module, Validation.Environment.VulkanCompute).map(_.rule).toVector,
+      Vector.empty[String]
+    )
+  }
+
+  test("an untyped pointer is accepted where a pointer type is required") {
+    val module = assemble(
+      pipeBase +
+        """%upt = OpTypeUntypedPointerKHR Generic
+          |%upv = OpUndef %upt
+          |%r = OpReadPipe %int %pipe %upv %one %one
+          |%d = OpPtrDiff %int %upv %upv
+          |%s = OpSizeOf %int %upv
+          |""".stripMargin
+    )
+    val reported = RuleCheck.violations(module, Validation.Environment.OpenCLCompute).map(_.rule).toVector
+    assertEquals(
+      reported.filter(rule =>
+        Set("OpReadPipe.Pointer", "OpPtrDiff.Operand1", "OpPtrDiff.Operand2", "OpSizeOf.Pointer").contains(rule)
+      ),
+      Vector.empty[String]
+    )
   }
 }

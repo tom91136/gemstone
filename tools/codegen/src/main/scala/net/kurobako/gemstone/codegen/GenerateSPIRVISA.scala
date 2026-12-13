@@ -1221,6 +1221,7 @@ object GenerateSPIRVISA {
     case SPIRVRules.TypeClass.VectorOf(component)     => s"TypeClass.VectorOf(${renderTypeClass(component)})"
     case SPIRVRules.TypeClass.MatrixOf(column)        => s"TypeClass.MatrixOf(${renderTypeClass(column)})"
     case SPIRVRules.TypeClass.StructOf(count, member) => s"TypeClass.StructOf(${count}L, ${renderTypeClass(member)})"
+    case SPIRVRules.TypeClass.Opaque(opcode)          => s"""TypeClass.Opaque("$opcode")"""
     case other                                        => s"TypeClass.$other"
   }
 

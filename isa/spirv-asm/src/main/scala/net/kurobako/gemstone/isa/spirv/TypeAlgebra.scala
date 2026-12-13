@@ -60,6 +60,7 @@ enum TypeClass derives CanEqual {
   case Image
   case SampledImage
   case Sampler
+  case Opaque(opcode: String)
   case OneOf(classes: Vec[TypeClass])
   case VectorOf(component: TypeClass)
   case MatrixOf(column: TypeClass)
@@ -70,8 +71,13 @@ enum TypeClass derives CanEqual {
     if (budget <= 0) true
     else
       tpe match {
-        case SPIRVType.Opaque(_) if this != Composite => true
-        case _                                        =>
+        case SPIRVType.Opaque(actual) =>
+          this match {
+            case Opaque(opcode) => opcode == actual
+            case Composite      => actual != "OpTypeOpaque"
+            case _              => true
+          }
+        case _ =>
           this match {
             case Void                    => tpe == SPIRVType.Void
             case Bool                    => tpe == SPIRVType.Bool
@@ -92,9 +98,7 @@ enum TypeClass derives CanEqual {
                 case SPIRVType.Vector(_, _) | SPIRVType.Matrix(_, _) | SPIRVType.Array(_, _) |
                     SPIRVType.RuntimeArray(_) | SPIRVType.Struct(_) =>
                   true
-                case SPIRVType.Opaque("OpTypeOpaque") => false
-                case SPIRVType.Opaque(_)              => true
-                case _                                => false
+                case _ => false
               }
             case NonPointer => tpe match {
                 case SPIRVType.Pointer(_, _) | SPIRVType.UntypedPointer(_) | SPIRVType.Unknown => false
@@ -104,6 +108,7 @@ enum TypeClass derives CanEqual {
             case Image          => tpe match { case SPIRVType.Image(_, _, _, _, _, _, _) => true; case _ => false }
             case SampledImage   => tpe match { case SPIRVType.SampledImage(_) => true; case _ => false }
             case Sampler        => tpe == SPIRVType.Sampler
+            case Opaque(_)      => false
             case OneOf(classes) =>
               var index = 0
               var found = false
@@ -152,6 +157,7 @@ enum TypeClass derives CanEqual {
     case Image                   => "image"
     case SampledImage            => "sampled image"
     case Sampler                 => "sampler"
+    case Opaque(opcode)          => s"an $opcode type"
     case OneOf(classes)          => classes.map(_.typeDescription).mkString(" or ")
     case VectorOf(component)     => s"vector of ${component.typeDescription}"
     case MatrixOf(column)        => s"matrix of ${column.typeDescription}"

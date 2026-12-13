@@ -429,13 +429,7 @@ object RuleCheck {
             case _                             => Truth.Unknown
           }
       case Predicate.Pointer(storageClasses, pointeeClasses) =>
-        denotedType(facts, instruction.operands(position)) match {
-          case SPIRVType.Pointer(storageClass, target) =>
-            (if (storageClasses.isEmpty || storageClasses.contains(storageClass)) Truth.True else Truth.False)
-              .and(truth(pointeeClasses.isEmpty || anyMatches(pointeeClasses, facts.typeOf(target), facts)))
-          case SPIRVType.Unknown => Truth.Unknown
-          case _                 => Truth.False
-        }
+        pointerHolds(storageClasses, pointeeClasses, instruction, position, facts)
       case Predicate.IsConstant =>
         val id = Operand.id(instruction.operands(position))
         if (facts.definition(id) == null) Truth.Unknown
@@ -526,6 +520,24 @@ object RuleCheck {
           Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _) | Predicate.ImageCoordinateAtLeast(_, _) |
           Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _) | Predicate.IsEntryPoint) =>
         holdsOperandFact(predicate, instruction, position, facts, fields)
+    }
+
+  private def pointerHolds(
+      storageClasses: Vec[Long],
+      pointeeClasses: Vec[TypeClass],
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth =
+    denotedType(facts, instruction.operands(position)) match {
+      case SPIRVType.Pointer(storageClass, target) =>
+        (if (storageClasses.isEmpty || storageClasses.contains(storageClass)) Truth.True else Truth.False)
+          .and(truth(pointeeClasses.isEmpty || anyMatches(pointeeClasses, facts.typeOf(target), facts)))
+      case SPIRVType.UntypedPointer(storageClass) =>
+        (if (storageClasses.isEmpty || storageClasses.contains(storageClass)) Truth.True else Truth.False)
+          .and(if (pointeeClasses.isEmpty) Truth.True else Truth.Unknown)
+      case SPIRVType.Unknown => Truth.Unknown
+      case _                 => Truth.False
     }
 
   private type OperandFact = Predicate.Constituents | Predicate.IdClassOf | Predicate.ConstantInteger.type |

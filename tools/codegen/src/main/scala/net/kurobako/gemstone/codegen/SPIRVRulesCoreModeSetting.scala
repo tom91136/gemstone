@@ -26,7 +26,7 @@ object SPIRVRulesCoreModeSetting {
         "OpEntryPoint",
         "Interface",
         all(
-          Predicate.Declares(Vector("OpVariable")),
+          Predicate.Declares(Vector("OpVariable", "OpUntypedVariableKHR")),
           Predicate.Not(Predicate.PointerStorageClass(Vector("Function")))
         ),
         cite("OpEntryPoint", "Interface is a list of <id> of global OpVariable instructions."),

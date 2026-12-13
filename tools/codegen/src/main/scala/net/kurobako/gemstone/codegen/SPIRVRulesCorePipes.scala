@@ -1,0 +1,105 @@
+package net.kurobako.gemstone.codegen
+
+import net.kurobako.gemstone.codegen.SPIRVRules.Citation
+import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
+import net.kurobako.gemstone.codegen.SPIRVRules.Rule
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
+
+object SPIRVRulesCorePipes {
+
+  private val pipeInstructions = "3.3.23 Pipe Instructions"
+
+  private def cite(opcode: String, quote: String): Citation =
+    Citation.core(pipeInstructions, opcode, quote)
+
+  private def rule(opcode: String, operand: String, predicate: Predicate, quote: String): Rule =
+    Rule(opcode, operand, predicate, cite(opcode, quote))
+
+  private val integerScalar32 =
+    Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), -1L)
+
+  private val genericPointer =
+    Predicate.Pointer(Vector("Generic"), Vector.empty)
+
+  private val integerResultQuote         = "Result Type must be a 32-bit integer type scalar."
+  private val unsignedIntegerResultQuote =
+    "Result Type must be a 32-bit integer type scalar, which should be treated as an unsigned value."
+  private val genericPointerQuote = "Pointer must have a type of OpTypePointer with Storage Class Generic."
+  private val packetSizeQuote     =
+    "Packet Size must be a 32-bit integer type scalar that represents the size in bytes of each packet in the pipe."
+  private val packetAlignmentQuote =
+    "Packet Alignment must be a 32-bit integer type scalar that represents the alignment in bytes of each packet in the pipe."
+  private val indexQuote =
+    "Index must be a 32-bit integer type scalar, which is treated as an unsigned value."
+  private val numPacketsQuote =
+    "Num Packets must be a 32-bit integer type scalar, which is treated as an unsigned value."
+  private val numPacketsWriteQuote =
+    "Num Packets must be a 32-bit OpTypeInt which is treated as an unsigned value."
+
+  private val integerResultOpcodes = Vector(
+    "OpReadPipe",
+    "OpWritePipe",
+    "OpReservedReadPipe",
+    "OpReservedWritePipe"
+  )
+
+  private val unsignedIntegerResultOpcodes = Vector("OpGetNumPipePackets", "OpGetMaxPipePackets")
+
+  private val pointerOpcodes = Vector("OpReadPipe", "OpWritePipe", "OpReservedReadPipe", "OpReservedWritePipe")
+
+  private val packetOpcodes = Vector(
+    "OpReadPipe",
+    "OpWritePipe",
+    "OpReservedReadPipe",
+    "OpReservedWritePipe",
+    "OpReserveReadPipePackets",
+    "OpReserveWritePipePackets",
+    "OpCommitReadPipe",
+    "OpCommitWritePipe",
+    "OpGetNumPipePackets",
+    "OpGetMaxPipePackets",
+    "OpGroupReserveReadPipePackets",
+    "OpGroupReserveWritePipePackets",
+    "OpGroupCommitReadPipe",
+    "OpGroupCommitWritePipe"
+  )
+
+  val families: Vector[(String, Vector[Rule])] = Vector(
+    "corePipes" ->
+      (integerResultOpcodes.map(opcode => rule(opcode, "IdResultType", integerScalar32, integerResultQuote)) ++
+        unsignedIntegerResultOpcodes.map(opcode =>
+          rule(opcode, "IdResultType", integerScalar32, unsignedIntegerResultQuote)
+        ) ++
+        Vector(
+          rule(
+            "OpIsValidReserveId",
+            "IdResultType",
+            Predicate.TypeOf(Vector(TypeClass.Bool)),
+            "Result Type must be a Boolean type."
+          )
+        ) ++
+        pointerOpcodes.map(opcode => rule(opcode, "Pointer", genericPointer, genericPointerQuote)) ++
+        packetOpcodes.flatMap(opcode =>
+          Vector(
+            rule(opcode, "Packet Size", integerScalar32, packetSizeQuote),
+            rule(opcode, "Packet Alignment", integerScalar32, packetAlignmentQuote)
+          )
+        ) ++
+        Vector(
+          rule("OpReservedReadPipe", "Index", integerScalar32, indexQuote),
+          rule("OpReservedWritePipe", "Index", integerScalar32, indexQuote),
+          rule("OpReserveReadPipePackets", "Num Packets", integerScalar32, numPacketsQuote),
+          rule("OpReserveWritePipePackets", "Num Packets", integerScalar32, numPacketsWriteQuote),
+          rule("OpGroupReserveReadPipePackets", "Num Packets", integerScalar32, numPacketsQuote),
+          rule("OpGroupReserveWritePipePackets", "Num Packets", integerScalar32, numPacketsQuote)
+        )),
+    "corePipeStorage" -> Vector(
+      rule(
+        "OpCreatePipeFromPipeStorage",
+        "Pipe Storage",
+        Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypePipeStorage"))),
+        "Pipe Storage must be a pipe-storage object created from OpConstantPipeStorage."
+      )
+    )
+  )
+}

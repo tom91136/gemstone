@@ -30,7 +30,7 @@ object SPIRVRulesCoreSmall {
 
   private val geometryOpcodes = Vector("OpEmitStreamVertex", "OpEndStreamPrimitive")
 
-  private val constantOpcodes = Vector("OpConstant", "OpSpecConstant", "OpSpecConstantOp")
+  private val constantOpcodes = Vector("OpConstant", "OpSpecConstant", "OpSpecConstantOp", "OpConstantNull")
 
   val families: Vector[(String, Vector[Rule])] = Vector(
     "coreDerivative" -> derivativeOpcodes.map(opcode =>
