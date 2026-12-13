@@ -1,4 +1,5 @@
 include_guard(GLOBAL)
+cmake_policy(VERSION 3.25)
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/ContainerBuild.cmake")
 
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/RocmLibraries.cmake")
