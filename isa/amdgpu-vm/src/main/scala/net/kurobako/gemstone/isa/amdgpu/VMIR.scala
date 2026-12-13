@@ -1656,18 +1656,21 @@ private object VMIR {
     private lazy val textBytes: Array[Byte] = Vec.toArray(source.text)
     private val assemblies                  = Array.fill(instructions.size)("")
 
-    /** The assembly of instruction `index`, or its lowered form where the text holds no instruction there. */
-    def assembly(index: Int): String = {
+    /** The assembly of instruction `index`, or why its text does not decode as one. */
+    def assembly(index: Int): Either[NonEmpty[String], String] = {
       val cached = assemblies(index)
-      if (cached.nonEmpty) cached
-      else {
-        val text = statements(index).fold(instructions(index).toString)(statement =>
-          asm.Printer.render(asm.Program(Vec(statement)))
-        )
-        assemblies(index) = text
-        text
-      }
+      if (cached.nonEmpty) Right(cached)
+      else
+        statements(index) match {
+          case Right(statement) =>
+            val text = asm.Printer.render(asm.Program(Vec(statement)))
+            assemblies(index) = text
+            Right(text)
+          case Left(error) => Left(error)
+        }
     }
+
+    def text(index: Int): String = assembly(index).getOrElse(instructions(index).toString)
 
     /** Which instructions end a wave's turn under a seeded schedule. */
     lazy val memoryPoints: Array[Boolean] =
@@ -1718,13 +1721,17 @@ private object VMIR {
       case _ => None
     }
 
-    private lazy val statements = Array.tabulate(instructions.size)(index =>
-      asm.Binary.decodeStatementAt(textBytes, instructionOffsets(index).unsafe[Int >= 0], source.mode).toOption.map(
-        _.statement
-      )
-    )
+    private lazy val statements: Array[Either[NonEmpty[String], asm.Program.Statement]] =
+      Array.tabulate(instructions.size) { index =>
+        val offset = instructionOffsets(index)
+        asm.Binary
+          .decodeStatementAt(textBytes, offset.unsafe[Int >= 0], source.mode)
+          .left
+          .map(error => s"byte $offset: $error": NonEmpty[String])
+          .map(_.statement)
+      }
 
-    private lazy val issues = statements.map(_.flatMap(statementIssue(_)))
+    private lazy val issues = statements.map(_.toOption.flatMap(statementIssue(_)))
 
     /** s_delay_alu per amdgpu_isa_rdna3.xml OPR_DELAY: producer latency less planned cycles since the producer. */
     private lazy val schedules: Array[Option[Schedule]] = {
@@ -1739,7 +1746,7 @@ private object VMIR {
       for (delay <- 0 until count) {
         val next = vectorsBefore(delay + 1)
         statements(delay) match {
-          case Some(asm.Program.Statement.Instruction(value)) if value.definition == SOPPInstructionDefs.SDelayAlu =>
+          case Right(asm.Program.Statement.Instruction(value)) if value.definition == SOPPInstructionDefs.SDelayAlu =>
             val bits   = immediate(value.operands)
             val second = next + ((bits >> 4) & 7)
             if (next < vectorAt.length) request(vectorAt(next), bits & 15)

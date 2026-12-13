@@ -151,7 +151,7 @@ Code objects with a generic mach load: the ELF mach name from `EncodingConstants
 
 ## Output review notes
 
-- `Kernel.assembly` falls back silently to the IR's `toString` when decoding fails, and the kernel then has no schedule. Surfacing decode failures is open.
+- `Kernel.assembly` returns the decode error as a value instead of falling back silently, and `LoadedProgram.staticCode` reports it as an invalid program, while a launch trace keeps the lowered text (`KernelAssemblySuite`).
 - An unused `SRC2 = 255` (the literal marker) on VOP3 makes the decoder consume a literal dword. The re-encode is shorter, so the candidate is rejected. Canonical encodings are unaffected.
 - `nvidia-control-flow --isa sass` builds its kernel for SM80 and shows IR text with no planned cycles, whatever `--architecture` says. `--architecture` selects the cost table, not the kernel. Real SASS kernels show SASS text, as `ProfileSuite` asserts.
 - On GFX6 and GFX7, `llvm-mc` assembles `v_readlane_b32 s4, v2, 3` to a VOP2 encoding that `Binary` does not decode, so that form falls back. The Gemstone encoder emits VOP3, which decodes. The VOP2 semantics are unverified, and `v_writelane_b32` and the SGPR lane-select forms are unmeasured.

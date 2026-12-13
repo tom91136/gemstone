@@ -4939,7 +4939,7 @@ private object VMInterpreter {
       def begins: Boolean                                          = true
       def subgroupSize: Int > 0                                    = waveSize.widen[Int > 0]
       def eachLane(each: (Int >= 0) => Unit): Unit                 = foreachActive(lane => each(workgroupLane(lane)))
-      def text: String                                             = program.assembly(instructionIndex)
+      def text: String                                             = program.text(instructionIndex)
       override def schedule: Option[Schedule]                      = program.schedule(instructionIndex)
       override def pipe: Option[Pipe]                              =
         Pipes.of(program.instructions(instructionIndex), program.transIssue(instructionIndex))
