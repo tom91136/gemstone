@@ -144,7 +144,12 @@ RuntimeReport queryLevelZero(ze_device_handle_t device) {
   RuntimeReport report{};
   ze_device_properties_t props{};
   props.stype = ZE_STRUCTURE_TYPE_DEVICE_PROPERTIES;
+  ze_device_ip_version_ext_t ipVersion{};
+  ipVersion.stype = ZE_STRUCTURE_TYPE_DEVICE_IP_VERSION_EXT;
+  ipVersion.ipVersion = 0xffffffff;
+  props.pNext = &ipVersion;
   REQUIRE(zeDeviceGetProperties(device, &props) == ZE_RESULT_SUCCESS);
+  CHECK(ipVersion.ipVersion == 0);
   report.name = props.name;
   std::memcpy(report.uuid.data(), props.uuid.id, report.uuid.size());
   uint32_t memCount = 1;
