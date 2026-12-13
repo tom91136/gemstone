@@ -22,11 +22,9 @@
 #include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
+#include <hip/hip_deprecated.h>
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
-
-// hip_deprecated.h uses hip_runtime_api.h's types without including it.
-#include <hip/hip_deprecated.h>
 
 #include <gemstone/bytes.hpp>
 #include <gemstone/child_test.hpp>
@@ -163,6 +161,9 @@ TEST_CASE("HIP primary context state reports its references", "[hip]") {
   int active = -1;
   REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));
   CHECK((active == 0));
+  CHECK((hipDevicePrimaryCtxGetState(0, nullptr, &active) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxGetState(0, &flags, nullptr) == hipSuccess));
+  CHECK((hipDevicePrimaryCtxGetState(-1, &flags, &active) == hipErrorInvalidDevice));
   hipCtx_t context = nullptr;
   REQUIRE((hipDevicePrimaryCtxRetain(&context, 0) == hipSuccess));
   REQUIRE((hipDevicePrimaryCtxGetState(0, &flags, &active) == hipSuccess));

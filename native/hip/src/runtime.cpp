@@ -1069,8 +1069,6 @@ extern "C" hipError_t hipDriverGetVersion(int *version) {
 extern "C" hipError_t hipRuntimeGetVersion(int *version) { return hipDriverGetVersion(version); }
 
 namespace {
-// hip_runtime_api.h maps an unversioned entry point to its newest revision (hipGetDeviceProperties to
-// hipGetDevicePropertiesR0600); the revision's suffix names the HIP version that introduced it.
 constexpr int VersionedRevisionVersion = 600;
 constexpr char VersionedRevisionSuffix[] = "R0600";
 } // namespace
@@ -1080,7 +1078,6 @@ extern "C" hipError_t hipGetProcAddress(const char *symbol, void **pfn, int hipV
   if (!symbol || !pfn) return remember(hipErrorInvalidValue);
   *pfn = nullptr;
   if (symbolStatus) *symbolStatus = HIP_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND;
-  // Resolve in this runtime's own object: a process may also load another libamdhip64 (for example torch's).
   Dl_info info{};
   if (!dladdr(reinterpret_cast<void *>(&hipGetProcAddress), &info) || !info.dli_fname) return remember(hipErrorNotFound);
   void *library = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
@@ -1196,16 +1193,15 @@ extern "C" hipError_t hipDevicePrimaryCtxRelease(hipDevice_t device) {
 }
 
 extern "C" hipError_t hipDevicePrimaryCtxGetState(hipDevice_t device, unsigned int *flags, int *active) {
-  if (!validDevice(device) || !flags || !active) return remember(hipErrorInvalidValue);
+  if (!validDevice(device)) return remember(hipErrorInvalidDevice);
   auto &runtime = state();
   std::scoped_lock const guard(runtime.lock);
-  *flags = 0;
-  *active = runtime.primaryContextReferences[static_cast<size_t>(device)] == 0 ? 0 : 1;
+  if (flags) *flags = 0;
+  if (active) *active = runtime.primaryContextReferences[static_cast<size_t>(device)] == 0 ? 0 : 1;
   return remember(hipSuccess);
 }
 
 namespace {
-// The stream priorities the runtime accepts and reports, matching clr's Stream::Priority (-1 high, 1 low).
 constexpr int StreamPriorityHigh = -1;
 constexpr int StreamPriorityLow = 1;
 } // namespace
