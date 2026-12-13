@@ -51,6 +51,7 @@ object Sockets {
     case Bind.Unix(path) =>
       require(path.isAbsolute, "Unix listener path must be absolute")
       // Never unlink a pre-existing path: it may belong to another running server.
+      val created  = !Files.exists(path, LinkOption.NOFOLLOW_LINKS)
       val listener = UnixTransport.listen(path)
       val owner    = try Files.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS).fileKey()
       catch {
@@ -59,7 +60,7 @@ object Sockets {
           catch { case NonFatal(cleanup) => error.addSuppressed(cleanup) }
           throw error
       }
-      UnixListener(listener, path, owner)
+      UnixListener(listener, path, owner, created)
   }
 
   private class TcpListener(socket: ServerSocket, host: String) extends Listener {
@@ -74,23 +75,24 @@ object Sockets {
   }
 
   /** Removes the socket file on close only while it is still the one this listener bound. */
-  private class UnixListener(listener: Listener, path: Path, owner: AnyRef) extends Listener {
+  private class UnixListener(listener: Listener, path: Path, owner: AnyRef, created: Boolean) extends Listener {
     private val closed     = AtomicBoolean(false)
     val endpoint: Endpoint = Endpoint.Unix(path)
     def isClosed: Boolean  = listener.isClosed
     def accept(): Channel  = listener.accept()
+
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+    private def owned(): Boolean =
+      if (created) true
+      else
+        owner != null && java.util.Objects.equals(
+          Files.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS).fileKey(),
+          owner
+        )
+
     def close(): Unit = if (closed.compareAndSet(false, true)) {
       try listener.close()
-      finally
-        if (
-          owner != null && Files.exists(path, LinkOption.NOFOLLOW_LINKS) &&
-          java.util.Objects.equals(
-            Files.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS).fileKey(),
-            owner
-          )
-        )
-          Files.deleteIfExists(path): Unit
+      finally if (Files.exists(path, LinkOption.NOFOLLOW_LINKS) && owned()) Files.deleteIfExists(path): Unit
     }
   }
 }
