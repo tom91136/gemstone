@@ -61,7 +61,7 @@ object ProfileStream {
   }
 
   private val Magic            = 0x47454d50524f4631L
-  private[profile] val Version = 9
+  private[profile] val Version = 10
 
   private val spaces = Space.values
   private val kinds  = AccessKind.values
@@ -122,8 +122,17 @@ object ProfileStream {
 
   private def readSchedule(in: DataInputStream): Schedule = in.readByte() match {
     case 0 =>
-      val stall = in.readInt().refine[Int in 0 ~ 15].getOrElse(throw IOException("stall out of range"))
-      Schedule.Encoded(stall, in.readBoolean())
+      val stall        = in.readInt().refine[Int in 0 ~ 15].getOrElse(throw IOException("stall out of range"))
+      val writeBarrier =
+        Option.when(
+          in.readBoolean()
+        )(in.readInt().refine[Int in 0 ~ 5].getOrElse(throw IOException("write barrier out of range")))
+      val readBarrier =
+        Option.when(
+          in.readBoolean()
+        )(in.readInt().refine[Int in 0 ~ 5].getOrElse(throw IOException("read barrier out of range")))
+      val waitMask = in.readInt().refine[Int in 0 ~ 0x3f].getOrElse(throw IOException("wait mask out of range"))
+      Schedule.Encoded(stall, writeBarrier, readBarrier, waitMask)
     case 1 => Schedule.Estimated(in.readInt().refine[Int >= 0].getOrElse(throw IOException("cycles out of range")))
     case 2 => Schedule.Assumed(in.readInt().refine[Int >= 0].getOrElse(throw IOException("cycles out of range")))
     case _ => throw IOException("unknown schedule kind")
@@ -330,10 +339,14 @@ class ProfileStream private (
       instruction.use.address.foreach(out.writeUTF(_))
       out.writeBoolean(instruction.schedule.nonEmpty)
       instruction.schedule.foreach {
-        case Schedule.Encoded(stall, writeBarrier) =>
+        case Schedule.Encoded(stall, writeBarrier, readBarrier, waitMask) =>
           out.writeByte(0)
           out.writeInt(stall.raw)
-          out.writeBoolean(writeBarrier)
+          out.writeBoolean(writeBarrier.nonEmpty)
+          writeBarrier.foreach(out.writeInt(_))
+          out.writeBoolean(readBarrier.nonEmpty)
+          readBarrier.foreach(out.writeInt(_))
+          out.writeInt(waitMask.raw)
         case Schedule.Estimated(cycles) =>
           out.writeByte(1)
           out.writeInt(cycles.raw)

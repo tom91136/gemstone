@@ -290,8 +290,8 @@ class HardwareValidationSuite extends Suite {
   }
 
   private def variableLatency(row: Row): Boolean = row.schedule match {
-    case Schedule.Encoded(_, barrier) => barrier
-    case _                            => false
+    case Schedule.Encoded(_, barrier, _, _) => barrier.nonEmpty
+    case _                                  => false
   }
 
   private def tableLatency(architecture: Architecture, row: Row): Architecture.Sourced[Int] = {
@@ -303,7 +303,7 @@ class HardwareValidationSuite extends Suite {
       latency  <- NvidiaLatency.measured(sm, producer).map(whole(_)).orElse(NvidiaLatency.fixed(sm, producer))
     } yield latency
     table.getOrElse(row.schedule match {
-      case Schedule.Encoded(_, true) if row.text.startsWith("LDG") =>
+      case Schedule.Encoded(_, write, _, _) if write.nonEmpty && row.text.startsWith("LDG") =>
         architecture.latency.l1.fold(fail("no l1 latency"))(l1 =>
           Architecture.Sourced(math.round(l1.value).toInt, l1.source)
         )

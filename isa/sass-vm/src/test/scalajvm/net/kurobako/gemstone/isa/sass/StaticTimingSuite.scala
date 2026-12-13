@@ -39,7 +39,9 @@ class StaticTimingSuite extends Suite {
     instructions.zip(timing).foreach { (instruction, row) =>
       assertEquals(
         row.schedule,
-        instruction.scheduling.map(word => Schedule.Encoded(word.stall, word.writeBarrier.nonEmpty))
+        instruction.scheduling.map(word =>
+          Schedule.Encoded(word.stall, word.writeBarrier, word.readBarrier, word.waitMask)
+        )
       )
     }
   }
@@ -64,7 +66,7 @@ class StaticTimingSuite extends Suite {
     assert(nop._1.scheduling.nonEmpty, nop)
     assertEquals(
       nop._2.schedule,
-      nop._1.scheduling.map(word => Schedule.Encoded(word.stall, word.writeBarrier.nonEmpty))
+      nop._1.scheduling.map(word => Schedule.Encoded(word.stall, word.writeBarrier, word.readBarrier, word.waitMask))
     )
     assertEquals(nop._2.pipe, None)
   }

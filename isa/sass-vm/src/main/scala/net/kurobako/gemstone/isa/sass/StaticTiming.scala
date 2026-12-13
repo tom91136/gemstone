@@ -33,7 +33,9 @@ private[isa] object StaticTiming {
       lowered.get(offset).foreach { index =>
         if (schedules(index).isEmpty)
           schedules(index) =
-            instruction.scheduling.map(word => Schedule.Encoded(word.stall, word.writeBarrier.nonEmpty))
+            instruction.scheduling.map(word =>
+              Schedule.Encoded(word.stall, word.writeBarrier, word.readBarrier, word.waitMask)
+            )
       }
     }
     Vec.tabulate(offsets.size)(index => (offsets(index), pipes(index), schedules(index), spaces(index)))

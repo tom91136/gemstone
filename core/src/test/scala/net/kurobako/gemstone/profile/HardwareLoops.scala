@@ -31,7 +31,8 @@ object HardwareLoops {
       address: Option[Long] = None
   )
 
-  private def enc(stall: Int, barrier: Boolean): Schedule = Schedule.Encoded(stall.unsafe[Int in 0 ~ 15], barrier)
+  private def enc(stall: Int, barrier: Boolean): Schedule =
+    Schedule.Encoded(stall.unsafe[Int in 0 ~ 15], Option.when(barrier)(0.unsafe[Int in 0 ~ 5]))
 
   private def est(cycles: Int): Schedule = Schedule.Estimated(cycles.unsafe[Int >= 0])
 

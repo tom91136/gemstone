@@ -23,7 +23,10 @@ class PipelineSimulatorSuite extends Suite {
       units: Map[String, Int] = Map.empty,
       backEdge: Boolean = false,
       barrier: Option[Int] = None,
-      wide: Option[Int] = None
+      wide: Option[Int] = None,
+      writeBarrier: Option[Int] = None,
+      readBarrier: Option[Int] = None,
+      waitMask: Int = 0
   ): Op = Op(
     pipe,
     32,
@@ -36,7 +39,10 @@ class PipelineSimulatorSuite extends Suite {
     backEdge,
     units = units,
     barrier = barrier.map(Architecture.Sourced(_, documented)),
-    wide = wide.map(Architecture.Sourced(_, documented))
+    wide = wide.map(Architecture.Sourced(_, documented)),
+    writeBarrier = writeBarrier,
+    readBarrier = readBarrier,
+    waitMask = waitMask
   )
 
   private def run(body: Vec[Op], subgroups: Int): Block =
@@ -338,5 +344,15 @@ class PipelineSimulatorSuite extends Suite {
       None
     ).entries.filter(_.index < 8)
     assertEquals(entries.map(_.issue), Vec(0L, 19L, 38L, 57L, 76L, 95L, 114L, 133L))
+  }
+
+  test("a wait mask waits for every op on its scoreboard, not just the registers it reads") {
+    val body = Vec(
+      op(writes = Vec("r1"), latency = 40, writeBarrier = Some(0)),
+      op(writes = Vec("r2"), latency = 60, writeBarrier = Some(0)),
+      op(reads = Vec("r1"), waitMask = 1)
+    )
+    val entries = PipelineSimulator.simulate(Architecture.sm89, occupancy(1), Stream.once(body), None).entries
+    assert(entries(2).issue >= 60, s"${entries.map(_.issue)}")
   }
 }

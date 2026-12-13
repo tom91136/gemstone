@@ -27,7 +27,7 @@ class TimingReplaySuite extends Suite {
 
   private val warp: Vec[Int >= 0]  = Vec.tabulate(32)(_.unsafe[Int >= 0])
   private val warp1: Vec[Int >= 0] = Vec.tabulate(32)(index => (index + 32).unsafe[Int >= 0])
-  private val hold                 = Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = false))
+  private val hold                 = Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15]))
 
   private def at(address: Long): Fault.Location =
     Fault.Location(
@@ -208,7 +208,7 @@ class TimingReplaySuite extends Suite {
       0x18L,
       1L,
       "IADD3 R1, R1, R1, R1",
-      Some(Schedule.Encoded(4.unsafe[Int in 0 ~ 15], writeBarrier = false))
+      Some(Schedule.Encoded(4.unsafe[Int in 0 ~ 15]))
     )
     record(second, warp1, 0x20L, 2L, "bar.sync 0;", hold)
     recorder.transition(MachineEvent(
@@ -528,7 +528,7 @@ class TimingReplaySuite extends Suite {
       0xf8L,
       9L,
       "IADD3 R1, R1, R1, R1",
-      Some(Schedule.Encoded(8.unsafe[Int in 0 ~ 15], writeBarrier = false))
+      Some(Schedule.Encoded(8.unsafe[Int in 0 ~ 15]))
     )
     (0 until 4).foreach { index =>
       record(second, warp1, 0x100L + index * 8L, 10L + index, "mbarrier.arrive [bar];")

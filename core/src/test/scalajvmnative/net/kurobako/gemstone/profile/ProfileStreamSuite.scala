@@ -129,7 +129,12 @@ class ProfileStreamSuite extends Suite {
   test("the compiler schedule of each instruction survives a round trip") {
     val recorder = ProfileRecorder()
     val lanes    = Vec[Int >= 0](0)
-    val stalled  = Schedule.Encoded(4.unsafe[Int in 0 ~ 15], writeBarrier = true)
+    val stalled  = Schedule.Encoded(
+      4.unsafe[Int in 0 ~ 15],
+      writeBarrier = Some(0.unsafe[Int in 0 ~ 5]),
+      readBarrier = Some(1.unsafe[Int in 0 ~ 5]),
+      waitMask = 0x21.unsafe[Int in 0 ~ 0x3f]
+    )
     val modelled = Schedule.Estimated(9.unsafe[Int >= 0])
     val assumed  = Schedule.Assumed(2.unsafe[Int >= 0])
     assertEquals(recorder.instruction(at(0x10L, 0), State(0L, 0, lanes, "ldg", schedule = Some(stalled))), Right(()))

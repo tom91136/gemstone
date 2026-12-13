@@ -384,7 +384,19 @@ object BlockAnalysis {
             wide =
               if (instruction.text.startsWith("BAR")) architecture.barrierSync
               else if (instruction.text.startsWith("SHFL")) Some(latency)
-              else None
+              else None,
+            writeBarrier = schedule match {
+              case Schedule.Encoded(_, write, _, _) => write.map(_.raw)
+              case _                                => None
+            },
+            readBarrier = schedule match {
+              case Schedule.Encoded(_, _, read, _) => read.map(_.raw)
+              case _                               => None
+            },
+            waitMask = schedule match {
+              case Schedule.Encoded(_, _, _, wait) => wait.raw
+              case _                               => 0
+            }
           )
         }
     }
@@ -499,8 +511,8 @@ object BlockAnalysis {
   }
 
   private def variableLatency(schedule: Schedule): Boolean = schedule match {
-    case Schedule.Encoded(_, barrier) => barrier
-    case _                            => false
+    case Schedule.Encoded(_, barrier, _, _) => barrier.nonEmpty
+    case _                                  => false
   }
 
   private def lanesOf(counters: Profile.Counters): Int =

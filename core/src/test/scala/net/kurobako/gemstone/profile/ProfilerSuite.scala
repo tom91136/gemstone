@@ -210,17 +210,17 @@ class ProfilerSuite extends Suite {
 
   test("planned cycles add the stall of each issue the machine begins and nothing for the rest") {
     val launch = Launch()
-    val stall  = Some(Schedule.Encoded(4.unsafe[Int in 0 ~ 15], writeBarrier = true))
+    val stall  = Some(Schedule.Encoded(4.unsafe[Int in 0 ~ 15], writeBarrier = Some(0.unsafe[Int in 0 ~ 5])))
     launch.issue(0L, warp, schedule = stall)(_ => None)
     launch.issue(0L, warp, schedule = stall)(_ => None)
-    val tail = Some(Schedule.Encoded(7.unsafe[Int in 0 ~ 15], writeBarrier = false))
+    val tail = Some(Schedule.Encoded(7.unsafe[Int in 0 ~ 15]))
     launch.issue(1L, warp, begins = false, schedule = tail)(_ => None)
     assertEquals(launch.profile.total.plannedCycles, 8L)
   }
 
   test("the micro-ops of one instruction count its stall once") {
     val launch = Launch()
-    val stall  = Some(Schedule.Encoded(5.unsafe[Int in 0 ~ 15], writeBarrier = false))
+    val stall  = Some(Schedule.Encoded(5.unsafe[Int in 0 ~ 15]))
     launch.issue(1L, warp, schedule = stall)(_ => None)
     launch.issue(2L, warp, begins = false, schedule = stall)(_ => None)
     launch.issue(3L, warp, begins = false, schedule = stall)(_ => None)
@@ -233,7 +233,7 @@ class ProfilerSuite extends Suite {
     assert(ProfileReport.jsonLines(unscheduled.profile).map(ujson.read(_)).forall(!_.obj.contains("plannedCycles")))
 
     val scheduled = Launch()
-    val stall     = Some(Schedule.Encoded(3.unsafe[Int in 0 ~ 15], writeBarrier = false))
+    val stall     = Some(Schedule.Encoded(3.unsafe[Int in 0 ~ 15]))
     scheduled.issue(0L, warp, schedule = stall)(_ => None)
     val line = ProfileReport.jsonLines(scheduled.profile).map(ujson.read(_)).head
     assertEquals(line("plannedCycles").num, 3.0)

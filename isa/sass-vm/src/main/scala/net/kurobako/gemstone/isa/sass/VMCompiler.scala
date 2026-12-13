@@ -387,7 +387,7 @@ private object VMCompiler {
             instruction.address.toLong.unsafe[Long >= 0],
             text(instruction.operation),
             instruction.scheduling.map(scheduling =>
-              Schedule.Encoded(scheduling.stall, scheduling.writeBarrier.nonEmpty)
+              Schedule.Encoded(scheduling.stall, scheduling.writeBarrier, scheduling.readBarrier, scheduling.waitMask)
             ),
             VMMemoryOrder.of(instruction)
           ) +:

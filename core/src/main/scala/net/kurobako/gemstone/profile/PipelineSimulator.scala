@@ -34,7 +34,10 @@ object PipelineSimulator {
       span: Option[Extent] = None,
       units: Map[String, Int] = Map.empty,
       barrier: Option[Architecture.Sourced[Int]] = None,
-      wide: Option[Architecture.Sourced[Int]] = None
+      wide: Option[Architecture.Sourced[Int]] = None,
+      writeBarrier: Option[Int] = None,
+      readBarrier: Option[Int] = None,
+      waitMask: Int = 0
   )
 
   object Stream {
@@ -107,12 +110,23 @@ object PipelineSimulator {
     var scalarFrom: Long                           = 0L
     var vectorFrom: Long                           = 0L
     var wideUntil: Long                            = 0L
-    val condition: mutable.Map[String, Long]       = mutable.Map.empty[String, Long]
+    val condition: mutable.Map[String, Long]       = mutable.Map.empty
+    val scoreboards: mutable.Map[Int, Long]        = mutable.Map.empty[Int, Long]
   }
 
   private type Signature = (
       Int,
-      Vec[(Long, Long, Long, Long, Long, Map[String, Long], Map[String, Long], Map[ProfileReport.Binding, Long])],
+      Vec[(
+          Long,
+          Long,
+          Long,
+          Long,
+          Long,
+          Map[String, Long],
+          Map[String, Long],
+          Map[Int, Long],
+          Map[ProfileReport.Binding, Long]
+      )],
       Map[ProfileReport.Binding, Long],
       Map[ProfileReport.Binding, Vec[Long]]
   )
@@ -292,8 +306,11 @@ object PipelineSimulator {
               val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
               val reads  = op.reads.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
               val writes = op.writes.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
-              val ready  = reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
-                (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t))
+              val scores = (0 until 6).forall(bit =>
+                (op.waitMask & (1 << bit)) == 0 || warp.scoreboards.getOrElse(bit, 0L) <= t
+              )
+              val ready = reads.forall(r => warp.ready.getOrElse(r, 0L) <= t) &&
+                (gated.isEmpty || reads.forall(r => warp.condition.getOrElse(r, 0L) <= t)) && scores
               val demands = claims(op)
               val free    = demands.forall(accepts(_, t))
               if (!held && ready && free && used + cost <= slots) {
@@ -317,6 +334,12 @@ object PipelineSimulator {
                   sources ++= demand.sources
                 }
                 writes.foreach(r => warp.ready(r) = math.max(warp.ready.getOrElse(r, 0L), begin + latency))
+                op.writeBarrier.foreach(bit =>
+                  warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), begin + latency)
+                )
+                op.readBarrier.foreach(bit =>
+                  warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), t + 1)
+                )
                 architecture.conditionLatency.foreach(condition =>
                   writes.foreach(r => warp.condition(r) = t + condition.value)
                 )
@@ -400,6 +423,7 @@ object PipelineSimulator {
               math.max(0L, warp.wideUntil - t),
               ahead(warp.ready, t),
               ahead(warp.condition, t),
+              warp.scoreboards.view.filter(_._2 > t).map((bit, at) => bit -> (at - t)).toMap,
               ahead(warp.restarts, t)
             )
           ),

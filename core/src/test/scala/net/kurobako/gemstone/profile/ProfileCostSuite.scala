@@ -60,7 +60,7 @@ class ProfileCostSuite extends Suite {
   )
 
   private val resident  = Occupancy(workgroups = 1, subgroups = 8, maxSubgroups = 48, bounds = Map.empty)
-  private val encoded   = Some(Schedule.Encoded(4.unsafe[Int in 0 ~ 15], writeBarrier = false))
+  private val encoded   = Some(Schedule.Encoded(4.unsafe[Int in 0 ~ 15]))
   private val estimated = Some(Schedule.Estimated(40.unsafe[Int >= 0]))
 
   private def instruction(
@@ -213,7 +213,7 @@ class ProfileCostSuite extends Suite {
   test("a path with no work takes no limit source") {
     val architecture = synthetic.copy(limits = limits.copy(subgroups = Sourced(8, estimate)))
     val occupancy    = resident.copy(bounds = Map(Occupancy.Limiter.Subgroups -> 1))
-    val stalled      = Some(Schedule.Encoded(0.unsafe[Int in 0 ~ 15], writeBarrier = false))
+    val stalled      = Some(Schedule.Encoded(0.unsafe[Int in 0 ~ 15]))
     val entry        = profile(instruction(schedule = stalled) -> counters(10))
     val cost         = only(entry.copy(architecture = architecture, occupancy = Some(occupancy)))
     assertEquals((cost.binds, cost.path, cost.source.kind), (Binding.Issue, Some(0.0), "documented"))

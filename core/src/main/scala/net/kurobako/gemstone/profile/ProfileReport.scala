@@ -34,9 +34,9 @@ object ProfileReport {
 
   private def planning(profile: Profile): Vec[(String, String)] =
     profile.instructions.flatMap(_._1.schedule).map {
-      case Schedule.Encoded(_, _) => encodedPlanning
-      case Schedule.Estimated(_)  => modelledPlanning
-      case Schedule.Assumed(_)    => assumedPlanning
+      case Schedule.Encoded(_, _, _, _) => encodedPlanning
+      case Schedule.Estimated(_)        => modelledPlanning
+      case Schedule.Assumed(_)          => assumedPlanning
     }.distinct
 
   private def ranked(found: Iterable[Finding]): Vec[Finding] =

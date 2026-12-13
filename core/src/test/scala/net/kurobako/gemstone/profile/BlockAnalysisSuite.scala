@@ -184,7 +184,9 @@ class BlockAnalysisSuite extends Suite {
   test("a variable latency instruction without a table latency withholds its block and says so") {
     val variable = record(
       Vec(0, 1, 2, 3),
-      index => if (index == 2) Some(Schedule.Encoded(3.unsafe[Int in 0 ~ 15], true)) else estimated(index)
+      index =>
+        if (index == 2) Some(Schedule.Encoded(3.unsafe[Int in 0 ~ 15], Some(0.unsafe[Int in 0 ~ 5])))
+        else estimated(index)
     )
     val loop = region(report(variable), "k/loop@0x20")
     assertEquals(loop("status").str, "withheld")
@@ -247,7 +249,7 @@ class BlockAnalysisSuite extends Suite {
       val state = State(
         index.toLong,
         text,
-        Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = true)),
+        Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = Some(0.unsafe[Int in 0 ~ 5]))),
         Some(Pipe.Alu)
       )
       assertEquals(recorder.instruction(at(addresses(index)), state), Right(()))
@@ -300,7 +302,7 @@ class BlockAnalysisSuite extends Suite {
       val state = State(
         issued.toLong,
         s"LDG R$index",
-        Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = true)),
+        Some(Schedule.Encoded(1.unsafe[Int in 0 ~ 15], writeBarrier = Some(0.unsafe[Int in 0 ~ 5]))),
         None,
         Some(Space.Global)
       )
