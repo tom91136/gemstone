@@ -1284,6 +1284,27 @@ TEST_CASE("CUDA managed variable registration shares one address between host an
   __cudaUnregisterFatBinary(handle);
 }
 
+TEST_CASE("CUDA managed variable registration clears a pointer from a failed load", "[cuda][code-mode]") {
+  FailureSession session;
+  constexpr char managedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.global .align 4 .u32 managed_counter;\n"
+                                ".global .align 4 .u32 unbound_counter;\n"
+                                ".visible .entry probe() { ret; }\n";
+  auto fatbin = ptxFatbin(managedPtx);
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  session.fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
+                                   {{.name = "managed_counter", .virtualAddress = 0x100, .size = 4, .pointerOffsets = {}},
+                                    {.name = "unbound_counter", .virtualAddress = 0x104, .size = 4, .pointerOffsets = {}}});
+  session.fixture.describeGlobal("managed_counter", 4, {7, 0, 0, 0});
+  session.fixture.describeGlobal("unbound_counter", 4);
+  session.fixture.expectGlobalBinding("managed_counter", 0, {});
+  int *hostPointer = nullptr;
+  __cudaRegisterManagedVar(handle, reinterpret_cast<void **>(&hostPointer), nullptr, "managed_counter", 0, sizeof(int), 0, 0);
+  CHECK(__cudaInitModule(handle) == 0);
+  CHECK(hostPointer == nullptr);
+  __cudaUnregisterFatBinary(handle);
+}
+
 TEST_CASE("CUDA occupancy calculator suggests potential block sizes and queries stream priority", "[cuda][code-mode]") {
   FailureSession session;
   session.loadKernel(Ptx);

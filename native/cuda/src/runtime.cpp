@@ -2394,6 +2394,11 @@ CUresult loadFatBinary(FatBinary &fat) {
   }
   if (status != CUDA_SUCCESS) {
     if (gemstone::traceEnabled("cuda")) std::fprintf(stderr, "Gemstone CUDA fatbinary load failed: %d\n", static_cast<int>(status));
+    for (const auto &variable : registeredVariables)
+      if (variable->fatBinary == &fat && variable->managed) {
+        if (variable->hostPointerAddress) *variable->hostPointerAddress = nullptr;
+        variable->hostVariable = nullptr;
+      }
     (void)cuModuleUnload(fat.module);
     fat.module = nullptr;
   }
