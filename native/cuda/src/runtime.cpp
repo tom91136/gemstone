@@ -2361,24 +2361,25 @@ CUresult loadFatBinary(FatBinary &fat) {
           {.name = variable->deviceName.c_str(), .size = variable->size, .hostPointerAddress = variable->hostPointerAddress});
   auto status = loadModule(&fat.module, fat.ptx.empty() ? static_cast<const void *>(fat.cubin.data()) : fat.ptx.c_str(), false, false,
                            fat.cubin, &managedGlobals);
-  if (status != CUDA_SUCCESS) return status;
-  for (const auto &variable : registeredVariables) {
-    if (variable->fatBinary != &fat || variable->managed) continue;
-    std::unique_ptr<unsigned char[]> zeros;
-    const void *initial = variable->initial;
-    if (!initial) {
-      zeros.reset(new (std::nothrow) unsigned char[variable->size]{});
-      if (!zeros) {
-        status = CUDA_ERROR_UNKNOWN;
+  if (status == CUDA_SUCCESS) {
+    for (const auto &variable : registeredVariables) {
+      if (variable->fatBinary != &fat || variable->managed) continue;
+      std::unique_ptr<unsigned char[]> zeros;
+      const void *initial = variable->initial;
+      if (!initial) {
+        zeros.reset(new (std::nothrow) unsigned char[variable->size]{});
+        if (!zeros) {
+          status = CUDA_ERROR_UNKNOWN;
+          break;
+        }
+        initial = zeros.get();
+      }
+      status = registerGlobal(fat.module, variable->deviceName.c_str(), initial, variable->size);
+      if (status != CUDA_SUCCESS) {
+        if (gemstone::traceEnabled("cuda"))
+          std::fprintf(stderr, "Gemstone CUDA global %s failed: %d\n", variable->deviceName.c_str(), static_cast<int>(status));
         break;
       }
-      initial = zeros.get();
-    }
-    status = registerGlobal(fat.module, variable->deviceName.c_str(), initial, variable->size);
-    if (status != CUDA_SUCCESS) {
-      if (gemstone::traceEnabled("cuda"))
-        std::fprintf(stderr, "Gemstone CUDA global %s failed: %d\n", variable->deviceName.c_str(), static_cast<int>(status));
-      break;
     }
   }
   if (status == CUDA_SUCCESS) {
