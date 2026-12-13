@@ -14,8 +14,8 @@ object RuleTable {
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
     l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands ++ l2ConstantComposite ++
-    l2ControlFlow ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++
-    l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
+    l2ControlFlow ++ l2Function ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
+    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -4667,6 +4667,16 @@ object RuleTable {
       Predicate.PairDeclares(Vec("OpLabel")),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.17, OpSwitch: \"Target must be alternating scalar integer literals and the <id> of a label.\""
+    )
+  )
+
+  private def l2Function: Vec[Rule] = Vec(
+    Rule(
+      "OpFunctionCall.Argument.Type",
+      Rule.Target.Operand("OpFunctionCall", 3, "Argument 0, Argument 1, ...", OperandQuantifier.Repeated),
+      Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.9, OpFunctionCall: \"Argument N is the object to copy to parameter N of Function.\""
     )
   )
 

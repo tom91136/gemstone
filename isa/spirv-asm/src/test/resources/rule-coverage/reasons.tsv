@@ -119,7 +119,6 @@ class:Type-Declaration	*	the remaining type-declaration operand rules are V5 lay
 class:Mode-Setting	*	entry point and execution mode targets are V5 and V6 environment rules
 class:Image	*	image operand rules are listed in the plan V3c remaining list
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
-class:Function	*	function operand rules are enforced by ControlFlowCheck (L3)
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
 category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule
 category:BitEnum	*	L1 checks each enumerant value capability, extension and version; the parameter kinds are walked with the operand
@@ -128,3 +127,4 @@ category:Composite	*	checked component by component; its id components are const
 set:GLSL.std.450	*	the plan's V3c open questions list the GLSL.std.450 rules not transcribed
 set:OpenCL.std	*	the plan's open questions record that the OpenCL.std operand rules are not transcribed
 opcode:OpSelectionMerge	SelectionControl	SPIR-V 1.6 rev 8, section 3.2.21 Selection Control: the mask can combine any bits, so Flatten with DontFlatten is not excluded
+opcode:OpFunction	FunctionControl	SPIR-V 1.6 rev 8, section 3.2.23 Function Control: the table states no restriction on combining Inline with DontInline
