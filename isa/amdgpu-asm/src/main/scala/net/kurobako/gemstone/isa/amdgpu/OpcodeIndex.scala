@@ -49,13 +49,8 @@ private object OpcodeIndex {
     targetAliases.get(opcode).orElse(aliases.get(opcode))
   }
 
-  private def wellFormed(encoding: Metadata.Encoding): Boolean = {
-    val fields = encoding.operands.filterNot(_.implicitOperand).flatMap(_.field)
-    fields.distinct.size == fields.size
-  }
-
   private lazy val entries: Map[(ISA, EncodingFormat), IntMap[Vec[(Opcode, Metadata.Encoding)]]] =
-    InstructionDefs.definitions.flatMap(definition => definition.meta.encodings.filter(wellFormed).map(definition -> _))
+    InstructionDefs.definitions.flatMap(definition => definition.meta.encodings.map(definition -> _))
       .groupBy { case (_, encoding) => (encoding.isa, encoding.format) }
       .view.mapValues(values => IntMap.from(values.groupBy(_._2.opcode))).toMap
 

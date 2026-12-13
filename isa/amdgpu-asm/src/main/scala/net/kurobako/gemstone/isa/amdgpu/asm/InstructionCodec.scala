@@ -952,14 +952,21 @@ private[amdgpu] object InstructionCodec {
 
   private def decodeOperands(decoded: InstructionDecoder.Decoded, mode: TargetMode)
       : Option[(instruction: Instruction, encoded: Vec[Byte])] = {
-    val target     = mode.target
-    val layout     = decoded.layout
-    val word       = decoded.word
-    val definition = decoded.definition
-    val value      = decoded.encoding
-    val fields     = (field: EncodingField) => layout.byName.get(field).map(_.get(word))
-    val operands   = schema(value, definition.mnemonic.raw, fields, mode)
-    val unused     = unusedSources(value, layout, operands.flatMap(_.field).toSet).map(field =>
+    val target         = mode.target
+    val layout         = decoded.layout
+    val word           = decoded.word
+    val definition     = decoded.definition
+    val value          = decoded.encoding
+    val fields         = (field: EncodingField) => layout.byName.get(field).map(_.get(word))
+    val operands       = schema(value, definition.mnemonic.raw, fields, mode)
+    val selectsLiteral = layout.fields.exists(field =>
+      SourceFields(field.name) && Set(Source.LITERAL_CONST, Source.LITERAL64_CONST)(field.get(word).toInt)
+    )
+    val readsUnselectedLiteral = operands.exists(info =>
+      info.field.contains(EncodingField.LITERAL) && !selectsLiteral &&
+        (info.kind.isSource || info.kind.isScalarSource || info.kind.isVector)
+    )
+    val unused = unusedSources(value, layout, operands.flatMap(_.field).toSet).map(field =>
       field -> BigInt(layout.get(word, field))
     ).toMap
     val literal = decoded.literal.flatMap(bits =>
@@ -1172,7 +1179,7 @@ private[amdgpu] object InstructionCodec {
           }
       }
     }
-    decodedOperands.flatMap { args =>
+    decodedOperands.filter(_ => !readsUnselectedLiteral).flatMap { args =>
       val filtered =
         if (
           operands.exists(_.kind == OperandKind.SMEM_OFFSET) &&
