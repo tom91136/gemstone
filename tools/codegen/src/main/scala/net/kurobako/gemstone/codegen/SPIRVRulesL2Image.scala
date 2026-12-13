@@ -141,5 +141,195 @@ object SPIRVRulesL2Image {
     )
   )
 
-  val families: Vector[(String, Vector[Rule])] = Vector("imageQueries" -> queries)
+  private val fourComponents =
+    Predicate.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(4L), Vector.empty[Long], -1L)
+  private val drefScalar        = Predicate.Shape(Vector(TypeClass.Floating), Vector(1L), Vector.empty[Long], 32L)
+  private val sampledImageValue = Predicate.ValueOf(Vector(TypeClass.SampledImage))
+  private val nonBufferDims     = Vector("1D", "2D", "3D", "Cube", "Rect", "SubpassData")
+  private val projDims          = Vector("1D", "2D", "3D", "Rect")
+
+  private def fourComponentResult(opcode: String): Vector[Rule] = Vector(
+    rule(
+      opcode,
+      "IdResultType",
+      fourComponents,
+      spec(opcode, "Result Type must be a vector of four components of floating-point type or integer type."),
+      detail = "Components"
+    ),
+    rule(
+      opcode,
+      "IdResultType",
+      Predicate.ComponentOfImage(-1, 2),
+      spec(
+        opcode,
+        "Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid)."
+      ),
+      detail = "SampledType"
+    )
+  )
+
+  private def drefResult(opcode: String): Vector[Rule] = Vector(
+    rule(
+      opcode,
+      "IdResultType",
+      Predicate.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector(1L), Vector.empty[Long], -1L),
+      spec(opcode, "Result Type must be a scalar of integer type or floating-point type."),
+      detail = "Class"
+    ),
+    rule(
+      opcode,
+      "IdResultType",
+      Predicate.ComponentOfImage(-1, 2),
+      spec(opcode, "It must be the same as Sampled Type of the underlying OpTypeImage."),
+      detail = "SampledType"
+    )
+  )
+
+  private def sampledImageOperand(opcode: String, proj: Boolean): Vector[Rule] = Vector(
+    rule(
+      opcode,
+      "Sampled Image",
+      sampledImageValue,
+      spec(opcode, "Sampled Image must be an object whose type is OpTypeSampledImage."),
+      detail = "Class"
+    ),
+    if (proj)
+      rule(
+        opcode,
+        "Sampled Image",
+        image(throughSampledImage = true, dims = projDims, ms = Vector(0L), arrayed = Vector(0L)),
+        spec(
+          opcode,
+          "The Dim operand of the underlying OpTypeImage must be 1D, 2D, 3D, or Rect, and the Arrayed and MS operands must be 0."
+        ),
+        detail = "Constraints"
+      )
+    else
+      rule(
+        opcode,
+        "Sampled Image",
+        image(throughSampledImage = true, dims = nonBufferDims, ms = Vector(0L)),
+        spec(
+          opcode,
+          "Its OpTypeImage must not have a Dim of Buffer. The MS operand of the underlying OpTypeImage must be 0."
+        ),
+        detail = "Constraints"
+      )
+  )
+
+  private def coordinateOperand(opcode: String, extra: Int, typePredicate: Predicate, typeQuote: String): Vector[Rule] =
+    Vector(
+      rule(opcode, "Coordinate", typePredicate, spec(opcode, typeQuote), detail = "Type"),
+      rule(
+        opcode,
+        "Coordinate",
+        Predicate.ImageCoordinateAtLeast(2, extra),
+        spec(opcode, "as needed by the definition of Sampled Image"),
+        detail = if (extra > 0) "ProjDimensions" else "Dimensions"
+      )
+    )
+
+  private val explicitCoordinate =
+    Predicate.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector.empty[Long], Vector(32L), -1L)
+
+  private val coordinateFloatQuoteText = "Coordinate must be a scalar or vector of 32-bit floating-point type."
+
+  private val coordinateVectorQuoteText = "Coordinate must be a vector of 32-bit floating-point type."
+
+  private val sampling: Vector[Rule] =
+    Vector(
+      rule(
+        "OpImageSampleImplicitLod",
+        "Coordinate",
+        Predicate.ImageCoordinateAtLeast(2, 0),
+        spec("OpImageSampleImplicitLod", "as needed by the definition of Sampled Image"),
+        detail = "Dimensions"
+      )
+    ) ++
+      fourComponentResult("OpImageSampleExplicitLod") ++
+      sampledImageOperand("OpImageSampleExplicitLod", proj = false) ++
+      coordinateOperand(
+        "OpImageSampleExplicitLod",
+        0,
+        explicitCoordinate,
+        "Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type."
+      ) ++
+      Vector(
+        rule(
+          "OpImageSampleExplicitLod",
+          "Coordinate",
+          Predicate.Implies(
+            Predicate.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L), -1L),
+            Predicate.HasCapability("Kernel")
+          ),
+          spec("OpImageSampleExplicitLod", "Unless the Kernel capability is declared, it must be floating point."),
+          detail = "Kernel"
+        )
+      ) ++
+      drefResult("OpImageSampleDrefImplicitLod") ++
+      sampledImageOperand("OpImageSampleDrefImplicitLod", proj = false) ++
+      coordinateOperand("OpImageSampleDrefImplicitLod", 0, float32, coordinateFloatQuoteText) ++
+      Vector(
+        rule(
+          "OpImageSampleDrefImplicitLod",
+          "Dref",
+          drefScalar,
+          spec("OpImageSampleDrefImplicitLod", "It must be a 32-bit floating-point type scalar."),
+          detail = "Value"
+        )
+      ) ++
+      drefResult("OpImageSampleDrefExplicitLod") ++
+      sampledImageOperand("OpImageSampleDrefExplicitLod", proj = false) ++
+      coordinateOperand("OpImageSampleDrefExplicitLod", 0, float32, coordinateFloatQuoteText) ++
+      Vector(
+        rule(
+          "OpImageSampleDrefExplicitLod",
+          "Dref",
+          drefScalar,
+          spec("OpImageSampleDrefExplicitLod", "It must be a 32-bit floating-point type scalar."),
+          detail = "Value"
+        )
+      ) ++
+      fourComponentResult("OpImageSampleProjImplicitLod") ++
+      sampledImageOperand("OpImageSampleProjImplicitLod", proj = true) ++
+      coordinateOperand("OpImageSampleProjImplicitLod", 1, float32, coordinateVectorQuoteText) ++
+      fourComponentResult("OpImageSampleProjExplicitLod") ++
+      sampledImageOperand("OpImageSampleProjExplicitLod", proj = true) ++
+      coordinateOperand("OpImageSampleProjExplicitLod", 1, float32, coordinateVectorQuoteText) ++
+      drefResult("OpImageSampleProjDrefImplicitLod") ++
+      sampledImageOperand("OpImageSampleProjDrefImplicitLod", proj = true) ++
+      coordinateOperand(
+        "OpImageSampleProjDrefImplicitLod",
+        1,
+        float32,
+        coordinateVectorQuoteText
+      ) ++
+      Vector(
+        rule(
+          "OpImageSampleProjDrefImplicitLod",
+          "Dref",
+          drefScalar,
+          spec("OpImageSampleProjDrefImplicitLod", "must be a 32-bit floating-point type scalar"),
+          detail = "Value"
+        )
+      ) ++
+      drefResult("OpImageSampleProjDrefExplicitLod") ++
+      sampledImageOperand("OpImageSampleProjDrefExplicitLod", proj = true) ++
+      coordinateOperand(
+        "OpImageSampleProjDrefExplicitLod",
+        1,
+        float32,
+        coordinateVectorQuoteText
+      ) ++
+      Vector(
+        rule(
+          "OpImageSampleProjDrefExplicitLod",
+          "Dref",
+          drefScalar,
+          spec("OpImageSampleProjDrefExplicitLod", "must be a 32-bit floating-point type scalar"),
+          detail = "Value"
+        )
+      )
+
+  val families: Vector[(String, Vector[Rule])] = Vector("imageQueries" -> queries, "imageSampling" -> sampling)
 }

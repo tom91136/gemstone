@@ -194,6 +194,7 @@ class RuleCoverageSuite extends Suite {
        |%v3int = OpTypeVector %int 3
        |%v4int = OpTypeVector %int 4
        |%v2float = OpTypeVector %float 2
+       |%v2double = OpTypeVector %double 2
        |%v3float = OpTypeVector %float 3
        |%v4float = OpTypeVector %float 4
        |%double = OpTypeFloat 64
@@ -225,6 +226,7 @@ class RuleCoverageSuite extends Suite {
        |%v3intVal = OpUndef %v3int
        |%v4intVal = OpUndef %v4int
        |%v2floatVal = OpUndef %v2float
+       |%v2doubleVal = OpUndef %v2double
        |%v3floatVal = OpUndef %v3float
        |%v4floatVal = OpUndef %v4float
        |%longVal = OpUndef %long
@@ -936,6 +938,48 @@ class RuleCoverageSuite extends Suite {
       imageBase,
       "OpImageSampleImplicitLod",
       Vector("%v4float", "%r", "%siVal", "%v2floatVal"),
+      ""
+    ),
+    "OpImageSampleExplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleExplicitLod",
+      Vector("%v4float", "%r", "%siVal", "%v2floatVal", "Lod", "%fval"),
+      ""
+    ),
+    "OpImageSampleDrefImplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleDrefImplicitLod",
+      Vector("%float", "%r", "%siVal", "%v2floatVal", "%fval"),
+      ""
+    ),
+    "OpImageSampleDrefExplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleDrefExplicitLod",
+      Vector("%float", "%r", "%siVal", "%v2floatVal", "%fval", "Lod", "%fval"),
+      ""
+    ),
+    "OpImageSampleProjImplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleProjImplicitLod",
+      Vector("%v4float", "%r", "%siVal", "%v3floatVal"),
+      ""
+    ),
+    "OpImageSampleProjExplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleProjExplicitLod",
+      Vector("%v4float", "%r", "%siVal", "%v3floatVal", "Lod", "%fval"),
+      ""
+    ),
+    "OpImageSampleProjDrefImplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleProjDrefImplicitLod",
+      Vector("%float", "%r", "%siVal", "%v3floatVal", "%fval"),
+      ""
+    ),
+    "OpImageSampleProjDrefExplicitLod" -> Witness(
+      imageBase,
+      "OpImageSampleProjDrefExplicitLod",
+      Vector("%float", "%r", "%siVal", "%v3floatVal", "%fval", "Lod", "%fval"),
       ""
     ),
     "OpImageRead"  -> Witness(imageBase, "OpImageRead", Vector("%v4float", "%r", "%imgStorageVal", "%v2intVal"), ""),
@@ -2018,6 +2062,74 @@ class RuleCoverageSuite extends Suite {
     Case("OpImageSampleImplicitLod.SampledImage.Class", "OpImageSampleImplicitLod", 2, "%imgVal"),
     Case("OpImageSampleImplicitLod.SampledImage.Constraints", "OpImageSampleImplicitLod", 2, "%siBufferVal"),
     Case("OpImageSampleImplicitLod.Coordinate", "OpImageSampleImplicitLod", 3, "%v2intVal"),
+    Case("OpImageSampleImplicitLod.Coordinate.Dimensions", "OpImageSampleImplicitLod", 3, "%fval"),
+    Case("OpImageSampleExplicitLod.IdResultType.Components", "OpImageSampleExplicitLod", 0, "%float"),
+    Case("OpImageSampleExplicitLod.IdResultType.SampledType", "OpImageSampleExplicitLod", 0, "%v4int"),
+    Case("OpImageSampleExplicitLod.SampledImage.Class", "OpImageSampleExplicitLod", 2, "%imgVal"),
+    Case("OpImageSampleExplicitLod.SampledImage.Constraints", "OpImageSampleExplicitLod", 2, "%siBufferVal"),
+    Case("OpImageSampleExplicitLod.Coordinate.Type", "OpImageSampleExplicitLod", 3, "%v2doubleVal"),
+    Case("OpImageSampleExplicitLod.Coordinate.Kernel", "OpImageSampleExplicitLod", 3, "%v2intVal"),
+    Case("OpImageSampleExplicitLod.Coordinate.Dimensions", "OpImageSampleExplicitLod", 3, "%fval"),
+    Case("OpImageSampleDrefImplicitLod.IdResultType.Class", "OpImageSampleDrefImplicitLod", 0, "%v4float"),
+    Case("OpImageSampleDrefImplicitLod.IdResultType.SampledType", "OpImageSampleDrefImplicitLod", 0, "%int"),
+    Case("OpImageSampleDrefImplicitLod.SampledImage.Class", "OpImageSampleDrefImplicitLod", 2, "%imgVal"),
+    Case("OpImageSampleDrefImplicitLod.SampledImage.Constraints", "OpImageSampleDrefImplicitLod", 2, "%siBufferVal"),
+    Case("OpImageSampleDrefImplicitLod.Coordinate.Type", "OpImageSampleDrefImplicitLod", 3, "%v2intVal"),
+    Case("OpImageSampleDrefImplicitLod.Coordinate.Dimensions", "OpImageSampleDrefImplicitLod", 3, "%fval"),
+    Case("OpImageSampleDrefImplicitLod.Dref.Value", "OpImageSampleDrefImplicitLod", 4, "%v2floatVal"),
+    Case("OpImageSampleDrefExplicitLod.IdResultType.Class", "OpImageSampleDrefExplicitLod", 0, "%v4float"),
+    Case("OpImageSampleDrefExplicitLod.IdResultType.SampledType", "OpImageSampleDrefExplicitLod", 0, "%int"),
+    Case("OpImageSampleDrefExplicitLod.SampledImage.Class", "OpImageSampleDrefExplicitLod", 2, "%imgVal"),
+    Case("OpImageSampleDrefExplicitLod.SampledImage.Constraints", "OpImageSampleDrefExplicitLod", 2, "%siBufferVal"),
+    Case("OpImageSampleDrefExplicitLod.Coordinate.Type", "OpImageSampleDrefExplicitLod", 3, "%v2intVal"),
+    Case("OpImageSampleDrefExplicitLod.Coordinate.Dimensions", "OpImageSampleDrefExplicitLod", 3, "%fval"),
+    Case("OpImageSampleDrefExplicitLod.Dref.Value", "OpImageSampleDrefExplicitLod", 4, "%v2floatVal"),
+    Case("OpImageSampleProjImplicitLod.IdResultType.Components", "OpImageSampleProjImplicitLod", 0, "%float"),
+    Case("OpImageSampleProjImplicitLod.IdResultType.SampledType", "OpImageSampleProjImplicitLod", 0, "%v4int"),
+    Case("OpImageSampleProjImplicitLod.SampledImage.Class", "OpImageSampleProjImplicitLod", 2, "%imgVal"),
+    Case("OpImageSampleProjImplicitLod.SampledImage.Constraints", "OpImageSampleProjImplicitLod", 2, "%siBufferVal"),
+    Case("OpImageSampleProjImplicitLod.Coordinate.Type", "OpImageSampleProjImplicitLod", 3, "%v3intVal"),
+    Case("OpImageSampleProjImplicitLod.Coordinate.ProjDimensions", "OpImageSampleProjImplicitLod", 3, "%v2floatVal"),
+    Case("OpImageSampleProjExplicitLod.IdResultType.Components", "OpImageSampleProjExplicitLod", 0, "%float"),
+    Case("OpImageSampleProjExplicitLod.IdResultType.SampledType", "OpImageSampleProjExplicitLod", 0, "%v4int"),
+    Case("OpImageSampleProjExplicitLod.SampledImage.Class", "OpImageSampleProjExplicitLod", 2, "%imgVal"),
+    Case("OpImageSampleProjExplicitLod.SampledImage.Constraints", "OpImageSampleProjExplicitLod", 2, "%siBufferVal"),
+    Case("OpImageSampleProjExplicitLod.Coordinate.Type", "OpImageSampleProjExplicitLod", 3, "%v3intVal"),
+    Case("OpImageSampleProjExplicitLod.Coordinate.ProjDimensions", "OpImageSampleProjExplicitLod", 3, "%v2floatVal"),
+    Case("OpImageSampleProjDrefImplicitLod.IdResultType.Class", "OpImageSampleProjDrefImplicitLod", 0, "%v4float"),
+    Case("OpImageSampleProjDrefImplicitLod.IdResultType.SampledType", "OpImageSampleProjDrefImplicitLod", 0, "%int"),
+    Case("OpImageSampleProjDrefImplicitLod.SampledImage.Class", "OpImageSampleProjDrefImplicitLod", 2, "%imgVal"),
+    Case(
+      "OpImageSampleProjDrefImplicitLod.SampledImage.Constraints",
+      "OpImageSampleProjDrefImplicitLod",
+      2,
+      "%siBufferVal"
+    ),
+    Case("OpImageSampleProjDrefImplicitLod.Coordinate.Type", "OpImageSampleProjDrefImplicitLod", 3, "%v3intVal"),
+    Case(
+      "OpImageSampleProjDrefImplicitLod.Coordinate.ProjDimensions",
+      "OpImageSampleProjDrefImplicitLod",
+      3,
+      "%v2floatVal"
+    ),
+    Case("OpImageSampleProjDrefImplicitLod.Dref.Value", "OpImageSampleProjDrefImplicitLod", 4, "%v2floatVal"),
+    Case("OpImageSampleProjDrefExplicitLod.IdResultType.Class", "OpImageSampleProjDrefExplicitLod", 0, "%v4float"),
+    Case("OpImageSampleProjDrefExplicitLod.IdResultType.SampledType", "OpImageSampleProjDrefExplicitLod", 0, "%int"),
+    Case("OpImageSampleProjDrefExplicitLod.SampledImage.Class", "OpImageSampleProjDrefExplicitLod", 2, "%imgVal"),
+    Case(
+      "OpImageSampleProjDrefExplicitLod.SampledImage.Constraints",
+      "OpImageSampleProjDrefExplicitLod",
+      2,
+      "%siBufferVal"
+    ),
+    Case("OpImageSampleProjDrefExplicitLod.Coordinate.Type", "OpImageSampleProjDrefExplicitLod", 3, "%v3intVal"),
+    Case(
+      "OpImageSampleProjDrefExplicitLod.Coordinate.ProjDimensions",
+      "OpImageSampleProjDrefExplicitLod",
+      3,
+      "%v2floatVal"
+    ),
+    Case("OpImageSampleProjDrefExplicitLod.Dref.Value", "OpImageSampleProjDrefExplicitLod", 4, "%v2floatVal"),
     Case("OpImageRead.IdResultType.Shape", "OpImageRead", 0, "%texelPtr"),
     Case("OpImageRead.IdResultType.SampledType", "OpImageRead", 0, "%v4int"),
     Case("OpImageRead.Image", "OpImageRead", 2, "%siVal"),

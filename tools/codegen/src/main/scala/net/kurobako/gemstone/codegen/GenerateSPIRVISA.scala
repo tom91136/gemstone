@@ -1151,7 +1151,7 @@ object GenerateSPIRVISA {
     val base       = if (hash < 0) name else name.take(hash)
     val occurrence = if (hash < 0) 0 else name.drop(hash + 1).toInt
     val positions  = entry.operands.zipWithIndex.collect {
-      case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == base => index
+      case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw.replace("~", "")) == base => index
     }
     if (hash >= 0) {
       require(positions.size > occurrence, s"${entry.name} has ${positions.size} operands named $base")
