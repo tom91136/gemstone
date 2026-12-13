@@ -156,6 +156,7 @@ object TimingReplay {
     var next: Long                                    = 0L
     var block: Option[Block]                          = None
     var done: Boolean                                 = false
+    var demands: Option[Vec[Demand]]                  = None
     val ready: mutable.Map[String, Long]              = mutable.Map.empty[String, Long]
     val pending: Array[Long]                          = Array.fill(Stall.values.length)(0L)
     val outstanding: Array[mutable.ArrayBuffer[Long]] =
@@ -468,9 +469,9 @@ object TimingReplay {
     val members    = Vec.tabulate(partitions)(p => warps.filter(_.partition == p))
     val pointers   = Array.fill(partitions)(0)
 
-    val busy: mutable.Map[Int, Long]                        = mutable.Map.empty
-    val queued: mutable.Map[Int, mutable.ArrayBuffer[Long]] = mutable.Map.empty
-    val sources: mutable.Set[Architecture.Source]           =
+    val busy: mutable.Map[Int, Long]                  = mutable.Map.empty
+    val queued: mutable.Map[Int, mutable.Queue[Long]] = mutable.Map.empty
+    val sources: mutable.Set[Architecture.Source]     =
       mutable.Set(rates.issues.source, architecture.limits.partitions.source)
     val barriers: mutable.Map[(Coordinates, Long), BarrierState] = mutable.Map.empty
     val parks: mutable.Map[(Coordinates, Long), ParkState]       = mutable.Map.empty
@@ -509,8 +510,13 @@ object TimingReplay {
       if (resource < PipeCount) resource * partitions + warp.partition
       else PipeCount * partitions + (resource - PipeCount)
 
+    def waiting(key: Int, t: Long): Int = queued.get(key).fold(0) { starts =>
+      while (starts.nonEmpty && starts.head <= t) starts.dequeue()
+      starts.size
+    }
+
     def accepts(key: Int, resource: Int, t: Long): Boolean =
-      busy.getOrElse(key, 0L) <= t || queued.get(key).fold(0)(_.count(_ > t)) < depth(resource)
+      busy.getOrElse(key, 0L) <= t || waiting(key, t) < depth(resource)
 
     def claims(step: Step): Vec[Demand] = {
       val instruction = instructions(step.instruction)
@@ -545,6 +551,12 @@ object TimingReplay {
       Vec.from(demands)
     }
 
+    def demandsOf(warp: Warp): Vec[Demand] = warp.demands.getOrElse {
+      val demands = claims(warp.current)
+      warp.demands = Some(demands)
+      demands
+    }
+
     def blockedNow(block: Block, warp: Warp, t: Long): Boolean = block match {
       case WaitBarrier(target, phase, deadline) =>
         t < deadline && !barrier((warp.workgroup, target)).satisfied(phase)
@@ -574,9 +586,7 @@ object TimingReplay {
         case None                  =>
           val use = instructions(warp.current.instruction).use
           if (!use.reads.forall(name => warp.ready.getOrElse(name, 0L) <= t)) Some(Stall.Dependency)
-          else if (
-            claims(warp.current).exists(demand => !accepts(resourceKey(warp, demand.resource), demand.resource, t))
-          )
+          else if (demandsOf(warp).exists(demand => !accepts(resourceKey(warp, demand.resource), demand.resource, t)))
             Some(Stall.PipeBusy)
           else None
       }
@@ -706,14 +716,14 @@ object TimingReplay {
     def issue(warp: Warp, t: Long): Unit = {
       val step        = warp.current
       val instruction = instructions(step.instruction)
-      val demands     = claims(step)
+      val demands     = demandsOf(warp)
       var pipeStart   = t
       var memoryStart = t
       demands.foreach { demand =>
         val key   = resourceKey(warp, demand.resource)
         val start = math.max(t, busy.getOrElse(key, 0L))
         busy(key) = start + demand.cycles
-        if (depth(demand.resource) > 0) queued.getOrElseUpdate(key, mutable.ArrayBuffer.empty) += start
+        if (depth(demand.resource) > 0) queued.getOrElseUpdate(key, mutable.Queue.empty) += start
         sources += demand.source
         if (demand.resource < PipeCount) pipeStart = math.max(pipeStart, start)
         else memoryStart = math.max(memoryStart, start)
@@ -741,6 +751,7 @@ object TimingReplay {
       entries += Entry(warp.index, step.instruction, step.issued, t, t + latency, warp.pending.sum, stall)
       java.util.Arrays.fill(warp.pending, 0L)
       warp.position += 1
+      warp.demands = None
       if (warp.position >= warp.steps.size) warp.done = true
     }
 
