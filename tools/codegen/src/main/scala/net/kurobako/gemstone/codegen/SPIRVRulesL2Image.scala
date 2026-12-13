@@ -331,5 +331,149 @@ object SPIRVRulesL2Image {
         )
       )
 
-  val families: Vector[(String, Vector[Rule])] = Vector("imageQueries" -> queries, "imageSampling" -> sampling)
+  private val integer32Scalar =
+    Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), -1L)
+  private val integer32 =
+    Predicate.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector(32L), -1L)
+
+  private val gatherSampledImageDims = Vector("2D", "Cube", "Rect")
+
+  private val fetchGather: Vector[Rule] = Vector(
+    rule(
+      "OpImageFetch",
+      "Coordinate",
+      Predicate.Implies(integer32, Predicate.ImageCoordinateAtLeast(2, 0)),
+      spec("OpImageFetch", "as needed by the definition of Sampled Image"),
+      detail = "Dimensions"
+    ),
+    rule(
+      "OpImageGather",
+      "IdResultType",
+      fourComponents,
+      spec("OpImageGather", "Result Type must be a vector of four components of floating-point type or integer type."),
+      detail = "Components"
+    ),
+    rule(
+      "OpImageGather",
+      "IdResultType",
+      Predicate.ComponentOfImage(-1, 2),
+      spec(
+        "OpImageGather",
+        "Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid)."
+      ),
+      detail = "SampledType"
+    ),
+    rule(
+      "OpImageGather",
+      "Sampled Image",
+      sampledImageValue,
+      spec("OpImageGather", "Sampled Image must be an object whose type is OpTypeSampledImage."),
+      detail = "Class"
+    ),
+    rule(
+      "OpImageGather",
+      "Sampled Image",
+      image(throughSampledImage = true, dims = gatherSampledImageDims, ms = Vector(0L)),
+      spec(
+        "OpImageGather",
+        "Its OpTypeImage must have a Dim of 2D, Cube, or Rect. The MS operand of the underlying OpTypeImage must be 0."
+      ),
+      detail = "Constraints"
+    ),
+    rule(
+      "OpImageGather",
+      "Coordinate",
+      float32,
+      spec("OpImageGather", "Coordinate must be a scalar or vector of 32-bit floating-point type.")
+    ),
+    rule(
+      "OpImageGather",
+      "Coordinate",
+      Predicate.Implies(float32, Predicate.ImageCoordinateAtLeast(2, 0)),
+      spec("OpImageGather", "as needed by the definition of Sampled Image"),
+      detail = "Dimensions"
+    ),
+    rule(
+      "OpImageGather",
+      "Component",
+      integer32Scalar,
+      spec("OpImageGather", "It must be a 32-bit integer type scalar.")
+    ),
+    rule(
+      "OpImageDrefGather",
+      "IdResultType",
+      fourComponents,
+      spec(
+        "OpImageDrefGather",
+        "Result Type must be a vector of four components of floating-point type or integer type."
+      ),
+      detail = "Components"
+    ),
+    rule(
+      "OpImageDrefGather",
+      "IdResultType",
+      Predicate.ComponentOfImage(-1, 2),
+      spec(
+        "OpImageDrefGather",
+        "Its components must be the same as Sampled Type of the underlying OpTypeImage (unless that underlying Sampled Type is OpTypeVoid)."
+      ),
+      detail = "SampledType"
+    ),
+    rule(
+      "OpImageDrefGather",
+      "Sampled Image",
+      sampledImageValue,
+      spec("OpImageDrefGather", "Sampled Image must be an object whose type is OpTypeSampledImage."),
+      detail = "Class"
+    ),
+    rule(
+      "OpImageDrefGather",
+      "Sampled Image",
+      image(throughSampledImage = true, dims = gatherSampledImageDims, ms = Vector(0L)),
+      spec(
+        "OpImageDrefGather",
+        "Its OpTypeImage must have a Dim of 2D, Cube, or Rect. The MS operand of the underlying OpTypeImage must be 0."
+      ),
+      detail = "Constraints"
+    ),
+    rule(
+      "OpImageDrefGather",
+      "Coordinate",
+      float32,
+      spec("OpImageDrefGather", "Coordinate must be a scalar or vector of 32-bit floating-point type.")
+    ),
+    rule(
+      "OpImageDrefGather",
+      "Coordinate",
+      Predicate.Implies(float32, Predicate.ImageCoordinateAtLeast(2, 0)),
+      spec("OpImageDrefGather", "as needed by the definition of Sampled Image"),
+      detail = "Dimensions"
+    ),
+    rule(
+      "OpImageDrefGather",
+      "Dref",
+      drefScalar,
+      spec("OpImageDrefGather", "It must be a 32-bit floating-point type scalar.")
+    ),
+    rule(
+      "OpImageRead",
+      "Coordinate",
+      Predicate.Implies(explicitCoordinate, Predicate.ImageCoordinateAtLeast(2, 0)),
+      spec("OpImageRead", "as needed by the definition of Image"),
+      detail = "Dimensions"
+    ),
+    rule(
+      "OpImageWrite",
+      "Coordinate",
+      Predicate.Implies(explicitCoordinate, Predicate.ImageCoordinateAtLeast(0, 0)),
+      spec("OpImageWrite", "as needed by the definition of Image"),
+      detail = "Dimensions"
+    )
+  )
+
+  val families: Vector[(String, Vector[Rule])] = Vector(
+    "imageQueries"     -> queries,
+    "imageSampling"    -> sampling,
+    "imageFetchGather" -> fetchGather
+  )
 }
