@@ -25,6 +25,54 @@ class WarpSuite extends Suite {
       )
     }
 
+  private def floatBits(value: Float): Int = java.lang.Float.floatToRawIntBits(value)
+
+  for {
+    sm                    <- Vec(100, 103)
+    (operation, expected) <- Vec(
+      "MIN.F32"    -> floatBits(-16.0f),
+      "MAX.F32"    -> floatBits(15.0f),
+      "MAXABS.F32" -> floatBits(16.0f)
+    )
+  }
+    test(s"sm$sm CREDUX.$operation reduces varying float lanes into a uniform register") {
+      check(
+        sm,
+        s"""S2R R0, SR_TID.X
+          |IADD3 R4, R0, -16, RZ
+          |I2F.F32.S32 R4, R4
+          |CREDUX.$operation UR6, R4
+          |MOV R4, UR6
+          |LDC.64 R2, c[0x0][0x160]
+          |IMAD.WIDE.U32 R2, R0, 4, R2
+          |STG.E [R2.64], R4
+          |EXIT""".stripMargin,
+        Vec.fill(32)(expected)
+      )
+    }
+
+  for {
+    sm                    <- Vec(100, 103)
+    (operation, expected) <- Vec("MAX.F32" -> floatBits(15.0f), "MAX.F32.NAN" -> 0x7fffffff)
+  }
+    test(s"sm$sm CREDUX.$operation treats a NaN lane as ${if (expected == 0x7fffffff) "a NaN" else "a number"}") {
+      check(
+        sm,
+        s"""S2R R0, SR_TID.X
+          |ISETP.EQ.U32.AND P0, PT, R0, RZ, PT
+          |IADD3 R4, R0, -16, RZ
+          |I2F.F32.S32 R4, R4
+          |@P0 MOV R4, 0x7fc00000
+          |CREDUX.$operation UR6, R4
+          |MOV R4, UR6
+          |LDC.64 R2, c[0x0][0x160]
+          |IMAD.WIDE.U32 R2, R0, 4, R2
+          |STG.E [R2.64], R4
+          |EXIT""".stripMargin,
+        Vec.fill(32)(expected)
+      )
+    }
+
   for (sm <- Vec(100, 103)) {
     test(s"sm$sm VIMNMX accepts discarded predicate outputs") {
       check(

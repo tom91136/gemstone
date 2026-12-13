@@ -23,6 +23,14 @@ private object VMControlCompiler {
     Modifier.U32,
     Modifier.S32
   )
+  private val ReduxFloatModifiers = Set(
+    Modifier.MIN,
+    Modifier.MAX,
+    Modifier.MINABS,
+    Modifier.MAXABS,
+    Modifier.F32,
+    Modifier.NAN
+  )
   private val VoteModifiers             = Set(Modifier.ANY, Modifier.ALL, Modifier.EQ)
   private val BarrierReductionModifiers =
     Set(Modifier.RED, Modifier.OR, Modifier.AND, Modifier.POPC, Modifier.DEFER_BLOCKING)
@@ -276,6 +284,20 @@ private object VMControlCompiler {
         ))
         store(operands(1), result)
         if (operands.head != OperandQueries.True) copyPredicate(predicate(operands.head), valid)
+        true
+      case _: Form.Redux | _: Form.Credux if modifiers.contains(Modifier.F32) =>
+        requireModifiers(ReduxFloatModifiers)
+        requireOperands(2, "expected two reduction operands")
+        val result = temp()
+        emit(WarpReduceFloat(
+          result.slot,
+          source(operands(1)),
+          activeMask(),
+          maximum = modifiers.contains(Modifier.MAX) || modifiers.contains(Modifier.MAXABS),
+          absolute = modifiers.contains(Modifier.MAXABS) || modifiers.contains(Modifier.MINABS),
+          propagateNaN = modifiers.contains(Modifier.NAN)
+        ))
+        store(operands.head, result)
         true
       case _: Form.Redux | _: Form.Credux =>
         requireModifiers(ReduxModifiers)
