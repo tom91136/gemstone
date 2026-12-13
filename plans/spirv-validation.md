@@ -187,7 +187,7 @@ To repeat it:
 4. Decode each kept module, infer the environment with `Validation.environment`, and run `Validation.check(module, environment, Validation.Policy.Strict)`. Every rejection is a finding; group findings by rule id and keep the smallest module of each group.
 5. For each group, decide from the cited specification text whether the rule or spirv-val is wrong: correct the rule and add the smallest module as a valid case to its suite when the rule is wrong, or add a triage row when spirv-val is lax. Modules that need an extension Gemstone does not model are counted apart.
 
-The 2026-12-13 run used 1941 modules (753 SPIRV-Tools, 70 translator, 1118 LLVM), none committed. It found several rules that reject valid modules; the fixes are in the commits listed in the lane report, and the remaining groups are in the report and the triage file.
+The 2026-12-13 run used 1941 modules (753 SPIRV-Tools, 70 translator, 1118 LLVM), none committed. It found nine groups of rules that rejected valid modules, which are fixed; with the fixes 1285 modules load and 643 are rejected, 309 of which spirv-val accepts for the same environment. The remaining groups are in the triage file.
 
 ## Risks
 

@@ -867,8 +867,7 @@ object RuleCheck {
   private def constantValue(facts: ModuleFacts, id: Int): Long = facts.definition(id) match {
     case Instruction.Constant(_, _, value) =>
       Operand.unsigned(value) | (if (value.words.length > 1) value.words(1).toUnsigned.toLong << 32 else 0L)
-    case Instruction.ConstantNull(_, _) => 0L
-    case _                              => 0L
+    case _ => 0L
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
