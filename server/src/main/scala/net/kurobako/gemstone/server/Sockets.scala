@@ -88,7 +88,7 @@ object Sockets {
           Files.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS).fileKey(),
           owner
         )
-      else created
+      else created && !Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
 
     def close(): Unit = if (closed.compareAndSet(false, true)) {
       try listener.close()
