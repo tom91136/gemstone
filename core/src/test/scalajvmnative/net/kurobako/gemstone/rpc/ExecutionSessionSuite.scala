@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import net.kurobako.gemstone.PlatformPageSize
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
@@ -23,6 +24,7 @@ import scala.util.Using
 
 class ExecutionSessionSuite extends Suite {
   private val encoding = ProgramEncoding.PTXText
+  private val page     = PlatformPageSize.bytes
 
   private type Execute = (KernelTask, AddressSpace, Event => Either[Fault, Unit]) => Either[Fault, Unit]
 
@@ -303,10 +305,10 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("a refused host mirror page fails only its completion while another session keeps running") {
-    val budget = MemoryBudget(4616L)
+    val budget = MemoryBudget(page + page / 8 + 8L)
     val greedy = TestBackend((_, memory, _) =>
-      memory.write(GuestAddress(0x1000L), Vec.fill(4096)(1.toByte))
-        .flatMap(_ => memory.write(GuestAddress(0x2000L), Vec.fill(4096)(2.toByte)))
+      memory.write(GuestAddress(page.toLong), Vec.fill(page)(1.toByte))
+        .flatMap(_ => memory.write(GuestAddress(2L * page), Vec.fill(page)(2.toByte)))
     )
     Using.resource(WorkerPool(2)) { workers =>
       Using.resources(
@@ -342,10 +344,10 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("a refused page in a host memory reply ends the reading completion and returns its charge") {
-    val budget    = MemoryBudget(4608L)
+    val budget    = MemoryBudget(page + page / 8)
     val firstPage = AtomicBoolean(true)
     val backend   = TestBackend { (_, memory, _) =>
-      val at = if (firstPage.getAndSet(false)) 0x1ff8L else 0x1000L
+      val at = if (firstPage.getAndSet(false)) 2L * page - 8L else page.toLong
       memory.read(GuestAddress(at), 16).map(_ => ())
     }
     Using.resource(WorkerPool(2)) { workers =>
@@ -362,8 +364,8 @@ class ExecutionSessionSuite extends Suite {
         val program    = service.load(encoding, Vec[Byte](1)).toOption.get
         val completion = service.launch(program, task("read")).toOption.get
         val batch      = service.pollHostMemory(completion).toOption.get
-        assertEquals(batch.reads.map(_.address.raw), Vec(0x1000L))
-        assertEquals(batch.reads.map(_.size.raw), Vec(8192L))
+        assertEquals(batch.reads.map(_.address.raw), Vec(page.toLong))
+        assertEquals(batch.reads.map(_.size.raw), Vec(2L * page))
         val supplied = service.supplyHostMemory(
           completion,
           batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(1.toByte)))
@@ -392,17 +394,17 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("a completion released after a refused reply leaves no charge behind") {
-    val budget  = MemoryBudget(4616L)
+    val budget  = MemoryBudget(page + page / 8 + 8L)
     val after   = CountDownLatch(1)
     val done    = CountDownLatch(1)
     val refused = AtomicBoolean()
     Using.resource(WorkerPool(4)) { workers =>
       val backend = TestBackend { (_, memory, _) =>
         workers.parallelFor(2L) { lane =>
-          if (lane == 0) memory.read(GuestAddress(0x1ff8L), 16).map(_ => ())
+          if (lane == 0) memory.read(GuestAddress(2L * page - 8L), 16).map(_ => ())
           else {
             if (!after.await(60L, TimeUnit.SECONDS)) throw IllegalStateException("release did not happen")
-            try memory.write(GuestAddress(0x3000L), Vec.fill(8)(1.toByte))
+            try memory.write(GuestAddress(3L * page), Vec.fill(8)(1.toByte))
             catch { case _: GuestMemoryExhausted => refused.set(true); Right(()) }
             finally done.countDown()
           }
