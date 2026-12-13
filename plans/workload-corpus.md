@@ -301,6 +301,8 @@ Step 5 (seeded runs):
 - Race lines, deduplicated over schedules: `ccsd-trpdrv_hip` 3200, `minisweep_hip` 34, `amgmk_hip` 8, `segsort_hip` 8, `bh_hip` 6, `attention_hip` 2, plus `atomicPerf_hip` and `linearprobing_hip` in the reruns. All name a kernel of the program and none names a vendor module.
 - The heap probe (`pns_hip` alone, jobs=4, 26G): the fixed order without checks passes in 129 s; with `--seed random:1` the fixed order fails at 181.7 s and random:1 at 207.9 s with GC overhead at a full 26.6G heap. The histogram at 7G is dominated by `GlobalRaceShadow$SyncVar` (7.22M), `$Published` and `$Clock` (14.44M each) and their `LongMap` arrays, about 1.5 KiB per synchronized address. This is a defect of the race shadow's unbounded per-address clock map, not of the seeded schedule.
 
+- The shared NVIDIA interpreter's rate (2026-12-13, bc250, one worker thread, counts from one recorded launch): a PTX integer loop runs at 130 ns per warp issue (4.0 ns per lane instruction), a shared-memory loop at 244 ns (7.6), a vector add at 390 ns (12.2) and the globalToShmemAsyncCopy GEMM (sm_89 cubin, 16 blocks) at 815 ns (25.5). Two candidate fixes, trimming lane masks to their used words and removing the Long and Option boxing from the lane read path, moved the cases by under 5% each (the boxing by 1.8% on the GEMM, 2.4% on the shared case), so neither was kept: the rate is the same before and after. The cost is spread over the per-lane register and predicate accesses of the lane loop (61.5% of GEMM samples) rather than one repeated waste, so the next step is the flat register file design, not a fix.
+
 ## Risks to confirm
 
 - HIP, SYCL, and OpenMP build times, measured rather than extrapolated from the CUDA count.
