@@ -30,7 +30,10 @@ class MethodSizeCheck(owners: Class[?]*) extends Suite {
         .drop(segments).next()
     Using.resource(Files.walk(root.resolve(owner.getPackageName.replace('.', '/'))))(
       _.toList.asScala.view.filter(_.toString.endsWith(".class"))
-        .map(file => root.relativize(file).toString.stripSuffix(".class").replace('/', '.') -> file)
+        .map { file =>
+          val relative = root.relativize(file)
+          (0 until relative.getNameCount).map(relative.getName).mkString(".").stripSuffix(".class") -> file
+        }
         .filterNot((name, _) => excluded(name.split('.').last.takeWhile(_ != '$'))).toVector
     )
   }
