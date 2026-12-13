@@ -29,9 +29,21 @@ object Transport {
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     override def toString: String = this match {
       case Tcp(host, port) => URI("tcp", null, host, port.raw, null, null, null).toASCIIString
-      case Unix(path)      => URI("unix", "", path.toAbsolutePath.toString, null).toASCIIString
+      case Unix(path)      => URI("unix", "", uriPath(path), null).toASCIIString
     }
   }
+
+  /** A host path as a rooted URI path: '/' separators, one leading slash. */
+  private def uriPath(path: Path): String = {
+    val text = path.toAbsolutePath.toString.replace(java.io.File.separatorChar, '/')
+    if (text.startsWith("/")) text else s"/$text"
+  }
+
+  /** A URI path as the host file system names it: on Windows the root slash sits before the drive letter. */
+  private def hostPath(path: String): String =
+    if (java.io.File.separatorChar == '\\' && path.length > 2 && path.startsWith("/") && path.charAt(2) == ':')
+      path.drop(1)
+    else path
 
   object Bind {
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
@@ -51,7 +63,7 @@ object Transport {
             .left.map(_ => s"invalid endpoint '$value': TCP endpoint requires a host and port")
         case "unix" =>
           require(Option(uri.getRawAuthority).forall(_.isEmpty), "Unix endpoint must not contain a host")
-          paths.parse("Unix endpoint", Option(uri.getPath).getOrElse(""))
+          paths.parse("Unix endpoint", hostPath(Option(uri.getPath).getOrElse("")))
             .filterOrElse(_.isAbsolute, "Unix endpoint requires an absolute path")
             .map(Unix(_))
             .left.map(error => s"invalid endpoint '$value': $error")
