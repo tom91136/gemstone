@@ -5,6 +5,5 @@ private object host {
 
   def availableThreads: Long = sys.runtime.availableProcessors()
 
-  def windows: Boolean =
-    System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).startsWith("windows")
+  def windows: Boolean = System.getProperty("os.name").startsWith("Windows")
 }
