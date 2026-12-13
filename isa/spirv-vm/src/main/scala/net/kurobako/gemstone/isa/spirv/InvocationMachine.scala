@@ -266,7 +266,17 @@ private object InvocationMachine {
     if (pauseReturn(execution)) Done
     else {
       finishFragmentReturn(execution)
-      execution.values.get(value) match {
+      val values = execution.values
+      if (values.program.scalarSlot(value)) {
+        val returned = values.scalars(value)
+        execution.calls.removeLastOption() match {
+          case None        => Left(Fault.InvalidRequest("SPIR-V entry point returned a value"))
+          case Some(frame) =>
+            resume(execution, frame)
+            values.updateScalar(frame.destination, frame.resultType, returned)
+            Done
+        }
+      } else values.get(value) match {
         case None           => Left(undefined(value))
         case Some(returned) =>
           execution.calls.removeLastOption() match {
