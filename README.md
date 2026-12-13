@@ -241,7 +241,15 @@ them from the generated `benchmarkFixtures.scala`. Samples emit `gemstone-benchm
 ```console
 sbt 'server/run disassemble --isa spirv|ptx|amdgpu|sass [--target gfx<n>|sm_<n>] [--wave-size 32|64] [--section <name>] [--output <file>] <input>'
 sbt 'server/run assemble --isa spirv|ptx|amdgpu|sass [--target gfx<n>|sm_<n>] [--wave-size 32|64] --output <file> <input>'
+sbt 'server/run validate [--checks compatible|strict] [--target universal|opencl|opencl-library|vulkan|vulkan-graphics] <module.spv>...'
 ```
 
 `--target` is required for AMDGPU and SASS; `--wave-size` applies to AMDGPU only; `--section` disassembles an ELF or
 cubin section for AMDGPU and SASS. SASS round-trips exact bytes; PTX assembly emits canonical text.
+
+`validate` checks SPIR-V modules with Gemstone's own rules and prints each finding with the instruction and the
+specification sentence it breaks, followed by one summary per input (accepted, accepted with warnings, incomplete, or
+rejected). It reads files or standard input for `-`, exits 0 when every module is accepted, 1 when one is rejected or
+cannot be judged completely, and 2 when one cannot be read or decoded; the compatible policy is the default and
+reports rule violations as warnings, `--checks strict` rejects them, and `--target` overrides the environment inferred
+from the entry points.

@@ -32,6 +32,16 @@ object CLI {
     DevicePreset.all.find(_.name == name).toRight(s"unknown device preset $name").toValidatedNel
   )
 
+  private given Argument[spirv.Validation.Policy] = Argument.from("compatible or strict")(value =>
+    spirv.Validation.Policy.values.find(_.toString.equalsIgnoreCase(value))
+      .toRight(s"unknown validation policy '$value': expected compatible or strict").toValidatedNel
+  )
+
+  private given Argument[Validate.Target] =
+    Argument.from("opencl, opencl-library, vulkan, vulkan-graphics, or universal")(value =>
+      Validate.Target.parse(value).toValidatedNel
+    )
+
   private def invoke(tokens: List[String]): Either[String, (Launch.Executable, Vec[Launch.Argument])] = for {
     executable <- tokens.head.refine[Launch.Executable]
       .leftMap(_ => "command executable must be non-empty and contain no NUL characters")
@@ -100,6 +110,7 @@ object CLI {
     case Run(options: Launch.Options)
     case Assemble(format: Assembly.Format, input: Path, output: Path)
     case Disassemble(format: Assembly.Format, input: Path, output: Option[Path], section: Option[String])
+    case ValidateModules(options: Validate.Options)
   }
 
   private lazy val formatOption = (
@@ -148,7 +159,16 @@ object CLI {
     }
   }
 
-  private lazy val archive      = Opts.argument[Path]("archive")
+  private lazy val archive         = Opts.argument[Path]("archive")
+  private lazy val validateOptions = (
+    Opts.option[spirv.Validation.Policy]("checks", help = "Validation policy: compatible (default) or strict")
+      .withDefault(spirv.Validation.Policy.Compatible),
+    Opts.option[Validate.Target](
+      "target",
+      help = "Validation environment: universal (default), opencl, opencl-library, vulkan, or vulkan-graphics"
+    ).withDefault(Validate.Target.Universal),
+    Opts.arguments[String]("module").map(values => Vec.from(values.toList))
+  ).mapN(Validate.Options.apply)
   private lazy val serveOptions = (
     Opts.option[Bind](
       "listen",
@@ -169,7 +189,10 @@ object CLI {
           .map(Action.Shutdown(_))
       ),
       Command("assemble", "Assemble text into an ISA image")(assembleOptions),
-      Command("disassemble", "Print an ISA image as canonical assembly")(disassembleOptions)
+      Command("disassemble", "Print an ISA image as canonical assembly")(disassembleOptions),
+      Command("validate", "Check SPIR-V modules against the specification")(
+        validateOptions.map(Action.ValidateModules(_))
+      )
     )
   )
 
@@ -193,6 +216,9 @@ object CLI {
             case Action.Serve(bind, endpointFile, record)           => serve(bind, endpointFile, record)
             case Action.Assemble(format, input, output)             => assemble(format, input, output)
             case Action.Disassemble(format, input, output, section) => disassemble(format, input, output, section)
+            case Action.ValidateModules(options)                    =>
+              val status = Validate.run(options, Validate.standardInput, Console.out, Console.err)
+              if (status != 0) sys.exit(status)
           }
         catch {
           case NonFatal(error) => Console.err.println(s"gemstone: ${throwables.detail(error)}"); sys.exit(86)
