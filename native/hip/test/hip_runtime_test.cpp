@@ -1385,6 +1385,35 @@ TEST_CASE("HIP bundle selection accepts only the canonical image of an ISA famil
   }
 }
 
+TEST_CASE("HIP bundle selection prefers a specific image and falls back to the family generic", "[hip]") {
+  gemstone_test::RpcFixture fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1036");
+  const auto specific = gemstone::hsa::test::codeObjectFixture(1, true, true);
+  auto generic = specific;
+  generic.push_back(0);
+  {
+    const auto bundle = offloadBundle({{"gfx10-3-generic", generic}, {"gfx1036", specific}});
+    hipModule_t module = nullptr;
+    REQUIRE((hipModuleLoadData(&module, bundle.data()) == hipSuccess));
+    CHECK((fixture.lastProgramImage() == specific));
+    REQUIRE((hipModuleUnload(module) == hipSuccess));
+  }
+  {
+    const auto bundle = offloadBundle({{"gfx10-3-generic", generic}});
+    hipModule_t module = nullptr;
+    REQUIRE((hipModuleLoadData(&module, bundle.data()) == hipSuccess));
+    CHECK((fixture.lastProgramImage() == generic));
+    REQUIRE((hipModuleUnload(module) == hipSuccess));
+  }
+  {
+    const auto bundle = offloadBundle({{"gfx11-generic", generic}});
+    hipModule_t module = nullptr;
+    CHECK((hipModuleLoadData(&module, bundle.data()) == hipErrorInvalidImage));
+    CHECK((module == nullptr));
+  }
+}
+
 TEST_CASE("HIP symbol address and size resolve a registered device variable", "[hip]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

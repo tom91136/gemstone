@@ -184,6 +184,22 @@ TEST_CASE("HSA agent wave size follows the processor while legacy calling conven
   REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
 }
 
+TEST_CASE("HSA ISA names accept the generic processor of the agent", "[hsa]") {
+  gemstone_test::RpcFixture const fixture;
+  gemstone_test::RpcEnvironment const environment(fixture);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1036");
+  REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
+  hsa_isa_t isa{};
+  CHECK((hsa_isa_from_name("amdgcn-amd-amdhsa--gfx1036", &isa) == HSA_STATUS_SUCCESS));
+  CHECK((hsa_isa_from_name("amdgcn-amd-amdhsa--gfx10-3-generic", &isa) == HSA_STATUS_SUCCESS));
+  CHECK((hsa_isa_from_name("amdgcn-amd-amdhsa--gfx11-generic", &isa) == HSA_STATUS_ERROR_INVALID_ISA_NAME));
+  {
+    const gemstone_test::Environment gfx908(gemstone::environment::TargetArch, "gfx908");
+    CHECK((hsa_isa_from_name("amdgcn-amd-amdhsa--gfx9-generic", &isa) == HSA_STATUS_ERROR_INVALID_ISA_NAME));
+  }
+  REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
+}
+
 TEST_CASE("HSA system paging ISA feature", "[hsa]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

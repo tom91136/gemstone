@@ -67,6 +67,7 @@
 #include <gemstone/trace.hpp>
 #include <gemstone/zstd.hpp>
 
+#include <amdgpu_generic_families.hpp>
 #include <bundle_families.hpp>
 #include <environment_keys.hpp>
 
@@ -579,7 +580,7 @@ bool decompressBundle(const uint8_t *compressed, std::vector<uint8_t> &decompres
   return gemstone::decompressZstd(decompressed, compressed + CompressedBundleHeaderV3Size, compressedSize, outputSize);
 }
 
-bool bundleTargetCompatible(const std::string &triple);
+int bundleTargetRank(const std::string &triple);
 
 // HIP fat binaries may contain several AMDGPU images, and the host ROCr agent
 // is not necessarily the agent represented by this provider, so selection
@@ -623,12 +624,17 @@ bool selectBundle(const void *fatbin, const void **image, size_t *imageSize, std
     cursor += static_cast<size_t>(tripleSize);
   }
   const Entry *target = nullptr;
+  int bestRank = -1;
   for (const auto &entry : entries) {
     if (!(entry.triple ^ contains_slice("amdgcn")) && !(entry.triple ^ contains_slice("amdhsa"))) continue;
     if (entry.offset == 0 || entry.size == 0 || entry.offset > std::numeric_limits<size_t>::max()
         || entry.size > std::numeric_limits<size_t>::max() - static_cast<size_t>(entry.offset))
       return false;
-    if (bundleTargetCompatible(entry.triple)) target = &entry;
+    const int rank = bundleTargetRank(entry.triple);
+    if (rank >= 0 && rank >= bestRank) {
+      target = &entry;
+      bestRank = rank;
+    }
   }
   // Never run an image for a different virtual target. A fallback would make
   // a matrix case appear to work while executing another generation's ISA.
@@ -649,12 +655,16 @@ bool imageIsElf(const void *image) {
 // is exposed as a later ASIC variant (gfx1036).  These variants share the
 // decoder/execution profile; accept the canonical family image while still
 // rejecting a genuinely different generation.
-bool bundleTargetCompatible(const std::string &triple) {
+int bundleTargetRank(const std::string &triple) {
   const std::string target = gemstone::hsa::targetArch();
-  if (triple ^ contains_slice(target)) return true;
+  if (triple ^ contains_slice(target)) return 2;
+  const std::string generic(gemstone::amdgpu::genericName(target));
+  if (!generic.empty() && (triple ^ contains_slice(generic))) return 1;
   return gemstone::hip::bundleFamilies ^ exists([&](const gemstone::hip::BundleFamily &family) {
            return (target ^ starts_with(family.prefix)) && (triple ^ contains_slice(family.canonical));
-         });
+         })
+             ? 0
+             : -1;
 }
 
 std::shared_ptr<Module> findModule(void **token) {

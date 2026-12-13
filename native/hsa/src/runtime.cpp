@@ -52,6 +52,7 @@
 #include "connection.hpp"
 #include "transfer.hpp"
 #include <address_layout.hpp>
+#include <amdgpu_generic_families.hpp>
 #include <environment_keys.hpp>
 #include <sys/stat.h>
 
@@ -346,9 +347,11 @@ void traceLoaderSymbol(const char *operation, uint64_t executable, const char *n
 bool isRequestedIsa(const char *name) {
   if (!name) return false;
   const std::string requested(name);
+  const std::string base = requested.substr(0, requested.find(':'));
   const std::string target = gemstone::hsa::targetArch();
-  return requested == std::string("amdgcn-amd-amdhsa--") + target || requested == std::string("AMD:AMDGPU:") + target
-         || requested == std::string("AMD:") + target;
+  const std::string hsaPrefix = "amdgcn-amd-amdhsa--";
+  if (base == hsaPrefix + target || base == std::string("AMD:AMDGPU:") + target || base == std::string("AMD:") + target) return true;
+  return base.starts_with(hsaPrefix) && gemstone::amdgpu::isGenericMember(std::string_view(base).substr(hsaPrefix.size()), target);
 }
 
 std::shared_ptr<Signal> findSignal(RuntimeState &runtime, hsa_signal_t signal) {

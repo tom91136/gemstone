@@ -90,6 +90,8 @@ object Codegen {
     GenerateTargetLimits.main(Array(path("native/generated")))
     announce(GenerateDevicePresets)
     GenerateDevicePresets.main(Array(path("native/generated")))
+    announce(GenerateAMDGPUGenericFamilies)
+    GenerateAMDGPUGenericFamilies.main(Array(path("native/generated")))
 
     val ptx = s"${prepare(root, References.PTX).resolve("nvidia/ptx/index.html")}"
     announce(GeneratePTXISA)
