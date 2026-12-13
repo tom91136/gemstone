@@ -210,7 +210,7 @@ enum Predicate derives CanEqual {
     case OneOf(values)        => s"one of ${values.mkString(", ")}"
     case All(predicates)      => predicates.map(_.describe).mkString(" and ")
     case AnyOf(predicates)    => predicates.map(_.describe).mkString(" or ")
-    case HasCapability(value) => s"capability $value"
+    case HasCapability(value) => s"capability ${RequirementCheck.capabilityName(value.toInt)}"
     case HasExtension(name)   => s"extension $name"
     case Relates(_, right, aspect, equal) =>
       s"${if (equal) "the same" else "a different"} ${aspect.description} as ${right.description}"
@@ -222,7 +222,7 @@ enum Predicate derives CanEqual {
     case PointerStorageClass(values) =>
       s"a pointer to storage class ${values.mkString(" or ")}"
     case StorageClassIs(values)         => s"storage class ${values.mkString(" or ")}"
-    case NotOneOf(values)               => s"none of ${values.mkString(", ")}"
+    case NotOneOf(values)               => s"${if (values.size == 1) "not" else "none of"} ${values.mkString(", ")}"
     case Relation(relation)             => relation.describe
     case Walk(walk)                     => walk.describe
     case FixedSize                      => "a type with fixed size"

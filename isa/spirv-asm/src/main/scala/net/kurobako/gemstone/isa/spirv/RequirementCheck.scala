@@ -24,8 +24,10 @@ private[spirv] object RequirementCheck {
 
   private def detail(value: String): NonEmpty[String] = value.unsafe[NonEmpty[String]]
 
+  def capabilityName(value: Int): String = capabilityNames.getOrElse(value, value.toString)
+
   private def capabilityList(values: Vec[Int]): String =
-    values.map(value => capabilityNames.getOrElse(value, value.toString)).mkString(" or ")
+    values.map(capabilityName).mkString(" or ")
 
   private def versionText(value: Int): String = s"${value / 256}.${value % 256}"
 

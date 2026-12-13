@@ -30,7 +30,11 @@ class ModelSuite extends Suite {
   test("SPIR-V operands state the constraint the table places on them") {
     assertEquals(
       entry(SPIRVModel, None, "OpTypeVector").forms.head.operands.map(_.detail),
-      Vec("Id", "Id, must be a scalar type", "Literal, must be one of 2, 3, 4, 8, 16")
+      Vec(
+        "Id",
+        "Id, must be a scalar type",
+        "Literal, must be one of 2, 3, 4, 8, 16 or capability LongVectorEXT and not 0"
+      )
     )
     val scope = entry(SPIRVModel, None, "OpControlBarrier").forms.head.operands.head
     assertEquals(scope.domain.map(_.summary), Some("Scope"))
