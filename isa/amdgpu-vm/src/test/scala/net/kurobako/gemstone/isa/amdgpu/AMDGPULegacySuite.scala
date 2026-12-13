@@ -348,6 +348,14 @@ class AMDGPULegacySuite extends Suite {
         Vec(100L, 7L, 100L, 100L)
       )
     }
+    test(s"$target v_writelane_b32 writes the lane an SGPR names") {
+      // s_mov_b32 s1, 1; v_writelane_b32 v4, 7, s1
+      val code = octets(0x81, 0x03, 0x81, 0xbe, 0x87, 0x02, 0x08, 0x04)
+      assertEquals(
+        laneResults(target, Vec.fill(4)(Vec(0L, 0L, 100L)), program(target, code), 4, wave32 = false),
+        Vec(100L, 7L, 100L, 100L)
+      )
+    }
   }
 
   // legacy.cl, from clang -x cl -cl-std=CL1.2 -target amdgcn-amd-amdhsa -mcpu=<target> -nogpulib -O2 -S -emit-llvm
