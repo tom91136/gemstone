@@ -81,6 +81,28 @@ class BarrierSuite extends Suite {
     )
   }
 
+  test("a workgroup barrier does not wait for lanes parked at a convergence barrier") {
+    check(
+      89,
+      """S2R R0, SR_TID.X
+        |ISETP.GE.U32.AND P0, PT, R0, 4, PT
+        |MOV R1, RZ
+        |BSSY B0, 0xe0
+        |@P0 BRA 0xd0
+        |BAR.SYNC 0
+        |IADD3 R1, R1, 1, RZ
+        |ISETP.LT.U32.AND P1, PT, R1, 3, PT
+        |@P1 BRA 0x50
+        |LDC.64 R2, c[0x0][0x160]
+        |IMAD.WIDE.U32 R2, R0, 4, R2
+        |STG.E [R2.64], R0
+        |EXIT
+        |BSYNC B0
+        |EXIT""".stripMargin,
+      Vec(0, 1, 2, 3, 0, 0, 0, 0)
+    )
+  }
+
   test("SASS barrier IDs reject values that would wrap during Int conversion") {
     Vec(("BAR.SYNC", "3"), ("BAR.RED.OR.DEFER_BLOCKING", "3, P0")).foreach { (opcode, valid) =>
       assert(program(86, s"$opcode $valid").lower().isRight, s"$opcode $valid")

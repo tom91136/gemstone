@@ -276,18 +276,15 @@ st.global.v4.f32 [%cp],${registers("c", 4)};
     }
   }
 
-  test("a warp collective whose other lanes wait at a barrier deadlocks") {
+  test("a warp collective over ldmatrix completes while other lanes wait at a barrier") {
     val text = source("""
-setp.lt.u32 %skip,%lane,16;
-@%skip bra COLLECTIVE;
-bar.sync 0;
-COLLECTIVE:
-ldmatrix.sync.aligned.m8n8.x1.shared.b16 {%a0},[tile];
+ setp.lt.u32 %skip,%lane,16;
+ @%skip bra COLLECTIVE;
+ bar.sync 0;
+ COLLECTIVE:
+ ldmatrix.sync.aligned.m8n8.x1.shared.b16 {%a0},[tile];
 """)
-    assert(run(text, DeviceMemory(4)).left.exists {
-      case fault @ Fault.Hang(_) => fault.message.contains("deadlocked")
-      case _                     => false
-    })
+    assertEquals(run(text, DeviceMemory(4)), Right(()))
   }
 
   test("tensor lowering rejects wrong fragment sizes and unsupported qualifiers") {

@@ -1221,11 +1221,18 @@ private[isa] object VMInterpreter {
     private def livePart(base: WorkgroupLane.WarpBase, frame: VMFrame, members: Long): Long =
       (members & 0xffffffffL) & frame.live.warpBits(base.raw) & live.warpBits(base.raw)
 
+    private def convergingLanes: VMLaneMask = if (barrierMasks.isEmpty) VMLaneMask.Empty
+    else
+      barrierMasks.foldLeft(VMLaneMask.Empty) {
+        case (bits, (BarrierKey.Convergence(_, _, _), arrived)) => bits.union(arrived)
+        case (bits, _)                                          => bits
+      }
+
     private def expected(key: BarrierKey): VMLaneMask = {
       def warp(base: WorkgroupLane.WarpBase, frame: VMFrame, members: Long): VMLaneMask =
         VMLaneMask.ofWarp(base.raw, livePart(base, frame, members))
       key match {
-        case BarrierKey.Workgroup(_)                    => live
+        case BarrierKey.Workgroup(_)                    => live.subtract(convergingLanes)
         case BarrierKey.Warp(base, _, frame, members)   => warp(base, frame, members & ~converging(frame, base.raw))
         case BarrierKey.Convergence(base, token, frame) =>
           warp(base, frame, workgroup.convergenceMask(base, token))
