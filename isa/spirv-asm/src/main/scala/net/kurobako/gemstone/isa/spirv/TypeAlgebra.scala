@@ -75,6 +75,7 @@ enum TypeClass derives CanEqual {
           this match {
             case Opaque(opcode) => opcode == actual
             case Composite      => actual != "OpTypeOpaque"
+            case Void           => false
             case _              => true
           }
         case _ =>

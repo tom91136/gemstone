@@ -242,4 +242,36 @@ class TypeRulesSuite extends Suite {
       Vec("OpCompositeConstruct.IdResultType.Type")
     )
   }
+
+  test("a queue type is a function parameter type") {
+    val module = assemble(
+      """OpCapability Kernel
+        |OpCapability Pipes
+        |OpMemoryModel Physical64 OpenCL
+        |%void = OpTypeVoid
+        |%queue = OpTypeQueue
+        |%fn = OpTypeFunction %void %queue
+        |""".stripMargin
+    )
+    assertEquals(broken(module), Vec.empty[String])
+  }
+
+  test("a pointer type is a pointer for OpSizeOf") {
+    val module = assemble(
+      """OpCapability Shader
+        |OpCapability Addresses
+        |OpMemoryModel Logical GLSL450
+        |%void = OpTypeVoid
+        |%uint = OpTypeInt 32 0
+        |%ptr = OpTypePointer CrossWorkgroup %uint
+        |%fn = OpTypeFunction %void
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |%size = OpSizeOf %uint %ptr
+        |OpReturn
+        |OpFunctionEnd
+        |""".stripMargin
+    )
+    assertEquals(broken(module), Vec.empty[String])
+  }
 }

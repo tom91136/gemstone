@@ -216,14 +216,14 @@ object RuleCheck {
         if (declaration == null) Truth.Unknown
         else truth(opcodes.contains(declaration.definition.opcode.raw))
       case Predicate.ValueOf(classes) =>
-        val value = facts.definition(Operand.id(instruction.operands(position)))
-        if (value == null) Truth.Unknown
-        else {
-          val typeId = resultTypeOf(value)
-          if (typeId <= 0) Truth.False
-          else if (facts.definition(typeId) == null) Truth.Unknown
-          else truth(anyMatches(classes, facts.typeOf(typeId), facts))
-        }
+        val operand = instruction.operands(position)
+        val id      = Operand.id(operand)
+        if (facts.definition(id) == null) Truth.Unknown
+        else
+          denotedType(facts, operand) match {
+            case SPIRVType.Unknown => Truth.Unknown
+            case tpe               => truth(anyMatches(classes, tpe, facts))
+          }
       case Predicate.TypeOf(classes) =>
         val id = Operand.id(instruction.operands(position))
         if (facts.definition(id) == null) Truth.Unknown

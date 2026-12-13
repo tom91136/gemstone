@@ -754,8 +754,9 @@ private[spirv] object ModuleFacts {
       SPIRVType.Function(Operand.id(result), parameters.map(Operand.id))
     case other =>
       val declares =
-        InstructionRequirements.all.get(other.definition.opcodeNumber.toInt).exists(_.grammarClass ==
-          "Type-Declaration")
+        other.definition.opcode.raw.startsWith("OpType") ||
+          InstructionRequirements.all.get(other.definition.opcodeNumber.toInt).exists(_.grammarClass ==
+            "Type-Declaration")
       if (declares) SPIRVType.Opaque(other.definition.opcode.raw) else SPIRVType.Unknown
   }
 }
