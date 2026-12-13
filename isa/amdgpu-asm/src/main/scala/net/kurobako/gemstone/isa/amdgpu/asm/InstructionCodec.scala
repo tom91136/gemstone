@@ -865,7 +865,8 @@ private[amdgpu] object InstructionCodec {
           case Operand.SpecialRegister("null") if info.kind == OperandKind.SREG_NONULL                     => None
           case Operand.SpecialRegister("vcc" | "vcc_lo" | "vcc_hi") if info.kind == OperandKind.SREG_NOVCC => None
           case _ if scalarRegister(info.kind) || info.kind == OperandKind.SRC_VGPR_OR_INLINE               =>
-            val source = SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource
+            val source = SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource ||
+              info.kind.isScalarSource
             OperandCodec.encode(
               operand,
               info.copy(field = Some(if (source) EncodingField.SSRC0 else EncodingField.SDST)),
@@ -1132,7 +1133,10 @@ private[amdgpu] object InstructionCodec {
                 ) 32
                 else info.bits,
               field = Some(
-                if (SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource) EncodingField.SSRC0
+                if (
+                  SourceFields(field) || field == EncodingField.SOFFSET || info.kind.isSource ||
+                  info.kind.isScalarSource
+                ) EncodingField.SSRC0
                 else EncodingField.SDST
               )
             ),
