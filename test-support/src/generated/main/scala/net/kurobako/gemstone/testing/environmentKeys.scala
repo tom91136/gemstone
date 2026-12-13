@@ -29,6 +29,7 @@ private object environmentKeys {
   val OpenclLlvmLinkExe: String = "GEMSTONE_OPENCL_LLVM_LINK_EXE"
   val OpenclLlvmSpirvExe: String = "GEMSTONE_OPENCL_LLVM_SPIRV_EXE"
   val OpenclScanBufferPointersOn: String = "GEMSTONE_OPENCL_SCAN_BUFFER_POINTERS_ON"
+  val PrebuiltMemoryFixtures: String = "GEMSTONE_PREBUILT_MEMORY_FIXTURES"
   val ProfileName: String = "GEMSTONE_PROFILE_NAME"
   val RecordFile: String = "GEMSTONE_RECORD_FILE"
   val RpcClientId: String = "GEMSTONE_RPC_CLIENT_ID"

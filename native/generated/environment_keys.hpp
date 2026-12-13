@@ -31,6 +31,7 @@ inline constexpr char OpenclCompilerExe[] = "GEMSTONE_OPENCL_COMPILER_EXE";
 inline constexpr char OpenclLlvmLinkExe[] = "GEMSTONE_OPENCL_LLVM_LINK_EXE";
 inline constexpr char OpenclLlvmSpirvExe[] = "GEMSTONE_OPENCL_LLVM_SPIRV_EXE";
 inline constexpr char OpenclScanBufferPointersOn[] = "GEMSTONE_OPENCL_SCAN_BUFFER_POINTERS_ON";
+inline constexpr char PrebuiltMemoryFixtures[] = "GEMSTONE_PREBUILT_MEMORY_FIXTURES";
 inline constexpr char ProfileName[] = "GEMSTONE_PROFILE_NAME";
 inline constexpr char RecordFile[] = "GEMSTONE_RECORD_FILE";
 inline constexpr char RpcClientId[] = "GEMSTONE_RPC_CLIENT_ID";
