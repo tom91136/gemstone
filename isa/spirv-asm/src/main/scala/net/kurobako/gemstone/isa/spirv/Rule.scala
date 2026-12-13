@@ -118,6 +118,7 @@ enum Predicate derives CanEqual {
   case ScalarComponent
   case WholeBytes
   case OneOf(values: Vec[Long])
+  case EnumerantParameters(ids: Boolean)
   case All(predicates: Vec[Predicate])
   case AnyOf(predicates: Vec[Predicate])
   case HasCapability(capability: Long)
@@ -199,19 +200,22 @@ enum Predicate derives CanEqual {
   case ArgumentMatchesFunction(function: Int, argumentsFrom: Int)
 
   def describe: String = this match {
-    case IsType               => "a type"
-    case Declares(opcodes)    => if (opcodes.size == 1) s"an ${opcodes.head}" else s"one of ${opcodes.mkString(", ")}"
-    case ValueOf(classes)     => s"a ${classes.map(_.valueDescription).mkString(" or ")} value"
-    case TypeOf(classes)      => s"a ${classes.map(_.typeDescription).mkString(" or ")} type"
-    case Scope                => "a 32-bit integer naming a Scope"
-    case MemorySemantics      => "a 32-bit integer naming MemorySemantics"
-    case ScalarComponent      => "a scalar type"
-    case WholeBytes           => "a whole number of bytes"
-    case OneOf(values)        => s"one of ${values.mkString(", ")}"
-    case All(predicates)      => predicates.map(_.describe).mkString(" and ")
-    case AnyOf(predicates)    => predicates.map(_.describe).mkString(" or ")
-    case HasCapability(value) => s"capability ${RequirementCheck.capabilityName(value.toInt)}"
-    case HasExtension(name)   => s"extension $name"
+    case IsType            => "a type"
+    case Declares(opcodes) => if (opcodes.size == 1) s"an ${opcodes.head}" else s"one of ${opcodes.mkString(", ")}"
+    case ValueOf(classes)  => s"a ${classes.map(_.valueDescription).mkString(" or ")} value"
+    case TypeOf(classes)   => s"a ${classes.map(_.typeDescription).mkString(" or ")} type"
+    case Scope             => "a 32-bit integer naming a Scope"
+    case MemorySemantics   => "a 32-bit integer naming MemorySemantics"
+    case ScalarComponent   => "a scalar type"
+    case WholeBytes        => "a whole number of bytes"
+    case OneOf(values)     => s"one of ${values.mkString(", ")}"
+    case EnumerantParameters(ids) =>
+      if (ids) "an enumerant whose extra operands are <id> operands"
+      else "an enumerant whose extra operands are not <id> operands"
+    case All(predicates)                  => predicates.map(_.describe).mkString(" and ")
+    case AnyOf(predicates)                => predicates.map(_.describe).mkString(" or ")
+    case HasCapability(value)             => s"capability ${RequirementCheck.capabilityName(value.toInt)}"
+    case HasExtension(name)               => s"extension $name"
     case Relates(_, right, aspect, equal) =>
       s"${if (equal) "the same" else "a different"} ${aspect.description} as ${right.description}"
     case AtLeast(_, right, aspect)           => s"at least the ${aspect.description} of ${right.description}"

@@ -7032,6 +7032,20 @@ object RuleTable {
       Predicate.IsEntryPoint,
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.5 Mode-Setting Instructions, OpExecutionModeId: \"Entry Point must be the Entry Point <id> operand of an OpEntryPoint instruction.\""
+    ),
+    Rule(
+      "OpExecutionMode.Mode",
+      Rule.Target.Operand("OpExecutionMode", 1, "Mode", OperandQuantifier.One),
+      Predicate.EnumerantParameters(ids = false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.5 Mode-Setting Instructions, OpExecutionMode: \"This instruction is only valid if the Mode operand is an execution mode that takes no Extra Operands, or takes Extra Operands that are not <id> operands.\""
+    ),
+    Rule(
+      "OpExecutionModeId.Mode",
+      Rule.Target.Operand("OpExecutionModeId", 1, "Mode", OperandQuantifier.One),
+      Predicate.EnumerantParameters(ids = true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.5 Mode-Setting Instructions, OpExecutionModeId: \"This instruction is only valid if the Mode operand is an execution mode that takes Extra Operands that are <id> operands. Otherwise, use OpExecutionMode.\""
     )
   )
 

@@ -247,8 +247,9 @@ object RuleCheck {
       case Predicate.WholeBytes =>
         val width = Operand.unsigned(instruction.operands(position))
         truth(width > 0L && width % 8L == 0L)
-      case Predicate.OneOf(values)   => truth(values.contains(Operand.unsigned(instruction.operands(position))))
-      case Predicate.All(predicates) =>
+      case Predicate.OneOf(values) => truth(values.contains(Operand.unsigned(instruction.operands(position))))
+      case Predicate.EnumerantParameters(ids) => enumerantParameters(ids, instruction.operands(position))
+      case Predicate.All(predicates)          =>
         var index = 0
         var held  = Truth.True
         while (index < predicates.length && held != Truth.False) {
@@ -371,30 +372,7 @@ object RuleCheck {
         val typeId = resolve(reference, instruction, facts)
         if (typeId <= 0) Truth.Unknown
         else shapeMatches(facts, facts.typeOf(typeId), classes, components, widths, signedness)
-      case Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer) =>
-        val tpe = denotedType(facts, instruction.operands(position))
-        if (tpe == SPIRVType.Unknown) Truth.Unknown
-        else if (pointer && !isTypedPointer(tpe)) Truth.False
-        else {
-          val base =
-            if (!pointer) tpe
-            else
-              tpe match {
-                case SPIRVType.Pointer(_, target) => facts.typeOf(target)
-                case _                            => SPIRVType.Unknown
-              }
-          if (base == SPIRVType.Unknown) Truth.Unknown
-          else {
-            val image = imageType(facts, base, throughSampledImage)
-            truth(
-              image != null &&
-                (dims.isEmpty || dims.contains(image.dim)) &&
-                (sampled.isEmpty || sampled.contains(image.sampled)) &&
-                (ms.isEmpty || ms.contains(image.ms)) &&
-                (arrayed.isEmpty || arrayed.contains(image.arrayed))
-            )
-          }
-        }
+      case image: Predicate.Image => imageHolds(image, denotedType(facts, instruction.operands(position)), facts)
       case Predicate.ImageCoordinate(imageIndex, integer, extra) =>
         val coordinate = denotedType(facts, instruction.operands(position))
         val image      = operandImage(facts, instruction, imageIndex)
@@ -522,6 +500,44 @@ object RuleCheck {
           Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _) | Predicate.IsEntryPoint) =>
         holdsOperandFact(predicate, instruction, position, facts, fields)
     }
+
+  private def enumerantParameters(ids: Boolean, operand: Operand): Truth =
+    Instruction.operandKinds.get(operand.kind)
+      .flatMap(_.enumerants.find(_.value == Operand.unsigned(operand)))
+      .fold(Truth.Unknown) { enumerant =>
+        val parameters = enumerant.parameterKinds
+        truth(
+          if (ids) parameters.nonEmpty && parameters.forall(_.category == OperandKind.Category.Id)
+          else parameters.forall(_.category != OperandKind.Category.Id)
+        )
+      }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def imageHolds(predicate: Predicate.Image, tpe: SPIRVType, facts: ModuleFacts): Truth = {
+    val Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer) = predicate
+    if (tpe == SPIRVType.Unknown) Truth.Unknown
+    else if (pointer && !isTypedPointer(tpe)) Truth.False
+    else {
+      val base =
+        if (!pointer) tpe
+        else
+          tpe match {
+            case SPIRVType.Pointer(_, target) => facts.typeOf(target)
+            case _                            => SPIRVType.Unknown
+          }
+      if (base == SPIRVType.Unknown) Truth.Unknown
+      else {
+        val image = imageType(facts, base, throughSampledImage)
+        truth(
+          image != null &&
+            (dims.isEmpty || dims.contains(image.dim)) &&
+            (sampled.isEmpty || sampled.contains(image.sampled)) &&
+            (ms.isEmpty || ms.contains(image.ms)) &&
+            (arrayed.isEmpty || arrayed.contains(image.arrayed))
+        )
+      }
+    }
+  }
 
   private def pointerHolds(
       storageClasses: Vec[Long],

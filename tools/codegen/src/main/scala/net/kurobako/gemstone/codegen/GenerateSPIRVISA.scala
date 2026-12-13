@@ -1308,6 +1308,8 @@ object GenerateSPIRVISA {
         s"Predicate.NotOneOf(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
       case SPIRVRules.Predicate.EnumerantNot(kind, names) =>
         s"Predicate.NotOneOf(${Emission.collection("Vec", names.map(name => s"$kind.$name.toLong"))})"
+      case SPIRVRules.Predicate.EnumerantParameters(ids) =>
+        s"Predicate.EnumerantParameters(ids = $ids)"
       case SPIRVRules.Predicate.Relation(relation)            => s"Predicate.Relation(${renderRelation(relation)})"
       case SPIRVRules.Predicate.Walk(walk)                    => s"Predicate.Walk(${renderWalk(walk)})"
       case SPIRVRules.Predicate.FixedSize                     => "Predicate.FixedSize"

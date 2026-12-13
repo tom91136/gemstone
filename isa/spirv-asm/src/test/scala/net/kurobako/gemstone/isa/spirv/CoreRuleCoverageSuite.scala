@@ -169,7 +169,7 @@ object CoreRuleCases {
     "OpPtrDiff.Operand1",
     "OpPtrDiff.Operand2",
     "OpSizeOf.Pointer"
-  ) ++ breaks.flatMap(_.expected)
+  ) ++ breaks.flatMap(_.expected) ++ Set("OpExecutionMode.Mode", "OpExecutionModeId.Mode")
 }
 
 class CoreRuleCoverageSuite extends Suite {
@@ -560,7 +560,17 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpLifetimeStart.Pointer", "OpLifetimeStart", 0, "%wgvar"),
     new Case("OpLifetimeStop.Pointer", "OpLifetimeStop", 0, "%wgvar"),
     Case("OpPtrDiff", Vector(2 -> "%one"), Vector("OpPtrDiff.Operand1", "OpPtrDiff.Operand2")),
-    new Case("OpSizeOf.Pointer", "OpSizeOf", 2, "%one")
+    new Case("OpSizeOf.Pointer", "OpSizeOf", 2, "%one"),
+    Case(
+      "OpExecutionMode",
+      Vector(1 -> "LocalSizeId", 2 -> "%one", 3 -> "%one", 4 -> "%one"),
+      Vector("OpExecutionMode.Mode")
+    ),
+    Case(
+      "OpExecutionModeId",
+      Vector(1 -> "LocalSize", 2 -> "1", 3 -> "1", 4 -> "1"),
+      Vector("OpExecutionModeId.Mode")
+    )
   ) ++ CoreRuleCases.breaks.map(b => new Case(b.opcode, Vector(b.index -> b.value), b.expected))
 
   test("every core rule has a valid module and a module that breaks it") {
