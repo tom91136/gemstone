@@ -16,7 +16,7 @@ class TestingSuite extends Suite {
     files.temporary { root =>
       val script =
         if (host.windows)
-          "[Console]::Out.Write(\"$env:SET`:$($PWD.Path):<$env:HOME>\"); " +
+          "[Console]::Out.Write(\"${env:SET}:$($PWD.Path):<$env:HOME>\"); " +
             "[Console]::Error.Write('diagnostic'); exit 7"
         else "printf '%s:%s:<%s>' \"$SET\" \"$PWD\" \"$HOME\"; printf 'diagnostic' >&2; exit 7"
       val result = process.run(shell(script), root, Map("SET" -> "hello"), Set("HOME"), 5.seconds)
