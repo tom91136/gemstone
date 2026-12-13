@@ -122,7 +122,7 @@ class HostConcurrentAtomicSuite extends Suite {
                     service.supplyHostMemory(
                       completion,
                       batch.reads.map(range =>
-                        HostMemoryBytes(range.address, memory.read(range.address.raw, range.size.raw))
+                        HostMemoryBytes(range.address, memory.read(range.address.raw, range.size.toIntExact))
                       )
                     ),
                     Right(())

@@ -570,7 +570,7 @@ private class HostMemoryMirror(
         case Some(range) =>
           val base  = number << pageShift
           val from  = math.max(range.address.raw, base) - base
-          val until = math.min(range.address.raw + range.size.toLong, base + pageSize) - base
+          val until = math.min(range.address.raw + range.size, base + pageSize) - base
           if (from < until) requestPage(number, from.toInt, until.toInt, waiting = false)
       }
 
@@ -785,7 +785,7 @@ private class HostMemoryMirror(
   private def touching(ranges: Vec[HostMemoryRange]): Long =
     ranges.foldLeft(0L) { (mask, range) =>
       if (mask == EveryShard) mask
-      else mask | touching(number(range.address.raw), number(range.address.raw + range.size.toLong - 1))
+      else mask | touching(number(range.address.raw), number(range.address.raw + range.size - 1))
     }
 
   // holds are short, so a brief spin avoids parking behind a lane that is about to release
@@ -844,7 +844,7 @@ private class HostMemoryMirror(
     val result = Addresses()
     val masks  = mutable.LongMap.empty[java.util.BitSet]
     selected.foreach { range =>
-      val last    = range.address.raw + range.size.toLong
+      val last    = range.address.raw + range.size
       var address = range.address.raw
       while (address < last) {
         val number = address >> pageShift
@@ -1081,7 +1081,7 @@ private class HostMemoryMirror(
   }
 
   private def flushRun(chunks: mutable.ArrayBuffer[HostMemoryRange], start: Long, size: Int): Unit =
-    if (size > 0) chunks += HostMemoryRange(GuestAddress(start), size.unsafe[Int > 0])
+    if (size > 0) chunks += HostMemoryRange(GuestAddress(start), size.toLong.unsafe[Long > 0])
 
   /** Visits the pages of several disjoint sets in ascending order. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
@@ -1241,7 +1241,7 @@ private class HostMemoryMirror(
         issuedAt = invalidations.get
         val result = readRanges(Cursor(populated.map(_.missing)))
         result.foreach(range =>
-          spans(range.address.raw, range.size)((number, offset, length, _) =>
+          spans(range.address.raw, range.size.toIntExact)((number, offset, length, _) =>
             shardAt(number).issued.add((number << pageShift) + offset.toLong, length)
           )
         )
@@ -1273,7 +1273,7 @@ private class HostMemoryMirror(
 
   private def take(sources: Array[Addresses]): Vec[HostMemoryBytes] = {
     val result = storeRanges(Cursor(sources)).map { range =>
-      HostMemoryBytes(range.address, bytes(range.address.raw, range.size), atomicWidth(range.address.raw))
+      HostMemoryBytes(range.address, bytes(range.address.raw, range.size.toIntExact), atomicWidth(range.address.raw))
     }
     result.foreach(range =>
       spans(range.address.raw, range.bytes.size)((number, offset, length, _) =>
@@ -1297,7 +1297,7 @@ private class HostMemoryMirror(
   def invalidateClean(selected: Vec[HostMemoryRange]): Unit = locked(touching(selected)) {
     val acquire = invalidations.incrementAndGet()
     selected.foreach { range =>
-      spans(range.address.raw, range.size)((number, offset, length, _) =>
+      spans(range.address.raw, range.size.toIntExact)((number, offset, length, _) =>
         shardAt(number).invalidate(number, offset, length, acquire)
       )
     }
@@ -1306,7 +1306,7 @@ private class HostMemoryMirror(
   /** Drops every answer for the clean bytes of `ranges`, including those withdrawn for earlier reads. */
   def discard(ranges: Vec[HostMemoryRange]): Unit = locked(touching(ranges)) {
     ranges.foreach { range =>
-      spans(range.address.raw, range.size)((number, offset, length, _) =>
+      spans(range.address.raw, range.size.toIntExact)((number, offset, length, _) =>
         shardAt(number).discard(number, offset, length)
       )
     }

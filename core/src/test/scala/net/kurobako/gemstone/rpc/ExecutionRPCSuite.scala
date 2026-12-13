@@ -105,6 +105,18 @@ class ExecutionRPCSuite extends Suite {
     }
   }
 
+  test("host memory ranges carry extents past the 32-bit range") {
+    val past  = HostMemoryRange(GuestAddress(0x1fffff000L), (1L << 32).unsafe[Long > 0])
+    val batch = HostMemoryBatch(
+      Vec(past),
+      Vec.empty[HostMemoryBytes],
+      completed = false,
+      Some(HostMemorySync(ticket = 1L, atomic = None, publish = Vec(past)))
+    )
+    val codec = Wire.Codec[HostMemoryBatch]
+    assertEquals(codec.encode(batch, ExecutionRPC.Limits).flatMap(codec.decode(_, ExecutionRPC.Limits)), Right(batch))
+  }
+
   private val operations: Vector[Operation[?]] = Vector(
     Operation.Ping,
     Operation.EnableHostMemory,

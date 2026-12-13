@@ -57,23 +57,27 @@ class HostMemoryExecutionSuite extends Suite {
       arguments: Vec[KernelTask.Argument],
       host: Map[Long, Byte],
       fragments: List[(Long, Vec[Byte])] = Nil,
+      extents: Map[Long, Long] = Map.empty,
       hostBacked: Boolean = false,
       beforeSync: (HostMemorySync, LongMap[Byte]) => Map[Long, Byte] = (_, _) => Map.empty,
       beforeRead: (HostMemoryRange, mutable.LongMap[Byte]) => Map[Long, Byte] = (_, _) => Map.empty,
       relocations: Vec[KernelTask.PointerRelocation] = Vec.empty,
       afterCompletion: Vec[KernelTask.PointerRelocation] => Unit = _ => (),
-      afterExecution: (ExecutionSession, Map[Long, AllocationId]) => Unit = (_, _) => ()
+      afterExecution: (ExecutionSession, Map[Long, AllocationId]) => Unit = (_, _) => (),
+      memory: MemoryBudget = MemoryBudget.Unlimited
   ) =
     Using.resource(ExecutionSession(
       Backends.default().programs,
       executionContext = Async,
-      layout = AddressLayout.Host
+      layout = AddressLayout.Host,
+      memory = memory
     )) { service =>
       assertEquals(service.enableHostMemory(), Right(()))
       val allocations = mutable.LongMap.empty[AllocationId]
       fragments.foreach { (address, contents) =>
+        val extent     = extents.getOrElse(address, contents.size.toLong)
         val allocation =
-          service.registerAllocation(contents.size.toLong.unsafe[Long > 0]).toOption.get
+          service.registerAllocation(extent.unsafe[Long > 0]).toOption.get
         assertEquals(service.registerAllocationAddress(allocation, GuestAddress(address), hostBacked), Right(()))
         assertEquals(service.write(allocation, 0L, contents), Right(()))
         allocations.update(address, allocation)
@@ -133,13 +137,14 @@ class HostMemoryExecutionSuite extends Suite {
           val replies = batch.reads.flatMap { range =>
             native ++= beforeRead(range, native)
             val base   = range.address.raw
+            val length = range.size.toIntExact
             val known  = native.keys.view.map(_ >>> pageShift).toSet
-            val mapped = (0 until range.size).map(index => known.contains((base + index) >>> pageShift))
+            val mapped = (0 until length).map(index => known.contains((base + index) >>> pageShift))
             val runs   = Vector.unfold(0) { from =>
               val start = mapped.indexOf(true, from)
               if (start < 0) None
               else {
-                val end: Int = mapped.indexOf(false, start) match { case -1 => range.size.raw; case stop => stop }
+                val end: Int = mapped.indexOf(false, start) match { case -1 => length; case stop => stop }
                 Some(((start, end), end))
               }
             }
@@ -199,7 +204,7 @@ class HostMemoryExecutionSuite extends Suite {
     val (reads, writes, batches) = run(source, 32, Vec(scalar(0x1000), scalar(0x40000), scalar(0x8000)), host)
     assertEquals(batches, 2)
     assertEquals(reads.map(_.address.raw).sorted, Vector(pageOf(0x1000L), pageOf(0x40000L)))
-    assertEquals(reads.map(_.size.raw).sum, 2 * pageSize)
+    assertEquals(reads.map(_.size.raw).sum, 2L * pageSize)
     assertEquals(writes, indices.zipWithIndex.flatMap((value, i) => bytes(0x8000L + i * 4, value + 9, 4)).toMap)
   }
 
@@ -282,7 +287,7 @@ class HostMemoryExecutionSuite extends Suite {
       }"""
     val (reads, writes, batches) = run(source, 32, Vec(scalar(0x1000)), bytes(0x1000, 7, 4))
     assertEquals(batches, 0)
-    assertEquals(reads.map(_.size.raw).sum, 0)
+    assertEquals(reads.map(_.size.raw).sum, 0L)
     assertEquals(writes, bytes(address = 0x1000, value = 39, 4))
   }
 
@@ -423,6 +428,51 @@ class HostMemoryExecutionSuite extends Suite {
     assertEquals(writes, bytes(address = 0x8004, value = 73, 4))
   }
 
+  test("PTX reads and writes both sides and the end of a host-backed allocation past the Int extent") {
+    val extent             = (1L << 31) + 0x4000L
+    val base               = 0x100000000L
+    val line               = 1L << 31
+    val offsets            = List(0L, line - 8L, line + 8L, extent - 8L)
+    val source             = header + """
+      .visible .entry probe(.param .u64 base, .param .u64 extent) {
+        .reg .u64 %p, %q, %n, %v, %o;
+        ld.param.u64 %p, [base]; ld.param.u64 %n, [extent];
+        mov.u64 %o, 0; add.u64 %q, %p, %o;
+        ld.global.u64 %v, [%q]; add.u64 %v, %v, 1; st.global.u64 [%q], %v;
+        mov.u64 %o, 0x7ffffff8; add.u64 %q, %p, %o;
+        ld.global.u64 %v, [%q]; add.u64 %v, %v, 1; st.global.u64 [%q], %v;
+        mov.u64 %o, 0x80000008; add.u64 %q, %p, %o;
+        ld.global.u64 %v, [%q]; add.u64 %v, %v, 1; st.global.u64 [%q], %v;
+        sub.u64 %o, %n, 8; add.u64 %q, %p, %o;
+        ld.global.u64 %v, [%q]; add.u64 %v, %v, 1; st.global.u64 [%q], %v;
+        ret;
+      }"""
+    val host               = offsets.zipWithIndex.flatMap((offset, index) => bytes(base + offset, index + 1, 8)).toMap
+    val budget             = MemoryBudget(8L << 20)
+    val (reads, writes, _) = runImage(
+      ProgramEncoding.PTXText,
+      Vec.from(source.getBytes(StandardCharsets.UTF_8)),
+      1,
+      Vec(scalar(base), scalar(extent)),
+      host,
+      List(base -> Vec.empty[Byte]),
+      Map(base  -> extent),
+      hostBacked = true,
+      memory = budget
+    )
+    val limit = base + extent
+    assert(reads.forall(range => range.address.raw >= base && range.address.raw + range.size <= limit), s"$reads")
+    assert(
+      reads.map(_.size.raw).sum < 64L * 1024L,
+      s"requested ${reads.map(_.size.raw).sum} bytes of a $extent byte extent"
+    )
+    assert(budget.used < (4L << 20), s"touched pages took ${budget.used} bytes of the budget")
+    assertEquals(
+      writes,
+      offsets.zipWithIndex.flatMap((offset, index) => bytes(base + offset, index + 2, 8)).toMap
+    )
+  }
+
   test("relaxed.sys store publishes its target without flushing unrelated host writes") {
     val source         = header + """
       .visible .entry probe() {
@@ -537,7 +587,7 @@ class HostMemoryExecutionSuite extends Suite {
       beforeSync = (sync, _) => { syncs += sync; Map.empty }
     )
     assertEquals(syncs.flatMap(_.atomic).toVector, Vector.empty)
-    assertEquals(reads.map(_.size.raw).sum, pageSize)
+    assertEquals(reads.map(_.size.raw).sum, pageSize.toLong)
     assertEquals(writes, (0 until 32).map(lane => bytes(0x8000L + lane * 4L, lane + 100L, 4)).reduce(_ ++ _))
   }
 
@@ -585,7 +635,7 @@ class HostMemoryExecutionSuite extends Suite {
       bytes(0x100001000L, 0x66554433L, 4) ++ bytes(0x100002000L, 0, 4),
       beforeSync = (sync, _) => { syncs += sync; Map.empty }
     )
-    assertEquals(reads.map(_.size.raw), Vector(pageSize, 2))
+    assertEquals(reads.map(_.size.raw), Vector(pageSize.toLong, 2L))
     assertEquals(syncs.flatMap(_.atomic.map(_.size)).toVector, Vector.empty)
     assertEquals(syncs.flatMap(_.atomicStores.map(_.size)).toVector, Vector[Int in (1, 2, 4, 8)](1, 2))
     assert(syncs.forall(_.relaxed))
@@ -889,7 +939,7 @@ class HostMemoryExecutionSuite extends Suite {
       hostBacked = true
     )
     assertEquals(reads.map(_.address.raw), Vector(0x1000L))
-    assertEquals(reads.map(_.size.raw), Vector(24))
+    assertEquals(reads.map(_.size.raw), Vector(24L))
     assertEquals(writes, bytes(address = 0x8000, value = 97, 4))
   }
 

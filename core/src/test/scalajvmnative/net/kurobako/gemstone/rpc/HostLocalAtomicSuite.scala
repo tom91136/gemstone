@@ -81,7 +81,7 @@ class HostLocalAtomicSuite extends Suite {
                 batch.reads.map(range =>
                   HostMemoryBytes(
                     range.address,
-                    Vec.tabulate(range.size.raw)(index => initial(range.address.raw + index))
+                    Vec.tabulate(range.size.toIntExact)(index => initial(range.address.raw + index))
                   )
                 )
               ),

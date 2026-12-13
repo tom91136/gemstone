@@ -77,6 +77,25 @@ TEST_CASE("execution RPC round trips descriptor alternatives with mip tables and
   REQUIRE_FALSE(wire::valid(invalid));
 }
 
+TEST_CASE("host memory ranges carry extents past the 32-bit range", "[rpc]") {
+  HostMemoryBatch batch{};
+  const auto address = static_cast<int64_t>(0x1fffff000LL);
+  const auto extent = static_cast<int64_t>(0x100000000LL);
+  batch.reads.push_back({.address = {address}, .size = {extent}});
+  std::vector<uint8_t> bytes;
+  gemstone_test::encodePayload(bytes, batch);
+  const auto decoded = gemstone_test::decodePayload<HostMemoryBatch>(bytes);
+  REQUIRE(decoded.reads.size() == 1);
+  REQUIRE(decoded.reads.front().address.value == address);
+  REQUIRE(decoded.reads.front().size.value == extent);
+  REQUIRE(wire::valid(decoded));
+  HostMemorySync sync{};
+  sync.publish.push_back({.address = {address}, .size = {extent}});
+  bytes.clear();
+  gemstone_test::encodePayload(bytes, sync);
+  REQUIRE(gemstone_test::decodePayload<HostMemorySync>(bytes).publish.front().size.value == extent);
+}
+
 TEST_CASE("native wire constraints reject invalid requests before opening a connection", "[rpc]") {
   const gemstone_test::Environment identity(gemstone::environment::RpcClientId, "42");
   const gemstone_test::Environment endpoint(gemstone::environment::RpcEndpoint, nullptr);

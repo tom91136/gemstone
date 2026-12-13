@@ -69,7 +69,7 @@ object ExecutionRPC {
 
   case class LinkInput(image: Vec[Byte]) derives Codec
 
-  case class HostMemoryRange(address: GuestAddress, size: Int > 0) derives Codec
+  case class HostMemoryRange(address: GuestAddress, size: Long > 0) derives Codec
   case class HostMemoryBytes(address: GuestAddress, bytes: Vec[Byte], atomicWidth: Int in (0, 1, 2, 4, 8) = 0)
       derives Codec
   enum HostMemoryAtomicOperation derives Codec, CanEqual {

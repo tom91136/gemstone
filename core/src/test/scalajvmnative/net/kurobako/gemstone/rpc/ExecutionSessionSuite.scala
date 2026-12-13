@@ -141,16 +141,24 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
-  test("a host-backed alias is refused for an allocation whose extent the host mirror cannot describe") {
+  test("a host-backed alias describes an allocation past the Int range") {
     Using.resource(ExecutionSession(backends = List(TestBackend()), layout = AddressLayout.Host)) { service =>
       val large = service.registerAllocation((Int.MaxValue.toLong + 1L).unsafe[Long > 0]).toOption.get
-      service.registerAllocationAddress(large, GuestAddress(0x1000L), hostBacked = true) match {
-        case Left(ExecutionFailure.OutOfResources(_)) => ()
-        case other                                    => fail(s"expected out of resources, got $other")
-      }
-      assertEquals(service.registerAllocationAddress(large, GuestAddress(0x1000L)), Right(()))
+      assertEquals(service.registerAllocationAddress(large, GuestAddress(0x1000L), hostBacked = true), Right(()))
       val fitting = service.registerAllocation(Int.MaxValue.toLong.unsafe[Long > 0]).toOption.get
       assertEquals(service.registerAllocationAddress(fitting, GuestAddress(0x200000000L), hostBacked = true), Right(()))
+    }
+  }
+
+  test("a copy across the Int range boundary of a host-backed allocation keeps its bytes") {
+    Using.resource(ExecutionSession(backends = List(TestBackend()), layout = AddressLayout.Host)) { service =>
+      val size = (Int.MaxValue.toLong + 8192L).unsafe[Long > 0]
+      val id   = service.registerAllocation(size).toOption.get
+      assertEquals(service.registerAllocationAddress(id, GuestAddress(0x100000000L), hostBacked = true), Right(()))
+      val offset  = (Int.MaxValue.toLong - 28L).unsafe[Long >= 0]
+      val payload = Vec.from((0 until 64).map(_.toByte))
+      assertEquals(service.write(id, offset, payload), Right(()))
+      assertEquals(service.read(AllocationRange(id, offset, 64)), Right(payload))
     }
   }
 
@@ -355,10 +363,10 @@ class ExecutionSessionSuite extends Suite {
         val completion = service.launch(program, task("read")).toOption.get
         val batch      = service.pollHostMemory(completion).toOption.get
         assertEquals(batch.reads.map(_.address.raw), Vec(0x1000L))
-        assertEquals(batch.reads.map(_.size.raw), Vec(8192))
+        assertEquals(batch.reads.map(_.size.raw), Vec(8192L))
         val supplied = service.supplyHostMemory(
           completion,
-          batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(1.toByte)))
+          batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(1.toByte)))
         )
         assert(supplied.isLeft, s"supplied both pages: $supplied")
         service.awaitCompletion(completion) match {
@@ -372,7 +380,7 @@ class ExecutionSessionSuite extends Suite {
         assertEquals(
           service.supplyHostMemory(
             next,
-            nextBatch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(2.toByte)))
+            nextBatch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(2.toByte)))
           ),
           Right(())
         )
@@ -416,7 +424,7 @@ class ExecutionSessionSuite extends Suite {
         assert(
           service.supplyHostMemory(
             completion,
-            batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(1.toByte)))
+            batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(1.toByte)))
           ).isLeft
         )
         assertEquals(service.releaseCompletion(completion), Right(()))
@@ -1030,7 +1038,7 @@ class ExecutionSessionSuite extends Suite {
                 assertEquals(
                   service.supplyHostMemory(
                     completion,
-                    batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(1.toByte)))
+                    batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(1.toByte)))
                   ),
                   Right(())
                 )
@@ -1514,7 +1522,7 @@ class ExecutionSessionSuite extends Suite {
             assertEquals(
               service.supplyHostMemory(
                 completion,
-                batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(next.toByte)))
+                batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(next.toByte)))
               ),
               Right(())
             )
@@ -1589,7 +1597,7 @@ class ExecutionSessionSuite extends Suite {
     polling(service, completion).get(5, TimeUnit.SECONDS)
 
   private def reply(batch: HostMemoryBatch, value: Byte): Vec[HostMemoryBytes] =
-    batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(value)))
+    batch.reads.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(value)))
 
   @annotation.tailrec
   private def drain(service: ExecutionSession, completion: CompletionId): Unit = {

@@ -3,6 +3,7 @@ package net.kurobako.gemstone.rpc
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.testing.*
@@ -24,7 +25,7 @@ class HostMemoryMirrorSuite extends Suite {
   private def page(address: Long): HostMemoryRange = HostMemoryRange(at(address), PageSize)
 
   private def reply(ranges: Vec[HostMemoryRange], value: Byte = 1): Vec[HostMemoryBytes] =
-    ranges.map(range => HostMemoryBytes(range.address, Vec.fill(range.size)(value)))
+    ranges.map(range => HostMemoryBytes(range.address, Vec.fill(range.size.toIntExact)(value)))
 
   test("executions cannot share pending reads or dirty bytes") {
     val first  = fourK()
@@ -170,7 +171,7 @@ class HostMemoryMirrorSuite extends Suite {
     assert(!mirror.hasPending)
     assertEquals(mirror.read(StampedRead(at(0x1010), 4), None), Some(Vec[Byte](1, 2, 3, 4)))
     assertEquals(mirror.read(StampedRead(at(0x1014), 4), None), None)
-    assertEquals(mirror.requests().map(_.size.raw).sum, 4096 - 4)
+    assertEquals(mirror.requests().map(_.size.raw).sum, 4096L - 4)
   }
 
   test("a read in a registered allocation that ends mid-page requests nothing past its end") {
@@ -198,6 +199,23 @@ class HostMemoryMirrorSuite extends Suite {
       Some(Vec.fill(4)(1.toByte))
     )
     assertEquals(mirror.requests(), Vec.empty[HostMemoryRange])
+  }
+
+  test("a registered extent past the Int range bounds its window at both ends") {
+    val extent     = (Int.MaxValue.toLong + 8192L).unsafe[Long > 0]
+    val allocation = HostMemoryRange(at(0x123456789000L), extent)
+    val limit      = allocation.address.raw + allocation.size
+    val line       = allocation.address.raw + (1L << 31)
+    val mirror     = fourK()
+    assertEquals(mirror.read(StampedRead(at(limit - 4L), 4), Some(allocation)), None)
+    assertEquals(mirror.read(StampedRead(at(line - 16L), 32), Some(allocation)), None)
+    val requested = mirror.requests()
+    assert(requested.nonEmpty)
+    assert(
+      requested.forall(range => range.address.raw >= allocation.address.raw && range.address.raw + range.size <= limit),
+      s"$requested"
+    )
+    assert(requested.map(_.size.raw).sum <= 3L * 4096L, requested.toString)
   }
 
   test("a short reply forgets the bytes no read was waiting on") {
@@ -309,11 +327,11 @@ class HostMemoryMirrorSuite extends Suite {
     for (address <- List(0x10000L, 0x30000L, 0x50000L)) mirror.read(StampedRead(at(address), 4), None)
     val first = mirror.requests()
     assertEquals(first.size, 2)
-    assertEquals(first.map(_.size.raw).sum, 6000)
+    assertEquals(first.map(_.size.raw).sum, 6000L)
     assert(mirror.supply(reply(first)).isRight)
     val second = mirror.requests()
     assertEquals(second.size, 2)
-    assertEquals(second.map(_.size.raw).sum, 6000)
+    assertEquals(second.map(_.size.raw).sum, 6000L)
     val writes = fourK(maxBatchBytes = 8, maxBatchRanges = 2)
     writes.write(at(0x4000), Vec.fill(20)(2.toByte))
     assertEquals(writes.takeDirty().map(_.bytes.size).sum, 8)
@@ -683,8 +701,10 @@ class HostMemoryMirrorSuite extends Suite {
         ids.toByte
       }
       def address(offset: Int): GuestAddress     = at(base + offset)
-      def offsets(range: HostMemoryRange): Range = (range.address.raw - base).toInt until
-        (range.address.raw - base).toInt + range.size
+      def offsets(range: HostMemoryRange): Range = {
+        val start = (range.address.raw - base).toInt
+        start until start + range.size.toIntExact
+      }
       def acquired(offset: Int, from: Long, to: Long): Boolean =
         acquires.exists((number, covered) => number > from && number <= to && covered(offset))
       def check(found: Vec[Byte], offset: Int, since: Long): Unit =
@@ -742,7 +762,7 @@ class HostMemoryMirrorSuite extends Suite {
               mirror.invalidateClean()
               acquires += (mirror.generation -> (0 until span).toSet)
             } else {
-              mirror.invalidateClean(Vec(HostMemoryRange(address(offset), size.unsafe[Int > 0])))
+              mirror.invalidateClean(Vec(HostMemoryRange(address(offset), size.toLong.unsafe[Long > 0])))
               acquires += (mirror.generation -> (offset until offset + size).toSet)
             }
           case _ =>
