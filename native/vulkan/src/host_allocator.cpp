@@ -22,17 +22,23 @@ struct Block {
   bool used;
 };
 namespace {
-std::mutex registryMutex;
+std::mutex &registryMutex() {
+  static auto *const mutex = [] {
+    Scope const scope(nullptr);
+    return new std::mutex();
+  }();
+  return *mutex;
+}
 std::array<Block *, 4096> registry{};
 size_t bucket(void *p) { return (reinterpret_cast<uintptr_t>(p) >> 4) % registry.size(); }
 void registerBlock(Block *block) {
-  std::scoped_lock const lock(registryMutex);
+  std::scoped_lock const lock(registryMutex());
   auto &head = registry[bucket(block->payload)];
   block->hashNext = head;
   head = block;
 }
 bool recycle(void *p) noexcept {
-  std::scoped_lock const lock(registryMutex);
+  std::scoped_lock const lock(registryMutex());
   for (auto *block = registry[bucket(p)]; block; block = block->hashNext) {
     if (block->payload != p) continue;
     std::scoped_lock const arenaLock(block->arena->mutex);
@@ -79,7 +85,7 @@ void Arena::trim() noexcept {
   while (released) {
     auto *next = released->next;
     {
-      std::scoped_lock const lock(registryMutex);
+      std::scoped_lock const lock(registryMutex());
       auto **at = &registry[bucket(released->payload)];
       while (*at != released)
         at = &(*at)->hashNext;
@@ -99,7 +105,7 @@ void Arena::destroy(const VkAllocationCallbacks *provided) noexcept {
       std::abort();
     }
     {
-      std::scoped_lock const lock(registryMutex);
+      std::scoped_lock const lock(registryMutex());
       auto **at = &registry[bucket(block->payload)];
       while (*at != block)
         at = &(*at)->hashNext;
