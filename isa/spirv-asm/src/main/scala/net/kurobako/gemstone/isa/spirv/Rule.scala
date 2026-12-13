@@ -115,6 +115,13 @@ enum Predicate derives CanEqual {
   case SameAsResult
   case SameShapeAsResult
   case Shape(classes: Vec[TypeClass], components: Vec[Long], widths: Vec[Long], signedness: Long)
+  case TypeShape(
+      reference: TypeRef,
+      classes: Vec[TypeClass],
+      components: Vec[Long],
+      widths: Vec[Long],
+      signedness: Long
+  )
   case Image(
       sampledImage: Boolean,
       dims: Vec[Long],
@@ -196,14 +203,9 @@ enum Predicate derives CanEqual {
     case SameAsResult                   => "the same type as Result Type"
     case SameShapeAsResult              => "the same shape as Result Type"
     case Shape(classes, components, widths, signedness) =>
-      val component = classes.map(_.valueDescription).mkString(" or ")
-      val shape     =
-        if (components.isEmpty) s"a scalar or vector of $component"
-        else if (components == Vec(1L)) s"a scalar of $component"
-        else s"a vector of ${components.mkString(" or ")} components of $component"
-      val sized = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
-      val sign  = if (signedness >= 0) if (signedness == 0) " unsigned" else " signed" else ""
-      s"$shape type$sized$sign"
+      shapeDescription(classes, components, widths, signedness)
+    case TypeShape(reference, classes, components, widths, signedness) =>
+      s"${shapeDescription(classes, components, widths, signedness)} for ${reference.description}"
     case Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
       val base        = if (sampledImage) "an OpTypeSampledImage of an OpTypeImage" else "an OpTypeImage"
       val dimText     = if (dims.isEmpty) "" else s" with Dim ${dims.mkString(" or ")}"
@@ -264,6 +266,22 @@ enum Predicate derives CanEqual {
       if (opcodes.size == 1) s"a pair whose id is an ${opcodes.head}"
       else s"a pair whose id is one of ${opcodes.mkString(", ")}"
     case ArgumentMatchesFunction(_, _) => "a type matching the function's parameter"
+  }
+
+  private def shapeDescription(
+      classes: Vec[TypeClass],
+      components: Vec[Long],
+      widths: Vec[Long],
+      signedness: Long
+  ): String = {
+    val component = classes.map(_.valueDescription).mkString(" or ")
+    val shape     =
+      if (components.isEmpty) s"a scalar or vector of $component"
+      else if (components == Vec(1L)) s"a scalar of $component"
+      else s"a vector of ${components.mkString(" or ")} components of $component"
+    val sized = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
+    val sign  = if (signedness >= 0) if (signedness == 0) " unsigned" else " signed" else ""
+    s"$shape type$sized$sign"
   }
 }
 

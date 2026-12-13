@@ -97,6 +97,13 @@ object SPIRVRules {
     case SameAsResult
     case SameShapeAsResult
     case Shape(classes: Vector[TypeClass], components: Vector[Long], widths: Vector[Long], signedness: Long)
+    case TypeShape(
+        reference: TypeRef,
+        classes: Vector[TypeClass],
+        components: Vector[Long],
+        widths: Vector[Long],
+        signedness: Long
+    )
     case Image(
         sampledImage: Boolean,
         dims: Vector[String],
@@ -441,5 +448,6 @@ object SPIRVRules {
     SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL2Constant.families ++
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL4Layout.families
 
-  val extended: Vector[(String, Vector[ExtInstRule])] = SPIRVRulesL2GroupsImages.extended
+  val extended: Vector[(String, Vector[ExtInstRule])] =
+    SPIRVRulesL2GroupsImages.extended
 }

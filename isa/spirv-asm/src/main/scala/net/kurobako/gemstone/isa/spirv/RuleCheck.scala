@@ -365,19 +365,11 @@ object RuleCheck {
       case Predicate.Shape(classes, components, widths, signedness) =>
         val tpe = denotedType(facts, instruction.operands(position))
         if (tpe == SPIRVType.Unknown) Truth.Unknown
-        else {
-          val component = shapeComponent(facts, tpe)
-          truth(
-            anyMatches(classes, component, facts) &&
-              (components.isEmpty || components.contains(shapeCount(tpe))) &&
-              (widths.isEmpty || widths.contains(componentWidth(component, facts))) &&
-              (signedness < 0 ||
-                (component match {
-                  case SPIRVType.Integer(_, sign) => sign == signedness
-                  case _                          => true
-                }))
-          )
-        }
+        else shapeMatches(facts, tpe, classes, components, widths, signedness)
+      case Predicate.TypeShape(reference, classes, components, widths, signedness) =>
+        val typeId = resolve(reference, instruction, facts)
+        if (typeId <= 0) Truth.Unknown
+        else shapeMatches(facts, facts.typeOf(typeId), classes, components, widths, signedness)
       case Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer) =>
         val tpe = denotedType(facts, instruction.operands(position))
         if (tpe == SPIRVType.Unknown) Truth.Unknown
@@ -1267,6 +1259,27 @@ object RuleCheck {
   private def shapeCount(tpe: SPIRVType): Long = tpe match {
     case SPIRVType.Vector(_, count) => count
     case _                          => 1L
+  }
+
+  private def shapeMatches(
+      facts: ModuleFacts,
+      tpe: SPIRVType,
+      classes: Vec[TypeClass],
+      components: Vec[Long],
+      widths: Vec[Long],
+      signedness: Long
+  ): Truth = {
+    val component = shapeComponent(facts, tpe)
+    truth(
+      anyMatches(classes, component, facts) &&
+        (components.isEmpty || components.contains(shapeCount(tpe))) &&
+        (widths.isEmpty || widths.contains(componentWidth(component, facts))) &&
+        (signedness < 0 ||
+          (component match {
+            case SPIRVType.Integer(_, sign) => sign == signedness
+            case _                          => true
+          }))
+    )
   }
 
   private def componentType(facts: ModuleFacts, tpe: SPIRVType): SPIRVType = tpe match {

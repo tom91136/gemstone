@@ -913,11 +913,19 @@ object GenerateSPIRVISA {
         s"${rule.set} ${rule.instruction} operand ${rule.index} is ${operands(rule.index)}, not ${rule.operand}"
       )
     }
+    val positions = OperandPositions(
+      if (rule.index < 0) 0 else 4 + rule.index,
+      name => {
+        val at = operands.indexOf(name)
+        require(at >= 0, s"${rule.set} ${rule.instruction} has no operand $name")
+        4 + at
+      }
+    )
     renderRule(
       extendedRuleId(rule),
       s"Rule.Target.ExtInst(${Emission.literal(rule.set)}, ${Emission.literal(rule.instruction)}, " +
         s"${rule.index}, ${Emission.literal(rule.operand)}, OperandQuantifier.${rule.quantifier})",
-      renderPredicate(rule.predicate, None, enumerants),
+      renderPredicate(rule.predicate, Some(positions), enumerants),
       rule.citation.text
     )
   }
@@ -1120,7 +1128,7 @@ object GenerateSPIRVISA {
       id,
       s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(display)}, " +
         s"OperandQuantifier.$quantifier)",
-      renderPredicate(rule.predicate, Some((entry, index)), enumerants),
+      renderPredicate(rule.predicate, Some(OperandPositions(index, name => operandIndex(entry, name))), enumerants),
       rule.citation.text,
       rule.environments
     )
@@ -1204,33 +1212,32 @@ object GenerateSPIRVISA {
     case other                                        => s"TypeClass.$other"
   }
 
-  private def renderTypeRef(ref: SPIRVRules.TypeRef, operands: Option[(Entry, Int)]): String = ref match {
-    case SPIRVRules.TypeRef.Result                    => "TypeRef.Result"
-    case SPIRVRules.TypeRef.ResultComponent           => "TypeRef.ResultComponent"
-    case SPIRVRules.TypeRef.ResultScalar              => "TypeRef.ResultScalar"
-    case SPIRVRules.TypeRef.ResultStructMember(index) => s"TypeRef.ResultStructMember($index)"
-    case SPIRVRules.TypeRef.ResultPointee             => "TypeRef.ResultPointee"
-    case SPIRVRules.TypeRef.Target                    =>
-      s"TypeRef.Operand(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.TargetComponent =>
-      s"TypeRef.OperandComponent(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.TargetScalar =>
-      s"TypeRef.OperandScalar(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.TargetPointee =>
-      s"TypeRef.OperandPointee(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.Operand(name) =>
-      s"TypeRef.Operand(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
-    case SPIRVRules.TypeRef.OperandComponent(name) =>
-      s"TypeRef.OperandComponent(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
-    case SPIRVRules.TypeRef.OperandScalar(name) =>
-      s"TypeRef.OperandScalar(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
-    case SPIRVRules.TypeRef.OperandPointee(name) =>
-      s"TypeRef.OperandPointee(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
+  private case class OperandPositions(current: Int, indexOf: String => Int)
+
+  private def renderTypeRef(ref: SPIRVRules.TypeRef, operands: Option[OperandPositions]): String = {
+    def position(name: String): Int =
+      operands.fold(throw IllegalArgumentException(s"operand $name outside an operand rule"))(_.indexOf(name))
+    def target: Int = operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_.current)
+    ref match {
+      case SPIRVRules.TypeRef.Result                    => "TypeRef.Result"
+      case SPIRVRules.TypeRef.ResultComponent           => "TypeRef.ResultComponent"
+      case SPIRVRules.TypeRef.ResultScalar              => "TypeRef.ResultScalar"
+      case SPIRVRules.TypeRef.ResultStructMember(index) => s"TypeRef.ResultStructMember($index)"
+      case SPIRVRules.TypeRef.ResultPointee             => "TypeRef.ResultPointee"
+      case SPIRVRules.TypeRef.Target                    => s"TypeRef.Operand($target)"
+      case SPIRVRules.TypeRef.TargetComponent           => s"TypeRef.OperandComponent($target)"
+      case SPIRVRules.TypeRef.TargetScalar              => s"TypeRef.OperandScalar($target)"
+      case SPIRVRules.TypeRef.TargetPointee             => s"TypeRef.OperandPointee($target)"
+      case SPIRVRules.TypeRef.Operand(name)             => s"TypeRef.Operand(${position(name)})"
+      case SPIRVRules.TypeRef.OperandComponent(name)    => s"TypeRef.OperandComponent(${position(name)})"
+      case SPIRVRules.TypeRef.OperandScalar(name)       => s"TypeRef.OperandScalar(${position(name)})"
+      case SPIRVRules.TypeRef.OperandPointee(name)      => s"TypeRef.OperandPointee(${position(name)})"
+    }
   }
 
   private def renderPredicate(
       predicate: SPIRVRules.Predicate,
-      operands: Option[(Entry, Int)],
+      operands: Option[OperandPositions],
       enumerants: Map[String, Long]
   ): String =
     predicate match {
@@ -1259,7 +1266,7 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.AtLeast(left, right, aspect) =>
         s"Predicate.AtLeast(${renderTypeRef(left, operands)}, ${renderTypeRef(right, operands)}, TypeAspect.$aspect)"
       case SPIRVRules.Predicate.PointerStorageClassMatches(operand) =>
-        s"Predicate.PointerStorageClassMatches(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), operand)})"
+        s"Predicate.PointerStorageClassMatches(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(operand))})"
       case SPIRVRules.Predicate.IntegerSignedness(values) =>
         s"Predicate.IntegerSignedness(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
       case SPIRVRules.Predicate.ComponentWidth(values) =>
@@ -1286,6 +1293,11 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.SameShapeAsResult                              => "Predicate.SameShapeAsResult"
       case SPIRVRules.Predicate.Shape(classes, components, widths, signedness) =>
         s"Predicate.Shape(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
+          s"${Emission.collection("Vec", components.map(value => s"${value}L"))}, " +
+          s"${Emission.collection("Vec", widths.map(value => s"${value}L"))}, ${signedness}L)"
+      case SPIRVRules.Predicate.TypeShape(reference, classes, components, widths, signedness) =>
+        s"Predicate.TypeShape(${renderTypeRef(reference, operands)}, " +
+          s"${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
           s"${Emission.collection("Vec", components.map(value => s"${value}L"))}, " +
           s"${Emission.collection("Vec", widths.map(value => s"${value}L"))}, ${signedness}L)"
       case SPIRVRules.Predicate.Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
@@ -1322,7 +1334,7 @@ object GenerateSPIRVISA {
         s"Predicate.MaskImplies(MemoryAccess.$bit, MemoryAccess.$required)"
       case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(MemoryAccess.$bit)"
       case SPIRVRules.Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
-        s"Predicate.MaskedPointerStorageClass(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), pointer)}, MemoryAccess.$bit, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
+        s"Predicate.MaskedPointerStorageClass(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(pointer))}, MemoryAccess.$bit, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
       case SPIRVRules.Predicate.DecorationIs(values) =>
         s"Predicate.DecorationIs(${Emission.collection("Vec", values.map(value => s"Decoration.$value"))})"
       case SPIRVRules.Predicate.Not(predicate) =>
