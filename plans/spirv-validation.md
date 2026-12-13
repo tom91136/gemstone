@@ -87,7 +87,7 @@ V9 sizes the remaining transcription from `RuleFormCoverageSuite`: each row is t
 |---|---|
 | capability `Kernel` | 25 |
 | capability `Shader` | 9 |
-| capability `GroupNonUniform*` | 115 |
+| capability `GroupNonUniform*` (done) | 0 |
 | class Atomic (done) | 0 |
 | class Memory (done) | 0 |
 | class Image | 89 |

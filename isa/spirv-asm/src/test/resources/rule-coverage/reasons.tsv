@@ -64,7 +64,6 @@ extension:SPV_KHR_ray_query	*	the VM does not model ray tracing, so no operand r
 extension:SPV_KHR_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_KHR_ray_tracing_position_fetch	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_KHR_shader_ballot	*	operand type rules are not transcribed yet
-extension:SPV_KHR_subgroup_rotate	*	the execution scope rule is transcribed; the value operands are not
 extension:SPV_KHR_subgroup_vote	*	operand type rules are not transcribed yet
 extension:SPV_KHR_uniform_group_instructions	*	operand type rules are not transcribed yet
 extension:SPV_KHR_untyped_pointers	*	the plan's V3b list records the untyped pointer rules still to transcribe
@@ -93,13 +92,6 @@ capability:Addresses	*	operand type rules are not transcribed yet
 capability:AtomicFloat16AddEXT	*	SPIR-V 1.6 rev 8, OpAtomicFAddEXT: "Reserved." - the specification states no operand rules for it
 capability:AtomicFloat16MinMaxEXT	*	SPIR-V 1.6 rev 8, OpAtomicFMinEXT and OpAtomicFMaxEXT: "Reserved." - the specification states no operand rules for them
 capability:DeviceEnqueue	*	operand type rules are not transcribed yet
-capability:GroupNonUniformArithmetic	*	operand type rules are not transcribed yet
-capability:GroupNonUniformBallot	*	operand type rules are not transcribed yet
-capability:GroupNonUniformClustered	*	operand type rules are not transcribed yet
-capability:GroupNonUniformQuad	*	operand type rules are not transcribed yet
-capability:GroupNonUniformShuffle	*	operand type rules are not transcribed yet
-capability:GroupNonUniformShuffleRelative	*	operand type rules are not transcribed yet
-capability:GroupNonUniformVote	*	operand type rules are not transcribed yet
 capability:Kernel	*	operand type rules are not transcribed yet
 capability:LiteralSampler	*	operand type rules are not transcribed yet
 capability:NamedBarrier	*	operand type rules are not transcribed yet
@@ -124,3 +116,4 @@ set:GLSL.std.450	*	IMix was removed from the set by the specification (Appendix 
 set:OpenCL.std	*	vector load/store relate the literal n to the result component count, upsample doubles the component width, shuffle relates the mask count to the result, printf's arguments are typed by the format string, and a size_t operand's width follows the addressing model
 opcode:OpSelectionMerge	SelectionControl	SPIR-V 1.6 rev 8, section 3.2.21 Selection Control: the mask can combine any bits, so Flatten with DontFlatten is not excluded
 opcode:OpFunction	FunctionControl	SPIR-V 1.6 rev 8, section 3.2.23 Function Control: the table states no restriction on combining Inline with DontInline
+opcode:OpGroupNonUniformBallotBitCount	GroupOperation	SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitCount: the specification states no restriction on Operation; the Vulkan environment allows only Reduce, InclusiveScan or ExclusiveScan (VUID-StandaloneSpirv-OpGroupNonUniformBallotBitCount-04685), which the Vulkan rule set covers

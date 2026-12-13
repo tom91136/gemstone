@@ -494,7 +494,8 @@ object SPIRVRules {
       ),
       Rule("OpGroupAll", "Predicate", Predicate.ValueOf(Vector(TypeClass.Bool)), groupSource)
     )
-  ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++ SPIRVRulesL6Memory.families ++
+  ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++
+    SPIRVRulesL2GroupNonUniform.families ++ SPIRVRulesL6Memory.families ++
     SPIRVRulesL2Relational.families ++ SPIRVRulesL2Bit.families ++ SPIRVRulesL2Atomic.families ++
     SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL2Constant.families ++
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL2Image.families ++

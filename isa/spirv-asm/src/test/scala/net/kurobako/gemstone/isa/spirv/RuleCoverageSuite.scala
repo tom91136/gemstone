@@ -34,6 +34,8 @@ class RuleCoverageSuite extends Suite {
   private object Case {
     def apply(opcode: String, changes: Vector[(Int, String)], expected: Vector[String]): Case =
       Case(opcode, changes, expected, Validation.Environment.VulkanCompute)
+    def apply(opcode: String, changes: Vector[(Int, String)], expected: Vector[String], witness: String): Case =
+      Case(opcode, changes, expected, Validation.Environment.VulkanCompute, witness)
     def apply(rule: String, opcode: String, index: Int, breaking: String): Case =
       Case(opcode, Vector(index -> breaking), Vector(rule))
     def apply(
@@ -927,7 +929,7 @@ class RuleCoverageSuite extends Suite {
     "OpGroupIAdd" -> Witness(imageBase, "OpGroupIAdd", Vector("%int", "%r", "%scope", "Reduce", "%one"), ""),
     "OpGroupFMin" -> Witness(imageBase, "OpGroupFMin", Vector("%float", "%r", "%scope", "Reduce", "%fval"), ""),
     "OpGroupNonUniformBroadcast" -> Witness(
-      imageBase,
+      s"; Version: 1.4\n$imageBase%undefInt = OpUndef %int\n%nullInt = OpConstantNull %int\n",
       "OpGroupNonUniformBroadcast",
       Vector("%int", "%r", "%subgroup", "%one", "%one"),
       ""
@@ -945,7 +947,7 @@ class RuleCoverageSuite extends Suite {
       ""
     ),
     "OpGroupNonUniformQuadSwap" -> Witness(
-      imageBase,
+      s"$imageBase%undefInt = OpUndef %int\n",
       "OpGroupNonUniformQuadSwap",
       Vector("%int", "%r", "%subgroup", "%one", "%one"),
       ""
@@ -1337,19 +1339,49 @@ class RuleCoverageSuite extends Suite {
       ),
     "OpGroupNonUniformQuadBroadcast" ->
       Witness(
-        functionHead,
+        s"; Version: 1.4\n$undefIntHead",
         "OpGroupNonUniformQuadBroadcast",
         Vector("%int", "%r", "%subgroup", "%one", "%one"),
         functionTail
       ),
     "OpGroupNonUniformRotateKHR" ->
       Witness(
-        functionHead,
+        undefIntHead,
         "OpGroupNonUniformRotateKHR",
-        Vector("%int", "%r", "%subgroup", "%one", "%one"),
+        Vector("%int", "%r", "%subgroup", "%one", "%one", "%one"),
         functionTail
       )
-  ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses
+  ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
+    groupArithmeticWitnesses
+
+  private val groupArithmeticWitnesses: Map[String, Witness] = {
+    val instructions = Vector(
+      ("OpGroupNonUniformIAdd", "%int", "%one"),
+      ("OpGroupNonUniformIMul", "%int", "%one"),
+      ("OpGroupNonUniformSMin", "%int", "%one"),
+      ("OpGroupNonUniformSMax", "%int", "%one"),
+      ("OpGroupNonUniformBitwiseAnd", "%int", "%one"),
+      ("OpGroupNonUniformBitwiseOr", "%int", "%one"),
+      ("OpGroupNonUniformBitwiseXor", "%int", "%one"),
+      ("OpGroupNonUniformUMin", "%int", "%one"),
+      ("OpGroupNonUniformUMax", "%int", "%one"),
+      ("OpGroupNonUniformFAdd", "%float", "%fval"),
+      ("OpGroupNonUniformFMul", "%float", "%fval"),
+      ("OpGroupNonUniformFMin", "%float", "%fval"),
+      ("OpGroupNonUniformFMax", "%float", "%fval"),
+      ("OpGroupNonUniformLogicalAnd", "%bool", "%yes"),
+      ("OpGroupNonUniformLogicalOr", "%bool", "%yes"),
+      ("OpGroupNonUniformLogicalXor", "%bool", "%yes")
+    )
+    instructions.map { (opcode, result, value) =>
+      s"$opcode.cluster" -> Witness(
+        undefIntHead,
+        opcode,
+        Vector(result, "%r", "%subgroup", "Reduce", value, "%one"),
+        functionTail
+      )
+    }.toMap
+  }
 
   private lazy val integerComparisons = Vector(
     "OpIEqual",
@@ -2148,7 +2180,11 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformShuffle.Value", "OpGroupNonUniformShuffle", 3, "%fval"),
     Case("OpGroupNonUniformShuffle.InvocationId", "OpGroupNonUniformShuffle", 4, "%fval"),
     Case("OpGroupNonUniformQuadSwap.Value", "OpGroupNonUniformQuadSwap", 3, "%fval"),
-    Case("OpGroupNonUniformQuadSwap.Direction", "OpGroupNonUniformQuadSwap", 4, "%fval"),
+    Case(
+      "OpGroupNonUniformQuadSwap",
+      Vector(4 -> "%fval"),
+      Vector("OpGroupNonUniformQuadSwap.Direction", "OpGroupNonUniformQuadSwap.Direction.Value")
+    ),
     Case("OpTypeSampledImage.ImageType", "OpTypeSampledImage", 1, "%float"),
     Case("OpSampledImage.IdResultType", "OpSampledImage", 0, "%img"),
     Case("OpSampledImage.Image", "OpSampledImage", 2, "%sampVal"),
@@ -2542,7 +2578,123 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ constantExtraCases ++ unknownCases ++ controlFlowCases ++ functionCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ constantExtraCases ++ unknownCases ++ controlFlowCases ++ functionCases ++ nonUniformGroupCases
+
+  private val nonUniformGroupCases: Vector[Case] = {
+    val arithmetic = Vector(
+      ("OpGroupNonUniformIAdd", "%float", "%fval"),
+      ("OpGroupNonUniformIMul", "%float", "%fval"),
+      ("OpGroupNonUniformSMin", "%float", "%fval"),
+      ("OpGroupNonUniformSMax", "%float", "%fval"),
+      ("OpGroupNonUniformBitwiseAnd", "%float", "%fval"),
+      ("OpGroupNonUniformBitwiseOr", "%float", "%fval"),
+      ("OpGroupNonUniformBitwiseXor", "%float", "%fval"),
+      ("OpGroupNonUniformUMin", "%float", "%fval"),
+      ("OpGroupNonUniformUMax", "%float", "%fval"),
+      ("OpGroupNonUniformFAdd", "%int", "%one"),
+      ("OpGroupNonUniformFMul", "%int", "%one"),
+      ("OpGroupNonUniformFMin", "%int", "%one"),
+      ("OpGroupNonUniformFMax", "%int", "%one"),
+      ("OpGroupNonUniformLogicalAnd", "%int", "%one"),
+      ("OpGroupNonUniformLogicalOr", "%int", "%one"),
+      ("OpGroupNonUniformLogicalXor", "%int", "%one")
+    )
+    val arithmeticCases = arithmetic.flatMap { (opcode, wrongType, wrongValue) =>
+      val witness = s"$opcode.cluster"
+      Vector(
+        Case(opcode, Vector(0 -> wrongType, 4 -> wrongValue), Vector(s"$opcode.IdResultType"), witness = witness),
+        Case(opcode, Vector(4 -> wrongValue), Vector(s"$opcode.Value"), witness = witness),
+        Case(opcode, Vector(5 -> "%fval"), Vector(s"$opcode.ClusterSize.Type"), witness = witness),
+        Case(opcode, Vector(5 -> "%undefInt"), Vector(s"$opcode.ClusterSize.Constant"), witness = witness),
+        Case(
+          opcode,
+          Vector(3 -> "ClusteredReduce", 5 -> ""),
+          Vector(s"$opcode.Operation.ClusterSize"),
+          witness = witness
+        )
+      )
+    }
+    arithmeticCases ++ Vector(
+      Case("OpGroupNonUniformElect.IdResultType", "OpGroupNonUniformElect", 0, "%int"),
+      Case("OpGroupNonUniformAll.IdResultType", "OpGroupNonUniformAll", 0, "%int"),
+      Case("OpGroupNonUniformAll.Predicate", "OpGroupNonUniformAll", 3, "%one"),
+      Case("OpGroupNonUniformAny.IdResultType", "OpGroupNonUniformAny", 0, "%int"),
+      Case("OpGroupNonUniformAny.Predicate", "OpGroupNonUniformAny", 3, "%one"),
+      Case("OpGroupNonUniformAllEqual.IdResultType", "OpGroupNonUniformAllEqual", 0, "%int"),
+      Case("OpGroupNonUniformAllEqual.Value", "OpGroupNonUniformAllEqual", 3, "%main"),
+      Case("OpGroupNonUniformBroadcastFirst.Value", "OpGroupNonUniformBroadcastFirst", 3, "%fval"),
+      Case(
+        "OpGroupNonUniformBroadcastFirst.IdResultType",
+        "OpGroupNonUniformBroadcastFirst",
+        0,
+        "%void",
+        also = Vector(3 -> "%main")
+      ),
+      Case("OpGroupNonUniformInverseBallot.IdResultType", "OpGroupNonUniformInverseBallot", 0, "%int"),
+      Case("OpGroupNonUniformInverseBallot.Value", "OpGroupNonUniformInverseBallot", 3, "%one"),
+      Case("OpGroupNonUniformBallotBitExtract.IdResultType", "OpGroupNonUniformBallotBitExtract", 0, "%int"),
+      Case("OpGroupNonUniformBallotBitExtract.Value", "OpGroupNonUniformBallotBitExtract", 3, "%one"),
+      Case("OpGroupNonUniformBallotBitExtract.Index", "OpGroupNonUniformBallotBitExtract", 4, "%fval"),
+      Case("OpGroupNonUniformBallotBitCount.IdResultType", "OpGroupNonUniformBallotBitCount", 0, "%float"),
+      Case("OpGroupNonUniformBallotBitCount.Value", "OpGroupNonUniformBallotBitCount", 4, "%one"),
+      Case("OpGroupNonUniformBallotFindLSB.IdResultType", "OpGroupNonUniformBallotFindLSB", 0, "%float"),
+      Case("OpGroupNonUniformBallotFindLSB.Value", "OpGroupNonUniformBallotFindLSB", 3, "%one"),
+      Case("OpGroupNonUniformBallotFindMSB.IdResultType", "OpGroupNonUniformBallotFindMSB", 0, "%float"),
+      Case("OpGroupNonUniformBallotFindMSB.Value", "OpGroupNonUniformBallotFindMSB", 3, "%one"),
+      Case(
+        "OpGroupNonUniformShuffleXor.IdResultType",
+        "OpGroupNonUniformShuffleXor",
+        0,
+        "%void",
+        also = Vector(3 -> "%main")
+      ),
+      Case("OpGroupNonUniformShuffleXor.Value", "OpGroupNonUniformShuffleXor", 3, "%fval"),
+      Case("OpGroupNonUniformShuffleXor.Mask", "OpGroupNonUniformShuffleXor", 4, "%fval"),
+      Case(
+        "OpGroupNonUniformShuffleUp.IdResultType",
+        "OpGroupNonUniformShuffleUp",
+        0,
+        "%void",
+        also = Vector(3 -> "%main")
+      ),
+      Case("OpGroupNonUniformShuffleUp.Value", "OpGroupNonUniformShuffleUp", 3, "%fval"),
+      Case("OpGroupNonUniformShuffleUp.Delta", "OpGroupNonUniformShuffleUp", 4, "%fval"),
+      Case(
+        "OpGroupNonUniformShuffleDown.IdResultType",
+        "OpGroupNonUniformShuffleDown",
+        0,
+        "%void",
+        also = Vector(3 -> "%main")
+      ),
+      Case("OpGroupNonUniformShuffleDown.Value", "OpGroupNonUniformShuffleDown", 3, "%fval"),
+      Case("OpGroupNonUniformShuffleDown.Delta", "OpGroupNonUniformShuffleDown", 4, "%fval"),
+      Case(
+        "OpGroupNonUniformQuadBroadcast.IdResultType",
+        "OpGroupNonUniformQuadBroadcast",
+        0,
+        "%void",
+        also = Vector(3 -> "%main")
+      ),
+      Case("OpGroupNonUniformQuadBroadcast.Value", "OpGroupNonUniformQuadBroadcast", 3, "%fval"),
+      Case("OpGroupNonUniformQuadBroadcast.Index", "OpGroupNonUniformQuadBroadcast", 4, "%fval"),
+      Case("OpGroupNonUniformQuadBroadcast.Index.Version", "OpGroupNonUniformQuadBroadcast", 4, "%undefInt"),
+      Case("OpGroupNonUniformBroadcast.InvocationId.Version", "OpGroupNonUniformBroadcast", 4, "%undefInt"),
+      Case("OpGroupNonUniformBroadcast", Vector(4 -> "%nullInt"), Vector.empty, "OpGroupNonUniformBroadcast"),
+      Case("OpGroupNonUniformQuadSwap.Direction.Constant", "OpGroupNonUniformQuadSwap", 4, "%undefInt"),
+      Case("OpGroupNonUniformQuadSwap.Direction.Value", "OpGroupNonUniformQuadSwap", 4, "%five"),
+      Case(
+        "OpGroupNonUniformRotateKHR.IdResultType",
+        "OpGroupNonUniformRotateKHR",
+        0,
+        "%void",
+        also = Vector(3 -> "%main")
+      ),
+      Case("OpGroupNonUniformRotateKHR.Value", "OpGroupNonUniformRotateKHR", 3, "%fval"),
+      Case("OpGroupNonUniformRotateKHR.Delta", "OpGroupNonUniformRotateKHR", 4, "%fval"),
+      Case("OpGroupNonUniformRotateKHR.ClusterSize.Type", "OpGroupNonUniformRotateKHR", 5, "%fval"),
+      Case("OpGroupNonUniformRotateKHR.ClusterSize.Constant", "OpGroupNonUniformRotateKHR", 5, "%undefInt")
+    )
+  }
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 

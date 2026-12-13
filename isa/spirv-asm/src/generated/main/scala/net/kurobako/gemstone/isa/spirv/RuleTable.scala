@@ -11,17 +11,19 @@ object RuleTable {
     l2ArithmeticInteger_0 ++ l2ArithmeticInteger_1 ++ l2ArithmeticFloating_0 ++ l2ArithmeticFloating_1 ++
     l2ConversionNumeric ++ l2ConversionWidth ++ l2ArithmeticLinearAlgebra_0 ++ l2ArithmeticLinearAlgebra_1 ++
     l2ArithmeticExtended ++ l2ArithmeticDotProduct_0 ++ l2ArithmeticDotProduct_1 ++ l2ConversionPointer ++ groups_0 ++
-    groups_1 ++ images_0 ++ images_1 ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++
-    l6AtomicStorageExchange ++ l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++
-    l6Decorations ++ l6ExecutionScope_0 ++ l6ExecutionScope_1 ++ l6QuadExecutionScope ++ l6RotateExecutionScope ++
-    l2RelationalInteger_0 ++ l2RelationalInteger_1 ++ l2RelationalFloating_0 ++ l2RelationalFloating_1 ++
-    l2RelationalFloating_2 ++ l2RelationalLogical_0 ++ l2RelationalLogical_1 ++ l2RelationalLogical_2 ++ l2Bit_0 ++
-    l2Bit_1 ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands_0 ++ l2MemoryOperands_1 ++ l2ConstantComposite ++
-    l2ControlFlow ++ l2Function ++ imageQueries ++ imageSampling_0 ++ imageSampling_1 ++ imageSampling_2 ++
-    imageFetchGather_0 ++ imageFetchGather_1 ++ imageSparse_0 ++ imageSparse_1 ++ imageSparse_2 ++ imageSparse_3 ++
-    coreTypeDeclarations ++ coreAnnotation ++ coreModeSetting ++ coreDerivative ++ coreGeometryStreams ++
-    coreNamedBarrier ++ coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++
-    corePipes_0 ++ corePipes_1 ++ corePipes_2 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++ coreDeviceEnqueue_1 ++
+    groups_1 ++ images_0 ++ images_1 ++ groupNonUniform_0 ++ groupNonUniform_1 ++ groupNonUniform_2 ++
+    groupNonUniform_3 ++ groupNonUniform_4 ++ groupNonUniform_5 ++ groupNonUniform_6 ++ groupNonUniform_7 ++
+    l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
+    l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope_0 ++
+    l6ExecutionScope_1 ++ l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger_0 ++
+    l2RelationalInteger_1 ++ l2RelationalFloating_0 ++ l2RelationalFloating_1 ++ l2RelationalFloating_2 ++
+    l2RelationalLogical_0 ++ l2RelationalLogical_1 ++ l2RelationalLogical_2 ++ l2Bit_0 ++ l2Bit_1 ++ l2Atomic ++
+    l2CompositeOperands ++ l2MemoryOperands_0 ++ l2MemoryOperands_1 ++ l2ConstantComposite ++ l2ControlFlow ++
+    l2Function ++ imageQueries ++ imageSampling_0 ++ imageSampling_1 ++ imageSampling_2 ++ imageFetchGather_0 ++
+    imageFetchGather_1 ++ imageSparse_0 ++ imageSparse_1 ++ imageSparse_2 ++ imageSparse_3 ++ coreTypeDeclarations ++
+    coreAnnotation ++ coreModeSetting ++ coreDerivative ++ coreGeometryStreams ++ coreNamedBarrier ++
+    coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++ corePipes_0 ++
+    corePipes_1 ++ corePipes_2 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++ coreDeviceEnqueue_1 ++
     coreSubgroupDispatch ++ coreArrayLength ++ coreShaderDerivative ++ explicitLayout ++ l2Composite ++ l2Memory ++
     l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
     l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
@@ -2308,6 +2310,877 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageQuerySizeLod: \"Level of Detail is used to compute which mipmap level to query and must be a 32-bit integer type scalar.\""
+    )
+  )
+
+  private def groupNonUniform_0: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformElect.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformElect", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformElect: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAll.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformAll", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAll: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAll.Predicate",
+      Rule.Target.Operand("OpGroupNonUniformAll", 3, "Predicate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAll: \"Predicate must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAny.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformAny", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAny: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAny.Predicate",
+      Rule.Target.Operand("OpGroupNonUniformAny", 3, "Predicate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAny: \"Predicate must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAllEqual.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformAllEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAllEqual: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformAllEqual.Value",
+      Rule.Target.Operand("OpGroupNonUniformAllEqual", 3, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer, TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformAllEqual: \"Value must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcast.InvocationId.Version",
+      Rule.Target.Operand("OpGroupNonUniformBroadcast", 4, "Invocation Id", OperandQuantifier.One),
+      Predicate.Implies(Predicate.Not(Predicate.VersionAtLeast(1, 5)), Predicate.IdClassOf(Vec(IdClass.Constant))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBroadcast: \"Before version 1.5, Invocation Id must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcastFirst.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBroadcastFirst", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer, TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBroadcastFirst: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBroadcastFirst.Value",
+      Rule.Target.Operand("OpGroupNonUniformBroadcastFirst", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBroadcastFirst: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformInverseBallot.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformInverseBallot", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformInverseBallot: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformInverseBallot.Value",
+      Rule.Target.Operand("OpGroupNonUniformInverseBallot", 3, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformInverseBallot: \"Value must be a vector of four components of integer type scalar, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotBitExtract.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBallotBitExtract", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitExtract: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotBitExtract.Value",
+      Rule.Target.Operand("OpGroupNonUniformBallotBitExtract", 3, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitExtract: \"Value must be a vector of four components of integer type scalar, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotBitExtract.Index",
+      Rule.Target.Operand("OpGroupNonUniformBallotBitExtract", 4, "Index", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitExtract: \"Index must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotBitCount.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBallotBitCount", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitCount: \"Result Type must be a scalar of integer type, whose Signedness operand is 0.\""
+    )
+  )
+
+  private def groupNonUniform_1: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformBallotBitCount.Value",
+      Rule.Target.Operand("OpGroupNonUniformBallotBitCount", 4, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitCount: \"Value must be a vector of four components of integer type scalar, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotFindLSB.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBallotFindLSB", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotFindLSB: \"Result Type must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotFindLSB.Value",
+      Rule.Target.Operand("OpGroupNonUniformBallotFindLSB", 3, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotFindLSB: \"Value must be a vector of four components of integer type scalar, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotFindMSB.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBallotFindMSB", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotFindMSB: \"Result Type must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBallotFindMSB.Value",
+      Rule.Target.Operand("OpGroupNonUniformBallotFindMSB", 3, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBallotFindMSB: \"Value must be a vector of four components of integer type scalar, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleXor.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformShuffleXor", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer, TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleXor: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleXor.Value",
+      Rule.Target.Operand("OpGroupNonUniformShuffleXor", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleXor: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleXor.Mask",
+      Rule.Target.Operand("OpGroupNonUniformShuffleXor", 4, "Mask", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleXor: \"Mask must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleUp.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformShuffleUp", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer, TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleUp: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleUp.Value",
+      Rule.Target.Operand("OpGroupNonUniformShuffleUp", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleUp: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleUp.Delta",
+      Rule.Target.Operand("OpGroupNonUniformShuffleUp", 4, "Delta", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleUp: \"Delta must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleDown.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformShuffleDown", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer, TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleDown: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleDown.Value",
+      Rule.Target.Operand("OpGroupNonUniformShuffleDown", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleDown: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformShuffleDown.Delta",
+      Rule.Target.Operand("OpGroupNonUniformShuffleDown", 4, "Delta", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleDown: \"Delta must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadBroadcast.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformQuadBroadcast", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer, TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadBroadcast: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadBroadcast.Value",
+      Rule.Target.Operand("OpGroupNonUniformQuadBroadcast", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadBroadcast: \"The type of Value must be the same as Result Type.\""
+    )
+  )
+
+  private def groupNonUniform_2: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformQuadBroadcast.Index",
+      Rule.Target.Operand("OpGroupNonUniformQuadBroadcast", 4, "Index", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadBroadcast: \"Index must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadBroadcast.Index.Version",
+      Rule.Target.Operand("OpGroupNonUniformQuadBroadcast", 4, "Index", OperandQuantifier.One),
+      Predicate.Implies(Predicate.Not(Predicate.VersionAtLeast(1, 5)), Predicate.IdClassOf(Vec(IdClass.Constant))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadBroadcast: \"Before version 1.5, Index must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadSwap.Direction.Constant",
+      Rule.Target.Operand("OpGroupNonUniformQuadSwap", 4, "Direction", OperandQuantifier.One),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadSwap: \"Direction must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformQuadSwap.Direction.Value",
+      Rule.Target.Operand("OpGroupNonUniformQuadSwap", 4, "Direction", OperandQuantifier.One),
+      Predicate.Implies(Predicate.IsConstant, Predicate.ConstantValueIn(Vec(0L, 1L, 2L))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformQuadSwap: \"Direction must be one of the above values.\""
+    ),
+    Rule(
+      "OpGroupNonUniformRotateKHR.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformRotateKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer, TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_subgroup_rotate: \"Result Type must be a scalar or vector of floating-point type, integer type, or Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformRotateKHR.Value",
+      Rule.Target.Operand("OpGroupNonUniformRotateKHR", 3, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_subgroup_rotate: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformRotateKHR.Delta",
+      Rule.Target.Operand("OpGroupNonUniformRotateKHR", 4, "Delta", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPV_KHR_subgroup_rotate: \"Delta must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformRotateKHR.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformRotateKHR", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPV_KHR_subgroup_rotate: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformRotateKHR.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformRotateKHR", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPV_KHR_subgroup_rotate: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIAdd.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformIAdd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIAdd.Value",
+      Rule.Target.Operand("OpGroupNonUniformIAdd", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIAdd.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformIAdd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIAdd.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformIAdd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIAdd.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformIAdd", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIMul.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformIMul", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIMul.Value",
+      Rule.Target.Operand("OpGroupNonUniformIMul", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"The type of Value must be the same as Result Type.\""
+    )
+  )
+
+  private def groupNonUniform_3: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformIMul.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformIMul", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIMul.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformIMul", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformIMul.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformIMul", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMin.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformSMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMin.Value",
+      Rule.Target.Operand("OpGroupNonUniformSMin", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMin.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformSMin", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMin.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformSMin", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMin.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformSMin", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMax.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformSMax", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMax.Value",
+      Rule.Target.Operand("OpGroupNonUniformSMax", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMax.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformSMax", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMax.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformSMax", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformSMax.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformSMax", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseAnd.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseAnd.Value",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseAnd.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    )
+  )
+
+  private def groupNonUniform_4: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformBitwiseAnd.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseAnd.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseOr.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseOr.Value",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseOr.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseOr.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseOr.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseXor.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseXor.Value",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseXor.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseXor.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformBitwiseXor.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMin.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformUMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMin.Value",
+      Rule.Target.Operand("OpGroupNonUniformUMin", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMin.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformUMin", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMin.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformUMin", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"ClusterSize must come from a constant instruction.\""
+    )
+  )
+
+  private def groupNonUniform_5: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformUMin.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformUMin", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMax.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformUMax", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMax.Value",
+      Rule.Target.Operand("OpGroupNonUniformUMax", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMax.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformUMax", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMax.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformUMax", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformUMax.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformUMax", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFAdd.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformFAdd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFAdd.Value",
+      Rule.Target.Operand("OpGroupNonUniformFAdd", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFAdd.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformFAdd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFAdd.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformFAdd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFAdd.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformFAdd", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMul.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformFMul", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMul.Value",
+      Rule.Target.Operand("OpGroupNonUniformFMul", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMul.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformFMul", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMul.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformFMul", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMul.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformFMul", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    )
+  )
+
+  private def groupNonUniform_6: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformFMin.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformFMin", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMin.Value",
+      Rule.Target.Operand("OpGroupNonUniformFMin", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMin.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformFMin", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMin.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformFMin", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMin.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformFMin", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMax.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformFMax", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMax.Value",
+      Rule.Target.Operand("OpGroupNonUniformFMax", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMax.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformFMax", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMax.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformFMax", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformFMax.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformFMax", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalAnd.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalAnd.Value",
+      Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalAnd.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalAnd.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalAnd.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalOr.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformLogicalOr", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"Result Type must be a scalar or vector of Boolean type.\""
+    )
+  )
+
+  private def groupNonUniform_7: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformLogicalOr.Value",
+      Rule.Target.Operand("OpGroupNonUniformLogicalOr", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalOr.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformLogicalOr", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalOr.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformLogicalOr", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalOr.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformLogicalOr", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalXor.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformLogicalXor", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalXor.Value",
+      Rule.Target.Operand("OpGroupNonUniformLogicalXor", 4, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalXor.ClusterSize.Type",
+      Rule.Target.Operand("OpGroupNonUniformLogicalXor", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalXor.ClusterSize.Constant",
+      Rule.Target.Operand("OpGroupNonUniformLogicalXor", 5, "ClusterSize", OperandQuantifier.Optional),
+      Predicate.IsConstant,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"ClusterSize must come from a constant instruction.\""
+    ),
+    Rule(
+      "OpGroupNonUniformLogicalXor.Operation.ClusterSize",
+      Rule.Target.Operand("OpGroupNonUniformLogicalXor", 3, "Operation", OperandQuantifier.One),
+      Predicate.Implies(Predicate.OneOf(Vec(3L)), Predicate.Present(5)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"If Operation is ClusteredReduce, ClusterSize must be present.\""
     )
   )
 
