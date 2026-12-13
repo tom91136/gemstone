@@ -5,7 +5,7 @@ import java.nio.file.Path
 import net.kurobako.gemstone.testing.*
 
 class GenerateSPIRVISASuite extends Suite {
-  private def grammar(omitted: Set[String] = Set.empty): String =
+  private def grammar(omitted: Set[String] = Set.empty, omittedOperands: Set[String] = Set.empty): String =
     s"""{
       "magic_number":"0x07230203", "major_version":1,"minor_version":6,"revision":1,
       "instructions":[
@@ -17,7 +17,7 @@ class GenerateSPIRVISASuite extends Suite {
           {"kind":"IdRef","name":"Optional","quantifier":"?"},
           {"kind":"IdRef","name":"Operands","quantifier":"*"}]},
         {"opname":"OpNop","opcode":0,"class":"Miscellaneous"},
-        ${generator.ruleInstructions(omitted)}],
+        ${generator.ruleInstructions(omitted, omittedOperands)}],
       "operand_kinds":[{"kind":"IdResult","category":"Id"},{"kind":"IdRef","category":"Id"},
         {"kind":"IdResultType","category":"Id"},
         {"kind":"IdScope","category":"Id"},{"kind":"IdMemorySemantics","category":"Id"},
@@ -26,6 +26,7 @@ class GenerateSPIRVISASuite extends Suite {
           ${generator.storageClasses.zipWithIndex.map { case (name, index) =>
         s"""{"enumerant":"$name","value":${index + 1}}"""
       }.mkString(",")}]},
+        ${generator.loopControlKind},
         {"kind":"Scope","category":"ValueEnum","enumerants":[
           {"enumerant":"Second","value":2},{"enumerant":"First","value":1}]},
         ${generator.decorationKind}]
@@ -93,6 +94,13 @@ class GenerateSPIRVISASuite extends Suite {
       val error = intercept[IllegalArgumentException](generate(input, ext, output))
       assert(error.getMessage.contains("between 0 and 65535"))
       assertEquals(source(output, "Instruction.scala"), before)
+    }
+  }
+
+  test("a rule naming a missing operand occurrence fails generation") {
+    fixture(grammar(omittedOperands = Set("MemoryAccess"))) { (input, ext, output) =>
+      val error = intercept[IllegalArgumentException](generate(input, ext, output))
+      assert(error.getMessage.contains("operands named MemoryAccess"), error.getMessage)
     }
   }
 

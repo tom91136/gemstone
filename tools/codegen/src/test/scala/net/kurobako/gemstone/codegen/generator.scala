@@ -34,15 +34,41 @@ private object generator {
       case (`opcode`, SPIRVForwardReferences.Allowance.IdsAfter(index)) => index + 2
     }.getOrElse(0)
 
-  def ruleInstructions(omitted: Set[String] = Set.empty): String =
+  def ruleInstructions(omitted: Set[String] = Set.empty, omittedOperands: Set[String] = Set.empty): String =
     ruleEntries.zipWithIndex.filterNot(pair => omitted(pair._1._1)).map { case ((opcode, rules), index) =>
-      val named    = rules.map(_.operand).distinct.filterNot(_ == "IdResultType")
-      val operands =
+      val selectors = rules.map(_.operand).filterNot(_ == "IdResultType").map { selector =>
+        val hash = selector.indexOf('#')
+        if (hash < 0) (selector, 0) else (selector.take(hash), selector.drop(hash + 1).toInt)
+      }
+      val names  = selectors.map(_._1).distinct.filterNot(omittedOperands)
+      val counts = selectors.groupBy(_._1).map { case (name, at) =>
+        name -> (at.foldLeft(0)((highest, entry) => math.max(highest, entry._2)) + 1)
+      }
+      val named       = names.flatMap(name => Vector.fill(counts(name))(name))
+      val lastPresent = rules.flatMap(rule => presentOperands(rule.predicate)).maxOption.getOrElse(-1)
+      val operands    =
         (Vector("""{"kind":"IdResultType"}""", """{"kind":"IdResult"}""") ++
           named.map(name => s"""{"kind":"IdRef","name":"$name"}""") ++
-          Vector.fill(math.max(0, requiredOperands(opcode) - named.size - 2))("""{"kind":"IdRef"}""")).mkString(",")
+          Vector.fill(math.max(0, math.max(requiredOperands(opcode), lastPresent + 1) - named.size - 2))(
+            """{"kind":"IdRef"}"""
+          )).mkString(",")
       s"""{"opname":"$opcode","opcode":${index + 20},"class":"Miscellaneous","operands":[$operands]}"""
     }.mkString(",\n")
+
+  private def presentOperands(predicate: SPIRVRules.Predicate): Vector[Int] = predicate match {
+    case SPIRVRules.Predicate.Present(operand)                => Vector(operand)
+    case SPIRVRules.Predicate.All(predicates)                 => predicates.toVector.flatMap(presentOperands)
+    case SPIRVRules.Predicate.AnyOf(predicates)               => predicates.toVector.flatMap(presentOperands)
+    case SPIRVRules.Predicate.Not(inner)                      => presentOperands(inner)
+    case SPIRVRules.Predicate.Implies(condition, consequence) => presentOperands(condition) ++
+        presentOperands(consequence)
+    case _ => Vector.empty
+  }
+
+  def loopControlKind: String =
+    """{"kind":"LoopControl","category":"BitEnum","enumerants":[
+      |{"enumerant":"Unroll","value":1},{"enumerant":"DontUnroll","value":2},
+      |{"enumerant":"PeelCount","value":128},{"enumerant":"PartialCount","value":256}]}""".stripMargin
 
   def dimensions: String = {
     val values = Vector(

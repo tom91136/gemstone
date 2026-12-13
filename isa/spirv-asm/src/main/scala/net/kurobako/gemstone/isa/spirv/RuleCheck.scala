@@ -532,11 +532,15 @@ object RuleCheck {
       case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
           Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.MaskAtMostOne(_) |
           Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _)) =>
-        holdsExtension(predicate, instruction, position, facts, fields)
+        holdsOperandFact(predicate, instruction, position, facts, fields)
     }
 
-  private def holdsExtension(
-      predicate: Predicate,
+  private type OperandFact = Predicate.Constituents | Predicate.IdClassOf | Predicate.ConstantInteger.type |
+    Predicate.ConstantValueIn | Predicate.Present | Predicate.MaskAtMostOne | Predicate.PairDeclares |
+    Predicate.ArgumentMatchesFunction
+
+  private def holdsOperandFact(
+      predicate: OperandFact,
       instruction: Instruction,
       position: Int,
       facts: ModuleFacts,
@@ -568,7 +572,6 @@ object RuleCheck {
       else truth(opcodes.contains(declaration.definition.opcode.raw))
     case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
       argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
-    case _ => Truth.Unknown
   }
 
   private final val UnknownType = -1
