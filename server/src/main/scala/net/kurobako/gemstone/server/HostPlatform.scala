@@ -1,8 +1,7 @@
 package net.kurobako.gemstone.server
 
-enum HostPlatform(val id: String) derives CanEqual {
-  case Linux  extends HostPlatform("linux")
-  case Darwin extends HostPlatform("darwin")
+enum HostPlatform derives CanEqual {
+  case Linux, Darwin
 
   def library(name: String): String = this match {
     case Linux  => name

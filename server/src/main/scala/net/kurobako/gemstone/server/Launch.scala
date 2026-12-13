@@ -165,12 +165,13 @@ object Launch {
   ): Launch.Environment = {
     val root                    = directory.toAbsolutePath.normalize()
     def library(api: API): Path = root.resolve(host.library(api.lib))
-    val selected                = API.values.view.filter(apis).toVector
-    val preload                 =
-      if (host.preloads)
-        selected.collect { case api @ (API.CUDA | API.HIP | API.HSA | API.OpenCL) => library(api) }
-      else Vector.empty
-    val directories          = selected.map(library).flatMap(path => Option(path.getParent)).distinct
+    val interposed              = API.values.view.filter(apis).collect {
+      case api @ (API.CUDA | API.HIP | API.HSA | API.OpenCL) => library(api)
+    }.toVector
+    val preload     = if (host.preloads) interposed else Vector.empty
+    val directories = (interposed ++ Option.when(apis(API.Vulkan))(library(API.Vulkan)))
+      .flatMap(path => Option(path.getParent))
+      .distinct
     val inheritedPreload     = inherited.get(host.preloadVariable).filter(_.nonEmpty).toVector
     val inheritedLibraryPath = inherited.get(host.libraryPathVariable).filter(_.nonEmpty).toVector
     val common               = Map[String, String](

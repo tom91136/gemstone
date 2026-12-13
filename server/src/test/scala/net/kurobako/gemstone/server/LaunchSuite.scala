@@ -16,13 +16,12 @@ class LaunchSuite extends Suite {
   private val endpoint = Endpoint.Tcp("127.0.0.1", Port(43123))
   private val client   = ClientId(7L)
   private val root     = Path.of("/opt/gemstone")
+  private val hosts    = HostPlatform.values.toVector
 
   private def parse(arguments: String*): Either[String, Launch.Options] =
     Command("run", "test launcher options")(CLI.launchOptions).parse(arguments).left.map(help => help.toString)
 
-  private val host = HostPlatform.current
-
-  private def library(api: API): Path = root.resolve(host.library(api.lib))
+  private def library(host: HostPlatform, api: API): Path = root.resolve(host.library(api.lib))
 
   private def selected(apis: API*): NonEmpty[Set[API]] = apis.toSet.unsafe
 
@@ -81,40 +80,63 @@ class LaunchSuite extends Suite {
     assert(Launch.deviceEnvironment(rtx5080, Map(env.TargetArch -> "sm_89")).isLeft)
   }
 
-  test("all selected APIs coexist in one environment") {
-    val environment = Launch.prepareEnvironment(
-      selected(API.values.toSeq*),
-      root,
-      endpoint,
-      client,
-      Map(host.preloadVariable -> "/existing.so", host.libraryPathVariable -> "/vendor/lib")
-    )
+  for (host <- hosts)
+    test(s"all selected APIs coexist in one environment on $host") {
+      val environment = Launch.prepareEnvironment(
+        selected(API.values.toSeq*),
+        root,
+        endpoint,
+        client,
+        Map(host.preloadVariable -> "/existing.so", host.libraryPathVariable -> "/vendor/lib"),
+        host
+      )
 
-    val preload = Vector(API.CUDA, API.HIP, API.HSA, API.OpenCL)
-      .map(api => library(api).toString) :+ "/existing.so"
-    if (host.preloads) assertEquals(environment.set(host.preloadVariable), preload.mkString(":"))
-    assertEquals(environment.set(host.libraryPathVariable), s"$root:${root.resolve("vulkan")}:/vendor/lib")
-    assertEquals(environment.set("OCL_ICD_FILENAMES"), library(API.OpenCL).toString)
-    assertEquals(environment.set("OCL_ICD_VENDORS"), s"${root.resolve("opencl").resolve("vendors")}/")
-    assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(API.LevelZero).toString)
-    assertEquals(environment.set(env.RpcEndpoint), s"$endpoint")
-    assertEquals(environment.set(env.RpcClientId), s"$client")
-  }
+      host match {
+        case HostPlatform.Linux =>
+          assertEquals(
+            environment.set("LD_PRELOAD"),
+            "/opt/gemstone/libcuda.so.1:/opt/gemstone/libamdhip64.so.7:/opt/gemstone/libhsa-runtime64.so.1:/opt/gemstone/libOpenCL_gemstone.so.1:/existing.so"
+          )
+          assertEquals(environment.set("LD_LIBRARY_PATH"), "/opt/gemstone:/opt/gemstone/vulkan:/vendor/lib")
+        case HostPlatform.Darwin =>
+          assert(environment.set.get("DYLD_INSERT_LIBRARIES").isEmpty)
+          assertEquals(environment.set("DYLD_LIBRARY_PATH"), "/opt/gemstone:/opt/gemstone/vulkan:/vendor/lib")
+          assertEquals(environment.set("DYLD_FRAMEWORK_PATH"), "/opt/gemstone")
+      }
+      assertEquals(environment.set("OCL_ICD_FILENAMES"), library(host, API.OpenCL).toString)
+      assertEquals(environment.set("OCL_ICD_VENDORS"), "/opt/gemstone/opencl/vendors/")
+      assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(host, API.LevelZero).toString)
+      assertEquals(environment.set(env.RpcEndpoint), s"$endpoint")
+      assertEquals(environment.set(env.RpcClientId), s"$client")
+    }
 
-  test("the OpenCL environment serves both ICD loader conventions") {
-    val environment = Launch.prepareEnvironment(selected(API.OpenCL), root, endpoint, client, Map.empty)
-    assertEquals(environment.set("OCL_ICD_FILENAMES"), library(API.OpenCL).toString)
-    val vendors = environment.set("OCL_ICD_VENDORS")
-    assert(vendors.endsWith("/"))
-    assertEquals(Path.of(vendors), root.resolve("opencl").resolve("vendors"))
-    host.frameworkVariable.foreach(name => assertEquals(environment.set(name), root.toString))
-  }
+  for (host <- hosts)
+    test(s"a Level Zero only environment interposes nothing on $host") {
+      val environment = Launch.prepareEnvironment(selected(API.LevelZero), root, endpoint, client, Map.empty, host)
+      assert(environment.set.get(host.preloadVariable).isEmpty)
+      assert(environment.set.get(host.libraryPathVariable).isEmpty)
+      assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(host, API.LevelZero).toString)
+    }
 
-  test("Vulkan loader directory is absent when Vulkan is not selected") {
-    val environment = Launch.prepareEnvironment(selected(API.CUDA), root, endpoint, client, Map.empty)
-    assertEquals(environment.set(host.libraryPathVariable), s"$root")
-    assert(!environment.set(host.libraryPathVariable).contains(s"${root.resolve("vulkan")}"))
-  }
+  for (host <- hosts)
+    test(s"the OpenCL environment serves both ICD loader conventions on $host") {
+      val environment = Launch.prepareEnvironment(selected(API.OpenCL), root, endpoint, client, Map.empty, host)
+      assertEquals(environment.set("OCL_ICD_FILENAMES"), library(host, API.OpenCL).toString)
+      val vendors = environment.set("OCL_ICD_VENDORS")
+      assert(vendors.endsWith("/"))
+      assertEquals(Path.of(vendors), root.resolve("opencl").resolve("vendors"))
+      host.frameworkVariable match {
+        case Some(name) => assertEquals(environment.set(name), root.toString)
+        case None       => assert(environment.set.get("DYLD_FRAMEWORK_PATH").isEmpty)
+      }
+    }
+
+  for (host <- hosts)
+    test(s"Vulkan loader directory is absent when Vulkan is not selected on $host") {
+      val environment = Launch.prepareEnvironment(selected(API.CUDA), root, endpoint, client, Map.empty, host)
+      assertEquals(environment.set(host.libraryPathVariable), s"$root")
+      assert(!environment.set(host.libraryPathVariable).contains(s"${root.resolve("vulkan")}"))
+    }
 
   test("process-scoped execution profiles reject malformed values before launch") {
     val result = Launch.launch(
@@ -134,10 +156,12 @@ class LaunchSuite extends Suite {
   }
 
   test("child receives the selected provider environment") {
-    val result = Launch.launch(apis, directory, Map.empty) { environment =>
-      environment.set("OCL_ICD_FILENAMES")
+    val host   = HostPlatform.current
+    val api    = if (host.preloads) API.HSA else API.OpenCL
+    val result = Launch.launch(selected(api), directory, Map.empty) { environment =>
+      environment.set(if (host.preloads) host.preloadVariable else "OCL_ICD_FILENAMES")
     }
-    assertEquals(result, Right(directory.toAbsolutePath.normalize().resolve(host.library(API.OpenCL.lib)).toString))
+    assertEquals(result, Right(directory.toAbsolutePath.normalize().resolve(host.library(api.lib)).toString))
   }
 
   test("child receives an isolated client from a shared server") {
@@ -157,6 +181,7 @@ class LaunchSuite extends Suite {
   }
 
   test("launcher library names match the native build outputs") {
+    val host = HostPlatform.current
     host.providers.foreach { api =>
       val library = native.directory.resolve(host.library(api.lib))
       assert(Files.isRegularFile(library), s"missing native library for $api: $library")
