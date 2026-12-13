@@ -314,6 +314,15 @@ public:
     GEMSTONE_RPC_REQUIRE(found != allocationAddresses.end());
     return allocations.at(found->first).size();
   }
+  uint64_t boundGlobalWord(const std::string &name) {
+    std::scoped_lock const lock(stateMutex);
+    const auto found = boundGlobals.find(name);
+    GEMSTONE_RPC_REQUIRE(found != boundGlobals.end());
+    const auto address = allocationAddresses.at(found->second);
+    uint64_t value = 0;
+    std::memcpy(&value, reinterpret_cast<const void *>(address), sizeof(value));
+    return value;
+  }
   void checkHostBacked(const void *pointer) {
     std::scoped_lock const lock(stateMutex);
     const auto found = allocationAt(pointer);
@@ -832,6 +841,7 @@ private:
         GEMSTONE_RPC_REQUIRE(offset <= memory.size() && initial.size() <= memory.size() - offset);
         std::copy(initial.begin(), initial.end(), memory.data() + offset);
         expectedGlobals.erase(expected);
+        boundGlobals[name] = allocation;
         encodePayload(result, Unit{});
       } else if (operationTag == operation::BuildKernel) {
         const auto request = decodePayload<BuildKernel>(payload);
@@ -1238,6 +1248,7 @@ private:
   std::string completionPrints;
   std::string rejectedOperation, droppedOperation, linkRejection;
   std::map<std::string, std::pair<uint64_t, std::vector<uint8_t>>> describedGlobals;
+  std::map<std::string, uint64_t> boundGlobals;
   FailureKind rejectedKind = FailureKind::Failed;
   FailureKind completionKind = FailureKind::Failed;
   std::string completionDetail = "completion failed";

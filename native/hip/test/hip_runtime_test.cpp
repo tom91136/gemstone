@@ -1452,6 +1452,7 @@ TEST_CASE("HIP symbol address and size resolve a registered device variable", "[
 TEST_CASE("HIP managed variable registration shares one address between host and device", "[hip]") {
   gemstone_test::RpcFixture fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
+  const auto allocationsBefore = fixture.allocationCount();
   fixture.programCatalogue({}, {{.name = "arbitrary_data", .virtualAddress = 0x1004, .size = 8, .pointerOffsets = {}}});
   fixture.expectGlobalBinding("arbitrary_data", 0, {});
   const auto bundle = offloadBundle(gemstone::hsa::test::variableObjectFixture());
@@ -1464,7 +1465,6 @@ TEST_CASE("HIP managed variable registration shares one address between host and
   void *managed = nullptr;
   __hipRegisterManagedVar(token, &managed, initial.data(), name.data(), initial.size(), 32);
   REQUIRE((managed != nullptr));
-  // The device symbol is a pointer-sized slot, so the host address is its own allocation, large enough for the data.
   CHECK((fixture.allocationSizeOf(managed) >= initial.size()));
   for (size_t index = 0; index < initial.size(); ++index)
     CHECK(static_cast<uint8_t *>(managed)[index] == initial[index]);
@@ -1479,6 +1479,44 @@ TEST_CASE("HIP managed variable registration shares one address between host and
   const uint8_t source = 9;
   CHECK((hipMemcpyToSymbol(managedSymbol, &source, sizeof(source), 1, hipMemcpyHostToDevice) == hipErrorInvalidSymbol));
   CHECK((static_cast<uint8_t *>(managed)[0] == initial[0]));
+  __hipUnregisterFatBinary(token);
+  CHECK((fixture.allocationCount() == allocationsBefore));
+}
+
+TEST_CASE("HIP managed variables fill every loaded device slot with one load", "[hip]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  fixture.programCatalogue({}, {{.name = "arbitrary_data", .virtualAddress = 0x1004, .size = 8, .pointerOffsets = {}},
+                                {.name = "arbitrary_bss", .virtualAddress = 0x2000, .size = 32, .pointerOffsets = {}}});
+  fixture.expectGlobalBinding("arbitrary_data", 0, {});
+  fixture.expectGlobalBinding("arbitrary_bss", 0, {});
+  const auto bundle = offloadBundle(gemstone::hsa::test::variableObjectFixture());
+  const std::array<const void *, 3> wrapper{nullptr, bundle.data(), nullptr};
+  void **const token = __hipRegisterFatBinary(wrapper.data());
+  std::array<uint8_t, 16> data{};
+  std::array<uint8_t, 32> bss{};
+  for (size_t index = 0; index < data.size(); ++index)
+    data[index] = static_cast<uint8_t>(index + 1);
+  for (size_t index = 0; index < bss.size(); ++index)
+    bss[index] = static_cast<uint8_t>(0x80 + index);
+  std::array<char, 16> dataName{"arbitrary_data"};
+  std::array<char, 16> bssName{"arbitrary_bss"};
+  void *managedData = nullptr;
+  void *managedBss = nullptr;
+  __hipRegisterManagedVar(token, &managedData, data.data(), dataName.data(), data.size(), 16);
+  __hipRegisterManagedVar(token, &managedBss, bss.data(), bssName.data(), bss.size(), 32);
+  REQUIRE((managedData != nullptr));
+  REQUIRE((managedBss != nullptr));
+  CHECK((fixture.programLoads.load() == 0));
+
+  std::array<uint8_t, 8> shadow{};
+  std::array<char, 16> shadowName{"arbitrary_data"};
+  __hipRegisterVar(token, shadow.data(), nullptr, shadowName.data(), 0, shadow.size(), 0, 0);
+  void *address = nullptr;
+  REQUIRE((hipGetSymbolAddress(&address, static_cast<const void *>(shadow.data())) == hipSuccess));
+  CHECK((fixture.programLoads.load() == 1));
+  CHECK((fixture.boundGlobalWord("arbitrary_data") == reinterpret_cast<uint64_t>(managedData)));
+  CHECK((fixture.boundGlobalWord("arbitrary_bss") == reinterpret_cast<uint64_t>(managedBss)));
   fixture.checkGlobalBindings();
   __hipUnregisterFatBinary(token);
 }
