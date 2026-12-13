@@ -13,13 +13,13 @@ private[spirv] object RequirementCheck {
   private val source = "SPIR-V grammar"
 
   private val capabilityNames: Map[Int, String] =
-    Instruction.operandKinds.get(OperandKind.Capability).fold(Map.empty[Int, String])(
-      _.enumerants.map(enumerant => enumerant.value.toInt -> enumerant.name.raw).toMap
+    Instruction.operandKinds.get(OperandKind.Capability).fold(Map.empty[Int, String])(info =>
+      ExtensionEnumerants.of(info).map(enumerant => enumerant.value.toInt -> enumerant.name.raw).toMap
     )
 
   private val enumerantsByKind: Array[Vec[OperandEnumerant]] =
     OperandKind.values.map(kind =>
-      Instruction.operandKinds.get(kind).fold(Vec.empty[OperandEnumerant])(_.enumerants)
+      Instruction.operandKinds.get(kind).fold(Vec.empty[OperandEnumerant])(ExtensionEnumerants.of)
     )
 
   private def detail(value: String): NonEmpty[String] = value.unsafe[NonEmpty[String]]

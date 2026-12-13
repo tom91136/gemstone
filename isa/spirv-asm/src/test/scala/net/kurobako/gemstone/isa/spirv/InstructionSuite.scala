@@ -47,6 +47,18 @@ class InstructionSuite extends Suite {
     )
   }
 
+  test("a capability an extension defines outside the grammar decodes") {
+    val raw = RawInstruction(Instruction.Definition.Capability.opcodeNumber, Vec(Word(6146)))
+    Instruction.decode(raw, Map.empty).fold(
+      error => fail(error.message),
+      {
+        case Instruction.Capability(capability) =>
+          assertEquals(Operand.unsigned(capability), 6146L)
+        case other => fail(s"decoded $other")
+      }
+    )
+  }
+
   test("a per-form decoder rejects a raw instruction for another definition") {
     val raw = RawInstruction(Instruction.Definition.Undef.opcodeNumber, Vec.empty)
     assertEquals(

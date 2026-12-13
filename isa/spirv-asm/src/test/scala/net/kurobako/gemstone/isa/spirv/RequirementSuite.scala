@@ -85,6 +85,18 @@ class RequirementSuite extends Suite {
     assertEquals(rules(assemble("OpExtension \"SPV_KHR_shader_ballot\"\n" + text)), Seq.empty[String])
   }
 
+  test("a capability outside the grammar but in an extension needs that extension") {
+    val text =
+      """OpCapability Shader
+        |OpCapability GlobalVariableDecorationsINTEL
+        |OpMemoryModel Logical GLSL450""".stripMargin
+    assert(rules(assemble(text)).contains("L1.extension"))
+    assertEquals(
+      rules(assemble("OpExtension \"SPV_INTEL_global_variable_decorations\"\n" + text)),
+      Seq.empty[String]
+    )
+  }
+
   test("an instruction needs its version even when its capability is declared") {
     val text =
       """OpCapability Shader

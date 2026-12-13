@@ -62,7 +62,7 @@ private object OperandDecoder {
       kinds.get(kind) match {
         case Some(info) if info.kind.category == OperandKind.Category.ValueEnum =>
           val value = words(offset).toUnsigned.toLong
-          info.enumerants.find(_.value == value) match {
+          ExtensionEnumerants.find(info, value) match {
             case None            => throw Invalid(InstructionDecodeError.InvalidEnumerant(info.kind, value))
             case Some(enumerant) =>
               enumerant.parameterKinds.foldLeft(offset + 1)((index, parameter) =>

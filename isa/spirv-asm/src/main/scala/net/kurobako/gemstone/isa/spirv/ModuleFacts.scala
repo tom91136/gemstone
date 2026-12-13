@@ -22,7 +22,9 @@ private[spirv] final class CapabilitySet private (private val present: Array[Boo
 
 private[spirv] object CapabilitySet {
   private val capabilityEnumerants: Vec[OperandEnumerant] =
-    Instruction.operandKinds.get(OperandKind.Capability).fold(Vec.empty[OperandEnumerant])(_.enumerants)
+    Instruction.operandKinds.get(OperandKind.Capability).fold(Vec.empty[OperandEnumerant])(
+      ExtensionEnumerants.of
+    )
 
   private val maxValue: Int =
     capabilityEnumerants.foldLeft(0)((maximum, enumerant) => math.max(maximum, enumerant.value.toInt))
