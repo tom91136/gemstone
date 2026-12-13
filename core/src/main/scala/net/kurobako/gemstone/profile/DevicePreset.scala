@@ -163,6 +163,16 @@ object DevicePreset {
       l2Bytes = 64 << 20
     ),
     DevicePreset(
+      "Radeon RX 6800",
+      "gfx1030",
+      multiprocessors = 60,
+      boostMhz = 2105,
+      memoryBytes = 16L << 30,
+      memoryMTps = 16000,
+      busWidthBits = 256,
+      l2Bytes = 4 << 20
+    ),
+    DevicePreset(
       "Radeon RX 9070 XT",
       "gfx1201",
       multiprocessors = 64,

@@ -187,9 +187,9 @@ object CLI {
        |$presets
        |  esac
        |}
-       |if [ "$$${conformanceEnvironment.TargetBackendName}" = cuda ] && [ -n "$$${conformanceEnvironment.Program}" ]; then
-       |  case "$$${conformanceEnvironment.Program}" in
-       |    hecbench_*)
+       |if [ -n "$$${conformanceEnvironment.Program}" ]; then
+       |  case "$$${conformanceEnvironment.TargetBackendName}:$$${conformanceEnvironment.Program}" in
+       |    cuda:hecbench_*|hip:hecbench_*)
        |      preset=$$(preset_for_target "$$${environment.TargetArch}")
        |      if [ -n "$$preset" ]; then set -- --device "$$preset" "$$@"; fi ;;
        |  esac
