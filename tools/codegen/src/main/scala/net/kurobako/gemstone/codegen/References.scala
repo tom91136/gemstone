@@ -464,6 +464,12 @@ object References {
     )
   )
 
+  private val SpirvSpecDocuments: Vector[SPIRVRules.Document] =
+    SPIRVRules.Document.values.toVector.filter(_ != SPIRVRules.Document.Vulkan)
+
+  private def documentPaths(prefix: String): Vector[String] =
+    SpirvSpecDocuments.map(_.path).filter(_.startsWith(prefix)).map(_.stripPrefix(prefix))
+
   val SPIRVSpec: Bundle = Bundle(
     "spirv-spec",
     Vector(
@@ -476,7 +482,7 @@ object References {
         ),
         "khronos/spirv-docs",
         s"SPIRV-Docs-$SpirvDocsCommit",
-        Vector("latest/SPIRV.html", "latest/GLSL.std.450.html", "latest/OpenCL.std.html", "LICENSE.adoc", "LICENSES/**")
+        documentPaths("khronos/spirv-docs/") ++ Vector("LICENSE.adoc", "LICENSES/**")
       ),
       Source(
         Artifact(
@@ -487,11 +493,7 @@ object References {
         ),
         "khronos/spirv-registry",
         s"SPIRV-Registry-$SpirvRegistryCommit",
-        Vector(
-          "extensions/KHR/SPV_KHR_untyped_pointers.asciidoc",
-          "extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc",
-          "extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"
-        )
+        documentPaths("khronos/spirv-registry/")
       ),
       Source(
         Artifact(
@@ -502,18 +504,10 @@ object References {
         ),
         "khronos/opencl-registry",
         s"OpenCL-Registry-$OpenCLRegistryCommit",
-        Vector("specs/unified/html/OpenCL_Env.html")
+        documentPaths("khronos/opencl-registry/")
       )
     ),
-    expect = Vector(
-      Expect("khronos/spirv-docs/latest/SPIRV.html"),
-      Expect("khronos/spirv-docs/latest/GLSL.std.450.html"),
-      Expect("khronos/spirv-docs/latest/OpenCL.std.html"),
-      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"),
-      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc"),
-      Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"),
-      Expect("khronos/opencl-registry/specs/unified/html/OpenCL_Env.html")
-    )
+    expect = SpirvSpecDocuments.map(document => Expect(document.path))
   )
 
   val Bundles: Vector[Bundle] =
