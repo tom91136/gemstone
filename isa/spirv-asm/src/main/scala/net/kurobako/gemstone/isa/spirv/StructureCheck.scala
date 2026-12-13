@@ -245,7 +245,8 @@ private[spirv] object StructureCheck {
       facts: ModuleFacts
   ): Boolean = {
     val opcode = instruction.opcodeNumber.toInt
-    if (
+    if (isFunction(facts, id)) true
+    else if (
       opcode != Instruction.Definition.TypeForwardPointer.opcodeNumber.toInt &&
       InstructionRequirements.all.get(opcode).exists(_.grammarClass == "Type-Declaration")
     ) facts.forwardPointers.get(id).exists(_ < index)
@@ -256,6 +257,12 @@ private[spirv] object StructureCheck {
         case Allowance.IdAt(at)       => position == at
       }
   }
+
+  private def isFunction(facts: ModuleFacts, id: Int): Boolean =
+    facts.definition(id) match {
+      case _: Instruction.Function => true
+      case _                       => false
+    }
 
   /** The operands after the opcode of an extended instruction are typed by its set's grammar, not the core one. */
   private def extendedInstructionOperand(instruction: Instruction, position: Int): Boolean = {

@@ -307,6 +307,47 @@ class StructureSuite extends Suite {
     )
   }
 
+  test("a function operand nested in a composite may forward reference") {
+    accepted(
+      moduleOf(
+        Seq(
+          "OpCapability Shader",
+          "OpCapability CooperativeMatrixKHR",
+          "OpCapability TensorAddressingNV",
+          "OpCapability CooperativeMatrixTensorAddressingNV",
+          """OpExtension "SPV_KHR_cooperative_matrix"""",
+          """OpExtension "SPV_NV_tensor_addressing"""",
+          """OpExtension "SPV_NV_cooperative_matrix2"""",
+          "OpMemoryModel Logical GLSL450",
+          """OpEntryPoint GLCompute %main "main"""",
+          "OpExecutionMode %main LocalSize 1 1 1",
+          "%void = OpTypeVoid",
+          "%float = OpTypeFloat 32",
+          "%uint = OpTypeInt 32 0",
+          "%two = OpConstant %uint 2",
+          "%eight = OpConstant %uint 8",
+          "%zero = OpConstant %uint 0",
+          "%fn = OpTypeFunction %void",
+          "%layout = OpTypeTensorLayoutNV %two %zero",
+          "%matrix = OpTypeCooperativeMatrixKHR %float %two %eight %eight %zero",
+          "%ptr = OpTypePointer Workgroup %float",
+          "%var = OpVariable %ptr Workgroup",
+          "%object = OpUndef %matrix",
+          "%main = OpFunction %void None %fn",
+          "%entry = OpLabel",
+          "%created = OpCreateTensorLayoutNV %layout",
+          "%loaded = OpCooperativeMatrixLoadTensorNV %matrix %var %object %created None DecodeFunc %later",
+          "OpReturn",
+          "OpFunctionEnd",
+          "%later = OpFunction %void None %fn",
+          "%laterEntry = OpLabel",
+          "OpReturn",
+          "OpFunctionEnd"
+        )
+      )
+    )
+  }
+
   test("a decoration group's member pairs may forward reference their target") {
     accepted(
       moduleOf(

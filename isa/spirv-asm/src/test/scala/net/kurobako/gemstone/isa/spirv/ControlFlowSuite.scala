@@ -12,6 +12,7 @@ class ControlFlowSuite extends Suite {
 
   private val prelude: String =
     """OpCapability Shader
+      |%dbgset = OpExtInstImport "DebugInfo"
       |OpMemoryModel Logical GLSL450
       |OpEntryPoint GLCompute %main "main"
       |OpExecutionMode %main LocalSize 1 1 1
@@ -69,7 +70,7 @@ class ControlFlowSuite extends Suite {
 
   private val witnesses: Map[String, Witness] = Map(
     "L3.block.label" -> Witness(
-      fn("%entry = OpLabel\nOpReturn"),
+      fn("%p = OpFunctionParameter %ptr\n%dbg = OpExtInst %void %dbgset 28 %one %p %one\n%entry = OpLabel\nOpReturn"),
       fn("%x = OpIAdd %int %one %one\n%entry = OpLabel\nOpReturn")
     ),
     "L3.block.terminate" -> Witness(

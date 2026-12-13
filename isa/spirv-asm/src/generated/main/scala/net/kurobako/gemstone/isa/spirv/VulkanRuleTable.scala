@@ -1075,7 +1075,7 @@ object VulkanRuleTable {
   private def chunk4: Vec[VulkanCheck.VulkanRule] = Vec(
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-OpEntryPoint-08722",
-      VulkanPredicate.InterfaceSlotOverlap(StorageClass.Output.toLong, Vec(), sameIndex = false),
+      VulkanPredicate.InterfaceSlotOverlap(StorageClass.Output.toLong, Vec(), sameIndex = true),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpEntryPoint-08722: \"Each OpEntryPoint must not have more than one Output variable assigned the same Component word inside a Location slot, either explicitly or implicitly\""
     )

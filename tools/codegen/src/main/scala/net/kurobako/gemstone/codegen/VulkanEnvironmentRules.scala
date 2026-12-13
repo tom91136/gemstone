@@ -701,7 +701,7 @@ object VulkanEnvironmentRules {
     ),
     rule(
       "VUID-StandaloneSpirv-OpEntryPoint-08722",
-      Predicate.InterfaceSlotOverlap("Output", Vector.empty, sameIndex = false),
+      Predicate.InterfaceSlotOverlap("Output", Vector.empty, sameIndex = true),
       "Each OpEntryPoint must not have more than one Output variable assigned the same Component word inside a Location slot, either explicitly or implicitly"
     )
   )

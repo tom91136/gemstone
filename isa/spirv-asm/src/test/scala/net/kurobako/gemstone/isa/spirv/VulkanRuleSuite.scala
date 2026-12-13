@@ -1477,6 +1477,20 @@ class VulkanRuleSuite extends Suite {
     imageType = "%img = OpTypeImage %float 2D 0 0 0 1 R32ui"
   )
 
+  private val imageFormatSignExtend = imageModule(
+    imageType = "%img = OpTypeImage %uint 2D 0 0 0 1 R32i",
+    extraTypes = "%v4uint = OpTypeVector %uint 4",
+    body = """|%loaded = OpLoad %img %image
+              |%fetched = OpImageFetch %v4uint %loaded %zero2 SignExtend""".stripMargin
+  )
+
+  private val imageFormatSignExtendMismatch = imageModule(
+    imageType = "%img = OpTypeImage %uint 2D 0 0 0 1 Rgba32ui",
+    extraTypes = "%v4uint = OpTypeVector %uint 4",
+    body = """|%loaded = OpLoad %img %image
+              |%fetched = OpImageFetch %v4uint %loaded %zero2 SignExtend""".stripMargin
+  )
+
   private val texelPointerAtomic = imageModule(
     imageType = "%img = OpTypeImage %float 2D 0 0 0 2 Rgba32f",
     extraTypes = "%imagePtr = OpTypePointer Image %float",
@@ -1823,6 +1837,41 @@ class VulkanRuleSuite extends Suite {
                |%a = OpVariable %aPtr Output
                |%b = OpVariable %bPtr Output""".stripMargin
   )
+
+  private val dualSourceFragmentOutputs = interfaceModule(
+    "Fragment",
+    interface = "%a %b",
+    decorations = """|OpDecorate %a Location 0
+                     |OpDecorate %a Index 0
+                     |OpDecorate %b Location 0
+                     |OpDecorate %b Index 1""".stripMargin,
+    types = """|%aPtr = OpTypePointer Output %v4
+               |%bPtr = OpTypePointer Output %v4
+               |%a = OpVariable %aPtr Output
+               |%b = OpVariable %bPtr Output""".stripMargin
+  )
+
+  private val patchAndNonPatchOutputs =
+    s"""${vulkanWith("OpCapability Tessellation")}
+       |OpEntryPoint TessellationControl %main "main" %a %b
+       |OpExecutionMode %main OutputVertices 4
+       |OpDecorate %a Location 0
+       |OpDecorate %b Patch
+       |OpDecorate %b Location 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%uint = OpTypeInt 32 0
+       |%uint4 = OpConstant %uint 4
+       |%arr = OpTypeArray %float %uint4
+       |%aPtr = OpTypePointer Output %arr
+       |%bPtr = OpTypePointer Output %float
+       |%a = OpVariable %aPtr Output
+       |%b = OpVariable %bPtr Output
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
 
   private val interpolationConflict = interfaceModule(
     "Fragment",
@@ -2790,6 +2839,12 @@ class VulkanRuleSuite extends Suite {
       Validation.Environment.VulkanCompute
     ),
     Broken(
+      "a SignExtend access of an unsigned Image Format breaks 04965",
+      imageFormatSignExtendMismatch,
+      Vector("VUID-StandaloneSpirv-Image-04965"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
       "an atomic texel pointer with format Rgba32f breaks 04658",
       texelPointerAtomic,
       Vector("VUID-StandaloneSpirv-OpImageTexelPointer-04658"),
@@ -3469,6 +3524,11 @@ class VulkanRuleSuite extends Suite {
     ),
     accepted("VUID-StandaloneSpirv-Image-04965", "an Unknown Image Format is accepted", sampledImageValid),
     accepted(
+      "VUID-StandaloneSpirv-Image-04965",
+      "a SignExtend access of a signed Image Format is accepted",
+      imageFormatSignExtend
+    ),
+    accepted(
       "VUID-StandaloneSpirv-OpImageTexelPointer-04658",
       "an atomic texel pointer with format R32f is accepted",
       texelPointerAtomicValid
@@ -3590,6 +3650,12 @@ class VulkanRuleSuite extends Suite {
       graphicsEnvironment
     ),
     accepted(
+      "VUID-StandaloneSpirv-Output-10586",
+      "a Patch and a non-Patch Output at one location are accepted",
+      patchAndNonPatchOutputs,
+      graphicsEnvironment
+    ),
+    accepted(
       "VUID-StandaloneSpirv-Output-10587",
       "distinct fragment Outputs are accepted",
       graphics,
@@ -3621,6 +3687,12 @@ class VulkanRuleSuite extends Suite {
     ),
     accepted("VUID-StandaloneSpirv-OpEntryPoint-08721", "distinct Inputs are accepted", graphics, graphicsEnvironment),
     accepted("VUID-StandaloneSpirv-OpEntryPoint-08722", "distinct Outputs are accepted", graphics, graphicsEnvironment),
+    accepted(
+      "VUID-StandaloneSpirv-OpEntryPoint-08722",
+      "Fragment Outputs at one location with different Index values are accepted",
+      dualSourceFragmentOutputs,
+      graphicsEnvironment
+    ),
     accepted(
       "VUID-StandaloneSpirv-OpGroupNonUniformBallotBitCount-04685",
       "a Reduce ballot bit count is accepted",

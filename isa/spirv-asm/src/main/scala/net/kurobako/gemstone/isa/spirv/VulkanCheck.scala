@@ -601,11 +601,35 @@ private[spirv] object VulkanCheck {
             Finding(instruction, "OpTypeSampledImage must have an OpTypeImage with a Sampled operand of 1")
         }
       case VulkanPredicate.ImageFormatMatch =>
-        facts.facts.instructions.zipWithIndex.collect {
+        val declared = facts.facts.instructions.zipWithIndex.collect {
           case (Instruction.TypeImage(_, sampledType, _, _, _, _, _, imageFormat, _), instruction)
-              if !formatMatches(facts, Operand.unsigned(imageFormat), Operand.id(sampledType)) =>
+              if !formatTypeMatches(facts, Operand.unsigned(imageFormat), Operand.id(sampledType)) =>
             Finding(instruction, "the Image Format must match the Sampled Type")
         }
+        val accessed = facts.facts.instructions.zipWithIndex.flatMap {
+          case (instruction, index)
+              if instruction.definition.shapes.exists(_.kind == OperandKind.ImageOperands) =>
+            val mask     = imageOperandsMask(instruction).getOrElse(0L)
+            val explicit =
+              if ((mask & ImageOperands.SignExtend.toLong) != 0L) Some(1L)
+              else if ((mask & ImageOperands.ZeroExtend.toLong) != 0L) Some(0L)
+              else None
+            firstIdOfType(facts, instruction, imageLike).toVector.flatMap { imageId =>
+              imageTypeOf(facts, imageId).toVector.flatMap { image =>
+                val sampledSignedness = facts.typeOf(image.sampledType) match {
+                  case SPIRVType.Integer(_, signedness) => Some(signedness)
+                  case _                                => None
+                }
+                (explicit.orElse(sampledSignedness), formatSignedness(image.format)) match {
+                  case (Some(access), Some(format)) if access != format =>
+                    Vec(Finding(index, "the Image Format signedness must match the signedness of the access"))
+                  case _ => Vec.empty[Finding]
+                }
+              }
+            }
+          case _ => Vec.empty[Finding]
+        }
+        declared ++ accessed
       case VulkanPredicate.TexelPointerAtomicFormat(untyped) =>
         facts.facts.instructions.zipWithIndex.flatMap {
           case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpAtomic") =>
@@ -854,18 +878,20 @@ private[spirv] object VulkanCheck {
                 )
                 .distinct
               val (findings, _) =
-                variables.foldLeft((Vector.empty[Finding], Map.empty[(Long, Long, Long), (Int, Long)])) {
+                variables.foldLeft((Vector.empty[Finding], Map.empty[(Long, Long, Long, Long, Long), (Int, Long)])) {
                   case ((found, occupied), variable) =>
                     val index            = facts.decorationParameters(variable.id, Decoration.Index).getOrElse(-1L)
                     val stream           = facts.decorationParameters(variable.id, Decoration.Stream).getOrElse(0L)
+                    val patch            = if (facts.hasDecoration(variable.id, Decoration.Patch)) 1L else 0L
                     val (conflict, next) = facts.interfaceSlots(variable).foldLeft((false, occupied)) {
                       case ((conflict, slots), (location, component)) =>
-                        slots.get((location, component, stream)) match {
+                        val key = (location, component, stream, patch, if (sameIndex) index else -1L)
+                        slots.get(key) match {
                           case Some((owner, ownerIndex))
                               if owner != variable.id && (!sameIndex || ownerIndex == index) =>
                             (true, slots)
                           case Some(_) => (conflict, slots)
-                          case None    => (conflict, slots.updated((location, component, stream), (variable.id, index)))
+                          case None    => (conflict, slots.updated(key, (variable.id, index)))
                         }
                     }
                     if (conflict)
@@ -1560,21 +1586,34 @@ private[spirv] object VulkanCheck {
 
     private def imageDim(facts: VulkanFacts, id: Int): Option[Long] = imageTypeOf(facts, id).map(_.dim)
 
-    private def formatMatches(facts: VulkanFacts, format: Long, sampledType: Int): Boolean = {
+    private def formatTypeMatches(facts: VulkanFacts, format: Long, sampledType: Int): Boolean = {
       val sampled = facts.typeOf(sampledType)
       format.toInt match {
         case ImageFormat.Unknown                                                   => true
         case value if value >= ImageFormat.Rgba32f && value <= ImageFormat.R8Snorm =>
           sampled match { case SPIRVType.Floating(32, _) => true; case _ => false }
         case value if value >= ImageFormat.Rgba32i && value <= ImageFormat.R8i =>
-          sampled match { case SPIRVType.Integer(32, 1) => true; case _ => false }
+          sampled match { case SPIRVType.Integer(32, _) => true; case _ => false }
         case value if value >= ImageFormat.Rgba32ui && value <= ImageFormat.R8ui =>
-          sampled match { case SPIRVType.Integer(32, 0) => true; case _ => false }
-        case ImageFormat.R64ui => sampled match { case SPIRVType.Integer(64, 0) => true; case _ => false }
-        case ImageFormat.R64i  => sampled match { case SPIRVType.Integer(64, 1) => true; case _ => false }
-        case _                 => true
+          sampled match { case SPIRVType.Integer(32, _) => true; case _ => false }
+        case ImageFormat.R64ui | ImageFormat.R64i =>
+          sampled match { case SPIRVType.Integer(64, _) => true; case _ => false }
+        case _ => true
       }
     }
+
+    private def formatSignedness(format: Long): Option[Long] = format.toInt match {
+      case value if value >= ImageFormat.Rgba32i && value <= ImageFormat.R8i   => Some(1L)
+      case value if value >= ImageFormat.Rgba32ui && value <= ImageFormat.R8ui => Some(0L)
+      case ImageFormat.R64i                                                    => Some(1L)
+      case ImageFormat.R64ui                                                   => Some(0L)
+      case _                                                                   => None
+    }
+
+    private def imageOperandsMask(instruction: Instruction): Option[Long] =
+      instruction.operands.collectFirst {
+        case operand if operand.kind == OperandKind.ImageOperands => operand.words.head.toUnsigned.toLong
+      }
 
     private def isZeroVectorConstant(facts: VulkanFacts, id: Int): Boolean = facts.facts.definition(id) match {
       case Instruction.ConstantComposite(_, _, constituents) =>

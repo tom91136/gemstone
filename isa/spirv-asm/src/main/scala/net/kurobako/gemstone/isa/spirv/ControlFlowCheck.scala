@@ -445,15 +445,28 @@ private[spirv] object ControlFlowCheck {
       result: mutable.Builder[RuleViolation, Vec[RuleViolation]]
   ): Unit = {
     val instructions = facts.instructions
-    val end          = if (function.functionEnd >= 0) function.functionEnd else instructions.length - 1
-    var index        = function.function
-    var seenBlock    = false
-    var inBlock      = false
+    val debugSets    = instructions.collect {
+      case Instruction.ExtInstImport(dest, name)
+          if {
+            val set = LiteralString.decode(name.words)
+            set.startsWith("NonSemantic.") || set == "OpenCL.DebugInfo.100" || set == "DebugInfo"
+          } =>
+        Operand.id(dest)
+    }.toSet
+    def debug(instruction: Instruction): Boolean = instruction match {
+      case Instruction.ExtInst(_, _, set, _, _) => debugSets.contains(Operand.id(set))
+      case _                                    => false
+    }
+    val end       = if (function.functionEnd >= 0) function.functionEnd else instructions.length - 1
+    var index     = function.function
+    var seenBlock = false
+    var inBlock   = false
     while (index <= end) {
       val instruction = instructions(index)
       instruction match {
         case Instruction.Function(_, _, _, _) | Instruction.FunctionParameter(_, _) | Instruction.FunctionEnd() =>
         case Instruction.Line(_, _, _) | Instruction.NoLine()                                                   =>
+        case _ if debug(instruction)                                                                            =>
         case Instruction.Label(_)                                                                               =>
           seenBlock = true
           inBlock = true
