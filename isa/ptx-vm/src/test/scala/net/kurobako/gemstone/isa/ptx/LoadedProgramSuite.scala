@@ -31,6 +31,16 @@ class LoadedProgramSuite extends Suite {
     assertEquals(actual.initial, Vec.from(Array.ofDim[Byte](16)))
   }
 
+  test("a managed global keeps its declaration and metadata") {
+    val source =
+      ".version 8.0\n.target sm_80\n.address_size 64\n.global .attribute(.managed) .align 4 .u32 managed_probe;\n"
+    val program = Parser.parse(source).fold(error => fail(error.message), value => value)
+    val loaded  = LoadedProgram.load(program, text = execution.text).fold(error => fail(error.message), value => value)
+    val actual  = loaded.global("managed_probe").value
+    assertEquals(actual.size, 4L: Long >= 0)
+    assertEquals(actual.initial, Vec.from(Array.ofDim[Byte](4)))
+  }
+
   test("keeps global integer initialiser suffix, radix, and truncation behaviour") {
     val source =
       ".version 8.0\n.target sm_80\n.address_size 64\n" +

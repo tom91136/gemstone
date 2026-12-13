@@ -383,6 +383,14 @@ object Parser {
         expect(".")
         parts += segment()
         if (parts.last == "align" && !eof && current.text.toIntOption.nonEmpty) parts += word()
+        else if (accept("(")) {
+          var depth = 1
+          while (depth > 0 && !eof)
+            if (accept("(")) depth += 1
+            else if (accept(")")) depth -= 1
+            else index += 1
+          if (depth != 0) fail(")")
+        }
       }
       Vec.from(parts)
     }
