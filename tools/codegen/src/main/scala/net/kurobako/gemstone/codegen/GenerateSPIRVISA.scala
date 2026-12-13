@@ -1109,10 +1109,11 @@ object GenerateSPIRVISA {
       case Some(_)                         => "Optional"
       case None                            => "One"
     }
-    val id = if (rule.name.nonEmpty) rule.name else ruleId(rule.opcode, rule.operand, rule.detail)
+    val id      = if (rule.name.nonEmpty) rule.name else ruleId(rule.opcode, rule.operand, rule.detail)
+    val display = rule.operand.takeWhile(_ != '#')
     renderRule(
       id,
-      s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(rule.operand)}, " +
+      s"Rule.Target.Operand(${Emission.literal(rule.opcode)}, $index, ${Emission.literal(display)}, " +
         s"OperandQuantifier.$quantifier)",
       renderPredicate(rule.predicate, Some((entry, index)), enumerants),
       rule.citation.text,
@@ -1121,11 +1122,14 @@ object GenerateSPIRVISA {
   }
 
   private def operandIndex(entry: Entry, name: String): Int = {
-    val positions = entry.operands.zipWithIndex.collect {
-      case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == name => index
+    val hash       = name.indexOf('#')
+    val base       = if (hash < 0) name else name.take(hash)
+    val occurrence = if (hash < 0) 0 else name.drop(hash + 1).toInt
+    val positions  = entry.operands.zipWithIndex.collect {
+      case (operand, index) if operand.name.fold(operand.kind.raw)(_.raw) == base => index
     }
-    require(positions.size == 1, s"${entry.name} has ${positions.size} operands named $name")
-    positions.head
+    require(positions.size > occurrence, s"${entry.name} has ${positions.size} operands named $base")
+    positions(occurrence)
   }
 
   private def checkCitations(documents: Map[SPIRVRules.Document, SPIRVSpecification.DocumentText]): Unit = {
@@ -1368,7 +1372,8 @@ object GenerateSPIRVISA {
     case SPIRVRules.TypeRelation.StorageClassIs(position)  => s"TypeRelation.StorageClassIs($position)"
     case SPIRVRules.TypeRelation.StorageClassIn(names)     =>
       s"TypeRelation.StorageClassIn(${Emission.collection("Vec", names.map(name => s"StorageClass.$name.toLong"))})"
-    case SPIRVRules.TypeRelation.OneTyped(position) => s"TypeRelation.OneTyped($position)"
+    case SPIRVRules.TypeRelation.OneTyped(position)        => s"TypeRelation.OneTyped($position)"
+    case SPIRVRules.TypeRelation.SamePointerType(position) => s"TypeRelation.SamePointerType($position)"
   }
 
   private def renderWalk(walk: SPIRVRules.TypeWalk): String = walk match {

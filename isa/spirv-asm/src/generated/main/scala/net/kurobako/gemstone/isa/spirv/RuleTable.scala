@@ -13,9 +13,9 @@ object RuleTable {
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
-    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ explicitLayout ++ l2Composite ++ l2Memory ++
-    l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++
-    l5OpenCLAtomicValues ++ extendedGlsl
+    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands ++ explicitLayout ++
+    l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers ++
+    l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -4363,6 +4363,220 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Integer)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.12, OpVectorInsertDynamic: \"Index must be a scalar integer.\""
+    )
+  )
+
+  private def l2MemoryOperands: Vec[Rule] = Vec(
+    Rule(
+      "OpStore.Object.Pointee",
+      Rule.Target.Operand("OpStore", 1, "Object", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAsPointeeOf(0)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpStore: \"Its type must be an OpTypePointer whose Type operand is the same as the type of Object.\""
+    ),
+    Rule(
+      "OpVariable.Initializer.Class",
+      Rule.Target.Operand("OpVariable", 3, "Initializer", OperandQuantifier.Optional),
+      Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant, IdClass.GlobalVariable)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpVariable: \"Initializer must be an <id> from a constant instruction or a global (module scope) OpVariable instruction.\""
+    ),
+    Rule(
+      "OpCopyMemorySized.Target.Pointer",
+      Rule.Target.Operand("OpCopyMemorySized", 0, "Target", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemorySized: \"Copy from the memory pointed to by Source to the memory pointed to by Target.\""
+    ),
+    Rule(
+      "OpCopyMemorySized.Source.Pointer",
+      Rule.Target.Operand("OpCopyMemorySized", 1, "Source", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemorySized: \"Copy from the memory pointed to by Source to the memory pointed to by Target.\""
+    ),
+    Rule(
+      "OpUntypedVariableKHR.DataType.Type",
+      Rule.Target.Operand("OpUntypedVariableKHR", 3, "Data Type", OperandQuantifier.Optional),
+      Predicate.IsType,
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedVariableKHR: \"It is the type of the object in memory.\""
+    ),
+    Rule(
+      "OpUntypedVariableKHR.StorageClass.DataType",
+      Rule.Target.Operand("OpUntypedVariableKHR", 2, "StorageClass", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.StorageClassIs(Vec(StorageClass.Function, StorageClass.Private, StorageClass.Workgroup)),
+        Predicate.Present(3)
+      ),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedVariableKHR: \"Data Type must be specified if Storage Class is Function, Private, or Workgroup.\""
+    ),
+    Rule(
+      "OpUntypedVariableKHR.Initializer.Type",
+      Rule.Target.Operand("OpUntypedVariableKHR", 4, "Initializer", OperandQuantifier.Optional),
+      Predicate.Relates(TypeRef.Operand(4), TypeRef.Operand(3), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedVariableKHR: \"Initializer must have the same type as Data Type.\""
+    ),
+    Rule(
+      "OpUntypedVariableKHR.Initializer.Class",
+      Rule.Target.Operand("OpUntypedVariableKHR", 4, "Initializer", OperandQuantifier.Optional),
+      Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant, IdClass.GlobalVariable)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedVariableKHR: \"Initializer must be an <id> from a constant instruction or a global (module scope) variable.\""
+    ),
+    Rule(
+      "OpUntypedPrefetchKHR.RW.Value",
+      Rule.Target.Operand("OpUntypedPrefetchKHR", 2, "RW", OperandQuantifier.Optional),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.ConstantInteger,
+        Predicate.ConstantValueIn(Vec(0L, 1L))
+      )),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedPrefetchKHR: \"The value must be either 0 (for read) or 1 (for write).\""
+    ),
+    Rule(
+      "OpUntypedPrefetchKHR.Locality.Value",
+      Rule.Target.Operand("OpUntypedPrefetchKHR", 3, "Locality", OperandQuantifier.Optional),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.ConstantInteger,
+        Predicate.ConstantValueIn(Vec(0L, 1L, 2L, 3L))
+      )),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedPrefetchKHR: \"The value must be between 0 (for no locality) and 3 (for extreme locality) inclusive.\""
+    ),
+    Rule(
+      "OpUntypedPrefetchKHR.CacheType.Value",
+      Rule.Target.Operand("OpUntypedPrefetchKHR", 4, "Cache Type", OperandQuantifier.Optional),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Integer)),
+        Predicate.ConstantInteger,
+        Predicate.ConstantValueIn(Vec(0L, 1L))
+      )),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedPrefetchKHR: \"The value must be either 0 (for instruction cache) or 1 (for data cache).\""
+    ),
+    Rule(
+      "OpUntypedPrefetchKHR.RW.All",
+      Rule.Target.Operand("OpUntypedPrefetchKHR", 2, "RW", OperandQuantifier.Optional),
+      Predicate.Present(4),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6, OpUntypedPrefetchKHR: \"Either all optional operands must be specified or none must be specified.\""
+    ),
+    Rule(
+      "OpCopyMemory.MemoryOperands.TargetMask",
+      Rule.Target.Operand("OpCopyMemory", 2, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.Implies(Predicate.Present(3), Predicate.MaskExcludes(MemoryAccess.MakePointerVisible)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemory: \"If two masks are present, the first applies to Target and must not include MakePointerVisible, and the second applies to Source and must not include MakePointerAvailable.\""
+    ),
+    Rule(
+      "OpCopyMemory.MemoryOperands.SourceMask",
+      Rule.Target.Operand("OpCopyMemory", 3, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerAvailable),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemory: \"If two masks are present, the first applies to Target and must not include MakePointerVisible, and the second applies to Source and must not include MakePointerAvailable.\""
+    ),
+    Rule(
+      "OpCopyMemory.MemoryOperands.Version",
+      Rule.Target.Operand("OpCopyMemory", 2, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.Implies(Predicate.Not(Predicate.VersionAtLeast(1, 4)), Predicate.Not(Predicate.Present(3))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemory: \"Before version 1.4, at most one memory operands mask can be provided.\""
+    ),
+    Rule(
+      "OpCopyMemorySized.MemoryOperands.TargetMask",
+      Rule.Target.Operand("OpCopyMemorySized", 3, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.Implies(Predicate.Present(4), Predicate.MaskExcludes(MemoryAccess.MakePointerVisible)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemorySized: \"If two masks are present, the first applies to Target and must not include MakePointerVisible, and the second applies to Source and must not include MakePointerAvailable.\""
+    ),
+    Rule(
+      "OpCopyMemorySized.MemoryOperands.SourceMask",
+      Rule.Target.Operand("OpCopyMemorySized", 4, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerAvailable),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemorySized: \"If two masks are present, the first applies to Target and must not include MakePointerVisible, and the second applies to Source and must not include MakePointerAvailable.\""
+    ),
+    Rule(
+      "OpCopyMemorySized.MemoryOperands.Version",
+      Rule.Target.Operand("OpCopyMemorySized", 3, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.Implies(Predicate.Not(Predicate.VersionAtLeast(1, 4)), Predicate.Not(Predicate.Present(4))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemorySized: \"Before version 1.4, at most one memory operands mask can be provided.\""
+    ),
+    Rule(
+      "OpPtrEqual.IdResultType.Type",
+      Rule.Target.Operand("OpPtrEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpPtrEqual: \"Result Type must be a Boolean type scalar.\""
+    ),
+    Rule(
+      "OpPtrEqual.Operand1.Storage",
+      Rule.Target.Operand("OpPtrEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"The Storage Class operand of the type of both Operand 1 and Operand 2 must match.\""
+    ),
+    Rule(
+      "OpPtrEqual.Operand1.Type",
+      Rule.Target.Operand("OpPtrEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SamePointerType(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"If the types of Operand 1 and Operand 2 are OpTypePointer, they must be the same type.\""
+    ),
+    Rule(
+      "OpPtrEqual.Operand2.Storage",
+      Rule.Target.Operand("OpPtrEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(2)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"The Storage Class operand of the type of both Operand 1 and Operand 2 must match.\""
+    ),
+    Rule(
+      "OpPtrEqual.Operand2.Type",
+      Rule.Target.Operand("OpPtrEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SamePointerType(2)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"If the types of Operand 1 and Operand 2 are OpTypePointer, they must be the same type.\""
+    ),
+    Rule(
+      "OpPtrNotEqual.IdResultType.Type",
+      Rule.Target.Operand("OpPtrNotEqual", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8, OpPtrNotEqual: \"Result Type must be a Boolean type scalar.\""
+    ),
+    Rule(
+      "OpPtrNotEqual.Operand1.Storage",
+      Rule.Target.Operand("OpPtrNotEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"The Storage Class operand of the type of both Operand 1 and Operand 2 must match.\""
+    ),
+    Rule(
+      "OpPtrNotEqual.Operand1.Type",
+      Rule.Target.Operand("OpPtrNotEqual", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SamePointerType(3)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"If the types of Operand 1 and Operand 2 are OpTypePointer, they must be the same type.\""
+    ),
+    Rule(
+      "OpPtrNotEqual.Operand2.Storage",
+      Rule.Target.Operand("OpPtrNotEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.StorageClassIs(2)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"The Storage Class operand of the type of both Operand 1 and Operand 2 must match.\""
+    ),
+    Rule(
+      "OpPtrNotEqual.Operand2.Type",
+      Rule.Target.Operand("OpPtrNotEqual", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SamePointerType(2)),
+      Environments.All,
+      "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"If the types of Operand 1 and Operand 2 are OpTypePointer, they must be the same type.\""
     )
   )
 

@@ -120,7 +120,6 @@ class:Mode-Setting	*	entry point and execution mode targets are V5 and V6 enviro
 class:Image	*	image operand rules are listed in the plan V3c remaining list
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
 class:Control-Flow	*	the remaining control-flow operand rules are enforced by ControlFlowCheck (L3)
-class:Memory	*	the remaining memory operand rules are not transcribed yet
 class:Function	*	function operand rules are enforced by ControlFlowCheck (L3)
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
 class:Constant-Creation	*	composite constant operand rules are not transcribed yet

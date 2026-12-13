@@ -54,6 +54,7 @@ object SPIRVRules {
     case StorageClassIs(position: Int)
     case StorageClassIn(names: Vector[String])
     case OneTyped(position: Int)
+    case SamePointerType(position: Int)
   }
 
   enum TypeWalk derives CanEqual {
@@ -434,7 +435,7 @@ object SPIRVRules {
     )
   ) ++ SPIRVRulesL2Arithmetic.families ++ SPIRVRulesL2GroupsImages.families ++ SPIRVRulesL6Memory.families ++
     SPIRVRulesL2Relational.families ++ SPIRVRulesL2Bit.families ++ SPIRVRulesL2Atomic.families ++
-    SPIRVRulesL2Composite.families ++ SPIRVRulesL4Layout.families
+    SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] = SPIRVRulesL2GroupsImages.extended
 }

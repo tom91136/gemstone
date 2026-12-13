@@ -116,6 +116,12 @@ class RuleCoverageSuite extends Suite {
       "%main = OpFunction %void None %fn\n%entry = OpLabel\n%sv = OpUndef %struct\n"
   private val struct3Head =
     s"$base%struct3 = OpTypeStruct %int %float %int\n%main = OpFunction %void None %fn\n%entry = OpLabel\n"
+  private val untypedInitHead =
+    s"$base%structNull = OpConstantNull %struct\n%sv = OpUndef %struct\n" +
+      "%main = OpFunction %void None %fn\n%entry = OpLabel\n"
+  private val untypedNoTypeHead =
+    s"$base%uuni = OpTypeUntypedPointerKHR Uniform\n%main = OpFunction %void None %fn\n%entry = OpLabel\n"
+  private val undefIntHead       = s"$functionHead%undefInt = OpUndef %int\n"
   private val vulkanFunctionHead = s"$vulkanBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val shaderVariableHead = s"OpCapability Shader\n$variableHead"
 
@@ -721,6 +727,47 @@ class RuleCoverageSuite extends Suite {
       Witness(l2Head, "OpCompositeConstruct", Vector("%vec4", "%ccv", "%vec2f", "%vec2f"), functionTail),
     "OpCompositeConstructCount" ->
       Witness(struct3Head, "OpCompositeConstruct", Vector("%struct", "%ccc", "%one", "%fval"), functionTail),
+    "OpCopyMemoryMasks" ->
+      Witness(
+        memoryHead,
+        "OpCopyMemory",
+        Vector(
+          "%var",
+          "%var",
+          "MakePointerAvailable|NonPrivatePointer %scope",
+          "MakePointerVisible|NonPrivatePointer %scope"
+        ),
+        functionTail
+      ),
+    "OpCopyMemorySizedMasks" ->
+      Witness(
+        memoryHead,
+        "OpCopyMemorySized",
+        Vector(
+          "%var",
+          "%var",
+          "%one",
+          "MakePointerAvailable|NonPrivatePointer %scope",
+          "MakePointerVisible|NonPrivatePointer %scope"
+        ),
+        functionTail
+      ),
+    "OpVariableUndefInitializer" ->
+      Witness(undefIntHead, "OpVariable", Vector("%ptr", "%var", "Function", "%one"), functionTail),
+    "OpUntypedVariableInit" ->
+      Witness(
+        untypedInitHead,
+        "OpUntypedVariableKHR",
+        Vector("%uptr", "%uv", "Function", "%struct", "%structNull"),
+        functionTail
+      ),
+    "OpUntypedVariableNoType" ->
+      Witness(untypedNoTypeHead, "OpUntypedVariableKHR", Vector("%uuni", "%uv", "Uniform"), functionTail),
+    "OpUntypedPrefetchFull" ->
+      Witness(functionHead, "OpUntypedPrefetchKHR", Vector("%cptr", "%one", "%one", "%one", "%one"), functionTail),
+    "OpPtrEqual"    -> Witness(variableHead, "OpPtrEqual", Vector("%bool", "%pe", "%var", "%var"), functionTail),
+    "OpPtrNotEqual" ->
+      Witness(variableHead, "OpPtrNotEqual", Vector("%bool", "%pne", "%var", "%var"), functionTail),
     "OpGroupAll"       -> Witness(functionHead, "OpGroupAll", Vector("%bool", "%g", "%scope", "%yes"), functionTail),
     "OpIAdd"           -> Witness(functionHead, "OpIAdd", Vector("%int", "%sum", "%one", "%one"), functionTail),
     "OpControlBarrier" ->
@@ -1293,6 +1340,122 @@ class RuleCoverageSuite extends Suite {
     Case("OpVectorInsertDynamic", Vector(4 -> "%fval"), Vector("OpVectorInsertDynamic.Index.Type"))
   )
 
+  private def pointerComparisonCases(opcode: String): Vector[Case] = Vector(
+    Case(opcode, Vector(0 -> "%int"), Vector(s"$opcode.IdResultType.Type")),
+    Case(opcode, Vector(2 -> "%fvar"), Vector(s"$opcode.Operand1.Type")),
+    Case(
+      opcode,
+      Vector(2 -> "%wgvar"),
+      Vector(
+        s"$opcode.Operand1.Storage",
+        s"$opcode.Operand1.Type",
+        s"$opcode.Operand2.Storage",
+        s"$opcode.Operand2.Type"
+      )
+    ),
+    Case(opcode, Vector(3 -> "%fvar"), Vector(s"$opcode.Operand2.Type")),
+    Case(
+      opcode,
+      Vector(3 -> "%wgvar"),
+      Vector(
+        s"$opcode.Operand1.Storage",
+        s"$opcode.Operand1.Type",
+        s"$opcode.Operand2.Storage",
+        s"$opcode.Operand2.Type"
+      )
+    )
+  )
+
+  private val memoryCases: Vector[Case] = Vector(
+    Case("OpStore", Vector(1 -> "%fval"), Vector("OpStore.Object.Pointee", "OpStore.Pointer.Pointee")),
+    Case(
+      "OpVariable",
+      Vector(3 -> "%undefInt"),
+      Vector("OpVariable.Initializer.Class"),
+      Validation.Environment.VulkanCompute,
+      "OpVariableUndefInitializer"
+    ),
+    Case(
+      "OpCopyMemory",
+      Vector(2 -> "MakePointerVisible|NonPrivatePointer %scope"),
+      Vector("OpCopyMemory.MemoryOperands.TargetMask"),
+      Validation.Environment.VulkanCompute,
+      "OpCopyMemoryMasks"
+    ),
+    Case(
+      "OpCopyMemory",
+      Vector(3 -> "MakePointerAvailable|NonPrivatePointer %scope"),
+      Vector("OpCopyMemory.MemoryOperands.SourceMask"),
+      Validation.Environment.VulkanCompute,
+      "OpCopyMemoryMasks"
+    ),
+    Case(
+      "OpCopyMemorySized",
+      Vector(3 -> "MakePointerVisible|NonPrivatePointer %scope"),
+      Vector("OpCopyMemorySized.MemoryOperands.TargetMask"),
+      Validation.Environment.VulkanCompute,
+      "OpCopyMemorySizedMasks"
+    ),
+    Case(
+      "OpCopyMemorySized",
+      Vector(4 -> "MakePointerAvailable|NonPrivatePointer %scope"),
+      Vector("OpCopyMemorySized.MemoryOperands.SourceMask"),
+      Validation.Environment.VulkanCompute,
+      "OpCopyMemorySizedMasks"
+    ),
+    Case("OpCopyMemorySized", Vector(0 -> "%one"), Vector("OpCopyMemorySized.Target.Pointer")),
+    Case("OpCopyMemorySized", Vector(1 -> "%one"), Vector("OpCopyMemorySized.Source.Pointer")),
+    Case(
+      "OpUntypedVariableKHR",
+      Vector(3 -> "%one"),
+      Vector("OpUntypedVariableKHR.DataType.Type", "OpUntypedVariableKHR.Initializer.Type"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedVariableInit"
+    ),
+    Case(
+      "OpUntypedVariableKHR",
+      Vector(0 -> "%uptr", 2 -> "Function"),
+      Vector("OpUntypedVariableKHR.StorageClass.DataType"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedVariableNoType"
+    ),
+    Case(
+      "OpUntypedVariableKHR",
+      Vector(4 -> "%sv"),
+      Vector("OpUntypedVariableKHR.Initializer.Class"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedVariableInit"
+    ),
+    Case(
+      "OpUntypedPrefetchKHR",
+      Vector(2 -> "%five"),
+      Vector("OpUntypedPrefetchKHR.RW.Value"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedPrefetchFull"
+    ),
+    Case(
+      "OpUntypedPrefetchKHR",
+      Vector(3 -> "%five"),
+      Vector("OpUntypedPrefetchKHR.Locality.Value"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedPrefetchFull"
+    ),
+    Case(
+      "OpUntypedPrefetchKHR",
+      Vector(4 -> "%five"),
+      Vector("OpUntypedPrefetchKHR.CacheType.Value"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedPrefetchFull"
+    ),
+    Case(
+      "OpUntypedPrefetchKHR",
+      Vector(2 -> "%fval"),
+      Vector("OpUntypedPrefetchKHR.RW.Value"),
+      Validation.Environment.VulkanCompute,
+      "OpUntypedPrefetchFull"
+    )
+  ) ++ pointerComparisonCases("OpPtrEqual") ++ pointerComparisonCases("OpPtrNotEqual")
+
   private val cases: Vector[Case] = Vector(
     Case("OpIAdd", Vector(0 -> "%one"), Vector("IdResultType", "OpIAdd.IdResultType")),
     Case("OpControlBarrier", Vector(0 -> "%notscope"), Vector("IdScope")),
@@ -1522,7 +1685,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpVectorShuffle.IdResultType.Count", "OpVectorShuffle", 0, "%vec2f"),
     Case("OpLoad.IdResultType.Fixed", "OpLoad", Vector(0 -> "%rt", 2 -> "%rtvar")),
     Case("OpLoad.Pointer.Pointee", "OpLoad", 2, "%fvar"),
-    Case("OpStore.Pointer.Pointee", "OpStore", 0, "%fvar"),
+    Case("OpStore", Vector(0 -> "%fvar"), Vector("OpStore.Pointer.Pointee", "OpStore.Object.Pointee")),
     Case("OpCopyMemory.Target.Pointee", "OpCopyMemory", 0, "%fvar"),
     Case("OpCopyMemory.Target.Fixed", "OpCopyMemory", Vector(0 -> "%rtvar", 1 -> "%rtvar")),
     Case("OpCopyMemory.Target.Typed", "OpCopyMemory", Vector(0 -> "%uvar", 1 -> "%uvar")),
@@ -1756,7 +1919,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases ++ memoryCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
@@ -2105,8 +2268,69 @@ class RuleCoverageSuite extends Suite {
         |OpReturn
         |OpFunctionEnd
         |""".stripMargin
+    ),
+    ModuleCase(
+      "OpCopyMemory.MemoryOperands.Version",
+      versionedCopyMemory("MakePointerVisible|NonPrivatePointer %scope"),
+      versionedCopyMemory("MakePointerAvailable|NonPrivatePointer %scope MakePointerVisible|NonPrivatePointer %scope")
+    ),
+    ModuleCase(
+      "OpCopyMemorySized.MemoryOperands.Version",
+      versionedCopyMemorySized("MakePointerVisible|NonPrivatePointer %scope"),
+      versionedCopyMemorySized(
+        "MakePointerAvailable|NonPrivatePointer %scope MakePointerVisible|NonPrivatePointer %scope"
+      )
+    ),
+    ModuleCase(
+      "OpUntypedPrefetchKHR.RW.All",
+      prefetchModule("OpUntypedPrefetchKHR %cptr %one %one %one %one"),
+      prefetchModule("OpUntypedPrefetchKHR %cptr %one %one %one")
     )
   )
+
+  private def versionedCopyMemory(masks: String): String =
+    s"""; Version: 1.3
+       |%void = OpTypeVoid
+       |%int = OpTypeInt 32 0
+       |%ptr = OpTypePointer Function %int
+       |%scope = OpConstant %int 2
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%var = OpVariable %ptr Function
+       |OpCopyMemory %var %var $masks
+       |OpReturn
+       |OpFunctionEnd
+       |""".stripMargin
+
+  private def versionedCopyMemorySized(masks: String): String =
+    s"""; Version: 1.3
+       |%void = OpTypeVoid
+       |%int = OpTypeInt 32 0
+       |%ptr = OpTypePointer Function %int
+       |%one = OpConstant %int 1
+       |%scope = OpConstant %int 2
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%var = OpVariable %ptr Function
+       |OpCopyMemorySized %var %var %one $masks
+       |OpReturn
+       |OpFunctionEnd
+       |""".stripMargin
+
+  private def prefetchModule(prefetch: String): String =
+    s"""%void = OpTypeVoid
+       |%int = OpTypeInt 32 0
+       |%one = OpConstant %int 1
+       |%cptr = OpTypePointer CrossWorkgroup %int
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$prefetch
+       |OpReturn
+       |OpFunctionEnd
+       |""".stripMargin
 
   private val cyclicPrefix = "%int = OpTypeInt 32 0\n%two = OpConstant %int 2\n"
   private val cyclicSuffix = "%ptr = OpTypePointer Uniform %block\n%var = OpVariable %ptr Uniform\n"

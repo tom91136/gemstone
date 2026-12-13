@@ -529,7 +529,7 @@ object RuleCheck {
           truth(values.contains(value))
         )
       case Predicate.Present(operand) =>
-        truth(operand >= 0 && operand < instruction.operands.length)
+        truth(fieldPresent(instruction, operand))
     }
 
   private final val UnknownType = -1
@@ -618,6 +618,22 @@ object RuleCheck {
               case _                           => Truth.Unknown
             }
           case _ => Truth.Unknown
+        }
+      case TypeRelation.SamePointerType(other) =>
+        val otherId = typeIdOf(facts, idAt(operands, other))
+        facts.typeOf(mine) match {
+          case SPIRVType.Pointer(_, _) =>
+            facts.typeOf(otherId) match {
+              case SPIRVType.Pointer(_, _)     => truth(sameType(facts, mine, otherId))
+              case SPIRVType.UntypedPointer(_) => Truth.True
+              case _                           => Truth.Unknown
+            }
+          case SPIRVType.UntypedPointer(_) =>
+            facts.typeOf(otherId) match {
+              case SPIRVType.Pointer(_, _) | SPIRVType.UntypedPointer(_) => Truth.True
+              case _                                                     => Truth.Unknown
+            }
+          case _ => Truth.False
         }
     }
   }
@@ -1030,6 +1046,12 @@ object RuleCheck {
     index
   }
 
+  private def fieldPresent(instruction: Instruction, field: Int): Boolean = {
+    val fields = fieldIndexes(instruction)
+    val start  = fieldStart(fields, field)
+    start < fields.length && fields(start) == field
+  }
+
   private def constituentsHolds(
       aspect: ConstituentAspect,
       instruction: Instruction,
@@ -1124,10 +1146,16 @@ object RuleCheck {
       val opcode = instruction.definition.opcode.raw
       if (opcode == "OpUndef") Some(IdClass.Undef)
       else if (opcode.startsWith("OpSpecConstant")) Some(IdClass.SpecConstant)
-      else if (facts.isGlobalScope(id)) Some(IdClass.GlobalVariable)
+      else if (isVariable(instruction) && facts.isGlobalScope(id)) Some(IdClass.GlobalVariable)
       else if (isConstantCreation(instruction)) Some(IdClass.Constant)
       else None
     }
+  }
+
+  private def isVariable(instruction: Instruction): Boolean = instruction match {
+    case Instruction.Variable(_, _, _, _)              => true
+    case Instruction.UntypedVariableKHR(_, _, _, _, _) => true
+    case _                                             => false
   }
 
   private def isConstantCreation(instruction: Instruction): Boolean =

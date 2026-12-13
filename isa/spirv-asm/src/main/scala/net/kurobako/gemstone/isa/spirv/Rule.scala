@@ -268,6 +268,7 @@ enum TypeRelation derives CanEqual {
   case StorageClassIs(position: Int)
   case StorageClassIn(values: Vec[Long])
   case OneTyped(position: Int)
+  case SamePointerType(position: Int)
 
   def describe: String = this match {
     case SameAs(_)          => "the same type as the referenced operand"
@@ -278,6 +279,7 @@ enum TypeRelation derives CanEqual {
     case StorageClassIs(_)  => "a pointer in the referenced operand's storage class"
     case StorageClassIn(_)  => "a pointer in an allowed storage class"
     case OneTyped(_)        => "a pair of pointers of which at least one is typed"
+    case SamePointerType(_) => "the same pointer type as the referenced operand when both are typed"
   }
 }
 
