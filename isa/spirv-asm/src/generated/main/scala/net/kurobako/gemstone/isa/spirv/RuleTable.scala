@@ -33,7 +33,7 @@ object RuleTable {
     extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
     extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
     extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
-    extendedOpenCL_15 ++ extendedOpenCL_16
+    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -13385,6 +13385,344 @@ object RuleTable {
       ),
       Environments.All,
       "OpenCL.std, prefetch: \"ptr must be a pointer ( global) to floating-point, integer or vector(2,3,4,8,16) of floating-point, integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.vloadn.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vloadn", 1, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 0L, 8L), Vec.empty),
+        Predicate.TypeShape(
+          TypeRef.OperandPointee(5),
+          Vec(TypeClass.Floating, TypeClass.Integer),
+          Vec(1L),
+          Vec.empty,
+          -1L
+        )
+      )),
+      Environments.All,
+      "OpenCL.std, vloadn: \"p must be a pointer ( global , local , private , constant , generic ) to floating-point , integer .\""
+    ),
+    Rule(
+      "OpenCL.std.vloadn.n.Value",
+      Rule.Target.ExtInst("OpenCL.std", "vloadn", 2, "n", OperandQuantifier.One),
+      Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
+      Environments.All,
+      "OpenCL.std, vloadn: \"n must be 2, 3, 4, 8 or 16.\""
+    ),
+    Rule(
+      "OpenCL.std.vload_half.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vload_half", 1, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 0L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(5), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vload_half: \"p must be a pointer ( global , local , private , constant , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vload_halfn.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vload_halfn", 1, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 0L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(5), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vload_halfn: \"p must be a pointer ( global , local , private , constant , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vload_halfn.n.Value",
+      Rule.Target.ExtInst("OpenCL.std", "vload_halfn", 2, "n", OperandQuantifier.One),
+      Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
+      Environments.All,
+      "OpenCL.std, vload_halfn: \"n must be 2, 3, 4, 8 or 16.\""
+    ),
+    Rule(
+      "OpenCL.std.vloada_halfn.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vloada_halfn", 1, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 0L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(5), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vloada_halfn: \"p must be a pointer ( global , local , private , constant , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vloada_halfn.n.Value",
+      Rule.Target.ExtInst("OpenCL.std", "vloada_halfn", 2, "n", OperandQuantifier.One),
+      Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
+      Environments.All,
+      "OpenCL.std, vloada_halfn: \"n must be 2, 3, 4, 8 or 16.\""
+    ),
+    Rule(
+      "OpenCL.std.vstoren.data.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vstoren", 0, "data", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, vstoren: \"data must be vector(2,3,4,8,16) of floating-point or integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstoren.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vstoren", 2, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 8L), Vec.empty),
+        Predicate.TypeShape(
+          TypeRef.OperandPointee(6),
+          Vec(TypeClass.Floating, TypeClass.Integer),
+          Vec(1L),
+          Vec.empty,
+          -1L
+        )
+      )),
+      Environments.All,
+      "OpenCL.std, vstoren: \"p must be a pointer ( global , local , private , generic ) to floating-point , integer .\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_half.data.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half", 0, "data", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L, 64L), -1L),
+      Environments.All,
+      "OpenCL.std, vstore_half: \"data must be float or double .\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_half.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half", 2, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(6), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vstore_half: \"p must be a pointer ( global , local , private , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_half_r.data.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half_r", 0, "data", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L, 64L), -1L),
+      Environments.All,
+      "OpenCL.std, vstore_half_r: \"data must be float or double .\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_half_r.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half_r", 2, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(6), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vstore_half_r: \"p must be a pointer ( global , local , private , generic ) to half .\""
+    )
+  )
+
+  private def extendedOpenCL_17: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.vstore_halfn.data.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn", 0, "data", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
+      Environments.All,
+      "OpenCL.std, vstore_halfn: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_halfn.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn", 2, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(6), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vstore_halfn: \"p must be a pointer ( global , local , private , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_halfn_r.data.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn_r", 0, "data", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
+      Environments.All,
+      "OpenCL.std, vstore_halfn_r: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_halfn_r.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn_r", 2, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(6), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vstore_halfn_r: \"p must be a pointer ( global , local , private , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vstorea_halfn.data.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn", 0, "data", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
+      Environments.All,
+      "OpenCL.std, vstorea_halfn: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstorea_halfn.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn", 2, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(6), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vstorea_halfn: \"p must be a pointer ( global , local , private , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vstorea_halfn_r.data.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn_r", 0, "data", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
+      Environments.All,
+      "OpenCL.std, vstorea_halfn_r: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstorea_halfn_r.p.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn_r", 2, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L, 4L, 6L, 7L, 8L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(6), Vec(TypeClass.Floating), Vec(1L), Vec(16L), -1L)
+      )),
+      Environments.All,
+      "OpenCL.std, vstorea_halfn_r: \"p must be a pointer ( global , local , private , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle.x.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(2L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, shuffle: \"Result Type and x must be vector(2,4,8,16) of floating-point or integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle.shufflemask.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle", 1, "shuffle mask", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, shuffle: \"shuffle mask must be vector(2,4,8,16) of integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle.shufflemask.Width",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle", 1, "shuffle mask", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(5), TypeRef.Result, TypeAspect.ComponentWidth, true),
+      Environments.All,
+      "OpenCL.std, shuffle: \"The size of each component in shuffle mask must match the size of each component in Result Type.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle.shufflemask.Count",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle", 1, "shuffle mask", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(5), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, shuffle: \"Result Type must have the same component type as x and component count as shuffle mask.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle.x.Component",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle", 0, "x", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultComponent, TypeRef.OperandComponent(4), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, shuffle: \"Result Type must have the same component type as x and component count as shuffle mask.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle2.x.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle2", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(2L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, shuffle2: \"Result Type, x and y must be vector(2,4,8,16) of floating-point or integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle2.y.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle2", 1, "y", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(2L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, shuffle2: \"Result Type, x and y must be vector(2,4,8,16) of floating-point or integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle2.shufflemask.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle2", 2, "shuffle mask", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, shuffle2: \"shuffle mask must be vector(2,4,8,16) of integer values.\""
+    )
+  )
+
+  private def extendedOpenCL_18: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.shuffle2.shufflemask.Width",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle2", 2, "shuffle mask", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(6), TypeRef.Result, TypeAspect.ComponentWidth, true),
+      Environments.All,
+      "OpenCL.std, shuffle2: \"The size of each component in shuffle mask must match the size of each component in Result Type.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle2.shufflemask.Count",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle2", 2, "shuffle mask", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(6), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, shuffle2: \"Result Type must have the same component type as x and component count as shuffle mask.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle2.x.Component",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle2", 0, "x", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultComponent, TypeRef.OperandComponent(4), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, shuffle2: \"Result Type must have the same component type as x and component count as shuffle mask.\""
+    ),
+    Rule(
+      "OpenCL.std.shuffle2.x.SameType",
+      Rule.Target.ExtInst("OpenCL.std", "shuffle2", 0, "x", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAs(5)),
+      Environments.All,
+      "OpenCL.std, shuffle2: \"x and y must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_upsample.hi.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "u_upsample", 0, "hi", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(8L, 16L, 32L), -1L),
+      Environments.All,
+      "OpenCL.std, u_upsample: \"hi and lo must be i8 , i16 or i32 or vector(2,3,4,8,16) of i8 , i16 or i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.u_upsample.lo.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "u_upsample", 1, "lo", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(8L, 16L, 32L), -1L),
+      Environments.All,
+      "OpenCL.std, u_upsample: \"hi and lo must be i8 , i16 or i32 or vector(2,3,4,8,16) of i8 , i16 or i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.u_upsample.lo.SameType",
+      Rule.Target.ExtInst("OpenCL.std", "u_upsample", 1, "lo", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAs(4)),
+      Environments.All,
+      "OpenCL.std, u_upsample: \"hi and lo operands must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_upsample.hi.Count",
+      Rule.Target.ExtInst("OpenCL.std", "u_upsample", 0, "hi", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, u_upsample: \"Result Type must have the same component count as hi and lo operands.\""
+    ),
+    Rule(
+      "OpenCL.std.s_upsample.hi.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "s_upsample", 0, "hi", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(8L, 16L, 32L), -1L),
+      Environments.All,
+      "OpenCL.std, s_upsample: \"hi and lo must be i8 , i16 or i32 or vector(2,3,4,8,16) of i8 , i16 or i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.s_upsample.lo.Shape",
+      Rule.Target.ExtInst("OpenCL.std", "s_upsample", 1, "lo", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(8L, 16L, 32L), -1L),
+      Environments.All,
+      "OpenCL.std, s_upsample: \"hi and lo must be i8 , i16 or i32 or vector(2,3,4,8,16) of i8 , i16 or i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.s_upsample.lo.SameType",
+      Rule.Target.ExtInst("OpenCL.std", "s_upsample", 1, "lo", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAs(4)),
+      Environments.All,
+      "OpenCL.std, s_upsample: \"hi and lo operands must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_upsample.hi.Count",
+      Rule.Target.ExtInst("OpenCL.std", "s_upsample", 0, "hi", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, s_upsample: \"Result Type must have the same component count as hi and lo operands.\""
     )
   )
 }

@@ -488,7 +488,9 @@ object ExtInstRuleCases {
       |%double = OpTypeFloat 64
       |%half = OpTypeFloat 16
       |%v2int = OpTypeVector %int 2
+      |%v3int = OpTypeVector %int 3
       |%v4int = OpTypeVector %int 4
+      |%v4long = OpTypeVector %long 4
       |%v2float = OpTypeVector %float 2
       |%v4float = OpTypeVector %float 4
       |%v2double = OpTypeVector %double 2
@@ -499,6 +501,8 @@ object ExtInstRuleCases {
       |%v2iptr = OpTypePointer Function %v2int
       |%gptr = OpTypePointer CrossWorkgroup %int
       |%gboolptr = OpTypePointer CrossWorkgroup %bool
+      |%ghalfptr = OpTypePointer CrossWorkgroup %half
+      |%v2long = OpTypeVector %long 2
       |%one = OpConstant %int 1
       |%lone = OpConstant %long 1
       |%fval = OpConstant %float 1.0
@@ -510,10 +514,14 @@ object ExtInstRuleCases {
       |%v2iptrval = OpUndef %v2iptr
       |%gptrval = OpUndef %gptr
       |%gboolptrval = OpUndef %gboolptr
+      |%ghalfptrval = OpUndef %ghalfptr
       |%v2fval = OpUndef %v2float
       |%v4fval = OpUndef %v4float
       |%v2ival = OpUndef %v2int
+      |%v3ival = OpUndef %v3int
       |%v4ival = OpUndef %v4int
+      |%v4longval = OpUndef %v4long
+      |%v2longval = OpUndef %v2long
       |%v2dval = OpUndef %v2double
       |%main = OpFunction %void None %fn
       |%entry = OpLabel
@@ -672,26 +680,42 @@ object ExtInstRuleCases {
     (openCLIntegerFamily ++ openCLI32Family).map(name =>
       s"OpenCL.$name" -> openCLFamilyWitness(name, "%int", "%one")
     ).toMap ++ Map(
-      "OpenCL.pown"           -> openCLWitness("pown", "%float", "%fval", "%one"),
-      "OpenCL.rootn"          -> openCLWitness("rootn", "%float", "%fval", "%one"),
-      "OpenCL.ldexp"          -> openCLWitness("ldexp", "%float", "%fval", "%one"),
-      "OpenCL.ilogb"          -> openCLWitness("ilogb", "%int", "%fval"),
-      "OpenCL.nan"            -> openCLWitness("nan", "%float", "%one"),
-      "OpenCL.cross"          -> openCLWitness("cross", "%v4float", "%v4fval", "%v4fval"),
-      "OpenCL.length"         -> openCLWitness("length", "%float", "%v4fval"),
-      "OpenCL.fast_length"    -> openCLWitness("fast_length", "%float", "%v4fval"),
-      "OpenCL.distance"       -> openCLWitness("distance", "%float", "%v4fval", "%v4fval"),
-      "OpenCL.fast_distance"  -> openCLWitness("fast_distance", "%float", "%v4fval", "%v4fval"),
-      "OpenCL.fract"          -> openCLWitness("fract", "%float", "%fval", "%fptrval"),
-      "OpenCL.modf"           -> openCLWitness("modf", "%float", "%fval", "%fptrval"),
-      "OpenCL.sincos"         -> openCLWitness("sincos", "%float", "%fval", "%fptrval"),
-      "OpenCL.frexp"          -> openCLWitness("frexp", "%float", "%fval", "%iptrval"),
-      "OpenCL.lgamma_r"       -> openCLWitness("lgamma_r", "%float", "%fval", "%iptrval"),
-      "OpenCL.remquo"         -> openCLWitness("remquo", "%float", "%fval", "%fval", "%iptrval"),
-      "OpenCL.select"         -> openCLWitness("select", "%float", "%fval", "%fval", "%one"),
-      "OpenCL.bitselect"      -> openCLWitness("bitselect", "%float", "%fval", "%fval", "%fval"),
-      "OpenCL.printf"         -> openCLWitness("printf", "%int", "%charptrval"),
-      "OpenCL.prefetch"       -> openCLWitness("prefetch", "%void", "%gptrval", "%one"),
+      "OpenCL.pown"            -> openCLWitness("pown", "%float", "%fval", "%one"),
+      "OpenCL.rootn"           -> openCLWitness("rootn", "%float", "%fval", "%one"),
+      "OpenCL.ldexp"           -> openCLWitness("ldexp", "%float", "%fval", "%one"),
+      "OpenCL.ilogb"           -> openCLWitness("ilogb", "%int", "%fval"),
+      "OpenCL.nan"             -> openCLWitness("nan", "%float", "%one"),
+      "OpenCL.cross"           -> openCLWitness("cross", "%v4float", "%v4fval", "%v4fval"),
+      "OpenCL.length"          -> openCLWitness("length", "%float", "%v4fval"),
+      "OpenCL.fast_length"     -> openCLWitness("fast_length", "%float", "%v4fval"),
+      "OpenCL.distance"        -> openCLWitness("distance", "%float", "%v4fval", "%v4fval"),
+      "OpenCL.fast_distance"   -> openCLWitness("fast_distance", "%float", "%v4fval", "%v4fval"),
+      "OpenCL.fract"           -> openCLWitness("fract", "%float", "%fval", "%fptrval"),
+      "OpenCL.modf"            -> openCLWitness("modf", "%float", "%fval", "%fptrval"),
+      "OpenCL.sincos"          -> openCLWitness("sincos", "%float", "%fval", "%fptrval"),
+      "OpenCL.frexp"           -> openCLWitness("frexp", "%float", "%fval", "%iptrval"),
+      "OpenCL.lgamma_r"        -> openCLWitness("lgamma_r", "%float", "%fval", "%iptrval"),
+      "OpenCL.remquo"          -> openCLWitness("remquo", "%float", "%fval", "%fval", "%iptrval"),
+      "OpenCL.select"          -> openCLWitness("select", "%float", "%fval", "%fval", "%one"),
+      "OpenCL.bitselect"       -> openCLWitness("bitselect", "%float", "%fval", "%fval", "%fval"),
+      "OpenCL.printf"          -> openCLWitness("printf", "%int", "%charptrval"),
+      "OpenCL.prefetch"        -> openCLWitness("prefetch", "%void", "%gptrval", "%one"),
+      "OpenCL.vloadn"          -> openCLWitness("vloadn", "%v2int", "%one", "%gptrval", "2"),
+      "OpenCL.vload_half"      -> openCLWitness("vload_half", "%float", "%one", "%ghalfptrval"),
+      "OpenCL.vload_halfn"     -> openCLWitness("vload_halfn", "%v2float", "%one", "%ghalfptrval", "2"),
+      "OpenCL.vloada_halfn"    -> openCLWitness("vloada_halfn", "%v2float", "%one", "%ghalfptrval", "2"),
+      "OpenCL.vstoren"         -> openCLWitness("vstoren", "%void", "%v2ival", "%one", "%gptrval"),
+      "OpenCL.vstore_half"     -> openCLWitness("vstore_half", "%void", "%fval", "%one", "%ghalfptrval"),
+      "OpenCL.vstore_half_r"   -> openCLWitness("vstore_half_r", "%void", "%fval", "%one", "%ghalfptrval", "0"),
+      "OpenCL.vstore_halfn"    -> openCLWitness("vstore_halfn", "%void", "%v2fval", "%one", "%ghalfptrval"),
+      "OpenCL.vstore_halfn_r"  -> openCLWitness("vstore_halfn_r", "%void", "%v2fval", "%one", "%ghalfptrval", "0"),
+      "OpenCL.vstorea_halfn"   -> openCLWitness("vstorea_halfn", "%void", "%v2fval", "%one", "%ghalfptrval"),
+      "OpenCL.vstorea_halfn_r" ->
+        openCLWitness("vstorea_halfn_r", "%void", "%v2fval", "%one", "%ghalfptrval", "0"),
+      "OpenCL.shuffle"        -> openCLWitness("shuffle", "%v4int", "%v4ival", "%v4ival"),
+      "OpenCL.shuffle2"       -> openCLWitness("shuffle2", "%v4int", "%v4ival", "%v4ival", "%v4ival"),
+      "OpenCL.u_upsample"     -> openCLWitness("u_upsample", "%long", "%one", "%one"),
+      "OpenCL.s_upsample"     -> openCLWitness("s_upsample", "%long", "%one", "%one"),
       "OpenCL.normalize"      -> openCLWitness("normalize", "%v4float", "%v4fval"),
       "OpenCL.fast_normalize" -> openCLWitness("fast_normalize", "%v4float", "%v4fval")
     )
@@ -837,7 +861,105 @@ object ExtInstRuleCases {
           Vector(openCLRule("prefetch", "Result Type", "ResultType"))
         ),
         openCLCase("OpenCL.prefetch", Vector(4 -> "%fptrval"), Vector(openCLRule("prefetch", "ptr", "Storage"))),
-        openCLCase("OpenCL.prefetch", Vector(4 -> "%gboolptrval"), Vector(openCLRule("prefetch", "ptr", "Pointee")))
+        openCLCase("OpenCL.prefetch", Vector(4 -> "%gboolptrval"), Vector(openCLRule("prefetch", "ptr", "Pointee"))),
+        openCLCase("OpenCL.vloadn", Vector(5 -> "%one"), Vector(openCLRule("vloadn", "p", "Pointer"))),
+        openCLCase("OpenCL.vloadn", Vector(5 -> "%gboolptrval"), Vector(openCLRule("vloadn", "p", "Pointer"))),
+        openCLCase("OpenCL.vloadn", Vector(6 -> "5"), Vector(openCLRule("vloadn", "n", "Value"))),
+        openCLCase("OpenCL.vload_half", Vector(5 -> "%fptrval"), Vector(openCLRule("vload_half", "p", "Pointer"))),
+        openCLCase("OpenCL.vload_halfn", Vector(5 -> "%one"), Vector(openCLRule("vload_halfn", "p", "Pointer"))),
+        openCLCase("OpenCL.vload_halfn", Vector(6 -> "5"), Vector(openCLRule("vload_halfn", "n", "Value"))),
+        openCLCase("OpenCL.vloada_halfn", Vector(5 -> "%one"), Vector(openCLRule("vloada_halfn", "p", "Pointer"))),
+        openCLCase("OpenCL.vloada_halfn", Vector(6 -> "5"), Vector(openCLRule("vloada_halfn", "n", "Value"))),
+        openCLCase("OpenCL.vstoren", Vector(4 -> "%one"), Vector(openCLRule("vstoren", "data", "Type"))),
+        openCLCase("OpenCL.vstoren", Vector(6 -> "%one"), Vector(openCLRule("vstoren", "p", "Pointer"))),
+        openCLCase("OpenCL.vstore_half", Vector(4 -> "%v2fval"), Vector(openCLRule("vstore_half", "data", "Type"))),
+        openCLCase("OpenCL.vstore_half", Vector(6 -> "%one"), Vector(openCLRule("vstore_half", "p", "Pointer"))),
+        openCLCase("OpenCL.vstore_half_r", Vector(4 -> "%v2fval"), Vector(openCLRule("vstore_half_r", "data", "Type"))),
+        openCLCase("OpenCL.vstore_half_r", Vector(6 -> "%one"), Vector(openCLRule("vstore_half_r", "p", "Pointer"))),
+        openCLCase("OpenCL.vstore_halfn", Vector(4 -> "%fval"), Vector(openCLRule("vstore_halfn", "data", "Type"))),
+        openCLCase("OpenCL.vstore_halfn", Vector(6 -> "%one"), Vector(openCLRule("vstore_halfn", "p", "Pointer"))),
+        openCLCase(
+          "OpenCL.vstore_halfn_r",
+          Vector(4 -> "%fval"),
+          Vector(openCLRule("vstore_halfn_r", "data", "Type"))
+        ),
+        openCLCase("OpenCL.vstore_halfn_r", Vector(6 -> "%one"), Vector(openCLRule("vstore_halfn_r", "p", "Pointer"))),
+        openCLCase(
+          "OpenCL.vstorea_halfn",
+          Vector(4 -> "%fval"),
+          Vector(openCLRule("vstorea_halfn", "data", "Type"))
+        ),
+        openCLCase("OpenCL.vstorea_halfn", Vector(6 -> "%one"), Vector(openCLRule("vstorea_halfn", "p", "Pointer"))),
+        openCLCase(
+          "OpenCL.vstorea_halfn_r",
+          Vector(4 -> "%fval"),
+          Vector(openCLRule("vstorea_halfn_r", "data", "Type"))
+        ),
+        openCLCase(
+          "OpenCL.vstorea_halfn_r",
+          Vector(6 -> "%one"),
+          Vector(openCLRule("vstorea_halfn_r", "p", "Pointer"))
+        ),
+        openCLCase("OpenCL.shuffle", Vector(4 -> "%v3ival"), Vector(openCLRule("shuffle", "x", "Shape"))),
+        openCLCase("OpenCL.shuffle", Vector(4 -> "%v2fval"), Vector(openCLRule("shuffle", "x", "Component"))),
+        openCLCase("OpenCL.shuffle", Vector(5 -> "%v4fval"), Vector(openCLRule("shuffle", "shuffle mask", "Shape"))),
+        openCLCase("OpenCL.shuffle", Vector(5 -> "%v4longval"), Vector(openCLRule("shuffle", "shuffle mask", "Width"))),
+        openCLCase("OpenCL.shuffle", Vector(5 -> "%v2ival"), Vector(openCLRule("shuffle", "shuffle mask", "Count"))),
+        openCLCase(
+          "OpenCL.shuffle2",
+          Vector(4 -> "%v3ival"),
+          Vector(openCLRule("shuffle2", "x", "Shape"), openCLRule("shuffle2", "x", "SameType"))
+        ),
+        openCLCase(
+          "OpenCL.shuffle2",
+          Vector(4 -> "%v2fval"),
+          Vector(openCLRule("shuffle2", "x", "Component"), openCLRule("shuffle2", "x", "SameType"))
+        ),
+        openCLCase(
+          "OpenCL.shuffle2",
+          Vector(5 -> "%v3ival"),
+          Vector(openCLRule("shuffle2", "x", "SameType"), openCLRule("shuffle2", "y", "Shape"))
+        ),
+        openCLCase("OpenCL.shuffle2", Vector(5 -> "%v2ival"), Vector(openCLRule("shuffle2", "x", "SameType"))),
+        openCLCase("OpenCL.shuffle2", Vector(6 -> "%v4fval"), Vector(openCLRule("shuffle2", "shuffle mask", "Shape"))),
+        openCLCase(
+          "OpenCL.shuffle2",
+          Vector(6 -> "%v4longval"),
+          Vector(openCLRule("shuffle2", "shuffle mask", "Width"))
+        ),
+        openCLCase("OpenCL.shuffle2", Vector(6 -> "%v2ival"), Vector(openCLRule("shuffle2", "shuffle mask", "Count"))),
+        openCLCase(
+          "OpenCL.u_upsample",
+          Vector(4 -> "%lone"),
+          Vector(openCLRule("u_upsample", "hi", "Shape"), openCLRule("u_upsample", "lo", "SameType"))
+        ),
+        openCLCase("OpenCL.u_upsample", Vector(5 -> "%v2ival"), Vector(openCLRule("u_upsample", "lo", "SameType"))),
+        openCLCase(
+          "OpenCL.u_upsample",
+          Vector(4 -> "%v2longval", 5 -> "%v2longval"),
+          Vector(
+            openCLRule("u_upsample", "hi", "Count"),
+            openCLRule("u_upsample", "hi", "Shape"),
+            openCLRule("u_upsample", "lo", "Shape")
+          )
+        ),
+        openCLCase("OpenCL.u_upsample", Vector(0 -> "%v2long"), Vector(openCLRule("u_upsample", "hi", "Count"))),
+        openCLCase(
+          "OpenCL.s_upsample",
+          Vector(4 -> "%lone"),
+          Vector(openCLRule("s_upsample", "hi", "Shape"), openCLRule("s_upsample", "lo", "SameType"))
+        ),
+        openCLCase("OpenCL.s_upsample", Vector(5 -> "%v2ival"), Vector(openCLRule("s_upsample", "lo", "SameType"))),
+        openCLCase(
+          "OpenCL.s_upsample",
+          Vector(4 -> "%v2longval", 5 -> "%v2longval"),
+          Vector(
+            openCLRule("s_upsample", "hi", "Count"),
+            openCLRule("s_upsample", "hi", "Shape"),
+            openCLRule("s_upsample", "lo", "Shape")
+          )
+        ),
+        openCLCase("OpenCL.s_upsample", Vector(0 -> "%v2long"), Vector(openCLRule("s_upsample", "hi", "Count")))
       )
 
   val coveredRuleIds: Set[String] = (cases ++ openCLCases).flatMap(_.expected).toSet

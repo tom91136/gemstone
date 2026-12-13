@@ -6,6 +6,7 @@ import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeRelation
 
 object SPIRVRulesExtInstOpenCL {
 
@@ -642,6 +643,184 @@ object SPIRVRulesExtInstOpenCL {
     )
   )
 
+  private val vectorCounts: Vector[Long] = Vector(2L, 3L, 4L, 8L, 16L)
+
+  private val globalLocalPrivateConstantGeneric: Vector[String] =
+    Vector("CrossWorkgroup", "Workgroup", "Private", "Function", "UniformConstant", "Generic")
+  private val globalLocalPrivateGeneric: Vector[String] =
+    Vector("CrossWorkgroup", "Workgroup", "Private", "Function", "Generic")
+
+  private def pointerOperand(
+      name: String,
+      storage: Vector[String],
+      classes: Vector[TypeClass],
+      widths: Vector[Long] = Vector.empty
+  ): Predicate =
+    all(
+      Predicate.Pointer(storage, Vector.empty),
+      Predicate.TypeShape(TypeRef.OperandPointee(name), classes, Vector(1L), widths, -1L)
+    )
+
+  private def vectorLoadRules(instruction: String, scalar: Boolean, half: Boolean): Vector[ExtInstRule] = {
+    val pQuote =
+      if (half) "p must be a pointer ( global , local , private , constant , generic ) to half ."
+      else "p must be a pointer ( global , local , private , constant , generic ) to floating-point , integer ."
+    val classes = if (half) Vector(TypeClass.Floating) else Vector(TypeClass.Floating, TypeClass.Integer)
+    val widths  = if (half) Vector(16L) else Vector.empty[Long]
+    Vector(
+      rule(
+        instruction,
+        1,
+        "p",
+        pointerOperand("p", globalLocalPrivateConstantGeneric, classes, widths),
+        pQuote,
+        "Pointer"
+      )
+    ) ++
+      (if (scalar) Vector.empty
+       else
+         Vector(
+           rule(instruction, 2, "n", Predicate.OneOf(vectorCounts), "n must be 2, 3, 4, 8 or 16.", "Value")
+         ))
+  }
+
+  private def vectorStoreRules(instruction: String, half: Boolean, vector: Boolean): Vector[ExtInstRule] = {
+    val (dataPredicate, dataQuote) =
+      if (half && vector)
+        (
+          Predicate.Shape(Vector(TypeClass.Floating), vectorCounts, Vector(32L, 64L), -1L),
+          "data must be vector(2,3,4,8,16) of float or double values."
+        )
+      else if (half)
+        (
+          Predicate.Shape(Vector(TypeClass.Floating), Vector(1L), Vector(32L, 64L), -1L),
+          "data must be float or double ."
+        )
+      else
+        (
+          Predicate.Shape(Vector(TypeClass.Floating, TypeClass.Integer), vectorCounts, Vector.empty, -1L),
+          "data must be vector(2,3,4,8,16) of floating-point or integer values."
+        )
+    val (pQuote, classes, widths) =
+      if (half)
+        (
+          "p must be a pointer ( global , local , private , generic ) to half .",
+          Vector(TypeClass.Floating),
+          Vector(16L)
+        )
+      else
+        (
+          "p must be a pointer ( global , local , private , generic ) to floating-point , integer .",
+          Vector(TypeClass.Floating, TypeClass.Integer),
+          Vector.empty[Long]
+        )
+    Vector(
+      rule(instruction, 0, "data", dataPredicate, dataQuote, "Type"),
+      rule(instruction, 2, "p", pointerOperand("p", globalLocalPrivateGeneric, classes, widths), pQuote, "Pointer")
+    )
+  }
+
+  private def shuffleRules(instruction: String, vectors: Vector[String]): Vector[ExtInstRule] = {
+    val maskIndex = vectors.length
+    val shape     = Predicate.Shape(
+      Vector(TypeClass.Floating, TypeClass.Integer),
+      Vector(2L, 4L, 8L, 16L),
+      Vector.empty,
+      -1L
+    )
+    val shapeQuote =
+      if (vectors.length > 1)
+        "Result Type, x and y must be vector(2,4,8,16) of floating-point or integer values."
+      else "Result Type and x must be vector(2,4,8,16) of floating-point or integer values."
+    vectors.zipWithIndex.map { (operand, index) =>
+      rule(instruction, index, operand, shape, shapeQuote, "Shape")
+    } ++ Vector(
+      rule(
+        instruction,
+        maskIndex,
+        "shuffle mask",
+        Predicate.Shape(Vector(TypeClass.Integer), Vector(2L, 4L, 8L, 16L), Vector.empty, -1L),
+        "shuffle mask must be vector(2,4,8,16) of integer values.",
+        "Shape"
+      ),
+      rule(
+        instruction,
+        maskIndex,
+        "shuffle mask",
+        relates(TypeRef.Operand("shuffle mask"), TypeRef.Result, TypeAspect.ComponentWidth),
+        "The size of each component in shuffle mask must match the size of each component in Result Type.",
+        "Width"
+      ),
+      rule(
+        instruction,
+        maskIndex,
+        "shuffle mask",
+        relates(TypeRef.Result, TypeRef.Operand("shuffle mask"), TypeAspect.ComponentCount),
+        "Result Type must have the same component type as x and component count as shuffle mask.",
+        "Count"
+      ),
+      rule(
+        instruction,
+        0,
+        "x",
+        relates(TypeRef.ResultComponent, TypeRef.OperandComponent("x"), TypeAspect.Type),
+        "Result Type must have the same component type as x and component count as shuffle mask.",
+        "Component"
+      )
+    ) ++
+      (if (vectors.length > 1)
+         Vector(
+           rule(
+             instruction,
+             0,
+             "x",
+             Predicate.Relation(TypeRelation.SameAs(5)),
+             "x and y must be of the same type.",
+             "SameType"
+           )
+         )
+       else Vector.empty)
+  }
+
+  private def upsampleRules(instruction: String): Vector[ExtInstRule] = {
+    val shape = Predicate.Shape(Vector(TypeClass.Integer), vectorSizes, Vector(8L, 16L, 32L), -1L)
+    val quote = "hi and lo must be i8 , i16 or i32 or vector(2,3,4,8,16) of i8 , i16 or i32 values."
+    Vector(
+      rule(instruction, 0, "hi", shape, quote, "Shape"),
+      rule(instruction, 1, "lo", shape, quote, "Shape"),
+      rule(
+        instruction,
+        1,
+        "lo",
+        Predicate.Relation(TypeRelation.SameAs(4)),
+        "hi and lo operands must be of the same type.",
+        "SameType"
+      ),
+      rule(
+        instruction,
+        0,
+        "hi",
+        relates(TypeRef.Result, TypeRef.Operand("hi"), TypeAspect.ComponentCount),
+        "Result Type must have the same component count as hi and lo operands.",
+        "Count"
+      )
+    )
+  }
+
+  private def vectorRules: Vector[ExtInstRule] =
+    vectorLoadRules("vloadn", scalar = false, half = false) ++
+      vectorLoadRules("vload_half", scalar = true, half = true) ++
+      vectorLoadRules("vload_halfn", scalar = false, half = true) ++
+      vectorLoadRules("vloada_halfn", scalar = false, half = true) ++
+      vectorStoreRules("vstoren", half = false, vector = true) ++
+      Vector("vstore_half", "vstore_half_r").flatMap(vectorStoreRules(_, half = true, vector = false)) ++
+      Vector("vstore_halfn", "vstore_halfn_r", "vstorea_halfn", "vstorea_halfn_r")
+        .flatMap(vectorStoreRules(_, half = true, vector = true)) ++
+      shuffleRules("shuffle", Vector("x")) ++
+      shuffleRules("shuffle2", Vector("x", "y")) ++
+      upsampleRules("u_upsample") ++
+      upsampleRules("s_upsample")
+
   val extended: Vector[(String, Vector[ExtInstRule])] = Vector(
     "extendedOpenCL" -> (
       mathFamilies ++
@@ -662,7 +841,8 @@ object SPIRVRulesExtInstOpenCL {
         selectRules ++
         bitselectRules ++
         printfRules ++
-        prefetchRules
+        prefetchRules ++
+        vectorRules
     )
   )
 }

@@ -94,7 +94,14 @@ private object generator {
     val rows         = SPIRVRules.extended.flatMap(_._2).filter(_.set == set)
     val instructions = rows.groupBy(_.instruction).toVector.sortBy(_._1).zipWithIndex.map {
       case ((name, rules), index) =>
-        val operands = rules.filter(_.index >= 0).map(rule => s"""{"kind":"IdRef","name":"${rule.operand}"}""").distinct
+        val byIndex  = rules.filter(_.index >= 0).groupBy(_.index).toVector.sortBy(_._1)
+        val last     = byIndex.lastOption.fold(-1)(_._1)
+        val operands = (0 to last).map { at =>
+          byIndex.find(_._1 == at) match {
+            case Some((_, atRules)) => s"""{"kind":"IdRef","name":"${atRules.head.operand}"}"""
+            case None               => s"""{"kind":"IdRef","name":"gap$at"}"""
+          }
+        }
         s"""{"opname":"$name","opcode":${index + 100},"operands":[${operands.mkString(",")}]}"""
     }
     s"""{"instructions":[${instructions.mkString(",")}]}"""
