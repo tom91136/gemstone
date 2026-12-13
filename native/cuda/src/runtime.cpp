@@ -2372,16 +2372,25 @@ CUresult loadFatBinary(FatBinary &fat) {
       initial = zeros.get();
     }
     status = registerGlobal(fat.module, variable->deviceName.c_str(), initial, variable->size);
-    if (status != CUDA_SUCCESS) break;
+    if (status != CUDA_SUCCESS) {
+      if (gemstone::traceEnabled("cuda"))
+        std::fprintf(stderr, "Gemstone CUDA global %s failed: %d\n", variable->deviceName.c_str(), static_cast<int>(status));
+      break;
+    }
   }
   if (status == CUDA_SUCCESS) {
     for (const auto &variable : registeredVariables) {
       if (variable->fatBinary != &fat || !variable->managed) continue;
       status = resolveManagedGlobal(*variable);
-      if (status != CUDA_SUCCESS) break;
+      if (status != CUDA_SUCCESS) {
+        if (gemstone::traceEnabled("cuda"))
+          std::fprintf(stderr, "Gemstone CUDA managed global %s failed: %d\n", variable->deviceName.c_str(), static_cast<int>(status));
+        break;
+      }
     }
   }
   if (status != CUDA_SUCCESS) {
+    if (gemstone::traceEnabled("cuda")) std::fprintf(stderr, "Gemstone CUDA fatbinary load failed: %d\n", static_cast<int>(status));
     (void)cuModuleUnload(fat.module);
     fat.module = nullptr;
   }
@@ -9198,7 +9207,9 @@ extern "C" char __cudaInitModule(void **handle) {
   try {
     std::scoped_lock const lock{registrationMutex};
     if (!(fatBinaries ^ exists([fat](const auto &candidate) { return candidate.get() == fat; }))) return 0;
-    return loadFatBinary(*fat) == CUDA_SUCCESS ? 1 : 0;
+    const auto status = loadFatBinary(*fat);
+    if (status != CUDA_SUCCESS) std::fprintf(stderr, "Gemstone CUDA cannot initialise the managed runtime: %d\n", static_cast<int>(status));
+    return status == CUDA_SUCCESS ? 1 : 0;
   } catch (...) {
     return 0;
   }
