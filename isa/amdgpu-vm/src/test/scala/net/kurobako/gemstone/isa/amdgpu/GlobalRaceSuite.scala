@@ -462,4 +462,47 @@ class GlobalRaceSuite extends Suite {
     val second = operations.indexOf(otherStore) * 4L
     assert(names(checked, first, second), s"no report names $first and $second: ${checked.reports.map(_.describe)}")
   }
+  test("a flag released after a store wait and read by a coherent load with a wait but no invalidate reports a race") {
+    val operations = published(waitStores, waitStores)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(dataStore) * 4L
+    val load  = operations.indexOf(dataLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
+  test("a flag released after a store wait and acquired through a writeback invalidate orders the data") {
+    val checked = monitor()
+    assertEquals(run(published(waitStores, Vec(Instruction.CacheWritebackInvalidate)), 2, Some(checked)), Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a flag released after a store wait and acquired through an LDS wait reports a race on the data") {
+    val operations = published(waitStores, waitLds)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(dataStore) * 4L
+    val load  = operations.indexOf(dataLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
+  test(
+    "a relaxed flag released after a store wait and read by a coherent load with a wait but no invalidate reports a race"
+  ) {
+    val operations = published(waitStores, waitStores, StoreOrdering.Relaxed)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(dataStore) * 4L
+    val load  = operations.indexOf(dataLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
+  test("a flag released after a store wait and read without an acquire reports a race on the data") {
+    val operations = published(waitStores, Vec.empty)
+    val checked    = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val store = operations.indexOf(dataStore) * 4L
+    val load  = operations.indexOf(dataLoad) * 4L
+    assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
 }
