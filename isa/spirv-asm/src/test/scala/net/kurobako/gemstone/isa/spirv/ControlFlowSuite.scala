@@ -585,20 +585,8 @@ class ControlFlowSuite extends Suite {
                   |OpReturn""".stripMargin))
   }
 
-  private def completesWithin(millis: Long)(body: => Unit)(using munit.Location): Unit = {
-    val task   = new java.util.concurrent.FutureTask[Unit](() => body)
-    val thread = new Thread(task)
-    thread.setDaemon(true)
-    thread.start()
-    try task.get(millis, java.util.concurrent.TimeUnit.MILLISECONDS)
-    catch {
-      case _: java.util.concurrent.TimeoutException       => fail(s"did not terminate within $millis ms")
-      case error: java.util.concurrent.ExecutionException => throw error.getCause
-    }
-  }
-
   test("a self-looping unreachable block does not hang the dominator computation") {
-    completesWithin(10000) {
+    Deadline.completesWithin(10000) {
       val _ = rules(fn("""%entry = OpLabel
                          |OpReturn
                          |%p1 = OpLabel
@@ -611,7 +599,7 @@ class ControlFlowSuite extends Suite {
   }
 
   test("an infinite loop does not hang the post-dominator computation") {
-    completesWithin(10000) {
+    Deadline.completesWithin(10000) {
       val _ = rules(fn("""%entry = OpLabel
                          |OpBranchConditional %true %loop %exit
                          |%loop = OpLabel
@@ -688,7 +676,7 @@ class ControlFlowSuite extends Suite {
       }
       text.append("OpFunctionEnd\n")
       val assembled = assemble(text.toString)
-      completesWithin(10000) {
+      Deadline.completesWithin(10000) {
         val flow      = ModuleFacts.of(assembled).controlFlow.functions(0)
         val reference = referenceDominators(count, successors.map(_.toArray).toArray)
         var entry     = 0

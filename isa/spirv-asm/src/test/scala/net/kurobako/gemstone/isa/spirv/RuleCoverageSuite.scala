@@ -1930,24 +1930,6 @@ class RuleCoverageSuite extends Suite {
     )
   )
 
-  private def bounded[A](millis: Long)(body: => A): A = {
-    val result =
-      new java.util.concurrent.atomic.AtomicReference[Either[Throwable, A]](Left(new IllegalStateException("not run")))
-    val done   = new java.util.concurrent.CountDownLatch(1)
-    val thread = new Thread(() => {
-      result.set(try Right(body)
-      catch { case error: Throwable => Left(error) })
-      done.countDown()
-    })
-    thread.setDaemon(true)
-    thread.start()
-    assert(done.await(millis, java.util.concurrent.TimeUnit.MILLISECONDS), s"did not return within $millis ms")
-    result.get() match {
-      case Right(value) => value
-      case Left(error)  => throw error
-    }
-  }
-
   private val cyclicPrefix = "%int = OpTypeInt 32 0\n%two = OpConstant %int 2\n"
   private val cyclicSuffix = "%ptr = OpTypePointer Uniform %block\n%var = OpVariable %ptr Uniform\n"
   private val cyclicBodies = Vector(
@@ -1963,9 +1945,9 @@ class RuleCoverageSuite extends Suite {
     val environment = Validation.Environment.VulkanCompute
     cyclicBodies.foreach { (name, body) =>
       val module = assemble(cyclicPrefix + body + cyclicSuffix)
-      val _      = bounded(10000)(RuleCheck.violations(module, environment))
-      val _      = bounded(10000)(Validation.check(module, environment, Validation.Policy.Compatible))
-      val _      = bounded(10000)(Validation.check(module, environment, Validation.Policy.Strict))
+      val _      = Deadline.completesWithin(10000)(RuleCheck.violations(module, environment))
+      val _      = Deadline.completesWithin(10000)(Validation.check(module, environment, Validation.Policy.Compatible))
+      val _      = Deadline.completesWithin(10000)(Validation.check(module, environment, Validation.Policy.Strict))
       val _      = name
     }
   }
@@ -2005,7 +1987,7 @@ class RuleCoverageSuite extends Suite {
       5L,
       2L
     )
-    bounded(10000)(RuleCheck.violations(fromWords(words), Validation.Environment.VulkanCompute))
+    Deadline.completesWithin(10000)(RuleCheck.violations(fromWords(words), Validation.Environment.VulkanCompute))
   }
 
   test("a deep acyclic type chain does not overflow the stack") {
@@ -2016,7 +1998,7 @@ class RuleCoverageSuite extends Suite {
     val levels = (1 until depth).map(level => s"%t$level = OpTypeArray %t${level - 1} %two\n")
     val tail   = s"%ptr = OpTypePointer Uniform %t${depth - 1}\n%var = OpVariable %ptr Uniform\n"
     val module = assemble(head + levels.mkString + tail)
-    bounded(30000)(RuleCheck.violations(module, Validation.Environment.VulkanCompute))
+    Deadline.completesWithin(30000)(RuleCheck.violations(module, Validation.Environment.VulkanCompute))
   }
 
   test("every rule has a valid module and a module that breaks it") {
