@@ -5380,7 +5380,7 @@ CUresult cuMemHostRegister_v2(void *pointer, size_t size, unsigned flags) {
   const gemstone::MemoryRange range{.base = reinterpret_cast<uintptr_t>(pointer), .size = size};
   if (!range.valid() || (flags & ~15U)) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{mirrorMutex};
-  if (mirrors.overlaps(range)) return CUDA_ERROR_INVALID_VALUE;
+  if (mirrors.overlaps(range)) return CUDA_ERROR_HOST_MEMORY_ALREADY_REGISTERED;
   if (const auto status = registerMirror(range.base, size, true); status != CUDA_SUCCESS) return status;
   mirrors.add(range, gemstone::MemoryOwnership::Borrowed, flags);
   return CUDA_SUCCESS;

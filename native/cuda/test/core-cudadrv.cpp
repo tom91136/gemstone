@@ -158,3 +158,15 @@ TEST_CASE("cuda core: the linker refuses a target above the device", "[cuda][cor
   CHECK(cuLinkAddData_v2(link, CU_JIT_INPUT_PTX, ptx.data(), ptx.size(), "dummy", 0, nullptr, nullptr) == CUDA_ERROR_INVALID_PTX);
   CHECK(std::string(buffer.data()) == HigherTargetLog);
 }
+
+TEST_CASE("cuda core: a repeated host registration is reported as such", "[cuda][core-cudadrv]") {
+  initialise();
+  std::vector<unsigned> memory(1024);
+  void *pointer = memory.data();
+  const size_t size = memory.size() * sizeof(unsigned);
+  REQUIRE(cuMemHostRegister_v2(pointer, size, CU_MEMHOSTREGISTER_DEVICEMAP) == CUDA_SUCCESS);
+  CHECK(cuMemHostRegister_v2(pointer, size, CU_MEMHOSTREGISTER_DEVICEMAP) == CUDA_ERROR_HOST_MEMORY_ALREADY_REGISTERED);
+  REQUIRE(cuMemHostUnregister(pointer) == CUDA_SUCCESS);
+  REQUIRE(cuMemHostRegister_v2(pointer, size, CU_MEMHOSTREGISTER_DEVICEMAP) == CUDA_SUCCESS);
+  CHECK(cuMemHostUnregister(pointer) == CUDA_SUCCESS);
+}
