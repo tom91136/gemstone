@@ -512,6 +512,7 @@ class StrictSuite extends Suite {
     %uint_ptr = OpTypePointer CrossWorkgroup %uint
     %fn = OpTypeFunction %void %uint_ptr %uint_ptr
     %seven = OpConstant %uint 7
+    %four = OpConstant %uint 4
     %main = OpFunction %void None %fn
     %src = OpFunctionParameter %uint_ptr
     %out = OpFunctionParameter %uint_ptr
@@ -552,6 +553,18 @@ class StrictSuite extends Suite {
     OpCopyMemory %out %src Aligned 4 Aligned 4
   """)
 
+  private val singleMaskCopy = promised("""
+    OpCopyMemory %out %src Aligned 4
+  """)
+
+  private val differingMasksCopy = promised("""
+    OpCopyMemory %out %src Aligned 4 Aligned 8
+  """)
+
+  private val sizedSingleMaskCopy = promised("""
+    OpCopyMemorySized %out %src %four Aligned 4
+  """)
+
   test("a load that breaks its Aligned memory operand reports a misaligned access") {
     val checked = monitor()
     runPromised(alignedLoad, 2L, 0L, Some(checked))
@@ -575,6 +588,27 @@ class StrictSuite extends Suite {
     runPromised(alignedCopy, 2L, 2L, Some(checked))
     assertEquals(checked.detected, 2L)
     assertEquals(checked.reports.size, 1)
+  }
+
+  test("one Aligned mask on a copy applies to the source as well as the target") {
+    val checked = monitor()
+    runPromised(singleMaskCopy, 2L, 0L, Some(checked))
+    assertEquals(checked.detected, 1L)
+    assertEquals(checked.reports.map(_.kind), Vector(StrictMonitor.Kind.Misaligned))
+  }
+
+  test("one Aligned mask on a sized copy applies to the source as well as the target") {
+    val checked = monitor()
+    runPromised(sizedSingleMaskCopy, 2L, 0L, Some(checked))
+    assertEquals(checked.detected, 1L)
+    assertEquals(checked.reports.map(_.kind), Vector(StrictMonitor.Kind.Misaligned))
+  }
+
+  test("two Aligned masks on a copy apply to their own pointer") {
+    val checked = monitor()
+    runPromised(differingMasksCopy, 4L, 4L, Some(checked))
+    assertEquals(checked.detected, 1L)
+    assertEquals(checked.reports.map(_.kind), Vector(StrictMonitor.Kind.Misaligned))
   }
 
   test("with strict off a misaligned access runs and reports nothing") {

@@ -343,7 +343,6 @@ private object VMMemory {
       result
     }
 
-    /** Reports a pointer that breaks the alignment its instruction promised for it. */
     def promisedAlignment(pointer: Pointer, alignment: Int): Unit =
       if (strict != null && alignment > 1 && pointer.address % alignment.toLong != 0L)
         strict.nn.report(

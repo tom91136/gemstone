@@ -24,16 +24,18 @@ private object MemoryOps {
     case instruction @ Instruction.Store(pointer, source, mods) =>
       promised(store(instruction, id(pointer), id(source)), id(pointer) -> alignment(mods))
     case Instruction.CopyMemory(target, source, targetMods, sourceMods) =>
+      val (targetAlignment, sourceAlignment) = copyAlignments(targetMods, sourceMods)
       promised(
         CopyMemory(id(target), id(source)),
-        id(target) -> alignment(targetMods),
-        id(source) -> alignment(sourceMods)
+        id(target) -> targetAlignment,
+        id(source) -> sourceAlignment
       )
     case Instruction.CopyMemorySized(target, source, size, targetMods, sourceMods) =>
+      val (targetAlignment, sourceAlignment) = copyAlignments(targetMods, sourceMods)
       promised(
         CopyMemorySized(id(target), id(source), id(size)),
-        id(target) -> alignment(targetMods),
-        id(source) -> alignment(sourceMods)
+        id(target) -> targetAlignment,
+        id(source) -> sourceAlignment
       )
     case Instruction.UntypedVariableKHR(_, dest, storageClass, Some(_), initialiser) =>
       Variable(id(dest), site.program.valueType(id(dest)), id(storageClass), initialiser.map(id(_)))
@@ -127,14 +129,16 @@ private object MemoryOps {
   /** A hint that reads nothing: it faults only when its pointer operand is not an address. */
   def prefetch(pointer: Int): Op = Prefetch(pointer)
 
-  /** The alignment the MemoryAccess operand promises for its pointer, or 0 when it promises none. No memory-access
-    * enumerant below `Aligned` takes a parameter, so its literal follows the mask word.
-    */
   private def alignment(mods: Option[Operand]): Int =
     mods.fold(0) { operand =>
       val words = operand.words
       if (words.length < 2 || (words.head.raw & MemoryAccess.Aligned) == 0) 0 else words(1).raw
     }
+
+  private def copyAlignments(target: Option[Operand], source: Option[Operand]): (Int, Int) = {
+    val shared = alignment(target)
+    (shared, if (source.isEmpty) shared else alignment(source))
+  }
 
   private def promised(inner: Op, accesses: (Int, Int)*): Op = {
     val checked = accesses.filter(_._2 > 1)
