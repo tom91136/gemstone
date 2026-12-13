@@ -36,6 +36,9 @@ private[isa] object Floats {
 
   val NearestEven: UInt[32] = fromRaw[UInt[32]](0L)
 
+  private inline def nearest(rounding: UInt[32], width: Int in (16, 32, 64)): Boolean =
+    ((bits(rounding) >>> (if (width == 32) 0 else 2)) & 3L) == 0L
+
   /** The rounding MODE.FP_ROUND asks of `width`-bit arithmetic, or nothing for the default of nearest even. */
   private def directed(rounding: UInt[32], width: Int in (16, 32, 64)): Option[IEEE754.Rounding] =
     ((bits(rounding) >>> (if (width == 32) 0 else 2)) & 3L) match {
@@ -44,6 +47,9 @@ private[isa] object Floats {
       case 3L => Some(IEEE754.Rounding.TowardZero)
       case _  => None
     }
+
+  private inline def roundingOf(rounding: UInt[32], width: Int in (16, 32, 64)): IEEE754.Rounding =
+    directed(rounding, width).getOrElse(IEEE754.Rounding.NearestEven)
 
   /** A NaN operand propagates quieted, the left first, and an invalid operation gives the default NaN, whatever NaN the
     * host's arithmetic returns. A binary16 difference negates the NaN of its right operand.
@@ -58,68 +64,95 @@ private[isa] object Floats {
       if (IEEE754.isNaN(value, width)) defaultNaN(width) else value
     }
 
-  private def sum(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32], subtract: Boolean): Long =
-    directed(rounding, width) match {
-      case Some(mode) =>
-        val addend = IEEE754.toDouble(right, width)
-        IEEE754.fusedMultiplyAddExact(
-          IEEE754.toDouble(left, width),
-          1.0,
-          if (subtract) -addend else addend,
-          width,
-          mode
-        )
-      case None =>
-        width.raw match {
-          case 32 =>
-            val (x, y) = (IEEE754.binary32ToFloat(Bits.low32(left)), IEEE754.binary32ToFloat(Bits.low32(right)))
-            IEEE754.floatToBinary32(if (subtract) x - y else x + y).toLong
-          case 64 =>
-            val (x, y) = (IEEE754.binary64ToDouble(left), IEEE754.binary64ToDouble(right))
-            IEEE754.doubleToBinary64(if (subtract) x - y else x + y)
-          case _ =>
-            val (x, y) = (IEEE754.toDouble(left, width), IEEE754.toDouble(right, width))
-            IEEE754.fromDouble(if (subtract) x - y else x + y, width)
-        }
+  private def nearestSum(left: Long, right: Long, width: Int in (16, 32, 64), subtract: Boolean): Long =
+    width.raw match {
+      case 32 =>
+        val (x, y) = (IEEE754.binary32ToFloat(Bits.low32(left)), IEEE754.binary32ToFloat(Bits.low32(right)))
+        IEEE754.floatToBinary32(if (subtract) x - y else x + y).toLong
+      case 64 =>
+        val (x, y) = (IEEE754.binary64ToDouble(left), IEEE754.binary64ToDouble(right))
+        IEEE754.doubleToBinary64(if (subtract) x - y else x + y)
+      case _ =>
+        val (x, y) = (IEEE754.toDouble(left, width), IEEE754.toDouble(right, width))
+        IEEE754.fromDouble(if (subtract) x - y else x + y, width)
     }
 
-  private def product(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long = {
-    val (x, y) = (IEEE754.toDouble(left, width), IEEE754.toDouble(right, width))
-    directed(rounding, width) match {
-      case Some(mode) if x != 0.0 && y != 0.0 && x.isFinite && y.isFinite =>
-        IEEE754.fusedMultiplyAddExact(x, y, 0.0, width, mode)
-      case Some(mode)          => IEEE754.fromDouble(x * y, width, mode)
-      case None if width == 32 =>
-        IEEE754.floatToBinary32(IEEE754.binary32ToFloat(Bits.low32(left)) *
-          IEEE754.binary32ToFloat(Bits.low32(right))).toLong
-      case None => IEEE754.fromDouble(x * y, width)
-    }
+  private def exactSum(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32], subtract: Boolean)
+      : Long = {
+    val addend = IEEE754.toDouble(right, width)
+    IEEE754.fusedMultiplyAddExact(
+      IEEE754.toDouble(left, width),
+      1.0,
+      if (subtract) -addend else addend,
+      width,
+      roundingOf(rounding, width)
+    )
   }
+
+  private def sum(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32], subtract: Boolean): Long =
+    if (nearest(rounding, width)) nearestSum(left, right, width, subtract = subtract)
+    else exactSum(left, right, width, rounding, subtract)
+
+  private def nearestProduct(left: Long, right: Long, width: Int in (16, 32, 64)): Long =
+    if (width == 32)
+      IEEE754.floatToBinary32(IEEE754.binary32ToFloat(Bits.low32(left)) *
+        IEEE754.binary32ToFloat(Bits.low32(right))).toLong
+    else IEEE754.fromDouble(IEEE754.toDouble(left, width) * IEEE754.toDouble(right, width), width)
+
+  private def exactProduct(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long = {
+    val (x, y) = (IEEE754.toDouble(left, width), IEEE754.toDouble(right, width))
+    val mode   = roundingOf(rounding, width)
+    if (x != 0.0 && y != 0.0 && x.isFinite && y.isFinite) IEEE754.fusedMultiplyAddExact(x, y, 0.0, width, mode)
+    else IEEE754.fromDouble(x * y, width, mode)
+  }
+
+  private def product(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long =
+    if (nearest(rounding, width)) nearestProduct(left, right, width)
+    else exactProduct(left, right, width, rounding)
+
+  private def slowAdded(
+      left: Long,
+      right: Long,
+      width: Int in (16, 32, 64),
+      rounding: UInt[32],
+      subtract: Boolean,
+      negated: Boolean
+  ): Long =
+    settled(left, right, width, negated = negated)(sum(left, right, width, rounding, subtract))
+
+  private inline def added(
+      left: Long,
+      right: Long,
+      width: Int in (16, 32, 64),
+      rounding: UInt[32],
+      subtract: Boolean,
+      negated: Boolean
+  ): Long =
+    if (!nearest(rounding, width)) slowAdded(left, right, width, rounding, subtract, negated)
+    else {
+      val value = nearestSum(left, right, width, subtract = subtract)
+      if (IEEE754.isNaN(value, width)) slowAdded(left, right, width, rounding, subtract, negated) else value
+    }
+
+  private inline def multiplied(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long =
+    if (!nearest(rounding, width)) slowMultiplied(left, right, width, rounding)
+    else {
+      val value = nearestProduct(left, right, width)
+      if (IEEE754.isNaN(value, width)) slowMultiplied(left, right, width, rounding) else value
+    }
+
+  private def slowMultiplied(left: Long, right: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long =
+    settled(left, right, width, negated = false)(product(left, right, width, rounding))
 
   @targetName("addF32")
   def add(left: Float32, right: Float32, rounding: UInt[32]): Float32 =
-    fromRaw[Float32](settled(
-      bits(left),
-      bits(right),
-      32,
-      negated = false
-    )(sum(bits(left), bits(right), 32, rounding, subtract = false)))
+    fromRaw[Float32](added(bits(left), bits(right), 32, rounding, subtract = false, negated = false))
   @targetName("subF32")
   def sub(left: Float32, right: Float32, rounding: UInt[32]): Float32 =
-    fromRaw[Float32](settled(
-      bits(left),
-      bits(right),
-      32,
-      negated = false
-    )(sum(bits(left), bits(right), 32, rounding, subtract = true)))
+    fromRaw[Float32](added(bits(left), bits(right), 32, rounding, subtract = true, negated = false))
   @targetName("mulF32")
   def mul(left: Float32, right: Float32, rounding: UInt[32]): Float32 =
-    fromRaw[Float32](settled(
-      bits(left),
-      bits(right),
-      32,
-      negated = false
-    )(product(bits(left), bits(right), 32, rounding)))
+    fromRaw[Float32](multiplied(bits(left), bits(right), 32, rounding))
 
   /** The DX9 multiply: a zero operand gives +0 whatever the other is. */
   def mulLegacyF32(left: Float32, right: Float32, rounding: UInt[32]): Float32 =
@@ -127,56 +160,37 @@ private[isa] object Floats {
     else mul(left, right, rounding)
   @targetName("addF16")
   def add(left: Float16, right: Float16, rounding: UInt[32]): Float16 =
-    fromRaw[Float16](settled(
-      bits(left),
-      bits(right),
-      16,
-      negated = false
-    )(sum(bits(left), bits(right), 16, rounding, subtract = false)))
+    fromRaw[Float16](added(bits(left), bits(right), 16, rounding, subtract = false, negated = false))
   @targetName("subF16")
   def sub(left: Float16, right: Float16, rounding: UInt[32]): Float16 =
     // the hardware subtracts by adding the negated right operand, whose NaN propagates negated
-    fromRaw[Float16](settled(
-      bits(left),
-      bits(right),
-      16,
-      negated = true
-    )(sum(bits(left), bits(right), 16, rounding, subtract = true)))
+    fromRaw[Float16](added(bits(left), bits(right), 16, rounding, subtract = true, negated = true))
   @targetName("mulF16")
   def mul(left: Float16, right: Float16, rounding: UInt[32]): Float16 =
-    fromRaw[Float16](settled(
-      bits(left),
-      bits(right),
-      16,
-      negated = false
-    )(product(bits(left), bits(right), 16, rounding)))
+    fromRaw[Float16](multiplied(bits(left), bits(right), 16, rounding))
   @targetName("addF64")
   def add(left: Float64, right: Float64, rounding: UInt[32]): Float64 =
-    fromRaw[Float64](settled(
-      bits(left),
-      bits(right),
-      64,
-      negated = false
-    )(sum(bits(left), bits(right), 64, rounding, subtract = false)))
+    fromRaw[Float64](added(bits(left), bits(right), 64, rounding, subtract = false, negated = false))
   @targetName("mulF64")
   def mul(left: Float64, right: Float64, rounding: UInt[32]): Float64 =
-    fromRaw[Float64](settled(
-      bits(left),
-      bits(right),
-      64,
-      negated = false
-    )(product(bits(left), bits(right), 64, rounding)))
+    fromRaw[Float64](multiplied(bits(left), bits(right), 64, rounding))
 
   /** A NaN factor wins, then an invalid product, then a NaN addend; the fused result rounds once as `rounding` asks. */
-  private def fused(a: Long, b: Long, c: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long =
+  private def slowFused(a: Long, b: Long, c: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long =
     if (IEEE754.isNaN(a, width)) quieted(a, width)
     else if (IEEE754.isNaN(b, width)) quieted(b, width)
     else if (invalidProduct(a, b, width)) defaultNaN(width)
     else if (IEEE754.isNaN(c, width)) quieted(c, width)
     else {
-      val result =
-        IEEE754.fusedMultiplyAdd(a, b, c, width, directed(rounding, width).getOrElse(IEEE754.Rounding.NearestEven))
+      val result = IEEE754.fusedMultiplyAdd(a, b, c, width, roundingOf(rounding, width))
       if (IEEE754.isNaN(result, width)) defaultNaN(width) else result
+    }
+
+  private inline def fused(a: Long, b: Long, c: Long, width: Int in (16, 32, 64), rounding: UInt[32]): Long =
+    if (!nearest(rounding, width)) slowFused(a, b, c, width, rounding)
+    else {
+      val result = IEEE754.fusedMultiplyAdd(a, b, c, width, IEEE754.Rounding.NearestEven)
+      if (IEEE754.isNaN(result, width)) slowFused(a, b, c, width, rounding) else result
     }
 
   @targetName("fmaF16")
