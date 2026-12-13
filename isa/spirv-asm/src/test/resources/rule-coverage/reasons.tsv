@@ -68,7 +68,6 @@ extension:SPV_KHR_subgroup_rotate	*	the execution scope rule is transcribed; the
 extension:SPV_KHR_subgroup_vote	*	operand type rules are not transcribed yet
 extension:SPV_KHR_uniform_group_instructions	*	operand type rules are not transcribed yet
 extension:SPV_KHR_untyped_pointers	*	the plan's V3b list records the untyped pointer rules still to transcribe
-extension:SPV_KHR_variable_pointers	*	operand type rules are not transcribed yet
 extension:SPV_NV_bindless_texture	*	operand type rules are not transcribed yet
 extension:SPV_NV_cluster_acceleration_structure	*	operand type rules are not transcribed yet
 extension:SPV_NV_cooperative_matrix	*	operand type rules are not transcribed yet

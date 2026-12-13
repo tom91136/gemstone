@@ -40,7 +40,10 @@ object CoreRuleCases {
     "OpGroupAsyncCopy.Stride.Width",
     "OpGroupWaitEvents.NumEvents",
     "OpLifetimeStart.Pointer",
-    "OpLifetimeStop.Pointer"
+    "OpLifetimeStop.Pointer",
+    "OpPtrDiff.Operand1",
+    "OpPtrDiff.Operand2",
+    "OpSizeOf.Pointer"
   )
 }
 
@@ -139,6 +142,14 @@ class CoreRuleCoverageSuite extends Suite {
 
   private val kernelTail = "\nOpReturn\nOpFunctionEnd\n"
 
+  private val addressBase =
+    base +
+      """%pp = OpTypePointer Function %int
+        |%p1 = OpUndef %pp
+        |%p2 = OpUndef %pp
+        |%p3 = OpUndef %intptr
+        |""".stripMargin
+
   private val witnesses: Map[String, Witness] = Map(
     "OpTypeArray"          -> Witness(base, "OpTypeArray", Vector("%arr", "%int", "%one"), ""),
     "OpTypeFunction"       -> Witness(base, "OpTypeFunction", Vector("%fn2", "%void", "%struct"), ""),
@@ -188,7 +199,9 @@ class CoreRuleCoverageSuite extends Suite {
     "OpGroupWaitEvents" ->
       Witness(kernelBase, "OpGroupWaitEvents", Vector("%scope2", "%one", "%evvar"), kernelTail),
     "OpLifetimeStart" -> Witness(kernelBase, "OpLifetimeStart", Vector("%var", "0"), kernelTail),
-    "OpLifetimeStop"  -> Witness(kernelBase, "OpLifetimeStop", Vector("%var", "0"), kernelTail)
+    "OpLifetimeStop"  -> Witness(kernelBase, "OpLifetimeStop", Vector("%var", "0"), kernelTail),
+    "OpPtrDiff"       -> Witness(addressBase, "OpPtrDiff", Vector("%int", "%d", "%p1", "%p2"), ""),
+    "OpSizeOf"        -> Witness(addressBase, "OpSizeOf", Vector("%int", "%s", "%p1"), "")
   )
 
   private val cases: Vector[Case] = Vector(
@@ -227,7 +240,9 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpGroupAsyncCopy.Stride.Width", "OpGroupAsyncCopy", 6, "%fval"),
     new Case("OpGroupWaitEvents.NumEvents", "OpGroupWaitEvents", 1, "%fval"),
     new Case("OpLifetimeStart.Pointer", "OpLifetimeStart", 0, "%wgvar"),
-    new Case("OpLifetimeStop.Pointer", "OpLifetimeStop", 0, "%wgvar")
+    new Case("OpLifetimeStop.Pointer", "OpLifetimeStop", 0, "%wgvar"),
+    Case("OpPtrDiff", Vector(2 -> "%one"), Vector("OpPtrDiff.Operand1", "OpPtrDiff.Operand2")),
+    new Case("OpSizeOf.Pointer", "OpSizeOf", 2, "%one")
   )
 
   test("every core rule has a valid module and a module that breaks it") {

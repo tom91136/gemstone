@@ -474,7 +474,8 @@ object SPIRVRules {
     SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL2Constant.families ++
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL2Image.families ++
     SPIRVRulesCoreTypes.families ++ SPIRVRulesCoreAnnotations.families ++ SPIRVRulesCoreModeSetting.families ++
-    SPIRVRulesCoreSmall.families ++ SPIRVRulesCoreCapabilities.families ++ SPIRVRulesL4Layout.families
+    SPIRVRulesCoreSmall.families ++ SPIRVRulesCoreCapabilities.families ++ SPIRVRulesCoreAddresses.families ++
+    SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended
