@@ -72,6 +72,8 @@ private class HostMemoryMirror(
 
   private def newPage(): Page = charged(PageBytes + ValidBytes)(Page())
 
+  private def newWithdrawn(): Withdrawn = charged(PageBytes + ValidBytes)(Withdrawn())
+
   private def retirePage(page: Page): Unit = refund(page.liveBytes)
 
   private def number(address: Long): Long = address >>> pageShift
@@ -159,14 +161,17 @@ private class HostMemoryMirror(
       case null => ()
       case bits =>
         if (bits.nextClearBit(from) >= until) ()
-        else if (bits.nextSetBit(from) >= until) {
-          remaining -= until - from
-          bits.set(from, until)
-          if (remaining == 0) dropValid()
-        } else {
-          bits.set(from, until)
-          remaining = pageSize.raw - bits.cardinality
-          if (remaining == 0) dropValid()
+        else {
+          val next = bits.nextSetBit(from)
+          if (next < 0 || next >= until) {
+            remaining -= until - from
+            bits.set(from, until)
+            if (remaining == 0) dropValid()
+          } else {
+            bits.set(from, until)
+            remaining = pageSize.raw - bits.cardinality
+            if (remaining == 0) dropValid()
+          }
         }
     }
 
@@ -398,6 +403,8 @@ private class HostMemoryMirror(
     // disjoint sets of bytes by limit
     private val limits = mutable.LongMap.empty[java.util.BitSet]
 
+    def liveBytes: Long = PageBytes + ValidBytes + limits.size.toLong * ValidBytes
+
     def isEmpty: Boolean = limits.isEmpty
 
     def usable(since: Long): java.util.BitSet = {
@@ -415,7 +422,7 @@ private class HostMemoryMirror(
       if (!claimed.isEmpty) {
         limits.foreachEntry((held, bits) => if (held < limit) bits.andNot(claimed))
         unreadable.andNot(claimed)
-        limits.getOrElseUpdate(limit, java.util.BitSet(pageSize)).or(claimed)
+        limits.getOrElseUpdate(limit, charged(ValidBytes)(java.util.BitSet(pageSize))).or(claimed)
         prune()
       }
       claimed
@@ -426,7 +433,15 @@ private class HostMemoryMirror(
       prune()
     }
 
-    private def prune(): Unit = { val _ = limits.filterInPlace((_, bits) => !bits.isEmpty) }
+    private def prune(): Unit = {
+      var dropped = 0L
+      limits.filterInPlace { (_, bits) =>
+        val keep = !bits.isEmpty
+        if (!keep) dropped += 1
+        keep
+      }
+      if (dropped != 0L) refund(dropped * ValidBytes)
+    }
   }
 
   private def rangeBits(from: Int, until: Int): java.util.BitSet = {
@@ -597,7 +612,7 @@ private class HostMemoryMirror(
         val late = rangeBits(offset, offset + length)
         late.and(overtaken)
         if (!late.isEmpty) {
-          val kept = withdrawn.getOrElseUpdate(number, Withdrawn())
+          val kept = withdrawn.getOrElseUpdate(number, newWithdrawn())
           store(kept.claim(limit, late), kept.bytes, offset, values, consumed)
           wanted.andNot(late)
         }
@@ -639,7 +654,7 @@ private class HostMemoryMirror(
               val late = java.util.BitSet.valueOf(lost.toLongArray)
               late.and(overtaken)
               if (!late.isEmpty) {
-                val kept = withdrawn.getOrElseUpdate(number, Withdrawn())
+                val kept = withdrawn.getOrElseUpdate(number, newWithdrawn())
                 kept.unreadable.or(kept.claim(limit, late))
                 lost.andNot(late)
               }
@@ -675,7 +690,7 @@ private class HostMemoryMirror(
         .foreach { page =>
           val dropped = clean(number, page, from, until)
           if (!dropped.isEmpty) {
-            val kept = withdrawn.getOrElseUpdate(number, Withdrawn())
+            val kept = withdrawn.getOrElseUpdate(number, newWithdrawn())
             runs(kept.claim(acquire, dropped))((start, end) =>
               Array.copy(page.bytes, start, kept.bytes, start, end - start)
             )
@@ -686,7 +701,7 @@ private class HostMemoryMirror(
         val dropped = rangeBits(from, until)
         dropped.and(marked)
         if (!dropped.isEmpty) {
-          val kept = withdrawn.getOrElseUpdate(number, Withdrawn())
+          val kept = withdrawn.getOrElseUpdate(number, newWithdrawn())
           kept.unreadable.or(kept.claim(acquire, dropped))
           unreadable.remove((number << pageShift) + from.toLong, until - from)
         }
@@ -713,7 +728,10 @@ private class HostMemoryMirror(
       pages.get(number).foreach(page => page.clearValid(clean(number, page, offset, offset + length)))
       withdrawn.get(number).foreach { kept =>
         kept.forget(offset, offset + length)
-        if (kept.isEmpty) { val _ = withdrawn.subtractOne(number) }
+        if (kept.isEmpty) {
+          val _ = withdrawn.subtractOne(number)
+          refund(kept.liveBytes)
+        }
       }
     }
   }

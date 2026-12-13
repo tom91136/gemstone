@@ -88,6 +88,20 @@ class HostMemoryMirrorSuite extends Suite {
     assertEquals(budget.used, 0L)
   }
 
+  test("withdrawn answers stay charged to the budget until they are discarded") {
+    val budget = MemoryBudget(1L << 20)
+    val mirror = HostMemoryMirror(pageSize = PageSize, budget = budget)
+    assertEquals(mirror.read(StampedRead(at(0x1000L), 4), None), None)
+    assertEquals(mirror.supply(reply(Vec(page(0x1000L)))), Right(()))
+    val held = mirror.residentBytes
+    mirror.invalidateClean()
+    assert(mirror.residentBytes > held, s"${mirror.residentBytes} after the acquire, $held before")
+    assertEquals(budget.used, mirror.residentBytes)
+    mirror.discard(Vec(page(0x1000L)))
+    assertEquals(mirror.residentBytes, 0L)
+    assertEquals(budget.used, 0L)
+  }
+
   test("a page refused by the budget raises guest memory exhaustion that names host memory copies") {
     val budget = MemoryBudget(100L)
     val mirror = HostMemoryMirror(pageSize = PageSize, budget = budget)
