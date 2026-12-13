@@ -327,7 +327,10 @@ object SPIRVRulesL2GroupsImages {
           Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector(16L), -1L)
         ))
       )),
-      Citation.halfFloatFetch("scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type")
+      Citation.WithException(
+        spec("OpImageSampleImplicitLod", "Coordinate must be a scalar or vector of 32-bit floating-point type."),
+        Citation.halfFloatFetch("scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type")
+      )
     ),
     rule(
       "OpImageSampleImplicitLod",

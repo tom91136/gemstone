@@ -198,6 +198,7 @@ object SPIRVRules {
   enum Citation derives CanEqual {
     case Quoted(document: Document, section: String, instruction: String, quote: String)
     case Reference(reference: String)
+    case WithException(base: Citation, exception: Citation)
 
     def text: String = this match {
       case Quoted(document, section, instruction, quote) =>
@@ -205,7 +206,8 @@ object SPIRVRules {
           .filter(_.nonEmpty)
           .mkString(", ")
         s"""$where: "$quote""""
-      case Reference(reference) => reference
+      case Reference(reference)           => reference
+      case WithException(base, exception) => s"${base.text} Exception: ${exception.text}"
     }
   }
 

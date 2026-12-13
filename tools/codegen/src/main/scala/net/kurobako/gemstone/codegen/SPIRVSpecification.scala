@@ -61,6 +61,8 @@ object SPIRVSpecification {
             case None       => Some(s"$id: ${document.title}: the document is not pinned")
             case Some(text) => verifyOne(id, document, text, section, opcode, quote)
           }
+        case SPIRVRules.Citation.WithException(base, exception) =>
+          verify(Vector(id -> base, id -> exception), documents).headOption
       }
     }
 

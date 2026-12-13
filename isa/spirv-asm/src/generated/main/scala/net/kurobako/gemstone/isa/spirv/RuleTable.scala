@@ -203,7 +203,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"floating-point type (incl. 16-bit OpTypeFloat) scalar\""
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit floating-point type scalar using the IEEE 754 encoding.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"floating-point type (incl. 16-bit OpTypeFloat) scalar\""
     ),
     Rule(
       "ImageOperands.Lod",
@@ -224,7 +224,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"For sampling operations, it must be a floating-point type (incl. 16-bit OpTypeFloat) scalar.\""
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"For sampling operations, it must be a 32-bit floating-point type scalar using the IEEE 754 encoding. For fetch operations, it must be a 32-bit integer type scalar.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"For sampling operations, it must be a floating-point type (incl. 16-bit OpTypeFloat) scalar.\""
     ),
     Rule(
       "ImageOperands.Grad.Dx",
@@ -245,7 +245,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"incl. 16-bit OpTypeFloat\""
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"incl. 16-bit OpTypeFloat\""
     ),
     Rule(
       "ImageOperands.Grad.Dy",
@@ -266,7 +266,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"incl. 16-bit OpTypeFloat\""
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"They must be a scalar or vector of 32-bits floating-point type using the IEEE 754 encoding.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"incl. 16-bit OpTypeFloat\""
     ),
     Rule(
       "ImageOperands.ConstOffset",
@@ -327,7 +327,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"floating-point type (incl. 16-bit OpTypeFloat) scalar\""
+      "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"It must be a 32-bit floating-point type scalar using the IEEE 754 encoding.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"floating-point type (incl. 16-bit OpTypeFloat) scalar\""
     ),
     Rule(
       "ImageOperands.MakeTexelAvailable",
@@ -2178,7 +2178,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     )
   )
 
@@ -5060,7 +5060,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleExplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSampleExplicitLod.Coordinate.Dimensions",
@@ -5118,7 +5118,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSampleDrefImplicitLod.Coordinate.Dimensions",
@@ -5176,7 +5176,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleDrefExplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSampleDrefExplicitLod.Coordinate.Dimensions",
@@ -5231,7 +5231,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleProjImplicitLod: \"Coordinate must be a vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSampleProjImplicitLod.Coordinate.ProjDimensions",
@@ -5282,7 +5282,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleProjExplicitLod: \"Coordinate must be a vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSampleProjExplicitLod.Coordinate.ProjDimensions",
@@ -5330,7 +5330,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefImplicitLod: \"Coordinate must be a vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSampleProjDrefImplicitLod.Coordinate.ProjDimensions",
@@ -5385,7 +5385,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSampleProjDrefExplicitLod: \"Coordinate must be a vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSampleProjDrefExplicitLod.Coordinate.ProjDimensions",
@@ -5447,7 +5447,7 @@ object RuleTable {
       Rule.Target.Operand("OpImageGather", 3, "Coordinate", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
       Environments.All,
-      "SPIR-V 1.6 rev 8, OpImageGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+      "SPIR-V 1.6 rev 8, OpImageGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageGather.Coordinate.Dimensions",
@@ -5499,7 +5499,7 @@ object RuleTable {
       Rule.Target.Operand("OpImageDrefGather", 3, "Coordinate", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, 32L),
       Environments.All,
-      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
+      "SPIR-V 1.6 rev 8, OpImageDrefGather: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageDrefGather.Coordinate.Dimensions",
@@ -5590,7 +5590,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSparseSampleImplicitLod.Coordinate.Dimensions",
@@ -5645,7 +5645,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleExplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type or 32-bit integer type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSparseSampleExplicitLod.Coordinate.Dimensions",
@@ -5713,7 +5713,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSparseSampleDrefImplicitLod.Coordinate.Dimensions",
@@ -5775,7 +5775,7 @@ object RuleTable {
         ))
       )),
       Environments.All,
-      "SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
+      "SPIR-V 1.6 rev 8, OpImageSparseSampleDrefExplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\" Exception: SPV_AMD_gpu_shader_half_float_fetch: \"scalar or vector of floating-point (incl. 16-bit OpTypeFloat) type\""
     ),
     Rule(
       "OpImageSparseSampleDrefExplicitLod.Coordinate.Dimensions",
