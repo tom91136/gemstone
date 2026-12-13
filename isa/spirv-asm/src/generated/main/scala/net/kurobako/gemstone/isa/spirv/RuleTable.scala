@@ -3899,6 +3899,114 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsInf: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpIsFinite.x",
+      Rule.Target.Operand("OpIsFinite", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsFinite: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpIsNormal.x",
+      Rule.Target.Operand("OpIsNormal", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpIsNormal: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSignBitSet.x",
+      Rule.Target.Operand("OpSignBitSet", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSignBitSet: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpSelect.Object1",
+      Rule.Target.Operand("OpSelect", 3, "Object 1", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSelect: \"The types of Object 1 and Object 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSelect.Object2",
+      Rule.Target.Operand("OpSelect", 4, "Object 2", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(4), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSelect: \"The types of Object 1 and Object 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSelect.Condition",
+      Rule.Target.Operand("OpSelect", 2, "Condition", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
+        Predicate.Implies(
+          Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Bool))),
+          Predicate.Relates(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentCount, true)
+        )
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpSelect: \"Condition must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpLessOrGreater.x",
+      Rule.Target.Operand("OpLessOrGreater", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLessOrGreater: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpLessOrGreater.y",
+      Rule.Target.Operand("OpLessOrGreater", 3, "y", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpLessOrGreater: \"y must have the same type as x.\""
+    ),
+    Rule(
+      "OpOrdered.x",
+      Rule.Target.Operand("OpOrdered", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpOrdered: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpOrdered.y",
+      Rule.Target.Operand("OpOrdered", 3, "y", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpOrdered: \"y must have the same type as x.\""
+    ),
+    Rule(
+      "OpUnordered.x",
+      Rule.Target.Operand("OpUnordered", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Floating, TypeClass.VectorOf(TypeClass.Floating))),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUnordered: \"x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type.\""
+    ),
+    Rule(
+      "OpUnordered.y",
+      Rule.Target.Operand("OpUnordered", 3, "y", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpUnordered: \"y must have the same type as x.\""
     )
   )
 

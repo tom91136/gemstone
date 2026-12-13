@@ -77,7 +77,7 @@ Task classes: **H** is transcription from a written source into tables and tests
 | V6b (done) | H | L5 OpenCL: rule set from the OpenCL SPIR-V environment specification. `SPIRVRulesL5OpenCL.scala` adds 86 rows that apply only to the OpenCL environments: `OpEntryPoint` Execution Model and call-graph acyclicity, `OpTypeInt` Width and Signedness, `OpTypeFloat` Width, `OpTypeImage` Sampled Type, MS, Sampled and Image Format, and for every atomic instruction the Pointer storage classes and the integer Result Type and Value (32 bits, or 64 with `Int64Atomics`). Each row cites the OpenCL SPIR-V Environment Specification v3.1.2 with a verbatim quote.
 | V7 (done) | S | L6 memory model rules, in `SPIRVRulesL6Memory.scala`: the declared memory model against the `VulkanMemoryModel` capability; `Scope` and `Memory Semantics` operands as 32-bit integer constants (constant under `Shader`, at most one memory order bit, no `SequentiallyConsistent` under the Vulkan model, `Device` and `QueueFamily` capabilities); the `MemoryAccess` mask bits against `NonPrivatePointer`; atomic pointer storage classes; `Coherent` and `Volatile` decorations under the Vulkan model; and the execution scope of `OpGroupNonUniform` instructions (`Subgroup`, or `Subgroup` or `Workgroup` for `OpGroupNonUniformRotateKHR`, whose rule comes from `SPV_KHR_subgroup_rotate`). `ModuleFacts` records the memory model and resolves 32-bit integer constants. |
 | V8 (done) | H | Coverage check in the default test run, in the style of `CoverageSuite`: every instruction and operand kind has its rules, or a reason why none apply. The explorer shows the rules for each form. `RuleFormCoverageSuite` walks every operand of every instruction definition and every operand kind of the pinned grammar, and a reason names a class (capability, extension, grammar class, extended instruction set or operand kind category) in `rule-coverage/reasons.tsv`; a reason that excuses nothing fails too. `SPIRVRuleViewSuite` checks that each explorer form shows the rules that target it, with their citations. The check is done; the transcription is not: most reasons say the operand rules are not transcribed yet, and V9 is that remaining work. |
-| V9 | H | The operand rules behind V8's not-transcribed-yet reasons, class by class, starting with the instruction classes the VMs execute. The table below sizes the classes from the coverage check. |
+| V9 | H | The operand rules behind V8's not-transcribed-yet reasons, class by class, starting with the instruction classes the VMs execute. The table below sizes the classes from the coverage check. The Relational and Logical class is transcribed in `SPIRVRulesL2Relational.scala` (OpSelect, OpIsFinite, OpIsNormal, OpSignBitSet, OpLessOrGreater, OpOrdered, OpUnordered), each row with a valid and a one-violation module. |
 
 About 14 tasks. V0 runs first, and its triage file guides every later task.
 
@@ -102,7 +102,7 @@ V9 sizes the remaining transcription from `RuleFormCoverageSuite`: each row is t
 | class Type-Declaration | 33 |
 | class Mode-Setting | 17 |
 | class Composite | 16 |
-| class Relational_and_Logical | 12 |
+| class Relational_and_Logical (done) | 0 |
 | class Control-Flow | 11 |
 | capability `Addresses` | 11 |
 | capability `SubgroupDispatch` | 9 |

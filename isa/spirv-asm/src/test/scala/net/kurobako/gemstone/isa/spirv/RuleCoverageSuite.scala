@@ -1090,11 +1090,19 @@ class RuleCoverageSuite extends Suite {
         opcode -> Witness(l2Head, opcode, Vector("%bvec4", "%r", "%bval", "%bval"), functionTail)
       ) ++
       Map(
-        "OpLogicalNot" -> Witness(l2Head, "OpLogicalNot", Vector("%bvec4", "%r", "%bval"), functionTail),
-        "OpAny"        -> Witness(l2Head, "OpAny", Vector("%bool", "%r", "%bval"), functionTail),
-        "OpAll"        -> Witness(l2Head, "OpAll", Vector("%bool", "%r", "%bval"), functionTail),
-        "OpIsNan"      -> Witness(l2Head, "OpIsNan", Vector("%bvec4", "%r", "%vec"), functionTail),
-        "OpIsInf"      -> Witness(l2Head, "OpIsInf", Vector("%bvec4", "%r", "%vec"), functionTail)
+        "OpLogicalNot"    -> Witness(l2Head, "OpLogicalNot", Vector("%bvec4", "%r", "%bval"), functionTail),
+        "OpAny"           -> Witness(l2Head, "OpAny", Vector("%bool", "%r", "%bval"), functionTail),
+        "OpAll"           -> Witness(l2Head, "OpAll", Vector("%bool", "%r", "%bval"), functionTail),
+        "OpIsNan"         -> Witness(l2Head, "OpIsNan", Vector("%bvec4", "%r", "%vec"), functionTail),
+        "OpIsInf"         -> Witness(l2Head, "OpIsInf", Vector("%bvec4", "%r", "%vec"), functionTail),
+        "OpIsFinite"      -> Witness(l2Head, "OpIsFinite", Vector("%bvec4", "%r", "%vec"), functionTail),
+        "OpIsNormal"      -> Witness(l2Head, "OpIsNormal", Vector("%bvec4", "%r", "%vec"), functionTail),
+        "OpSignBitSet"    -> Witness(l2Head, "OpSignBitSet", Vector("%bvec4", "%r", "%vec"), functionTail),
+        "OpSelect"        -> Witness(l2Head, "OpSelect", Vector("%int", "%r", "%yes", "%one", "%one"), functionTail),
+        "OpLessOrGreater" ->
+          Witness(l2Head, "OpLessOrGreater", Vector("%bvec4", "%r", "%vec", "%vec"), functionTail),
+        "OpOrdered"   -> Witness(l2Head, "OpOrdered", Vector("%bvec4", "%r", "%vec", "%vec"), functionTail),
+        "OpUnordered" -> Witness(l2Head, "OpUnordered", Vector("%bvec4", "%r", "%vec", "%vec"), functionTail)
       )).toMap
 
   private val relationalCases: Vector[Case] =
@@ -1137,7 +1145,20 @@ class RuleCoverageSuite extends Suite {
       Case("OpIsNan", Vector(0 -> "%vec4"), Vector("OpIsNan.IdResultType")),
       Case("OpIsNan", Vector(2 -> "%one"), Vector("OpIsNan.x")),
       Case("OpIsInf", Vector(0 -> "%vec4"), Vector("OpIsInf.IdResultType")),
-      Case("OpIsInf", Vector(2 -> "%one"), Vector("OpIsInf.x"))
+      Case("OpIsInf", Vector(2 -> "%one"), Vector("OpIsInf.x")),
+      Case("OpIsFinite", Vector(2 -> "%one"), Vector("OpIsFinite.x")),
+      Case("OpIsNormal", Vector(2 -> "%one"), Vector("OpIsNormal.x")),
+      Case("OpSignBitSet", Vector(2 -> "%one"), Vector("OpSignBitSet.x")),
+      Case("OpSelect", Vector(3 -> "%fval"), Vector("OpSelect.Object1")),
+      Case("OpSelect", Vector(4 -> "%fval"), Vector("OpSelect.Object2")),
+      Case("OpSelect", Vector(2 -> "%one"), Vector("OpSelect.Condition")),
+      Case("OpSelect", Vector(2 -> "%bval"), Vector("OpSelect.Condition")),
+      Case("OpLessOrGreater", Vector(2 -> "%one", 3 -> "%one"), Vector("OpLessOrGreater.x")),
+      Case("OpLessOrGreater", Vector(3 -> "%one"), Vector("OpLessOrGreater.y")),
+      Case("OpOrdered", Vector(2 -> "%one", 3 -> "%one"), Vector("OpOrdered.x")),
+      Case("OpOrdered", Vector(3 -> "%one"), Vector("OpOrdered.y")),
+      Case("OpUnordered", Vector(2 -> "%one", 3 -> "%one"), Vector("OpUnordered.x")),
+      Case("OpUnordered", Vector(3 -> "%one"), Vector("OpUnordered.y"))
     )
 
   private val cases: Vector[Case] = Vector(

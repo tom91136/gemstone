@@ -112,7 +112,6 @@ capability:Pipes	*	operand type rules are not transcribed yet
 capability:Shader	*	operand type rules are not transcribed yet
 capability:SparseResidency	*	operand type rules are not transcribed yet
 capability:SubgroupDispatch	*	operand type rules are not transcribed yet
-class:Relational_and_Logical	*	operand type rules for the remaining relational and logical instructions are not transcribed yet
 class:Atomic	*	the L6 rules cover the pointer storage class; the value, scope and semantics type relations are not transcribed yet
 class:Bit	*	operand type rules for the remaining bit instructions are not transcribed yet
 class:Annotation	*	decoration semantics and the types they may decorate are V5 layout rules

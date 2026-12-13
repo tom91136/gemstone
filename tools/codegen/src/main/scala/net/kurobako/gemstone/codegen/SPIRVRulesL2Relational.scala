@@ -49,6 +49,9 @@ object SPIRVRulesL2Relational {
       "same type, and they must have the same number of components as Result Type."
   private val floatOperandQuote =
     "x must be a scalar or vector of floating-point type. It must have the same number of components as Result Type."
+  private val operandsSameAsResultQuote = "The types of Object 1 and Object 2 must be the same as Result Type."
+  private val conditionQuote            = "Condition must be a scalar or vector of Boolean type."
+  private val secondOperandQuote        = "y must have the same type as x."
 
   private val integerComparisons = Vector(
     "OpIEqual",
@@ -154,8 +157,31 @@ object SPIRVRulesL2Relational {
           Rule("OpIsNan", "IdResultType", boolResult, cite("OpIsNan", boolResultQuote)),
           Rule("OpIsNan", "x", floatingComparison, cite("OpIsNan", floatOperandQuote)),
           Rule("OpIsInf", "IdResultType", boolResult, cite("OpIsInf", boolResultQuote)),
-          Rule("OpIsInf", "x", floatingComparison, cite("OpIsInf", floatOperandQuote))
-        )
+          Rule("OpIsInf", "x", floatingComparison, cite("OpIsInf", floatOperandQuote)),
+          Rule("OpIsFinite", "x", floatingComparison, cite("OpIsFinite", floatOperandQuote)),
+          Rule("OpIsNormal", "x", floatingComparison, cite("OpIsNormal", floatOperandQuote)),
+          Rule("OpSignBitSet", "x", floatingComparison, cite("OpSignBitSet", floatOperandQuote)),
+          Rule("OpSelect", "Object 1", sameAsResult, cite("OpSelect", operandsSameAsResultQuote)),
+          Rule("OpSelect", "Object 2", sameAsResult, cite("OpSelect", operandsSameAsResultQuote)),
+          Rule(
+            "OpSelect",
+            "Condition",
+            all(
+              valueIs(boolScalarOrVector*),
+              Predicate.Implies(
+                valueIs(TypeClass.VectorOf(TypeClass.Bool)),
+                Predicate.Relates(TypeRef.Result, TypeRef.Target, TypeAspect.ComponentCount, true)
+              )
+            ),
+            cite("OpSelect", conditionQuote)
+          )
+        ) ++
+        Vector("OpLessOrGreater", "OpOrdered", "OpUnordered").flatMap { opcode =>
+          Vector(
+            Rule(opcode, "x", floatingComparison, cite(opcode, floatOperandQuote)),
+            Rule(opcode, "y", sameTypeAs("x"), cite(opcode, secondOperandQuote))
+          )
+        }
     )
   )
 }
