@@ -142,6 +142,24 @@ class AssemblySuite extends Suite {
     roundTrip(module)
   }
 
+  test("a long operand list parses in time proportional to its length") {
+    val count  = 300000
+    val module = Deadline.completesWithin(15000)(parse(
+      s"""%int = OpTypeInt 32 0
+         |%len = OpConstant %int $count
+         |%arr = OpTypeArray %int %len
+         |%one = OpConstant %int 1
+         |%big = OpConstantComposite %arr ${Vector.fill(count)("%one").mkString(" ")}
+         |""".stripMargin
+    ))
+    assertEquals(
+      module.instructions.lastOption.collect { case Instruction.ConstantComposite(_, _, constituents) =>
+        constituents.size
+      },
+      Some(count)
+    )
+  }
+
   test("strings preserve escapes, UTF-8, whitespace, comments and instruction-looking text") {
     val text    = "quote \" slash \\ ; OpReturn\nλ"
     val escaped = text.replace("\\", "\\\\").replace("\"", "\\\"")

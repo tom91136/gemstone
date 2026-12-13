@@ -85,7 +85,11 @@ object Parser {
         (((BigInt(1) << (((width + 31) / 32) * 32)) - 1) ^ ((BigInt(1) << width) - 1))
       else narrowed
     }
-    private def operand(kind: OperandKind, prefix: Vector[Word], opcode: Instruction.Definition): Vec[Word] = {
+    private def operand(
+        kind: OperandKind,
+        prefix: scala.collection.IndexedSeq[Word],
+        opcode: Instruction.Definition
+    ): Vec[Word] = {
       if (boundary) fail(tokens.lift(position).getOrElse(fallback), s"missing $kind operand for $opcode")
       val token = take()
       if (injected || (token.text.startsWith("!") && !token.quoted)) {
@@ -169,10 +173,10 @@ object Parser {
         definition.shapes.foreach { shape =>
           if (shape.kind == OperandKind.IdResult) words += result.get
           else shape.quantifier match {
-            case OperandQuantifier.One      => words ++= operand(shape.kind, words.toVector, definition)
-            case OperandQuantifier.Optional => if (!boundary) words ++= operand(shape.kind, words.toVector, definition)
+            case OperandQuantifier.One      => words ++= operand(shape.kind, words, definition)
+            case OperandQuantifier.Optional => if (!boundary) words ++= operand(shape.kind, words, definition)
             case OperandQuantifier.Repeated =>
-              while (!boundary) words ++= operand(shape.kind, words.toVector, definition)
+              while (!boundary) words ++= operand(shape.kind, words, definition)
           }
         }
         if (injected) while (!boundary) words ++= raw()
