@@ -180,6 +180,26 @@ class GlobalRaceSuite extends Suite {
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
+  test("an atomic and a plain access of one address from different workgroups report a race") {
+    val atomic     = Instruction.Atomic(AtomicOperation.Add, 5, global(0), 4, 4, true)
+    val plain      = Instruction.Store(4, global(0), 4, false)
+    val operations = Vec[Instruction](
+      Instruction.VMove64(0, InstructionSource.Constant(data)),
+      Instruction.VMove(4, InstructionSource.Constant(1L)),
+      atomic,
+      plain,
+      Instruction.End
+    )
+    val checked = monitor()
+    assertEquals(run(operations, 2, Some(checked)), Right(()))
+    val first  = operations.indexOf(atomic) * 4L
+    val second = operations.indexOf(plain) * 4L
+    assert(
+      names(checked, first, second) || names(checked, second, first),
+      s"no report names $first and $second: ${checked.reports.map(_.describe)}"
+    )
+  }
+
   test("with checks off the racy kernel runs and no global shadow is built") {
     val before = GlobalRaceShadow.created
     assertEquals(run(lastBlock(Vec.empty, Vec.empty), 2, None), Right(()))
