@@ -1263,6 +1263,26 @@ class RuleCoverageSuite extends Suite {
         Case("OpBitFieldUExtract", Vector(4 -> "%fval"), Vector("OpBitFieldUExtract.Count"))
       )
 
+  private val bitExtraCases: Vector[Case] =
+    Vector("OpBitwiseAnd", "OpBitwiseOr", "OpBitwiseXor").flatMap { opcode =>
+      Vector(
+        Case(opcode, Vector(2 -> "%lone"), Vector(s"$opcode.Operand1")),
+        Case(opcode, Vector(3 -> "%lone"), Vector(s"$opcode.Operand2")),
+        Case(opcode, Vector(2 -> "%ivec"), Vector(s"$opcode.Operand1")),
+        Case(opcode, Vector(3 -> "%ivec"), Vector(s"$opcode.Operand2"))
+      )
+    } ++ Vector("OpShiftLeftLogical", "OpShiftRightLogical", "OpShiftRightArithmetic").flatMap { opcode =>
+      Vector(
+        Case(opcode, Vector(2 -> "%lone"), Vector(s"$opcode.Base")),
+        Case(opcode, Vector(2 -> "%ivec"), Vector(s"$opcode.Base", s"$opcode.Shift")),
+        Case(opcode, Vector(3 -> "%ivec"), Vector(s"$opcode.Shift"))
+      )
+    } ++ Vector(
+      Case("OpNot", Vector(2 -> "%lone"), Vector("OpNot.Operand")),
+      Case("OpNot", Vector(2 -> "%ivec"), Vector("OpNot.Operand")),
+      Case("OpBitCount", Vector(2 -> "%ivec"), Vector("OpBitCount.Base"))
+    )
+
   private val relationalCases: Vector[Case] =
     integerComparisons.flatMap { opcode =>
       Vector(
@@ -2005,7 +2025,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases ++ memoryCases ++ constantCases ++ controlFlowCases ++ functionCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ controlFlowCases ++ functionCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
