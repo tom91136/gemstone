@@ -473,8 +473,8 @@ object SPIRVRules {
     SPIRVRulesL2Relational.families ++ SPIRVRulesL2Bit.families ++ SPIRVRulesL2Atomic.families ++
     SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL2Constant.families ++
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL2Image.families ++
-    SPIRVRulesCoreTypes.families ++ SPIRVRulesCoreAnnotations.families ++
-    SPIRVRulesCoreModeSetting.families ++ SPIRVRulesL4Layout.families
+    SPIRVRulesCoreTypes.families ++ SPIRVRulesCoreAnnotations.families ++ SPIRVRulesCoreModeSetting.families ++
+    SPIRVRulesCoreSmall.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

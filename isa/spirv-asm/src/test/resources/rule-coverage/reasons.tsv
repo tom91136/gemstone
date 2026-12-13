@@ -93,9 +93,7 @@ extension:SPV_VALVE_mixed_float_dot_product	*	the plan's V3a list records the do
 capability:Addresses	*	operand type rules are not transcribed yet
 capability:AtomicFloat16AddEXT	*	SPIR-V 1.6 rev 8, OpAtomicFAddEXT: "Reserved." - the specification states no operand rules for it
 capability:AtomicFloat16MinMaxEXT	*	SPIR-V 1.6 rev 8, OpAtomicFMinEXT and OpAtomicFMaxEXT: "Reserved." - the specification states no operand rules for them
-capability:DerivativeControl	*	operand type rules are not transcribed yet
 capability:DeviceEnqueue	*	operand type rules are not transcribed yet
-capability:GeometryStreams	*	operand type rules are not transcribed yet
 capability:GroupNonUniformArithmetic	*	operand type rules are not transcribed yet
 capability:GroupNonUniformBallot	*	operand type rules are not transcribed yet
 capability:GroupNonUniformClustered	*	operand type rules are not transcribed yet
@@ -104,9 +102,9 @@ capability:GroupNonUniformShuffle	*	operand type rules are not transcribed yet
 capability:GroupNonUniformShuffleRelative	*	operand type rules are not transcribed yet
 capability:GroupNonUniformVote	*	operand type rules are not transcribed yet
 capability:Kernel	*	operand type rules are not transcribed yet
-capability:LiteralSampler	*	operand type rules are not transcribed yet
-capability:Matrix	*	operand type rules are not transcribed yet
-capability:NamedBarrier	*	operand type rules are not transcribed yet
+capability:LiteralSampler	SamplerAddressingMode	SPIR-V 1.6 rev 8, OpConstantSampler: "Sampler Addressing Mode is the addressing mode; a literal from Sampler Addressing Mode." - the enumerant is L1-checked and the specification states no further constraint
+capability:LiteralSampler	SamplerFilterMode	SPIR-V 1.6 rev 8, OpConstantSampler: "Sampler Filter Mode is the filter mode; a literal from Sampler Filter Mode." - the enumerant is L1-checked and the specification states no further constraint
+capability:NamedBarrier	IdRef	SPIR-V 1.6 rev 8, OpMemoryNamedBarrier: "Named Barrier must be the type OpTypeNamedBarrier." - the type algebra does not distinguish OpTypeNamedBarrier
 capability:PipeStorage	*	operand type rules are not transcribed yet
 capability:Pipes	*	operand type rules are not transcribed yet
 capability:Shader	*	operand type rules are not transcribed yet

@@ -21,7 +21,19 @@ object CoreRuleCases {
     "OpEntryPoint.EntryPointFunction",
     "OpEntryPoint.InterfaceVariable",
     "OpExecutionMode.EntryPoint",
-    "OpExecutionModeId.EntryPoint"
+    "OpExecutionModeId.EntryPoint",
+    "OpDPdxFine.P",
+    "OpDPdyFine.P",
+    "OpDPdxCoarse.P",
+    "OpDPdyCoarse.P",
+    "OpFwidthFine.P",
+    "OpFwidthCoarse.P",
+    "OpEmitStreamVertex.Stream",
+    "OpEndStreamPrimitive.Stream",
+    "OpNamedBarrierInitialize.SubgroupCount",
+    "OpConstantSampler.Param",
+    "OpTranspose.Matrix.Type",
+    "OpTranspose.Matrix.Component"
   )
 }
 
@@ -79,6 +91,25 @@ class CoreRuleCoverageSuite extends Suite {
 
   private val entryBase = functionBase + "OpEntryPoint GLCompute %main \"main\" %uvar\n"
 
+  private val smallBase =
+    base +
+      """%v2f = OpTypeVector %float 2
+        |%v3f = OpTypeVector %float 3
+        |%v3i = OpTypeVector %int 3
+        |%m23 = OpTypeMatrix %v2f 3
+        |%m32 = OpTypeMatrix %v3f 2
+        |%m32i = OpTypeMatrix %v3i 2
+        |%nb = OpTypeNamedBarrier
+        |%sampler = OpTypeSampler
+        |%matval = OpUndef %m23
+        |%matvali = OpUndef %m32i
+        |%vecval = OpUndef %v3f
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |""".stripMargin
+
+  private val smallTail = "\nOpReturn\nOpFunctionEnd\n"
+
   private val witnesses: Map[String, Witness] = Map(
     "OpTypeArray"          -> Witness(base, "OpTypeArray", Vector("%arr", "%int", "%one"), ""),
     "OpTypeFunction"       -> Witness(base, "OpTypeFunction", Vector("%fn2", "%void", "%struct"), ""),
@@ -100,7 +131,22 @@ class CoreRuleCoverageSuite extends Suite {
     "OpExecutionMode"  ->
       Witness(entryBase, "OpExecutionMode", Vector("%main", "LocalSize", "1", "1", "1"), ""),
     "OpExecutionModeId" ->
-      Witness(entryBase, "OpExecutionModeId", Vector("%main", "LocalSizeId", "%one", "%one", "%one"), "")
+      Witness(entryBase, "OpExecutionModeId", Vector("%main", "LocalSizeId", "%one", "%one", "%one"), ""),
+    "OpDPdxFine"         -> Witness(smallBase, "OpDPdxFine", Vector("%float", "%d", "%fval"), smallTail),
+    "OpDPdyFine"         -> Witness(smallBase, "OpDPdyFine", Vector("%float", "%d", "%fval"), smallTail),
+    "OpDPdxCoarse"       -> Witness(smallBase, "OpDPdxCoarse", Vector("%float", "%d", "%fval"), smallTail),
+    "OpDPdyCoarse"       -> Witness(smallBase, "OpDPdyCoarse", Vector("%float", "%d", "%fval"), smallTail),
+    "OpFwidthFine"       -> Witness(smallBase, "OpFwidthFine", Vector("%float", "%d", "%fval"), smallTail),
+    "OpFwidthCoarse"     -> Witness(smallBase, "OpFwidthCoarse", Vector("%float", "%d", "%fval"), smallTail),
+    "OpEmitStreamVertex" ->
+      Witness(smallBase, "OpEmitStreamVertex", Vector("%one"), smallTail),
+    "OpEndStreamPrimitive" ->
+      Witness(smallBase, "OpEndStreamPrimitive", Vector("%one"), smallTail),
+    "OpNamedBarrierInitialize" ->
+      Witness(smallBase, "OpNamedBarrierInitialize", Vector("%nb", "%bar", "%one"), smallTail),
+    "OpConstantSampler" ->
+      Witness(smallBase, "OpConstantSampler", Vector("%sampler", "%s", "None", "0", "Nearest"), smallTail),
+    "OpTranspose" -> Witness(smallBase, "OpTranspose", Vector("%m32", "%t", "%matval"), smallTail)
   )
 
   private val cases: Vector[Case] = Vector(
@@ -120,7 +166,19 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpEntryPoint.InterfaceVariable", "OpEntryPoint", 3, "%one"),
     new Case("OpEntryPoint.InterfaceVariable", "OpEntryPoint", 3, "%fvar"),
     new Case("OpExecutionMode.EntryPoint", "OpExecutionMode", 0, "%other"),
-    new Case("OpExecutionModeId.EntryPoint", "OpExecutionModeId", 0, "%other")
+    new Case("OpExecutionModeId.EntryPoint", "OpExecutionModeId", 0, "%other"),
+    new Case("OpDPdxFine.P", "OpDPdxFine", 2, "%one"),
+    new Case("OpDPdyFine.P", "OpDPdyFine", 2, "%one"),
+    new Case("OpDPdxCoarse.P", "OpDPdxCoarse", 2, "%one"),
+    new Case("OpDPdyCoarse.P", "OpDPdyCoarse", 2, "%one"),
+    new Case("OpFwidthFine.P", "OpFwidthFine", 2, "%one"),
+    new Case("OpFwidthCoarse.P", "OpFwidthCoarse", 2, "%one"),
+    new Case("OpEmitStreamVertex.Stream", "OpEmitStreamVertex", 0, "%fval"),
+    new Case("OpEndStreamPrimitive.Stream", "OpEndStreamPrimitive", 0, "%fval"),
+    new Case("OpNamedBarrierInitialize.SubgroupCount", "OpNamedBarrierInitialize", 2, "%fval"),
+    new Case("OpConstantSampler.Param", "OpConstantSampler", 3, "2"),
+    new Case("OpTranspose.Matrix.Type", "OpTranspose", 2, "%vecval"),
+    new Case("OpTranspose.Matrix.Component", "OpTranspose", 2, "%matvali")
   )
 
   test("every core rule has a valid module and a module that breaks it") {
