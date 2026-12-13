@@ -155,8 +155,8 @@ struct CaseResult {
   std::string classification;
   std::chrono::duration<double> elapsed{};
   bool notRun = false;
-  std::string expectedFailure{};
-  std::string expectedFailureProblem{};
+  std::optional<std::string> expectedFailure = std::nullopt;
+  std::optional<std::string> expectedFailureProblem = std::nullopt;
 };
 struct DeqpResult {
   std::string statusCode;

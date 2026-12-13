@@ -2602,38 +2602,38 @@ esac
   SECTION("a matching failure is an expected failure") {
     const auto result = execute("text", 10, listed("text", "the recorded diagnostic"));
     CHECK(result.status == 1);
-    CHECK(result.expectedFailure == "known CTS gap");
-    CHECK(result.expectedFailureProblem.empty());
+    CHECK(result.expectedFailure.value_or("") == "known CTS gap");
+    CHECK_FALSE(result.expectedFailureProblem.has_value());
   }
   SECTION("a pass is an unexpected pass") {
     const auto result = execute("pass", 10, listed("pass", "all good"));
     CHECK(result.status == 0);
-    CHECK(result.expectedFailure.empty());
-    CHECK(result.expectedFailureProblem == "passed, but is listed as an expected failure");
+    CHECK_FALSE(result.expectedFailure.has_value());
+    CHECK(result.expectedFailureProblem.value_or("") == "passed, but is listed as an expected failure");
   }
   SECTION("a failure with other text stays red") {
     const auto result = execute("other", 10, listed("other", "the recorded diagnostic"));
     CHECK(result.status == 1);
-    CHECK(result.expectedFailure.empty());
-    CHECK(result.expectedFailureProblem.contains("expected failure text not found"));
+    CHECK_FALSE(result.expectedFailure.has_value());
+    CHECK(result.expectedFailureProblem.value_or("").contains("expected failure text not found"));
   }
   SECTION("a crash stays red") {
     const auto result = execute("crash", 10, listed("crash", "the recorded diagnostic"));
     CHECK(result.status == 128 + SIGSEGV);
-    CHECK(result.expectedFailure.empty());
-    CHECK(result.expectedFailureProblem.contains("crashed"));
+    CHECK_FALSE(result.expectedFailure.has_value());
+    CHECK(result.expectedFailureProblem.value_or("").contains("crashed"));
   }
   SECTION("a time limit stays red") {
     const auto result = execute("hang", 1, listed("hang", "the recorded diagnostic"));
     CHECK(result.status == 124);
-    CHECK(result.expectedFailure.empty());
-    CHECK(result.expectedFailureProblem.contains("time limit"));
+    CHECK_FALSE(result.expectedFailure.has_value());
+    CHECK(result.expectedFailureProblem.value_or("").contains("time limit"));
   }
   SECTION("a skip stays red") {
     const auto result = execute("skip", 10, listed("skip", "the recorded diagnostic"));
     CHECK(result.status == SkipReturnCode);
-    CHECK(result.expectedFailure.empty());
-    CHECK(result.expectedFailureProblem.contains("skipped"));
+    CHECK_FALSE(result.expectedFailure.has_value());
+    CHECK(result.expectedFailureProblem.value_or("").contains("skipped"));
   }
   SECTION("a machine profile skip stays red") {
     auto skippedConfig = config;
@@ -2645,8 +2645,8 @@ esac
                                                     .count = 1,
                                                     .expectedFailure = listed("skip", "the recorded diagnostic")});
     CHECK(result.status == SkipReturnCode);
-    CHECK(result.expectedFailure.empty());
-    CHECK(result.expectedFailureProblem == "skipped, but is listed as an expected failure");
+    CHECK_FALSE(result.expectedFailure.has_value());
+    CHECK(result.expectedFailureProblem.value_or("") == "skipped, but is listed as an expected failure");
   }
 }
 
@@ -2660,12 +2660,13 @@ TEST_CASE("expected failures are counted apart and keep their JUnit case not pas
   std::ofstream(program) << R"(
 #!/bin/sh
 case "$1" in
-  --list) printf 'pass\ntext\nother\n' ;;
+  --list) printf 'pass\ntext\nother\nskip\n' ;;
   --case)
     case "$2" in
       pass) echo "all good" ;;
       text) echo "the recorded diagnostic"; exit 1 ;;
       other) echo "a different diagnostic"; exit 1 ;;
+      skip) echo "cannot run here"; exit 4 ;;
     esac ;;
 esac
 )";
@@ -2707,6 +2708,18 @@ esac
     INFO(result.output);
     CHECK(result.status == 1);
     CHECK(result.output.contains("passed, but is listed as an expected failure"));
+  }
+  SECTION("a skipped listed case is one failure") {
+    workload("skip", "skip", "the recorded diagnostic");
+    const auto result = run();
+    INFO(result.output);
+    CHECK(result.status == 1);
+    CHECK(result.output.contains("0 passed (0 completion only), 0 skipped, 1 failed (0 time limit), 0 not run of 1 cases"));
+    for (const auto &report : fs::directory_iterator(reports / "direct")) {
+      const auto junit = read(report.path() / "junit.xml");
+      CHECK(junit.contains("failures=\"1\""));
+      CHECK(junit.contains("skipped=\"0\""));
+    }
   }
   SECTION("a name that matches no scheduled case is an error") {
     workload("text", "absent", "the recorded diagnostic");
