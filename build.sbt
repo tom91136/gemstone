@@ -853,6 +853,8 @@ lazy val conformanceTool = module(project.in(file("tools/conformance")))
       val classpath = (Runtime / fullClasspath).value.map(entry => converter.toPath(entry.data))
       s"-Dgemstone.conformance.classpath=${classpath.mkString(java.io.File.pathSeparator)}"
     },
+    Test / javaOptions +=
+      s"-Dgemstone.conformance.shardCosts=${(LocalRootProject / baseDirectory).value / "conformance/artifacts/ShardCosts.cmake"}",
     libraryDependencies += "com.monovore" %% "decline" % declineVersion
   )
 
