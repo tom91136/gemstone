@@ -182,18 +182,21 @@ private object VMMemory {
     }
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   object MemoryState {
     def apply(
         shared: Storage,
+        observer: LaunchObserver | Null = null,
         descriptors: mutable.HashMap[(Long, Int), Long] = mutable.HashMap.empty
-    ): MemoryState = new MemoryState(shared, descriptors)
+    ): MemoryState = new MemoryState(shared, descriptors, observer)
   }
 
   // The executing invocation's storage and helper status are rebound before each resume.
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   class MemoryState(
       shared: Storage,
-      descriptors: mutable.HashMap[(Long, Int), Long]
+      descriptors: mutable.HashMap[(Long, Int), Long],
+      val observer: LaunchObserver | Null
   ) {
     private val memory                        = shared.memory
     def handler: Event => Either[Fault, Unit] = shared.handler
@@ -204,7 +207,6 @@ private object VMMemory {
     var since: Long                               = AddressSpace.Now
     def fence(): Either[Fault, Unit]              = memory.fenceHostMemory()
     var helperInvocation: Boolean                 = false
-    var observer: LaunchObserver | Null           = null
     var lane: Int >= 0                            = 0
     var races: SharedRaceShadow | Null            = null
     var global: GlobalRaceShadow.GroupRace | Null = null

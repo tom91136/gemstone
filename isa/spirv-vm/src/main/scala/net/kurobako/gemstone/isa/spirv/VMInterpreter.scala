@@ -437,9 +437,9 @@ private object VMInterpreter {
     val hasStaticCollectives = program.collectiveFunctions.contains(function.id)
     val hasCollectives       = hasStaticCollectives || memory.defersHostReads
     val parallel             = workgroups.shouldParallel(geometry.groupTotal, geometry.groupVolume.widen[Long >= 0])
-    val state                = MemoryState(storage)
-    val sequential           = Reuse(totalLocal)
     val timeline             = VMTimeline(dispatch.kernelName, control)
+    val state                = MemoryState(storage, timeline.observer.orNull)
+    val sequential           = Reuse(totalLocal)
     val ops                  = instrumented(programOps, timeline)
 
     def retire(groupState: MemoryState): Unit = groupState.global match {
@@ -662,7 +662,7 @@ private object VMInterpreter {
             index => {
               val run = GroupRun(
                 geometry.groupCoordinates(index.toLong.unsafe[Long >= 0]),
-                MemoryState(storage),
+                MemoryState(storage, timeline.observer.orNull),
                 Reuse(totalLocal)
               )
               run.start().map(_ => run)
@@ -684,7 +684,7 @@ private object VMInterpreter {
       if (context.schedule.seeded) runSeeded()
       else
         Dispatch.forEachGroup(geometry, workgroups) { (_, group, _) =>
-          if (parallel) runGroup(group, MemoryState(storage), Reuse(totalLocal))
+          if (parallel) runGroup(group, MemoryState(storage, timeline.observer.orNull), Reuse(totalLocal))
           else runGroup(group, state, sequential)
         }
     globalRaces match {
@@ -766,7 +766,6 @@ private object VMInterpreter {
   ): Either[Fault, Unit] = {
     val memory = execution.memory
     memory.helperInvocation = execution.helperInvocation
-    memory.observer = execution.timeline.observer.orNull
     memory.lane = execution.ordinal
     memory.invocation = execution.storage
     memory.since = execution.readsSince
