@@ -116,7 +116,7 @@ capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTE
 class:Annotation	*	decoration semantics and the types they may decorate are V5 layout rules
 class:Type-Declaration	*	the remaining type-declaration operand rules are V5 layout rules or type rules not transcribed
 class:Mode-Setting	*	entry point and execution mode targets are V5 and V6 environment rules
-class:Image	*	image operand rules are listed in the plan V3c remaining list
+class:Image	*	the extended image instructions are not transcribed; the core image operand rules are transcribed
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
 category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule
