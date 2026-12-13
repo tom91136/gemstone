@@ -149,14 +149,16 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
   `atomics/cuda/integer-operations`: `fixed` and `pct:5:2` pass, `random:1` reads 8057, `random:2` reads 9142, and
   `random:3` reads 8247 for the shared `atomicAdd` counter of block 0 against 8256, with no race reported.
   `cuda-ptx/sm_89` passes all three schedules, so the defect is in the SASS interpreter's seeded path. Add the case
-  to the bounded workload once it is fixed.
+  to the bounded workload now that it is fixed in `8e73600f1` (a pinned run-ahead cohort in seeded schedules).
 - The full `seeded-unified` run (1009 cases) found a second seeded defect: the two big-index thrust tests exhaust
   the server heap in the seeded interpreter, which allocates a block per workgroup (`Vec.tabulate(total)`), because
   a 2^30-element launch has 4,194,304 workgroups. The server throws `OutOfMemoryError` and every later launch in that
   schedule returns `cudaErrorLaunchFailure`; the fixed path uses the bounded block pool and only times out at the
   case budget. The 87 later pass-to-fail cases and three skip-to-fail cases per seeded schedule are collateral, and
   the for-each and adjacent-difference failures are one defect. The HIP full set (1009 cases over four
-  schedules) is stable with no race. This is emulator work, not a suite fix.
+  schedules) is stable with no race. Bounded in `96592269b`: a seeded launch keeps a window of resident workgroups
+  (`Residents.Window`), so memory no longer grows with the grid; a conformance rerun of the big-index cases is not
+  recorded.
 - Global-race corpus runs on the rebased tree (`b893e2e4`, `races` enables shared and global): `cuda-ptx/sm_89` is
   clean over 1009 cases and fixed, `random:1`, `pct:5:2` (0 races); `sycl` shard 0 is clean over 794 cases and the
   same three schedules (0 races, 0 seed-dependent). `hip/gfx906` reports 1145 lines in 70 cases, all in code linked
@@ -188,5 +190,5 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
 
 ## Open decisions
 
-- Whether a race inside a vendor library fails a run. Recommendation: report it, and fail only for code the suite compiles, the same split the floor check uses.
-- Schedule key format. Recommendation: one key with `fixed`, `random:<seed>`, and `pct:<seed>:<depth>`, and a separate key that enables race and strict checks, so a seeded run without checks stays cheap.
+- Whether a race inside a vendor library fails a run. Recommendation: report it, and fail only for code the suite compiles, the same split the floor check uses. Decided in `80239d330` and `054f6326d`: `SeededRun` reports a vendor race as recorded and fails a run only for code the suite compiles (`RaceInVendor`).
+- Schedule key format. Recommendation: one key with `fixed`, `random:<seed>`, and `pct:<seed>:<depth>`, and a separate key that enables race and strict checks, so a seeded run without checks stays cheap. Decided in `468982570`: `ConcurrencySchedule` parses those three forms, and `GEMSTONE_CHECKS` turns races, strict and fail-on separately.

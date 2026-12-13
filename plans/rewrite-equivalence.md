@@ -60,7 +60,7 @@ As in `cost-model.md`. In addition, known-equivalent and known-different pairs (
 
 ## Open decisions
 
-- Solver: the project avoids new dependencies. Recommendation: print SMT-LIB text and run an external solver binary (Bitwuzla or Z3) found through the toolchain registry, with no JVM library dependency. The check is then unavailable where no solver is installed, and says so.
+- Solver: the project avoids new dependencies. Recommendation: print SMT-LIB text and run an external solver binary (Bitwuzla or Z3) found through the toolchain registry, with no JVM library dependency. The check is then unavailable where no solver is installed, and says so. Implemented: `Proof` runs Bitwuzla as an external binary, named by `GEMSTONE_BITWUZLA_EXE` or found on `PATH`, and its suites skip when none is installed.
 - Data races: a proof with memory assumes the kernel has none inside a window (see Limits). Recommendation: accept, as every compiler does; the alternative is to refuse every window in which a store precedes another access.
 - Faults: nothing here says an access cannot fault, so a rewrite keeps every access. Recommendation: keep this until a source says which loads are safe to drop, such as a load from the kernel's own argument buffer.
 - Floating point: proved in the SMT floating-point theory, with each definition's rounding mode, flush, saturation and NaN handling. Integer and bitwise rewrites came first.
