@@ -93,12 +93,19 @@ class TensorSuite extends Suite {
     })
   }
 
-  private def matchesReference(kernel: Kernel, kind: String, layout: String, zeroAccumulator: Boolean = false): Unit = {
+  private def matchesReference(
+      kernel: Kernel,
+      kind: String,
+      layout: String,
+      zeroAccumulator: Boolean = false,
+      negateA: Boolean = false
+  ): Unit = {
     val (a, b, c) = fragments(kind)
+    val negated   = if (negateA) a.map(_ ^ 0x80008000L) else a
     val run = kernel.launch(32)(Arg.zeros(c.size * 4), Arg.Buffer(words(a)), Arg.Buffer(words(b)), Arg.Buffer(words(c)))
     assertEquals(
       run.words(0),
-      reference(kind, layout, a, b, if (zeroAccumulator) c.map(_ => 0L) else c),
+      reference(kind, layout, negated, b, if (zeroAccumulator) c.map(_ => 0L) else c),
       s"$kind $layout"
     )
   }
@@ -145,6 +152,15 @@ class TensorSuite extends Suite {
     matchesReference(kernel, "f32", "row-col", zeroAccumulator = true)
   }
 
+  test("sm70 HMMA.884 negates a fragment operand's packed halves") {
+    val kernel = load(
+      70,
+      Fixture.listing("hmma884F32RowColSm70").replace("R2.reuse.ROW", "-R2.reuse.ROW").replace("R2.ROW", "-R2.ROW"),
+      "hmma884_f32_row_col_probe"
+    )
+    matchesReference(kernel, "f32", "row-col", negateA = true)
+  }
+
   test("HMMA.884 rejects unmeasured type, layout, selector, architecture and step forms") {
     val kernel                         = hmma884("f32", "row-col")
     val original                       = kernel.function.instructions.find(isHmma884(_)).get
@@ -169,7 +185,11 @@ class TensorSuite extends Suite {
     load(sm, Fixture.listing(name), function)
 
   /** HMMA.1688/16816.F16 operands: sparse inputs contribute one exact product, dense inputs cover every lane. */
-  private def f16Fragments(shape: Int, dense: Boolean): (a: Vec[Long], b: Vec[Long], c: Vec[Long], d: Vec[Long]) = {
+  private def f16Fragments(
+      shape: Int,
+      dense: Boolean,
+      negateB: Boolean = false
+  ): (a: Vec[Long], b: Vec[Long], c: Vec[Long], d: Vec[Long]) = {
     val aCount  = if (shape == 16) 4 else 2
     val bCount  = if (shape == 16) 2 else 1
     val a       = Array.fill(32 * aCount)(0L)
@@ -208,7 +228,13 @@ class TensorSuite extends Suite {
     ).flatten
     val d =
       if (dense) Vec.tabulate(32)(lane =>
-        tile(lane, (row, col) => matrixC(row)(col) + (0 until shape).map(k => matrixA(row)(k) * matrixB(k)(col)).sum)
+        tile(
+          lane,
+          (row, col) =>
+            matrixC(row)(col) + (0 until shape).map(k =>
+              matrixA(row)(k) * (if (negateB) -matrixB(k)(col) else matrixB(k)(col))
+            ).sum
+        )
       ).flatten
       else c.updated(0, 0x4700L | (0x3c01L << 16))
     (Vec.from(a), Vec.from(b), c, d)
@@ -333,6 +359,62 @@ class TensorSuite extends Suite {
       }.flatten
       assertEquals(kernel.launch(32)(Arg.zeros(512)).words(argument = 0, width = 8), expected)
     }
+
+  test("sm_89 HMMA.1688.F16 negates both halves of a packed fragment pair") {
+    val text =
+      """LDG.E R4, [R2.64] ;
+        |LDG.E R5, [R2.64+0x4] ;
+        |LDG.E R8, [R2.64+0x8] ;
+        |LDG.E R12, [R2.64+0xc] ;
+        |LDG.E R13, [R2.64+0x10] ;
+        |HMMA.1688.F16 R12, R4, -R8, R12 ;
+        |MOV R5, 0x8 ;
+        |IMAD.WIDE.U32 R4, R0, R5, c[0x0][0x160] ;
+        |STG.E [R4.64], R12 ;
+        |STG.E [R4.64+0x4], R13 ;
+        |EXIT""".stripMargin
+    val kernel = program(
+      89,
+      "S2R R0, SR_TID.X ; MOV R3, 0x14 ; IMAD.WIDE.U32 R2, R0, R3, c[0x0][0x168] ; " + text
+    )
+    val (a, b, c, d) = f16Fragments(8, dense = true, negateB = true)
+    val input        =
+      Vec.tabulate(32)(lane => Vec(a(lane * 2), a(lane * 2 + 1), b(lane), c(lane * 2), c(lane * 2 + 1))).flatten
+    val actual = kernel.launch(32)(Arg.zeros(256), Arg.Buffer(words(input))).words(0)
+    assertEquals(actual, d)
+  }
+
+  test("sm_89 HMMA.1688.F32.TF32 negates A or B fragment elements") {
+    val matrixA                = Array.tabulate(16, 8)((row, col) => 1 + (row * 3 + col * 5) % 7)
+    val matrixB                = Array.tabulate(8, 8)((row, col) => 1 + (row * 5 + col * 2) % 5)
+    val matrixC                = Array.tabulate(16, 8)((row, col) => (row * 8 + col) % 23)
+    def bits(value: Int): Long = java.lang.Float.floatToRawIntBits(value.toFloat).toLong & 0xffffffffL
+    val input                  = Vec.tabulate(32) { lane =>
+      val (group, thread) = (lane / 4, lane % 4)
+      val a               = Vec.tabulate(4)(index => matrixA(group + index % 2 * 8)(thread + index / 2 * 4))
+      val b               = Vec.tabulate(2)(index => matrixB(thread + index * 4)(group))
+      val c               = Vec.tabulate(4)(index => matrixC(group + index / 2 * 8)(thread * 2 + index % 2))
+      (a ++ b ++ c).map(bits)
+    }.flatten
+    def expected(signA: Int, signB: Int): Vec[Long] = Vec.tabulate(32) { lane =>
+      val (group, thread) = (lane / 4, lane % 4)
+      Vec.tabulate(4) { index =>
+        val (row, col) = (group + index / 2 * 8, thread * 2 + index % 2)
+        val product    = (0 until 8).map(k => signA * matrixA(row)(k) * signB * matrixB(k)(col)).sum
+        bits(product + matrixC(row)(col))
+      }
+    }.flatten
+    for ((operands, signA, signB) <- Vec(("R4, R8", 1, 1), ("-R4, R8", -1, 1), ("R4, -R8", 1, -1))) {
+      val listing = Fixture.listing("hmmaTf32Sm89")
+        .replace("HMMA.1688.F32.TF32 R12, R4, R8, R12", s"HMMA.1688.F32.TF32 R12, $operands, R12")
+      val kernel = load(89, listing, "hmmaTf32Sm89")
+      assertEquals(
+        kernel.launch(32)(Arg.zeros(512), Arg.Buffer(words(input))).words(0),
+        expected(signA, signB),
+        operands
+      )
+    }
+  }
 
   for (variant <- Vec("ldsmSm89", "ldsmUniformSm89Patched"))
     test(s"sm_89 LDSM $variant preserves x1/x2/x4 and transpose lane layouts") {

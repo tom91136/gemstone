@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.sass
 
+import net.kurobako.gemstone.binary.Widths.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.nvidia.*
@@ -101,15 +102,52 @@ private object VMTensorCompiler {
       case _           => context.unsupported("matrix product requires exactly one supported shape")
     }
 
-  /** The fragment registers from `operand`'s base on, row and column selectors aside, or zeros for `RZ`. */
-  private def registerSpan(operand: Operand, count: Int)(using context: VMCompilationContext): Vec[Value] = {
+  private def signMask(format: Element, width: ScalarBitWidth): Option[Long] = {
+    def repeated(mask: Long): Long = if (width == 64) mask | (mask << 32) else mask
+    format match {
+      case Element.F16 | Element.BF16                     => Some(repeated(0x80008000L))
+      case Element.TF32 | Element.F32                     => Some(repeated(0x80000000L))
+      case Element.F64                                    => Option.when(width == 64)(Long.MinValue)
+      case Element.E4M3 | Element.E5M2                    => Some(repeated(0x80808080L))
+      case Element.E3M2 | Element.E2M3 | Element.E2M1Byte => Some(repeated(0x20202020L))
+      case Element.E2M1                                   => Some(repeated(0x88888888L))
+      case _                                              => None
+    }
+  }
+
+  private def withSign(
+      values: Vec[Value],
+      operand: Operand,
+      format: Option[Element],
+      width: ScalarBitWidth = 32
+  )(using context: VMCompilationContext): Vec[Value] = {
     import context.*
-    val base = registerBaseOrZero(OperandQueries.base(operand), "matrix fragment register")
-    if (OperandQueries.isZero(base)) {
-      val zero = temp()
-      emit(Move(zero.slot, Value.Immediate(0L), 32))
-      Vec.fill(count)(zero)
-    } else Vec.tabulate(count)(offset => destination(base, offset))
+    if (!OperandQueries.negative(operand)) values
+    else {
+      val mask = format.flatMap(signMask(_, width)).getOrElse(unsupported("matrix fragment register has no sign bit"))
+      values.map(value => binary(IntegerOperation.BitwiseXor, value, Value.Immediate(mask), width))
+    }
+  }
+
+  /** The fragment registers from `operand`'s base on, row and column selectors aside, or zeros for `RZ`. `format` names
+    * the element type of an operand the instruction can negate.
+    */
+  private def registerSpan(
+      operand: Operand,
+      count: Int,
+      format: Option[Element],
+      width: ScalarBitWidth = 32
+  )(using context: VMCompilationContext): Vec[Value] = {
+    import context.*
+    val base   = registerBaseOrZero(OperandQueries.positive(operand), "matrix fragment register")
+    val values =
+      if (OperandQueries.isZero(base)) {
+        val zero = temp()
+        emit(Move(zero.slot, Value.Immediate(0L), width))
+        Vec.fill(count)(zero)
+      } else if (width == 64) Vec.tabulate(count)(offset => source(offsetRegister(base, offset * 2), 64))
+      else Vec.tabulate(count)(offset => destination(base, offset))
+    withSign(values, operand, format, width)
   }
 
   private def destinations(operand: Operand, count: Int)(using context: VMCompilationContext): Vec[Register] = {
@@ -156,9 +194,9 @@ private object VMTensorCompiler {
       addend,
       result,
       destinations(operands.head, result.registers),
-      registerSpan(operands(1), left.registers),
-      registerSpan(operands(2), right.registers),
-      registerSpan(operands(3), addend.registers),
+      registerSpan(operands(1), left.registers, Some(a)),
+      registerSpan(operands(2), right.registers, Some(b)),
+      registerSpan(operands(3), addend.registers, None),
       Matrix.accumulation(sm, shape, a, format, ConversionRounding.RN),
       saturate,
       bits,
@@ -194,29 +232,15 @@ private object VMTensorCompiler {
     val left   = Fragment(matrix, Role.A, Element.F64, wmma = false)
     val right  = Fragment(matrix, Role.B, Element.F64, wmma = false, columnMajor = true)
     val addend = Fragment(matrix, Role.C, Element.F64, wmma = false)
-    def pairs(operand: Operand, count: Int): Vec[Value] = {
-      val positive = OperandQueries.positive(operand)
-      Vec.tabulate(count) { index =>
-        val value =
-          if (OperandQueries.isZero(positive)) {
-            val zero = temp()
-            emit(Move(zero.slot, Value.Immediate(0L), 64))
-            zero
-          } else source(offsetRegister(positive, index * 2), 64)
-        if (OperandQueries.negative(operand))
-          binary(IntegerOperation.BitwiseXor, value, Value.Immediate(Long.MinValue), 64)
-        else value
-      }
-    }
     emit(Tensor(Operation.Multiply(
       left,
       right,
       addend,
       addend,
       destinations(operands.head, 2 * addend.registers),
-      pairs(operands(1), left.registers),
-      pairs(operands(2), right.registers),
-      pairs(operands(3), addend.registers),
+      registerSpan(operands(1), left.registers, Some(Element.F64), 64),
+      registerSpan(operands(2), right.registers, Some(Element.F64), 64),
+      registerSpan(operands(3), addend.registers, Some(Element.F64), 64),
       Matrix.accumulation(sm, matrix, Element.F64, Element.F64, rounding)
     )))
   }
@@ -252,8 +276,9 @@ private object VMTensorCompiler {
         source(offsetRegister(operands(3), index - addendPair))
       else zero
     }
-    def pair(base: Operand.Register) = Vec(source(base), source(offsetRegister(base, 1)))
-    val shape                        = Shape(8, 8, 4)
+    def pair(operand: Operand, base: Operand.Register) =
+      withSign(Vec(source(base), source(offsetRegister(base, 1))), operand, Some(Element.F16))
+    val shape = Shape(8, 8, 4)
     emit(Tensor(Operation.Multiply(
       Fragment(shape, Role.A, Element.F16, wmma = false, leftColumnMajor),
       Fragment(shape, Role.B, Element.F16, wmma = false, rightColumnMajor),
@@ -262,8 +287,8 @@ private object VMTensorCompiler {
       Vec.tabulate(slots)(index =>
         if (index / 2 == step) context.destination(destination, index % 2).slot else temp().slot
       ),
-      pair(leftBase),
-      pair(rightBase),
+      pair(operands(1), leftBase),
+      pair(operands(2), rightBase),
       addend,
       Matrix.accumulation(sm, shape, Element.F16, Matrix.accumulator(addendElement, accumulator), ConversionRounding.RN)
     )))
@@ -427,12 +452,13 @@ private object VMTensorCompiler {
   private def matrixSource(operand: Operand, name: String)(using
       context: VMCompilationContext
   ): (Operand.Register, Boolean) = {
-    val columnMajor = OperandQueries.qualifiers(operand) match {
+    val positive    = OperandQueries.positive(operand)
+    val columnMajor = OperandQueries.qualifiers(positive) match {
       case Vec(OperandSelector.ROW) => false
       case Vec(OperandSelector.COL) => true
       case _                        => context.unsupported(s"unsupported HMMA.884 $name layout")
     }
-    val register = context.registerBase(operand, s"HMMA.884 $name operand")
+    val register = context.registerBase(positive, s"HMMA.884 $name operand")
     if (register.index > 253)
       context.unsupported(s"HMMA.884 $name register pair exceeds the physical register file")
     register -> columnMajor
