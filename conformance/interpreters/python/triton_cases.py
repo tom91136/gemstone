@@ -171,7 +171,7 @@ def launcher_path():
 
 
 def driver_entry_points(backend):
-    directory = os.path.join(os.path.dirname(triton.__file__), "backends", backend)
+    directory = os.path.join(os.path.dirname(triton.__file__), "backends", "amd" if backend == "amd" else "nvidia")
     with open(os.path.join(directory, "driver.c")) as handle:
         source = handle.read()
     if backend == "amd":
