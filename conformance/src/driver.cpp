@@ -510,6 +510,7 @@ Workload loadWorkload(const RunOptions &configuration) {
     replace(workload.excludeCases, fields.excludeCases);
     replace(workload.includeCases, fields.includeCases);
     replace(workload.programCases, fields.programCases);
+    replace(workload.expectedFailures, fields.expectedFailures);
     const auto append = [](auto &destination, auto &source) {
       if (source) destination.insert(destination.end(), source->begin(), source->end());
     };
@@ -552,6 +553,15 @@ Workload loadWorkload(const RunOptions &configuration) {
   };
   auto workload = read(read, configuration.workload);
   if (workload.specs.empty()) throw std::invalid_argument("conformance workload needs at least one Catch test spec");
+  std::set<std::string> expectedIdentities;
+  for (const auto &expected : workload.expectedFailures) {
+    if (expected.identity.empty() || expected.text.empty() || expected.reason.empty())
+      throw std::invalid_argument("expected failure needs an identity, a text and a reason");
+    if (expected.identity.find_first_of("*?") != std::string::npos)
+      throw std::invalid_argument("expected failure identity must be exact, not a pattern: " + expected.identity);
+    if (!expectedIdentities.insert(expected.identity).second)
+      throw std::invalid_argument("duplicate expected failure identity: " + expected.identity);
+  }
   return workload;
 }
 HecbenchOutcome classifyHecbenchOutput(std::string_view output, bool timedOut) {
@@ -700,6 +710,9 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
                                          const std::map<std::string, std::string> &environment, const std::string &id,
                                          const fs::path &reports) {
   std::vector<ScheduledCase> tests;
+  std::map<std::string, ExpectedFailure> expectedFailures;
+  for (const auto &expected : workload.expectedFailures)
+    expectedFailures.try_emplace(expected.identity, expected);
   for (const auto &program : testPrograms(artifact, workload)) {
     const bool gtest = program.format == "gtest";
     const bool deqp = program.format == "deqp";
@@ -796,6 +809,7 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
     for (uint32_t index = 0; index < count; ++index) {
       if (!caseSelected(workload, scoped, names[index])) continue;
       auto group = groups ^ get_maybe(names[index]);
+      auto expectedFailure = expectedFailures ^ get_maybe(names[index]);
       tests.push_back({.identity = std::move(names[index]),
                        .program = program.name,
                        .timeoutSeconds = timeout,
@@ -803,7 +817,8 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
                        .count = count,
                        .discoveryFailure = std::nullopt,
                        .group = std::move(group),
-                       .memoryMegabytes = program.memoryMegabytes});
+                       .memoryMegabytes = program.memoryMegabytes,
+                       .expectedFailure = std::move(expectedFailure)});
     }
   }
   return tests;
@@ -919,9 +934,29 @@ static CaseResult concludeCase(const ScheduledCase &test, std::string_view forma
     message = timedOut ? fmt::format("timed out after {} s (exit status {})", test.timeoutSeconds, status)
                        : fmt::format("exit status {}", status);
   }
+  std::string expectedFailure;
+  std::string expectedFailureProblem;
+  if (test.expectedFailure) {
+    const auto &expected = *test.expectedFailure;
+    if (status == 0) expectedFailureProblem = "passed, but is listed as an expected failure";
+    else if (status == SkipReturnCode) expectedFailureProblem = "skipped, but is listed as an expected failure";
+    else if (timedOut) expectedFailureProblem = "reached its time limit, but is listed as an expected failure";
+    else if (status >= 128)
+      expectedFailureProblem = fmt::format("crashed with exit status {}, but is listed as an expected failure", status);
+    else if (!readFile(outputPath).contains(expected.text))
+      expectedFailureProblem = fmt::format("expected failure text not found: {}", expected.text);
+    else expectedFailure = expected.reason;
+  }
   if (!classification.empty()) record += fmt::format("{}: {}\n", listed ? "classification" : "hecbench", classification);
+  if (!expectedFailure.empty()) record += fmt::format("expected failure: {}\n", expectedFailure);
+  if (!expectedFailureProblem.empty()) record += fmt::format("expected failure not satisfied: {}\n", expectedFailureProblem);
   record += fmt::format("conformance: {}, full output: {}\n", message, outputPath.string());
-  return {.status = status, .output = std::move(record), .message = std::move(message), .classification = std::move(classification)};
+  return {.status = status,
+          .output = std::move(record),
+          .message = std::move(message),
+          .classification = std::move(classification),
+          .expectedFailure = std::move(expectedFailure),
+          .expectedFailureProblem = std::move(expectedFailureProblem)};
 }
 static std::optional<CaseResult> preflight(const ExecutionConfig &config, const ScheduledCase &test) {
   if (!validName(test.program)) throw std::invalid_argument("invalid test program");
@@ -929,7 +964,8 @@ static std::optional<CaseResult> preflight(const ExecutionConfig &config, const 
     return CaseResult{.status = SkipReturnCode,
                       .output = "SKIP " + test.identity + ": machine profile\n",
                       .message = "machine profile",
-                      .classification = {}};
+                      .classification = {},
+                      .expectedFailureProblem = test.expectedFailure ? "skipped, but is listed as an expected failure" : std::string{}};
   if (test.discoveryFailure)
     return CaseResult{.status = 1,
                       .output = fmt::format("conformance: {}\n", test.discoveryFailure->message),
@@ -1040,9 +1076,15 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
 }
 namespace {
 bool skipped(const CaseResult &result) { return result.status == SkipReturnCode; }
-bool failed(const CaseResult &result) { return result.status != 0 && !skipped(result); }
+bool failed(const CaseResult &result) {
+  if (!result.expectedFailureProblem.empty()) return true;
+  if (!result.expectedFailure.empty()) return false;
+  return result.status != 0 && !skipped(result);
+}
 const char *resultLabel(const CaseResult &result) {
   if (result.notRun) return "Not run";
+  if (!result.expectedFailureProblem.empty()) return "***Failed";
+  if (!result.expectedFailure.empty()) return "Expected failure";
   if (result.status == 0) return result.classification == "completion" ? "Completed" : "Passed";
   return skipped(result) ? "Skipped" : "***Failed";
 }
@@ -1075,7 +1117,9 @@ std::string xmlEscaped(std::string_view value) {
 }
 void writeJunit(const fs::path &path, const std::vector<CaseReport> &reports) {
   const auto failures = reports ^ count([](const CaseReport &report) { return failed(report.result); });
-  const auto skips = reports ^ count([](const CaseReport &report) { return skipped(report.result) || report.result.notRun; });
+  const auto skips = reports ^ count([](const CaseReport &report) {
+                       return skipped(report.result) || report.result.notRun || !report.result.expectedFailure.empty();
+                     });
   const auto seconds = reports ^ fold_left(0.0, [](double sum, const CaseReport &report) { return sum + report.result.elapsed.count(); });
   std::ofstream file(path, std::ios::binary | std::ios::trunc);
   file << fmt::format("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
@@ -1088,12 +1132,16 @@ void writeJunit(const fs::path &path, const std::vector<CaseReport> &reports) {
       file << fmt::format(">\n    <skipped message=\"not run: {}\"/>\n  </testcase>\n", xmlEscaped(result.message));
       continue;
     }
-    if (result.status == 0) {
+    if (result.status == 0 && result.expectedFailureProblem.empty()) {
       file << "/>\n";
       continue;
     }
     file << ">\n    ";
-    if (result.classification.empty())
+    if (!result.expectedFailure.empty())
+      file << fmt::format(R"(<skipped message="expected failure: {}"/>)", xmlEscaped(result.expectedFailure));
+    else if (!result.expectedFailureProblem.empty())
+      file << fmt::format(R"(<failure message="{}"/>)", xmlEscaped(result.expectedFailureProblem));
+    else if (result.classification.empty())
       file << fmt::format(R"(<{} message="{}"/>)", skipped(result) ? "skipped" : "failure", xmlEscaped(failureMessage(result)));
     else
       file << fmt::format(R"(<{} type="{}" message="{}"/>)", skipped(result) ? "skipped" : "failure", xmlEscaped(result.classification),
@@ -1402,7 +1450,8 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
     std::osyncstream message(std::cout);
     message << fmt::format("[{:>{}}/{}] {}/{}/{} ... {} {:.2f} s\n", ++finished, width, total, targets[index].id, test.program,
                            test.identity, resultLabel(result), result.elapsed.count());
-    if (failed(result)) message << result.output;
+    if (!result.expectedFailure.empty()) message << "  expected failure: " << result.expectedFailure << "\n";
+    else if (failed(result)) message << result.output;
     message << std::flush;
     results[index][position] = std::move(result);
     released.notify_all();
@@ -1566,6 +1615,14 @@ int32_t run(RunOptions configuration) {
   std::vector<TargetExecution> prepared;
   for (auto &value : discovered)
     if (value) prepared.push_back(std::move(*value));
+  {
+    std::set<std::string> scheduled;
+    for (const auto &target : prepared)
+      for (const auto &test : target.tests)
+        scheduled.insert(test.identity);
+    for (const auto &expected : workload.expectedFailures)
+      if (!scheduled.contains(expected.identity)) throw std::invalid_argument("expected failure matches no case: " + expected.identity);
+  }
   // Neighbouring cases of a suite often share a cost, so interleaving spreads them across the shards of a route.
   if (shard && *shard) {
     selectCaseShard(prepared, shard);
@@ -1596,12 +1653,20 @@ int32_t run(RunOptions configuration) {
   const auto notRun = results ^ count([](const CaseReport &report) { return report.result.notRun; });
   const auto completion = results ^ count([](const CaseReport &report) { return report.result.classification == "completion"; });
   const auto timeLimit = results ^ count([](const CaseReport &report) { return report.result.classification == "time limit"; });
+  const auto expectedFailures = results ^ count([](const CaseReport &report) { return !report.result.expectedFailure.empty(); });
   const auto failures = results | filter([](const CaseReport &report) { return failed(report.result); })
                         | map([](const CaseReport &report) { return &report; }) | to_vector();
-  std::cout << fmt::format(
-      "conformance: {} passed ({} completion only), {} skipped, {} failed ({} time limit), {} not run of {} cases in {:.1f} s\n",
-      results.size() - static_cast<size_t>(skips) - failures.size() - static_cast<size_t>(notRun), completion, skips, failures.size(),
-      timeLimit, notRun, total, std::chrono::duration<double>(std::chrono::steady_clock::now() - executed).count());
+  auto summary = fmt::format("conformance: {} passed ({} completion only), {} skipped, {} failed ({} time limit)",
+                             results.size() - static_cast<size_t>(skips) - failures.size() - static_cast<size_t>(notRun)
+                                 - static_cast<size_t>(expectedFailures),
+                             completion, skips, failures.size(), timeLimit);
+  if (expectedFailures != 0) summary += fmt::format(", {} expected failure{}", expectedFailures, expectedFailures == 1 ? "" : "s");
+  summary += fmt::format(", {} not run of {} cases in {:.1f} s\n", notRun, total,
+                         std::chrono::duration<double>(std::chrono::steady_clock::now() - executed).count());
+  std::cout << summary;
+  for (const auto &report : results)
+    if (!report.result.expectedFailure.empty())
+      std::cout << "  expected failure: " << report.name << " (" << report.result.expectedFailure << ")\n";
   for (const auto *report : failures)
     std::cout << "  failed: " << report->name << " (" << failureMessage(report->result) << ")\n";
   std::cout << "conformance JUnit report: " << (reports / "junit.xml").string() << '\n';

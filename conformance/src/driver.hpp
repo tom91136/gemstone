@@ -53,6 +53,9 @@ struct ProgramCases {
   std::vector<std::string> includeCases;
   std::vector<std::string> excludeCases;
 };
+struct ExpectedFailure {
+  std::string identity, text, reason;
+};
 struct Workload {
   std::vector<std::string> specs{"*"};
   // Discovery-time program-name globs. Empty selects all; exclusions win.
@@ -76,6 +79,7 @@ struct Workload {
   std::vector<std::string> includeCases;
   std::vector<ProgramCases> programCases;
   std::map<std::string, std::vector<std::string>> programArguments;
+  std::vector<ExpectedFailure> expectedFailures;
 };
 struct ArtifactMetadata {
   std::string backend, architecture, support, code;
@@ -106,6 +110,7 @@ struct WorkloadFields {
   std::optional<std::vector<std::string>> addWorkloads;
   std::optional<std::string> vulkanMustpass;
   std::optional<std::map<std::string, std::vector<std::string>>> programArguments;
+  std::optional<std::vector<ExpectedFailure>> expectedFailures;
 };
 struct ExecutionConfig {
   std::string directory, reportDirectory, device;
@@ -130,6 +135,7 @@ struct ScheduledCase {
   std::optional<std::string> group = std::nullopt;
   // Memory the running case needs, in megabytes; 0 takes an even share of the run's budget.
   uint32_t memoryMegabytes = 0;
+  std::optional<ExpectedFailure> expectedFailure = std::nullopt;
 };
 struct TargetExecution {
   std::string id;
@@ -149,6 +155,8 @@ struct CaseResult {
   std::string classification;
   std::chrono::duration<double> elapsed{};
   bool notRun = false;
+  std::string expectedFailure{};
+  std::string expectedFailureProblem{};
 };
 struct DeqpResult {
   std::string statusCode;

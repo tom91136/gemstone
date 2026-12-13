@@ -2,3 +2,8 @@
 include_programs = ['vulkan_cts']
 vulkan_mustpass = "mustpass/vk-default.txt"
 vulkan_cases = ["dEQP-VK.info.*", "dEQP-VK.api.info.*", "dEQP-VK.api.driver_properties.*"]
+
+[[expected_failures]]
+identity = "dEQP-VK.api.driver_properties.driver_id_match"
+text = "Driver ID did not match any known driver"
+reason = "Gemstone has no driver id registered with Khronos"

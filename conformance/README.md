@@ -232,6 +232,12 @@ operations. Missing optional capabilities skip explicitly.
 Vulkan builds VK-GL-CTS `vulkan-cts-1.4.6.2` headlessly. dEQP runs one case per process with shader caching
 disabled; `Pass`, `QualityWarning`, and `CompatibilityWarning` pass, `NotSupported` skips, and anything else fails.
 Waivers are not applied implicitly; QPA logs stay in the case report directories with the original status.
+A workload may list an expected failure as `[[expected_failures]]` with the case `identity`, the `text` its
+failure must contain, and the `reason`; all three are required and the identity must be exact. The case runs
+as before and counts as an expected failure only when it fails normally and its case log contains `text`.
+It stays red when it passes, fails with other text, crashes, reaches its time limit or does not run, and an
+identity that matches no selected case is an error. The summary counts expected failures apart, and the JUnit
+report keeps the original output and marks the case skipped rather than passed.
 GGML checks llama.cpp's Vulkan backend against host references. Dear ImGui renders upstream demo scenes and compares
 them with lavapipe references, allowing three units per channel on at most 0.2% of pixels.
 

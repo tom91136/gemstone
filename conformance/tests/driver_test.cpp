@@ -2527,3 +2527,192 @@ TEST_CASE("discovery keeps the batch group of listed cases through workload sele
   CHECK(tests[2].identity == "solo");
   CHECK_FALSE(tests[2].group.has_value());
 }
+
+TEST_CASE("workload expected failures parse, inherit and reject incomplete patterns and duplicates", "[driver][expected-failure]") {
+  TemporaryDirectory const directory;
+  const auto write = [&](const char *name, std::string_view text) {
+    std::ofstream(directory.path / (std::string(name) + ".toml")) << text;
+  };
+  write("base", "specs = ['[fixture]']\n[[expected_failures]]\nidentity = 'dEQP-VK.a.one'\ntext = 'known diagnostic'\n"
+                "reason = 'no registered driver id'\n");
+  write("child", "extends = 'base'\n");
+  write("replace", "extends = 'base'\n[[expected_failures]]\nidentity = 'dEQP-VK.a.two'\ntext = 'other diagnostic'\nreason = 'second'\n");
+  write("incomplete", "specs = ['[fixture]']\n[[expected_failures]]\nidentity = 'dEQP-VK.a.one'\ntext = 'known diagnostic'\n");
+  write("pattern", "specs = ['[fixture]']\n[[expected_failures]]\nidentity = 'dEQP-VK.a.*'\ntext = 'x'\nreason = 'y'\n");
+  write("duplicate", "specs = ['[fixture]']\n[[expected_failures]]\nidentity = 'dEQP-VK.a.one'\ntext = 'x'\nreason = 'y'\n"
+                     "[[expected_failures]]\nidentity = 'dEQP-VK.a.one'\ntext = 'z'\nreason = 'w'\n");
+  RunOptions options;
+  options.workloads = directory.path;
+  const auto load = [&](const char *name) {
+    options.workload = name;
+    return loadWorkload(options);
+  };
+  const auto base = load("base");
+  REQUIRE(base.expectedFailures.size() == 1);
+  CHECK(base.expectedFailures[0].identity == "dEQP-VK.a.one");
+  CHECK(base.expectedFailures[0].text == "known diagnostic");
+  CHECK(base.expectedFailures[0].reason == "no registered driver id");
+  const auto child = load("child");
+  REQUIRE(child.expectedFailures.size() == 1);
+  CHECK(child.expectedFailures[0].identity == "dEQP-VK.a.one");
+  const auto replaced = load("replace");
+  REQUIRE(replaced.expectedFailures.size() == 1);
+  CHECK(replaced.expectedFailures[0].identity == "dEQP-VK.a.two");
+  CHECK_THROWS_WITH(load("incomplete"), "expected failure needs an identity, a text and a reason");
+  CHECK_THROWS_WITH(load("pattern"), "expected failure identity must be exact, not a pattern: dEQP-VK.a.*");
+  CHECK_THROWS_WITH(load("duplicate"), "duplicate expected failure identity: dEQP-VK.a.one");
+}
+
+TEST_CASE("an expected failure exempts only a matching normal failure", "[driver][expected-failure]") {
+  TemporaryDirectory const directory;
+  const auto artifact = directory.path / "artifact";
+  fs::create_directories(artifact);
+  const auto program = artifact / "scripty";
+  std::ofstream(program) << R"(
+#!/bin/sh
+case "$1" in
+  --case)
+    case "$2" in
+      pass) echo "all good" ;;
+      text) echo "the recorded diagnostic"; exit 1 ;;
+      other) echo "a different diagnostic"; exit 1 ;;
+      crash) kill -SEGV $$ ;;
+      hang) sleep 30 ;;
+      skip) echo "cannot run here"; exit 4 ;;
+    esac ;;
+esac
+)";
+  fs::permissions(program, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+  std::ofstream(artifact / "test-programs.txt") << "scripty\t2\tcases\n";
+  ExecutionConfig config;
+  config.directory = artifact.string();
+  config.reportDirectory = (directory.path / "reports").string();
+  config.deviceLock = false;
+  const auto execute = [&](const std::string &identity, uint32_t timeout, std::optional<ExpectedFailure> expected) {
+    return executeCase(config, {.identity = identity,
+                                .program = "scripty",
+                                .timeoutSeconds = timeout,
+                                .index = 0,
+                                .count = 1,
+                                .expectedFailure = std::move(expected)});
+  };
+  const auto listed = [](const std::string &identity, const std::string &text) {
+    return ExpectedFailure{.identity = identity, .text = text, .reason = "known CTS gap"};
+  };
+  SECTION("a matching failure is an expected failure") {
+    const auto result = execute("text", 10, listed("text", "the recorded diagnostic"));
+    CHECK(result.status == 1);
+    CHECK(result.expectedFailure == "known CTS gap");
+    CHECK(result.expectedFailureProblem.empty());
+  }
+  SECTION("a pass is an unexpected pass") {
+    const auto result = execute("pass", 10, listed("pass", "all good"));
+    CHECK(result.status == 0);
+    CHECK(result.expectedFailure.empty());
+    CHECK(result.expectedFailureProblem == "passed, but is listed as an expected failure");
+  }
+  SECTION("a failure with other text stays red") {
+    const auto result = execute("other", 10, listed("other", "the recorded diagnostic"));
+    CHECK(result.status == 1);
+    CHECK(result.expectedFailure.empty());
+    CHECK(result.expectedFailureProblem.contains("expected failure text not found"));
+  }
+  SECTION("a crash stays red") {
+    const auto result = execute("crash", 10, listed("crash", "the recorded diagnostic"));
+    CHECK(result.status == 128 + SIGSEGV);
+    CHECK(result.expectedFailure.empty());
+    CHECK(result.expectedFailureProblem.contains("crashed"));
+  }
+  SECTION("a time limit stays red") {
+    const auto result = execute("hang", 1, listed("hang", "the recorded diagnostic"));
+    CHECK(result.status == 124);
+    CHECK(result.expectedFailure.empty());
+    CHECK(result.expectedFailureProblem.contains("time limit"));
+  }
+  SECTION("a skip stays red") {
+    const auto result = execute("skip", 10, listed("skip", "the recorded diagnostic"));
+    CHECK(result.status == SkipReturnCode);
+    CHECK(result.expectedFailure.empty());
+    CHECK(result.expectedFailureProblem.contains("skipped"));
+  }
+  SECTION("a machine profile skip stays red") {
+    auto skippedConfig = config;
+    skippedConfig.skips = {"skip"};
+    const auto result = executeCase(skippedConfig, {.identity = "skip",
+                                                    .program = "scripty",
+                                                    .timeoutSeconds = 10,
+                                                    .index = 0,
+                                                    .count = 1,
+                                                    .expectedFailure = listed("skip", "the recorded diagnostic")});
+    CHECK(result.status == SkipReturnCode);
+    CHECK(result.expectedFailure.empty());
+    CHECK(result.expectedFailureProblem == "skipped, but is listed as an expected failure");
+  }
+}
+
+TEST_CASE("expected failures are counted apart and keep their JUnit case not passed", "[driver][expected-failure]") {
+  TemporaryDirectory const directory;
+  const auto artifact = directory.path / "artifacts/opencl";
+  fs::create_directories(artifact);
+  fs::copy_file(Fixture, artifact / ("conformance-device" + Fixture.extension().string()));
+  std::ofstream(artifact / "artifact.toml") << "backend = 'opencl'\n";
+  const auto program = artifact / "scripty";
+  std::ofstream(program) << R"(
+#!/bin/sh
+case "$1" in
+  --list) printf 'pass\ntext\nother\n' ;;
+  --case)
+    case "$2" in
+      pass) echo "all good" ;;
+      text) echo "the recorded diagnostic"; exit 1 ;;
+      other) echo "a different diagnostic"; exit 1 ;;
+    esac ;;
+esac
+)";
+  fs::permissions(program, fs::perms::owner_exec | fs::perms::owner_read, fs::perm_options::add);
+  std::ofstream(artifact / "test-programs.txt") << "scripty\t10\tcases\n";
+  const auto workloads = directory.path / "workloads";
+  fs::create_directories(workloads);
+  const auto reports = directory.path / "reports";
+  const auto run = [&] {
+    auto environment = baseEnvironment();
+    environment[conformance::environment::JobCount] = "1";
+    return runProcess({Driver.string(), "run", "--direct", "--artifacts", artifact.parent_path().string(), "--output", reports.string(),
+                       "--workloads", workloads.string(), "opencl"},
+                      directory.path, environment, 30s, {}, true);
+  };
+  const auto workload = [&](std::string_view selection, std::string_view identity, std::string_view text) {
+    std::ofstream(workloads / "short.toml") << fmt::format("include_cases = ['{}']\n[[expected_failures]]\nidentity = '{}'\ntext = '{}'\n"
+                                                           "reason = 'known CTS gap'\n",
+                                                           selection, identity, text);
+  };
+  SECTION("a matching failure keeps the run green") {
+    workload("text", "text", "the recorded diagnostic");
+    const auto result = run();
+    INFO(result.output);
+    INFO(result.error);
+    CHECK(result.status == 0);
+    CHECK(result.output.contains("0 failed (0 time limit), 1 expected failure,"));
+    CHECK(result.output.contains("expected failure: opencl/scripty/text (known CTS gap)"));
+    for (const auto &report : fs::directory_iterator(reports / "direct")) {
+      const auto junit = read(report.path() / "junit.xml");
+      CHECK(junit.contains("skipped message=\"expected failure: known CTS gap\""));
+      CHECK(junit.contains("failures=\"0\""));
+      CHECK(junit.contains("skipped=\"1\""));
+    }
+  }
+  SECTION("a passing case listed as an expected failure is red") {
+    workload("pass", "pass", "all good");
+    const auto result = run();
+    INFO(result.output);
+    CHECK(result.status == 1);
+    CHECK(result.output.contains("passed, but is listed as an expected failure"));
+  }
+  SECTION("a name that matches no scheduled case is an error") {
+    workload("text", "absent", "the recorded diagnostic");
+    const auto result = run();
+    INFO(result.error);
+    CHECK(result.status == 2);
+    CHECK(result.error.contains("expected failure matches no case: absent"));
+  }
+}
