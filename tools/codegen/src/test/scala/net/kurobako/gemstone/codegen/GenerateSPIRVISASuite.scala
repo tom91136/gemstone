@@ -41,16 +41,16 @@ class GenerateSPIRVISASuite extends Suite {
   private def withFixtureOp(grammar: String): String =
     grammar.replace("\"instructions\":[", "\"instructions\":[{\"opname\":\"fixture_op\",\"opcode\":17},")
 
-  private val fixtureExtended =
-    """{"instructions":[{"opname":"fixture_op","opcode":17}]}"""
-
   private def fixture[A](text: String)(body: (Path, Path, Path) => A): A = generator.inDirectory { directory =>
     val input  = directory.resolve("grammar.json")
     val ext    = Files.createDirectory(directory.resolve("ext"))
     val output = directory.resolve("output")
     Files.writeString(input, text)
     Files.writeString(ext.resolve("extinst.glsl.std.450.grammar.json"), withFixtureOp(extended))
-    Files.writeString(ext.resolve("extinst.opencl.std.100.grammar.json"), fixtureExtended)
+    Files.writeString(
+      ext.resolve("extinst.opencl.std.100.grammar.json"),
+      withFixtureOp(generator.extendedInstructions("OpenCL.std"))
+    )
     body(input, ext, output)
   }
 

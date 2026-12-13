@@ -125,6 +125,6 @@ category:BitEnum	*	L1 checks each enumerant value capability, extension and vers
 kind:IdRef	*	an id operand's type constraints are stated per instruction
 category:Composite	*	checked component by component; its id components are constrained per instruction
 set:GLSL.std.450	*	IMix was removed from the set by the specification (Appendix A, Bug 15452), which states no operand rules for it
-set:OpenCL.std	*	the plan's open questions record that the OpenCL.std operand rules are not transcribed
+set:OpenCL.std	*	vector load/store relate the literal n to the result component count, upsample doubles the component width, shuffle relates the mask count to the result, printf's arguments are typed by the format string, and a size_t operand's width follows the addressing model
 opcode:OpSelectionMerge	SelectionControl	SPIR-V 1.6 rev 8, section 3.2.21 Selection Control: the mask can combine any bits, so Flatten with DontFlatten is not excluded
 opcode:OpFunction	FunctionControl	SPIR-V 1.6 rev 8, section 3.2.23 Function Control: the table states no restriction on combining Inline with DontInline

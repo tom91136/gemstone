@@ -22,7 +22,11 @@ object RuleTable {
     l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
     extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
     extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
-    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9
+    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
+    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
+    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
+    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
+    extendedOpenCL_16
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -7724,6 +7728,2522 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
       Environments.All,
       "GLSL.std.450, InterpolateAtOffset: \"The offset operand must be a vector of 2 components of 32-bit floating-point type.\""
+    )
+  )
+
+  private def extendedOpenCL_0: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.acos.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "acos", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, acos: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.acosh.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "acosh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, acosh: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.acospi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "acospi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, acospi: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.asin.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "asin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, asin: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.asinh.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "asinh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, asinh: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.asinpi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "asinpi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, asinpi: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.atan.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "atan", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, atan: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.atanh.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "atanh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, atanh: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.atanpi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "atanpi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, atanpi: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.cbrt.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "cbrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, cbrt: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.ceil.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "ceil", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, ceil: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.cos.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "cos", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, cos: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.cosh.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "cosh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, cosh: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.cospi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "cospi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, cospi: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.erfc.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "erfc", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, erfc: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.erf.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "erf", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, erf: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_1: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.exp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "exp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, exp: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.exp2.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "exp2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, exp2: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.exp10.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "exp10", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, exp10: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.expm1.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "expm1", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, expm1: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fabs.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fabs", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fabs: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.floor.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "floor", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, floor: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.lgamma.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "lgamma", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, lgamma: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.log.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "log", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, log: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.log2.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "log2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, log2: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.log10.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "log10", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, log10: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.log1p.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "log1p", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, log1p: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.logb.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "logb", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, logb: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.rint.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "rint", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, rint: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.round.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "round", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, round: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.rsqrt.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "rsqrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, rsqrt: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.sin.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "sin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, sin: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_2: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.sinh.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "sinh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, sinh: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.sinpi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "sinpi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, sinpi: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.sqrt.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "sqrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, sqrt: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.tan.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "tan", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, tan: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.tanh.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "tanh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, tanh: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.tanpi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "tanpi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, tanpi: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.tgamma.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "tgamma", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, tgamma: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.trunc.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "trunc", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, trunc: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.sign.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "sign", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, sign: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.atan2.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "atan2", 0, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, atan2: \"Result Type, y and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.atan2.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "atan2", 1, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, atan2: \"Result Type, y and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.atan2pi.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "atan2pi", 0, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, atan2pi: \"Result Type, y and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.atan2pi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "atan2pi", 1, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, atan2pi: \"Result Type, y and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.copysign.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "copysign", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, copysign: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.copysign.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "copysign", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, copysign: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fdim.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fdim", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fdim: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_3: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.fdim.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fdim", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fdim: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmax.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmax", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmax: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmax.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmax", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmax: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmin.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmin: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmin.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmin", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmin: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmod.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmod", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmod: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmod.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmod", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmod: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.hypot.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "hypot", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, hypot: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.hypot.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "hypot", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, hypot: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.maxmag.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "maxmag", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, maxmag: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.maxmag.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "maxmag", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, maxmag: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.minmag.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "minmag", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, minmag: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.minmag.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "minmag", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, minmag: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.nextafter.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "nextafter", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, nextafter: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.nextafter.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "nextafter", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, nextafter: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.pow.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "pow", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, pow: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_4: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.pow.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "pow", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, pow: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.powr.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "powr", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, powr: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.powr.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "powr", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, powr: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.remainder.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "remainder", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, remainder: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.remainder.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "remainder", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, remainder: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmax_common.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmax_common", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmax_common: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmax_common.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmax_common", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmax_common: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmin_common.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmin_common", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmin_common: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fmin_common.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fmin_common", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fmin_common: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fma.a.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fma", 0, "a", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fma: \"Result Type, a, b and c must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fma.b.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fma", 1, "b", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fma: \"Result Type, a, b and c must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fma.c.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fma", 2, "c", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fma: \"Result Type, a, b and c must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.mad.a.Type",
+      Rule.Target.ExtInst("OpenCL.std", "mad", 0, "a", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, mad: \"Result Type, a, b and c must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.mad.b.Type",
+      Rule.Target.ExtInst("OpenCL.std", "mad", 1, "b", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, mad: \"Result Type, a, b and c must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.mad.c.Type",
+      Rule.Target.ExtInst("OpenCL.std", "mad", 2, "c", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, mad: \"Result Type, a, b and c must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.mix.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "mix", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, mix: \"Result Type, x, y and a must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_5: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.mix.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "mix", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, mix: \"Result Type, x, y and a must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.mix.a.Type",
+      Rule.Target.ExtInst("OpenCL.std", "mix", 2, "a", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, mix: \"Result Type, x, y and a must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fclamp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fclamp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fclamp: \"Result Type, x, minval and maxval must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fclamp.minval.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fclamp", 1, "minval", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fclamp: \"Result Type, x, minval and maxval must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fclamp.maxval.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fclamp", 2, "maxval", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fclamp: \"Result Type, x, minval and maxval must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_cos.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_cos", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_cos: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_exp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_exp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_exp: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_exp2.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_exp2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_exp2: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_exp10.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_exp10", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_exp10: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_log.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_log", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_log: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_log2.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_log2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_log2: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_log10.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_log10", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_log10: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_recip.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_recip", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_recip: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_rsqrt.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_rsqrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_rsqrt: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_sin.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_sin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_sin: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_sqrt.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_sqrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_sqrt: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_6: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.half_tan.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_tan", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_tan: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_cos.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_cos", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_cos: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_exp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_exp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_exp: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_exp2.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_exp2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_exp2: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_exp10.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_exp10", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_exp10: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_log.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_log", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_log: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_log2.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_log2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_log2: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_log10.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_log10", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_log10: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_recip.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_recip", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_recip: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_rsqrt.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_rsqrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_rsqrt: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_sin.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_sin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_sin: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_sqrt.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_sqrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_sqrt: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_tan.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_tan", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_tan: \"Result Type and x must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_divide.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_divide", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_divide: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_divide.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_divide", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_divide: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.half_powr.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_powr", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_powr: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_7: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.half_powr.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "half_powr", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, half_powr: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_divide.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_divide", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_divide: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_divide.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_divide", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_divide: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_powr.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_powr", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_powr: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.native_powr.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "native_powr", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, native_powr: \"Result Type, x and y must be float or vector(2,3,4,8,16) of float values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_abs.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_abs", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_abs: \"Result Type and x must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.clz.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "clz", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, clz: \"Result Type and x must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.ctz.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "ctz", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, ctz: \"Result Type and x must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.popcount.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "popcount", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, popcount: \"Result Type and x must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_abs.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_abs", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_abs: \"Result Type and x must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_abs_diff.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_abs_diff", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_abs_diff: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_abs_diff.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_abs_diff", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_abs_diff: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_add_sat.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_add_sat", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_add_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_add_sat.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_add_sat", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_add_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_add_sat.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_add_sat", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_add_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_add_sat.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_add_sat", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_add_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_8: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.s_hadd.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_hadd", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_hadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_hadd.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_hadd", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_hadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_hadd.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_hadd", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_hadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_hadd.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_hadd", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_hadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_rhadd.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_rhadd", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_rhadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_rhadd.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_rhadd", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_rhadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_rhadd.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_rhadd", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_rhadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_rhadd.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_rhadd", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_rhadd: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_max.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_max", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_max: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_max.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_max", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_max: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_max.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_max", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_max: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_max.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_max", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_max: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_min.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_min", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_min: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_min.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_min", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_min: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_min.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_min", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_min: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_min.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_min", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_min: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_9: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.s_mul_hi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mul_hi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mul_hi: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mul_hi.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mul_hi", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mul_hi: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mul_hi.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mul_hi", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mul_hi: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mul_hi.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mul_hi", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mul_hi: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_sub_sat.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_sub_sat", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_sub_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_sub_sat.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_sub_sat", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_sub_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_sub_sat.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_sub_sat", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_sub_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_sub_sat.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_sub_sat", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_sub_sat: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_abs_diff.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_abs_diff", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_abs_diff: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_abs_diff.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_abs_diff", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_abs_diff: \"Result Type, x and y must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad_hi.a.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad_hi", 0, "a", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad_hi: \"Result Type, a, b and c must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad_hi.b.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad_hi", 1, "b", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad_hi: \"Result Type, a, b and c must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad_hi.c.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad_hi", 2, "c", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad_hi: \"Result Type, a, b and c must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad_hi.a.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad_hi", 0, "a", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad_hi: \"Result Type, a, b and c must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad_hi.b.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad_hi", 1, "b", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad_hi: \"Result Type, a, b and c must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad_hi.c.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad_hi", 2, "c", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad_hi: \"Result Type, a, b and c must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_10: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.u_mad_sat.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad_sat", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad_sat: \"Result Type, x, y and z must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad_sat.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad_sat", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad_sat: \"Result Type, x, y and z must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad_sat.z.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad_sat", 2, "z", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad_sat: \"Result Type, x, y and z must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad_sat.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad_sat", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad_sat: \"Result Type, x, y and z must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad_sat.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad_sat", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad_sat: \"Result Type, x, y and z must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad_sat.z.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad_sat", 2, "z", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad_sat: \"Result Type, x, y and z must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_clamp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_clamp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_clamp: \"Result Type, x, minval and maxval must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_clamp.minval.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_clamp", 1, "minval", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_clamp: \"Result Type, x, minval and maxval must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_clamp.maxval.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_clamp", 2, "maxval", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_clamp: \"Result Type, x, minval and maxval must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_clamp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_clamp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_clamp: \"Result Type, x, minval and maxval must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_clamp.minval.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_clamp", 1, "minval", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_clamp: \"Result Type, x, minval and maxval must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_clamp.maxval.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_clamp", 2, "maxval", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_clamp: \"Result Type, x, minval and maxval must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.rotate.v.Type",
+      Rule.Target.ExtInst("OpenCL.std", "rotate", 0, "v", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, rotate: \"Result Type, v and i must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.rotate.i.Type",
+      Rule.Target.ExtInst("OpenCL.std", "rotate", 1, "i", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, rotate: \"Result Type, v and i must be integer or vector(2,3,4,8,16) of integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mul24.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mul24", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mul24: \"Result Type, x and y must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mul24.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mul24", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mul24: \"Result Type, x and y must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_11: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.u_mul24.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mul24", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mul24: \"Result Type, x and y must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mul24.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mul24", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mul24: \"Result Type, x and y must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad24.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad24", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad24: \"Result Type, x, y and z must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad24.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad24", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad24: \"Result Type, x, y and z must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.s_mad24.z.Type",
+      Rule.Target.ExtInst("OpenCL.std", "s_mad24", 2, "z", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, s_mad24: \"Result Type, x, y and z must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad24.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad24", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad24: \"Result Type, x, y and z must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad24.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad24", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad24: \"Result Type, x, y and z must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.u_mad24.z.Type",
+      Rule.Target.ExtInst("OpenCL.std", "u_mad24", 2, "z", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, u_mad24: \"Result Type, x, y and z must be i32 or vector(2,3,4,8,16) of i32 values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.degrees.radians.Type",
+      Rule.Target.ExtInst("OpenCL.std", "degrees", 0, "radians", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, degrees: \"Result Type and radians must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.radians.degrees.Type",
+      Rule.Target.ExtInst("OpenCL.std", "radians", 0, "degrees", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, radians: \"Result Type and degrees must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.normalize.p.Type",
+      Rule.Target.ExtInst("OpenCL.std", "normalize", 0, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, normalize: \"Result Type and p must be floating-point or vector(2,3,4) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.fast_normalize.p.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fast_normalize", 0, "p", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, fast_normalize: \"Result Type and p must be floating-point or vector(2,3,4) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.step.edge.Type",
+      Rule.Target.ExtInst("OpenCL.std", "step", 0, "edge", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, step: \"Result Type, edge and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.step.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "step", 1, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, step: \"Result Type, edge and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.smoothstep.edge0.Type",
+      Rule.Target.ExtInst("OpenCL.std", "smoothstep", 0, "edge0", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, smoothstep: \"Result Type, edge 0, edge 1 and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.smoothstep.edge1.Type",
+      Rule.Target.ExtInst("OpenCL.std", "smoothstep", 1, "edge1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, smoothstep: \"Result Type, edge 0, edge 1 and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_12: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.smoothstep.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "smoothstep", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, smoothstep: \"Result Type, edge 0, edge 1 and x must be floating-point or vector(2,3,4,8,16) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.pown.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "pown", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, pown: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. Result Type and x operands must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.pown.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "pown", 1, "y", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+      Environments.All,
+      "OpenCL.std, pown: \"y must be i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.pown.y.Components",
+      Rule.Target.ExtInst("OpenCL.std", "pown", 1, "y", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(5), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, pown: \"y operand must have the same component count as Result Type and x operands.\""
+    ),
+    Rule(
+      "OpenCL.std.rootn.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "rootn", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, rootn: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. Result Type and x operands must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.rootn.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "rootn", 1, "y", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+      Environments.All,
+      "OpenCL.std, rootn: \"y must be i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.rootn.y.Components",
+      Rule.Target.ExtInst("OpenCL.std", "rootn", 1, "y", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(5), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, rootn: \"y operand must have the same component count as Result Type and x operands.\""
+    ),
+    Rule(
+      "OpenCL.std.ldexp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "ldexp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, ldexp: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values. Result Type and x operands must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.ldexp.k.Type",
+      Rule.Target.ExtInst("OpenCL.std", "ldexp", 1, "k", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+      Environments.All,
+      "OpenCL.std, ldexp: \"k must be i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.ldexp.k.Components",
+      Rule.Target.ExtInst("OpenCL.std", "ldexp", 1, "k", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(5), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, ldexp: \"k operand must have the same component count as Result Type and x operands.\""
+    ),
+    Rule(
+      "OpenCL.std.ilogb.ResultType.Integer",
+      Rule.Target.ExtInst("OpenCL.std", "ilogb", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec(32L), -1L),
+      Environments.All,
+      "OpenCL.std, ilogb: \"Result Type must be i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.ilogb.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "ilogb", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, ilogb: \"x must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.ilogb.x.Components",
+      Rule.Target.ExtInst("OpenCL.std", "ilogb", 0, "x", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, ilogb: \"Result Type and x operands must have the same component count.\""
+    ),
+    Rule(
+      "OpenCL.std.nan.ResultType.Type",
+      Rule.Target.ExtInst("OpenCL.std", "nan", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, nan: \"Result Type must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.nan.nancode.Type",
+      Rule.Target.ExtInst("OpenCL.std", "nan", 0, "nancode", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, nan: \"nancode must be integer or vector(2,3,4,8,16) of integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.nan.nancode.Components",
+      Rule.Target.ExtInst("OpenCL.std", "nan", 0, "nancode", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, nan: \"Result Type and nancode operands must have the same component count.\""
+    )
+  )
+
+  private def extendedOpenCL_13: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.nan.nancode.Width",
+      Rule.Target.ExtInst("OpenCL.std", "nan", 0, "nancode", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.ComponentWidth, true),
+      Environments.All,
+      "OpenCL.std, nan: \"The primitive data type size of nancode and Result Type must be equal.\""
+    ),
+    Rule(
+      "OpenCL.std.cross.p0.Type",
+      Rule.Target.ExtInst("OpenCL.std", "cross", 0, "p0", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec(3L, 4L), Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "OpenCL.std, cross: \"Result Type, p 0 and p 1 must be  vector(3,4) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.cross.p1.Type",
+      Rule.Target.ExtInst("OpenCL.std", "cross", 1, "p1", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec(3L, 4L), Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "OpenCL.std, cross: \"Result Type, p 0 and p 1 must be  vector(3,4) of floating-point values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.length.p.Type",
+      Rule.Target.ExtInst("OpenCL.std", "length", 0, "p", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, length: \"p must be floating-point or vector(2,3,4) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.length.ResultType.Component",
+      Rule.Target.ExtInst("OpenCL.std", "length", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, length: \"Result Type and p operands must have the same component type\""
+    ),
+    Rule(
+      "OpenCL.std.fast_length.p.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fast_length", 0, "p", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, fast_length: \"p must be vector(2,3,4) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.fast_length.ResultType.Component",
+      Rule.Target.ExtInst("OpenCL.std", "fast_length", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, fast_length: \"Result Type and p operands must have the same component type\""
+    ),
+    Rule(
+      "OpenCL.std.distance.p0.Type",
+      Rule.Target.ExtInst("OpenCL.std", "distance", 0, "p0", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, distance: \"p 0 and p 1 must be floating-point or vector(2,3,4) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.distance.p1.Type",
+      Rule.Target.ExtInst("OpenCL.std", "distance", 1, "p1", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, distance: \"p 0 and p 1 must be floating-point or vector(2,3,4) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.distance.ResultType.Component",
+      Rule.Target.ExtInst("OpenCL.std", "distance", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, distance: \"Result Type, p 0 and p 1 operands must have the same component type\""
+    ),
+    Rule(
+      "OpenCL.std.fast_distance.p0.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fast_distance", 0, "p0", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, fast_distance: \"p 0 and p 1 must be floating-point or vector(2,3,4) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.fast_distance.p1.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fast_distance", 1, "p1", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, fast_distance: \"p 0 and p 1 must be floating-point or vector(2,3,4) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.fast_distance.ResultType.Component",
+      Rule.Target.ExtInst("OpenCL.std", "fast_distance", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, fast_distance: \"Result Type, p 0 and p 1 operands must have the same component type\""
+    ),
+    Rule(
+      "OpenCL.std.fract.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "fract", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, fract: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.fract.ptr.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "fract", 1, "ptr", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "OpenCL.std, fract: \"ptr must be a pointer ( global, local, private, generic) to floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.fract.ptr.SamePointer",
+      Rule.Target.ExtInst("OpenCL.std", "fract", 1, "ptr", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.PointeeOf(4)),
+      Environments.All,
+      "OpenCL.std, fract: \"All of the operands, including the Result Type operand, must be of the same type, or must be a pointer to the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_14: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.modf.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "modf", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, modf: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.modf.iptr.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "modf", 1, "iptr", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "OpenCL.std, modf: \"iptr must be a pointer ( global, local, private, generic) to floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.modf.iptr.SamePointer",
+      Rule.Target.ExtInst("OpenCL.std", "modf", 1, "iptr", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.PointeeOf(4)),
+      Environments.All,
+      "OpenCL.std, modf: \"All of the operands, including the Result Type operand, must be of the same type, or must be a pointer to the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.sincos.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "sincos", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, sincos: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.sincos.cosval.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "sincos", 1, "cosval", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "OpenCL.std, sincos: \"cosval must be a pointer ( global, local, private, generic) to floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.sincos.cosval.SamePointer",
+      Rule.Target.ExtInst("OpenCL.std", "sincos", 1, "cosval", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.PointeeOf(4)),
+      Environments.All,
+      "OpenCL.std, sincos: \"All of the operands, including the Result Type operand, must be of the same type, or must be a pointer to the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.frexp.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "frexp", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, frexp: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.frexp.exp.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "frexp", 1, "exp", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "OpenCL.std, frexp: \"exp must be a pointer ( global, local, private, generic) to i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.frexp.exp.Integer",
+      Rule.Target.ExtInst("OpenCL.std", "frexp", 1, "exp", OperandQuantifier.One),
+      Predicate.TypeShape(
+        TypeRef.OperandPointee(5),
+        Vec(TypeClass.Integer),
+        Vec(1L, 2L, 3L, 4L, 8L, 16L),
+        Vec(32L),
+        -1L
+      ),
+      Environments.All,
+      "OpenCL.std, frexp: \"exp must be a pointer ( global, local, private, generic) to i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.frexp.exp.Components",
+      Rule.Target.ExtInst("OpenCL.std", "frexp", 1, "exp", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.OperandPointee(5), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, frexp: \"exp operand must point to an i32 with the same component count as Result Type and x operands.\""
+    ),
+    Rule(
+      "OpenCL.std.lgamma_r.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "lgamma_r", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, lgamma_r: \"Result Type and x must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.lgamma_r.signp.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "lgamma_r", 1, "signp", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "OpenCL.std, lgamma_r: \"signp must be a pointer ( global, local, private, generic) to i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.lgamma_r.signp.Integer",
+      Rule.Target.ExtInst("OpenCL.std", "lgamma_r", 1, "signp", OperandQuantifier.One),
+      Predicate.TypeShape(
+        TypeRef.OperandPointee(5),
+        Vec(TypeClass.Integer),
+        Vec(1L, 2L, 3L, 4L, 8L, 16L),
+        Vec(32L),
+        -1L
+      ),
+      Environments.All,
+      "OpenCL.std, lgamma_r: \"signp must be a pointer ( global, local, private, generic) to i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.lgamma_r.signp.Components",
+      Rule.Target.ExtInst("OpenCL.std", "lgamma_r", 1, "signp", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.OperandPointee(5), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, lgamma_r: \"signp operand must point to an i32 with the same component count as Result Type and x operands.\""
+    ),
+    Rule(
+      "OpenCL.std.remquo.x.Type",
+      Rule.Target.ExtInst("OpenCL.std", "remquo", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, remquo: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.remquo.x.SameType",
+      Rule.Target.ExtInst("OpenCL.std", "remquo", 0, "x", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "OpenCL.std, remquo: \"Result Type, x and y operands must be of the same type.\""
+    )
+  )
+
+  private def extendedOpenCL_15: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.remquo.y.Type",
+      Rule.Target.ExtInst("OpenCL.std", "remquo", 1, "y", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, remquo: \"Result Type, x and y must be floating-point or vector(2,3,4,8,16) of floating-point values.\""
+    ),
+    Rule(
+      "OpenCL.std.remquo.y.SameType",
+      Rule.Target.ExtInst("OpenCL.std", "remquo", 1, "y", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "OpenCL.std, remquo: \"Result Type, x and y operands must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.remquo.quo.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "remquo", 2, "quo", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "OpenCL.std, remquo: \"quo must be a pointer ( global, local, private, generic) to i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.remquo.quo.Integer",
+      Rule.Target.ExtInst("OpenCL.std", "remquo", 2, "quo", OperandQuantifier.One),
+      Predicate.TypeShape(
+        TypeRef.OperandPointee(6),
+        Vec(TypeClass.Integer),
+        Vec(1L, 2L, 3L, 4L, 8L, 16L),
+        Vec(32L),
+        -1L
+      ),
+      Environments.All,
+      "OpenCL.std, remquo: \"quo must be a pointer ( global, local, private, generic) to i32 or vector(2,3,4,8,16) of i32 values.\""
+    ),
+    Rule(
+      "OpenCL.std.remquo.quo.Components",
+      Rule.Target.ExtInst("OpenCL.std", "remquo", 2, "quo", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.OperandPointee(6), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, remquo: \"quo operand must point to an i32 with the same component count as Result Type, x and y operands.\""
+    ),
+    Rule(
+      "OpenCL.std.select.a.Type",
+      Rule.Target.ExtInst("OpenCL.std", "select", 0, "a", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(
+          Vec(TypeClass.OneOf(Vec(TypeClass.Floating, TypeClass.Integer))),
+          Vec(1L, 2L, 3L, 4L, 8L, 16L),
+          Vec.empty,
+          -1L
+        ),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, select: \"Result Type, a and b must be floating-point or integer or vector(2,3,4,8,16) of floating-point or integer values. Result Type, a and b must have the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.select.b.Type",
+      Rule.Target.ExtInst("OpenCL.std", "select", 1, "b", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(
+          Vec(TypeClass.OneOf(Vec(TypeClass.Floating, TypeClass.Integer))),
+          Vec(1L, 2L, 3L, 4L, 8L, 16L),
+          Vec.empty,
+          -1L
+        ),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, select: \"Result Type, a and b must be floating-point or integer or vector(2,3,4,8,16) of floating-point or integer values. Result Type, a and b must have the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.select.c.Type",
+      Rule.Target.ExtInst("OpenCL.std", "select", 2, "c", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L, 2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, select: \"c must be integer or vector(2,3,4,8,16) of integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.select.c.Components",
+      Rule.Target.ExtInst("OpenCL.std", "select", 2, "c", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(6), TypeRef.Result, TypeAspect.ComponentCount, true),
+      Environments.All,
+      "OpenCL.std, select: \"c operand must have the same component count and component bit width as the rest of the operands.\""
+    ),
+    Rule(
+      "OpenCL.std.select.c.Width",
+      Rule.Target.ExtInst("OpenCL.std", "select", 2, "c", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(6), TypeRef.Result, TypeAspect.ComponentWidth, true),
+      Environments.All,
+      "OpenCL.std, select: \"c operand must have the same component count and component bit width as the rest of the operands.\""
+    ),
+    Rule(
+      "OpenCL.std.bitselect.a.Type",
+      Rule.Target.ExtInst("OpenCL.std", "bitselect", 0, "a", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(
+          Vec(TypeClass.OneOf(Vec(TypeClass.Floating, TypeClass.Integer))),
+          Vec(1L, 2L, 3L, 4L, 8L, 16L),
+          Vec.empty,
+          -1L
+        ),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, bitselect: \"Result Type, a, b and c must be floating-point or integer or vector(2,3,4,8,16) of floating-point or integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.bitselect.b.Type",
+      Rule.Target.ExtInst("OpenCL.std", "bitselect", 1, "b", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(
+          Vec(TypeClass.OneOf(Vec(TypeClass.Floating, TypeClass.Integer))),
+          Vec(1L, 2L, 3L, 4L, 8L, 16L),
+          Vec.empty,
+          -1L
+        ),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, bitselect: \"Result Type, a, b and c must be floating-point or integer or vector(2,3,4,8,16) of floating-point or integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.bitselect.c.Type",
+      Rule.Target.ExtInst("OpenCL.std", "bitselect", 2, "c", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(
+          Vec(TypeClass.OneOf(Vec(TypeClass.Floating, TypeClass.Integer))),
+          Vec(1L, 2L, 3L, 4L, 8L, 16L),
+          Vec.empty,
+          -1L
+        ),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "OpenCL.std, bitselect: \"Result Type, a, b and c must be floating-point or integer or vector(2,3,4,8,16) of floating-point or integer values. All of the operands, including the Result Type operand, must be of the same type.\""
+    ),
+    Rule(
+      "OpenCL.std.printf.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "printf", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "OpenCL.std, printf: \"Result Type must be i32.\""
+    ),
+    Rule(
+      "OpenCL.std.printf.format.Pointer",
+      Rule.Target.ExtInst("OpenCL.std", "printf", 0, "format", OperandQuantifier.One),
+      Predicate.Pointer(Vec(0L), Vec.empty),
+      Environments.All,
+      "OpenCL.std, printf: \"format must be a pointer ( constant) to i8.\""
+    ),
+    Rule(
+      "OpenCL.std.printf.format.Pointee",
+      Rule.Target.ExtInst("OpenCL.std", "printf", 0, "format", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L),
+      Environments.All,
+      "OpenCL.std, printf: \"format must be a pointer ( constant) to i8.\""
+    )
+  )
+
+  private def extendedOpenCL_16: Vec[Rule] = Vec(
+    Rule(
+      "OpenCL.std.prefetch.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "prefetch", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, prefetch: \"Result Type must be void.\""
+    ),
+    Rule(
+      "OpenCL.std.prefetch.ptr.Storage",
+      Rule.Target.ExtInst("OpenCL.std", "prefetch", 0, "ptr", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L), Vec.empty),
+      Environments.All,
+      "OpenCL.std, prefetch: \"ptr must be a pointer ( global) to floating-point, integer or vector(2,3,4,8,16) of floating-point, integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.prefetch.ptr.Pointee",
+      Rule.Target.ExtInst("OpenCL.std", "prefetch", 0, "ptr", OperandQuantifier.One),
+      Predicate.TypeShape(
+        TypeRef.OperandPointee(4),
+        Vec(TypeClass.OneOf(Vec(TypeClass.Floating, TypeClass.Integer))),
+        Vec(1L, 2L, 3L, 4L, 8L, 16L),
+        Vec.empty,
+        -1L
+      ),
+      Environments.All,
+      "OpenCL.std, prefetch: \"ptr must be a pointer ( global) to floating-point, integer or vector(2,3,4,8,16) of floating-point, integer values.\""
     )
   )
 }

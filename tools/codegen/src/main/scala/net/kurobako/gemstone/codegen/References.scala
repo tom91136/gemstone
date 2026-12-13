@@ -476,7 +476,7 @@ object References {
         ),
         "khronos/spirv-docs",
         s"SPIRV-Docs-$SpirvDocsCommit",
-        Vector("latest/SPIRV.html", "latest/GLSL.std.450.html", "LICENSE.adoc", "LICENSES/**")
+        Vector("latest/SPIRV.html", "latest/GLSL.std.450.html", "latest/OpenCL.std.html", "LICENSE.adoc", "LICENSES/**")
       ),
       Source(
         Artifact(
@@ -508,6 +508,7 @@ object References {
     expect = Vector(
       Expect("khronos/spirv-docs/latest/SPIRV.html"),
       Expect("khronos/spirv-docs/latest/GLSL.std.450.html"),
+      Expect("khronos/spirv-docs/latest/OpenCL.std.html"),
       Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"),
       Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc"),
       Expect("khronos/spirv-registry/extensions/KHR/SPV_KHR_subgroup_rotate.asciidoc"),

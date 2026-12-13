@@ -36,7 +36,7 @@ class GenerateSPIRVConstantsSuite extends Suite {
       )
       Files.writeString(
         root.resolve("extinst.opencl.std.100.grammar.json"),
-        """{"instructions":[{"opname":"Abs","opcode":1}]}"""
+        generator.extendedInstructions("OpenCL.std")
       )
       val scalaRoot  = root.resolve("scala")
       val nativeRoot = root.resolve("native")

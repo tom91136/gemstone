@@ -152,12 +152,13 @@ object SPIRVRules {
   }
 
   enum Document derives CanEqual {
-    case SPIRV, UntypedPointers, GlslStd450, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment, Vulkan
+    case SPIRV, UntypedPointers, GlslStd450, OpenCLStd, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment, Vulkan
 
     def title: String = this match {
       case SPIRV             => "SPIR-V 1.6 rev 8"
       case UntypedPointers   => "SPV_KHR_untyped_pointers rev 4"
       case GlslStd450        => "GLSL.std.450"
+      case OpenCLStd         => "OpenCL.std"
       case VulkanMemoryModel => "SPV_KHR_vulkan_memory_model rev 4"
       case SubgroupRotate    => "SPV_KHR_subgroup_rotate"
       case OpenCLEnvironment => "OpenCL SPIR-V Environment Specification v3.1.2"
@@ -168,6 +169,7 @@ object SPIRVRules {
       case SPIRV             => "khronos/spirv-docs/latest/SPIRV.html"
       case UntypedPointers   => "khronos/spirv-registry/extensions/KHR/SPV_KHR_untyped_pointers.asciidoc"
       case GlslStd450        => "khronos/spirv-docs/latest/GLSL.std.450.html"
+      case OpenCLStd         => "khronos/spirv-docs/latest/OpenCL.std.html"
       case VulkanMemoryModel =>
         "khronos/spirv-registry/extensions/KHR/SPV_KHR_vulkan_memory_model.asciidoc"
       case SubgroupRotate =>
@@ -204,6 +206,9 @@ object SPIRVRules {
 
     def glsl(instruction: String, quote: String): Citation =
       Quoted(Document.GlslStd450, "", instruction, quote)
+
+    def opencl(instruction: String, quote: String): Citation =
+      Quoted(Document.OpenCLStd, "", instruction, quote)
   }
 
   case class Rule(
@@ -449,5 +454,5 @@ object SPIRVRules {
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
-    SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended
+    SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended
 }

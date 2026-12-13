@@ -6,7 +6,12 @@ import net.kurobako.gemstone.testing.*
 
 object ExtInstRuleCases {
 
-  final case class Witness(prefix: String, operands: Vector[String], suffix: String) {
+  final case class Witness(
+      prefix: String,
+      operands: Vector[String],
+      suffix: String,
+      environment: Validation.Environment = Validation.Environment.VulkanCompute
+  ) {
     def text(values: Vector[String]): String =
       s"$prefix${values(1)} = OpExtInst ${values(0)} ${values(2)} ${values(3)} " +
         s"${values.drop(4).mkString(" ")}$suffix"
@@ -469,21 +474,388 @@ object ExtInstRuleCases {
       )
   }
 
-  val coveredRuleIds: Set[String] = cases.flatMap(_.expected).toSet
+  private val openCLPrefix: String =
+    """OpCapability Kernel
+      |%opencl = OpExtInstImport "OpenCL.std"
+      |OpMemoryModel Physical64 OpenCL
+      |%void = OpTypeVoid
+      |%fn = OpTypeFunction %void
+      |%bool = OpTypeBool
+      |%char = OpTypeInt 8 0
+      |%int = OpTypeInt 32 0
+      |%long = OpTypeInt 64 0
+      |%float = OpTypeFloat 32
+      |%double = OpTypeFloat 64
+      |%half = OpTypeFloat 16
+      |%v2int = OpTypeVector %int 2
+      |%v4int = OpTypeVector %int 4
+      |%v2float = OpTypeVector %float 2
+      |%v4float = OpTypeVector %float 4
+      |%v2double = OpTypeVector %double 2
+      |%charptr = OpTypePointer UniformConstant %char
+      |%fptr = OpTypePointer Function %float
+      |%iptr = OpTypePointer Function %int
+      |%lptr = OpTypePointer Function %long
+      |%v2iptr = OpTypePointer Function %v2int
+      |%gptr = OpTypePointer CrossWorkgroup %int
+      |%gboolptr = OpTypePointer CrossWorkgroup %bool
+      |%one = OpConstant %int 1
+      |%lone = OpConstant %long 1
+      |%fval = OpConstant %float 1.0
+      |%dval = OpConstant %double 1.0
+      |%charptrval = OpUndef %charptr
+      |%fptrval = OpUndef %fptr
+      |%iptrval = OpUndef %iptr
+      |%lptrval = OpUndef %lptr
+      |%v2iptrval = OpUndef %v2iptr
+      |%gptrval = OpUndef %gptr
+      |%gboolptrval = OpUndef %gboolptr
+      |%v2fval = OpUndef %v2float
+      |%v4fval = OpUndef %v4float
+      |%v2ival = OpUndef %v2int
+      |%v4ival = OpUndef %v4int
+      |%v2dval = OpUndef %v2double
+      |%main = OpFunction %void None %fn
+      |%entry = OpLabel
+      |""".stripMargin
+
+  private def openCLWitness(instruction: String, resultType: String, operands: String*): Witness =
+    Witness(
+      openCLPrefix,
+      Vector(resultType, "%r", "%opencl", instruction) ++ operands,
+      suffix,
+      Validation.Environment.OpenCLCompute
+    )
+
+  private def openCLFamilyWitness(instruction: String, resultType: String, value: String): Witness = {
+    val operands = ExtendedInstruction.grammar("OpenCL.std")(instruction).operands
+    openCLWitness(instruction, resultType, operands.map(_ => value)*)
+  }
+
+  private val openCLFloatFamily: Vector[String] =
+    Vector(
+      "acos",
+      "acosh",
+      "acospi",
+      "asin",
+      "asinh",
+      "asinpi",
+      "atan",
+      "atanh",
+      "atanpi",
+      "cbrt",
+      "ceil",
+      "cos",
+      "cosh",
+      "cospi",
+      "erfc",
+      "erf",
+      "exp",
+      "exp2",
+      "exp10",
+      "expm1",
+      "fabs",
+      "floor",
+      "lgamma",
+      "log",
+      "log2",
+      "log10",
+      "log1p",
+      "logb",
+      "rint",
+      "round",
+      "rsqrt",
+      "sin",
+      "sinh",
+      "sinpi",
+      "sqrt",
+      "tan",
+      "tanh",
+      "tanpi",
+      "tgamma",
+      "trunc",
+      "sign",
+      "atan2",
+      "atan2pi",
+      "copysign",
+      "fdim",
+      "fmax",
+      "fmin",
+      "fmod",
+      "hypot",
+      "maxmag",
+      "minmag",
+      "nextafter",
+      "pow",
+      "powr",
+      "remainder",
+      "fmax_common",
+      "fmin_common",
+      "fma",
+      "mad",
+      "mix",
+      "fclamp",
+      "step",
+      "smoothstep",
+      "degrees",
+      "radians"
+    )
+
+  private val openCLHalfFamily: Vector[String] = Vector(
+    "half_cos",
+    "half_exp",
+    "half_exp2",
+    "half_exp10",
+    "half_log",
+    "half_log2",
+    "half_log10",
+    "half_recip",
+    "half_rsqrt",
+    "half_sin",
+    "half_sqrt",
+    "half_tan",
+    "native_cos",
+    "native_exp",
+    "native_exp2",
+    "native_exp10",
+    "native_log",
+    "native_log2",
+    "native_log10",
+    "native_recip",
+    "native_rsqrt",
+    "native_sin",
+    "native_sqrt",
+    "native_tan",
+    "half_divide",
+    "half_powr",
+    "native_divide",
+    "native_powr"
+  )
+
+  private val openCLIntegerFamily: Vector[String] = Vector(
+    "s_abs",
+    "clz",
+    "ctz",
+    "popcount",
+    "u_abs",
+    "s_abs_diff",
+    "s_add_sat",
+    "u_add_sat",
+    "s_hadd",
+    "u_hadd",
+    "s_rhadd",
+    "u_rhadd",
+    "s_max",
+    "u_max",
+    "s_min",
+    "u_min",
+    "s_mul_hi",
+    "u_mul_hi",
+    "s_sub_sat",
+    "u_sub_sat",
+    "u_abs_diff",
+    "s_mad_hi",
+    "u_mad_hi",
+    "u_mad_sat",
+    "s_mad_sat",
+    "s_clamp",
+    "u_clamp",
+    "rotate"
+  )
+
+  private val openCLI32Family: Vector[String] =
+    Vector("s_mul24", "u_mul24", "s_mad24", "u_mad24")
+
+  private[spirv] val openCLWitnesses: Map[String, Witness] = (openCLFloatFamily ++ openCLHalfFamily).map(name =>
+    s"OpenCL.$name" -> openCLFamilyWitness(name, "%float", "%fval")
+  ).toMap ++
+    (openCLIntegerFamily ++ openCLI32Family).map(name =>
+      s"OpenCL.$name" -> openCLFamilyWitness(name, "%int", "%one")
+    ).toMap ++ Map(
+      "OpenCL.pown"           -> openCLWitness("pown", "%float", "%fval", "%one"),
+      "OpenCL.rootn"          -> openCLWitness("rootn", "%float", "%fval", "%one"),
+      "OpenCL.ldexp"          -> openCLWitness("ldexp", "%float", "%fval", "%one"),
+      "OpenCL.ilogb"          -> openCLWitness("ilogb", "%int", "%fval"),
+      "OpenCL.nan"            -> openCLWitness("nan", "%float", "%one"),
+      "OpenCL.cross"          -> openCLWitness("cross", "%v4float", "%v4fval", "%v4fval"),
+      "OpenCL.length"         -> openCLWitness("length", "%float", "%v4fval"),
+      "OpenCL.fast_length"    -> openCLWitness("fast_length", "%float", "%v4fval"),
+      "OpenCL.distance"       -> openCLWitness("distance", "%float", "%v4fval", "%v4fval"),
+      "OpenCL.fast_distance"  -> openCLWitness("fast_distance", "%float", "%v4fval", "%v4fval"),
+      "OpenCL.fract"          -> openCLWitness("fract", "%float", "%fval", "%fptrval"),
+      "OpenCL.modf"           -> openCLWitness("modf", "%float", "%fval", "%fptrval"),
+      "OpenCL.sincos"         -> openCLWitness("sincos", "%float", "%fval", "%fptrval"),
+      "OpenCL.frexp"          -> openCLWitness("frexp", "%float", "%fval", "%iptrval"),
+      "OpenCL.lgamma_r"       -> openCLWitness("lgamma_r", "%float", "%fval", "%iptrval"),
+      "OpenCL.remquo"         -> openCLWitness("remquo", "%float", "%fval", "%fval", "%iptrval"),
+      "OpenCL.select"         -> openCLWitness("select", "%float", "%fval", "%fval", "%one"),
+      "OpenCL.bitselect"      -> openCLWitness("bitselect", "%float", "%fval", "%fval", "%fval"),
+      "OpenCL.printf"         -> openCLWitness("printf", "%int", "%charptrval"),
+      "OpenCL.prefetch"       -> openCLWitness("prefetch", "%void", "%gptrval", "%one"),
+      "OpenCL.normalize"      -> openCLWitness("normalize", "%v4float", "%v4fval"),
+      "OpenCL.fast_normalize" -> openCLWitness("fast_normalize", "%v4float", "%v4fval")
+    )
+
+  private def openCLCase(witness: String, changes: Vector[(Int, String)], expected: Vector[String]): Case =
+    Case(witness, changes, expected, Validation.Environment.OpenCLCompute)
+
+  private def familyCases(instructions: Vector[String], breaking: String): Vector[Case] =
+    instructions.flatMap { instruction =>
+      val operands = ExtendedInstruction.grammar("OpenCL.std")(instruction).operands
+      operands.zipWithIndex.map { (operand, index) =>
+        openCLCase(
+          s"OpenCL.$instruction",
+          Vector((4 + index) -> breaking),
+          Vector(s"OpenCL.std.$instruction.${operand.filterNot(_.isWhitespace)}.Type")
+        )
+      }
+    }
+
+  private def openCLRule(instruction: String, operand: String, detail: String = "Type"): String =
+    s"OpenCL.std.$instruction.${operand.filterNot(_.isWhitespace)}.$detail"
+
+  private[spirv] val openCLCases: Vector[Case] =
+    familyCases(openCLFloatFamily ++ openCLHalfFamily, "%one") ++
+      familyCases(openCLIntegerFamily, "%fval") ++
+      familyCases(openCLI32Family, "%lone") ++ Vector(
+        openCLCase("OpenCL.pown", Vector(4 -> "%one"), Vector(openCLRule("pown", "x"))),
+        openCLCase("OpenCL.pown", Vector(5 -> "%fval"), Vector(openCLRule("pown", "y"))),
+        openCLCase("OpenCL.pown", Vector(5 -> "%v2ival"), Vector(openCLRule("pown", "y", "Components"))),
+        openCLCase("OpenCL.rootn", Vector(4 -> "%one"), Vector(openCLRule("rootn", "x"))),
+        openCLCase("OpenCL.rootn", Vector(5 -> "%fval"), Vector(openCLRule("rootn", "y"))),
+        openCLCase("OpenCL.rootn", Vector(5 -> "%v2ival"), Vector(openCLRule("rootn", "y", "Components"))),
+        openCLCase("OpenCL.ldexp", Vector(4 -> "%one"), Vector(openCLRule("ldexp", "x"))),
+        openCLCase("OpenCL.ldexp", Vector(5 -> "%fval"), Vector(openCLRule("ldexp", "k"))),
+        openCLCase("OpenCL.ldexp", Vector(5 -> "%v2ival"), Vector(openCLRule("ldexp", "k", "Components"))),
+        openCLCase("OpenCL.ilogb", Vector(0 -> "%float"), Vector(openCLRule("ilogb", "Result Type", "Integer"))),
+        openCLCase("OpenCL.ilogb", Vector(4 -> "%one"), Vector(openCLRule("ilogb", "x"))),
+        openCLCase("OpenCL.ilogb", Vector(4 -> "%v2fval"), Vector(openCLRule("ilogb", "x", "Components"))),
+        openCLCase("OpenCL.nan", Vector(0 -> "%int"), Vector(openCLRule("nan", "Result Type"))),
+        openCLCase("OpenCL.nan", Vector(4 -> "%fval"), Vector(openCLRule("nan", "nancode"))),
+        openCLCase("OpenCL.nan", Vector(4 -> "%v2ival"), Vector(openCLRule("nan", "nancode", "Components"))),
+        openCLCase("OpenCL.nan", Vector(4 -> "%lone"), Vector(openCLRule("nan", "nancode", "Width"))),
+        openCLCase("OpenCL.cross", Vector(4 -> "%v2fval"), Vector(openCLRule("cross", "p0"))),
+        openCLCase("OpenCL.cross", Vector(5 -> "%v2fval"), Vector(openCLRule("cross", "p1"))),
+        openCLCase(
+          "OpenCL.length",
+          Vector(4 -> "%one"),
+          Vector(openCLRule("length", "p"), openCLRule("length", "Result Type", "Component"))
+        ),
+        openCLCase("OpenCL.length", Vector(0 -> "%v2float"), Vector(openCLRule("length", "Result Type", "Component"))),
+        openCLCase("OpenCL.fast_length", Vector(4 -> "%fval"), Vector(openCLRule("fast_length", "p"))),
+        openCLCase(
+          "OpenCL.distance",
+          Vector(4 -> "%one"),
+          Vector(openCLRule("distance", "p0"), openCLRule("distance", "Result Type", "Component"))
+        ),
+        openCLCase("OpenCL.distance", Vector(5 -> "%one"), Vector(openCLRule("distance", "p1"))),
+        openCLCase(
+          "OpenCL.distance",
+          Vector(0 -> "%v2float"),
+          Vector(openCLRule("distance", "Result Type", "Component"))
+        ),
+        openCLCase(
+          "OpenCL.fast_distance",
+          Vector(4 -> "%one"),
+          Vector(openCLRule("fast_distance", "p0"), openCLRule("fast_distance", "Result Type", "Component"))
+        ),
+        openCLCase("OpenCL.fast_distance", Vector(5 -> "%one"), Vector(openCLRule("fast_distance", "p1"))),
+        openCLCase(
+          "OpenCL.fast_distance",
+          Vector(0 -> "%v2float"),
+          Vector(openCLRule("fast_distance", "Result Type", "Component"))
+        ),
+        openCLCase(
+          "OpenCL.fast_length",
+          Vector(0 -> "%v2float"),
+          Vector(openCLRule("fast_length", "Result Type", "Component"))
+        ),
+        openCLCase("OpenCL.normalize", Vector(4 -> "%one"), Vector(openCLRule("normalize", "p"))),
+        openCLCase("OpenCL.fast_normalize", Vector(4 -> "%fval"), Vector(openCLRule("fast_normalize", "p"))),
+        openCLCase(
+          "OpenCL.fract",
+          Vector(4 -> "%one"),
+          Vector(openCLRule("fract", "x"), openCLRule("fract", "ptr", "SamePointer"))
+        ),
+        openCLCase("OpenCL.fract", Vector(5 -> "%fval"), Vector(openCLRule("fract", "ptr", "Pointer"))),
+        openCLCase("OpenCL.fract", Vector(5 -> "%iptrval"), Vector(openCLRule("fract", "ptr", "SamePointer"))),
+        openCLCase(
+          "OpenCL.modf",
+          Vector(4 -> "%one"),
+          Vector(openCLRule("modf", "x"), openCLRule("modf", "iptr", "SamePointer"))
+        ),
+        openCLCase("OpenCL.modf", Vector(5 -> "%fval"), Vector(openCLRule("modf", "iptr", "Pointer"))),
+        openCLCase("OpenCL.modf", Vector(5 -> "%iptrval"), Vector(openCLRule("modf", "iptr", "SamePointer"))),
+        openCLCase(
+          "OpenCL.sincos",
+          Vector(4 -> "%one"),
+          Vector(openCLRule("sincos", "x"), openCLRule("sincos", "cosval", "SamePointer"))
+        ),
+        openCLCase("OpenCL.sincos", Vector(5 -> "%fval"), Vector(openCLRule("sincos", "cosval", "Pointer"))),
+        openCLCase("OpenCL.sincos", Vector(5 -> "%iptrval"), Vector(openCLRule("sincos", "cosval", "SamePointer"))),
+        openCLCase("OpenCL.frexp", Vector(4 -> "%one"), Vector(openCLRule("frexp", "x"))),
+        openCLCase("OpenCL.frexp", Vector(5 -> "%fval"), Vector(openCLRule("frexp", "exp", "Pointer"))),
+        openCLCase("OpenCL.frexp", Vector(5 -> "%lptrval"), Vector(openCLRule("frexp", "exp", "Integer"))),
+        openCLCase("OpenCL.frexp", Vector(5 -> "%v2iptrval"), Vector(openCLRule("frexp", "exp", "Components"))),
+        openCLCase("OpenCL.lgamma_r", Vector(4 -> "%one"), Vector(openCLRule("lgamma_r", "x"))),
+        openCLCase("OpenCL.lgamma_r", Vector(5 -> "%fval"), Vector(openCLRule("lgamma_r", "signp", "Pointer"))),
+        openCLCase("OpenCL.lgamma_r", Vector(5 -> "%lptrval"), Vector(openCLRule("lgamma_r", "signp", "Integer"))),
+        openCLCase("OpenCL.lgamma_r", Vector(5 -> "%v2iptrval"), Vector(openCLRule("lgamma_r", "signp", "Components"))),
+        openCLCase(
+          "OpenCL.remquo",
+          Vector(4 -> "%one"),
+          Vector(openCLRule("remquo", "x"), openCLRule("remquo", "x", "SameType"))
+        ),
+        openCLCase("OpenCL.remquo", Vector(4 -> "%dval"), Vector(openCLRule("remquo", "x", "SameType"))),
+        openCLCase(
+          "OpenCL.remquo",
+          Vector(5 -> "%one"),
+          Vector(openCLRule("remquo", "y"), openCLRule("remquo", "y", "SameType"))
+        ),
+        openCLCase("OpenCL.remquo", Vector(5 -> "%dval"), Vector(openCLRule("remquo", "y", "SameType"))),
+        openCLCase("OpenCL.remquo", Vector(6 -> "%fval"), Vector(openCLRule("remquo", "quo", "Pointer"))),
+        openCLCase("OpenCL.remquo", Vector(6 -> "%lptrval"), Vector(openCLRule("remquo", "quo", "Integer"))),
+        openCLCase("OpenCL.remquo", Vector(6 -> "%v2iptrval"), Vector(openCLRule("remquo", "quo", "Components"))),
+        openCLCase("OpenCL.select", Vector(4 -> "%one"), Vector(openCLRule("select", "a"))),
+        openCLCase("OpenCL.select", Vector(5 -> "%one"), Vector(openCLRule("select", "b"))),
+        openCLCase("OpenCL.select", Vector(6 -> "%fval"), Vector(openCLRule("select", "c"))),
+        openCLCase("OpenCL.select", Vector(6 -> "%v2ival"), Vector(openCLRule("select", "c", "Components"))),
+        openCLCase("OpenCL.select", Vector(6 -> "%lone"), Vector(openCLRule("select", "c", "Width"))),
+        openCLCase("OpenCL.bitselect", Vector(4 -> "%one"), Vector(openCLRule("bitselect", "a"))),
+        openCLCase("OpenCL.bitselect", Vector(5 -> "%one"), Vector(openCLRule("bitselect", "b"))),
+        openCLCase("OpenCL.bitselect", Vector(6 -> "%one"), Vector(openCLRule("bitselect", "c"))),
+        openCLCase("OpenCL.printf", Vector(0 -> "%long"), Vector(openCLRule("printf", "Result Type", "ResultType"))),
+        openCLCase("OpenCL.printf", Vector(4 -> "%fval"), Vector(openCLRule("printf", "format", "Pointer"))),
+        openCLCase(
+          "OpenCL.printf",
+          Vector(4 -> "%iptrval"),
+          Vector(openCLRule("printf", "format", "Pointer"), openCLRule("printf", "format", "Pointee"))
+        ),
+        openCLCase(
+          "OpenCL.prefetch",
+          Vector(0 -> "%float"),
+          Vector(openCLRule("prefetch", "Result Type", "ResultType"))
+        ),
+        openCLCase("OpenCL.prefetch", Vector(4 -> "%fptrval"), Vector(openCLRule("prefetch", "ptr", "Storage"))),
+        openCLCase("OpenCL.prefetch", Vector(4 -> "%gboolptrval"), Vector(openCLRule("prefetch", "ptr", "Pointee")))
+      )
+
+  val coveredRuleIds: Set[String] = (cases ++ openCLCases).flatMap(_.expected).toSet
 }
 
 class ExtInstRuleCoverageSuite extends Suite {
   import ExtInstRuleCases.*
 
   test("every extended instruction case has a valid witness and reports its rules") {
-    val failures = Vector.newBuilder[String]
-    witnesses.foreach { (name, witness) =>
-      val reported =
-        RuleCheck.violations(assemble(witness.text(witness.operands)), Validation.Environment.VulkanCompute)
+    val failures     = Vector.newBuilder[String]
+    val allWitnesses = witnesses ++ openCLWitnesses
+    val allCases     = cases ++ openCLCases
+    allWitnesses.foreach { (name, witness) =>
+      val reported = RuleCheck.violations(assemble(witness.text(witness.operands)), witness.environment)
       if (reported.nonEmpty) failures += s"$name: valid witness reports ${reported.map(_.rule).distinct}"
     }
-    cases.foreach { testCase =>
-      val witness = witnesses.getOrElse(testCase.witness, fail(s"${testCase.witness}: no witness"))
+    allCases.foreach { testCase =>
+      val witness = allWitnesses.getOrElse(testCase.witness, fail(s"${testCase.witness}: no witness"))
       val changed = testCase.changes.foldLeft(witness.operands) { case (values, (index, value)) =>
         values.updated(index, value)
       }
