@@ -970,11 +970,11 @@ TEST_CASE("CUDA host-backed allocations past 2 GiB accept accesses at both ends"
   REQUIRE(pinned != nullptr);
   auto *const bytes = static_cast<uint8_t *>(pinned);
   bytes[0] = 1;
-  bytes[size / 2 - 1] = 2;
+  bytes[(size / 2) - 1] = 2;
   bytes[size / 2] = 3;
   bytes[size - 1] = 4;
   CHECK(bytes[0] == 1);
-  CHECK(bytes[size / 2 - 1] == 2);
+  CHECK(bytes[(size / 2) - 1] == 2);
   CHECK(bytes[size / 2] == 3);
   CHECK(bytes[size - 1] == 4);
   check(library.load<decltype(&cuMemFreeHost)>("cuMemFreeHost")(pinned));

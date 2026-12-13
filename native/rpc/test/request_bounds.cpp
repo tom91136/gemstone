@@ -79,8 +79,8 @@ TEST_CASE("execution RPC round trips descriptor alternatives with mip tables and
 
 TEST_CASE("host memory ranges carry extents past the 32-bit range", "[rpc]") {
   HostMemoryBatch batch{};
-  const auto address = static_cast<int64_t>(0x1fffff000LL);
-  const auto extent = static_cast<int64_t>(0x100000000LL);
+  const auto address = int64_t{0x1fffff000};
+  const auto extent = int64_t{0x100000000};
   batch.reads.push_back({.address = {address}, .size = {extent}});
   std::vector<uint8_t> bytes;
   gemstone_test::encodePayload(bytes, batch);
