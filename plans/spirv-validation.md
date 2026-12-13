@@ -173,6 +173,22 @@ The V7 rows come from the same specification and from SPV_KHR_vulkan_memory_mode
 - Corpora: every module the conformance runner executes must still load unless a triage row shows it is invalid.
 - Performance: the SPIR-V benchmark cases (`tools/benchmarks`; `BenchmarkRunner run spirv-execution`, `opencl-cts-async-copy`, `spirv-cooperative-matrix`, `spirv-image-sampling`) record JFR by default. Compare total allocated bytes (`jdk.ThreadAllocationStatistics`) and CPU execution samples against the build before the change, in alternating base and new runs; neither may grow. The execute path does not change.
 
+## Foreign corpus check
+
+The differential covers only instructions that occur in our corpus, so a rule for an instruction outside it was tested with a module written to fit the rule. This check validates the rules against modules that other projects' own tests expect to be valid.
+
+Sources, all pinned: SPIRV-Tools 2026.2 `test/val/*.cpp` (the module text of every test that expects `SPV_SUCCESS`), SPIRV-LLVM-Translator v23.1.0 (`.spvasm` tests whose RUN lines assemble with `spirv-as` and then run `spirv-val`), and LLVM 23.1.0 `llvm/test/CodeGen/SPIRV` (every RUN line that pipes `llc` output to `spirv-val`).
+
+To repeat it:
+
+1. Unpack each source into its own scratch directory and read it as data with `python3 -I`.
+2. For each positive test, evaluate the module text the test passes to `CompileSuccessfully` (SPIRV-Tools), or run the test's own `spirv-as` or `llc` command with the pinned tool (translator, LLVM).
+3. Assemble with the pinned `spirv-as` for the environment the test names, and keep only the modules the pinned `spirv-val` accepts for the validation environment the test names.
+4. Decode each kept module, infer the environment with `Validation.environment`, and run `Validation.check(module, environment, Validation.Policy.Strict)`. Every rejection is a finding; group findings by rule id and keep the smallest module of each group.
+5. For each group, decide from the cited specification text whether the rule or spirv-val is wrong: correct the rule and add the smallest module as a valid case to its suite when the rule is wrong, or add a triage row when spirv-val is lax. Modules that need an extension Gemstone does not model are counted apart.
+
+The 2026-12-13 run used 1941 modules (753 SPIRV-Tools, 70 translator, 1118 LLVM), none committed. It found several rules that reject valid modules; the fixes are in the commits listed in the lane report, and the remaining groups are in the report and the triage file.
+
 ## Risks
 
 - **Strictness against practice.** Drivers and spirv-val accept some invalid modules, and some CTS or application modules may depend on that. A strict default could reject modules that run elsewhere. Mitigation: each rule row records whether spirv-val enforces it, and the triage file shows what would be rejected before a rule ships.
