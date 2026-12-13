@@ -56,6 +56,11 @@ class BenchmarkProfileSuite extends Suite {
     ("amdgpu-vector-copy", Vector("--iterations", "1", "--groups", "1"), "gfx1036"),
     ("amdgpu-dwordx4-copy", Vector("--iterations", "1"), "gfx1036"),
     ("amdgpu-alu", Vector("--iterations", "1", "--instructions", "1", "--mode", "binary"), "gfx1036"),
+    (
+      "amdgpu-alu",
+      Vector("--iterations", "1", "--instructions", "1", "--mode", "binary", "--wave-size", "32"),
+      "gfx1036"
+    ),
     ("amdgpu-atomic", Vector("--iterations", "1"), "gfx1036"),
     ("hip-cloverleaf-flux", Vector("--iterations", "1"), "gfx1036")
   ).foreach { (name, arguments, architectureName) =>

@@ -264,6 +264,12 @@ class BenchmarkRunnerSuite extends Suite {
     ("amdgpu-vector-copy", Vector("--iterations", "2", "--groups", "2"), 2L, false),
     ("amdgpu-dwordx4-copy", Vector("--iterations", "2"), 2L, false),
     ("amdgpu-alu", Vector("--iterations", "2", "--instructions", "4", "--mode", "binary"), 2L, false),
+    (
+      "amdgpu-alu",
+      Vector("--iterations", "2", "--instructions", "4", "--mode", "binary", "--wave-size", "32"),
+      2L,
+      false
+    ),
     ("amdgpu-atomic", Vector("--iterations", "3"), 3L, false),
     ("amdgpu-dispatch-memory", Vector("--iterations", "37"), 37L, false),
     ("session-memory", Vector("--iterations", "17", "--allocations", "3", "--workers", "2"), 34L, true),
