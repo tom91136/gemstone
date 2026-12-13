@@ -33,13 +33,11 @@ object Transport {
     }
   }
 
-  /** A host path as a rooted URI path: '/' separators, one leading slash. */
   private def uriPath(path: Path): String = {
     val text = path.toString.replace(java.io.File.separatorChar, '/')
     if (text.startsWith("/")) text else s"/$text"
   }
 
-  /** A URI path as the host file system names it: on Windows the root slash sits before the drive letter. */
   private def hostPath(path: String): String =
     if (java.io.File.separatorChar == '\\' && path.length > 2 && path.startsWith("/") && path.charAt(2) == ':')
       path.drop(1)

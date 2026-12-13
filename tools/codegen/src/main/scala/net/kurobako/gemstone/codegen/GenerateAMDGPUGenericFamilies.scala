@@ -3,7 +3,6 @@ package net.kurobako.gemstone.codegen
 import java.nio.file.Path
 import net.kurobako.gemstone.profile.AmdgpuGeneric
 
-/** Renders the AMDGPU generic processor families for the native runtimes. */
 object GenerateAMDGPUGenericFamilies {
 
   def render(families: Vector[(String, Vector[String])]): String = {

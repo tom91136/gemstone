@@ -3,9 +3,6 @@ package net.kurobako.gemstone.profile
 import scala.compiletime.constValue
 import scala.compiletime.erasedValue
 
-/** Generic AMDGPU processors and the processors each runs on: one table, shared by the instruction targets, the cost
-  * model's aliases and the native runtimes.
-  */
 object AmdgpuGeneric {
 
   type Families = (
@@ -40,7 +37,6 @@ object AmdgpuGeneric {
       case _: ((name, members) *: tail) => (constValue[name].toString -> names[members & Tuple]) +: families[tail]
     }
 
-  /** Each generic processor and its members, in table order. */
   val table: Vector[(String, Vector[String])] = families[Families]
 
   val members: Map[String, Vector[String]] = table.toMap
