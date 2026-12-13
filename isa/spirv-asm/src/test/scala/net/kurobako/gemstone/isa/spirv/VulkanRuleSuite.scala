@@ -3811,4 +3811,33 @@ class VulkanRuleSuite extends Suite {
     assertEquals(violations(vector31, graphicsEnvironment), Vector.empty)
     assertEquals(violations(vector30, graphicsEnvironment), Vector.empty)
   }
+
+  test("deeply shared empty or overflowing interface types do not make the location check visit every path") {
+    def nested(leaf: String): String =
+      hugeInterface(
+        s"""%s0 = OpTypeStruct $leaf
+           |${(1 to 48).map(level => s"%s$level = OpTypeStruct %s${level - 1} %s${level - 1}").mkString("\n")}
+           |%ptr = OpTypePointer Input %s48
+           |%in = OpVariable %ptr Input""".stripMargin
+      )
+    val overflowing = hugeInterface(
+      """%inner = OpTypeArray %float %len31
+        |%middle = OpTypeArray %inner %len31
+        |%outer = OpTypeArray %middle %len30
+        |%ptr = OpTypePointer Input %outer
+        |%in = OpVariable %ptr Input""".stripMargin
+    )
+    val zeroLength = hugeInterface(
+      """%huge = OpTypeArray %float %len31
+        |%block = OpTypeStruct %huge
+        |%none = OpConstant %uint 0
+        |%arr = OpTypeArray %block %none
+        |%ptr = OpTypePointer Input %arr
+        |%in = OpVariable %ptr Input""".stripMargin
+    ).replace("OpDecorate %in Location 0", "OpMemberDecorate %block 0 Location 0")
+    assertEquals(violations(nested(""), graphicsEnvironment), Vector.empty)
+    assertEquals(violations(nested("%float"), graphicsEnvironment), Vector.empty)
+    assertEquals(violations(overflowing, graphicsEnvironment), Vector.empty)
+    val _ = violations(zeroLength, graphicsEnvironment)
+  }
 }

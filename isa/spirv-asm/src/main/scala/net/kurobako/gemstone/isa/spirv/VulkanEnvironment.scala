@@ -217,7 +217,8 @@ private[spirv] final class VulkanFacts private (
 
   def locationSpan(typeId: Int): Long = locationSpan(typeId, 0)
 
-  private val locationSpans = mutable.HashMap.empty[Int, Long]
+  private val locationSpans          = mutable.HashMap.empty[Int, Long]
+  private val interfaceLocationLimit = 256L
 
   private def locationSpan(typeId: Int, depth: Int): Long =
     if (depth > 64) -1L
@@ -234,12 +235,12 @@ private[spirv] final class VulkanFacts private (
             if (wide && count > 2) 2L else 1L
           case SPIRVType.Matrix(column, count) =>
             val span = locationSpan(column, depth + 1)
-            if (span < 0) -1L else span * count
+            if (span < 0) -1L else boundedProduct(span, count)
           case SPIRVType.Array(element, lengthId) =>
             constant(lengthId) match {
               case Some(length) =>
                 val span = locationSpan(element, depth + 1)
-                if (span < 0 || length < 0) -1L else span * length
+                if (span < 0 || length < 0) -1L else boundedProduct(span, length)
               case None => -1L
             }
           case SPIRVType.Struct(members) =>
@@ -247,15 +248,17 @@ private[spirv] final class VulkanFacts private (
               if (total < 0) -1L
               else {
                 val span = locationSpan(member, depth + 1)
-                if (span < 0) -1L else total + span
+                if (span < 0) -1L else math.min(total + span, interfaceLocationLimit + 1)
               }
             }
           case _ => -1L
         }
       )
 
-  private val interfaceLocationLimit = 256L
-  private val interfaceSlotLimit     = interfaceLocationLimit * 4
+  private def boundedProduct(span: Long, count: Long): Long =
+    if (span == 0 || count == 0) 0L
+    else if (count > interfaceLocationLimit / span) interfaceLocationLimit + 1
+    else span * count
 
   def interfaceSlots(variable: VulkanFacts.Variable): Vec[(Long, Long)] = {
     val slots = mutable.ArrayBuffer.empty[(Long, Long)]
@@ -298,8 +301,12 @@ private[spirv] final class VulkanFacts private (
       component: Long,
       out: mutable.ArrayBuffer[(Long, Long)],
       budget: Int
-  ): Unit =
-    if (budget > 0 && location >= 0 && component >= 0 && component < 4 && out.length < interfaceSlotLimit)
+  ): Unit = {
+    val locations = locationSpan(typeId)
+    if (
+      budget > 0 && location >= 0 && component >= 0 && component < 4 &&
+      locations > 0 && locations <= interfaceLocationLimit
+    )
       typeOf(typeId) match {
         case SPIRVType.Bool | SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
           val width = typeOf(typeId) match {
@@ -317,28 +324,19 @@ private[spirv] final class VulkanFacts private (
           consecutive(location, component, count * (if (width == 64) 2 else 1), out)
         case SPIRVType.Matrix(column, count) =>
           val span = locationSpan(column)
-          if (span > 0)
-            boundedIndices(count).foreach(index => addSlots(column, location + index * span, 0L, out, budget - 1))
+          (0L until count).foreach(index => addSlots(column, location + index * span, 0L, out, budget - 1))
         case SPIRVType.Array(element, lengthId) =>
           constant(lengthId).foreach { length =>
             val span = locationSpan(element)
-            if (span > 0)
-              boundedIndices(length).foreach(index =>
-                addSlots(element, location + index * span, component, out, budget - 1)
-              )
+            (0L until length).foreach(index => addSlots(element, location + index * span, component, out, budget - 1))
           }
         case SPIRVType.Struct(members) =>
           val _ = members.foldLeft(location) { (current, member) =>
             addSlots(member, current, 0L, out, budget - 1)
-            val span = locationSpan(member)
-            if (span >= 0) current + span else current
+            current + math.max(locationSpan(member), 0L)
           }
         case _ =>
       }
-
-  private def boundedIndices(count: Long): IndexedSeq[Long] = {
-    val bound = math.min(math.max(count, 0L), math.max(interfaceSlotLimit, 0L))
-    0L until bound
   }
 
   private def consecutive(
@@ -346,7 +344,7 @@ private[spirv] final class VulkanFacts private (
       component: Long,
       count: Long,
       out: mutable.ArrayBuffer[(Long, Long)]
-  ): Unit = boundedIndices(count).foreach { index =>
+  ): Unit = (0L until math.min(count, interfaceLocationLimit * 4)).foreach { index =>
     val position = location * 4 + component + index
     out += ((position / 4, position % 4))
   }
