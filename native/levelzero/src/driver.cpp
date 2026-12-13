@@ -2485,32 +2485,35 @@ ze_result_t ZE_APICALL virtualFree(ze_context_handle_t contextHandle, const void
   auto *context = cast<Context>(contextHandle);
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!pointer) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  std::scoped_lock const lock(virtualMemoryMutex);
-  const auto found = virtualReservations.find(reinterpret_cast<uintptr_t>(pointer));
-  if (found == virtualReservations.end() || found->second.context.get() != context || found->second.size != size)
-    return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  if (!found->second.mappings.empty()) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
-  std::optional<uint64_t> allocationId;
+  std::map<uintptr_t, VirtualMapping> mappings;
   {
-    std::scoped_lock const allocationLock(allocationsMutex);
-    const auto allocation = allocations.find(pointer);
-    if (allocation == allocations.end() || allocation->second.use_count() != 1) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
-    allocationId = allocation->second->id;
-  }
-  if (remote.mode() == ClientMode::Ready && allocationId) {
-    std::scoped_lock const rpcLock(rpcTransactionMutex);
-    const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocationId)}});
-    if (!released) {
-      recordRemoteError(released.error().detail);
-      return reportStatus(nullptr, ZE_RESULT_ERROR_DEVICE_LOST);
+    std::scoped_lock const lock(virtualMemoryMutex);
+    const auto found = virtualReservations.find(reinterpret_cast<uintptr_t>(pointer));
+    if (found == virtualReservations.end() || found->second.context.get() != context || found->second.size != size)
+      return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+    std::optional<uint64_t> allocationId;
+    {
+      std::scoped_lock const allocationLock(allocationsMutex);
+      const auto allocation = allocations.find(pointer);
+      if (allocation == allocations.end() || allocation->second.use_count() != 1) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+      allocationId = allocation->second->id;
     }
+    if (remote.mode() == ClientMode::Ready && allocationId) {
+      std::scoped_lock const rpcLock(rpcTransactionMutex);
+      const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocationId)}});
+      if (!released) {
+        recordRemoteError(released.error().detail);
+        return reportStatus(nullptr, ZE_RESULT_ERROR_DEVICE_LOST);
+      }
+    }
+    if (munmap(gemstone::apiAddress(pointer), size) != 0) return ZE_RESULT_ERROR_UNKNOWN;
+    {
+      std::scoped_lock const allocationLock(allocationsMutex);
+      if (const auto allocation = allocations.find(pointer); allocation != allocations.end()) allocations.erase(allocation);
+    }
+    mappings = std::move(found->second.mappings);
+    virtualReservations.erase(found);
   }
-  if (munmap(gemstone::apiAddress(pointer), size) != 0) return ZE_RESULT_ERROR_UNKNOWN;
-  {
-    std::scoped_lock const allocationLock(allocationsMutex);
-    if (const auto allocation = allocations.find(pointer); allocation != allocations.end()) allocations.erase(allocation);
-  }
-  virtualReservations.erase(found);
   return ZE_RESULT_SUCCESS;
 }
 

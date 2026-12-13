@@ -2222,6 +2222,22 @@ TEST_CASE("Level Zero reserves address space beyond the server allocation limit"
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 
+TEST_CASE("Level Zero freeing a virtual range unmaps its mappings", "[level-zero][memory][virtual]") {
+  const auto handles = createContext();
+  constexpr size_t size = size_t{64} * 1024;
+  void *reservation = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, nullptr, size, &reservation) == ZE_RESULT_SUCCESS);
+  ze_physical_mem_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_PHYSICAL_MEM_DESC;
+  desc.size = size;
+  ze_physical_mem_handle_t physical = nullptr;
+  REQUIRE(zePhysicalMemCreate(handles.context, handles.device, &desc, &physical) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeVirtualMemMap(handles.context, reservation, size, physical, 0, ZE_MEMORY_ACCESS_ATTRIBUTE_READWRITE) == ZE_RESULT_SUCCESS);
+  CHECK(zeVirtualMemFree(handles.context, reservation, size) == ZE_RESULT_SUCCESS);
+  CHECK(zePhysicalMemDestroy(handles.context, physical) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
 namespace {
 std::vector<uint8_t> spirvImage(uint8_t generator) {
   const auto *bytes = reinterpret_cast<const uint8_t *>(gemstone_test::RpcFixture::Spirv);
