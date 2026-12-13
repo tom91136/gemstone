@@ -938,11 +938,12 @@ lazy val native = project.in(file("native"))
     },
     openClToolchain := Def.uncached {
       if (hostDarwin) darwinOpenClCompiler()
-      else if (nativeArchitecture == "x86_64") {
+      else {
         val directory = (LocalRootProject / baseDirectory).value.toPath / "target/native/opencl-toolchain"
-        nativeToolchain.value.foreach(_.extract("/opt/intel/oneapi/compiler/latest", directory, streams.value.log.info))
+        val source = if (nativeArchitecture == "x86_64") "/opt/intel/oneapi/compiler/latest" else "/opt/opencl-compiler"
+        nativeToolchain.value.foreach(_.extract(source, directory, streams.value.log.info))
         Some(directory)
-      } else None
+      }
     },
     format        := Def.uncached(NativeCodestyle.format(nativeSourceDirectories.value, nativeToolchain.value)),
     codestyleLint := Def.uncached(
