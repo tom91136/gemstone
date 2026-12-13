@@ -249,9 +249,7 @@ private[amdgpu] object InstructionCodec {
   def encode(instruction: Instruction, mode: TargetMode): Either[CodecError, Vec[Byte]] = {
     val target     = mode.target
     val candidates =
-      instruction.definition.encodings(target)
-        .filter(value => target.accepts(instruction.definition, value))
-        .flatMap(value => layout(value).map(value -> _))
+      instruction.definition.encodings(target).flatMap(value => layout(value).map(value -> _))
         .sortBy(_._2.bits)
     candidates.view.flatMap { case (value, layout) => encode(instruction, mode, Candidate(value, layout)) }.headOption
       .toRight(

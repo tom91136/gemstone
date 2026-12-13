@@ -2,6 +2,7 @@ package net.kurobako.gemstone.explorer
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
+import net.kurobako.gemstone.profile.AmdgpuGeneric
 import net.kurobako.gemstone.testing.*
 import scala.collection.mutable
 import scala.concurrent.duration.*
@@ -84,8 +85,13 @@ class CoverageSuite extends Suite {
 
   private lazy val ratchet: Vec[Ratchet] = table("ratchet.tsv").map(row => Ratchet(row(0), row(1), row(2).toInt))
 
+  private def processors(form: Classified): Vec[String] = {
+    val name = form.target.getOrElse("")
+    AmdgpuGeneric.members.get(name).fold(Vec(name))(_.toVec)
+  }
+
   private def covers(rule: Rule, form: Classified): Boolean =
-    rule.isa == form.isa && rule.target.matches(form.target.getOrElse("")) && rule.mnemonic.matches(form.mnemonic) &&
+    rule.isa == form.isa && processors(form).exists(rule.target.matches(_)) && rule.mnemonic.matches(form.mnemonic) &&
       rule.form.matches(form.name)
 
   private def ruleFor(form: Classified): Option[Rule] = rules.find(covers(_, form))

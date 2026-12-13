@@ -121,7 +121,7 @@ object AMDGPUModel extends Model {
         name,
         InstructionDefs.definitions.groupBy(_.mnemonic.raw).toVec.sortBy(_._1).flatMap { (mnemonic, opcodes) =>
           val supported = opcodes.flatMap(opcode =>
-            opcode.meta.encodings.collect { case value if selected.forall(value.supports) => (opcode, value) }
+            selected.fold(opcode.meta.encodings)(opcode.encodings).map(opcode -> _)
           )
           Option.when(supported.nonEmpty)(View.Entry(
             Language.AMDGPU,
@@ -141,10 +141,9 @@ object AMDGPUModel extends Model {
     val formOperands = form.operands.map(_.name)
     for {
       selected <- target(name).toOption
-      value    <- InstructionDefs.forOpcode(mnemonic).view.flatMap(_.meta.encodings).find(value =>
-        formName(value) == form.name && value.operands.map(operandName(_)) == formOperands &&
-          selected.forall(value.supports)
-      )
+      value    <- InstructionDefs.forOpcode(mnemonic).view.flatMap(opcode =>
+        selected.fold(opcode.meta.encodings)(opcode.encodings)
+      ).find(value => formName(value) == form.name && value.operands.map(operandName(_)) == formOperands)
       target <- selected.orElse(Target.all.find(value.supports))
     } yield (target, value)
   }

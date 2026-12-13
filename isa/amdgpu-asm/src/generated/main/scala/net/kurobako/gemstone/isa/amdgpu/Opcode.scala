@@ -26,6 +26,6 @@ abstract class Opcode(val mnemonic: NonEmpty[String], private val metadataId: In
   lazy val meta: Metadata = Metadata.Catalogue.metadata(metadataId)
 
   /** The encodings of the opcode that `target` supports. */
-  def encodings(target: Target): Vec[Metadata.Encoding] = meta.encodings.filter(_.supports(target))
+  def encodings(target: Target): Vec[Metadata.Encoding] = meta.encodings.filter(target.accepts(this, _))
   override final def toString: String = mnemonic
 }

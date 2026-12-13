@@ -138,6 +138,7 @@ class ISASuite extends Suite {
     for (generic <- Vector(Target("gfx11-generic"), Target("gfx9-4-generic"))) {
       val accepted = pairs.filter((definition, encoding) => generic.accepts(definition, encoding))
       assert(accepted.nonEmpty)
+      assertEquals(InstructionDefs.definitions.map(_.encodings(generic).size).sum, accepted.size)
       accepted.foreach { (definition, encoding) =>
         generic.isas.foreach(isa => assert(has(isa, definition, encoding), s"$generic ${definition.mnemonic} $isa"))
       }
