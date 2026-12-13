@@ -400,6 +400,17 @@ endfunction()
 # receiving the translation command, which only SPIR-V output has.
 function(conformance_opencl_commands backend architecture source output compile_output)
   cmake_parse_arguments(PARSE_ARGV 5 opencl "" TRANSLATE "")
+  if(APPLE)
+    find_program(conformance_opencl_host_clang NAMES clang
+      HINTS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
+    if(NOT conformance_opencl_host_clang)
+      message(FATAL_ERROR "OpenCL C compilation on macOS needs a clang with the SPIR-V backend")
+    endif()
+    set(compile "${conformance_opencl_host_clang}" -target spirv64 -x cl -cl-std=CL3.0
+      ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}")
+    set(${compile_output} "${compile}" PARENT_SCOPE)
+    return()
+  endif()
   if(backend STREQUAL "hsa")
     if(NOT architecture)
       message(FATAL_ERROR "An AMDGPU architecture is required for OpenCL C compilation")
@@ -410,21 +421,10 @@ function(conformance_opencl_commands backend architecture source output compile_
       ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}")
     set(translate)
   elseif(backend STREQUAL "opencl")
-    if(APPLE)
-      find_program(conformance_opencl_host_clang NAMES clang
-        HINTS /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin)
-      if(NOT conformance_opencl_host_clang)
-        message(FATAL_ERROR "OpenCL C compilation on macOS needs a clang with the SPIR-V backend")
-      endif()
-      set(compile "${conformance_opencl_host_clang}" -target spirv64 -x cl -cl-std=CL3.0
-        ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}")
-      set(translate)
-    else()
-      set(compiler /opt/intel/oneapi/compiler/latest/bin/compiler)
-      set(compile "${compiler}/clang" -cc1 -triple spir64 -cl-std=CL2.0
-        -finclude-default-header -emit-llvm-bc ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}.bc")
-      set(translate "${compiler}/llvm-spirv" "${output}.bc" -o "${output}")
-    endif()
+    set(compiler /opt/intel/oneapi/compiler/latest/bin/compiler)
+    set(compile "${compiler}/clang" -cc1 -triple spir64 -cl-std=CL2.0
+      -finclude-default-header -emit-llvm-bc ${opencl_UNPARSED_ARGUMENTS} "${source}" -o "${output}.bc")
+    set(translate "${compiler}/llvm-spirv" "${output}.bc" -o "${output}")
   else()
     message(FATAL_ERROR "Unsupported OpenCL C toolchain: ${backend}")
   endif()
