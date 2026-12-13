@@ -317,23 +317,15 @@ private[spirv] final class VulkanFacts private (
           consecutive(location, component, count * (if (width == 64) 2 else 1), out)
         case SPIRVType.Matrix(column, count) =>
           val span = locationSpan(column)
-          if (span > 0) {
-            var index = 0L
-            while (index < count && out.length < interfaceSlotLimit) {
-              addSlots(column, location + index * span, 0L, out, budget - 1)
-              index += 1
-            }
-          }
+          if (span > 0)
+            boundedIndices(count).foreach(index => addSlots(column, location + index * span, 0L, out, budget - 1))
         case SPIRVType.Array(element, lengthId) =>
           constant(lengthId).foreach { length =>
             val span = locationSpan(element)
-            if (span > 0) {
-              var index = 0L
-              while (index < length && out.length < interfaceSlotLimit) {
+            if (span > 0)
+              boundedIndices(length).foreach(index =>
                 addSlots(element, location + index * span, component, out, budget - 1)
-                index += 1
-              }
-            }
+              )
           }
         case SPIRVType.Struct(members) =>
           val _ = members.foldLeft(location) { (current, member) =>
@@ -344,18 +336,19 @@ private[spirv] final class VulkanFacts private (
         case _ =>
       }
 
+  private def boundedIndices(count: Long): IndexedSeq[Long] = {
+    val bound = math.min(math.max(count, 0L), math.max(interfaceSlotLimit, 0L))
+    0L until bound
+  }
+
   private def consecutive(
       location: Long,
       component: Long,
       count: Long,
       out: mutable.ArrayBuffer[(Long, Long)]
-  ): Unit = {
-    var index = 0L
-    while (index < count && out.length < interfaceSlotLimit) {
-      val position = location * 4 + component + index
-      out += ((position / 4, position % 4))
-      index += 1
-    }
+  ): Unit = boundedIndices(count).foreach { index =>
+    val position = location * 4 + component + index
+    out += ((position / 4, position % 4))
   }
 
   def decorationsInTypeGraph(variable: VulkanFacts.Variable): Vec[VulkanFacts.TypeDecoration] = {
