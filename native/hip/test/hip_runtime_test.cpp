@@ -1471,19 +1471,14 @@ TEST_CASE("HIP managed variable registration shares one address between host and
 
   const void *const managedSymbol = managed;
   void *address = nullptr;
-  REQUIRE((hipGetSymbolAddress(&address, managedSymbol) == hipSuccess));
-  CHECK((address == managed));
+  CHECK((hipGetSymbolAddress(&address, managedSymbol) == hipErrorInvalidSymbol));
   size_t size = 0;
-  REQUIRE((hipGetSymbolSize(&size, managedSymbol) == hipSuccess));
-  CHECK((size == initial.size()));
-
-  static_cast<uint8_t *>(managed)[0] = 42;
+  CHECK((hipGetSymbolSize(&size, managedSymbol) == hipErrorInvalidSymbol));
   uint8_t copied = 0;
-  REQUIRE((hipMemcpyFromSymbol(&copied, managedSymbol, sizeof(copied), 0, hipMemcpyDeviceToHost) == hipSuccess));
-  CHECK((copied == 42));
+  CHECK((hipMemcpyFromSymbol(&copied, managedSymbol, sizeof(copied), 0, hipMemcpyDeviceToHost) == hipErrorInvalidSymbol));
   const uint8_t source = 9;
-  REQUIRE((hipMemcpyToSymbol(managedSymbol, &source, sizeof(source), 1, hipMemcpyHostToDevice) == hipSuccess));
-  CHECK((static_cast<uint8_t *>(managed)[1] == 9));
+  CHECK((hipMemcpyToSymbol(managedSymbol, &source, sizeof(source), 1, hipMemcpyHostToDevice) == hipErrorInvalidSymbol));
+  CHECK((static_cast<uint8_t *>(managed)[0] == initial[0]));
   fixture.checkGlobalBindings();
   __hipUnregisterFatBinary(token);
 }

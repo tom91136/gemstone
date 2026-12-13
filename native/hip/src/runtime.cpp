@@ -233,7 +233,6 @@ struct Variable {
   std::string deviceName;
   size_t size = 0;
   std::shared_ptr<Module> module;
-  bool managed = false;
 };
 
 struct ModuleInstance {
@@ -1864,7 +1863,6 @@ static hipError_t copySymbol(const void *symbol, const void *source, size_t size
   if ((!symbol || !source) && size != 0) return remember(hipErrorInvalidValue);
   std::shared_ptr<Module> module;
   std::string deviceName;
-  bool managed = false;
   {
     std::scoped_lock const guard(state().lock);
     const auto found = state().variables.find(symbol);
@@ -1873,9 +1871,7 @@ static hipError_t copySymbol(const void *symbol, const void *source, size_t size
     if (size != 0) std::memcpy(static_cast<unsigned char *>(found->second.host) + offset, source, size);
     module = found->second.module;
     deviceName = found->second.deviceName;
-    managed = found->second.managed;
   }
-  if (managed) return remember(hipSuccess);
   if (!ensureModuleLoaded(module, currentDevice)) return remember(hipErrorInvalidImage);
   hsa_executable_t executable{};
   {
@@ -1890,7 +1886,6 @@ static hipError_t copySymbol(const void *symbol, const void *source, size_t size
 static hipError_t deviceVariable(const void *symbol, void **address, size_t *size) {
   std::shared_ptr<Module> module;
   std::string deviceName;
-  bool managed = false;
   {
     std::scoped_lock const guard(state().lock);
     const auto found = state().variables.find(symbol);
@@ -1898,10 +1893,7 @@ static hipError_t deviceVariable(const void *symbol, void **address, size_t *siz
     module = found->second.module;
     deviceName = found->second.deviceName;
     *size = found->second.size;
-    managed = found->second.managed;
-    if (managed) *address = found->second.host;
   }
-  if (managed) return hipSuccess;
   if (!ensureInitialised()) return hipErrorNoDevice;
   if (!ensureModuleLoaded(module, currentDevice)) return hipErrorInvalidImage;
   hsa_executable_t executable{};
@@ -2988,12 +2980,6 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void 
     const auto &instance = module->instances[static_cast<size_t>(currentDevice)];
     if (instance.executable.handle != 0) (void)gemstone_hsa_executable_write_global(instance.executable, name, &host, sizeof(host), 0);
   }
-  auto &runtime = state();
-  std::scoped_lock const guard(runtime.lock);
-  const auto [iterator, inserted] =
-      runtime.variables.insert_or_assign(host, Variable{.host = host, .deviceName = name, .size = size, .module = module, .managed = true});
-  (void)iterator;
-  if (inserted) module->variables.push_back(host);
 }
 
 extern "C" GEMSTONE_PUBLIC_API void __hipUnregisterFatBinary(void **modules) {
