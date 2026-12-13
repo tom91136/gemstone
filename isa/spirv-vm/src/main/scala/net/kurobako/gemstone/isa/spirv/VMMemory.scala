@@ -416,9 +416,6 @@ private object VMMemory {
     def read(pointer: Pointer, size: Int >= 0): AddressSpace.ReadResult[Array[Byte]] =
       read(pointer, size, None)
 
-    /** Reads `size` bytes at `pointer`, reporting the access in `reached` rather than the space its pointer's storage
-      * class names: a buffer the program hands the VM is not a parameter block, whatever class its pointer carries.
-      */
     def read(pointer: Pointer, size: Int >= 0, reached: Space): AddressSpace.ReadResult[Array[Byte]] =
       read(pointer, size, Some(reached))
 

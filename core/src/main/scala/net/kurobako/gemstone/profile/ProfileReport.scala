@@ -18,8 +18,7 @@ import net.kurobako.gemstone.vm.LaunchObserver.*
   * `registerPressure` (`peak`, `mean`, `unit`), and where the stream carries a schedule it adds `plannedCycles` and
   * `plannedCyclesSource`. Each `instruction` line repeats the counters with `record`, `index`, `kernel`, `text`,
   * `findings`, `function` and `address` where the stream has them, and `cost` (`cycles`, `bound`, `path`, `binds`,
-  * `floor`, `source`, and `dramIfMissed` when a miss would reach DRAM) when the architecture can price it. The costs
-  * bound the VM's instruction stream, which for SPIR-V and PTX is IR rather than compiled code.
+  * `floor`, `source`, and `dramIfMissed` when a miss would reach DRAM) when the architecture can price it.
   */
 object ProfileReport {
   val Schema: Int = 4

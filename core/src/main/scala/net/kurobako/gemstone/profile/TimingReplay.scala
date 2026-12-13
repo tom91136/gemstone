@@ -52,7 +52,6 @@ object TimingReplay {
   case class Access(space: Space, kind: AccessKind, addresses: Vec[Long], bytes: Vec[Int], scalar: Boolean = false)
       derives CanEqual {
 
-    /** Whether every lane addressed the same place, which a uniform or constant path can broadcast. */
     def uniform: Boolean = addresses.forall(_ == addresses.headOption.getOrElse(0L))
   }
 

@@ -164,9 +164,6 @@ private object Op {
 private abstract class Op {
   def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit]
 
-  /** Whether the op only moves the interpreter through the module, so no hardware instruction issues for it: labels,
-    * merges and the lowering's effect-free ops.
-    */
   def structural: Boolean = false
 
   /** The fault lowering found, where the op only raises it. */

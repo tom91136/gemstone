@@ -312,6 +312,7 @@ class ArchitectureSuite extends Suite {
     assertMeasured(latency.l1.getOrElse(fail("no l1 latency")), 163.88)
     assertMeasured(latency.l2.getOrElse(fail("no l2 latency")), 297.55)
     assertMeasured(latency.dram, 664.08)
+    assertMeasured(latency.scalar, 61.7)
     assert(latency.dram.source.detail.contains("Radeon VII"), latency.dram.source.detail)
     assert(latency.dram.source.detail.startsWith("latency_tiers.hip"), latency.dram.source.detail)
   }
@@ -329,6 +330,7 @@ class ArchitectureSuite extends Suite {
     assertMeasured(latency.l1.getOrElse(fail("no l1 latency")), 124.75)
     assertMeasured(latency.l2.getOrElse(fail("no l2 latency")), 232.2)
     assertMeasured(latency.dram, 571.12)
+    assertMeasured(latency.scalar, 51.7)
     assert(latency.dram.source.detail.contains("RX 5500 XT"), latency.dram.source.detail)
   }
 
@@ -346,6 +348,7 @@ class ArchitectureSuite extends Suite {
     assertEquals(a.latency.l2.map(s => s.value -> s.source.kind), Some(297.55 -> "estimate"))
     assertEquals(a.latency.dram.value, 664.08)
     assertEquals(a.latency.dram.source.kind, "estimate")
+    assertEquals(a.latency.scalar.map(s => s.value -> s.source.kind), Some(61.7 -> "inherited"))
     assert(a.latency.dram.source.detail.contains("Radeon VII"), a.latency.dram.source.detail)
   }
 

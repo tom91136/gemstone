@@ -20,9 +20,6 @@ trait ArchitecturalState {
     */
   def begins: Boolean
 
-  /** Whether the instruction only moves the machine through its program, so hardware issues nothing for it: a label, a
-    * merge, or a declaration with no execution effect.
-    */
   def structural: Boolean = false
 
   /** The lanes the hardware issues together: a warp, a wave or a subgroup. */

@@ -38,7 +38,6 @@ object Profiler {
       count += 1
     }
 
-    /** Whether every lane of the request addressed the same place, which a uniform or constant path can broadcast. */
     def uniform: Boolean = {
       var at = 1
       while (at < count && addresses(at) == addresses(0)) at += 1

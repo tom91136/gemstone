@@ -105,8 +105,7 @@ object Architecture {
   }
 
   /** Load-to-use cycles of a dependent chain at each memory tier. A tier is absent when no source gives its cycles.
-    * `l2` and `dram` describe one named card; a sibling of that card carries an estimate naming it. `scalar` is the
-    * scalar cache in front of memory, which a wave-wide scalar load reads.
+    * `l2` and `dram` describe one named card; a sibling of that card carries an estimate naming it.
     */
   case class Latency(
       shared: Sourced[Double],
@@ -1053,6 +1052,14 @@ object Architecture {
     "HIP 7.1.52802, clang 20.0.0.rocm"
   )
 
+  private val radeonViiScalar = Source.Probed(
+    "chain_sload, dependent s_load chain over a 2 KiB constant working set, 16 unrolled hops per back-edge, min of " +
+      "five launches of 1024 and 2048 hops (lane T421's probe, 2026-12-12)",
+    "AMD Radeon VII, gfx906",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.1.52802, clang 20.0.0.rocm"
+  )
+
   val gfx906: Architecture = Architecture(
     "gfx906",
     Global(Sourced(64, gcnSectors), Sourced(64, gcnSectors)),
@@ -1079,7 +1086,8 @@ object Architecture {
       Sourced(60.0, radeonViiLatency),
       Some(Sourced(163.88, radeonViiLatency)),
       Some(Sourced(297.55, radeonViiLatency)),
-      Sourced(664.08, radeonViiLatency)
+      Sourced(664.08, radeonViiLatency),
+      Some(Sourced(61.7, radeonViiScalar))
     ),
     pipeLatency = Map(
       Pipe.Fma  -> Sourced(7, radeonViiChain),
@@ -1561,6 +1569,14 @@ object Architecture {
     "HIP 7.1.52802, clang 20.0.0.rocm"
   )
 
+  private val rx5500Scalar = Source.Probed(
+    "chain_sload, dependent s_load chain over a 2 KiB constant working set, 16 unrolled hops per back-edge, min of " +
+      "five launches of 1024 and 2048 hops (lane T421's probe, 2026-12-12)",
+    "AMD Radeon RX 5500 XT, gfx1012",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.1.52802, clang 20.0.0.rocm"
+  )
+
   val gfx1012: Architecture =
     rdna1("gfx1012")
       .on(Card("Radeon RX 5500 XT", 128, 2048L, Some(224.0), Some(22), Some(1845)))
@@ -1569,7 +1585,8 @@ object Architecture {
           Sourced(52.08, rx5500Latency),
           Some(Sourced(124.75, rx5500Latency)),
           Some(Sourced(232.2, rx5500Latency)),
-          Sourced(571.12, rx5500Latency)
+          Sourced(571.12, rx5500Latency),
+          Some(Sourced(51.7, rx5500Scalar))
         ),
         pipeLatency = Map(
           Pipe.Fma  -> Sourced(7, rx5500Chain),

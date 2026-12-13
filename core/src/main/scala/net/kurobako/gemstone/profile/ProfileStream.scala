@@ -31,7 +31,7 @@ object ProfileStream {
   case class Graph(kernel: String, controlFlow: ControlFlowGraph, offsets: Vec[Long])
 
   /** One issue: `unit` of `workgroup` ran `instruction` for `lanes`, indices within the workgroup, and `begins` as
-    * [[ArchitecturalState.begins]]. `structural` marks an issue that produces no hardware instruction.
+    * [[ArchitecturalState.begins]].
     */
   case class Issue(
       issued: Long,
