@@ -44,6 +44,8 @@ private object VMLowering {
   def memoryPoints(program: VMProgram): Array[Boolean] =
     Array.tabulate(program.module.instructions.size)(pc => isMemoryPoint(program.module.instructions(pc).opcode))
 
+  def everyPoint(program: VMProgram): Array[Boolean] = Array.fill(program.module.instructions.size)(true)
+
   private val memoryPrefixes = Seq(
     "OpAtomic",
     "OpImageSample",

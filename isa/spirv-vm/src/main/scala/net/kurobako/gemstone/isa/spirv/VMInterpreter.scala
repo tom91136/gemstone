@@ -433,7 +433,9 @@ private object VMInterpreter {
     val subgroup   = program.subgroupSizes.get(function.id).fold(
       if (program.vulkan) 32 else math.max(1, math.min(32, totalLocal))
     )(_.raw)
-    val enqueuedSubgroups    = (totalLocal.toLong + subgroup.toLong - 1L) / subgroup.toLong
+    val enqueuedSubgroups = (totalLocal.toLong + subgroup.toLong - 1L) / subgroup.toLong
+    val inStep            =
+      program.subgroupSizes.contains(function.id) && subgroup > 1 && totalLocal > 1 && !context.schedule.seeded
     val hasStaticCollectives = program.collectiveFunctions.contains(function.id)
     val hasCollectives       = hasStaticCollectives || memory.defersHostReads
     val parallel             = workgroups.shouldParallel(geometry.groupTotal, geometry.groupVolume.widen[Long >= 0])
@@ -448,9 +450,10 @@ private object VMInterpreter {
     }
 
     // A seeded workgroup's invocations and state persist between slices so launches can interleave groups.
-    class GroupRun(group: Coordinates, groupState: MemoryState, reuse: Reuse) {
+    class GroupRun(group: Coordinates, groupState: MemoryState, reuse: Reuse, inStep: Boolean = false) {
       private var executions               = mutable.ArrayBuffer.empty[InvocationState]
       private val schedule                 = context.schedule.forWorkgroup(group)
+      private val switchPoints             = if (inStep) VMLowering.everyPoint(program) else program.memoryPoints
       private var started                  = false
       private var complete                 = false
       private var order: Array[Int] | Null = null
@@ -461,7 +464,7 @@ private object VMInterpreter {
           started = true
           prepareGroup(group, groupState, reuse, deferExecution = true).map { prepared =>
             executions = prepared
-            if (!(schedule eq ConcurrencySchedule.Fixed)) order = Array.ofDim[Int](executions.size)
+            if (!(schedule eq ConcurrencySchedule.Fixed) || inStep) order = Array.ofDim[Int](executions.size)
             if (!executions.exists(!_.completed)) {
               complete = true
               retire(groupState)
@@ -484,7 +487,8 @@ private object VMInterpreter {
             control,
             schedule,
             order,
-            program.memoryPoints
+            switchPoints,
+            inStep
           ).map { progressed =>
             if (!executions.exists(!_.completed)) {
               complete = true
@@ -682,6 +686,16 @@ private object VMInterpreter {
     )))
     val result =
       if (context.schedule.seeded) runSeeded()
+      else if (inStep)
+        Dispatch.forEachGroup(geometry, workgroups) { (_, group, _) =>
+          val stepped =
+            GroupRun(group, MemoryState(storage, timeline.observer.orNull), Reuse(totalLocal), inStep = true)
+          stepped.start().flatMap { _ =>
+            var outcome: Either[Fault, Unit] = Right(())
+            while (outcome.isRight && !stepped.finished) outcome = stepped.step().map(_ => ())
+            outcome
+          }
+        }
       else
         Dispatch.forEachGroup(geometry, workgroups) { (_, group, _) =>
           if (parallel) runGroup(group, MemoryState(storage, timeline.observer.orNull), Reuse(totalLocal))
@@ -889,7 +903,8 @@ private object VMInterpreter {
       control: TaskControl,
       schedule: ConcurrencySchedule,
       order: Array[Int] | Null,
-      switching: Array[Boolean]
+      switching: Array[Boolean],
+      stepping: Boolean
   ): Either[Fault, Boolean] = {
     var progressed = false
     var budget     = SliceCharges
@@ -926,7 +941,33 @@ private object VMInterpreter {
           index += 1
         }
         if (count == 0) picks = order.length
-        else {
+        else if (stepping) {
+          var lowest = executions(ordering(0)).pc
+          var at     = 1
+          while (at < count) {
+            val pc = executions(ordering(at)).pc
+            if (pc < lowest) lowest = pc
+            at += 1
+          }
+          var turn = 0
+          while (turn < count) {
+            val execution = executions(ordering(turn))
+            if (
+              execution.pc == lowest && !execution.completed && execution.suspended.isEmpty &&
+              execution.quadRequest.isEmpty && execution.reconvergenceJoin.isEmpty
+            ) {
+              progressed = true
+              val before = execution.issued
+              resumeInvocation(program, ops, execution, control, budget, switching) match {
+                case Left(error) => return Left(located(error, timeline, execution))
+                case Right(())   => ()
+              }
+              budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
+              picks += 1
+            }
+            turn += 1
+          }
+        } else {
           val chosen    = ordering(schedule.pick(ordering, count))
           val execution = executions(chosen)
           progressed = true
