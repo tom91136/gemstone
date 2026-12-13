@@ -131,6 +131,7 @@ enum Predicate derives CanEqual {
       pointer: Boolean
   )
   case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
+  case ImageCoordinateAtLeast(imageIndex: Int, extra: Int)
   case ComponentOfImage(valueIndex: Int, imageIndex: Int)
   case ImageOfResult(imageIndex: Int)
   case Pointer(storageClasses: Vec[Long], pointeeClasses: Vec[TypeClass])
@@ -218,6 +219,9 @@ enum Predicate derives CanEqual {
       val component = if (integer) "integer" else "floating-point"
       val more      = if (extra > 0) s" plus $extra" else ""
       s"a scalar or vector of $component type covering the dimensions of operand $imageIndex$more"
+    case ImageCoordinateAtLeast(imageIndex, extra) =>
+      val more = if (extra > 0) s" plus $extra" else ""
+      s"a scalar or vector covering at least the dimensions of operand $imageIndex$more"
     case ImageOfResult(imageIndex) =>
       s"an OpTypeSampledImage whose Image Type is the Result Type of operand $imageIndex"
     case Pointer(storageClasses, pointeeClasses) =>

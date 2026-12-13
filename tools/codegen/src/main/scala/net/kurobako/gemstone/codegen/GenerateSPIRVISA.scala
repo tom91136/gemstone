@@ -1322,6 +1322,8 @@ object GenerateSPIRVISA {
           s"${Emission.collection("Vec", arrayed.map(value => s"${value}L"))}, $pointer)"
       case SPIRVRules.Predicate.ImageCoordinate(imageIndex, integer, extra) =>
         s"Predicate.ImageCoordinate(imageIndex = $imageIndex, integer = $integer, extra = $extra)"
+      case SPIRVRules.Predicate.ImageCoordinateAtLeast(imageIndex, extra) =>
+        s"Predicate.ImageCoordinateAtLeast(imageIndex = $imageIndex, extra = $extra)"
       case SPIRVRules.Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         s"Predicate.ComponentOfImage(valueIndex = $valueIndex, imageIndex = $imageIndex)"
       case SPIRVRules.Predicate.ImageOfResult(imageIndex)               => s"Predicate.ImageOfResult($imageIndex)"

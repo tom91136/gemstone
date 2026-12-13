@@ -407,6 +407,16 @@ object RuleCheck {
           }
           truth(classOk && shapeCount(coordinate) == dimensionComponents(image) + extra)
         }
+      case Predicate.ImageCoordinateAtLeast(imageIndex, extra) =>
+        val coordinate = denotedType(facts, instruction.operands(position))
+        val image      = operandImage(facts, instruction, imageIndex)
+        if (coordinate == SPIRVType.Unknown || image == null) Truth.Unknown
+        else
+          shapeComponent(facts, coordinate) match {
+            case SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
+              truth(shapeCount(coordinate) >= dimensionComponents(image) + extra)
+            case _ => Truth.Unknown
+          }
       case Predicate.ComponentOfImage(valueIndex, imageIndex) =>
         val value =
           if (valueIndex < 0) resultType(facts, instruction)

@@ -113,6 +113,7 @@ object SPIRVRules {
         pointer: Boolean
     )
     case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
+    case ImageCoordinateAtLeast(imageIndex: Int, extra: Int)
     case ComponentOfImage(valueIndex: Int, imageIndex: Int)
     case ImageOfResult(imageIndex: Int)
     case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])
