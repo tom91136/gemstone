@@ -24,8 +24,17 @@ private[spirv] object StructureCheck {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def layout(module: Module): Vec[RuleViolation] = {
-    val result        = Vec.newBuilder[RuleViolation]
-    val instructions  = module.instructions
+    val result          = Vec.newBuilder[RuleViolation]
+    val instructions    = module.instructions
+    val nonSemanticSets = instructions.collect {
+      case Instruction.ExtInstImport(dest, name) if LiteralString.decode(name.words).startsWith("NonSemantic.") =>
+        Operand.id(dest)
+    }.toSet
+    def nonSemantic(instruction: Instruction): Boolean = instruction match {
+      case Instruction.ExtInst(_, _, set, _, _)                   => nonSemanticSets.contains(Operand.id(set))
+      case Instruction.ExtInstWithForwardRefsKHR(_, _, set, _, _) => nonSemanticSets.contains(Operand.id(set))
+      case _                                                      => false
+    }
     var index         = 0
     var section       = Section.Capabilities.ordinal
     var inFunction    = false
@@ -38,7 +47,9 @@ private[spirv] object StructureCheck {
       val name                                        = instruction.opcode.raw
       def report(rule: String, message: String): Unit =
         result += RuleViolation(index, rule, layoutSource, detail(message))
-      if (inGraph) {
+      if (nonSemantic(instruction)) {
+        ()
+      } else if (inGraph) {
         if (opcode == Instruction.Definition.GraphEndARM.opcodeNumber.toInt) inGraph = false
       } else if (opcode == Instruction.Definition.Function.opcodeNumber.toInt) {
         if (inFunction) report("L0.layout.function", s"$name cannot be declared in a function body")

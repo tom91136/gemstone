@@ -323,4 +323,26 @@ class StructureSuite extends Suite {
       )
     )
   }
+
+  test("a non-semantic extended instruction may follow the functions") {
+    accepted(
+      moduleOf(
+        Seq(
+          "OpCapability Shader",
+          """OpExtension "SPV_KHR_non_semantic_info"""",
+          """%nonsem = OpExtInstImport "NonSemantic.Testing.Set"""",
+          "OpMemoryModel Logical GLSL450",
+          """OpEntryPoint GLCompute %main "main"""",
+          "OpExecutionMode %main LocalSize 1 1 1",
+          "%void = OpTypeVoid",
+          "%fn = OpTypeFunction %void",
+          "%main = OpFunction %void None %fn",
+          "%entry = OpLabel",
+          "OpReturn",
+          "OpFunctionEnd",
+          "%info = OpExtInst %void %nonsem 1"
+        )
+      )
+    )
+  }
 }
