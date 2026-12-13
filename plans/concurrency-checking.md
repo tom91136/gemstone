@@ -148,8 +148,9 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
   `cuda-sass/sm_89` the same nine were stable too, but the wider unified spec set exposed
   `atomics/cuda/integer-operations`: `fixed` and `pct:5:2` pass, `random:1` reads 8057, `random:2` reads 9142, and
   `random:3` reads 8247 for the shared `atomicAdd` counter of block 0 against 8256, with no race reported.
-  `cuda-ptx/sm_89` passes all three schedules, so the defect is in the SASS interpreter's seeded path. Add the case
-  to the bounded workload now that it is fixed in `8e73600f1` (a pinned run-ahead cohort in seeded schedules).
+  `cuda-ptx/sm_89` passes all three schedules, so the defect is in the SASS interpreter's seeded path. The case is in
+  the bounded workload since T466, fixed in `8e73600f1` (a pinned run-ahead cohort in seeded schedules), and passes
+  there on `cuda-sass/sm_89` under `fixed`, `random:1`, `random:2`, `random:3`, and `pct:5:2`.
 - The full `seeded-unified` run (1009 cases) found a second seeded defect: the two big-index thrust tests exhaust
   the server heap in the seeded interpreter, which allocates a block per workgroup (`Vec.tabulate(total)`), because
   a 2^30-element launch has 4,194,304 workgroups. The server throws `OutOfMemoryError` and every later launch in that
