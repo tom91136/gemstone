@@ -217,10 +217,12 @@ object NativeBoundary {
     val includes = (macros ++ policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
 
     val labels = definitions.filterNot(signature => policy.renamed.contains(signature.name)).map(signature =>
-      signature.declaration(signature.name, " __asm__(GEMSTONE_ASM_LABEL(\"" + implName(signature.exported) + "\"));")
+      signature.declaration(signature.name, " __asm__(GEMSTONE_ASM_PREFIX \"" + implName(signature.exported) + "\");")
     )
     val names =
       s"""#pragma once
+         |
+         |#include <gemstone/export.h>
          |
          |$includes
          |
@@ -233,17 +235,17 @@ object NativeBoundary {
     val declarations = definitions.map(signature =>
       signature.declaration(
         boundaryName(signature.exported),
-        " noexcept __asm__(GEMSTONE_ASM_LABEL(" + (if (signature.libc) "GEMSTONE_LIBC_PREFIX " else "") + "\"" +
-          signature.exported + "\")) GEMSTONE_PUBLIC_API;"
+        " noexcept __asm__(GEMSTONE_ASM_PREFIX " + (if (signature.libc) "GEMSTONE_LIBC_PREFIX " else "") + "\"" +
+          signature.exported + "\") GEMSTONE_PUBLIC_API;"
       )
     ) ++ policy.aliases.map { (alias, target) =>
       if (driverCalls.contains(alias))
         signatures(target).declaration(
           boundaryName(alias),
-          " noexcept __asm__(GEMSTONE_ASM_LABEL(\"" + alias + "\")) GEMSTONE_PUBLIC_API;"
+          " noexcept __asm__(GEMSTONE_ASM_PREFIX \"" + alias + "\") GEMSTONE_PUBLIC_API;"
         )
       else
-        s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(GEMSTONE_ASM_LABEL(\"$alias\")) GEMSTONE_PUBLIC_API;"
+        s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(GEMSTONE_ASM_PREFIX \"$alias\") GEMSTONE_PUBLIC_API;"
     }
     val libcPrefix =
       if (libcs) "\n\n#ifndef GEMSTONE_LIBC_PREFIX\n#define GEMSTONE_LIBC_PREFIX \"\"\n#endif" else ""
@@ -299,7 +301,7 @@ object NativeBoundary {
     val faultDefinitions = definitions.map { signature =>
       val fault = s"gemstone_fault_${signature.exported}"
       val label = if (signature.libc) "GEMSTONE_FAULT_LIBC_LABEL" else "GEMSTONE_FAULT_LABEL"
-      signature.declaration(fault, s" __asm__(GEMSTONE_ASM_LABEL($label \"" + signature.exported + "\"));") + "\n" +
+      signature.declaration(fault, s" __asm__(GEMSTONE_ASM_PREFIX $label \"" + signature.exported + "\");") + "\n" +
         signature.declaration(fault, " { gemstone::fault::raise(); }")
     }
     val faultLibc =

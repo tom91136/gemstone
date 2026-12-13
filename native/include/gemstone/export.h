@@ -8,8 +8,8 @@
   #define GEMSTONE_INTERNAL_API
 #endif
 
-#if defined(__APPLE__)
-  #define GEMSTONE_ASM_LABEL(name) "_" name
+#ifdef __APPLE__
+  #define GEMSTONE_ASM_PREFIX "_"
 #else
-  #define GEMSTONE_ASM_LABEL(name) name
+  #define GEMSTONE_ASM_PREFIX ""
 #endif
