@@ -6,27 +6,34 @@ import java.util.concurrent.atomic.AtomicReference
 import scala.concurrent.duration.*
 
 class TestingSuite extends Suite {
+  private def shellExecutable: String = if (host.windows) "powershell" else "/bin/sh"
+
+  private def shell(script: String): Seq[String] =
+    if (host.windows) Seq(shellExecutable, "-NoProfile", "-NonInteractive", "-Command", script)
+    else Seq(shellExecutable, "-c", script)
+
   test("processes keep exit status, both streams, environment changes and working directory") {
     files.temporary { root =>
-      val result = process.run(
-        Seq("/bin/sh", "-c", "printf '%s:%s:<%s>' \"$SET\" \"$PWD\" \"$HOME\"; printf 'diagnostic' >&2; exit 7"),
-        root,
-        Map("SET" -> "hello"),
-        Set("HOME"),
-        5.seconds
-      )
+      val script =
+        if (host.windows)
+          "[Console]::Out.Write(\"$env:SET`:$($PWD.Path):<$env:HOME>\"); " +
+            "[Console]::Error.Write('diagnostic'); exit 7"
+        else "printf '%s:%s:<%s>' \"$SET\" \"$PWD\" \"$HOME\"; printf 'diagnostic' >&2; exit 7"
+      val result = process.run(shell(script), root, Map("SET" -> "hello"), Set("HOME"), 5.seconds)
       assertEquals((result.exit, result.stdout, result.stderr), (7, s"hello:$root:<>", "diagnostic"))
     }
   }
 
   test("timeouts terminate the process and NUL arguments are rejected before starting one") {
     files.temporary { root =>
-      val result =
-        process.run(Seq("/bin/sh", "-c", "printf 'started'; exec sleep 30"), root, Map.empty, Set.empty, 1.second)
+      val script =
+        if (host.windows) "[Console]::Out.Write('started'); [Console]::Out.Flush(); Start-Sleep -Seconds 30"
+        else "printf 'started'; exec sleep 30"
+      val result = process.run(shell(script), root, Map.empty, Set.empty, 1.second)
       assertEquals((result.exit, result.stdout), (-1, "started"))
       assert(result.stderr.contains("timed out"), result.stderr)
       val _ = intercept[IllegalArgumentException](
-        process.run(Seq("/bin/sh", "bad\u0000argument"), root, Map.empty, Set.empty, 5.seconds)
+        process.run(Seq(shellExecutable, "bad\u0000argument"), root, Map.empty, Set.empty, 5.seconds)
       )
     }
   }
