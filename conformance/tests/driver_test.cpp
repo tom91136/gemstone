@@ -562,6 +562,7 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
       {"python_cupy", "interpreters-cupy"},
       {"python_amdsmi", ""},
       {"python_torch", "interpreters-torch"},
+      {"python_torch_amd", ""},
       {"julia_babelstream_cuda", ""},
       {"julia_tests_cuda", ""},
       {"julia_babelstream_amdgpu", ""},

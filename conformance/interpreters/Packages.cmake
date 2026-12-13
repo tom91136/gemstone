@@ -36,7 +36,7 @@ set(conformance_interpreter_package_triton-amd_language python)
 set(conformance_interpreter_package_triton-amd_backend hip)
 set(conformance_interpreter_package_triton-amd_environment python/requirements-triton-amd.txt)
 set(conformance_interpreter_package_triton-amd_python_directory "cpython-${conformance_python_release}")
-set(conformance_interpreter_package_triton-amd_programs python_triton_amd)
+set(conformance_interpreter_package_triton-amd_programs python_triton_amd python_torch_amd)
 set(conformance_interpreter_package_triton-amd_no_dependencies 1)
 set(conformance_interpreter_package_triton-amd_tests ${conformance_interpreter_package_triton_tests})
 set(conformance_interpreter_package_amdsmi_language python)
@@ -125,6 +125,9 @@ set(conformance_interpreter_program_julia_tests_oneapi_timeout ${conformance_jul
 
 set(conformance_interpreter_program_python_torch_script python/torch_cases.py)
 set(conformance_interpreter_program_python_torch_timeout 1800)
+set(conformance_interpreter_program_python_torch_amd_script python/torch_cases.py)
+set(conformance_interpreter_program_python_torch_amd_arguments amd)
+set(conformance_interpreter_program_python_torch_amd_timeout 1800)
 
 # Programs are listed in the order their cases run: an inventory first, then the benchmark, then package suites.
 set(conformance_interpreter_programs
@@ -132,7 +135,7 @@ set(conformance_interpreter_programs
   julia_babelstream_cuda julia_tests_cuda
   julia_babelstream_amdgpu julia_tests_amdgpu
   julia_babelstream_oneapi julia_tests_oneapi
-  python_torch)
+  python_torch python_torch_amd)
 
 function(conformance_interpreter_package_of_program program output)
   foreach(package IN LISTS conformance_interpreter_packages)

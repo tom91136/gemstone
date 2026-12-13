@@ -1,8 +1,11 @@
 # Triton 3.9.0 on the AMD backend with a ROCm PyTorch build. Triton's AMD driver reports itself active
-# only under a ROCm torch (torch.version.hip), and the driver queries the device through torch.cuda.
+# only under a ROCm torch (torch.version.hip), and the driver queries the device through torch.cuda. The
+# same environment runs the ROCm PyTorch cases (python_torch_amd), so it also carries psutil and
+# expecttest, which the vendored CUDA test module and torch's test internals import.
 # Installed with --require-hashes --only-binary=:all: and --no-deps (the dependency set is listed here),
 # into the environment cache.
 --extra-index-url https://download.pytorch.org/whl/rocm7.1
+expecttest==0.3.0 --hash=sha256:60f88103086e1754240b42175f622be83b6ffeac419434691ee5a5be819d0544
 filelock==4.5.0 --hash=sha256:a8ddb01559ffd4c9c946fca85ab44e6f02510d6274b95a6a6c465644b953fa36
 fsspec==2026.9.0 --hash=sha256:8dd6e646e99ea382bd85f97a45e6b526a442d79423a7dc673f1e2756d05fcb5f
 iniconfig==2.3.1 --hash=sha256:9121e2c1fdb355232495be3194c8dfe87ccc2d5dee45947b78e68f499790d7a7
@@ -13,6 +16,7 @@ networkx==3.7 --hash=sha256:e3fd2c13a7814cee3746340d8d7f8598a67f16a58bf47fb7f879
 numpy==2.4.6 --hash=sha256:90f9849678c75fe7afa2d348ac842c168b0a4d3d61919687216dfc547976d853
 packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2
 pluggy==1.7.0 --hash=sha256:7dd7b0d8832ba3cb632c306926ded123429211b83641b35dc5c41ad2d34f9bec
+psutil==7.2.2 --hash=sha256:076a2d2f923fd4821644f5ba89f059523da90dc9014e85f8e45a5774ca5bc6f9
 pygments==2.21.0 --hash=sha256:2363c69b61c4a97c838da3b130dcd6468f4848992b21a82f2a63ec34377137d9
 pytest==9.0.1 --hash=sha256:67be0030d194df2dfa7b556f2e56fb3c3315bd5c8822c6951162b92b32ce7dad
 setuptools==84.2.1 --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2

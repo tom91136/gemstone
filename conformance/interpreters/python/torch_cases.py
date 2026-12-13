@@ -2,10 +2,11 @@
 
 The program speaks the conformance `cases` protocol: --list prints one case per line, --case runs one of them.
 Cases are a driver entry-point inventory, small forward/backward, torch.compile and kernel programs, and the
-CUDA test module of the same PyTorch release. Every failure prints a conformance-classification
-marker derived from its output. Upstream test cases list `test_cuda` as their batch group, and --batch runs the
-cases named in a file in one process, bracketing each with conformance-case-begin and conformance-case-end
-markers.
+CUDA test module of the same PyTorch release. The backend argument selects the driver library, the test module
+release and the entry points it inventories: a ROCm build of PyTorch calls its HIP device `cuda`, so the same
+programs run on both. Every failure prints a conformance-classification marker derived from its output.
+Upstream test cases list `test_cuda` as their batch group, and --batch runs the cases named in a file in one
+process, bracketing each with conformance-case-begin and conformance-case-end markers.
 """
 
 import argparse
@@ -20,7 +21,11 @@ import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 TEST_MODULE = "test_cuda"
-TEST_FILE = os.path.join(HERE, "torch-tests", TEST_MODULE + ".py")
+BACKENDS = {
+    "cuda": {"library": "libcuda.so.1", "prefix": "cu", "runtime": "cuda", "test_directory": "torch-tests"},
+    "amd": {"library": "libamdhip64.so", "prefix": "hip", "runtime": "hip", "test_directory": "torch-amd-tests"},
+}
+BACKEND = "cuda"
 SKIP_STATUS = 4
 
 EMULATOR_ERRORS = (
@@ -38,6 +43,7 @@ MISSING_ENTRY = (
     re.compile(r"CUDA_ERROR_NOT_FOUND"),
     re.compile(r"SYMBOL_NOT_FOUND"),
     re.compile(r"undefined symbol: cu"),
+    re.compile(r"undefined symbol: hip"),
 )
 PACKAGE_MISMATCH = (
     re.compile(r"Torch not compiled with CUDA enabled"),
@@ -102,22 +108,30 @@ def elf_dynamic_symbols(path):
 def driver_entry_points():
     import torch
 
+    prefix = BACKENDS[BACKEND]["prefix"]
     library_directory = os.path.join(os.path.dirname(torch.__file__), "lib")
     referenced = set()
     for name in sorted(os.listdir(library_directory)):
         if ".so" not in name:
             continue
         for symbol in elf_dynamic_symbols(os.path.join(library_directory, name)):
-            if re.match(r"^cu[A-Z]", symbol):
+            if re.match(rf"^{prefix}[A-Z]", symbol):
                 referenced.add(symbol)
     return sorted(referenced)
 
 
 def loaded_libraries():
-    patterns = re.compile(
-        r"(libcuda\.so|libnvidia|libcublas|libcudnn|libnvrtc|libcufft|libcurand|libcusparse|libcusolver"
-        r"|libnccl|libnvJitLink|libcupti|/torch/lib/libtorch|/torch/lib/libc10|/torch/lib/libtorch_cuda)"
-    )
+    common = r"/torch/lib/libtorch|/torch/lib/libc10"
+    patterns = {
+        "cuda": re.compile(
+            r"(libcuda\.so|libnvidia|libcublas|libcudnn|libnvrtc|libcufft|libcurand|libcusparse|libcusolver"
+            r"|libnccl|libnvJitLink|libcupti" + common + r"|/torch/lib/libtorch_cuda)"
+        ),
+        "amd": re.compile(
+            r"(libamdhip64|libamd_smi|libhsa-runtime64|librocblas|libhipblas|libhipfft|libhiprand|libhipsparse"
+            r"|libhipsolver|libmiopen|librocsparse|librocsolver|librccl|librocm_smi" + common + r")"
+        ),
+    }[BACKEND]
     libraries = set()
     with open("/proc/self/maps") as handle:
         for line in handle:
@@ -130,29 +144,46 @@ def loaded_libraries():
     return sorted(libraries)
 
 
+def preload_runtime():
+    directory = os.environ.get("GEMSTONE_NATIVE_DIR")
+    if not directory:
+        return
+    for name in ("libhsa-runtime64.so.1", "libamdhip64.so.7"):
+        path = os.path.join(directory, name)
+        if os.path.exists(path):
+            ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+
+
 def inventory():
     import torch
 
-    print(f"torch: {torch.__version__}, cuda {torch.version.cuda}")
+    backend = BACKENDS[BACKEND]
+    toolkit = torch.version.hip if BACKEND == "amd" else torch.version.cuda
+    print(f"torch: {torch.__version__}, {backend['runtime']} {toolkit}")
     if not torch.cuda.is_available():
         report("package mismatch")
         raise SystemExit("torch.cuda.is_available() is false")
     torch.cuda.init()
-    library = ctypes.CDLL("libcuda.so.1")
+    library = ctypes.CDLL(backend["library"])
     version = ctypes.c_int()
-    status = library.cuDriverGetVersion(ctypes.byref(version))
+    query_name = "hipRuntimeGetVersion" if BACKEND == "amd" else "cuDriverGetVersion"
+    status = getattr(library, query_name)(ctypes.byref(version))
     if status != 0:
         report("emulator defect")
-        raise SystemExit(f"cuDriverGetVersion failed: {status}")
-    print(f"libcuda: driver API {version.value}")
+        raise SystemExit(f"{query_name} failed: {status}")
+    print(f"{backend['library']}: driver API {version.value}")
     for name in loaded_libraries():
         print(f"loaded: {name}")
     referenced = driver_entry_points()
-    cufile = [name for name in referenced if name.startswith("cuFile")]
-    driver = [name for name in referenced if not name.startswith("cuFile")]
+    driver = referenced
+    cufile = []
+    if BACKEND == "cuda":
+        driver = [name for name in referenced if not name.startswith("cuFile")]
+        cufile = [name for name in referenced if name.startswith("cuFile")]
     missing = [name for name in driver if not hasattr(library, name)]
     print(f"driver entry points referenced by torch: {len(driver)}")
-    print(f"cuFile entry points referenced by torch: {len(cufile)}")
+    if cufile:
+        print(f"cuFile entry points referenced by torch: {len(cufile)}")
     print(f"missing driver entry points referenced by torch: {len(missing)}")
     for name in missing:
         print(f"  {name}")
@@ -350,10 +381,11 @@ OWN_CASES = {
 
 
 def load_test_module():
-    directory = os.path.dirname(TEST_FILE)
+    test_file = os.path.join(HERE, BACKENDS[BACKEND]["test_directory"], TEST_MODULE + ".py")
+    directory = os.path.dirname(test_file)
     if directory not in sys.path:
         sys.path.insert(0, directory)
-    specification = importlib.util.spec_from_file_location(TEST_MODULE, TEST_FILE)
+    specification = importlib.util.spec_from_file_location(TEST_MODULE, test_file)
     module = importlib.util.module_from_spec(specification)
     specification.loader.exec_module(module)
     return module
@@ -412,7 +444,7 @@ class Result(unittest.TextTestResult):
 
     def flat(self):
         entries = self.failures + self.errors
-        return "\n".join(self._exc_info_to_string(err, test) for test, err in entries)
+        return "\n".join(text for _, text in entries)
 
 
 def emit_case(identity, run):
@@ -534,11 +566,17 @@ def run_batch(path):
 
 
 def main():
+    global BACKEND
+
     parser = argparse.ArgumentParser()
+    parser.add_argument("backend", nargs="?", default="cuda", choices=sorted(BACKENDS))
     parser.add_argument("--list", action="store_true")
     parser.add_argument("--case")
     parser.add_argument("--batch")
     arguments = parser.parse_args()
+    BACKEND = arguments.backend
+    if BACKEND == "amd":
+        preload_runtime()
     try:
         if arguments.list:
             list_cases()

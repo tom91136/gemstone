@@ -55,6 +55,9 @@ pinned_dependency(triton SOURCE_ONLY
 pinned_dependency(torch_test_cuda DOWNLOAD_NO_EXTRACT
   URL https://raw.githubusercontent.com/pytorch/pytorch/v2.15.0/test/test_cuda.py
   URL_HASH SHA256=60abbbb355d4641fd0e3be1a93ab67bf1961b4891481185166b81ea6f811adeb)
+pinned_dependency(torch_test_cuda_amd DOWNLOAD_NO_EXTRACT
+  URL https://raw.githubusercontent.com/pytorch/pytorch/v2.13.0/test/test_cuda.py
+  URL_HASH SHA256=9807bcd29fc5186ac1b40f1ac94dadd8affd8e01848c4bbc157079e21cfc8507)
 pinned_dependency(cupy_tests SOURCE_ONLY
   URL https://files.pythonhosted.org/packages/dc/10/059a92d40b161ea24607c9e41a75098812ca7021f2b565524f87beba15c9/cupy-14.2.0.tar.gz
   URL_HASH SHA256=cfed725e612178cfbdbf62f4a3a598b60edecbbca718c0d4580c21a16ae4a62c)
