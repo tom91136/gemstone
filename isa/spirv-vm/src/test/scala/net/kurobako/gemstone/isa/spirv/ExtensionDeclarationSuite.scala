@@ -462,4 +462,31 @@ class ExtensionDeclarationSuite extends Suite {
     assertEquals(words(memory, status, offset = 0, count = 1), Vec(2L))
     assertEquals(words(memory, out, offset = 0, count = 1), Vec(41L))
   }
+
+  test("an alias-scope decoration on a SPIR-V 1.1 module runs by default and is rejected in strict mode") {
+    val module = spv"""
+      ; Version: 1.1
+      ${openCLWith(
+        "OpCapability MemoryAccessAliasingINTEL",
+        "OpExtension \"SPV_INTEL_memory_access_aliasing\""
+      )}
+      OpEntryPoint Kernel %main "main"
+      %domain = OpAliasDomainDeclINTEL
+      %scope = OpAliasScopeDeclINTEL %domain
+      %list = OpAliasScopeListDeclINTEL %scope
+      OpDecorateId %out AliasScopeINTEL %list
+      %uint = OpTypeInt 32 0
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %fn = OpTypeFunction %void %uint_ptr
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(4L)
+    assert(load(module, strict = true).isLeft)
+    assertEquals(run(module, "main", memory, Vec(buffer(out))), Right(()))
+  }
 }
