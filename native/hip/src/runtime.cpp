@@ -2325,7 +2325,7 @@ extern "C" hipError_t hipFuncSetAttribute(const void *functionAddress, hipFuncAt
   if (!kernel) return remember(hipErrorInvalidDeviceFunction);
   switch (attribute) {
     case hipFuncAttributeMaxDynamicSharedMemorySize:
-      if (value < 0 || static_cast<uint64_t>(value) > DeviceSharedMemoryPerBlock) return remember(hipErrorInvalidValue);
+      if (value < 0 || std::cmp_greater(value, DeviceSharedMemoryPerBlock)) return remember(hipErrorInvalidValue);
       kernel->dynamicSharedBytes = static_cast<size_t>(value);
       return remember(hipSuccess);
     case hipFuncAttributePreferredSharedMemoryCarveout: return remember(value >= -1 && value <= 100 ? hipSuccess : hipErrorInvalidValue);
