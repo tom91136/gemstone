@@ -46,6 +46,14 @@ class EmulatedDeviceSuite extends munit.FunSuite {
     assertEquals(launched("cuda", "sm_120", "hecbench_blas-dot").take(3), Vector("--device", "GeForce RTX 5080", "--"))
   }
 
+  test("a HIP HeCBench case reports the card whose target matches its route") {
+    assertEquals(launched("hip", "gfx1030", "hecbench_blas-dot").take(3), Vector("--device", "Radeon RX 6800", "--"))
+  }
+
+  test("a HIP case without a matching preset keeps the default") {
+    assertEquals(launched("hip", "gfx1036", "hecbench_blas-dot").take(2), Vector("--", "/artifacts/hecbench_blas-dot"))
+  }
+
   test("other programs keep the four multiprocessor default") {
     assertEquals(launched("cuda", "sm_89", "unified").take(2), Vector("--", "/artifacts/unified"))
   }
