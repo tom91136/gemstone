@@ -521,7 +521,7 @@ object TimingReplay {
       else PipeCount * partitions + (resource - PipeCount)
 
     def waiting(key: Int, t: Long): Int = queued.get(key).fold(0) { starts =>
-      while (starts.nonEmpty && starts.head <= t) starts.dequeue()
+      while (starts.nonEmpty && starts.head <= t) starts.dequeue(): Unit
       starts.size
     }
 
@@ -610,7 +610,7 @@ object TimingReplay {
       }
 
     def liveTransfers(t: Long): Int = {
-      while (transferEnds.nonEmpty && transferEnds.head <= t) transferEnds.dequeue()
+      while (transferEnds.nonEmpty && transferEnds.head <= t) transferEnds.dequeue(): Unit
       transferEnds.size
     }
 
