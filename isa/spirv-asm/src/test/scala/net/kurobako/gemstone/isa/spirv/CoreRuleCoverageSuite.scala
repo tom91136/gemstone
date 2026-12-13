@@ -105,7 +105,8 @@ object CoreRuleCases {
       breaks("P", 2, "%one", "OpDPdx", "OpDPdy", "OpFwidth") ++
       breaks("Source", 4, "%wgfloatvar", "OpGroupAsyncCopy") ++
       breaks("Event", 7, "%one", "OpGroupAsyncCopy") ++
-      breaks("EventsList", 2, "%one", "OpGroupWaitEvents")
+      breaks("EventsList", 2, "%one", "OpGroupWaitEvents") ++
+      breaks("Targets", 1, "%int", "OpGroupMemberDecorate")
 
   val owned: Set[String] = Set(
     "OpTypeArray.Length",

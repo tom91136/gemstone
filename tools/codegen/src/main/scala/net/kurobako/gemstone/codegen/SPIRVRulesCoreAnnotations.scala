@@ -34,6 +34,12 @@ object SPIRVRulesCoreAnnotations {
         cite("OpGroupMemberDecorate", "Decoration Group is the <id> of an OpDecorationGroup instruction.")
       ),
       Rule(
+        "OpGroupMemberDecorate",
+        "Targets",
+        Predicate.Declares(Vector("OpTypeStruct")),
+        cite("OpGroupMemberDecorate", "Each <id> in the pair must be a target structure type")
+      ),
+      Rule(
         "OpMemberDecorate",
         "Structure Type",
         Predicate.Declares(Vector("OpTypeStruct")),

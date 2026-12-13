@@ -6965,6 +6965,13 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.3 Annotation Instructions, OpGroupMemberDecorate: \"Decoration Group is the <id> of an OpDecorationGroup instruction.\""
     ),
     Rule(
+      "OpGroupMemberDecorate.Targets",
+      Rule.Target.Operand("OpGroupMemberDecorate", 1, "Targets", OperandQuantifier.Repeated),
+      Predicate.Declares(Vec("OpTypeStruct")),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.3 Annotation Instructions, OpGroupMemberDecorate: \"Each <id> in the pair must be a target structure type\""
+    ),
+    Rule(
       "OpMemberDecorate.StructureType",
       Rule.Target.Operand("OpMemberDecorate", 0, "Structure Type", OperandQuantifier.One),
       Predicate.Declares(Vec("OpTypeStruct")),
