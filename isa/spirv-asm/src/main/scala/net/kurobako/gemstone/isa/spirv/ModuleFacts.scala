@@ -109,6 +109,11 @@ private[spirv] final class ModuleFacts private (
     if (index < 0) instructions.length else index
   }
 
+  lazy val entryPoints: Set[Int] =
+    instructions.collect { case Instruction.EntryPoint(_, entryPoint, _, _) => Operand.id(entryPoint) }.toSet
+
+  def isEntryPoint(id: Int): Boolean = entryPoints.contains(id)
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def definition(id: Int): Instruction = {
     val at = if (id >= 0 && id < definitions.length) definitions(id) else -1

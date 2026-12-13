@@ -128,6 +128,7 @@ object SPIRVRules {
     case ImageOfResult(imageIndex: Int)
     case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])
     case IsConstant
+    case IsEntryPoint
     case MemoryModelIs(values: Vector[String])
     case ScopeIs(values: Vector[String])
     case MemorySemanticsAtMostOne(values: Vector[String])
@@ -472,7 +473,8 @@ object SPIRVRules {
     SPIRVRulesL2Relational.families ++ SPIRVRulesL2Bit.families ++ SPIRVRulesL2Atomic.families ++
     SPIRVRulesL2Composite.families ++ SPIRVRulesL2MemoryOperands.families ++ SPIRVRulesL2Constant.families ++
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL2Image.families ++
-    SPIRVRulesL4Layout.families
+    SPIRVRulesCoreTypes.families ++ SPIRVRulesCoreAnnotations.families ++
+    SPIRVRulesCoreModeSetting.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

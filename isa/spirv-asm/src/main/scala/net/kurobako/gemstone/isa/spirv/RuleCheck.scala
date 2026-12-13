@@ -444,6 +444,9 @@ object RuleCheck {
             case Instruction.Constant(_, _, _) => Truth.True
             case _                             => Truth.False
           }
+      case Predicate.IsEntryPoint =>
+        val id = Operand.id(instruction.operands(position))
+        if (!facts.isDefined(id)) Truth.Unknown else truth(facts.isEntryPoint(id))
       case Predicate.MemoryModelIs(values) => truth(values.contains(facts.memoryModel.toLong))
       case Predicate.ScopeIs(values)       =>
         val value = facts.constant(Operand.id(instruction.operands(position)))

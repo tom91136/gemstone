@@ -1353,6 +1353,7 @@ object GenerateSPIRVISA {
         s"Predicate.Pointer(${Emission.collection("Vec", storage.map(value => s"${value}L"))}, " +
           s"${Emission.collection("Vec", pointeeClasses.map(renderTypeClass))})"
       case SPIRVRules.Predicate.IsConstant            => "Predicate.IsConstant"
+      case SPIRVRules.Predicate.IsEntryPoint          => "Predicate.IsEntryPoint"
       case SPIRVRules.Predicate.MemoryModelIs(values) =>
         s"Predicate.MemoryModelIs(${Emission.collection("Vec", values.map(value => s"MemoryModel.$value"))})"
       case SPIRVRules.Predicate.ScopeIs(values) =>

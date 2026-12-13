@@ -163,6 +163,7 @@ enum Predicate derives CanEqual {
   case ImageOfResult(imageIndex: Int)
   case Pointer(storageClasses: Vec[Long], pointeeClasses: Vec[TypeClass])
   case IsConstant
+  case IsEntryPoint
   case MemoryModelIs(values: Vec[Long])
   case ScopeIs(values: Vec[Long])
   case MemorySemanticsAtMostOne(bits: Long)
@@ -264,6 +265,7 @@ enum Predicate derives CanEqual {
       val value = if (valueIndex < 0) "Result Type" else s"operand $valueIndex"
       s"a type whose component type is the Sampled Type of operand $imageIndex, for $value"
     case IsConstant                               => "a constant"
+    case IsEntryPoint                             => "an entry point of an OpEntryPoint"
     case MemoryModelIs(values)                    => s"memory model ${values.mkString(" or ")}"
     case ScopeIs(values)                          => s"scope ${values.mkString(" or ")}"
     case MemorySemanticsAtMostOne(_)              => "at most one memory order bit"

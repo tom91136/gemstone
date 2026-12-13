@@ -1,0 +1,154 @@
+package net.kurobako.gemstone.isa.spirv
+
+import assembly.*
+import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.testing.*
+
+object CoreRuleCases {
+  val owned: Set[String] = Set(
+    "OpTypeArray.Length",
+    "OpTypeFunction.ParameterType",
+    "OpTypeForwardPointer.PointerType",
+    "OpTypeForwardPointer.PointerType.StorageClass",
+    "OpGroupDecorate.DecorationGroup",
+    "OpGroupDecorate.Targets",
+    "OpGroupMemberDecorate.DecorationGroup",
+    "OpMemberDecorate.StructureType",
+    "OpMemberDecorateString.StructType",
+    "OpDecorateId.Target",
+    "OpDecorateString.Target",
+    "OpEntryPoint.EntryPointFunction",
+    "OpEntryPoint.InterfaceVariable",
+    "OpExecutionMode.EntryPoint",
+    "OpExecutionModeId.EntryPoint"
+  )
+}
+
+class CoreRuleCoverageSuite extends Suite {
+
+  private case class Witness(prefix: String, opcode: String, operands: Vector[String], suffix: String) {
+    def text(values: Vector[String]): String = {
+      val name          = opcode.refine[NonEmpty[String]].fold(_ => fail(s"unknown opcode $opcode"), identity)
+      val shapes        = Instruction.definitionsFor(name).head.shapes
+      val hasResultType = shapes.headOption.exists(_.kind == OperandKind.IdResultType)
+      val hasResult     = shapes.lift(if (hasResultType) 1 else 0).exists(_.kind == OperandKind.IdResult)
+      val instruction   =
+        if (hasResultType && hasResult) s"${values(1)} = $opcode ${values(0)} ${values.drop(2).mkString(" ")}"
+        else if (hasResult) s"${values(0)} = $opcode ${values.drop(1).mkString(" ")}"
+        else s"$opcode ${values.mkString(" ")}"
+      s"$prefix$instruction$suffix"
+    }
+  }
+
+  private case class Case(opcode: String, changes: Vector[(Int, String)], expected: Vector[String]) {
+    def this(rule: String, opcode: String, index: Int, breaking: String) =
+      this(opcode, Vector(index -> breaking), Vector(rule))
+  }
+
+  private val base =
+    """%void = OpTypeVoid
+      |%bool = OpTypeBool
+      |%int = OpTypeInt 32 0
+      |%float = OpTypeFloat 32
+      |%fn = OpTypeFunction %void
+      |%one = OpConstant %int 1
+      |%fval = OpConstant %float 1.0
+      |%undef = OpUndef %int
+      |%struct = OpTypeStruct %int
+      |%intptr = OpTypePointer CrossWorkgroup %int
+      |""".stripMargin
+
+  private val groupBase = base + "%group = OpDecorationGroup\n"
+
+  private val functionBase =
+    base +
+      """%uptr = OpTypePointer UniformConstant %int
+        |%uvar = OpVariable %uptr UniformConstant
+        |%ptr = OpTypePointer Function %int
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |%fvar = OpVariable %ptr Function
+        |OpReturn
+        |OpFunctionEnd
+        |%other = OpFunction %void None %fn
+        |%otherEntry = OpLabel
+        |OpReturn
+        |OpFunctionEnd
+        |""".stripMargin
+
+  private val entryBase = functionBase + "OpEntryPoint GLCompute %main \"main\" %uvar\n"
+
+  private val witnesses: Map[String, Witness] = Map(
+    "OpTypeArray"          -> Witness(base, "OpTypeArray", Vector("%arr", "%int", "%one"), ""),
+    "OpTypeFunction"       -> Witness(base, "OpTypeFunction", Vector("%fn2", "%void", "%struct"), ""),
+    "OpTypeForwardPointer" ->
+      Witness(
+        base,
+        "OpTypeForwardPointer",
+        Vector("%cross", "CrossWorkgroup"),
+        "\n%cross = OpTypePointer CrossWorkgroup %struct"
+      ),
+    "OpGroupDecorate"        -> Witness(groupBase, "OpGroupDecorate", Vector("%group", "%int"), ""),
+    "OpGroupMemberDecorate"  -> Witness(groupBase, "OpGroupMemberDecorate", Vector("%group", "%struct", "0"), ""),
+    "OpMemberDecorate"       -> Witness(base, "OpMemberDecorate", Vector("%struct", "0", "RelaxedPrecision"), ""),
+    "OpMemberDecorateString" ->
+      Witness(base, "OpMemberDecorateString", Vector("%struct", "0", "UserSemantic", "\"x\""), ""),
+    "OpDecorateId"     -> Witness(groupBase, "OpDecorateId", Vector("%int", "AlignmentId", "%one"), ""),
+    "OpDecorateString" -> Witness(groupBase, "OpDecorateString", Vector("%int", "UserSemantic", "\"x\""), ""),
+    "OpEntryPoint"     -> Witness(functionBase, "OpEntryPoint", Vector("GLCompute", "%main", "\"main\"", "%uvar"), ""),
+    "OpExecutionMode"  ->
+      Witness(entryBase, "OpExecutionMode", Vector("%main", "LocalSize", "1", "1", "1"), ""),
+    "OpExecutionModeId" ->
+      Witness(entryBase, "OpExecutionModeId", Vector("%main", "LocalSizeId", "%one", "%one", "%one"), "")
+  )
+
+  private val cases: Vector[Case] = Vector(
+    new Case("OpTypeArray.Length", "OpTypeArray", 2, "%fval"),
+    new Case("OpTypeArray.Length", "OpTypeArray", 2, "%undef"),
+    new Case("OpTypeFunction.ParameterType", "OpTypeFunction", 2, "%void"),
+    new Case("OpTypeForwardPointer.PointerType", "OpTypeForwardPointer", 0, "%intptr"),
+    new Case("OpTypeForwardPointer.PointerType.StorageClass", "OpTypeForwardPointer", 1, "Workgroup"),
+    new Case("OpGroupDecorate.DecorationGroup", "OpGroupDecorate", 0, "%int"),
+    new Case("OpGroupDecorate.Targets", "OpGroupDecorate", 1, "%group"),
+    new Case("OpGroupMemberDecorate.DecorationGroup", "OpGroupMemberDecorate", 0, "%struct"),
+    new Case("OpMemberDecorate.StructureType", "OpMemberDecorate", 0, "%int"),
+    new Case("OpMemberDecorateString.StructType", "OpMemberDecorateString", 0, "%int"),
+    new Case("OpDecorateId.Target", "OpDecorateId", 0, "%group"),
+    new Case("OpDecorateString.Target", "OpDecorateString", 0, "%group"),
+    new Case("OpEntryPoint.EntryPointFunction", "OpEntryPoint", 1, "%int"),
+    new Case("OpEntryPoint.InterfaceVariable", "OpEntryPoint", 3, "%one"),
+    new Case("OpEntryPoint.InterfaceVariable", "OpEntryPoint", 3, "%fvar"),
+    new Case("OpExecutionMode.EntryPoint", "OpExecutionMode", 0, "%other"),
+    new Case("OpExecutionModeId.EntryPoint", "OpExecutionModeId", 0, "%other")
+  )
+
+  test("every core rule has a valid module and a module that breaks it") {
+    val owned    = CoreRuleCases.owned
+    val live     = RuleTable.rules.map(rule => rule.id -> rule).toMap
+    val covered  = cases.flatMap(_.expected).toSet
+    val failures = Vector.newBuilder[String]
+    owned.foreach(id => if (!live.contains(id)) failures += s"$id: not a rule of the table")
+    live.keys.foreach(id => if (owned.contains(id) && !covered.contains(id)) failures += s"$id: no test case")
+    covered.foreach(id => if (!owned.contains(id)) failures += s"$id: covered here but not owned by this suite")
+
+    cases.foreach { testCase =>
+      witnesses.get(testCase.opcode) match {
+        case None          => failures += s"${testCase.opcode}: no witness"
+        case Some(witness) =>
+          val environment     = Validation.Environment.VulkanCompute
+          val validViolations = RuleCheck.violations(assemble(witness.text(witness.operands)), environment)
+          if (validViolations.nonEmpty) failures +=
+            s"${testCase.opcode}: valid witness reports ${validViolations.map(_.rule)}"
+          val changed = testCase.changes.foldLeft(witness.operands) { case (values, (index, value)) =>
+            values.updated(index, value)
+          }
+          val reported =
+            RuleCheck.violations(assemble(witness.text(changed)), environment).map(_.rule).distinct
+          if (reported.toSet != testCase.expected.toSet) failures +=
+            s"${testCase.opcode} ${testCase.changes}: expected ${testCase.expected.sorted}, reported ${reported.sorted}"
+      }
+    }
+    assertEquals(failures.result(), Vector.empty[String])
+  }
+}

@@ -3033,7 +3033,9 @@ class RuleCoverageSuite extends Suite {
     val live    = RuleTable.rules.map(rule => rule.id -> rule).toMap
     val covered = cases.flatMap(_.expected).toSet ++ moduleCases.map(_.rule) ++ ExtInstRuleCases.coveredRuleIds
 
-    live.keys.foreach(id => if (!covered.contains(id)) failures += s"$id: no test case")
+    live.keys.foreach(id =>
+      if (!covered.contains(id) && !CoreRuleCases.owned.contains(id)) failures += s"$id: no test case"
+    )
     covered.foreach(id => if (!live.contains(id)) failures += s"$id: not a rule of the table")
 
     cases.foreach { testCase =>
