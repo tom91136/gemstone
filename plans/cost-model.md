@@ -62,7 +62,7 @@ Done: ptxas's planned stalls reach the cost as regenerated control words (`c612f
 
 ### 3. AMDGPU issue cost from LLVM
 
-Done in `e8b1f15c`: scheduling data comes from `llvm-min-tblgen --print-records` rather than the Python exporter (`cost-model-decisions.md`), is cross-checked against llvm-mca, and stays `Estimate` where LLVM is the source; `s_delay_alu` and hazard `s_nop` regeneration landed in `663ad41d`, with wave64 doubling limited to VALU (`cost-model-decisions.md`). Open: the gfx1030 `global_load_ubyte` saddr rejection and the LDS spelling of global loads remain unresolved (`cost-model-decisions.md`).
+Done in `e8b1f15c`: scheduling data comes from `llvm-min-tblgen --print-records` rather than the Python exporter (`cost-model-decisions.md`), is cross-checked against llvm-mca, and stays `Estimate` where LLVM is the source; `s_delay_alu` and hazard `s_nop` regeneration landed in `663ad41d`, with wave64 doubling limited to VALU (`cost-model-decisions.md`). The gfx1030 `global_load_ubyte` saddr form and the LDS spellings now match LLVM 23.1.0 llvm-mc across every global and scratch address form (`cost-model-decisions.md`).
 
 - Generate scheduling data from TableGen (`llvm-tblgen --dump-json` over `AMDGPU.td`, using the tree at `~/llvm_workspace/llvm-project`, with the LLVM revision pinned). Keep each subtarget's SchedModel, its write resources and latencies, and the instruction-to-write mapping. Join that to our opcode catalogue by instruction name, and fail codegen on any unmatched opcode the catalogue holds.
 - Cross-check a sample against `llvm-mca` for gfx906, gfx1030 and gfx1100.

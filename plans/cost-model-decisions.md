@@ -52,7 +52,7 @@ llvm-mca confirms 10 gfx1030 LDS rows (`global_load_*` and `scratch_load_*`) at 
 
 The change moves 22 `buffer_store_lds_dword` processor entries from the LDS table to the plain table. The 22 processors are GFX8 and GFX9 targets, not only the gfx906 family. The committed file holds 602 LDS processor entries from 224 LDS table entries in 19 of 28 tables. The regenerated file holds 580 from 216 in 19 of 28.
 
-Open, not in this change: the gfx1030 `global_load_ubyte` saddr encoder rejection, and the LDS spelling of global loads, which is unresolved.
+Settled against LLVM 23.1.0 llvm-mc: the gfx1030 `global_load_ubyte` saddr form assembles, every global and scratch load and store width and address form on gfx9 to gfx12 encodes as llvm-mc does (`GlobalScratchEncodingSuite`), and the LDS spellings are the dedicated `*_load_lds_*` mnemonics with the `lds` modifier accepted only where llvm-mc accepts it.
 
 ## AMDGPU scheduling generator without Python
 
