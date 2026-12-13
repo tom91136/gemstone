@@ -1238,29 +1238,6 @@ object GenerateSPIRVISA {
         s"${components}L, ${count}L, ${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
   }
 
-  private def renderTypeRef(ref: SPIRVRules.TypeRef, operands: Option[(Entry, Int)]): String = ref match {
-    case SPIRVRules.TypeRef.Result                    => "TypeRef.Result"
-    case SPIRVRules.TypeRef.ResultComponent           => "TypeRef.ResultComponent"
-    case SPIRVRules.TypeRef.ResultScalar              => "TypeRef.ResultScalar"
-    case SPIRVRules.TypeRef.ResultStructMember(index) => s"TypeRef.ResultStructMember($index)"
-    case SPIRVRules.TypeRef.ResultPointee             => "TypeRef.ResultPointee"
-    case SPIRVRules.TypeRef.Target                    =>
-      s"TypeRef.Operand(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.TargetComponent =>
-      s"TypeRef.OperandComponent(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.TargetScalar =>
-      s"TypeRef.OperandScalar(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.TargetPointee =>
-      s"TypeRef.OperandPointee(${operands.fold(throw IllegalArgumentException("Target outside an operand rule"))(_._2)})"
-    case SPIRVRules.TypeRef.Operand(name) =>
-      s"TypeRef.Operand(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
-    case SPIRVRules.TypeRef.OperandComponent(name) =>
-      s"TypeRef.OperandComponent(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
-    case SPIRVRules.TypeRef.OperandScalar(name) =>
-      s"TypeRef.OperandScalar(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
-    case SPIRVRules.TypeRef.OperandPointee(name) =>
-      s"TypeRef.OperandPointee(${operandIndex(operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_._1), name)})"
-
   private case class OperandPositions(current: Int, indexOf: String => Int)
 
   private def renderTypeRef(ref: SPIRVRules.TypeRef, operands: Option[OperandPositions]): String = {
