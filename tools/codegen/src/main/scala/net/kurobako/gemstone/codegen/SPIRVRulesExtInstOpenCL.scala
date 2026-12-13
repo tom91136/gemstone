@@ -592,7 +592,17 @@ object SPIRVRulesExtInstOpenCL {
       "printf",
       0,
       "format",
-      Predicate.Pointer(Vector("UniformConstant"), Vector.empty),
+      Predicate.AnyOf(
+        Vector(
+          Predicate.Pointer(Vector("UniformConstant"), Vector.empty),
+          Predicate.All(
+            Vector(
+              Predicate.HasExtension("SPV_EXT_relaxed_printf_string_address_space"),
+              Predicate.Pointer(Vector("CrossWorkgroup", "Workgroup", "Function", "Generic"), Vector.empty)
+            )
+          )
+        )
+      ),
       "format must be a pointer ( constant) to i8.",
       "Pointer"
     ),

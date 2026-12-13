@@ -66,8 +66,71 @@ class OpenCLEnvironmentSuite extends Suite {
     tolerated(module(types = "%sint = OpTypeInt 32 1"), "OpTypeInt.Signedness.OpenCL")
   }
 
+  test("an arbitrary precision capability allows a non-byte integer width") {
+    def report(capability: String): Validation.Report =
+      Validation.check(
+        assemble(
+          s"""${openCLWith(
+              capabilities = capability,
+              extensions =
+                if (capability.nonEmpty) "OpExtension \"SPV_ALTERA_arbitrary_precision_integers\"" else ""
+            )}
+             |OpEntryPoint Kernel %main "main"
+             |%void = OpTypeVoid
+             |%narrow = OpTypeInt 13 0
+             |%fn = OpTypeFunction %void
+             |%main = OpFunction %void None %fn
+             |%entry = OpLabel
+             |OpReturn
+             |OpFunctionEnd""".stripMargin
+        ),
+        Validation.Environment.OpenCLCompute,
+        Validation.Policy.Strict
+      )
+    assert(report("").outcome match {
+      case ValidationOutcome.Rejected(_) => true
+      case _                             => false
+    })
+    assertEquals(
+      report("OpCapability ArbitraryPrecisionIntegersALTERA").outcome,
+      ValidationOutcome.Accepted
+    )
+  }
+
   test("a non-zero image Sampled operand warns by default and is rejected in strict mode") {
     tolerated(module(types = "%img = OpTypeImage %void 2D 0 0 0 1 Unknown"), "OpTypeImage.Sampled.OpenCL")
+  }
+
+  test("the relaxed printf extension allows another address space for format") {
+    def printfRules(extension: String): Vec[String] =
+      Validation.check(
+        assemble(
+          s"""${openCLWith(extensions = extension)}
+             |OpEntryPoint Kernel %main "main"
+             |%void = OpTypeVoid
+             |%int = OpTypeInt 32 0
+             |%char = OpTypeInt 8 0
+             |%charptr = OpTypePointer CrossWorkgroup %char
+             |%format = OpVariable %charptr CrossWorkgroup
+             |%fn = OpTypeFunction %void
+             |%main = OpFunction %void None %fn
+             |%entry = OpLabel
+             |%result = OpExtInst %int %opencl printf %format
+             |OpReturn
+             |OpFunctionEnd""".stripMargin
+        ),
+        Validation.Environment.OpenCLCompute,
+        Validation.Policy.Strict
+      ) match {
+        case Validation.Report(ValidationOutcome.Rejected(issues), _, _) =>
+          issues.map(rule).filter(_.contains("printf"))
+        case other => Vec.empty[String]
+      }
+    assertEquals(printfRules(""), Vec("OpenCL.std.printf.format.Pointer"))
+    assertEquals(
+      printfRules("OpExtension \"SPV_EXT_relaxed_printf_string_address_space\""),
+      Vec.empty[String]
+    )
   }
 
   test("an atomic on a non-kernel pointer warns by default and is rejected in strict mode") {

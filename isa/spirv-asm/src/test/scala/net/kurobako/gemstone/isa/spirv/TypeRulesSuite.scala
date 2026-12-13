@@ -91,6 +91,57 @@ class TypeRulesSuite extends Suite {
     )
   }
 
+  test("a null constant is a constant index") {
+    assertEquals(
+      broken(
+        inFunction("%av = OpVariable %sptr Function\n%idx = OpConstantNull %int\n%ac = OpAccessChain %ptr %av %idx")
+      ),
+      Vec.empty[String]
+    )
+  }
+
+  test("an arbitrary precision capability allows a non-byte integer width") {
+    def widths(capabilities: String): Vec[String] =
+      broken(
+        assemble(
+          s"""OpCapability Shader
+             |$capabilities
+             |OpMemoryModel Logical GLSL450
+             |%void = OpTypeVoid
+             |%fn = OpTypeFunction %void
+             |%narrow = OpTypeInt 13 0
+             |%main = OpFunction %void None %fn
+             |%entry = OpLabel
+             |OpReturn
+             |OpFunctionEnd""".stripMargin
+        )
+      ).filter(_.startsWith("OpTypeInt"))
+    assertEquals(widths(""), Vec("OpTypeInt.Width"))
+    assertEquals(widths("OpCapability ArbitraryPrecisionIntegersALTERA"), Vec.empty[String])
+    assertEquals(widths("OpCapability Int4TypeINTEL"), Vec("OpTypeInt.Width"))
+  }
+
+  test("the long vector capability allows other vector component counts") {
+    def counts(capabilities: String): Vec[String] =
+      broken(
+        assemble(
+          s"""OpCapability Shader
+             |$capabilities
+             |OpMemoryModel Logical GLSL450
+             |%void = OpTypeVoid
+             |%fn = OpTypeFunction %void
+             |%float = OpTypeFloat 32
+             |%long = OpTypeVector %float 32
+             |%main = OpFunction %void None %fn
+             |%entry = OpLabel
+             |OpReturn
+             |OpFunctionEnd""".stripMargin
+        )
+      ).filter(_.startsWith("OpTypeVector"))
+    assertEquals(counts(""), Vec("OpTypeVector.ComponentCount"))
+    assertEquals(counts("OpCapability LongVectorEXT"), Vec.empty[String])
+  }
+
   test("a load of a struct containing a runtime array is not fixed size") {
     assertEquals(
       broken(inFunction("%v = OpVariable %rtsptr Function\n%l = OpLoad %rts %v")),

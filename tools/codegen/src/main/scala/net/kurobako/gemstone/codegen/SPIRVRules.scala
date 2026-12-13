@@ -86,6 +86,7 @@ object SPIRVRules {
     case All(predicates: Vector[Predicate])
     case AnyOf(predicates: Vector[Predicate])
     case HasCapability(name: String)
+    case HasExtension(name: String)
     case Relates(left: TypeRef, right: TypeRef, aspect: TypeAspect, equal: Boolean)
     case AtLeast(left: TypeRef, right: TypeRef, aspect: TypeAspect)
     case PointerStorageClassMatches(operand: String)
@@ -369,7 +370,12 @@ object SPIRVRules {
       Rule(
         "OpTypeVector",
         "Component Count",
-        Predicate.OneOf(Vector(2L, 3L, 4L, 8L, 16L)),
+        Predicate.AnyOf(
+          Vector(
+            Predicate.OneOf(Vector(2L, 3L, 4L, 8L, 16L)),
+            Predicate.All(Vector(Predicate.HasCapability("LongVectorEXT"), Predicate.NotOneOf(Vector(0L))))
+          )
+        ),
         s"$typeSource ValidateTypeVector"
       ),
       Rule(
@@ -379,7 +385,25 @@ object SPIRVRules {
         s"$typeSource ValidateTypeMatrix"
       ),
       Rule("OpTypeMatrix", "Column Count", Predicate.OneOf(Vector(2L, 3L, 4L)), s"$typeSource ValidateTypeMatrix"),
-      Rule("OpTypeInt", "Width", Predicate.WholeBytes, s"$typeSource ValidateTypeInt"),
+      Rule(
+        "OpTypeInt",
+        "Width",
+        Predicate.AnyOf(
+          Vector(
+            Predicate.WholeBytes,
+            Predicate.All(
+              Vector(
+                Predicate.HasCapability("ArbitraryPrecisionIntegersALTERA"),
+                Predicate.NotOneOf(Vector(0L))
+              )
+            ),
+            Predicate.All(
+              Vector(Predicate.HasCapability("Int4TypeINTEL"), Predicate.OneOf(Vector(4L)))
+            )
+          )
+        ),
+        s"$typeSource ValidateTypeInt"
+      ),
       Rule("OpTypeInt", "Signedness", Predicate.OneOf(Vector(0L, 1L)), s"$typeSource ValidateTypeInt"),
       Rule(
         "OpTypeFloat",

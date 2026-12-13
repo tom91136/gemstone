@@ -265,6 +265,7 @@ object RuleCheck {
         }
         held
       case Predicate.HasCapability(capability)           => truth(facts.hasCapability(capability))
+      case Predicate.HasExtension(name)                  => truth(facts.hasExtension(name))
       case Predicate.Relates(left, right, aspect, equal) =>
         aspect match {
           case TypeAspect.Logical =>
@@ -858,14 +859,16 @@ object RuleCheck {
     !hasConstantValue(facts, length) || indexInRange(facts, operand, constantValue(facts, length))
 
   private def hasConstantValue(facts: ModuleFacts, id: Int): Boolean = facts.definition(id) match {
-    case Instruction.Constant(_, _, _) => true
-    case _                             => false
+    case Instruction.Constant(_, _, _)  => true
+    case Instruction.ConstantNull(_, _) => true
+    case _                              => false
   }
 
   private def constantValue(facts: ModuleFacts, id: Int): Long = facts.definition(id) match {
     case Instruction.Constant(_, _, value) =>
       Operand.unsigned(value) | (if (value.words.length > 1) value.words(1).toUnsigned.toLong << 32 else 0L)
-    case _ => 0L
+    case Instruction.ConstantNull(_, _) => 0L
+    case _                              => 0L
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))

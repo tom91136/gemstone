@@ -1287,6 +1287,8 @@ object GenerateSPIRVISA {
         s"Predicate.AnyOf(${Emission.collection("Vec", predicates.map(renderPredicate(_, operands, enumerants)))})"
       case SPIRVRules.Predicate.HasCapability(name) =>
         s"Predicate.HasCapability(Capability.$name.toLong)"
+      case SPIRVRules.Predicate.HasExtension(name) =>
+        s"""Predicate.HasExtension("$name")"""
       case SPIRVRules.Predicate.Relates(left, right, aspect, equal) =>
         s"Predicate.Relates(${renderTypeRef(left, operands)}, ${renderTypeRef(right, operands)}, " +
           s"TypeAspect.$aspect, $equal)"

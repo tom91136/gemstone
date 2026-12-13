@@ -360,7 +360,10 @@ object RuleTable {
     Rule(
       "OpTypeVector.ComponentCount",
       Rule.Target.Operand("OpTypeVector", 2, "Component Count", OperandQuantifier.One),
-      Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
+      Predicate.AnyOf(Vec(
+        Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
+        Predicate.All(Vec(Predicate.HasCapability(Capability.LongVectorEXT.toLong), Predicate.NotOneOf(Vec(0L))))
+      )),
       Environments.All,
       "SPIRV-Tools validate_type.cpp ValidateTypeVector"
     ),
@@ -381,7 +384,14 @@ object RuleTable {
     Rule(
       "OpTypeInt.Width",
       Rule.Target.Operand("OpTypeInt", 1, "Width", OperandQuantifier.One),
-      Predicate.WholeBytes,
+      Predicate.AnyOf(Vec(
+        Predicate.WholeBytes,
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.ArbitraryPrecisionIntegersALTERA.toLong),
+          Predicate.NotOneOf(Vec(0L))
+        )),
+        Predicate.All(Vec(Predicate.HasCapability(Capability.Int4TypeINTEL.toLong), Predicate.OneOf(Vec(4L))))
+      )),
       Environments.All,
       "SPIRV-Tools validate_type.cpp ValidateTypeInt"
     ),
@@ -7511,7 +7521,14 @@ object RuleTable {
     Rule(
       "OpTypeInt.Width.OpenCL",
       Rule.Target.Operand("OpTypeInt", 1, "Width", OperandQuantifier.One),
-      Predicate.OneOf(Vec(8L, 16L, 32L, 64L)),
+      Predicate.AnyOf(Vec(
+        Predicate.OneOf(Vec(8L, 16L, 32L, 64L)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.ArbitraryPrecisionIntegersALTERA.toLong),
+          Predicate.NotOneOf(Vec(0L))
+        )),
+        Predicate.All(Vec(Predicate.HasCapability(Capability.Int4TypeINTEL.toLong), Predicate.OneOf(Vec(4L))))
+      )),
       Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
       "OpenCL SPIR-V Environment Specification v3.1.2, section Basic Scalar and Vector Types: \"OpTypeInt, with Width equal to 8, 16, 32, or 64, and with Signedness equal to zero, indicating no signedness semantics.\""
     ),
@@ -12428,7 +12445,13 @@ object RuleTable {
     Rule(
       "OpenCL.std.printf.format.Pointer",
       Rule.Target.ExtInst("OpenCL.std", "printf", 0, "format", OperandQuantifier.One),
-      Predicate.Pointer(Vec(0L), Vec.empty),
+      Predicate.AnyOf(Vec(
+        Predicate.Pointer(Vec(0L), Vec.empty),
+        Predicate.All(Vec(
+          Predicate.HasExtension("SPV_EXT_relaxed_printf_string_address_space"),
+          Predicate.Pointer(Vec(5L, 4L, 7L, 8L), Vec.empty)
+        ))
+      )),
       Environments.All,
       "OpenCL.std, printf: \"format must be a pointer ( constant) to i8.\""
     ),

@@ -121,6 +121,7 @@ enum Predicate derives CanEqual {
   case All(predicates: Vec[Predicate])
   case AnyOf(predicates: Vec[Predicate])
   case HasCapability(capability: Long)
+  case HasExtension(name: String)
   case Relates(left: TypeRef, right: TypeRef, aspect: TypeAspect, equal: Boolean)
   case AtLeast(left: TypeRef, right: TypeRef, aspect: TypeAspect)
   case PointerStorageClassMatches(operand: Int)
@@ -210,6 +211,7 @@ enum Predicate derives CanEqual {
     case All(predicates)      => predicates.map(_.describe).mkString(" and ")
     case AnyOf(predicates)    => predicates.map(_.describe).mkString(" or ")
     case HasCapability(value) => s"capability $value"
+    case HasExtension(name)   => s"extension $name"
     case Relates(_, right, aspect, equal) =>
       s"${if (equal) "the same" else "a different"} ${aspect.description} as ${right.description}"
     case AtLeast(_, right, aspect)           => s"at least the ${aspect.description} of ${right.description}"

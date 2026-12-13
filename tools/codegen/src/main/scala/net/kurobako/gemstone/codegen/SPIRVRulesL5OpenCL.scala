@@ -134,7 +134,25 @@ object SPIRVRulesL5OpenCL {
     "l5OpenCLTypes" -> Vector(
       rule("OpEntryPoint", "ExecutionModel", Predicate.OneOf(Vector(6L)), cite(rules, kernelEntryQuote)),
       rule("OpEntryPoint", "Entry Point", Predicate.AcyclicCallGraph, cite(rules, recursionQuote)),
-      rule("OpTypeInt", "Width", Predicate.OneOf(Vector(8L, 16L, 32L, 64L)), cite(types, intWidthQuote)),
+      rule(
+        "OpTypeInt",
+        "Width",
+        Predicate.AnyOf(
+          Vector(
+            Predicate.OneOf(Vector(8L, 16L, 32L, 64L)),
+            Predicate.All(
+              Vector(
+                Predicate.HasCapability("ArbitraryPrecisionIntegersALTERA"),
+                Predicate.NotOneOf(Vector(0L))
+              )
+            ),
+            Predicate.All(
+              Vector(Predicate.HasCapability("Int4TypeINTEL"), Predicate.OneOf(Vector(4L)))
+            )
+          )
+        ),
+        cite(types, intWidthQuote)
+      ),
       rule("OpTypeInt", "Signedness", Predicate.OneOf(Vector(0L)), cite(rules, signednessQuote)),
       rule("OpTypeFloat", "Width", Predicate.OneOf(Vector(16L, 32L, 64L)), cite(types, floatWidthQuote)),
       rule("OpTypeImage", "Sampled Type", Predicate.TypeOf(Vector(TypeClass.Void)), cite(rules, sampledTypeQuote)),
