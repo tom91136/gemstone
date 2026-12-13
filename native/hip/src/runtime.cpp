@@ -2963,8 +2963,8 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void 
   else std::memset(host, 0, size);
   {
     std::scoped_lock const guard(module->lock);
-    module->managedVariables.push_back({name, host, base});
-    for (auto &instance : module->instances) {
+    module->managedVariables.push_back({.name = name, .host = host, .base = base});
+    for (const auto &instance : module->instances) {
       if (instance.executable.handle == 0) continue;
       if (gemstone_hsa_executable_write_global(instance.executable, name, &host, sizeof(host), 0) != HSA_STATUS_SUCCESS) {
         module->managedVariables.pop_back();

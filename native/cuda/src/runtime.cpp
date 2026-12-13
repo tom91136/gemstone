@@ -91,11 +91,13 @@ struct CUlogsCallbackEntry_st {
   void *data;
 };
 
+namespace {
 struct PendingManagedGlobal {
   const char *name;
   size_t size;
   void **hostPointerAddress;
 };
+} // namespace
 
 extern "C" CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, const char *name,
                                  const std::vector<PendingManagedGlobal> *managedGlobals);
@@ -2316,7 +2318,8 @@ CUresult resolveManagedGlobal(RegisteredVariable &variable) {
     variable.hostVariable = *variable.hostPointerAddress;
     return CUDA_SUCCESS;
   }
-  const std::vector<PendingManagedGlobal> managedGlobals{{variable.deviceName.c_str(), variable.size, variable.hostPointerAddress}};
+  const std::vector<PendingManagedGlobal> managedGlobals{
+      {.name = variable.deviceName.c_str(), .size = variable.size, .hostPointerAddress = variable.hostPointerAddress}};
   CUdeviceptr address = 0;
   size_t bytes = 0;
   auto status = moduleGlobal(&address, &bytes, variable.fatBinary->module, variable.deviceName.c_str(), &managedGlobals);
@@ -2354,7 +2357,8 @@ CUresult loadFatBinary(FatBinary &fat) {
   std::vector<PendingManagedGlobal> managedGlobals;
   for (const auto &variable : registeredVariables)
     if (variable->fatBinary == &fat && variable->managed)
-      managedGlobals.push_back({variable->deviceName.c_str(), variable->size, variable->hostPointerAddress});
+      managedGlobals.push_back(
+          {.name = variable->deviceName.c_str(), .size = variable->size, .hostPointerAddress = variable->hostPointerAddress});
   auto status = loadModule(&fat.module, fat.ptx.empty() ? static_cast<const void *>(fat.cubin.data()) : fat.ptx.c_str(), false, false,
                            fat.cubin, &managedGlobals);
   if (status != CUDA_SUCCESS) return status;

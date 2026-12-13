@@ -1250,9 +1250,9 @@ TEST_CASE("CUDA dynamic shared memory reported as available keeps that many bloc
 
 TEST_CASE("CUDA managed variable registration shares one address between host and device", "[cuda][code-mode]") {
   FailureSession session;
-  constexpr char ManagedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.global .align 4 .u32 managed_counter;\n"
+  constexpr char managedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.global .align 4 .u32 managed_counter;\n"
                                 ".visible .entry probe() { ret; }\n";
-  auto fatbin = ptxFatbin(ManagedPtx);
+  auto fatbin = ptxFatbin(managedPtx);
   void **handle = __cudaRegisterFatBinary(fatbin.data());
   REQUIRE(handle != nullptr);
   session.fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
