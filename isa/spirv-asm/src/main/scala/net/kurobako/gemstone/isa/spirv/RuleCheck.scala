@@ -444,9 +444,6 @@ object RuleCheck {
             case Instruction.Constant(_, _, _) => Truth.True
             case _                             => Truth.False
           }
-      case Predicate.IsEntryPoint =>
-        val id = Operand.id(instruction.operands(position))
-        if (!facts.isDefined(id)) Truth.Unknown else truth(facts.isEntryPoint(id))
       case Predicate.MemoryModelIs(values) => truth(values.contains(facts.memoryModel.toLong))
       case Predicate.ScopeIs(values)       =>
         val value = facts.constant(Operand.id(instruction.operands(position)))
@@ -527,14 +524,14 @@ object RuleCheck {
       case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
           Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.MaskAtMostOne(_) |
           Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _) | Predicate.ImageCoordinateAtLeast(_, _) |
-          Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _)) =>
+          Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _) | Predicate.IsEntryPoint) =>
         holdsOperandFact(predicate, instruction, position, facts, fields)
     }
 
   private type OperandFact = Predicate.Constituents | Predicate.IdClassOf | Predicate.ConstantInteger.type |
     Predicate.ConstantValueIn | Predicate.Present | Predicate.MaskAtMostOne | Predicate.PairDeclares |
     Predicate.ArgumentMatchesFunction | Predicate.ImageCoordinateAtLeast | Predicate.MaskParameter |
-    Predicate.ResultMember
+    Predicate.ResultMember | Predicate.IsEntryPoint.type
 
   private def holdsOperandFact(
       predicate: OperandFact,
@@ -558,6 +555,9 @@ object RuleCheck {
       }
     case Predicate.Present(operand) =>
       truth(fieldPresent(fields, operand))
+    case Predicate.IsEntryPoint =>
+      val id = Operand.id(instruction.operands(position))
+      if (!facts.isDefined(id)) Truth.Unknown else truth(facts.isEntryPoint(id))
     case Predicate.MaskAtMostOne(bits) =>
       val mask = Operand.unsigned(instruction.operands(position))
       truth(java.lang.Long.bitCount(mask & bits.foldLeft(0L)((all, bit) => all | bit)) <= 1)
