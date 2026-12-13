@@ -867,7 +867,10 @@ object GenerateSPIRVISA {
     val extendedFamilies = SPIRVRules.extended.map { (family, rules) =>
       familyRows(family, rules.map(rule => renderExtendedRule(extended, rule, known)))
     }
-    val rules = (allFamilies.map(_._1) ++ SPIRVRules.extended.map(_._1)).mkString("kinds ++ ", " ++ ", "")
+    val definitions = (families ++ extendedFamilies).flatMap(_._1)
+    val rules       = (families ++ extendedFamilies)
+      .flatMap(_._2)
+      .mkString("kinds ++ ", " ++ ", "")
     GeneratedHeader.scala("from the pinned Khronos SPIR-V core grammar") +
       s"""|package net.kurobako.gemstone.isa.spirv
           |
@@ -880,14 +883,23 @@ object GenerateSPIRVISA {
           |${kinds.map(row => s"    $row").mkString(",\n")}
           |  )
           |
-          |${(families ++ extendedFamilies).mkString("\n\n")}
+          |${definitions.mkString("\n\n")}
           |}
           |""".stripMargin
   }
 
-  private def familyRows(family: String, rows: Vector[String]): String =
-    if (rows.isEmpty) s"  private def $family: Vec[Rule] = Vec.empty[Rule]"
-    else s"  private def $family: Vec[Rule] = Vec(\n${rows.map(row => s"    $row").mkString(",\n")}\n  )"
+  private val RuleChunk = 16
+
+  private def familyRows(family: String, rows: Vector[String]): (Vector[String], Vector[String]) =
+    if (rows.isEmpty) (Vector(s"  private def $family: Vec[Rule] = Vec.empty[Rule]"), Vector(family))
+    else {
+      val chunks      = rows.grouped(RuleChunk).toVector
+      val names       = chunks.indices.map(index => if (chunks.length == 1) family else s"${family}_$index").toVector
+      val definitions = names.zip(chunks).map { (name, chunk) =>
+        s"  private def $name: Vec[Rule] = Vec(\n${chunk.map(row => s"    $row").mkString(",\n")}\n  )"
+      }
+      (definitions, names)
+    }
 
   private def renderExtendedRule(
       sets: Vector[ExtendedInstructionSet],

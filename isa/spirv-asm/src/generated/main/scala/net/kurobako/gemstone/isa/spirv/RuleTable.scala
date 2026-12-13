@@ -8,15 +8,21 @@ import net.kurobako.gemstone.collection.*
 @Generated(Array("sbt codegen"))
 object RuleTable {
   val rules: Vec[Rule] = kinds ++ typeDeclarations ++ controlFlow ++ memory ++ atomics ++ composites ++
-    l2ArithmeticInteger ++ l2ArithmeticFloating ++ l2ConversionNumeric ++ l2ConversionWidth ++
-    l2ArithmeticLinearAlgebra ++ l2ArithmeticExtended ++ l2ArithmeticDotProduct ++ l2ConversionPointer ++ groups ++
-    images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
-    l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
-    l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
-    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands ++ l2ConstantComposite ++
-    l2ControlFlow ++ l2Function ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
-    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl ++
-    extendedGlslOperands
+    l2ArithmeticInteger_0 ++ l2ArithmeticInteger_1 ++ l2ArithmeticFloating_0 ++ l2ArithmeticFloating_1 ++
+    l2ConversionNumeric ++ l2ConversionWidth ++ l2ArithmeticLinearAlgebra_0 ++ l2ArithmeticLinearAlgebra_1 ++
+    l2ArithmeticExtended ++ l2ArithmeticDotProduct_0 ++ l2ArithmeticDotProduct_1 ++ l2ConversionPointer ++ groups_0 ++
+    groups_1 ++ images_0 ++ images_1 ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++
+    l6AtomicStorageExchange ++ l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++
+    l6Decorations ++ l6ExecutionScope_0 ++ l6ExecutionScope_1 ++ l6QuadExecutionScope ++ l6RotateExecutionScope ++
+    l2RelationalInteger_0 ++ l2RelationalInteger_1 ++ l2RelationalFloating_0 ++ l2RelationalFloating_1 ++
+    l2RelationalFloating_2 ++ l2RelationalLogical_0 ++ l2RelationalLogical_1 ++ l2RelationalLogical_2 ++ l2Bit_0 ++
+    l2Bit_1 ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands_0 ++ l2MemoryOperands_1 ++ l2ConstantComposite ++
+    l2ControlFlow ++ l2Function ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
+    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
+    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
+    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
+    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
+    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -505,7 +511,7 @@ object RuleTable {
     )
   )
 
-  private def l2ArithmeticInteger: Vec[Rule] = Vec(
+  private def l2ArithmeticInteger_0: Vec[Rule] = Vec(
     Rule(
       "OpSNegate.IdResultType",
       Rule.Target.Operand("OpSNegate", 0, "IdResultType", OperandQuantifier.One),
@@ -657,7 +663,10 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSRem: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
-    ),
+    )
+  )
+
+  private def l2ArithmeticInteger_1: Vec[Rule] = Vec(
     Rule(
       "OpSRem.Operand2",
       Rule.Target.Operand("OpSRem", 3, "Operand 2", OperandQuantifier.One),
@@ -748,7 +757,7 @@ object RuleTable {
     )
   )
 
-  private def l2ArithmeticFloating: Vec[Rule] = Vec(
+  private def l2ArithmeticFloating_0: Vec[Rule] = Vec(
     Rule(
       "OpFNegate.IdResultType",
       Rule.Target.Operand("OpFNegate", 0, "IdResultType", OperandQuantifier.One),
@@ -860,7 +869,10 @@ object RuleTable {
       Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpFRem: \"The types of Operand 1 and Operand 2 both must be the same as Result Type.\""
-    ),
+    )
+  )
+
+  private def l2ArithmeticFloating_1: Vec[Rule] = Vec(
     Rule(
       "OpFRem.Operand2",
       Rule.Target.Operand("OpFRem", 3, "Operand 2", OperandQuantifier.One),
@@ -1080,7 +1092,7 @@ object RuleTable {
     )
   )
 
-  private def l2ArithmeticLinearAlgebra: Vec[Rule] = Vec(
+  private def l2ArithmeticLinearAlgebra_0: Vec[Rule] = Vec(
     Rule(
       "OpVectorTimesScalar.IdResultType",
       Rule.Target.Operand("OpVectorTimesScalar", 0, "IdResultType", OperandQuantifier.One),
@@ -1215,7 +1227,10 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.MatrixOf(TypeClass.VectorOf(TypeClass.Floating)))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpOuterProduct: \"Result Type must be an OpTypeMatrix whose Column Type is a vector of floating-point type.\""
-    ),
+    )
+  )
+
+  private def l2ArithmeticLinearAlgebra_1: Vec[Rule] = Vec(
     Rule(
       "OpOuterProduct.Vector1",
       Rule.Target.Operand("OpOuterProduct", 2, "Vector 1", OperandQuantifier.One),
@@ -1375,7 +1390,7 @@ object RuleTable {
     )
   )
 
-  private def l2ArithmeticDotProduct: Vec[Rule] = Vec(
+  private def l2ArithmeticDotProduct_0: Vec[Rule] = Vec(
     Rule(
       "OpSDot.IdResultType",
       Rule.Target.Operand("OpSDot", 0, "IdResultType", OperandQuantifier.One),
@@ -1529,7 +1544,10 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDot: \"Vector 1 and Vector 2 must be either 32-bit integers (enabled by the DotProductInput4x8BitPacked capability) or vectors of integer type with the same number of components and same component Width (enabled by the DotProductInput4x8Bit or DotProductInputAll capability).\""
-    ),
+    )
+  )
+
+  private def l2ArithmeticDotProduct_1: Vec[Rule] = Vec(
     Rule(
       "OpSUDot.Vector2",
       Rule.Target.Operand("OpSUDot", 3, "Vector 2", OperandQuantifier.One),
@@ -1733,7 +1751,7 @@ object RuleTable {
     )
   )
 
-  private def groups: Vec[Rule] = Vec(
+  private def groups_0: Vec[Rule] = Vec(
     Rule(
       "OpGroupAll.IdResultType",
       Rule.Target.Operand("OpGroupAll", 0, "IdResultType", OperandQuantifier.One),
@@ -1845,7 +1863,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupIAdd: \"Result Type must be a scalar or vector of integer type.\""
-    ),
+    )
+  )
+
+  private def groups_1: Vec[Rule] = Vec(
     Rule(
       "OpGroupIAdd.X",
       Rule.Target.Operand("OpGroupIAdd", 4, "X", OperandQuantifier.One),
@@ -1869,7 +1890,7 @@ object RuleTable {
     )
   )
 
-  private def images: Vec[Rule] = Vec(
+  private def images_0: Vec[Rule] = Vec(
     Rule(
       "OpTypeSampledImage.ImageType",
       Rule.Target.Operand("OpTypeSampledImage", 1, "Image Type", OperandQuantifier.One),
@@ -1981,7 +2002,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageSampleImplicitLod: \"Coordinate must be a scalar or vector of 32-bit floating-point type.\""
-    ),
+    )
+  )
+
+  private def images_1: Vec[Rule] = Vec(
     Rule(
       "OpImageSampleImplicitLod.IdResultType.SampledType",
       Rule.Target.Operand("OpImageSampleImplicitLod", 0, "IdResultType", OperandQuantifier.One),
@@ -2877,7 +2901,7 @@ object RuleTable {
     )
   )
 
-  private def l6ExecutionScope: Vec[Rule] = Vec(
+  private def l6ExecutionScope_0: Vec[Rule] = Vec(
     Rule(
       "OpGroupNonUniformElect.Execution",
       Rule.Target.Operand("OpGroupNonUniformElect", 2, "Execution", OperandQuantifier.One),
@@ -2989,7 +3013,10 @@ object RuleTable {
       Predicate.ScopeIs(Vec(Scope.Subgroup)),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformShuffleDown: \"Execution is the scope defining the scope restricted tangle affected by this command. It must be Subgroup.\""
-    ),
+    )
+  )
+
+  private def l6ExecutionScope_1: Vec[Rule] = Vec(
     Rule(
       "OpGroupNonUniformIAdd.Execution",
       Rule.Target.Operand("OpGroupNonUniformIAdd", 2, "Execution", OperandQuantifier.One),
@@ -3131,7 +3158,7 @@ object RuleTable {
     )
   )
 
-  private def l2RelationalInteger: Vec[Rule] = Vec(
+  private def l2RelationalInteger_0: Vec[Rule] = Vec(
     Rule(
       "OpIEqual.IdResultType",
       Rule.Target.Operand("OpIEqual", 0, "IdResultType", OperandQuantifier.One),
@@ -3278,7 +3305,10 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpULessThanEqual: \"Result Type must be a scalar or vector of Boolean type.\""
-    ),
+    )
+  )
+
+  private def l2RelationalInteger_1: Vec[Rule] = Vec(
     Rule(
       "OpULessThanEqual.Operand1",
       Rule.Target.Operand("OpULessThanEqual", 2, "Operand 1", OperandQuantifier.One),
@@ -3414,7 +3444,7 @@ object RuleTable {
     )
   )
 
-  private def l2RelationalFloating: Vec[Rule] = Vec(
+  private def l2RelationalFloating_0: Vec[Rule] = Vec(
     Rule(
       "OpFOrdEqual.IdResultType",
       Rule.Target.Operand("OpFOrdEqual", 0, "IdResultType", OperandQuantifier.One),
@@ -3556,7 +3586,10 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.Bool, TypeClass.VectorOf(TypeClass.Bool))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFUnordLessThan: \"Result Type must be a scalar or vector of Boolean type.\""
-    ),
+    )
+  )
+
+  private def l2RelationalFloating_1: Vec[Rule] = Vec(
     Rule(
       "OpFUnordLessThan.Operand1",
       Rule.Target.Operand("OpFUnordLessThan", 2, "Operand 1", OperandQuantifier.One),
@@ -3701,7 +3734,10 @@ object RuleTable {
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpFOrdGreaterThanEqual: \"The type of Operand 1 and Operand 2 must be a scalar or vector of floating-point type. They must have the same type, and they must have the same number of components as Result Type.\""
-    ),
+    )
+  )
+
+  private def l2RelationalFloating_2: Vec[Rule] = Vec(
     Rule(
       "OpFOrdGreaterThanEqual.Operand2",
       Rule.Target.Operand("OpFOrdGreaterThanEqual", 3, "Operand 2", OperandQuantifier.One),
@@ -3741,7 +3777,7 @@ object RuleTable {
     )
   )
 
-  private def l2RelationalLogical: Vec[Rule] = Vec(
+  private def l2RelationalLogical_0: Vec[Rule] = Vec(
     Rule(
       "OpLogicalEqual.IdResultType",
       Rule.Target.Operand("OpLogicalEqual", 0, "IdResultType", OperandQuantifier.One),
@@ -3853,7 +3889,10 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Bool))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpAny: \"Vector must be a vector of Boolean type.\""
-    ),
+    )
+  )
+
+  private def l2RelationalLogical_1: Vec[Rule] = Vec(
     Rule(
       "OpAll.IdResultType",
       Rule.Target.Operand("OpAll", 0, "IdResultType", OperandQuantifier.One),
@@ -3992,7 +4031,10 @@ object RuleTable {
       Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(2), TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.15 Relational and Logical Instructions, OpOrdered: \"y must have the same type as x.\""
-    ),
+    )
+  )
+
+  private def l2RelationalLogical_2: Vec[Rule] = Vec(
     Rule(
       "OpUnordered.x",
       Rule.Target.Operand("OpUnordered", 2, "x", OperandQuantifier.One),
@@ -4012,7 +4054,7 @@ object RuleTable {
     )
   )
 
-  private def l2Bit: Vec[Rule] = Vec(
+  private def l2Bit_0: Vec[Rule] = Vec(
     Rule(
       "OpBitwiseAnd.Operand1",
       Rule.Target.Operand("OpBitwiseAnd", 2, "Operand 1", OperandQuantifier.One),
@@ -4176,7 +4218,10 @@ object RuleTable {
       Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.14 Bit Instructions, OpBitFieldInsert: \"The type of Base and Insert must be the same as Result Type.\""
-    ),
+    )
+  )
+
+  private def l2Bit_1: Vec[Rule] = Vec(
     Rule(
       "OpBitFieldInsert.Insert",
       Rule.Target.Operand("OpBitFieldInsert", 3, "Insert", OperandQuantifier.One),
@@ -4367,7 +4412,7 @@ object RuleTable {
     )
   )
 
-  private def l2MemoryOperands: Vec[Rule] = Vec(
+  private def l2MemoryOperands_0: Vec[Rule] = Vec(
     Rule(
       "OpStore.Object.Pointee",
       Rule.Target.Operand("OpStore", 1, "Object", OperandQuantifier.One),
@@ -4494,7 +4539,10 @@ object RuleTable {
       Predicate.Implies(Predicate.Present(4), Predicate.MaskExcludes(MemoryAccess.MakePointerVisible)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.8, OpCopyMemorySized: \"If two masks are present, the first applies to Target and must not include MakePointerVisible, and the second applies to Source and must not include MakePointerAvailable.\""
-    ),
+    )
+  )
+
+  private def l2MemoryOperands_1: Vec[Rule] = Vec(
     Rule(
       "OpCopyMemorySized.MemoryOperands.SourceMask",
       Rule.Target.Operand("OpCopyMemorySized", 4, "MemoryAccess", OperandQuantifier.Optional),
@@ -5015,7 +5063,7 @@ object RuleTable {
     )
   )
 
-  private def l2UntypedPointers: Vec[Rule] = Vec(
+  private def l2UntypedPointers_0: Vec[Rule] = Vec(
     Rule(
       "OpUntypedVariableKHR.IdResultType.Type",
       Rule.Target.Operand("OpUntypedVariableKHR", 0, "IdResultType", OperandQuantifier.One),
@@ -5127,7 +5175,10 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Pointer)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, OpUntypedPtrAccessChainKHR: \"the type of Base must be a pointer type\""
-    ),
+    )
+  )
+
+  private def l2UntypedPointers_1: Vec[Rule] = Vec(
     Rule(
       "OpUntypedPtrAccessChainKHR.IdResultType.Storage",
       Rule.Target.Operand("OpUntypedPtrAccessChainKHR", 0, "IdResultType", OperandQuantifier.One),
@@ -5280,7 +5331,7 @@ object RuleTable {
     )
   )
 
-  private def l5OpenCLAtomicPointers: Vec[Rule] = Vec(
+  private def l5OpenCLAtomicPointers_0: Vec[Rule] = Vec(
     Rule(
       "OpAtomicLoad.Pointer.OpenCL",
       Rule.Target.Operand("OpAtomicLoad", 2, "Pointer", OperandQuantifier.One),
@@ -5488,7 +5539,10 @@ object RuleTable {
       )),
       Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
       "OpenCL SPIR-V Environment Specification v3.1.2, section Validation Rules: \"The Pointer operand must be a pointer to the Function, Workgroup, or CrossWorkgroup Storage Classes. Note that an Atomic Instruction on a pointer to the Function Storage Class is valid, but does not have defined behavior. For OpenCL environments that support and declare the GenericPointer capability, the Pointer operand may be a pointer to the Generic Storage Class, however behavior is still undefined if the Generic pointer represents a pointer to the Function Storage Class.\""
-    ),
+    )
+  )
+
+  private def l5OpenCLAtomicPointers_1: Vec[Rule] = Vec(
     Rule(
       "OpAtomicFlagTestAndSet.Pointer.OpenCL",
       Rule.Target.Operand("OpAtomicFlagTestAndSet", 2, "Pointer", OperandQuantifier.One),
@@ -5556,7 +5610,7 @@ object RuleTable {
     )
   )
 
-  private def l5OpenCLAtomicResults: Vec[Rule] = Vec(
+  private def l5OpenCLAtomicResults_0: Vec[Rule] = Vec(
     Rule(
       "OpAtomicLoad.IdResultType.OpenCL",
       Rule.Target.Operand("OpAtomicLoad", 0, "IdResultType", OperandQuantifier.One),
@@ -5764,7 +5818,10 @@ object RuleTable {
       ),
       Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
       "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
-    ),
+    )
+  )
+
+  private def l5OpenCLAtomicResults_1: Vec[Rule] = Vec(
     Rule(
       "OpAtomicSMin.IdResultType.OpenCL",
       Rule.Target.Operand("OpAtomicSMin", 0, "IdResultType", OperandQuantifier.One),
@@ -5949,7 +6006,7 @@ object RuleTable {
     )
   )
 
-  private def l5OpenCLAtomicValues: Vec[Rule] = Vec(
+  private def l5OpenCLAtomicValues_0: Vec[Rule] = Vec(
     Rule(
       "OpAtomicStore.Value.OpenCL",
       Rule.Target.Operand("OpAtomicStore", 3, "Value", OperandQuantifier.One),
@@ -6157,7 +6214,10 @@ object RuleTable {
       ),
       Environments.of(Validation.Environment.OpenCLCompute, Validation.Environment.OpenCLLibrary),
       "OpenCL SPIR-V Environment Specification v3.1.2, section cl_khr_int64_base_atomics and cl_khr_int64_extended_atomics: \"When the Int64Atomics capability is declared, 64-bit integer types are valid for the Result Type and type of Value for all Atomic Instructions.\""
-    ),
+    )
+  )
+
+  private def l5OpenCLAtomicValues_1: Vec[Rule] = Vec(
     Rule(
       "OpAtomicSMax.Value.OpenCL",
       Rule.Target.Operand("OpAtomicSMax", 5, "Value", OperandQuantifier.One),
@@ -6398,7 +6458,7 @@ object RuleTable {
     )
   )
 
-  private def extendedGlslOperands: Vec[Rule] = Vec(
+  private def extendedGlslOperands_0: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.Round.x.Type",
       Rule.Target.ExtInst("GLSL.std.450", "Round", 0, "x", OperandQuantifier.One),
@@ -6531,7 +6591,10 @@ object RuleTable {
       )),
       Environments.All,
       "GLSL.std.450, Acos: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_1: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.Atan.y_over_x.Type",
       Rule.Target.ExtInst("GLSL.std.450", "Atan", 0, "y_over_x", OperandQuantifier.One),
@@ -6688,7 +6751,10 @@ object RuleTable {
       Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
       Environments.All,
       "GLSL.std.450, FMin: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_2: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.FMin.y.Type",
       Rule.Target.ExtInst("GLSL.std.450", "FMin", 1, "y", OperandQuantifier.One),
@@ -6800,7 +6866,10 @@ object RuleTable {
       Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
       Environments.All,
       "GLSL.std.450, Fma: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_3: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.NClamp.x.Type",
       Rule.Target.ExtInst("GLSL.std.450", "NClamp", 0, "x", OperandQuantifier.One),
@@ -6912,7 +6981,10 @@ object RuleTable {
       Predicate.Relates(TypeRef.ResultScalar, TypeRef.OperandScalar(6), TypeAspect.Type, true),
       Environments.All,
       "GLSL.std.450, Refract: \"Result Type, the type of I, the type of N, and the type of eta must all have the same component type.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_4: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.Length.x.Type",
       Rule.Target.ExtInst("GLSL.std.450", "Length", 0, "x", OperandQuantifier.One),
@@ -7030,7 +7102,10 @@ object RuleTable {
       Predicate.Relates(TypeRef.Result, TypeRef.OperandPointee(5), TypeAspect.Type, true),
       Environments.All,
       "GLSL.std.450, Modf: \"Result Type, the type of x, and the type i points to must all be the same type and have a floating-point component type.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_5: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.Modf.ResultType.Component",
       Rule.Target.ExtInst("GLSL.std.450", "Modf", -1, "Result Type", OperandQuantifier.One),
@@ -7142,7 +7217,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
       Environments.All,
       "GLSL.std.450, Ldexp: \"The operand x must be a scalar or vector whose component type is floating-point.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_6: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.Ldexp.exp.Type",
       Rule.Target.ExtInst("GLSL.std.450", "Ldexp", 1, "exp", OperandQuantifier.One),
@@ -7254,7 +7332,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "GLSL.std.450, UnpackUnorm2x16: \"The p operand must be a scalar with 32-bit integer type.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_7: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.UnpackUnorm2x16.ResultType.ResultType",
       Rule.Target.ExtInst("GLSL.std.450", "UnpackUnorm2x16", -1, "Result Type", OperandQuantifier.One),
@@ -7378,7 +7459,10 @@ object RuleTable {
       )),
       Environments.All,
       "GLSL.std.450, FindUMsb: \"Result Type and the type of Value must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_8: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.UMin.ResultType.Integer",
       Rule.Target.ExtInst("GLSL.std.450", "UMin", -1, "Result Type", OperandQuantifier.One),
@@ -7523,7 +7607,10 @@ object RuleTable {
       )),
       Environments.All,
       "GLSL.std.450, UClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
-    ),
+    )
+  )
+
+  private def extendedGlslOperands_9: Vec[Rule] = Vec(
     Rule(
       "GLSL.std.450.SClamp.ResultType.Integer",
       Rule.Target.ExtInst("GLSL.std.450", "SClamp", -1, "Result Type", OperandQuantifier.One),
