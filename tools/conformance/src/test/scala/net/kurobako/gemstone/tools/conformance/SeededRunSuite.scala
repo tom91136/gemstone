@@ -363,6 +363,20 @@ class SeededRunSuite extends munit.FunSuite {
     assert(comparison.failed)
   }
 
+  test("a race in a vendor program's own executable is recorded") {
+    val line = race(Some("/artifacts/hip/gfx906/vendor_hip_rocthrust_count"), offset = 0L)
+    val root = Files.createTempDirectory("seeded-vendor-executable-")
+    val runs = Vector("fixed", "random-1").map { schedule =>
+      SeededRun.readRun(
+        runDirectory(root, schedule, Vector(("r1/vendor_hip_rocthrust_count/alpha", "pass", line))),
+        schedule
+      )
+    }
+    val comparison = SeededRun.compare(runs)
+    assertEquals(comparison.cases.map(_.verdict), Vector(Verdict.RaceInVendor))
+    assert(!comparison.failed)
+  }
+
   test("a race without a module keeps the program-name split") {
     val suite     = race(offset = 0L)
     val vendor    = suite

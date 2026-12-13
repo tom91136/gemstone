@@ -50,11 +50,7 @@ object SeededRun {
   final case class Race(caseName: String, program: String, schedule: String, line: String) {
     def vendor: Boolean = SeededRun.raceModule(line) match {
       case Some(module) if !SeededRun.isStableProgramId(module) =>
-        module
-          .split('/')
-          .exists(part =>
-            part == "support" || part.startsWith("support-") || part == "vendor" || part.startsWith("vendor-")
-          )
+        SeededRun.isVendorModule(module) || SeededRun.isProgramImage(module, program)
       case _ => program.startsWith("vendor_")
     }
   }
@@ -63,6 +59,18 @@ object SeededRun {
 
   /** Whether `module` is the stable id `ExecutionSession` uses when a load carried no source path. */
   def isStableProgramId(module: String): Boolean = StableProgramId.matches(module)
+
+  def isVendorModule(module: String): Boolean =
+    module
+      .split('/')
+      .exists(part =>
+        part == "support" || part.startsWith("support-") || part == "vendor" || part.startsWith("vendor-")
+      )
+
+  def isProgramImage(module: String, program: String): Boolean = {
+    val name = module.split('/').lastOption.getOrElse(module)
+    program.startsWith("vendor_") && (name == program || name.startsWith(s"$program."))
+  }
 
   private val SharedRaceLine =
     """^data race on shared memory offset 0x[0-9a-f]+ in kernel '[^']*'(?: \(module '([^']*)'\))?, workgroup \(\d+, \d+, \d+\): thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ and thread \d+ (?:atomically )?(?:wrote|read) at (?:function '[^']*' )?instruction 0x[0-9a-f]+ with no barrier between them$""".r
