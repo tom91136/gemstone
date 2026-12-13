@@ -9,15 +9,13 @@ import net.kurobako.gemstone.isa.spirv.*
 import net.kurobako.gemstone.vm.*
 import scala.util.Using
 
-/** A 32-lane workgroup exchanging through workgroup memory, with and without a fixed SubgroupSize: the fixed module
-  * schedules its lanes in step, the plain one runs them one at a time.
-  */
 object SPIRVSubgroupStepBenchmark {
   private case class Options(
       fixed: Boolean,
       iterations: Int > 0,
       groups: Int > 0,
       exchanges: Int > 0,
+      lanes: Int > 0,
       workers: Int > 0
   )
 
@@ -33,17 +31,19 @@ object SPIRVSubgroupStepBenchmark {
     iterations(50),
     positive("groups", "Workgroups per dispatch", 64),
     positive("exchanges", "Workgroup memory exchanges per lane", 8),
+    Opts.argument[Int]("lanes").withDefault(32)
+      .mapValidated(value => value.refine[Int > 0].leftMap(_ => "lanes must be positive").toValidatedNel),
     workers
-  ).mapN(Options(_, _, _, _, _)).map(options => launch => run(options, launch))
+  ).mapN(Options(_, _, _, _, _, _)).map(options => launch => run(options, launch))
 
   private def run(options: Options, launch: LaunchControl): BenchmarkSample = {
-    val lanes  = 32
+    val lanes  = options.lanes.raw
     val memory = BenchmarkMemory(Math.multiplyExact(Math.multiplyExact(options.iterations, options.groups), lanes * 4))
     val output = memory.ids(0)
     val tasks  = Vec.tabulate(options.iterations) { iteration =>
       KernelTask.validated(
         kernelName = "exchange",
-        groupSize = LaunchGeometry.Dimensions(32, 1, 1),
+        groupSize = LaunchGeometry.Dimensions(options.lanes, 1, 1),
         groupCount = LaunchGeometry.Dimensions(options.groups, 1, 1),
         arguments =
           Vec(KernelTask.Argument.Memory(output, (iteration.toLong * options.groups * lanes * 4L).unsafe[Long >= 0]))
@@ -51,7 +51,9 @@ object SPIRVSubgroupStepBenchmark {
     }
     val sample = Using.resource(WorkerPool(options.workers, minGroups = 1L, minWorkItems = 1L)) { workgroups =>
       val program =
-        ISA.encode(module(options.exchanges, options.fixed)).left.map(error => Fault.InvalidRequest(error.message))
+        ISA.encode(module(options.exchanges, options.fixed, options.lanes)).left.map(error =>
+          Fault.InvalidRequest(error.message)
+        )
           .flatMap(SPIRVBackend(Validation.Environment.OpenCLCompute, workgroups = workgroups).load(_))
           .fold(error => throw IllegalArgumentException(error.message), identity)
       val measurement = Measurement {
@@ -69,7 +71,7 @@ object SPIRVSubgroupStepBenchmark {
     sample
   }
 
-  private def module(exchanges: Int > 0, fixed: Boolean): Module = {
+  private def module(exchanges: Int > 0, fixed: Boolean, lanes: Int > 0): Module = {
     val body = (1 to exchanges.raw).map { index =>
       s"""%value$index = OpLoad %uint %own
          |%incremented$index = OpIAdd %uint %value$index %one
@@ -77,8 +79,8 @@ object SPIRVSubgroupStepBenchmark {
     }
     val source = s"""${prelude(fixed)}
                     |OpEntryPoint Kernel %main "exchange" %lid %gid
-                    |OpExecutionMode %main LocalSize 32 1 1
-                    |${if (fixed) "OpExecutionMode %main SubgroupSize 32" else ""}
+                    |OpExecutionMode %main LocalSize $lanes 1 1
+                    |${if (fixed) s"OpExecutionMode %main SubgroupSize $lanes" else ""}
                     |OpDecorate %lid BuiltIn LocalInvocationIndex
                     |OpDecorate %gid BuiltIn GlobalInvocationId
                     |%void = OpTypeVoid
@@ -89,7 +91,7 @@ object SPIRVSubgroupStepBenchmark {
                     |%uint_ptr = OpTypePointer CrossWorkgroup %uint
                     |%shared_ptr = OpTypePointer Workgroup %uint
                     |%lid_ptr = OpTypePointer Input %uint
-                    |%length = OpConstant %uint 32
+                    |%length = OpConstant %uint $lanes
                     |%tile_t = OpTypeArray %uint %length
                     |%tile_ptr = OpTypePointer Workgroup %tile_t
                     |%fn = OpTypeFunction %void %uint_ptr

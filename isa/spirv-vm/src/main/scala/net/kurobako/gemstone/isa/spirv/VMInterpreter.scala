@@ -454,6 +454,7 @@ private object VMInterpreter {
       private var executions               = mutable.ArrayBuffer.empty[InvocationState]
       private val schedule                 = context.schedule.forWorkgroup(group)
       private val switchPoints             = if (inStep) VMLowering.everyPoint(program) else program.memoryPoints
+      private val stepping                 = if (inStep) new Stepping else null
       private var started                  = false
       private var complete                 = false
       private var order: Array[Int] | Null = null
@@ -464,7 +465,8 @@ private object VMInterpreter {
           started = true
           prepareGroup(group, groupState, reuse, deferExecution = true).map { prepared =>
             executions = prepared
-            if (!(schedule eq ConcurrencySchedule.Fixed) || inStep) order = Array.ofDim[Int](executions.size)
+            if (stepping ne null) stepping.nn.prepare(executions)
+            if (!(schedule eq ConcurrencySchedule.Fixed)) order = Array.ofDim[Int](executions.size)
             if (!executions.exists(!_.completed)) {
               complete = true
               retire(groupState)
@@ -488,7 +490,7 @@ private object VMInterpreter {
             schedule,
             order,
             switchPoints,
-            inStep
+            stepping
           ).map { progressed =>
             if (!executions.exists(!_.completed)) {
               complete = true
@@ -885,6 +887,30 @@ private object VMInterpreter {
     }
   }
 
+  private def runnable(execution: InvocationState): Boolean =
+    !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
+      execution.reconvergenceJoin.isEmpty
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private final class Stepping {
+    var starts: Array[Int]    = Array.emptyIntArray
+    var uniformPc: Array[Int] = Array.emptyIntArray
+
+    def prepare(executions: mutable.ArrayBuffer[InvocationState]): Unit = {
+      val subgroups = if (executions.isEmpty) 0 else executions(executions.size - 1).invocation.subgroupIndex + 1
+      starts = new Array[Int](subgroups + 1)
+      uniformPc = Array.fill(subgroups)(-1)
+      var subgroup = 0
+      var index    = 0
+      while (subgroup < subgroups) {
+        starts(subgroup) = index
+        while (index < executions.size && executions(index).invocation.subgroupIndex == subgroup) index += 1
+        subgroup += 1
+      }
+      starts(subgroups) = executions.size
+    }
+  }
+
   // One round of workgroup progress, resuming runnable invocations in the schedule's order until the workgroup's
   // slice charges run out; GroupRun calls it per scheduling slice.
   @SuppressWarnings(
@@ -904,11 +930,11 @@ private object VMInterpreter {
       schedule: ConcurrencySchedule,
       order: Array[Int] | Null,
       switching: Array[Boolean],
-      stepping: Boolean
+      stepping: Stepping | Null
   ): Either[Fault, Boolean] = {
     var progressed = false
     var budget     = SliceCharges
-    if (order eq null) {
+    if ((order eq null) && (stepping eq null)) {
       var index = 0
       while (index < executions.size && budget > 0) {
         val execution = executions(index)
@@ -927,69 +953,109 @@ private object VMInterpreter {
         index += 1
       }
     } else {
-      val ordering = order.nn
-      var picks    = 0
-      while (picks < order.length && budget > 0) {
-        var count = 0
-        var index = 0
-        while (index < executions.size) {
-          val candidate = executions(index)
-          if (
-            !candidate.completed && candidate.suspended.isEmpty && candidate.quadRequest.isEmpty &&
-            candidate.reconvergenceJoin.isEmpty
-          ) { ordering(count) = index; count += 1 }
-          index += 1
-        }
-        if (count == 0) picks = order.length
-        else if (stepping) {
-          var lowest = executions(ordering(0)).pc
-          var at     = 1
-          while (at < count) {
-            val pc = executions(ordering(at)).pc
-            if (pc < lowest) lowest = pc
-            at += 1
-          }
-          var turn = 0
-          while (turn < count) {
-            val execution = executions(ordering(turn))
-            if (
-              execution.pc == lowest && !execution.completed && execution.suspended.isEmpty &&
-              execution.quadRequest.isEmpty && execution.reconvergenceJoin.isEmpty
-            ) {
-              progressed = true
-              val before = execution.issued
-              resumeInvocation(program, ops, execution, control, budget, switching) match {
-                case Left(error) => return Left(located(error, timeline, execution))
-                case Right(())   => ()
+      var picks = 0
+      while (picks < executions.size && budget > 0)
+        if (stepping ne null) {
+          val state    = stepping.nn
+          var advanced = false
+          var subgroup = 0
+          while (subgroup < state.uniformPc.length) {
+            val start = state.starts(subgroup)
+            val end   = state.starts(subgroup + 1)
+            var index = start
+            if (state.uniformPc(subgroup) >= 0) {
+              val shared = state.uniformPc(subgroup)
+              var next   = -1
+              var same   = true
+              while (index < end) {
+                val execution = executions(index)
+                if (runnable(execution)) {
+                  if (execution.pc == shared) {
+                    advanced = true
+                    val before = execution.issued
+                    resumeInvocation(program, ops, execution, control, budget, switching) match {
+                      case Left(error) => return Left(located(error, timeline, execution))
+                      case Right(())   => ()
+                    }
+                    budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
+                    picks += 1
+                    if (runnable(execution)) {
+                      if (next < 0) next = execution.pc
+                      else if (execution.pc != next) same = false
+                    }
+                  } else same = false
+                }
+                index += 1
               }
-              budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
-              picks += 1
+              state.uniformPc(subgroup) = if (same) next else -1
+            } else {
+              var lowest = Int.MaxValue
+              while (index < end) {
+                val execution = executions(index)
+                if (runnable(execution) && execution.pc < lowest) lowest = execution.pc
+                index += 1
+              }
+              index = start
+              while (index < end) {
+                val execution = executions(index)
+                if (runnable(execution) && execution.pc == lowest) {
+                  advanced = true
+                  val before = execution.issued
+                  resumeInvocation(program, ops, execution, control, budget, switching) match {
+                    case Left(error) => return Left(located(error, timeline, execution))
+                    case Right(())   => ()
+                  }
+                  budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
+                  picks += 1
+                }
+                index += 1
+              }
+              index = start
+              var shared = -1
+              var same   = true
+              while (index < end) {
+                val execution = executions(index)
+                if (runnable(execution)) {
+                  if (shared < 0) shared = execution.pc
+                  else if (execution.pc != shared) same = false
+                }
+                index += 1
+              }
+              state.uniformPc(subgroup) = if (same) shared else -1
             }
-            turn += 1
+            subgroup += 1
           }
+          if (advanced) progressed = true else picks = executions.size
         } else {
-          val chosen    = ordering(schedule.pick(ordering, count))
-          val execution = executions(chosen)
-          progressed = true
-          val before = execution.issued
-          resumeInvocation(program, ops, execution, control, budget, switching) match {
-            case Left(error) => return Left(located(error, timeline, execution))
-            case Right(())   => ()
+          val ordering = order.nn
+          var count    = 0
+          var index    = 0
+          while (index < executions.size) {
+            val candidate = executions(index)
+            if (runnable(candidate)) { ordering(count) = index; count += 1 }
+            index += 1
           }
-          budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
-          picks += 1
+          if (count == 0) picks = executions.size
+          else {
+            val chosen    = ordering(schedule.pick(ordering, count))
+            val execution = executions(chosen)
+            progressed = true
+            val before = execution.issued
+            resumeInvocation(program, ops, execution, control, budget, switching) match {
+              case Left(error) => return Left(located(error, timeline, execution))
+              case Right(())   => ()
+            }
+            budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
+            picks += 1
+          }
         }
-      }
     }
-    if (budget == 0 || (order ne null)) {
+    if (budget == 0 || (order ne null) || (stepping ne null)) {
       // Lanes the slice did not reach have not reached their next convergence point.
       var index = 0
       while (index < executions.size) {
         val execution = executions(index)
-        if (
-          !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
-          execution.reconvergenceJoin.isEmpty
-        ) execution.preempted = true
+        if (runnable(execution)) execution.preempted = true
         index += 1
       }
     }

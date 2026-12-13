@@ -263,7 +263,7 @@ class BenchmarkRunnerSuite extends Suite {
     ),
     (
       "spirv-subgroup-step",
-      Vector("fixed", "--iterations", "2", "--groups", "3", "--exchanges", "2", "--workers", "2"),
+      Vector("fixed", "8", "--iterations", "2", "--groups", "3", "--exchanges", "2", "--workers", "2"),
       2L,
       false
     ),
