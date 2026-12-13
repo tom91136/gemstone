@@ -13,9 +13,9 @@ object RuleTable {
     images ++ l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope ++
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
-    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands ++ explicitLayout ++
-    l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers ++
-    l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
+    l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands ++ l2ConstantComposite ++
+    explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++ l5OpenCLTypes ++
+    l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -4577,6 +4577,51 @@ object RuleTable {
       Predicate.Relation(TypeRelation.SamePointerType(2)),
       Environments.All,
       "SPV_KHR_untyped_pointers rev 4, section Modifications to the SPIR-V Specification, Version 1.6: \"If the types of Operand 1 and Operand 2 are OpTypePointer, they must be the same type.\""
+    )
+  )
+
+  private def l2ConstantComposite: Vec[Rule] = Vec(
+    Rule(
+      "OpConstantComposite.Constituents.Type",
+      Rule.Target.Operand("OpConstantComposite", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.Type(vectorException = false)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.7, OpConstantComposite: \"Result Type must be a composite type, whose top-level members/elements/components/columns have the same type as the types of the Constituents.\""
+    ),
+    Rule(
+      "OpConstantComposite.Constituents.Count",
+      Rule.Target.Operand("OpConstantComposite", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.Count(vectorException = false)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.7, OpConstantComposite: \"There must be exactly one Constituent for each top-level member/element/component/column of the result.\""
+    ),
+    Rule(
+      "OpConstantComposite.Constituents.Class",
+      Rule.Target.Operand("OpConstantComposite", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.Undef)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.7, OpConstantComposite: \"The Constituents must all be <id>s of non-specialization constant-instruction declarations or an OpUndef.\""
+    ),
+    Rule(
+      "OpSpecConstantComposite.Constituents.Type",
+      Rule.Target.Operand("OpSpecConstantComposite", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.Type(vectorException = false)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.7, OpSpecConstantComposite: \"Result Type must be a composite type, whose top-level members/elements/components/columns have the same type as the types of the Constituents.\""
+    ),
+    Rule(
+      "OpSpecConstantComposite.Constituents.Count",
+      Rule.Target.Operand("OpSpecConstantComposite", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.Constituents(ConstituentAspect.Count(vectorException = false)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.7, OpSpecConstantComposite: \"There must be exactly one Constituent for each top-level member/element/component/column of the result.\""
+    ),
+    Rule(
+      "OpSpecConstantComposite.Constituents.Class",
+      Rule.Target.Operand("OpSpecConstantComposite", 2, "Constituents", OperandQuantifier.Repeated),
+      Predicate.IdClassOf(Vec(IdClass.SpecConstant, IdClass.Constant, IdClass.Undef)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.7, OpSpecConstantComposite: \"The Constituents must be the <id> of other specialization constants, constant declarations, or an OpUndef.\""
     )
   )
 

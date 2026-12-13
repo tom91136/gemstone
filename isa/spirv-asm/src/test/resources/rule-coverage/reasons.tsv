@@ -122,7 +122,6 @@ class:Debug	*	debug instructions have no effect on execution; L0 checks their id
 class:Control-Flow	*	the remaining control-flow operand rules are enforced by ControlFlowCheck (L3)
 class:Function	*	function operand rules are enforced by ControlFlowCheck (L3)
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
-class:Constant-Creation	*	composite constant operand rules are not transcribed yet
 category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule
 category:BitEnum	*	L1 checks each enumerant value capability, extension and version; the parameter kinds are walked with the operand
 kind:IdRef	*	an id operand's type constraints are stated per instruction

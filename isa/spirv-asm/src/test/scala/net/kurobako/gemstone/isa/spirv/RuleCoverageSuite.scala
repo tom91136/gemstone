@@ -121,7 +121,11 @@ class RuleCoverageSuite extends Suite {
       "%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val untypedNoTypeHead =
     s"$base%uuni = OpTypeUntypedPointerKHR Uniform\n%main = OpFunction %void None %fn\n%entry = OpLabel\n"
-  private val undefIntHead       = s"$functionHead%undefInt = OpUndef %int\n"
+  private val undefIntHead  = s"$functionHead%undefInt = OpUndef %int\n"
+  private val struct3Base   = s"$base%struct3 = OpTypeStruct %int %float %int\n"
+  private val parameterBase =
+    s"$base%fnParam = OpTypeFunction %void %int\n%main = OpFunction %void None %fnParam\n" +
+      "%param = OpFunctionParameter %int\n%entry = OpLabel\nOpReturn\nOpFunctionEnd\n"
   private val vulkanFunctionHead = s"$vulkanBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
   private val shaderVariableHead = s"OpCapability Shader\n$variableHead"
 
@@ -768,6 +772,18 @@ class RuleCoverageSuite extends Suite {
     "OpPtrEqual"    -> Witness(variableHead, "OpPtrEqual", Vector("%bool", "%pe", "%var", "%var"), functionTail),
     "OpPtrNotEqual" ->
       Witness(variableHead, "OpPtrNotEqual", Vector("%bool", "%pne", "%var", "%var"), functionTail),
+    "OpConstantComposite" ->
+      Witness(base, "OpConstantComposite", Vector("%struct", "%cc", "%one", "%fval"), ""),
+    "OpSpecConstantComposite" ->
+      Witness(base, "OpSpecConstantComposite", Vector("%struct", "%scc", "%one", "%fval"), ""),
+    "OpConstantCompositeCount" ->
+      Witness(struct3Base, "OpConstantComposite", Vector("%struct", "%ccc", "%one", "%fval"), ""),
+    "OpSpecConstantCompositeCount" ->
+      Witness(struct3Base, "OpSpecConstantComposite", Vector("%struct", "%sccc", "%one", "%fval"), ""),
+    "OpConstantCompositeClass" ->
+      Witness(parameterBase, "OpConstantComposite", Vector("%struct", "%ccp", "%one", "%fval"), ""),
+    "OpSpecConstantCompositeClass" ->
+      Witness(parameterBase, "OpSpecConstantComposite", Vector("%struct", "%scp", "%one", "%fval"), ""),
     "OpGroupAll"       -> Witness(functionHead, "OpGroupAll", Vector("%bool", "%g", "%scope", "%yes"), functionTail),
     "OpIAdd"           -> Witness(functionHead, "OpIAdd", Vector("%int", "%sum", "%one", "%one"), functionTail),
     "OpControlBarrier" ->
@@ -1456,6 +1472,39 @@ class RuleCoverageSuite extends Suite {
     )
   ) ++ pointerComparisonCases("OpPtrEqual") ++ pointerComparisonCases("OpPtrNotEqual")
 
+  private val constantCases: Vector[Case] = Vector(
+    Case("OpConstantComposite", Vector(2 -> "%fval"), Vector("OpConstantComposite.Constituents.Type")),
+    Case(
+      "OpConstantComposite",
+      Vector(0 -> "%struct3"),
+      Vector("OpConstantComposite.Constituents.Count"),
+      Validation.Environment.VulkanCompute,
+      "OpConstantCompositeCount"
+    ),
+    Case(
+      "OpConstantComposite",
+      Vector(2 -> "%param"),
+      Vector("OpConstantComposite.Constituents.Class"),
+      Validation.Environment.VulkanCompute,
+      "OpConstantCompositeClass"
+    ),
+    Case("OpSpecConstantComposite", Vector(2 -> "%fval"), Vector("OpSpecConstantComposite.Constituents.Type")),
+    Case(
+      "OpSpecConstantComposite",
+      Vector(0 -> "%struct3"),
+      Vector("OpSpecConstantComposite.Constituents.Count"),
+      Validation.Environment.VulkanCompute,
+      "OpSpecConstantCompositeCount"
+    ),
+    Case(
+      "OpSpecConstantComposite",
+      Vector(2 -> "%param"),
+      Vector("OpSpecConstantComposite.Constituents.Class"),
+      Validation.Environment.VulkanCompute,
+      "OpSpecConstantCompositeClass"
+    )
+  )
+
   private val cases: Vector[Case] = Vector(
     Case("OpIAdd", Vector(0 -> "%one"), Vector("IdResultType", "OpIAdd.IdResultType")),
     Case("OpControlBarrier", Vector(0 -> "%notscope"), Vector("IdScope")),
@@ -1919,7 +1968,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases ++ memoryCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ compositeCases ++ memoryCases ++ constantCases
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
