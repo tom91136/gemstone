@@ -7,7 +7,7 @@ import net.kurobako.gemstone.collection.*
 
 @Generated(Array("sbt codegen"))
 object VulkanRuleTable {
-  val rules: Vec[VulkanCheck.VulkanRule] = Vec(
+  private def chunk0: Vec[VulkanCheck.VulkanRule] = Vec(
     VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-None-04633",
       VulkanPredicate.EntryPointSignature,
@@ -212,6 +212,874 @@ object VulkanRuleTable {
       VulkanPredicate.BuiltInInterfaceUnique(StorageClass.Output.toLong),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpEntryPoint-09659: \"For a given OpEntryPoint, any BuiltIn decoration must not be used more than once by the Output interface\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04634",
+      VulkanPredicate.EntryPointCallGraphAcyclic,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04634: \"The static function-call graph for an entry point must not contain cycles; that is, static recursion is not allowed\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04635",
+      VulkanPredicate.AddressingModelAllowed(Vec(
+        AddressingModel.Logical.toLong,
+        AddressingModel.PhysicalStorageBuffer64.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04635: \"The Logical or PhysicalStorageBuffer64 addressing model must be selected\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04636",
+      VulkanPredicate.ScopeLimited(VulkanFacts.ScopeRole.Execution, Vec(Scope.Workgroup.toLong, Scope.Subgroup.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04636: \"Scope for execution must be limited to Workgroup or Subgroup\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04637",
+      VulkanPredicate.ScopeWorkgroupModels(
+        VulkanFacts.ScopeRole.Execution,
+        Vec(
+          ExecutionModel.TaskEXT.toLong,
+          ExecutionModel.MeshEXT.toLong,
+          ExecutionModel.TessellationControl.toLong,
+          ExecutionModel.GLCompute.toLong
+        )
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04637: \"If the Scope for execution is Workgroup, then it must only be used in the task, mesh, tessellation control, or compute Execution Model\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04638",
+      VulkanPredicate.ScopeLimited(
+        VulkanFacts.ScopeRole.Memory,
+        Vec(
+          Scope.Device.toLong,
+          Scope.QueueFamily.toLong,
+          Scope.Workgroup.toLong,
+          Scope.ShaderCallKHR.toLong,
+          Scope.Subgroup.toLong,
+          Scope.Invocation.toLong
+        )
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04638: \"Scope for memory must be limited to Device, QueueFamily, Workgroup, ShaderCallKHR, Subgroup, or Invocation\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-07321",
+      VulkanPredicate.ScopeWorkgroupModels(
+        VulkanFacts.ScopeRole.Memory,
+        Vec(
+          ExecutionModel.TaskEXT.toLong,
+          ExecutionModel.MeshEXT.toLong,
+          ExecutionModel.TessellationControl.toLong,
+          ExecutionModel.GLCompute.toLong
+        )
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-07321: \"If the Scope for memory is Workgroup, then it must only be used in the task, mesh, tessellation control, or compute Execution Model\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04641",
+      VulkanPredicate.MemoryScopeInvocationRelaxed,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04641: \"If the Scope for memory is Invocation, then MemorySemantics must use Relaxed memory order\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04642",
+      VulkanPredicate.ScopeLimited(VulkanFacts.ScopeRole.Group, Vec(Scope.Subgroup.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04642: \"Scope for group operations must be limited to Subgroup\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-SubgroupVoteKHR-07951",
+      VulkanPredicate.SubgroupVoteMemoryScope,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-SubgroupVoteKHR-07951: \"If none of the SubgroupVoteKHR, GroupNonUniform, or SubgroupBallotKHR capabilities are declared, Scope for memory must not be Subgroup\""
     )
   )
+
+  private def chunk1: Vec[VulkanCheck.VulkanRule] = Vec(
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpControlBarrier-04682",
+      VulkanPredicate.BarrierExecutionScopeSubgroup(Vec(
+        ExecutionModel.RayGenerationKHR.toLong,
+        ExecutionModel.IntersectionKHR.toLong,
+        ExecutionModel.AnyHitKHR.toLong,
+        ExecutionModel.ClosestHitKHR.toLong,
+        ExecutionModel.MissKHR.toLong,
+        ExecutionModel.Fragment.toLong,
+        ExecutionModel.Vertex.toLong,
+        ExecutionModel.TessellationEvaluation.toLong,
+        ExecutionModel.Geometry.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpControlBarrier-04682: \"If OpControlBarrier is used in ray generation, intersection, any-hit, closest hit, miss, fragment, vertex, tessellation evaluation, or geometry shaders, the execution Scope must be Subgroup\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-10685",
+      VulkanPredicate.ComputeLocalSizeRequired,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-10685: \"Either a TileShadingRateQCOM, LocalSize, or LocalSizeId Execution Mode, or an object decorated with the WorkgroupSize decoration must be specified for each entry point with a task, mesh, or compute Execution Model\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpEntryPoint-06674",
+      VulkanPredicate.StaticPushConstantUnique,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpEntryPoint-06674: \"Each OpEntryPoint must not statically use more than one variable in the PushConstant Storage Class\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10865",
+      VulkanPredicate.MemoryOrderAtMostOne,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10865: \"MemorySemantics must have at most one non-relaxed memory order bit set (Acquire, Release, or AcquireRelease)\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10866",
+      VulkanPredicate.NoSequentiallyConsistent,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10866: \"MemorySemantics with SequentiallyConsistent memory order must not be used in the Vulkan API\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10867",
+      VulkanPredicate.AtomicStoreNoAcquire,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10867: \"MemorySemantics must not use Acquire or AcquireRelease memory order with OpAtomicStore\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10868",
+      VulkanPredicate.AtomicLoadNoRelease,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10868: \"MemorySemantics must not use Release or AcquireRelease memory order with OpAtomicLoad\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10869",
+      VulkanPredicate.MemoryBarrierNotRelaxed,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10869: \"MemorySemantics must not use Relaxed memory order with OpMemoryBarrier\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10870",
+      VulkanPredicate.OrderRequiresStorageBits,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10870: \"MemorySemantics with a non-relaxed memory order (Acquire, Release, or AcquireRelease) must have at least one Vulkan-supported storage class semantics bit set (UniformMemory, WorkgroupMemory, ImageMemory, or OutputMemory)\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10871",
+      VulkanPredicate.StorageBitsRequireOrder,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10871: \"MemorySemantics with at least one Vulkan-supported storage class semantics bit set (UniformMemory, WorkgroupMemory, ImageMemory, or OutputMemory) must use a non-relaxed memory order (Acquire, Release, or AcquireRelease)\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10872",
+      VulkanPredicate.MakeAvailableRelease,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10872: \"MemorySemantics with MakeAvailable bit set must use Release or AcquireRelease memory order\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10873",
+      VulkanPredicate.MakeVisibleAcquire,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10873: \"MemorySemantics with MakeVisible bit set must use Acquire or AcquireRelease memory order\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-MemorySemantics-10874",
+      VulkanPredicate.BarrierNoVolatile,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-MemorySemantics-10874: \"MemorySemantics with Volatile bit set must not be used with barrier instructions (OpControlBarrier or OpMemoryBarrier)\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10875",
+      VulkanPredicate.CompareExchangeUnequalNoRelease,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UnequalMemorySemantics-10875: \"UnequalMemorySemantics of OpAtomicCompareExchange must not use Release or AcquireRelease memory order\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10876",
+      VulkanPredicate.CompareExchangeUnequalStronger,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UnequalMemorySemantics-10876: \"UnequalMemorySemantics of OpAtomicCompareExchange must not use a stronger memory order than the corresponding EqualMemorySemantics\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10877",
+      VulkanPredicate.CompareExchangeUnequalStorage,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UnequalMemorySemantics-10877: \"UnequalMemorySemantics of OpAtomicCompareExchange must not have any Vulkan-supported storage class semantics bit set (UniformMemory, WorkgroupMemory, ImageMemory, or OutputMemory) unless this bit is also set in the corresponding EqualMemorySemantics\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10878",
+      VulkanPredicate.CompareExchangeUnequalMakeVisible,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UnequalMemorySemantics-10878: \"UnequalMemorySemantics of OpAtomicCompareExchange must not have MakeVisible bit set unless this bit is also set in the corresponding EqualMemorySemantics\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10879",
+      VulkanPredicate.CompareExchangeUnequalVolatile,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UnequalMemorySemantics-10879: \"UnequalMemorySemantics of OpAtomicCompareExchange must have Volatile bit set if and only if this bit is also set in the corresponding EqualMemorySemantics\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-PushConstant-06675",
+      VulkanPredicate.StorageBlockStruct(
+        Vec(StorageClass.PushConstant.toLong, StorageClass.StorageBuffer.toLong),
+        Vec(Decoration.Block.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-PushConstant-06675: \"Any variable in the PushConstant or StorageBuffer storage class must be decorated as Block\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Uniform-06676",
+      VulkanPredicate.StorageBlockStruct(
+        Vec(StorageClass.Uniform.toLong),
+        Vec(Decoration.Block.toLong, Decoration.BufferBlock.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Uniform-06676: \"Any variable in the Uniform Storage Class must be decorated as Block or BufferBlock\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UniformConstant-06677",
+      VulkanPredicate.DescriptorDecorated(Vec(
+        StorageClass.UniformConstant.toLong,
+        StorageClass.StorageBuffer.toLong,
+        StorageClass.Uniform.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UniformConstant-06677: \"Any variable in the UniformConstant, StorageBuffer, or Uniform Storage Class must be decorated with DescriptorSet, Binding, or BuiltIn with SamplerHeapEXT or ResourceHeapEXT\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-InputAttachmentIndex-06678",
+      VulkanPredicate.InputAttachmentStorageClass,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-InputAttachmentIndex-06678: \"Variables decorated with InputAttachmentIndex must be in the UniformConstant Storage Class\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-DescriptorSet-06491",
+      VulkanPredicate.DescriptorStorageCorrespondence,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-DescriptorSet-06491: \"If a variable is decorated by DescriptorSet or Binding, the Storage Class must correspond to an entry in Shader Resource and Storage Class Correspondence\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Input-07290",
+      VulkanPredicate.BoolInterfaceBuiltIn,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Input-07290: \"Variables with a Storage Class of Input or Output and a type of OpTypeBool must be decorated with the BuiltIn decoration\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpUntypedVariableKHR-11167",
+      VulkanPredicate.UntypedVariableDataType,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpUntypedVariableKHR-11167: \"Any OpUntypedVariableKHR with a Storage Class other than UniformConstant must have a Data Type operand specified\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpUntypedVariableKHR-11347",
+      VulkanPredicate.UntypedUniformConstantHeap,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpUntypedVariableKHR-11347: \"Any OpUntypedVariableKHR in the UniformConstant storage class without a Data Type must be decorated with SamplerHeapEXT or ResourceHeapEXT\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeFloat-10370",
+      VulkanPredicate.FloatEncodingInterface(Vec(FPEncoding.BFloat16KHR.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeFloat-10370: \"Variables with a type of OpTypeFloat and an encoding of BFloat16KHR must not be declared with a Storage Class of Input or Output\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeFloat-10823",
+      VulkanPredicate.FloatEncodingInterface(Vec(FPEncoding.Float8E4M3EXT.toLong, FPEncoding.Float8E5M2EXT.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeFloat-10823: \"Variables with a type of OpTypeFloat and an encoding of Float8E4M3EXT or Float8E5M2EXT must not be declared with a Storage Class of Input or Output\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Result-11336",
+      VulkanPredicate.LoadDescriptorDecorated("Sampler"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Result-11336: \"If the Result Type operand of OpLoad is OpTypeSampler, Pointer must be derived from a variable decorated with Binding and DescriptorSet, or decorated with BuiltIn and SamplerHeapEXT\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Result-11337",
+      VulkanPredicate.LoadDescriptorDecorated("Image"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Result-11337: \"If the Result Type operand of OpLoad is OpTypeImage, Pointer must be derived from a variable decorated with Binding and DescriptorSet, or decorated with BuiltIn and ResourceHeapEXT\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Result-11339",
+      VulkanPredicate.LoadDescriptorDecorated("AccelerationStructure"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Result-11339: \"If the Result Type operand of OpLoad is OpTypeAccelerationStructureKHR, and Pointer is not in the Private or Function Storage Class, Pointer must be derived from a variable decorated with Binding and DescriptorSet, or decorated with BuiltIn and ResourceHeapEXT\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeUntypedPointerKHR-11417",
+      VulkanPredicate.UntypedPointerStorage(Vec(
+        StorageClass.Image.toLong,
+        StorageClass.UniformConstant.toLong,
+        StorageClass.Workgroup.toLong,
+        StorageClass.StorageBuffer.toLong,
+        StorageClass.Uniform.toLong,
+        StorageClass.PushConstant.toLong,
+        StorageClass.PhysicalStorageBuffer.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeUntypedPointerKHR-11417: \"The Storage Class of OpTypeUntypedPointerKHR must be Image, UniformConstant,Workgroup, StorageBuffer, Uniform, PushConstant, or PhysicalStorageBuffer\""
+    )
+  )
+
+  private def chunk2: Vec[VulkanCheck.VulkanRule] = Vec(
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeImage-06924",
+      VulkanPredicate.StoreOpaqueObject,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeImage-06924: \"Objects of types OpTypeImage, OpTypeSampler, OpTypeSampledImage, OpTypeAccelerationStructureKHR, OpTypeTensorARM, and arrays of these types must not be stored to or modified\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Uniform-06925",
+      VulkanPredicate.StoreUniformBlock,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Uniform-06925: \"Any variable in the Uniform Storage Class decorated as Block must not be stored to or modified\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeRuntimeArray-04680",
+      VulkanPredicate.RuntimeArrayInstantiation,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeRuntimeArray-04680: \"OpTypeRuntimeArray must only be instantiated by a variable as\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpArrayLength-11805",
+      VulkanPredicate.ArrayLengthUniformBlock,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpArrayLength-11805: \"OpArrayLength and OpUntypedArrayLengthKHR must not be used with an OpTypeRuntimeArray that is the last member of a Block-decorated OpTypeStruct in the Uniform storage Storage Class\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04667",
+      VulkanPredicate.StructOpaque,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04667: \"If the DescriptorHeapEXT capability is not declared, structure types must not contain opaque types\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-04686",
+      VulkanPredicate.AtomicPointerStorage(Vec(
+        StorageClass.Uniform.toLong,
+        StorageClass.Workgroup.toLong,
+        StorageClass.Image.toLong,
+        StorageClass.StorageBuffer.toLong,
+        StorageClass.PhysicalStorageBuffer.toLong,
+        StorageClass.TaskPayloadWorkgroupEXT.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-04686: \"The Pointer operand of all atomic instructions must have a Storage Class limited to Uniform, Workgroup, Image, StorageBuffer, PhysicalStorageBuffer, or TaskPayloadWorkgroupEXT\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Base-07650",
+      VulkanPredicate.PtrAccessChainStorage(Vec(
+        StorageClass.Workgroup.toLong,
+        StorageClass.StorageBuffer.toLong,
+        StorageClass.PhysicalStorageBuffer.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Base-07650: \"The Base operand of OpPtrAccessChain or OpUntypedPtrAccessChainKHR must have a storage class of Workgroup, StorageBuffer, or PhysicalStorageBuffer\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Base-07651",
+      VulkanPredicate.PtrAccessChainCapability(StorageClass.Workgroup.toLong, Vec(Capability.VariablePointers.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Base-07651: \"If the Base operand of OpPtrAccessChain or OpUntypedPtrAccessChainKHR has a Workgroup Storage Class, then the VariablePointers capability must be declared\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Base-07652",
+      VulkanPredicate.PtrAccessChainCapability(
+        StorageClass.StorageBuffer.toLong,
+        Vec(Capability.VariablePointers.toLong, Capability.VariablePointersStorageBuffer.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Base-07652: \"If the Base operand of OpPtrAccessChain or OpUntypedPtrAccessChainKHR has a StorageBuffer Storage Class, then the VariablePointers or VariablePointersStorageBuffer capability must be declared\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeImage-04656",
+      VulkanPredicate.ImageSampledType,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeImage-04656: \"must declare a scalar 32-bit float, 64-bit integer, or 32-bit integer type for the\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeSampledImage-06671",
+      VulkanPredicate.SampledImageSampled,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeSampledImage-06671: \"OpTypeSampledImage must have a OpTypeImage with a \u201cSampled\u201d operand of 1 (sampled image)\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Image-04965",
+      VulkanPredicate.ImageFormatMatch,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Image-04965: \"The SPIR-V Type of the Image Format operand of an OpTypeImage must match the Sampled Type, as defined in Image Format and Type Matching\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpImageTexelPointer-04658",
+      VulkanPredicate.TexelPointerAtomicFormat(untyped = false),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpImageTexelPointer-04658: \"If an OpImageTexelPointer is used in an atomic operation, the image type of the image parameter to OpImageTexelPointer must have an image format of R64i, R64ui, R32f, R32i, or R32ui\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpUntypedImageTexelPointerEXT-11416",
+      VulkanPredicate.TexelPointerAtomicFormat(untyped = true),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpUntypedImageTexelPointerEXT-11416: \"If an OpUntypedImageTexelPointerEXT instruction is used in an atomic operation, the image type operand must have an image format of R64i, R64ui, R32f, R32i, or R32ui\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpImageQuerySizeLod-04659",
+      VulkanPredicate.ImageQuerySampled,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpImageQuerySizeLod-04659: \"OpImageQuerySizeLod, OpImageQueryLod, and OpImageQueryLevels must only consume an \u201cImage\u201d operand whose type has its \u201cSampled\u201d operand set to 1\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeImage-06214",
+      VulkanPredicate.SubpassDataShape,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeImage-06214: \"An OpTypeImage with a \u201cDim\u201d operand of SubpassData must have an \u201cArrayed\u201d operand of 0 (non-arrayed) and a \u201cSampled\u201d operand of 2 (storage image)\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-SubpassData-04660",
+      VulkanPredicate.SubpassDataCoordinates,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-SubpassData-04660: \"coordinates used for a SubpassData must be the\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Offset-04865",
+      VulkanPredicate.ImageOffsetSampled,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04865: \"Any image instruction which uses an Offset, ConstOffset, or ConstOffsets image operand, must only consume a \u201cSampled Image\u201d operand whose type has its \u201cSampled\u201d operand set to 1\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpImageGather-04664",
+      VulkanPredicate.ImageGatherComponentConstant,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpImageGather-04664: \"The \u201cComponent\u201d operand of OpImageGather, and OpImageSparseGather must be the\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpImage-04777",
+      VulkanPredicate.ImageDrefNot3D,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpImage-04777: \"OpImage*Dref* instructions must not consume an image whose Dim is 3D\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Result-04780",
+      VulkanPredicate.ImageReadResultVector,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Result-04780: \"The Result Type operand of any OpImageRead or OpImageSparseRead instruction must be a vector of four components\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Location-06672",
+      VulkanPredicate.DecorationStorageClass(
+        Vec(Decoration.Location.toLong, Decoration.Component.toLong),
+        Vec(
+          StorageClass.Input.toLong,
+          StorageClass.Output.toLong,
+          StorageClass.RayPayloadKHR.toLong,
+          StorageClass.IncomingRayPayloadKHR.toLong,
+          StorageClass.HitAttributeKHR.toLong,
+          StorageClass.HitObjectAttributeNV.toLong,
+          StorageClass.CallableDataKHR.toLong,
+          StorageClass.IncomingCallableDataKHR.toLong,
+          StorageClass.ShaderRecordBufferKHR.toLong
+        )
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Location-06672: \"The Location or Component decorations must only be used with the Input, Output, RayPayloadKHR, IncomingRayPayloadKHR, HitAttributeKHR, HitObjectAttributeNV, CallableDataKHR, IncomingCallableDataKHR, or ShaderRecordBufferKHR storage classes\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Location-04916",
+      VulkanPredicate.LocationRequiredNonStruct,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Location-04916: \"The Location decorations must be used on user-defined variables\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Location-04917",
+      VulkanPredicate.LocationRequiredStruct,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Location-04917: \"If a user-defined variable is not a pointer to a Block decorated OpTypeStruct, then the variable must have a Location decoration\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Location-04918",
+      VulkanPredicate.MemberLocationForbidden,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Location-04918: \"If a user-defined variable has a Location decoration, and the variable is a pointer to a OpTypeStruct, then the members of that structure must not have Location decorations\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Location-04919",
+      VulkanPredicate.MemberLocationRequired,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Location-04919: \"If a user-defined variable does not have a Location decoration, and the variable is a pointer to a Block decorated OpTypeStruct, then each member of the struct must have a Location decoration\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-PerVertexKHR-06777",
+      VulkanPredicate.PerVertexInput,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-PerVertexKHR-06777: \"The PerVertexKHR decoration must only be used on variables with the Input Storage Class in a fragment shader\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Input-06778",
+      VulkanPredicate.PerVertexFragmentArray,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Input-06778: \"Variables with a Storage Class of Input in a fragment shader stage that are decorated with PerVertexKHR must be declared as arrays\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Component-10583",
+      VulkanPredicate.ComponentTypeAllowed,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Component-10583: \"The Component decorations must not be used with any type that is not a scalar, vector, array of scalars or vectors, or an array of arrays of scalars or vectors\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Component-04921",
+      VulkanPredicate.ComponentFits(doubled = false),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Component-04921: \"If the Component decoration is used on a variable that has a vector type with a Component Type with a Width that is less than or equal to 32, the sum of its Component Count and the Component decoration value must be less than or equal to 4\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Component-04922",
+      VulkanPredicate.ComponentFits(doubled = true),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Component-04922: \"If the Component decoration is used on a variable that has a vector type with a Component Type with a Width that is equal to 64, the sum of two times its Component Count and the Component decoration value must be less than or equal to 4\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Component-04923",
+      VulkanPredicate.ComponentValue64,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Component-04923: \"The Component decorations value must not be 1 or 3 for scalar or two-component 64-bit data types\""
+    )
+  )
+
+  private def chunk3: Vec[VulkanCheck.VulkanRule] = Vec(
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Component-07703",
+      VulkanPredicate.ComponentVector64,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Component-07703: \"The Component decorations must not be used for a 64-bit vector type with more than two components\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Execution-10584",
+      VulkanPredicate.ComponentArrayOfArrays(StorageClass.Input.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Execution-10584: \"If the Execution Model of an entry point is not TessellationControl or Geometry, its interface definition must not include any variables in the Input storage class decorated with Component that are arrays of arrays of scalars or vectors\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Execution-10585",
+      VulkanPredicate.ComponentArrayOfArrays(StorageClass.Output.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Execution-10585: \"If the Execution Model of an entry point is not MeshNV, its interface definition must not include any variables in the Output storage class decorated with Component that are arrays of arrays of scalars or vectors\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Output-10586",
+      VulkanPredicate.InterfaceSlotOverlap(
+        StorageClass.Output.toLong,
+        Vec(
+          ExecutionModel.Vertex.toLong,
+          ExecutionModel.TessellationControl.toLong,
+          ExecutionModel.TessellationEvaluation.toLong,
+          ExecutionModel.Geometry.toLong
+        ),
+        sameIndex = false
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Output-10586: \"Variables in the Output storage class in the Vertex, TessellationControl, TessellationEvaluation, or Geometry execution model must not have overlapping Component and Location decorations as defined by Location and Component Assignment\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Output-10587",
+      VulkanPredicate.InterfaceSlotOverlap(
+        StorageClass.Output.toLong,
+        Vec(ExecutionModel.Fragment.toLong),
+        sameIndex = true
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Output-10587: \"Variables in the Output storage class in the Fragment execution model must not have both identical Index decorations and overlapping Component and Location decorations as defined by Location and Component Assignment\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Input-10588",
+      VulkanPredicate.InterfaceSlotOverlap(
+        StorageClass.Input.toLong,
+        Vec(
+          ExecutionModel.TessellationControl.toLong,
+          ExecutionModel.TessellationEvaluation.toLong,
+          ExecutionModel.Geometry.toLong,
+          ExecutionModel.Fragment.toLong
+        ),
+        sameIndex = false
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Input-10588: \"Variables in the Input storage class in the TessellationControl, TessellationEvaluation, Geometry, or Fragment execution model must not have overlapping Component and Location decorations as defined by Location and Component Assignment\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Input-10604",
+      VulkanPredicate.InputInterpolationConflict,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Input-10604: \"Any variable in the Input storage class in the Fragment execution model must not have an assigned Location shared with another variable with different decorations for PerVertexKHR, Flat, NoPerspective, Sample, or Centroid\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpEntryPoint-08721",
+      VulkanPredicate.InterfaceSlotOverlap(StorageClass.Input.toLong, Vec(), sameIndex = false),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpEntryPoint-08721: \"Each OpEntryPoint must not have more than one Input variable assigned the same Component word inside a Location slot, either explicitly or implicitly\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UniformBufferArrayDynamicIndexing-10127",
+      VulkanPredicate.DynamicIndexing("UniformBuffer", Capability.UniformBufferArrayDynamicIndexing.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UniformBufferArrayDynamicIndexing-10127: \"If the UniformBufferArrayDynamicIndexing capability is not declared, and an instruction accesses memory through a uniform buffer, the uniform buffer through which that memory is accessed must be determined by constant integral expressions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-SampledImageArrayDynamicIndexing-10128",
+      VulkanPredicate.DynamicIndexing("SampledImage", Capability.SampledImageArrayDynamicIndexing.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-SampledImageArrayDynamicIndexing-10128: \"If the SampledImageArrayDynamicIndexing capability is not declared, and an instruction accesses memory through a sampled image or sampler, the sampled image or sampler through which that memory is accessed must be determined by constant integral expressions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-StorageBufferArrayDynamicIndexing-10129",
+      VulkanPredicate.DynamicIndexing("StorageBuffer", Capability.StorageBufferArrayDynamicIndexing.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-StorageBufferArrayDynamicIndexing-10129: \"If the StorageBufferArrayDynamicIndexing capability is not declared, and an instruction accesses memory through a storage buffer, the storage buffer through which that memory is accessed must be determined by constant integral expressions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-StorageImageArrayDynamicIndexing-10130",
+      VulkanPredicate.DynamicIndexing("StorageImage", Capability.StorageImageArrayDynamicIndexing.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-StorageImageArrayDynamicIndexing-10130: \"If the StorageImageArrayDynamicIndexing capability is not declared, and an instruction accesses memory through a storage image, the storage image through which that memory is accessed must be determined by constant integral expressions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-InputAttachmentArrayDynamicIndexing-10131",
+      VulkanPredicate.DynamicIndexing("InputAttachment", Capability.InputAttachmentArrayDynamicIndexing.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-InputAttachmentArrayDynamicIndexing-10131: \"If the InputAttachmentArrayDynamicIndexing capability is not declared, and an instruction accesses memory through an input attachment, the input attachment through which that memory is accessed must be determined by constant integral expressions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-UniformTexelBufferArrayDynamicIndexing-10132",
+      VulkanPredicate.DynamicIndexing("UniformTexelBuffer", Capability.UniformTexelBufferArrayDynamicIndexing.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-UniformTexelBufferArrayDynamicIndexing-10132: \"If the UniformTexelBufferArrayDynamicIndexing capability is not declared, and an instruction accesses memory through a uniform texel buffer, the uniform texel buffer through which that memory is accessed must be determined by constant integral expressions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-StorageTexelBufferArrayDynamicIndexing-10133",
+      VulkanPredicate.DynamicIndexing("StorageTexelBuffer", Capability.StorageTexelBufferArrayDynamicIndexing.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-StorageTexelBufferArrayDynamicIndexing-10133: \"If the StorageTexelBufferArrayDynamicIndexing capability is not declared, and an instruction accesses memory through a storage texel buffer, the storage texel buffer through which that memory is accessed must be determined by constant integral expressions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Offset-04687",
+      VulkanPredicate.OffsetAligned(64L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04687: \"Output variables or block members decorated with Offset that have a 64-bit type, or a composite type containing a 64-bit type, must specify an Offset value aligned to a 8 byte boundary\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Offset-04689",
+      VulkanPredicate.OffsetBlockSize,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04689: \"The size of any output block containing any member decorated with Offset that is a 64-bit type must be a multiple of 8\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Offset-04690",
+      VulkanPredicate.OffsetFirstMember,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04690: \"The first member of an output block specifying a Offset decoration must specify a Offset value that is aligned to an 8 byte boundary if that block contains any member decorated with Offset and is a 64-bit type\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Offset-04691",
+      VulkanPredicate.OffsetAligned(32L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04691: \"Output variables or block members decorated with Offset that have a 32-bit type, or a composite type contains a 32-bit type, must specify an Offset value aligned to a 4 byte boundary\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Offset-04692",
+      VulkanPredicate.OffsetBaseTypes,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04692: \"Output variables, blocks or block members decorated with Offset must only contain base types that have components that are either 32-bit or 64-bit in size\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Offset-04716",
+      VulkanPredicate.XfbCapture,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Offset-04716: \"Only variables or block members in the output interface decorated with Offset can be captured for transform feedback, and those variables or block members must also be decorated with XfbBuffer and XfbStride, or inherit XfbBuffer and XfbStride decorations from a block containing them\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-XfbBuffer-04693",
+      VulkanPredicate.XfbBufferStride,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-XfbBuffer-04693: \"All variables or block members in the output interface of the entry point being compiled decorated with a specific XfbBuffer value must all be decorated with identical XfbStride values\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Stream-04694",
+      VulkanPredicate.XfbBufferStream,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Stream-04694: \"If any variables or block members in the output interface of the entry point being compiled are decorated with Stream, then all variables belonging to the same XfbBuffer must specify the same Stream value\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-XfbBuffer-04696",
+      VulkanPredicate.XfbBufferOverlap,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-XfbBuffer-04696: \"For any two variables or block members in the output interface of the entry point being compiled with the same XfbBuffer value, the ranges determined by the Offset decoration and the size of the type must not overlap\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-XfbBuffer-04697",
+      VulkanPredicate.XfbBufferMemberConsistent,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-XfbBuffer-04697: \"All block members in the output interface of the entry point being compiled that are in the same block and have a declared or inherited XfbBuffer decoration must specify the same XfbBuffer value\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-BuiltIn-04668",
+      VulkanPredicate.BuiltInAllowed(Vec(
+        BuiltIn.BaryCoordKHR.toLong,
+        BuiltIn.BaryCoordNoPerspAMD.toLong,
+        BuiltIn.BaryCoordNoPerspCentroidAMD.toLong,
+        BuiltIn.BaryCoordNoPerspKHR.toLong,
+        BuiltIn.BaryCoordNoPerspSampleAMD.toLong,
+        BuiltIn.BaryCoordPullModelAMD.toLong,
+        BuiltIn.BaryCoordSmoothAMD.toLong,
+        BuiltIn.BaryCoordSmoothCentroidAMD.toLong,
+        BuiltIn.BaryCoordSmoothSampleAMD.toLong,
+        BuiltIn.BaseInstance.toLong,
+        BuiltIn.BaseVertex.toLong,
+        BuiltIn.ClipDistance.toLong,
+        BuiltIn.ClipDistancePerViewNV.toLong,
+        BuiltIn.ClusterIDNV.toLong,
+        BuiltIn.CoreCountARM.toLong,
+        BuiltIn.CoreIDARM.toLong,
+        BuiltIn.CoreMaxIDARM.toLong,
+        BuiltIn.CullDistance.toLong,
+        BuiltIn.CullDistancePerViewNV.toLong,
+        BuiltIn.CullMaskKHR.toLong,
+        BuiltIn.CullPrimitiveEXT.toLong,
+        BuiltIn.CurrentRayTimeNV.toLong,
+        BuiltIn.DeviceIndex.toLong,
+        BuiltIn.DrawIndex.toLong,
+        BuiltIn.FragCoord.toLong,
+        BuiltIn.FragDepth.toLong,
+        BuiltIn.FragInvocationCountEXT.toLong,
+        BuiltIn.FragSizeEXT.toLong,
+        BuiltIn.FragStencilRefEXT.toLong,
+        BuiltIn.FrontFacing.toLong,
+        BuiltIn.FullyCoveredEXT.toLong,
+        BuiltIn.GlobalInvocationId.toLong,
+        BuiltIn.HelperInvocation.toLong,
+        BuiltIn.HitIsLSSNV.toLong,
+        BuiltIn.HitIsSphereNV.toLong,
+        BuiltIn.HitKindKHR.toLong,
+        BuiltIn.HitLSSPositionsNV.toLong,
+        BuiltIn.HitLSSRadiiNV.toLong,
+        BuiltIn.HitSpherePositionNV.toLong,
+        BuiltIn.HitSphereRadiusNV.toLong,
+        BuiltIn.HitTNV.toLong,
+        BuiltIn.HitTriangleVertexPositionsKHR.toLong,
+        BuiltIn.IncomingRayFlagsKHR.toLong,
+        BuiltIn.InstanceCustomIndexKHR.toLong,
+        BuiltIn.InstanceId.toLong,
+        BuiltIn.InstanceIndex.toLong,
+        BuiltIn.InvocationId.toLong,
+        BuiltIn.LaunchIdKHR.toLong,
+        BuiltIn.LaunchSizeKHR.toLong,
+        BuiltIn.Layer.toLong,
+        BuiltIn.LayerPerViewNV.toLong,
+        BuiltIn.LocalInvocationId.toLong,
+        BuiltIn.LocalInvocationIndex.toLong,
+        BuiltIn.MeshViewCountNV.toLong,
+        BuiltIn.MeshViewIndicesNV.toLong,
+        BuiltIn.NumSubgroups.toLong,
+        BuiltIn.NumWorkgroups.toLong,
+        BuiltIn.ObjectRayDirectionKHR.toLong,
+        BuiltIn.ObjectRayOriginKHR.toLong,
+        BuiltIn.ObjectToWorldKHR.toLong,
+        BuiltIn.PatchVertices.toLong,
+        BuiltIn.PointCoord.toLong,
+        BuiltIn.PointSize.toLong,
+        BuiltIn.Position.toLong,
+        BuiltIn.PositionPerViewNV.toLong,
+        BuiltIn.PrimitiveCountNV.toLong,
+        BuiltIn.PrimitiveId.toLong,
+        BuiltIn.PrimitiveIndicesNV.toLong,
+        BuiltIn.PrimitiveLineIndicesEXT.toLong,
+        BuiltIn.PrimitivePointIndicesEXT.toLong,
+        BuiltIn.PrimitiveShadingRateKHR.toLong,
+        BuiltIn.PrimitiveTriangleIndicesEXT.toLong,
+        BuiltIn.RayGeometryIndexKHR.toLong,
+        BuiltIn.RayTmaxKHR.toLong,
+        BuiltIn.RayTminKHR.toLong,
+        BuiltIn.SampleId.toLong,
+        BuiltIn.SampleMask.toLong,
+        BuiltIn.SamplePosition.toLong,
+        BuiltIn.ShaderIndexAMDX.toLong,
+        BuiltIn.ShadingRateKHR.toLong,
+        BuiltIn.SMCountNV.toLong,
+        BuiltIn.SMIDNV.toLong,
+        BuiltIn.SubgroupEqMask.toLong,
+        BuiltIn.SubgroupGeMask.toLong,
+        BuiltIn.SubgroupGtMask.toLong,
+        BuiltIn.SubgroupId.toLong,
+        BuiltIn.SubgroupLeMask.toLong,
+        BuiltIn.SubgroupLocalInvocationId.toLong,
+        BuiltIn.SubgroupLtMask.toLong,
+        BuiltIn.SubgroupSize.toLong,
+        BuiltIn.TaskCountNV.toLong,
+        BuiltIn.TessCoord.toLong,
+        BuiltIn.TessLevelInner.toLong,
+        BuiltIn.TessLevelOuter.toLong,
+        BuiltIn.TileApronSizeQCOM.toLong,
+        BuiltIn.TileDimensionQCOM.toLong,
+        BuiltIn.TileOffsetQCOM.toLong,
+        BuiltIn.VertexIndex.toLong,
+        BuiltIn.ViewIndex.toLong,
+        BuiltIn.ViewportIndex.toLong,
+        BuiltIn.ViewportMaskNV.toLong,
+        BuiltIn.ViewportMaskPerViewNV.toLong,
+        BuiltIn.WarpIDARM.toLong,
+        BuiltIn.WarpIDNV.toLong,
+        BuiltIn.WarpMaxIDARM.toLong,
+        BuiltIn.WarpsPerSMNV.toLong,
+        BuiltIn.WorkgroupId.toLong,
+        BuiltIn.WorkgroupSize.toLong,
+        BuiltIn.WorldRayDirectionKHR.toLong,
+        BuiltIn.WorldRayOriginKHR.toLong,
+        BuiltIn.WorldToObjectKHR.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-BuiltIn-04668: \"Any BuiltIn decoration not listed in Built-In Variables must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-10684",
+      VulkanPredicate.ExplicitLayout,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-10684: \"All variables must have valid explicit layout decorations as described in Shader Interfaces\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-FPRoundingMode-04675",
+      VulkanPredicate.FPRoundingModeAllowed(Vec(FPRoundingMode.RTE.toLong, FPRoundingMode.RTZ.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-FPRoundingMode-04675: \"Rounding modes other than round-to-nearest-even and round-towards-zero must not be used for the FPRoundingMode decoration\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Invariant-04677",
+      VulkanPredicate.InvariantStorage,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Invariant-04677: \"Variables decorated with Invariant and variables with structure types that have any members decorated with Invariant must be in the Output or Input Storage Class\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpGroupNonUniformBallotBitCount-04685",
+      VulkanPredicate.GroupBallotBitCountOperation,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpGroupNonUniformBallotBitCount-04685: \"If OpGroupNonUniformBallotBitCount is used, the group operation must be limited to Reduce, InclusiveScan, or ExclusiveScan\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Function-04681",
+      VulkanPredicate.SpecializationConstantVariable("Array"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Function-04681: \"A type T that is an array sized with a specialization constant must neither be, nor be contained in, the type T2 of a variable V, unless either\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Function-12294",
+      VulkanPredicate.SpecializationConstantVariable("Vector"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Function-12294: \"A type T that is a vector sized with a specialization constant must neither be, nor be contained in, the type T2 of a variable V, unless either\""
+    )
+  )
+
+  private def chunk4: Vec[VulkanCheck.VulkanRule] = Vec(
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpEntryPoint-08722",
+      VulkanPredicate.InterfaceSlotOverlap(StorageClass.Output.toLong, Vec(), sameIndex = false),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpEntryPoint-08722: \"Each OpEntryPoint must not have more than one Output variable assigned the same Component word inside a Location slot, either explicitly or implicitly\""
+    )
+  )
+
+  val rules: Vec[VulkanCheck.VulkanRule] = chunk0 ++ chunk1 ++ chunk2 ++ chunk3 ++ chunk4
 }

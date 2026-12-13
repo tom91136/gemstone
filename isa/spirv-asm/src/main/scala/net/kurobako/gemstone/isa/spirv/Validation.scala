@@ -27,6 +27,7 @@ object Validation {
     case MissingGraphicsEntryPoint
     case MissingGLComputeEntryPoint
     case MissingGLSL450MemoryModel
+    case UnsupportedFeature(detail: NonEmpty[String])
     case UnsupportedVersion(version: Version)
 
     def message: NonEmpty[String] = this match {
@@ -39,7 +40,8 @@ object Validation {
       case MissingShaderCapability     => "OpCapability Shader is required"
       case MissingGraphicsEntryPoint   => "an OpEntryPoint Vertex or Fragment is required"
       case MissingGLComputeEntryPoint  => "an OpEntryPoint GLCompute is required"
-      case MissingGLSL450MemoryModel   => "a Logical GLSL450 or Vulkan OpMemoryModel is required"
+      case MissingGLSL450MemoryModel   => "a GLSL450 or Vulkan OpMemoryModel is required"
+      case UnsupportedFeature(detail)  => detail
       case UnsupportedVersion(version) =>
         s"SPIR-V ${version.major}.${version.minor} is newer than ${Instruction.version.major}.${Instruction.version.minor}"
     }
@@ -144,8 +146,7 @@ object Validation {
   private def vulkan(entryPoints: Set[Int], missingEntryPoint: Issue): Requirements = Requirements(
     capability = Capability.Shader,
     entryPoints = entryPoints,
-    acceptsMemoryModel = (addressing, memory) =>
-      addressing == AddressingModel.Logical && (memory == MemoryModel.GLSL450 || memory == MemoryModel.Vulkan),
+    acceptsMemoryModel = (_, memory) => memory == MemoryModel.GLSL450 || memory == MemoryModel.Vulkan,
     missingCapability = Issue.MissingShaderCapability,
     missingEntryPoint = missingEntryPoint,
     missingMemoryModel = Issue.MissingGLSL450MemoryModel,
@@ -180,9 +181,19 @@ object Validation {
         requirements.entryPoints.contains(unsigned(model).toInt)
       case _ => false
     }
-    val kernelEnvironment = environment == Environment.OpenCLCompute || environment == Environment.OpenCLLibrary
-    val library           = kernelEnvironment && facts.capabilities.contains(Capability.Linkage)
-    val entryIssue        = issueWhen(requirements.requireEntryPoint && !entryPointPresent && !library)(
+    val kernelEnvironment     = environment == Environment.OpenCLCompute || environment == Environment.OpenCLLibrary
+    val unsupportedAddressing =
+      if (kernelEnvironment) Option.empty[Issue]
+      else
+        module.instructions.collectFirst {
+          case Instruction.MemoryModel(addressing, _)
+              if unsigned(addressing) == AddressingModel.PhysicalStorageBuffer64.toLong =>
+            Issue.UnsupportedFeature(
+              "PhysicalStorageBuffer64 addressing needs the bufferDeviceAddress feature, which Gemstone does not support"
+            )
+        }
+    val library    = kernelEnvironment && facts.capabilities.contains(Capability.Linkage)
+    val entryIssue = issueWhen(requirements.requireEntryPoint && !entryPointPresent && !library)(
       requirements.missingEntryPoint
     )
     val hasMemoryModel = module.instructions.exists {
@@ -213,7 +224,7 @@ object Validation {
       case Policy.Strict     => (baseIssues ++ ruleIssues, Vec.empty[Issue])
       case Policy.Compatible => (baseIssues, ruleIssues)
     }
-    val unsupportedIssues                 = Vec.from(unsupported.toVector.view)
+    val unsupportedIssues                 = Vec.from((unsupported.toVector ++ unsupportedAddressing.toVector).view)
     val outcome: ValidationOutcome[Issue] =
       if (invalidIssues.nonEmpty) ValidationOutcome.Rejected(invalidIssues.unsafe)
       else if (unsupportedIssues.nonEmpty) ValidationOutcome.Incomplete(unsupportedIssues.unsafe)

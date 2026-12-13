@@ -5,6 +5,88 @@ import java.nio.file.Path
 
 object VulkanRules {
   enum Predicate derives CanEqual {
+    case AddressingModelAllowed(values: Vector[String])
+    case EntryPointCallGraphAcyclic
+    case ScopeLimited(role: String, values: Vector[String])
+    case ScopeWorkgroupModels(role: String, models: Vector[String])
+    case MemoryScopeInvocationRelaxed
+    case SubgroupVoteMemoryScope
+    case BarrierExecutionScopeSubgroup(models: Vector[String])
+    case ComputeLocalSizeRequired
+    case StaticPushConstantUnique
+    case MemoryOrderAtMostOne
+    case NoSequentiallyConsistent
+    case AtomicStoreNoAcquire
+    case AtomicLoadNoRelease
+    case MemoryBarrierNotRelaxed
+    case OrderRequiresStorageBits
+    case StorageBitsRequireOrder
+    case MakeAvailableRelease
+    case MakeVisibleAcquire
+    case BarrierNoVolatile
+    case CompareExchangeUnequalNoRelease
+    case CompareExchangeUnequalStronger
+    case CompareExchangeUnequalStorage
+    case CompareExchangeUnequalMakeVisible
+    case CompareExchangeUnequalVolatile
+    case StorageBlockStruct(storageClasses: Vector[String], decorations: Vector[String])
+    case DescriptorDecorated(storageClasses: Vector[String])
+    case InputAttachmentStorageClass
+    case DescriptorStorageCorrespondence
+    case BoolInterfaceBuiltIn
+    case UntypedVariableDataType
+    case UntypedUniformConstantHeap
+    case FloatEncodingInterface(encodings: Vector[String])
+    case LoadDescriptorDecorated(resultClass: String)
+    case UntypedPointerStorage(values: Vector[String])
+    case StoreOpaqueObject
+    case StoreUniformBlock
+    case RuntimeArrayInstantiation
+    case ArrayLengthUniformBlock
+    case StructOpaque
+    case AtomicPointerStorage(values: Vector[String])
+    case PtrAccessChainStorage(values: Vector[String])
+    case PtrAccessChainCapability(storageClass: String, capabilities: Vector[String])
+    case ImageSampledType
+    case SampledImageSampled
+    case ImageFormatMatch
+    case TexelPointerAtomicFormat(untyped: Boolean)
+    case ImageQuerySampled
+    case SubpassDataShape
+    case SubpassDataCoordinates
+    case ImageOffsetSampled
+    case ImageGatherComponentConstant
+    case ImageDrefNot3D
+    case ImageReadResultVector
+    case LocationRequiredNonStruct
+    case LocationRequiredStruct
+    case MemberLocationForbidden
+    case MemberLocationRequired
+    case PerVertexInput
+    case PerVertexFragmentArray
+    case ComponentTypeAllowed
+    case ComponentFits(doubled: Boolean)
+    case ComponentValue64
+    case ComponentVector64
+    case ComponentArrayOfArrays(storageClass: String)
+    case InterfaceSlotOverlap(storageClass: String, models: Vector[String], sameIndex: Boolean)
+    case InputInterpolationConflict
+    case GroupBallotBitCountOperation
+    case SpecializationConstantVariable(sized: String)
+    case DynamicIndexing(kind: String, capability: String)
+    case OffsetAligned(width: Long)
+    case OffsetBaseTypes
+    case OffsetBlockSize
+    case OffsetFirstMember
+    case XfbBufferStride
+    case XfbBufferStream
+    case XfbBufferOverlap
+    case XfbBufferMemberConsistent
+    case XfbCapture
+    case BuiltInAllowed(values: Vector[String])
+    case ExplicitLayout
+    case FPRoundingModeAllowed(values: Vector[String])
+    case InvariantStorage
     case EntryPointSignature
     case StorageClassAllowed(values: Vector[String])
     case StorageClassForbiddenIn(models: Vector[String], values: Vector[String])

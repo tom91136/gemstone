@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.spirv
 
 import net.kurobako.gemstone.collection.*
+import scala.annotation.tailrec
 import scala.collection.mutable
 
 private[spirv] final class VulkanFacts private (
@@ -9,7 +10,9 @@ private[spirv] final class VulkanFacts private (
     val executionModes: Map[Int, Vec[VulkanFacts.ExecutionMode]],
     val variables: Vec[VulkanFacts.Variable],
     val functions: Map[Int, VulkanFacts.Function],
-    val storageClassOperands: Vec[(Int, Long)]
+    val storageClassOperands: Vec[(Int, Long)],
+    val scopes: Vec[VulkanFacts.ScopeUse],
+    val semantics: Vec[VulkanFacts.SemanticsUse]
 ) {
   val decorationGroups: Set[Int] =
     facts.instructions.collect { case Instruction.DecorationGroup(dest) => Operand.id(dest) }.toSet
@@ -53,6 +56,291 @@ private[spirv] final class VulkanFacts private (
     (local ++ global).distinct
   }
 
+  def constant(id: Int): Option[Long] = {
+    val value = facts.constant(id)
+    if (value == ModuleFacts.NoConstant) None else Some(value)
+  }
+
+  def constantValue(operand: Operand): Option[Long] =
+    if (operand.kind.category == OperandKind.Category.Id) constant(Operand.id(operand))
+    else if (operand.words.length == 1) Some(Operand.unsigned(operand))
+    else None
+
+  def decorationParameters(target: Int, decoration: Long): Option[Long] = {
+    val value = facts.decorations.parameter(target, decoration)
+    if (value < 0) None else Some(value)
+  }
+
+  def memberDecorationValue(structure: Int, member: Int, decoration: Long): Option[Long] = {
+    val value = facts.decorations.memberParameter(structure, member, decoration)
+    if (value < 0) None else Some(value)
+  }
+
+  def hasMemberDecoration(structure: Int, member: Int, decoration: Long): Boolean =
+    facts.decorations.hasMember(structure, member, decoration)
+
+  def decorationApplications: Vec[VulkanFacts.DecorationApplication] =
+    Vec.from((0 until facts.idBound).flatMap(id =>
+      facts.decorations.of(id).map(applied =>
+        VulkanFacts.DecorationApplication(id, applied.member, applied.decoration, applied.parameters)
+      )
+    ))
+
+  def entryPointInstructions(entry: VulkanFacts.EntryPoint): Set[Int] =
+    reachedFunctions(entry.function).flatMap(id => functions.getOrElse(id, VulkanFacts.Function.empty).instructions)
+
+  def peelArrays(typeId: Int): Int = {
+    def step(current: Int): Int = typeOf(current) match {
+      case SPIRVType.Array(element, _)     => element
+      case SPIRVType.RuntimeArray(element) => element
+      case _                               => current
+    }
+    Iterator
+      .iterate(typeId)(step)
+      .take(facts.idBound + 1)
+      .sliding(2)
+      .collectFirst { case Seq(first, second) if first == second => first }
+      .getOrElse(typeId)
+  }
+
+  def typeContains(typeId: Int, predicate: Int => Boolean): Boolean = {
+    val visited = mutable.HashSet.empty[Int]
+    @tailrec
+    def visit(pending: List[Int]): Boolean = pending match {
+      case Nil        => false
+      case id :: rest =>
+        if (id < 0 || !visited.add(id)) visit(rest)
+        else if (predicate(id)) true
+        else
+          visit(
+            typeOf(id) match {
+              case SPIRVType.Vector(component, _)  => component :: rest
+              case SPIRVType.Matrix(column, _)     => column :: rest
+              case SPIRVType.Array(element, _)     => element :: rest
+              case SPIRVType.RuntimeArray(element) => element :: rest
+              case SPIRVType.Struct(members)       => members.toList ::: rest
+              case SPIRVType.Pointer(_, pointee)   => pointee :: rest
+              case SPIRVType.SampledImage(image)   => image :: rest
+              case _                               => rest
+            }
+          )
+    }
+    visit(List(typeId))
+  }
+
+  def pointerBase(id: Int): Int = {
+    @tailrec
+    def trace(current: Int, steps: Int): Int =
+      if (steps >= facts.idBound) current
+      else
+        Option(facts.definition(current)) match {
+          case None                                                   => current
+          case Some(Instruction.Variable(_, dest, _, _))              => Operand.id(dest)
+          case Some(Instruction.UntypedVariableKHR(_, dest, _, _, _)) => Operand.id(dest)
+          case Some(other)                                            =>
+            other.operands.collectFirst {
+              case operand
+                  if operand.kind.category == OperandKind.Category.Id && typeOf(Operand.id(operand)).isPointer =>
+                Operand.id(operand)
+            } match {
+              case Some(next) => trace(next, steps + 1)
+              case None       => current
+            }
+        }
+    trace(id, 0)
+  }
+
+  def typeSize(typeId: Int): Long = typeSize(typeId, 0)
+
+  private val typeSizes = mutable.HashMap.empty[Int, Long]
+
+  private def typeSize(typeId: Int, depth: Int): Long =
+    if (depth > 64) -1L
+    else
+      typeSizes.getOrElseUpdate(
+        typeId,
+        typeOf(typeId) match {
+          case SPIRVType.Bool                     => 4L
+          case SPIRVType.Integer(width, _)        => if (width > 0 && width % 8 == 0) width / 8 else -1L
+          case SPIRVType.Floating(width, _)       => if (width > 0 && width % 8 == 0) width / 8 else -1L
+          case SPIRVType.Vector(component, count) =>
+            val element = typeSize(component, depth + 1)
+            if (element < 0) -1L else element * count
+          case SPIRVType.Matrix(column, count) =>
+            val element = typeSize(column, depth + 1)
+            if (element < 0) -1L else element * count
+          case SPIRVType.Array(element, lengthId) =>
+            (constant(lengthId), typeSize(element, depth + 1)) match {
+              case (Some(length), size) if size >= 0 => size * length
+              case _                                 => -1L
+            }
+          case SPIRVType.Struct(members) =>
+            members.foldLeft(0L) { (total, member) =>
+              if (total < 0) -1L
+              else {
+                val size = typeSize(member, depth + 1)
+                if (size < 0) -1L else total + size
+              }
+            }
+          case SPIRVType.Pointer(_, _) => 8L
+          case _                       => -1L
+        }
+      )
+
+  lazy val outputInterfaceVariables: Vec[VulkanFacts.Variable] = {
+    val ids = mutable.HashSet.empty[Int]
+    entryPoints.foreach(_.interface.foreach(ids += _))
+    variables.filter(variable => ids.contains(variable.id) && variable.storageClass == StorageClass.Output.toLong)
+  }
+
+  lazy val outputInterfaceTypes: Set[Int] = {
+    val visited = mutable.HashSet.empty[Int]
+    val pending = mutable.ArrayDeque.empty[Int]
+    outputInterfaceVariables.foreach(variable => pending.append(dataType(variable)))
+    while (pending.nonEmpty) {
+      val id = pending.removeLast()
+      if (id >= 0 && visited.add(id)) {
+        typeOf(id) match {
+          case SPIRVType.Vector(component, _)  => pending.append(component)
+          case SPIRVType.Matrix(column, _)     => pending.append(column)
+          case SPIRVType.Array(element, _)     => pending.append(element)
+          case SPIRVType.RuntimeArray(element) => pending.append(element)
+          case SPIRVType.Struct(members)       => members.foreach(pending.append)
+          case SPIRVType.Pointer(_, pointee)   => pending.append(pointee)
+          case SPIRVType.SampledImage(image)   => pending.append(image)
+          case _                               =>
+        }
+      }
+    }
+    visited.toSet
+  }
+
+  def locationSpan(typeId: Int): Long = locationSpan(typeId, 0)
+
+  private val locationSpans = mutable.HashMap.empty[Int, Long]
+
+  private def locationSpan(typeId: Int, depth: Int): Long =
+    if (depth > 64) -1L
+    else
+      locationSpans.getOrElseUpdate(
+        typeId,
+        typeOf(typeId) match {
+          case SPIRVType.Bool | SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) => 1L
+          case SPIRVType.Vector(component, count)                                  =>
+            val wide = typeOf(component) match {
+              case SPIRVType.Integer(64, _) | SPIRVType.Floating(64, _) => true
+              case _                                                    => false
+            }
+            if (wide && count > 2) 2L else 1L
+          case SPIRVType.Matrix(column, count) =>
+            val span = locationSpan(column, depth + 1)
+            if (span < 0) -1L else span * count
+          case SPIRVType.Array(element, lengthId) =>
+            constant(lengthId) match {
+              case Some(length) =>
+                val span = locationSpan(element, depth + 1)
+                if (span < 0 || length < 0) -1L else span * length
+              case None => -1L
+            }
+          case SPIRVType.Struct(members) =>
+            members.foldLeft(0L) { (total, member) =>
+              if (total < 0) -1L
+              else {
+                val span = locationSpan(member, depth + 1)
+                if (span < 0) -1L else total + span
+              }
+            }
+          case _ => -1L
+        }
+      )
+
+  def interfaceSlots(variable: VulkanFacts.Variable): Vec[(Long, Long)] = {
+    val slots = mutable.ArrayBuffer.empty[(Long, Long)]
+    val raw   = dataType(variable)
+    val data  =
+      if (hasDecoration(variable.id, Decoration.PerVertexKHR))
+        typeOf(raw) match {
+          case SPIRVType.Array(element, _)     => element
+          case SPIRVType.RuntimeArray(element) => element
+          case _                               => raw
+        }
+      else raw
+    val span = locationSpan(data)
+    if (span < 0 || span > 256) Vec.empty[(Long, Long)]
+    else {
+      decorationParameters(variable.id, Decoration.Location) match {
+        case Some(location) =>
+          val component = decorationParameters(variable.id, Decoration.Component).getOrElse(0L)
+          addSlots(data, location, component, slots, facts.idBound)
+        case None =>
+          val structure = peelArrays(data)
+          typeOf(structure) match {
+            case SPIRVType.Struct(members) =>
+              members.indices.foreach { index =>
+                memberDecorationValue(structure, index, Decoration.Location).foreach { location =>
+                  val component = memberDecorationValue(structure, index, Decoration.Component).getOrElse(0L)
+                  addSlots(members(index), location, component, slots, facts.idBound)
+                }
+              }
+            case _ =>
+          }
+      }
+      Vec.from(slots)
+    }
+  }
+
+  private def addSlots(
+      typeId: Int,
+      location: Long,
+      component: Long,
+      out: mutable.ArrayBuffer[(Long, Long)],
+      budget: Int
+  ): Unit =
+    if (budget > 0 && location >= 0 && component >= 0 && component < 4)
+      typeOf(typeId) match {
+        case SPIRVType.Bool | SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
+          val width = typeOf(typeId) match {
+            case SPIRVType.Integer(value, _)  => value
+            case SPIRVType.Floating(value, _) => value
+            case _                            => 32L
+          }
+          consecutive(location, component, if (width == 64) 2 else 1, out)
+        case SPIRVType.Vector(element, count) =>
+          val width = typeOf(element) match {
+            case SPIRVType.Integer(value, _)  => value
+            case SPIRVType.Floating(value, _) => value
+            case _                            => 32L
+          }
+          consecutive(location, component, count * (if (width == 64) 2 else 1), out)
+        case SPIRVType.Matrix(column, count) =>
+          val span = locationSpan(column)
+          if (span >= 0)
+            (0L until count).foreach(index => addSlots(column, location + index * span, 0L, out, budget - 1))
+        case SPIRVType.Array(element, lengthId) =>
+          constant(lengthId).foreach { length =>
+            val span = locationSpan(element)
+            if (span >= 0)
+              (0L until length).foreach(index => addSlots(element, location + index * span, component, out, budget - 1))
+          }
+        case SPIRVType.Struct(members) =>
+          val _ = members.foldLeft(location) { (current, member) =>
+            addSlots(member, current, 0L, out, budget - 1)
+            val span = locationSpan(member)
+            if (span >= 0) current + span else current
+          }
+        case _ =>
+      }
+
+  private def consecutive(
+      location: Long,
+      component: Long,
+      count: Long,
+      out: mutable.ArrayBuffer[(Long, Long)]
+  ): Unit = (0L until count).foreach { index =>
+    val position = location * 4 + component + index
+    out += ((position / 4, position % 4))
+  }
+
   def decorationsInTypeGraph(variable: VulkanFacts.Variable): Vec[VulkanFacts.TypeDecoration] = {
     val builder = Vec.newBuilder[VulkanFacts.TypeDecoration]
     decorationsOf(variable.id, member = false).foreach(decoration => builder += decoration.copy(target = variable.id))
@@ -92,6 +380,8 @@ private[spirv] object VulkanFacts {
   final case class ExecutionMode(instruction: Int, entryPoint: Int, mode: Long, parameters: Vec[Long]) derives CanEqual
   final case class TypeDecoration(instruction: Int, decoration: Long, parameters: Vec[Long], target: Int)
       derives CanEqual
+  final case class DecorationApplication(target: Int, member: Int, decoration: Long, parameters: Vec[Long])
+      derives CanEqual
   final case class Variable(
       instruction: Int,
       id: Int,
@@ -105,6 +395,19 @@ private[spirv] object VulkanFacts {
     val empty: Function = Function(Vec.empty, Vec.empty, Vec.empty)
   }
 
+  enum ScopeRole derives CanEqual {
+    case Execution, Memory, Clock, Group, Other
+
+    def covers(actual: ScopeRole): Boolean = this match {
+      case Execution => actual == Execution || actual == Group
+      case other     => actual == other
+    }
+  }
+
+  final case class ScopeUse(instruction: Int, role: ScopeRole, value: Long) derives CanEqual
+
+  final case class SemanticsUse(instruction: Int, value: Long) derives CanEqual
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   def of(module: Module, facts: ModuleFacts): VulkanFacts = {
     val entryPoints     = Vec.newBuilder[EntryPoint]
@@ -112,6 +415,8 @@ private[spirv] object VulkanFacts {
     val variables       = Vec.newBuilder[Variable]
     val functions       = Map.newBuilder[Int, Function]
     val storageClasses  = Vec.newBuilder[(Int, Long)]
+    val scopeUses       = Vec.newBuilder[(Int, ScopeRole, Operand)]
+    val semanticsUses   = Vec.newBuilder[(Int, Operand)]
     val modes           = mutable.HashMap.empty[Int, mutable.ArrayBuffer[ExecutionMode]]
     val functionBodies  = mutable.HashMap.empty[Int, mutable.ArrayBuffer[Int]]
     val functionCalls   = mutable.HashMap.empty[Int, mutable.ArrayBuffer[Int]]
@@ -163,6 +468,16 @@ private[spirv] object VulkanFacts {
       instruction.operands.foreach { operand =>
         if (operand.kind == OperandKind.StorageClass) storageClasses += ((index, Operand.unsigned(operand)))
       }
+      val scopeRoles = scopesOf(instruction)
+      var role       = 0
+      instruction.operands.foreach { operand =>
+        if (operand.kind == OperandKind.IdScope || operand.kind == OperandKind.Scope) {
+          scopeUses += ((index, if (role < scopeRoles.length) scopeRoles(role) else ScopeRole.Other, operand))
+          role += 1
+        }
+        if (operand.kind == OperandKind.IdMemorySemantics || operand.kind == OperandKind.MemorySemantics)
+          semanticsUses += ((index, operand))
+      }
     }
     functionBodies.foreach { (id, instructions) =>
       functions += id -> Function(
@@ -172,14 +487,47 @@ private[spirv] object VulkanFacts {
       )
     }
     modes.foreach((entryPoint, rows) => executionModes += entryPoint -> Vec.from(rows))
+    def resolved(operand: Operand): Long =
+      if (operand.kind.category == OperandKind.Category.Id) {
+        val value = facts.constant(Operand.id(operand))
+        if (value == ModuleFacts.NoConstant) -1L else value
+      } else if (operand.words.length == 1) Operand.unsigned(operand)
+      else -1L
+    val scopes = scopeUses.result().map { (instruction, role, operand) =>
+      ScopeUse(instruction, role, resolved(operand))
+    }
+    val semantics = semanticsUses.result().map { (instruction, operand) =>
+      SemanticsUse(instruction, resolved(operand))
+    }
     VulkanFacts(
       facts,
       entryPoints.result(),
       executionModes.result(),
       variables.result(),
       functions.result(),
-      storageClasses.result()
+      storageClasses.result(),
+      scopes,
+      semantics
     )
+  }
+
+  private def scopesOf(instruction: Instruction): Vec[ScopeRole] = {
+    val count =
+      instruction.operands.count(operand => operand.kind == OperandKind.IdScope || operand.kind == OperandKind.Scope)
+    if (count == 0) Vec.empty[ScopeRole]
+    else {
+      val name = instruction.definition.opcode.raw
+      if (name.startsWith("OpControlBarrier"))
+        if (count == 1) Vec(ScopeRole.Execution)
+        else Vec(ScopeRole.Execution, ScopeRole.Memory)
+      else if (
+        name.startsWith("OpAtomic") || name.startsWith("OpMemoryBarrier") || name.startsWith("OpMemoryNamedBarrier")
+      )
+        Vec.from(Vector.fill(count)(ScopeRole.Memory))
+      else if (name.startsWith("OpGroup")) Vec.from(Vector.fill(count)(ScopeRole.Group))
+      else if (name == "OpReadClockKHR") Vec.from(Vector.fill(count)(ScopeRole.Clock))
+      else Vec.from(Vector.fill(count)(ScopeRole.Other))
+    }
   }
 
   private def trailing(operand: Operand): Vec[Long] =

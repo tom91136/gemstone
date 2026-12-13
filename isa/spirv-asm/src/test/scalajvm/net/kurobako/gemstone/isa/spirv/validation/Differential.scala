@@ -143,6 +143,7 @@ object Differential {
     case Validation.Issue.MissingOpenCLMemoryModel | Validation.Issue.MissingGLSL450MemoryModel =>
       Verdict.SpirvValMisses
     case Validation.Issue.InvalidHeader(_)       => Verdict.SpirvValMisses
+    case Validation.Issue.UnsupportedFeature(_)  => Verdict.SpecificationAmbiguous
     case Validation.Issue.UnsupportedVersion(_)  => Verdict.SpecificationAmbiguous
     case Validation.Issue.InvalidOperand(_)      => Verdict.SpecificationAmbiguous
     case Validation.Issue.InvalidRule(violation) =>

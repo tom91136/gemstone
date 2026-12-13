@@ -52,7 +52,6 @@ class VulkanRuleSuite extends Suite {
        |OpDecorate %fin Location 2
        |OpDecorate %fin Flat
        |OpDecorate %fout Location 3
-       |OpDecorate %fout Component 3
        |OpDecorate %builtinIn BuiltIn VertexIndex
        |OpDecorate %builtinOut BuiltIn Position
        |OpDecorate %block Block
@@ -63,8 +62,6 @@ class VulkanRuleSuite extends Suite {
        |OpDecorate %imgVar Binding 1
        |OpDecorate %pcStruct Block
        |OpMemberDecorate %pcStruct 0 Offset 0
-       |OpDecorate %pcVar DescriptorSet 0
-       |OpDecorate %pcVar Binding 2
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 1
        |%float = OpTypeFloat 32
@@ -122,6 +119,7 @@ class VulkanRuleSuite extends Suite {
   private val workgroupInCompute =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%ptr = OpTypePointer Workgroup %int
@@ -135,6 +133,7 @@ class VulkanRuleSuite extends Suite {
   private val workgroupInitializer =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%one = OpConstant %int 1
@@ -152,6 +151,7 @@ class VulkanRuleSuite extends Suite {
   private val entryPointArgument =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%fn = OpTypeFunction %void
        |%param = OpTypeInt 32 0
@@ -165,6 +165,7 @@ class VulkanRuleSuite extends Suite {
   private val notAllowedStorageClass =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%ptr = OpTypePointer CrossWorkgroup %int
@@ -212,6 +213,7 @@ class VulkanRuleSuite extends Suite {
   private val initializerOnInput =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%one = OpConstant %int 1
@@ -226,6 +228,7 @@ class VulkanRuleSuite extends Suite {
   private val uniformConstantNotOpaque =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%ptr = OpTypePointer UniformConstant %int
@@ -239,6 +242,7 @@ class VulkanRuleSuite extends Suite {
   private val uniformNotStruct =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%ptr = OpTypePointer Uniform %int
@@ -252,6 +256,7 @@ class VulkanRuleSuite extends Suite {
   private val pushConstantNotStruct =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%ptr = OpTypePointer PushConstant %int
@@ -265,6 +270,7 @@ class VulkanRuleSuite extends Suite {
   private val imageUnknownSampled =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%float = OpTypeFloat 32
        |%img = OpTypeImage %float 2D 0 0 0 0 Unknown
@@ -277,6 +283,7 @@ class VulkanRuleSuite extends Suite {
   private val imageRect =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%float = OpTypeFloat 32
        |%img = OpTypeImage %float Rect 0 0 0 1 Unknown
@@ -289,6 +296,7 @@ class VulkanRuleSuite extends Suite {
   private val glslShared =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |OpDecorate %int GLSLShared
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
@@ -301,6 +309,7 @@ class VulkanRuleSuite extends Suite {
   private val flatOnConstant =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |OpDecorate %one Flat
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
@@ -315,6 +324,7 @@ class VulkanRuleSuite extends Suite {
     s"""$vulkan
        |OpEntryPoint Fragment %main "main" %in
        |OpExecutionMode %main OriginUpperLeft
+       |OpDecorate %in Location 0
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 1
        |%inptr = OpTypePointer Input %int
@@ -346,9 +356,25 @@ class VulkanRuleSuite extends Suite {
        |OpReturn
        |OpFunctionEnd""".stripMargin
 
+  private val componentThreeScalar =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %in
+       |OpDecorate %in Location 0
+       |OpDecorate %in Component 3
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%inptr = OpTypePointer Input %float
+       |%in = OpVariable %inptr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
   private val twoPushConstants =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main" %a %b
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%struct = OpTypeStruct %int
@@ -421,6 +447,7 @@ class VulkanRuleSuite extends Suite {
   private val forwardPointerStorageClass =
     s"""$vulkan
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |OpTypeForwardPointer %ptr CrossWorkgroup
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
@@ -436,6 +463,7 @@ class VulkanRuleSuite extends Suite {
        |OpCapability UntypedPointersKHR
        |OpExtension "SPV_KHR_untyped_pointers"
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%one = OpConstant %int 1
@@ -452,6 +480,7 @@ class VulkanRuleSuite extends Suite {
        |OpCapability UntypedPointersKHR
        |OpExtension "SPV_KHR_untyped_pointers"
        |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |%ptr = OpTypeUntypedPointerKHR UniformConstant
@@ -487,6 +516,7 @@ class VulkanRuleSuite extends Suite {
        |OpDecorate %group Component 4
        |OpGroupDecorate %group %in
        |OpDecorate %in Component 3
+       |OpDecorate %in Location 0
        |%void = OpTypeVoid
        |%float = OpTypeFloat 32
        |%inptr = OpTypePointer Input %float
@@ -504,6 +534,7 @@ class VulkanRuleSuite extends Suite {
     s"""$vulkan
        |OpEntryPoint Fragment %main "main" %in
        |OpExecutionMode %main OriginUpperLeft
+       |OpDecorate %in Location 0
        |%void = OpTypeVoid
        |%int = OpTypeInt 32 0
        |${declarations.mkString("\n       |")}
@@ -738,6 +769,1409 @@ class VulkanRuleSuite extends Suite {
        |OpReturn
        |OpFunctionEnd""".stripMargin
 
+  private def barrierModule(
+      model: String,
+      execution: Int,
+      memory: Int,
+      semantics: Int,
+      localSize: Boolean = true,
+      capabilities: String = ""
+  ): String = {
+    val mode =
+      if (model == "GLCompute" && localSize) "OpExecutionMode %main LocalSize 1 1 1"
+      else ""
+    s"""${vulkanWith(capabilities)}
+       |OpEntryPoint $model %main "main"
+       |$mode
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%exec = OpConstant %uint $execution
+       |%mem = OpConstant %uint $memory
+       |%sem = OpConstant %uint $semantics
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpControlBarrier %exec %mem %sem
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+  }
+
+  private def groupModule(execution: Int, capabilities: String = ""): String =
+    s"""${vulkanWith(capabilities)}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%exec = OpConstant %uint $execution
+       |%zero = OpConstant %uint 0
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%broadcast = OpGroupBroadcast %uint %exec %zero %zero
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val recursiveCall =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%call = OpFunctionCall %void %main
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val nonRecursiveCall =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%helper = OpFunction %void None %fn
+       |%hentry = OpLabel
+       |OpReturn
+       |OpFunctionEnd
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%call = OpFunctionCall %void %helper
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val wrongAddressing =
+    """OpCapability Shader
+       |%glsl = OpExtInstImport "GLSL.std.450"
+       |OpMemoryModel Physical32 GLSL450
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val twoPushConstantUses =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpMemberDecorate %block 0 Offset 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%block = OpTypeStruct %uint
+       |%pc = OpTypePointer PushConstant %block
+       |%member = OpTypePointer PushConstant %uint
+       |%zero = OpConstant %uint 0
+       |%one = OpVariable %pc PushConstant
+       |%two = OpVariable %pc PushConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%a = OpAccessChain %member %one %zero
+       |%b = OpAccessChain %member %two %zero
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val onePushConstantUse =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpMemberDecorate %block 0 Offset 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%block = OpTypeStruct %uint
+       |%pc = OpTypePointer PushConstant %block
+       |%member = OpTypePointer PushConstant %uint
+       |%zero = OpConstant %uint 0
+       |%one = OpVariable %pc PushConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%a = OpAccessChain %member %one %zero
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def atomicModule(constants: String, body: String): String =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%ptr = OpTypePointer Workgroup %uint
+       |%var = OpVariable %ptr Workgroup
+       |%scopeW = OpConstant %uint 2
+       |%zero = OpConstant %uint 0
+       |%one = OpConstant %uint 1
+       |$constants
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$body
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val atomicExchangeValid =
+    atomicModule("%sem = OpConstant %uint 264", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one")
+  private val atomicStoreValid =
+    atomicModule("%sem = OpConstant %uint 260", "OpAtomicStore %ptr %scopeW %sem %one")
+  private val atomicLoadValid =
+    atomicModule("%sem = OpConstant %uint 258", "%x = OpAtomicLoad %uint %ptr %scopeW %sem")
+  private val memoryBarrierValid =
+    atomicModule("%sem = OpConstant %uint 264", "OpMemoryBarrier %scopeW %sem")
+  private val compareExchangeValid =
+    atomicModule(
+      "%equal = OpConstant %uint 264\n       |%unequal = OpConstant %uint 258",
+      "%x = OpAtomicCompareExchange %uint %ptr %scopeW %equal %unequal %one %zero"
+    )
+
+  private val pushConstantNotBlock =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%block = OpTypeStruct %uint
+       |%ptr = OpTypePointer PushConstant %block
+       |%var = OpVariable %ptr PushConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val uniformNotBlock =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%block = OpTypeStruct %uint
+       |%ptr = OpTypePointer Uniform %block
+       |%var = OpVariable %ptr Uniform
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val missingDescriptor =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%ptr = OpTypePointer UniformConstant %img
+       |%var = OpVariable %ptr UniformConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val inputAttachmentOnPrivate =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var InputAttachmentIndex 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%ptr = OpTypePointer Private %uint
+       |%var = OpVariable %ptr Private
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val descriptorOnPrivate =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var DescriptorSet 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%ptr = OpTypePointer Private %uint
+       |%var = OpVariable %ptr Private
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val boolInterface =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var Location 0
+       |%void = OpTypeVoid
+       |%bool = OpTypeBool
+       |%ptr = OpTypePointer Input %bool
+       |%var = OpVariable %ptr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val untypedWorkgroupNoDataType =
+    s"""$vulkan
+       |OpCapability UntypedPointersKHR
+       |OpExtension "SPV_KHR_untyped_pointers"
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%ptr = OpTypeUntypedPointerKHR Workgroup
+       |%var = OpUntypedVariableKHR %ptr Workgroup
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val untypedUniformConstantNoDataType =
+    s"""$vulkan
+       |OpCapability UntypedPointersKHR
+       |OpExtension "SPV_KHR_untyped_pointers"
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%ptr = OpTypeUntypedPointerKHR UniformConstant
+       |%var = OpUntypedVariableKHR %ptr UniformConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val untypedUniformConstantImage =
+    s"""$vulkan
+       |OpCapability UntypedPointersKHR
+       |OpExtension "SPV_KHR_untyped_pointers"
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%ptr = OpTypeUntypedPointerKHR UniformConstant
+       |%var = OpUntypedVariableKHR %ptr UniformConstant %img
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val untypedWorkgroupWithDataType =
+    s"""$vulkan
+       |OpCapability UntypedPointersKHR
+       |OpExtension "SPV_KHR_untyped_pointers"
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%int = OpTypeInt 32 0
+       |%ptr = OpTypeUntypedPointerKHR Workgroup
+       |%var = OpUntypedVariableKHR %ptr Workgroup %int
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val bfloat16Interface =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var Location 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32 BFloat16KHR
+       |%ptr = OpTypePointer Input %float
+       |%var = OpVariable %ptr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val float8Interface =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var Location 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32 Float8E4M3EXT
+       |%ptr = OpTypePointer Input %float
+       |%var = OpVariable %ptr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val samplerLoadFromPrivate =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%sampler = OpTypeSampler
+       |%ptr = OpTypePointer Private %sampler
+       |%var = OpVariable %ptr Private
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%loaded = OpLoad %sampler %var
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val imageLoadFromPrivate =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%ptr = OpTypePointer Private %img
+       |%var = OpVariable %ptr Private
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%loaded = OpLoad %img %var
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val accelerationStructureLoad =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%accel = OpTypeAccelerationStructureKHR
+       |%ptr = OpTypePointer Workgroup %accel
+       |%var = OpVariable %ptr Workgroup
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%loaded = OpLoad %accel %var
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val untypedPointerPrivate =
+    s"""$vulkan
+       |OpCapability UntypedPointersKHR
+       |OpExtension "SPV_KHR_untyped_pointers"
+       |%ptr = OpTypeUntypedPointerKHR Private""".stripMargin
+
+  private val storeOpaque =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%ptr = OpTypePointer Function %img
+       |%var = OpVariable %ptr Function
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%value = OpUndef %img
+       |OpStore %var %value
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val storeUniformBlock =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpMemberDecorate %block 0 Offset 0
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%block = OpTypeStruct %uint
+       |%ptr = OpTypePointer Uniform %block
+       |%var = OpVariable %ptr Uniform
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%value = OpUndef %block
+       |OpStore %var %value
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val privateRuntimeArray =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%rta = OpTypeRuntimeArray %uint
+       |%ptr = OpTypePointer Private %rta
+       |%var = OpVariable %ptr Private
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val storageBufferRuntimeArray =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpDecorate %rta ArrayStride 4
+       |OpMemberDecorate %block 0 Offset 0
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%rta = OpTypeRuntimeArray %uint
+       |%block = OpTypeStruct %rta
+       |%ptr = OpTypePointer StorageBuffer %block
+       |%var = OpVariable %ptr StorageBuffer
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%length = OpArrayLength %uint %var 0
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val arrayLengthUniform =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpDecorate %rta ArrayStride 4
+       |OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 1 Offset 0
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%rta = OpTypeRuntimeArray %uint
+       |%block = OpTypeStruct %uint %rta
+       |%ptr = OpTypePointer Uniform %block
+       |%var = OpVariable %ptr Uniform
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%length = OpArrayLength %uint %var 1
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val structWithOpaque =
+    s"""$vulkan
+       |%float = OpTypeFloat 32
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%block = OpTypeStruct %img""".stripMargin
+
+  private val atomicPrivatePointer =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%scopeW = OpConstant %uint 2
+       |%sem = OpConstant %uint 264
+       |%one = OpConstant %uint 1
+       |%ptr = OpTypePointer Private %uint
+       |%var = OpVariable %ptr Private
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%x = OpAtomicExchange %uint %var %scopeW %sem %one
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val ptrAccessChainFunction =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%zero = OpConstant %uint 0
+       |%ptr = OpTypePointer Function %uint
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%var = OpVariable %ptr Function
+       |%chain = OpPtrAccessChain %ptr %var %zero
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val ptrAccessChainWorkgroup =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%zero = OpConstant %uint 0
+       |%ptr = OpTypePointer Workgroup %uint
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%var = OpVariable %ptr Workgroup
+       |%chain = OpPtrAccessChain %ptr %var %zero
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val ptrAccessChainStorageBuffer =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpMemberDecorate %block 0 Offset 0
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%zero = OpConstant %uint 0
+       |%block = OpTypeStruct %uint
+       |%ptr = OpTypePointer StorageBuffer %block
+       |%var = OpVariable %ptr StorageBuffer
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%chain = OpPtrAccessChain %ptr %var %zero
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val ptrAccessChainWorkgroupVariablePointers =
+    ptrAccessChainWorkgroup.replace(
+      "OpCapability Shader",
+      "OpCapability Shader\nOpCapability VariablePointers"
+    )
+
+  private val ptrAccessChainStorageBufferVariablePointers =
+    ptrAccessChainStorageBuffer.replace(
+      "OpCapability Shader",
+      "OpCapability Shader\nOpCapability VariablePointers"
+    )
+
+  private val descriptorLoads =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %image %sampler %accelVar
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %image DescriptorSet 0
+       |OpDecorate %image Binding 0
+       |OpDecorate %sampler DescriptorSet 0
+       |OpDecorate %sampler Binding 1
+       |OpDecorate %accelVar DescriptorSet 0
+       |OpDecorate %accelVar Binding 2
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%samplerType = OpTypeSampler
+       |%accel = OpTypeAccelerationStructureKHR
+       |%imgPtr = OpTypePointer UniformConstant %img
+       |%samplerPtr = OpTypePointer UniformConstant %samplerType
+       |%accelPtr = OpTypePointer UniformConstant %accel
+       |%image = OpVariable %imgPtr UniformConstant
+       |%sampler = OpVariable %samplerPtr UniformConstant
+       |%accelVar = OpVariable %accelPtr UniformConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%loadedImage = OpLoad %img %image
+       |%loadedSampler = OpLoad %samplerType %sampler
+       |%loadedAccel = OpLoad %accel %accelVar
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def imageModule(
+      imageType: String = "%img = OpTypeImage %float 2D 0 0 0 1 Unknown",
+      extraDecorations: String = "",
+      extraTypes: String = "",
+      extraVariables: String = "",
+      extraConstants: String = "",
+      body: String = "",
+      capabilities: String = "",
+      extensions: String = ""
+  ): String =
+    s"""${vulkanWith(capabilities, extensions)}
+       |OpEntryPoint GLCompute %main "main" %image
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %image DescriptorSet 0
+       |OpDecorate %image Binding 0
+       |$extraDecorations
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%uint = OpTypeInt 32 0
+       |%int = OpTypeInt 32 1
+       |%v2int = OpTypeVector %int 2
+       |%v4float = OpTypeVector %float 4
+       |$imageType
+       |%ptr = OpTypePointer UniformConstant %img
+       |%image = OpVariable %ptr UniformConstant
+       |$extraTypes
+       |$extraVariables
+       |%intZero = OpConstant %int 0
+       |%zero = OpConstant %uint 0
+       |%scopeW = OpConstant %uint 2
+       |%one = OpConstant %uint 1
+       |%floatOne = OpConstant %float 1
+       |%zero2 = OpConstantComposite %v2int %intZero %intZero
+       |$extraConstants
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$body
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val samplerTypes =
+    """|%samplerType = OpTypeSampler
+       |%samplerPtr = OpTypePointer UniformConstant %samplerType
+       |%sampledType = OpTypeSampledImage %img""".stripMargin
+
+  private val samplerDecorations =
+    """|OpDecorate %sampler DescriptorSet 0
+       |OpDecorate %sampler Binding 1""".stripMargin
+
+  private val samplerVariable = "%sampler = OpVariable %samplerPtr UniformConstant"
+
+  private val sampledValue =
+    """|%loadedImage = OpLoad %img %image
+       |%loadedSampler = OpLoad %samplerType %sampler
+       |%sampledValue = OpSampledImage %sampledType %loadedImage %loadedSampler""".stripMargin
+
+  private def sampledModule(
+      imageType: String = "%img = OpTypeImage %float 2D 0 0 0 1 Unknown",
+      extraConstants: String = "",
+      after: String = ""
+  ): String =
+    imageModule(
+      imageType = imageType,
+      extraDecorations = samplerDecorations,
+      extraTypes = samplerTypes,
+      extraVariables = samplerVariable,
+      extraConstants = extraConstants,
+      body = if (after.isEmpty) sampledValue else sampledValue + "\n       |" + after
+    )
+
+  private val storageImageType = "%img = OpTypeImage %float 2D 0 0 0 2 Unknown"
+
+  private val sampledImageValid = sampledModule()
+
+  private val sampledImageStorage = sampledModule(imageType = storageImageType)
+
+  private val imageFormatMismatch = imageModule(
+    imageType = "%img = OpTypeImage %float 2D 0 0 0 1 R32ui"
+  )
+
+  private val texelPointerAtomic = imageModule(
+    imageType = "%img = OpTypeImage %float 2D 0 0 0 2 Rgba32f",
+    extraTypes = "%imagePtr = OpTypePointer Image %float",
+    extraConstants = "%sem = OpConstant %uint 264",
+    body = """|%loaded = OpLoad %img %image
+              |%texel = OpImageTexelPointer %imagePtr %loaded %zero2 %zero
+              |%x = OpAtomicExchange %float %texel %scopeW %sem %floatOne""".stripMargin
+  )
+
+  private val texelPointerAtomicValid = imageModule(
+    imageType = "%img = OpTypeImage %float 2D 0 0 0 2 R32f",
+    extraTypes = "%imagePtr = OpTypePointer Image %float",
+    extraConstants = "%sem = OpConstant %uint 264",
+    body = """|%loaded = OpLoad %img %image
+              |%texel = OpImageTexelPointer %imagePtr %loaded %zero2 %zero
+              |%x = OpAtomicExchange %float %texel %scopeW %sem %floatOne""".stripMargin
+  )
+
+  private val untypedTexelPointer = imageModule(
+    imageType = "%img = OpTypeImage %float 2D 0 0 0 2 Rgba32f",
+    extraTypes = "%imagePtr = OpTypePointer Image %float",
+    extraConstants = "%sem = OpConstant %uint 264",
+    body = """|%loaded = OpLoad %img %image
+              |%texel = OpUntypedImageTexelPointerEXT %imagePtr %img %loaded %zero2 %zero
+              |%x = OpAtomicExchange %float %texel %scopeW %sem %floatOne""".stripMargin,
+    capabilities = "OpCapability UntypedPointersKHR",
+    extensions = "OpExtension \"SPV_KHR_untyped_pointers\""
+  )
+
+  private val untypedTexelPointerValid = imageModule(
+    imageType = "%img = OpTypeImage %float 2D 0 0 0 2 R32f",
+    extraTypes = "%imagePtr = OpTypePointer Image %float",
+    extraConstants = "%sem = OpConstant %uint 264",
+    body = """|%loaded = OpLoad %img %image
+              |%texel = OpUntypedImageTexelPointerEXT %imagePtr %img %loaded %zero2 %zero
+              |%x = OpAtomicExchange %float %texel %scopeW %sem %floatOne""".stripMargin,
+    capabilities = "OpCapability UntypedPointersKHR",
+    extensions = "OpExtension \"SPV_KHR_untyped_pointers\""
+  )
+
+  private val imageQueryStorage = imageModule(
+    imageType = storageImageType,
+    body = "%loaded = OpLoad %img %image\n       |%query = OpImageQuerySizeLod %v2int %loaded %zero"
+  )
+
+  private val imageQuerySampled = imageModule(
+    body = "%loaded = OpLoad %img %image\n       |%query = OpImageQuerySizeLod %v2int %loaded %zero"
+  )
+
+  private val subpassImageType = "%img = OpTypeImage %float SubpassData 0 0 0 2 Unknown"
+
+  private val subpassArrayed = imageModule(
+    imageType = "%img = OpTypeImage %float SubpassData 0 1 0 2 Unknown"
+  )
+
+  private val subpassCoordinates = imageModule(
+    imageType = subpassImageType,
+    extraConstants = "%intOne = OpConstant %int 1\n       |%one2 = OpConstantComposite %v2int %intOne %intOne",
+    body = "%loaded = OpLoad %img %image\n       |%read = OpImageRead %v4float %loaded %one2"
+  )
+
+  private val subpassZeroCoordinates = imageModule(
+    imageType = subpassImageType,
+    body = "%loaded = OpLoad %img %image\n       |%read = OpImageRead %v4float %loaded %zero2"
+  )
+
+  private val imageOffsetStorage = sampledModule(
+    imageType = storageImageType,
+    extraConstants = "%offset = OpConstant %int 1",
+    after = "%sample = OpImageSampleImplicitLod %v4float %sampledValue %zero2 Offset %offset"
+  )
+
+  private val imageOffsetSampled = sampledModule(
+    extraConstants = "%offset = OpConstant %int 1",
+    after = "%sample = OpImageSampleImplicitLod %v4float %sampledValue %zero2 Offset %offset"
+  )
+
+  private val gatherComponentNotConstant = imageModule(
+    extraDecorations = samplerDecorations,
+    extraTypes = samplerTypes + "\n       |%componentPtr = OpTypePointer Private %int",
+    extraVariables = samplerVariable + "\n       |%componentVar = OpVariable %componentPtr Private",
+    body = sampledValue +
+      "\n       |%loadedComponent = OpLoad %int %componentVar\n       |%gather = OpImageGather %v4float %sampledValue %zero2 %loadedComponent"
+  )
+
+  private val gatherComponentConstant =
+    sampledModule(after = "%gather = OpImageGather %v4float %sampledValue %zero2 %intZero")
+
+  private val dref3D = sampledModule(
+    imageType = "%img = OpTypeImage %float 3D 1 0 0 1 Unknown",
+    after = "%gather = OpImageDrefGather %v4float %sampledValue %zero2 %floatOne"
+  )
+
+  private val dref2D = sampledModule(
+    imageType = "%img = OpTypeImage %float 2D 1 0 0 1 Unknown",
+    after = "%gather = OpImageDrefGather %v4float %sampledValue %zero2 %floatOne"
+  )
+
+  private val imageReadNotFour = imageModule(
+    imageType = storageImageType,
+    body = "%loaded = OpLoad %img %image\n       |%read = OpImageRead %float %loaded %zero2"
+  )
+
+  private val imageReadFour = imageModule(
+    imageType = storageImageType,
+    body = "%loaded = OpLoad %img %image\n       |%read = OpImageRead %v4float %loaded %zero2"
+  )
+
+  private def interfaceModule(
+      model: String,
+      interface: String = "",
+      decorations: String = "",
+      types: String = "",
+      constants: String = "",
+      body: String = ""
+  ): String =
+    s"""$vulkan
+       |OpEntryPoint $model %main "main" $interface
+       |${if (model == "Fragment") "OpExecutionMode %main OriginUpperLeft" else ""}
+       |$decorations
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%uint = OpTypeInt 32 0
+       |%v4 = OpTypeVector %float 4
+       |%v2 = OpTypeVector %float 2
+       |$types
+       |$constants
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$body
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val structTypes =
+    """|%struct = OpTypeStruct %v4
+       |%inPtr = OpTypePointer Input %struct
+       |%in = OpVariable %inPtr Input""".stripMargin
+
+  private val missingLocationVector = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    types = "%inPtr = OpTypePointer Input %v4\n       |%in = OpVariable %inPtr Input"
+  )
+
+  private val missingLocationStruct = interfaceModule("Vertex", interface = "%in", types = structTypes)
+
+  private val memberLocationWithVariableLocation = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpMemberDecorate %struct 0 Location 0""".stripMargin,
+    types = structTypes
+  )
+
+  private val structWithVariableLocation = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = "OpDecorate %in Location 0",
+    types = structTypes
+  )
+
+  private val blockStructWithMemberLocation = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %struct Block
+                     |OpMemberDecorate %struct 0 Location 0""".stripMargin,
+    types = structTypes
+  )
+
+  private val blockStructWithoutMemberLocation = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = "OpDecorate %struct Block",
+    types = structTypes
+  )
+
+  private val componentOnMatrix = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 0""".stripMargin,
+    types = """|%matrix = OpTypeMatrix %v4 2
+               |%inPtr = OpTypePointer Input %matrix
+               |%in = OpVariable %inPtr Input""".stripMargin
+  )
+
+  private val componentTooWide = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 1""".stripMargin,
+    types = "%inPtr = OpTypePointer Input %v4\n       |%in = OpVariable %inPtr Input"
+  )
+
+  private val floatVectorInput =
+    "%inPtr = OpTypePointer Input %v2\n       |%in = OpVariable %inPtr Input"
+
+  private val componentValid = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 0""".stripMargin,
+    types = floatVectorInput
+  )
+
+  private val doubleScalarInput =
+    """|%double = OpTypeFloat 64
+       |%inPtr = OpTypePointer Input %double
+       |%in = OpVariable %inPtr Input""".stripMargin
+
+  private val doubleVectorInput =
+    """|%double = OpTypeFloat 64
+       |%dv2 = OpTypeVector %double 2
+       |%inPtr = OpTypePointer Input %dv2
+       |%in = OpVariable %inPtr Input""".stripMargin
+
+  private val component64TooWide = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 2""".stripMargin,
+    types = doubleVectorInput
+  )
+
+  private val component64Value = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 1""".stripMargin,
+    types = doubleScalarInput
+  )
+
+  private val component64Vector = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 0""".stripMargin,
+    types = """|%double = OpTypeFloat 64
+               |%dv3 = OpTypeVector %double 3
+               |%inPtr = OpTypePointer Input %dv3
+               |%in = OpVariable %inPtr Input""".stripMargin
+  )
+
+  private val component64VectorValid = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 0""".stripMargin,
+    types = doubleVectorInput
+  )
+
+  private val componentArrayOfArraysInput = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in Component 0""".stripMargin,
+    types = """|%len = OpConstant %uint 2
+               |%arr = OpTypeArray %v4 %len
+               |%arr2 = OpTypeArray %arr %len
+               |%inPtr = OpTypePointer Input %arr2
+               |%in = OpVariable %inPtr Input""".stripMargin
+  )
+
+  private val componentArrayOfArraysOutput = interfaceModule(
+    "Vertex",
+    interface = "%out",
+    decorations = """|OpDecorate %out Location 0
+                     |OpDecorate %out Component 0""".stripMargin,
+    types = """|%len = OpConstant %uint 2
+               |%arr = OpTypeArray %v4 %len
+               |%arr2 = OpTypeArray %arr %len
+               |%outPtr = OpTypePointer Output %arr2
+               |%out = OpVariable %outPtr Output""".stripMargin
+  )
+
+  private val overlappingVertexInputs = interfaceModule(
+    "Vertex",
+    interface = "%a %b",
+    decorations = """|OpDecorate %a Location 0
+                     |OpDecorate %b Location 0
+                     |OpDecorate %b Component 2""".stripMargin,
+    types = """|%aPtr = OpTypePointer Input %v4
+               |%bPtr = OpTypePointer Input %v2
+               |%a = OpVariable %aPtr Input
+               |%b = OpVariable %bPtr Input""".stripMargin
+  )
+
+  private val overlappingVertexOutputs = interfaceModule(
+    "Vertex",
+    interface = "%a %b",
+    decorations = """|OpDecorate %a Location 0
+                     |OpDecorate %b Location 0
+                     |OpDecorate %b Component 2""".stripMargin,
+    types = """|%aPtr = OpTypePointer Output %v4
+               |%bPtr = OpTypePointer Output %v2
+               |%a = OpVariable %aPtr Output
+               |%b = OpVariable %bPtr Output""".stripMargin
+  )
+
+  private val overlappingFragmentInputs = interfaceModule(
+    "Fragment",
+    interface = "%a %b",
+    decorations = """|OpDecorate %a Location 0
+                     |OpDecorate %b Location 0
+                     |OpDecorate %b Component 2""".stripMargin,
+    types = """|%aPtr = OpTypePointer Input %v4
+               |%bPtr = OpTypePointer Input %v2
+               |%a = OpVariable %aPtr Input
+               |%b = OpVariable %bPtr Input""".stripMargin
+  )
+
+  private val overlappingFragmentOutputs = interfaceModule(
+    "Fragment",
+    interface = "%a %b",
+    decorations = """|OpDecorate %a Location 0
+                     |OpDecorate %a Index 0
+                     |OpDecorate %b Location 0
+                     |OpDecorate %b Index 0
+                     |OpDecorate %b Component 2""".stripMargin,
+    types = """|%aPtr = OpTypePointer Output %v4
+               |%bPtr = OpTypePointer Output %v2
+               |%a = OpVariable %aPtr Output
+               |%b = OpVariable %bPtr Output""".stripMargin
+  )
+
+  private val interpolationConflict = interfaceModule(
+    "Fragment",
+    interface = "%a %b",
+    decorations = """|OpDecorate %a Location 0
+                     |OpDecorate %b Location 0
+                     |OpDecorate %b Component 2
+                     |OpDecorate %b Flat""".stripMargin,
+    types = """|%aPtr = OpTypePointer Input %v2
+               |%bPtr = OpTypePointer Input %v2
+               |%a = OpVariable %aPtr Input
+               |%b = OpVariable %bPtr Input""".stripMargin
+  )
+
+  private val perVertexVertexInput = interfaceModule(
+    "Vertex",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in PerVertexKHR""".stripMargin,
+    types = "%inPtr = OpTypePointer Input %v4\n       |%in = OpVariable %inPtr Input"
+  )
+
+  private val perVertexFragmentInputNonArray = interfaceModule(
+    "Fragment",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in PerVertexKHR""".stripMargin,
+    types = "%inPtr = OpTypePointer Input %v4\n       |%in = OpVariable %inPtr Input"
+  )
+
+  private val perVertexFragmentInputArray = interfaceModule(
+    "Fragment",
+    interface = "%in",
+    decorations = """|OpDecorate %in Location 0
+                     |OpDecorate %in PerVertexKHR""".stripMargin,
+    types = """|%len = OpConstant %uint 3
+               |%arr = OpTypeArray %v4 %len
+               |%inPtr = OpTypePointer Input %arr
+               |%in = OpVariable %inPtr Input""".stripMargin
+  )
+
+  private def groupBallotModule(operation: String): String =
+    s"""${vulkanWith("OpCapability GroupNonUniformBallot")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%exec = OpConstant %uint 3
+       |%value = OpConstant %uint 0
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%x = OpGroupNonUniformBallotBitCount %uint %exec $operation %value
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def specConstantArrayModule(storageClass: String): String =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpMemberDecorate %block 0 Offset 0
+       |${if (storageClass == "Function") "" else "OpDecorate %var DescriptorSet 0\n       |OpDecorate %var Binding 0"}
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%length = OpSpecConstant %uint 4
+       |%arr = OpTypeArray %uint %length
+       |OpDecorate %arr ArrayStride 4
+       |%block = OpTypeStruct %arr
+       |%ptr = OpTypePointer $storageClass %block
+       |%var = OpVariable %ptr $storageClass
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def specConstantVectorModule(storageClass: String): String =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpMemberDecorate %block 0 Offset 0
+       |${if (storageClass == "Function") "" else "OpDecorate %var DescriptorSet 0\n       |OpDecorate %var Binding 0"}
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%float = OpTypeFloat 32
+       |%length = OpSpecConstant %uint 4
+       |%vec = OpTypeVectorIdEXT %float %length
+       |%block = OpTypeStruct %vec
+       |%ptr = OpTypePointer $storageClass %block
+       |%var = OpVariable %ptr $storageClass
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def descriptorArrayModule(
+      storageClass: String,
+      prelude: String,
+      globalIndex: String,
+      bodyIndex: String
+  ): String =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%float = OpTypeFloat 32
+       |%indexPtr = OpTypePointer Private %uint
+       |%indexVar = OpVariable %indexPtr Private
+       |$prelude
+       |%len = OpConstant %uint 4
+       |%arr = OpTypeArray %element %len
+       |%ptr = OpTypePointer $storageClass %arr
+       |%var = OpVariable %ptr $storageClass
+       |$globalIndex
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$bodyIndex
+       |%chain = OpAccessChain %elementPtr %var %index
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val uniformBufferArrayPrelude =
+    """|OpDecorate %element Block
+       |OpMemberDecorate %element 0 Offset 0
+       |%element = OpTypeStruct %uint
+       |%elementPtr = OpTypePointer Uniform %uint""".stripMargin
+
+  private val sampledImageArrayPrelude =
+    """|%img = OpTypeImage %float 2D 0 0 0 1 Unknown
+       |%element = OpTypeSampledImage %img
+       |%elementPtr = OpTypePointer UniformConstant %element""".stripMargin
+
+  private val storageImageArrayPrelude =
+    """|%element = OpTypeImage %float 2D 0 0 0 2 Unknown
+       |%elementPtr = OpTypePointer UniformConstant %element""".stripMargin
+
+  private val inputAttachmentArrayPrelude =
+    """|%element = OpTypeImage %float SubpassData 0 0 0 2 Unknown
+       |%elementPtr = OpTypePointer UniformConstant %element""".stripMargin
+
+  private val uniformTexelArrayPrelude =
+    """|%element = OpTypeImage %float Buffer 0 0 0 1 Unknown
+       |%elementPtr = OpTypePointer UniformConstant %element""".stripMargin
+
+  private val storageTexelArrayPrelude =
+    """|%element = OpTypeImage %float Buffer 0 0 0 2 Unknown
+       |%elementPtr = OpTypePointer UniformConstant %element""".stripMargin
+
+  private val storageBufferArrayPrelude =
+    """|OpDecorate %element Block
+       |OpMemberDecorate %element 0 Offset 0
+       |%element = OpTypeStruct %uint
+       |%elementPtr = OpTypePointer StorageBuffer %uint""".stripMargin
+
+  private val dynamicIndex  = ("", "%index = OpLoad %uint %indexVar")
+  private val constantIndex = ("%index = OpConstant %uint 0", "")
+
+  private def outputBlockModule(memberDecorations: String, members: String): String =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %var
+       |OpDecorate %block Block
+       |$memberDecorations
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%double = OpTypeFloat 64
+       |%short = OpTypeInt 16 0
+       |%block = OpTypeStruct $members
+       |%ptr = OpTypePointer Output %block
+       |%var = OpVariable %ptr Output
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val offset64Misaligned = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 1 Offset 4
+       |OpMemberDecorate %block 1 Location 1
+       |OpMemberDecorate %block 2 Offset 12
+       |OpMemberDecorate %block 2 Location 2""".stripMargin,
+    "%float %double %float"
+  )
+
+  private val offset32Misaligned = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 2
+       |OpMemberDecorate %block 0 Location 0""".stripMargin,
+    "%float"
+  )
+
+  private val offset16BitMember = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0""".stripMargin,
+    "%short"
+  )
+
+  private val offsetBlockSizeOdd = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 1 Offset 8
+       |OpMemberDecorate %block 1 Location 1""".stripMargin,
+    "%double %float"
+  )
+
+  private val offsetFirstMemberMisaligned = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 4
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 1 Offset 8
+       |OpMemberDecorate %block 1 Location 1""".stripMargin,
+    "%float %double"
+  )
+
+  private val offsetValid = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 1 Offset 8
+       |OpMemberDecorate %block 1 Location 1
+       |OpMemberDecorate %block 2 Offset 12
+       |OpMemberDecorate %block 2 Location 2""".stripMargin,
+    "%double %float %float"
+  )
+
+  private val xfbValid = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 0 XfbBuffer 0
+       |OpMemberDecorate %block 0 XfbStride 16
+       |OpMemberDecorate %block 1 Offset 4
+       |OpMemberDecorate %block 1 Location 1
+       |OpMemberDecorate %block 1 XfbBuffer 0
+       |OpMemberDecorate %block 1 XfbStride 16""".stripMargin,
+    "%float %float"
+  )
+
+  private val xfbMissingOffset = outputBlockModule(
+    """|OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 0 XfbBuffer 0
+       |OpMemberDecorate %block 0 XfbStride 16""".stripMargin,
+    "%float"
+  )
+
+  private val xfbStrideMismatch = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 0 XfbBuffer 0
+       |OpMemberDecorate %block 0 XfbStride 16
+       |OpMemberDecorate %block 1 Offset 4
+       |OpMemberDecorate %block 1 Location 1
+       |OpMemberDecorate %block 1 XfbBuffer 0
+       |OpMemberDecorate %block 1 XfbStride 8""".stripMargin,
+    "%float %float"
+  )
+
+  private val xfbStreamMismatch = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 0 XfbBuffer 0
+       |OpMemberDecorate %block 0 XfbStride 16
+       |OpMemberDecorate %block 0 Stream 0
+       |OpMemberDecorate %block 1 Offset 4
+       |OpMemberDecorate %block 1 Location 1
+       |OpMemberDecorate %block 1 XfbBuffer 0
+       |OpMemberDecorate %block 1 XfbStride 16
+       |OpMemberDecorate %block 1 Stream 1""".stripMargin,
+    "%float %float"
+  )
+
+  private val xfbOverlap = outputBlockModule(
+    """|OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 0 XfbBuffer 0
+       |OpMemberDecorate %block 0 XfbStride 16
+       |OpMemberDecorate %block 1 Offset 0
+       |OpMemberDecorate %block 1 Location 1
+       |OpMemberDecorate %block 1 XfbBuffer 0
+       |OpMemberDecorate %block 1 XfbStride 16""".stripMargin,
+    "%float %float"
+  )
+
+  private val xfbMemberInconsistent =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %var
+       |OpDecorate %block Block
+       |OpDecorate %var XfbBuffer 0
+       |OpDecorate %var XfbStride 16
+       |OpMemberDecorate %block 0 Offset 0
+       |OpMemberDecorate %block 0 Location 0
+       |OpMemberDecorate %block 1 Offset 4
+       |OpMemberDecorate %block 1 Location 1
+       |OpMemberDecorate %block 1 XfbBuffer 1
+       |OpMemberDecorate %block 1 XfbStride 16
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%block = OpTypeStruct %float %float
+       |%ptr = OpTypePointer Output %block
+       |%var = OpVariable %ptr Output
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val blockMemberWithoutOffset =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%block = OpTypeStruct %float
+       |%ptr = OpTypePointer Uniform %block
+       |%var = OpVariable %ptr Uniform
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val badRoundingMode =
+    s"""$vulkan
+       |OpDecorate %value FPRoundingMode RTN
+       |%float = OpTypeFloat 32
+       |%value = OpConstant %float 1
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val invariantPrivate =
+    s"""$vulkan
+       |OpDecorate %var Invariant
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%ptr = OpTypePointer Private %uint
+       |%var = OpVariable %ptr Private
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val invariantInput =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %var
+       |OpDecorate %var Invariant
+       |OpDecorate %var Location 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%v4 = OpTypeVector %float 4
+       |%ptr = OpTypePointer Input %v4
+       |%var = OpVariable %ptr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val unknownBuiltIn =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %in
+       |OpDecorate %in BuiltIn VertexId
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%inPtr = OpTypePointer Input %uint
+       |%in = OpVariable %inPtr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
   private def violations(source: String, environment: Validation.Environment): Vector[String] = {
     val module = assemble(source)
     VulkanCheck.violations(module, ModuleFacts.of(module), environment).map(_.rule).distinct.toVector
@@ -820,25 +2254,38 @@ class VulkanRuleSuite extends Suite {
     Broken(
       "a UniformConstant variable that is not an opaque type breaks 04655",
       uniformConstantNotOpaque,
-      Vector("VUID-StandaloneSpirv-UniformConstant-04655"),
+      Vector(
+        "VUID-StandaloneSpirv-UniformConstant-04655",
+        "VUID-StandaloneSpirv-UniformConstant-06677"
+      ),
       Validation.Environment.VulkanCompute
     ),
     Broken(
       "an untyped UniformConstant variable that is not an opaque type breaks 04655",
       untypedUniformConstantNotOpaque,
-      Vector("VUID-StandaloneSpirv-UniformConstant-04655"),
+      Vector(
+        "VUID-StandaloneSpirv-UniformConstant-04655",
+        "VUID-StandaloneSpirv-UniformConstant-06677"
+      ),
       Validation.Environment.VulkanCompute
     ),
     Broken(
       "a Uniform variable that is not a structure breaks 06807",
       uniformNotStruct,
-      Vector("VUID-StandaloneSpirv-Uniform-06807"),
+      Vector(
+        "VUID-StandaloneSpirv-Uniform-06807",
+        "VUID-StandaloneSpirv-Uniform-06676",
+        "VUID-StandaloneSpirv-UniformConstant-06677"
+      ),
       Validation.Environment.VulkanCompute
     ),
     Broken(
       "a PushConstant variable that is not a structure breaks 06808",
       pushConstantNotStruct,
-      Vector("VUID-StandaloneSpirv-PushConstant-06808"),
+      Vector(
+        "VUID-StandaloneSpirv-PushConstant-06808",
+        "VUID-StandaloneSpirv-PushConstant-06675"
+      ),
       Validation.Environment.VulkanCompute
     ),
     Broken(
@@ -886,13 +2333,20 @@ class VulkanRuleSuite extends Suite {
     Broken(
       "a Component greater than 3 breaks 04920",
       componentTooLarge,
-      Vector("VUID-StandaloneSpirv-Component-04920"),
+      Vector(
+        "VUID-StandaloneSpirv-Component-04920",
+        "VUID-StandaloneSpirv-Component-04921"
+      ),
       graphicsEnvironment
     ),
     Broken(
       "two PushConstant variables in one interface break 06673",
       twoPushConstants,
-      Vector("VUID-StandaloneSpirv-OpVariable-06673"),
+      Vector(
+        "VUID-StandaloneSpirv-OpVariable-06673",
+        "VUID-StandaloneSpirv-OpEntryPoint-06674",
+        "VUID-StandaloneSpirv-PushConstant-06675"
+      ),
       Validation.Environment.VulkanCompute
     ),
     Broken(
@@ -952,7 +2406,10 @@ class VulkanRuleSuite extends Suite {
     Broken(
       "a Component applied twice with a value above 3 breaks 04920",
       repeatedComponent,
-      Vector("VUID-StandaloneSpirv-Component-04920"),
+      Vector(
+        "VUID-StandaloneSpirv-Component-04920",
+        "VUID-StandaloneSpirv-Component-04921"
+      ),
       graphicsEnvironment
     ),
     Broken(
@@ -960,6 +2417,671 @@ class VulkanRuleSuite extends Suite {
       groupGlslShared,
       Vector("VUID-StandaloneSpirv-GLSLShared-04669"),
       Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a recursive call breaks 04634",
+      recursiveCall,
+      Vector("VUID-StandaloneSpirv-None-04634"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Physical32 addressing model breaks 04635",
+      wrongAddressing,
+      Vector("VUID-StandaloneSpirv-None-04635"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a barrier execution scope of Device breaks 04636",
+      barrierModule("GLCompute", 1, 2, 264),
+      Vector("VUID-StandaloneSpirv-None-04636"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a barrier memory scope of CrossDevice breaks 04638",
+      barrierModule("GLCompute", 2, 0, 0),
+      Vector("VUID-StandaloneSpirv-None-04638"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Workgroup execution scope in a vertex barrier breaks 04637 and 04682",
+      barrierModule("Vertex", 2, 1, 0),
+      Vector(
+        "VUID-StandaloneSpirv-None-04637",
+        "VUID-StandaloneSpirv-OpControlBarrier-04682"
+      ),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a Workgroup memory scope in a vertex barrier breaks 07321",
+      barrierModule("Vertex", 3, 2, 0),
+      Vector("VUID-StandaloneSpirv-None-07321"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "an Invocation memory scope with Acquire breaks 04641",
+      barrierModule("GLCompute", 2, 4, 258),
+      Vector("VUID-StandaloneSpirv-None-04641"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Workgroup scope on a group operation breaks 04642",
+      groupModule(2),
+      Vector("VUID-StandaloneSpirv-None-04642"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Subgroup memory scope without subgroup capabilities breaks 07951",
+      barrierModule("GLCompute", 2, 3, 0),
+      Vector("VUID-StandaloneSpirv-SubgroupVoteKHR-07951"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a compute entry point without a local size breaks 10685",
+      barrierModule("GLCompute", 2, 2, 0, localSize = false),
+      Vector("VUID-StandaloneSpirv-None-10685"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "two statically used PushConstant variables break 06674",
+      twoPushConstantUses,
+      Vector("VUID-StandaloneSpirv-OpEntryPoint-06674"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a two-bit memory order breaks 10865",
+      atomicModule("%sem = OpConstant %uint 262", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10865"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "SequentiallyConsistent breaks 10866",
+      atomicModule("%sem = OpConstant %uint 272", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10866"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Acquire on OpAtomicStore breaks 10867",
+      atomicModule("%sem = OpConstant %uint 258", "OpAtomicStore %ptr %scopeW %sem %one"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10867"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Release on OpAtomicLoad breaks 10868",
+      atomicModule("%sem = OpConstant %uint 260", "%x = OpAtomicLoad %uint %ptr %scopeW %sem"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10868"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Relaxed on OpMemoryBarrier breaks 10869",
+      atomicModule("%sem = OpConstant %uint 0", "OpMemoryBarrier %scopeW %sem"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10869"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a non-relaxed order without a storage bit breaks 10870",
+      atomicModule("%sem = OpConstant %uint 2", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10870"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a storage bit with Relaxed order breaks 10871",
+      atomicModule("%sem = OpConstant %uint 256", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10871"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "MakeAvailable with Acquire breaks 10872",
+      atomicModule("%sem = OpConstant %uint 8450", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10872"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "MakeVisible with Release breaks 10873",
+      atomicModule("%sem = OpConstant %uint 16644", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10873"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Volatile on a barrier breaks 10874",
+      atomicModule("%sem = OpConstant %uint 33032", "OpMemoryBarrier %scopeW %sem"),
+      Vector("VUID-StandaloneSpirv-MemorySemantics-10874"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Release on UnequalMemorySemantics breaks 10875",
+      atomicModule(
+        "%equal = OpConstant %uint 258\n       |%unequal = OpConstant %uint 260",
+        "%x = OpAtomicCompareExchange %uint %ptr %scopeW %equal %unequal %one %zero"
+      ),
+      Vector("VUID-StandaloneSpirv-UnequalMemorySemantics-10875"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Acquire on UnequalMemorySemantics over Relaxed breaks 10876",
+      atomicModule(
+        "%equal = OpConstant %uint 0\n       |%unequal = OpConstant %uint 2",
+        "%x = OpAtomicCompareExchange %uint %ptr %scopeW %equal %unequal %one %zero"
+      ),
+      Vector(
+        "VUID-StandaloneSpirv-MemorySemantics-10870",
+        "VUID-StandaloneSpirv-UnequalMemorySemantics-10876"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a storage bit only on UnequalMemorySemantics breaks 10877",
+      atomicModule(
+        "%equal = OpConstant %uint 66\n       |%unequal = OpConstant %uint 258",
+        "%x = OpAtomicCompareExchange %uint %ptr %scopeW %equal %unequal %one %zero"
+      ),
+      Vector("VUID-StandaloneSpirv-UnequalMemorySemantics-10877"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "MakeVisible only on UnequalMemorySemantics breaks 10878",
+      atomicModule(
+        "%equal = OpConstant %uint 258\n       |%unequal = OpConstant %uint 16642",
+        "%x = OpAtomicCompareExchange %uint %ptr %scopeW %equal %unequal %one %zero"
+      ),
+      Vector("VUID-StandaloneSpirv-UnequalMemorySemantics-10878"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Volatile only on UnequalMemorySemantics breaks 10879",
+      atomicModule(
+        "%equal = OpConstant %uint 258\n       |%unequal = OpConstant %uint 33026",
+        "%x = OpAtomicCompareExchange %uint %ptr %scopeW %equal %unequal %one %zero"
+      ),
+      Vector("VUID-StandaloneSpirv-UnequalMemorySemantics-10879"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a PushConstant variable to a non-Block structure breaks 06675",
+      pushConstantNotBlock,
+      Vector("VUID-StandaloneSpirv-PushConstant-06675"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Uniform variable to a structure without Block or BufferBlock breaks 06676",
+      uniformNotBlock,
+      Vector("VUID-StandaloneSpirv-Uniform-06676"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a UniformConstant variable without DescriptorSet or Binding breaks 06677",
+      missingDescriptor,
+      Vector("VUID-StandaloneSpirv-UniformConstant-06677"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "InputAttachmentIndex on a Private variable breaks 06678",
+      inputAttachmentOnPrivate,
+      Vector("VUID-StandaloneSpirv-InputAttachmentIndex-06678"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "DescriptorSet on a Private variable breaks 06491",
+      descriptorOnPrivate,
+      Vector("VUID-StandaloneSpirv-DescriptorSet-06491"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Bool Input variable without BuiltIn breaks 07290",
+      boolInterface,
+      Vector("VUID-StandaloneSpirv-Input-07290"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an untyped Workgroup variable without Data Type breaks 11167",
+      untypedWorkgroupNoDataType,
+      Vector("VUID-StandaloneSpirv-OpUntypedVariableKHR-11167"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an untyped UniformConstant variable without Data Type breaks 04655 and 11347",
+      untypedUniformConstantNoDataType,
+      Vector(
+        "VUID-StandaloneSpirv-UniformConstant-04655",
+        "VUID-StandaloneSpirv-UniformConstant-06677",
+        "VUID-StandaloneSpirv-OpUntypedVariableKHR-11347"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a BFloat16 Input variable breaks 10370",
+      bfloat16Interface,
+      Vector("VUID-StandaloneSpirv-OpTypeFloat-10370"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Float8E4M3 Input variable breaks 10823",
+      float8Interface,
+      Vector("VUID-StandaloneSpirv-OpTypeFloat-10823"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpLoad of a sampler from a Private pointer breaks 11336",
+      samplerLoadFromPrivate,
+      Vector("VUID-StandaloneSpirv-Result-11336"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpLoad of an image from a Private pointer breaks 11337",
+      imageLoadFromPrivate,
+      Vector("VUID-StandaloneSpirv-Result-11337"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpLoad of an acceleration structure from a Workgroup pointer breaks 11339",
+      accelerationStructureLoad,
+      Vector("VUID-StandaloneSpirv-Result-11339"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpTypeUntypedPointerKHR in Private breaks 11417",
+      untypedPointerPrivate,
+      Vector("VUID-StandaloneSpirv-OpTypeUntypedPointerKHR-11417"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "storing an opaque object breaks 06924",
+      storeOpaque,
+      Vector("VUID-StandaloneSpirv-OpTypeImage-06924"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "storing to a Uniform Block breaks 06925",
+      storeUniformBlock,
+      Vector("VUID-StandaloneSpirv-Uniform-06925"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a runtime array in a Private variable breaks 04680",
+      privateRuntimeArray,
+      Vector("VUID-StandaloneSpirv-OpTypeRuntimeArray-04680"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "OpArrayLength on a Uniform Block runtime array breaks 11805",
+      arrayLengthUniform,
+      Vector("VUID-StandaloneSpirv-OpArrayLength-11805"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a structure containing an opaque type breaks 04667",
+      structWithOpaque,
+      Vector("VUID-StandaloneSpirv-None-04667"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an atomic on a Private pointer breaks 04686",
+      atomicPrivatePointer,
+      Vector("VUID-StandaloneSpirv-None-04686"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpPtrAccessChain on a Function base breaks 07650",
+      ptrAccessChainFunction,
+      Vector("VUID-StandaloneSpirv-Base-07650"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpPtrAccessChain on a Workgroup base without VariablePointers breaks 07651",
+      ptrAccessChainWorkgroup,
+      Vector("VUID-StandaloneSpirv-Base-07651"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpPtrAccessChain on a StorageBuffer base without VariablePointers breaks 07652",
+      ptrAccessChainStorageBuffer,
+      Vector("VUID-StandaloneSpirv-Base-07652"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a non-scalar Sampled Type breaks 04656",
+      imageModule(imageType = "%img = OpTypeImage %v2int 2D 0 0 0 1 Unknown"),
+      Vector("VUID-StandaloneSpirv-OpTypeImage-04656"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpTypeSampledImage of a storage image breaks 06671",
+      sampledImageStorage,
+      Vector("VUID-StandaloneSpirv-OpTypeSampledImage-06671"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an Image Format that does not match the Sampled Type breaks 04965",
+      imageFormatMismatch,
+      Vector("VUID-StandaloneSpirv-Image-04965"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an atomic texel pointer with format Rgba32f breaks 04658",
+      texelPointerAtomic,
+      Vector("VUID-StandaloneSpirv-OpImageTexelPointer-04658"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an atomic untyped texel pointer with format Rgba32f breaks 11416",
+      untypedTexelPointer,
+      Vector("VUID-StandaloneSpirv-OpUntypedImageTexelPointerEXT-11416"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpImageQuerySizeLod on a storage image breaks 04659",
+      imageQueryStorage,
+      Vector("VUID-StandaloneSpirv-OpImageQuerySizeLod-04659"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an arrayed SubpassData image breaks 06214",
+      subpassArrayed,
+      Vector("VUID-StandaloneSpirv-OpTypeImage-06214"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "non-zero SubpassData coordinates break 04660",
+      subpassCoordinates,
+      Vector("VUID-StandaloneSpirv-SubpassData-04660"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an Offset on a storage image sampled image breaks 06671 and 04865",
+      imageOffsetStorage,
+      Vector(
+        "VUID-StandaloneSpirv-OpTypeSampledImage-06671",
+        "VUID-StandaloneSpirv-Offset-04865"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a non-constant gather Component breaks 04664",
+      gatherComponentNotConstant,
+      Vector("VUID-StandaloneSpirv-OpImageGather-04664"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpImageDrefGather on a 3D image breaks 04777",
+      dref3D,
+      Vector("VUID-StandaloneSpirv-OpImage-04777"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an OpImageRead result that is not a four-component vector breaks 04780",
+      imageReadNotFour,
+      Vector("VUID-StandaloneSpirv-Result-04780"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Location on a Private variable breaks 06672",
+      interfaceModule(
+        "Vertex",
+        decorations = "OpDecorate %priv Location 0",
+        types = "%privPtr = OpTypePointer Private %v4\n       |%priv = OpVariable %privPtr Private"
+      ),
+      Vector("VUID-StandaloneSpirv-Location-06672"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a non-struct Input without Location breaks 04916",
+      missingLocationVector,
+      Vector("VUID-StandaloneSpirv-Location-04916"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a struct Input without Location breaks 04917",
+      missingLocationStruct,
+      Vector("VUID-StandaloneSpirv-Location-04917"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "member Location with a variable Location breaks 04918",
+      memberLocationWithVariableLocation,
+      Vector("VUID-StandaloneSpirv-Location-04918"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a Block struct without member Location breaks 04919",
+      blockStructWithoutMemberLocation,
+      Vector("VUID-StandaloneSpirv-Location-04919"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Component on a matrix breaks 10583",
+      componentOnMatrix,
+      Vector("VUID-StandaloneSpirv-Component-10583"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Component 1 on a vec4 breaks 04921",
+      componentTooWide,
+      Vector("VUID-StandaloneSpirv-Component-04921"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Component 2 on a two-component double vector breaks 04922",
+      component64TooWide,
+      Vector("VUID-StandaloneSpirv-Component-04922"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Component 1 on a double scalar breaks 04923",
+      component64Value,
+      Vector("VUID-StandaloneSpirv-Component-04923"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Component on a three-component double vector breaks 04922 and 07703",
+      component64Vector,
+      Vector("VUID-StandaloneSpirv-Component-04922", "VUID-StandaloneSpirv-Component-07703"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Component on an array of arrays Input breaks 10584",
+      componentArrayOfArraysInput,
+      Vector("VUID-StandaloneSpirv-Execution-10584"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Component on an array of arrays Output breaks 10585",
+      componentArrayOfArraysOutput,
+      Vector("VUID-StandaloneSpirv-Execution-10585"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "overlapping vertex Inputs break 08721",
+      overlappingVertexInputs,
+      Vector("VUID-StandaloneSpirv-OpEntryPoint-08721"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "overlapping vertex Outputs break 10586 and 08722",
+      overlappingVertexOutputs,
+      Vector(
+        "VUID-StandaloneSpirv-Output-10586",
+        "VUID-StandaloneSpirv-OpEntryPoint-08722"
+      ),
+      graphicsEnvironment
+    ),
+    Broken(
+      "overlapping fragment Inputs break 10588 and 08721",
+      overlappingFragmentInputs,
+      Vector(
+        "VUID-StandaloneSpirv-Input-10588",
+        "VUID-StandaloneSpirv-OpEntryPoint-08721"
+      ),
+      graphicsEnvironment
+    ),
+    Broken(
+      "overlapping fragment Outputs with one Index break 10587 and 08722",
+      overlappingFragmentOutputs,
+      Vector(
+        "VUID-StandaloneSpirv-Output-10587",
+        "VUID-StandaloneSpirv-OpEntryPoint-08722"
+      ),
+      graphicsEnvironment
+    ),
+    Broken(
+      "Interpolation decorations differ for one Location breaks 10604",
+      interpolationConflict,
+      Vector("VUID-StandaloneSpirv-Input-10604"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "PerVertexKHR on a vertex Input breaks 06777",
+      perVertexVertexInput,
+      Vector("VUID-StandaloneSpirv-PerVertexKHR-06777"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "PerVertexKHR on a non-array fragment Input breaks 06778",
+      perVertexFragmentInputNonArray,
+      Vector("VUID-StandaloneSpirv-Input-06778"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a ClusteredReduce ballot bit count breaks 04685",
+      groupBallotModule("ClusteredReduce"),
+      Vector("VUID-StandaloneSpirv-OpGroupNonUniformBallotBitCount-04685"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Uniform variable containing a spec-constant-sized array breaks 04681",
+      specConstantArrayModule("Uniform"),
+      Vector("VUID-StandaloneSpirv-Function-04681"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Uniform variable containing a spec-constant-sized vector breaks 12294",
+      specConstantVectorModule("Uniform"),
+      Vector("VUID-StandaloneSpirv-Function-12294"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a dynamically indexed a uniform buffer array breaks 10127",
+      descriptorArrayModule("Uniform", uniformBufferArrayPrelude, dynamicIndex._1, dynamicIndex._2),
+      Vector("VUID-StandaloneSpirv-UniformBufferArrayDynamicIndexing-10127"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a dynamically indexed a sampled image array breaks 10128",
+      descriptorArrayModule("UniformConstant", sampledImageArrayPrelude, dynamicIndex._1, dynamicIndex._2),
+      Vector("VUID-StandaloneSpirv-SampledImageArrayDynamicIndexing-10128"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a dynamically indexed a storage buffer array breaks 10129",
+      descriptorArrayModule("StorageBuffer", storageBufferArrayPrelude, dynamicIndex._1, dynamicIndex._2),
+      Vector("VUID-StandaloneSpirv-StorageBufferArrayDynamicIndexing-10129"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a dynamically indexed a storage image array breaks 10130",
+      descriptorArrayModule("UniformConstant", storageImageArrayPrelude, dynamicIndex._1, dynamicIndex._2),
+      Vector("VUID-StandaloneSpirv-StorageImageArrayDynamicIndexing-10130"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a dynamically indexed an input attachment array breaks 10131",
+      descriptorArrayModule("UniformConstant", inputAttachmentArrayPrelude, dynamicIndex._1, dynamicIndex._2),
+      Vector("VUID-StandaloneSpirv-InputAttachmentArrayDynamicIndexing-10131"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a dynamically indexed a uniform texel buffer array breaks 10132",
+      descriptorArrayModule("UniformConstant", uniformTexelArrayPrelude, dynamicIndex._1, dynamicIndex._2),
+      Vector("VUID-StandaloneSpirv-UniformTexelBufferArrayDynamicIndexing-10132"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a dynamically indexed a storage texel buffer array breaks 10133",
+      descriptorArrayModule("UniformConstant", storageTexelArrayPrelude, dynamicIndex._1, dynamicIndex._2),
+      Vector("VUID-StandaloneSpirv-StorageTexelBufferArrayDynamicIndexing-10133"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a misaligned 64-bit Offset breaks 04687",
+      offset64Misaligned,
+      Vector("VUID-StandaloneSpirv-Offset-04687"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a misaligned 32-bit Offset breaks 04691",
+      offset32Misaligned,
+      Vector("VUID-StandaloneSpirv-Offset-04691"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a 16-bit member with Offset breaks 04692",
+      offset16BitMember,
+      Vector("VUID-StandaloneSpirv-Offset-04692"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "an output block whose size is not a multiple of 8 breaks 04689",
+      offsetBlockSizeOdd,
+      Vector("VUID-StandaloneSpirv-Offset-04689"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a first member at Offset 4 with a 64-bit member breaks 04690",
+      offsetFirstMemberMisaligned,
+      Vector("VUID-StandaloneSpirv-Offset-04690"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "XfbBuffer without Offset breaks 04716",
+      xfbMissingOffset,
+      Vector("VUID-StandaloneSpirv-Offset-04716"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "different XfbStride in one XfbBuffer breaks 04693",
+      xfbStrideMismatch,
+      Vector("VUID-StandaloneSpirv-XfbBuffer-04693"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "different Stream in one XfbBuffer breaks 04694",
+      xfbStreamMismatch,
+      Vector("VUID-StandaloneSpirv-Stream-04694"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "overlapping XfbBuffer ranges break 04696",
+      xfbOverlap,
+      Vector("VUID-StandaloneSpirv-XfbBuffer-04696"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "block members with different XfbBuffer values break 04697",
+      xfbMemberInconsistent,
+      Vector("VUID-StandaloneSpirv-XfbBuffer-04697"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a Block member without Offset breaks 10684",
+      blockMemberWithoutOffset,
+      Vector("VUID-StandaloneSpirv-None-10684"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "an RTN rounding mode breaks 04675",
+      badRoundingMode,
+      Vector("VUID-StandaloneSpirv-FPRoundingMode-04675"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "Invariant on a Private variable breaks 04677",
+      invariantPrivate,
+      Vector("VUID-StandaloneSpirv-Invariant-04677"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a BuiltIn that Vulkan does not list breaks 04668",
+      unknownBuiltIn,
+      Vector("VUID-StandaloneSpirv-BuiltIn-04668"),
+      graphicsEnvironment
     )
   )
 
@@ -1079,7 +3201,12 @@ class VulkanRuleSuite extends Suite {
       doublingStructs,
       graphicsEnvironment
     ),
-    accepted("VUID-StandaloneSpirv-Component-04920", "Component 3 is accepted", richGraphics, graphicsEnvironment),
+    accepted(
+      "VUID-StandaloneSpirv-Component-04920",
+      "Component 3 is accepted",
+      componentThreeScalar,
+      graphicsEnvironment
+    ),
     accepted(
       "VUID-StandaloneSpirv-OpVariable-06673",
       "a single PushConstant variable is accepted",
@@ -1103,6 +3230,420 @@ class VulkanRuleSuite extends Suite {
       "an unused Output pointer type in a compute module is accepted",
       unusedOutputPointer,
       Validation.Environment.VulkanCompute
+    ),
+    accepted("VUID-StandaloneSpirv-None-04634", "a non-recursive call is accepted", nonRecursiveCall),
+    accepted("VUID-StandaloneSpirv-None-04635", "Logical addressing is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-None-04636",
+      "a Workgroup execution scope in compute is accepted",
+      barrierModule("GLCompute", 2, 2, 0)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-None-04637",
+      "a Workgroup execution scope in compute is accepted",
+      barrierModule("GLCompute", 2, 2, 0)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-None-04638",
+      "a Subgroup memory scope is accepted",
+      barrierModule("GLCompute", 2, 3, 0, capabilities = "OpCapability GroupNonUniform")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-None-07321",
+      "a Workgroup memory scope in compute is accepted",
+      barrierModule("GLCompute", 2, 2, 0)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-None-04641",
+      "an Invocation memory scope with Relaxed is accepted",
+      barrierModule("GLCompute", 2, 4, 0)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-None-04642",
+      "a Subgroup scope on a group operation is accepted",
+      groupModule(3, "OpCapability GroupNonUniform")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-SubgroupVoteKHR-07951",
+      "a Subgroup memory scope with GroupNonUniform is accepted",
+      barrierModule("GLCompute", 2, 3, 0, capabilities = "OpCapability GroupNonUniform")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpControlBarrier-04682",
+      "a Subgroup execution scope in a vertex barrier is accepted",
+      barrierModule("Vertex", 3, 1, 0),
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-None-10685", "a compute entry point with a local size is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-OpEntryPoint-06674",
+      "one statically used PushConstant variable is accepted",
+      onePushConstantUse
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-MemorySemantics-10865",
+      "a single memory order bit is accepted",
+      atomicExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-MemorySemantics-10866",
+      "no SequentiallyConsistent is accepted",
+      atomicExchangeValid
+    ),
+    accepted("VUID-StandaloneSpirv-MemorySemantics-10867", "Release on OpAtomicStore is accepted", atomicStoreValid),
+    accepted("VUID-StandaloneSpirv-MemorySemantics-10868", "Acquire on OpAtomicLoad is accepted", atomicLoadValid),
+    accepted("VUID-StandaloneSpirv-MemorySemantics-10869", "a non-Relaxed barrier is accepted", memoryBarrierValid),
+    accepted(
+      "VUID-StandaloneSpirv-MemorySemantics-10870",
+      "an order with a storage bit is accepted",
+      atomicExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-MemorySemantics-10871",
+      "a storage bit with an order is accepted",
+      atomicExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-MemorySemantics-10872",
+      "MakeAvailable with Release is accepted",
+      atomicModule("%sem = OpConstant %uint 8452", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-MemorySemantics-10873",
+      "MakeVisible with Acquire is accepted",
+      atomicModule("%sem = OpConstant %uint 16642", "%x = OpAtomicExchange %uint %ptr %scopeW %sem %one")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-MemorySemantics-10874",
+      "a barrier without Volatile is accepted",
+      memoryBarrierValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10875",
+      "matching compare-exchange semantics are accepted",
+      compareExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10876",
+      "matching compare-exchange semantics are accepted",
+      compareExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10877",
+      "matching compare-exchange semantics are accepted",
+      compareExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10878",
+      "matching compare-exchange semantics are accepted",
+      compareExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-UnequalMemorySemantics-10879",
+      "matching compare-exchange semantics are accepted",
+      compareExchangeValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-PushConstant-06675",
+      "a PushConstant Block is accepted",
+      richGraphics,
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-Uniform-06676", "a Uniform Block is accepted", richGraphics, graphicsEnvironment),
+    accepted(
+      "VUID-StandaloneSpirv-UniformConstant-06677",
+      "descriptor decorations are accepted",
+      richGraphics,
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-InputAttachmentIndex-06678", "no InputAttachmentIndex is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-DescriptorSet-06491",
+      "descriptor storage classes are accepted",
+      richGraphics,
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-Input-07290", "no Bool interface variable is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-OpUntypedVariableKHR-11167",
+      "an untyped Workgroup variable with Data Type is accepted",
+      untypedWorkgroupWithDataType
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpUntypedVariableKHR-11347",
+      "an untyped UniformConstant image variable with Data Type is accepted",
+      untypedUniformConstantImage
+    ),
+    accepted("VUID-StandaloneSpirv-OpTypeFloat-10370", "no BFloat16 interface is accepted", compute),
+    accepted("VUID-StandaloneSpirv-OpTypeFloat-10823", "no Float8 interface is accepted", compute),
+    accepted("VUID-StandaloneSpirv-Result-11336", "a sampler load from a descriptor is accepted", descriptorLoads),
+    accepted("VUID-StandaloneSpirv-Result-11337", "an image load from a descriptor is accepted", descriptorLoads),
+    accepted(
+      "VUID-StandaloneSpirv-Result-11339",
+      "an acceleration structure load from a descriptor is accepted",
+      descriptorLoads
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpTypeUntypedPointerKHR-11417",
+      "an untyped Workgroup pointer is accepted",
+      untypedWorkgroupWithDataType
+    ),
+    accepted("VUID-StandaloneSpirv-OpTypeImage-06924", "no opaque store is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-Uniform-06925",
+      "no Uniform Block store is accepted",
+      richGraphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpTypeRuntimeArray-04680",
+      "a runtime array in a StorageBuffer Block is accepted",
+      storageBufferRuntimeArray
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpArrayLength-11805",
+      "OpArrayLength on a StorageBuffer runtime array is accepted",
+      storageBufferRuntimeArray
+    ),
+    accepted("VUID-StandaloneSpirv-None-04667", "no structure contains an opaque type", compute),
+    accepted("VUID-StandaloneSpirv-None-04686", "an atomic on a Workgroup pointer is accepted", atomicExchangeValid),
+    accepted(
+      "VUID-StandaloneSpirv-Base-07650",
+      "an OpPtrAccessChain on a StorageBuffer base is accepted",
+      ptrAccessChainStorageBufferVariablePointers
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Base-07651",
+      "an OpPtrAccessChain on a Workgroup base with VariablePointers is accepted",
+      ptrAccessChainWorkgroupVariablePointers
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Base-07652",
+      "an OpPtrAccessChain on a StorageBuffer base with VariablePointers is accepted",
+      ptrAccessChainStorageBufferVariablePointers
+    ),
+    accepted("VUID-StandaloneSpirv-OpTypeImage-04656", "a 32-bit float Sampled Type is accepted", sampledImageValid),
+    accepted(
+      "VUID-StandaloneSpirv-OpTypeSampledImage-06671",
+      "an OpTypeSampledImage of a sampled image is accepted",
+      sampledImageValid
+    ),
+    accepted("VUID-StandaloneSpirv-Image-04965", "an Unknown Image Format is accepted", sampledImageValid),
+    accepted(
+      "VUID-StandaloneSpirv-OpImageTexelPointer-04658",
+      "an atomic texel pointer with format R32f is accepted",
+      texelPointerAtomicValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpUntypedImageTexelPointerEXT-11416",
+      "an atomic untyped texel pointer with format R32f is accepted",
+      untypedTexelPointerValid
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpImageQuerySizeLod-04659",
+      "an OpImageQuerySizeLod on a sampled image is accepted",
+      imageQuerySampled
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpTypeImage-06214",
+      "a non-arrayed SubpassData storage image is accepted",
+      subpassZeroCoordinates
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-SubpassData-04660",
+      "zero SubpassData coordinates are accepted",
+      subpassZeroCoordinates
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Offset-04865",
+      "an Offset on a sampled image is accepted",
+      imageOffsetSampled
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpImageGather-04664",
+      "a constant gather Component is accepted",
+      gatherComponentConstant
+    ),
+    accepted("VUID-StandaloneSpirv-OpImage-04777", "an OpImageDrefGather on a 2D image is accepted", dref2D),
+    accepted(
+      "VUID-StandaloneSpirv-Result-04780",
+      "a four-component OpImageRead result is accepted",
+      imageReadFour
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Location-06672",
+      "Location on interface variables is accepted",
+      graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Location-04916",
+      "a vector Input with Location is accepted",
+      graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Location-04917",
+      "a vector Input with Location is accepted",
+      graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Location-04918",
+      "a struct with a variable Location and no member Location is accepted",
+      structWithVariableLocation,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Location-04919",
+      "a Block struct with member Locations is accepted",
+      blockStructWithMemberLocation,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Component-10583",
+      "Component on a vector is accepted",
+      componentValid,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Component-04921",
+      "Component 0 on a vec2 is accepted",
+      componentValid,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Component-04922",
+      "Component 0 on a two-component double vector is accepted",
+      component64VectorValid,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Component-04923",
+      "Component 0 on a double scalar is accepted",
+      interfaceModule(
+        "Vertex",
+        interface = "%in",
+        decorations = """|OpDecorate %in Location 0
+                         |OpDecorate %in Component 0""".stripMargin,
+        types = doubleScalarInput
+      ),
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Component-07703",
+      "Component on a two-component double vector is accepted",
+      component64VectorValid,
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-Execution-10584", "no array of arrays is accepted", graphics, graphicsEnvironment),
+    accepted("VUID-StandaloneSpirv-Execution-10585", "no array of arrays is accepted", graphics, graphicsEnvironment),
+    accepted(
+      "VUID-StandaloneSpirv-Output-10586",
+      "distinct vertex Outputs are accepted",
+      graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Output-10587",
+      "distinct fragment Outputs are accepted",
+      graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Input-10588",
+      "distinct fragment Inputs are accepted",
+      graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Input-10604",
+      "one interpolation for a Location is accepted",
+      graphics,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-PerVertexKHR-06777",
+      "PerVertexKHR on a fragment Input array is accepted",
+      perVertexFragmentInputArray,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Input-06778",
+      "PerVertexKHR on a fragment Input array is accepted",
+      perVertexFragmentInputArray,
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-OpEntryPoint-08721", "distinct Inputs are accepted", graphics, graphicsEnvironment),
+    accepted("VUID-StandaloneSpirv-OpEntryPoint-08722", "distinct Outputs are accepted", graphics, graphicsEnvironment),
+    accepted(
+      "VUID-StandaloneSpirv-OpGroupNonUniformBallotBitCount-04685",
+      "a Reduce ballot bit count is accepted",
+      groupBallotModule("Reduce")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Function-04681",
+      "a Function variable containing a spec-constant-sized array is accepted",
+      specConstantArrayModule("Function")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Function-12294",
+      "a Function variable containing a spec-constant-sized vector is accepted",
+      specConstantVectorModule("Function")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-UniformBufferArrayDynamicIndexing-10127",
+      "a constant index into a uniform buffer array is accepted",
+      descriptorArrayModule("Uniform", uniformBufferArrayPrelude, constantIndex._1, constantIndex._2)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-SampledImageArrayDynamicIndexing-10128",
+      "a constant index into a sampled image array is accepted",
+      descriptorArrayModule("UniformConstant", sampledImageArrayPrelude, constantIndex._1, constantIndex._2)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-StorageBufferArrayDynamicIndexing-10129",
+      "a constant index into a storage buffer array is accepted",
+      descriptorArrayModule("StorageBuffer", storageBufferArrayPrelude, constantIndex._1, constantIndex._2)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-StorageImageArrayDynamicIndexing-10130",
+      "a constant index into a storage image array is accepted",
+      descriptorArrayModule("UniformConstant", storageImageArrayPrelude, constantIndex._1, constantIndex._2)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-InputAttachmentArrayDynamicIndexing-10131",
+      "a constant index into an input attachment array is accepted",
+      descriptorArrayModule("UniformConstant", inputAttachmentArrayPrelude, constantIndex._1, constantIndex._2)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-UniformTexelBufferArrayDynamicIndexing-10132",
+      "a constant index into a uniform texel buffer array is accepted",
+      descriptorArrayModule("UniformConstant", uniformTexelArrayPrelude, constantIndex._1, constantIndex._2)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-StorageTexelBufferArrayDynamicIndexing-10133",
+      "a constant index into a storage texel buffer array is accepted",
+      descriptorArrayModule("UniformConstant", storageTexelArrayPrelude, constantIndex._1, constantIndex._2)
+    ),
+    accepted("VUID-StandaloneSpirv-Offset-04687", "an aligned 64-bit Offset is accepted", offsetValid),
+    accepted("VUID-StandaloneSpirv-Offset-04691", "an aligned 32-bit Offset is accepted", offsetValid),
+    accepted("VUID-StandaloneSpirv-Offset-04692", "32-bit and 64-bit members are accepted", offsetValid),
+    accepted("VUID-StandaloneSpirv-Offset-04689", "an 8-byte multiple block is accepted", offsetValid),
+    accepted("VUID-StandaloneSpirv-Offset-04690", "an 8-byte aligned first member is accepted", offsetValid),
+    accepted("VUID-StandaloneSpirv-Offset-04716", "Offset with XfbBuffer and XfbStride is accepted", xfbValid),
+    accepted("VUID-StandaloneSpirv-XfbBuffer-04693", "identical XfbStride values are accepted", xfbValid),
+    accepted("VUID-StandaloneSpirv-Stream-04694", "a single Stream value is accepted", xfbValid),
+    accepted("VUID-StandaloneSpirv-XfbBuffer-04696", "non-overlapping XfbBuffer ranges are accepted", xfbValid),
+    accepted("VUID-StandaloneSpirv-XfbBuffer-04697", "one inherited XfbBuffer is accepted", xfbValid),
+    accepted("VUID-StandaloneSpirv-BuiltIn-04668", "listed BuiltIns are accepted", richGraphics, graphicsEnvironment),
+    accepted("VUID-StandaloneSpirv-None-10684", "a laid out Block is accepted", offsetValid),
+    accepted("VUID-StandaloneSpirv-FPRoundingMode-04675", "an RTE rounding mode is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-Invariant-04677",
+      "Invariant on an Input is accepted",
+      invariantInput,
+      graphicsEnvironment
     )
   )
 
@@ -1222,6 +3763,14 @@ class VulkanRuleSuite extends Suite {
       .map(_.rule)
       .distinct
       .toVector
-    assertEquals(found, Vector("VUID-StandaloneSpirv-UniformConstant-04655"))
+    assertEquals(
+      found,
+      Vector(
+        "VUID-StandaloneSpirv-UniformConstant-04655",
+        "VUID-StandaloneSpirv-Uniform-06676",
+        "VUID-StandaloneSpirv-UniformConstant-06677",
+        "VUID-StandaloneSpirv-Location-04916"
+      )
+    )
   }
 }

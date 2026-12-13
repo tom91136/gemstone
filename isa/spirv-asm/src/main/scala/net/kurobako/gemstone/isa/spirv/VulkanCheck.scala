@@ -5,6 +5,88 @@ import net.kurobako.gemstone.constraint.*
 import scala.collection.mutable
 
 private[spirv] enum VulkanPredicate derives CanEqual {
+  case AddressingModelAllowed(values: Vec[Long])
+  case EntryPointCallGraphAcyclic
+  case ScopeLimited(role: VulkanFacts.ScopeRole, values: Vec[Long])
+  case ScopeWorkgroupModels(role: VulkanFacts.ScopeRole, models: Vec[Long])
+  case MemoryScopeInvocationRelaxed
+  case SubgroupVoteMemoryScope
+  case BarrierExecutionScopeSubgroup(models: Vec[Long])
+  case ComputeLocalSizeRequired
+  case StaticPushConstantUnique
+  case MemoryOrderAtMostOne
+  case NoSequentiallyConsistent
+  case AtomicStoreNoAcquire
+  case AtomicLoadNoRelease
+  case MemoryBarrierNotRelaxed
+  case OrderRequiresStorageBits
+  case StorageBitsRequireOrder
+  case MakeAvailableRelease
+  case MakeVisibleAcquire
+  case BarrierNoVolatile
+  case CompareExchangeUnequalNoRelease
+  case CompareExchangeUnequalStronger
+  case CompareExchangeUnequalStorage
+  case CompareExchangeUnequalMakeVisible
+  case CompareExchangeUnequalVolatile
+  case StorageBlockStruct(storageClasses: Vec[Long], decorations: Vec[Long])
+  case DescriptorDecorated(storageClasses: Vec[Long])
+  case InputAttachmentStorageClass
+  case DescriptorStorageCorrespondence
+  case BoolInterfaceBuiltIn
+  case UntypedVariableDataType
+  case UntypedUniformConstantHeap
+  case FloatEncodingInterface(encodings: Vec[Long])
+  case LoadDescriptorDecorated(resultClass: String)
+  case UntypedPointerStorage(values: Vec[Long])
+  case StoreOpaqueObject
+  case StoreUniformBlock
+  case RuntimeArrayInstantiation
+  case ArrayLengthUniformBlock
+  case StructOpaque
+  case AtomicPointerStorage(values: Vec[Long])
+  case PtrAccessChainStorage(values: Vec[Long])
+  case PtrAccessChainCapability(storageClass: Long, capabilities: Vec[Long])
+  case ImageSampledType
+  case SampledImageSampled
+  case ImageFormatMatch
+  case TexelPointerAtomicFormat(untyped: Boolean)
+  case ImageQuerySampled
+  case SubpassDataShape
+  case SubpassDataCoordinates
+  case ImageOffsetSampled
+  case ImageGatherComponentConstant
+  case ImageDrefNot3D
+  case ImageReadResultVector
+  case LocationRequiredNonStruct
+  case LocationRequiredStruct
+  case MemberLocationForbidden
+  case MemberLocationRequired
+  case PerVertexInput
+  case PerVertexFragmentArray
+  case ComponentTypeAllowed
+  case ComponentFits(doubled: Boolean)
+  case ComponentValue64
+  case ComponentVector64
+  case ComponentArrayOfArrays(model: Long)
+  case InterfaceSlotOverlap(storageClass: Long, models: Vec[Long], sameIndex: Boolean)
+  case InputInterpolationConflict
+  case GroupBallotBitCountOperation
+  case SpecializationConstantVariable(sized: String)
+  case DynamicIndexing(kind: String, capability: Long)
+  case OffsetAligned(width: Long)
+  case OffsetBaseTypes
+  case OffsetBlockSize
+  case OffsetFirstMember
+  case XfbBufferStride
+  case XfbBufferStream
+  case XfbBufferOverlap
+  case XfbBufferMemberConsistent
+  case XfbCapture
+  case BuiltInAllowed(values: Vec[Long])
+  case ExplicitLayout
+  case FPRoundingModeAllowed(values: Vec[Long])
+  case InvariantStorage
   case EntryPointSignature
   case StorageClassAllowed(values: Vec[Long])
   case StorageClassForbiddenIn(models: Vec[Long], values: Vec[Long])
@@ -69,6 +151,989 @@ private[spirv] object VulkanCheck {
   private object VulkanPredicates {
 
     def findings(predicate: VulkanPredicate, facts: VulkanFacts): Vec[Finding] = predicate match {
+      case VulkanPredicate.AddressingModelAllowed(values) =>
+        if (values.contains(facts.facts.addressingModel.toLong)) Vec.empty[Finding]
+        else
+          Vec(
+            Finding(
+              memoryModelInstruction(facts),
+              s"addressing model ${addressingModelName(facts.facts.addressingModel.toLong)} is not allowed in Vulkan"
+            )
+          )
+      case VulkanPredicate.EntryPointCallGraphAcyclic =>
+        facts.entryPoints.flatMap { entry =>
+          facts.facts.recursion(entry.function) match {
+            case Some(function) =>
+              Vec(
+                Finding(
+                  entry.instruction,
+                  s"the call graph of entry point ${entry.function} is recursive through function $function"
+                )
+              )
+            case None => Vec.empty[Finding]
+          }
+        }
+      case VulkanPredicate.ScopeLimited(role, values) =>
+        facts.scopes.collect {
+          case use if use.value >= 0 && role.covers(use.role) && !values.contains(use.value) =>
+            Finding(use.instruction, s"scope ${scopeName(use.value)} is not allowed here")
+        }
+      case VulkanPredicate.ScopeWorkgroupModels(role, models) =>
+        facts.entryPoints
+          .flatMap { entry =>
+            if (models.contains(entry.executionModel)) Vec.empty[Finding]
+            else {
+              val instructions = facts.entryPointInstructions(entry)
+              facts.scopes.collect {
+                case use
+                    if use.value == Scope.Workgroup.toLong && role.covers(use.role) &&
+                      instructions.contains(use.instruction) =>
+                  Finding(
+                    use.instruction,
+                    s"a Workgroup scope is not allowed in ${executionModelName(entry.executionModel)}"
+                  )
+              }
+            }
+          }
+          .distinct
+      case VulkanPredicate.MemoryScopeInvocationRelaxed =>
+        facts.scopes.flatMap { use =>
+          if (use.role != VulkanFacts.ScopeRole.Memory || use.value != Scope.Invocation.toLong) Vec.empty[Finding]
+          else {
+            val nonRelaxed = facts.semantics.exists(semantics =>
+              semantics.instruction == use.instruction && semantics.value >= 0 &&
+                (semantics.value & MemoryOrderBits) != 0
+            )
+            if (nonRelaxed) Vec(Finding(use.instruction, "an Invocation memory scope requires Relaxed memory order"))
+            else Vec.empty[Finding]
+          }
+        }
+      case VulkanPredicate.SubgroupVoteMemoryScope =>
+        val declared = facts.facts.hasCapability(Capability.SubgroupVoteKHR.toLong) ||
+          facts.facts.hasCapability(Capability.GroupNonUniform.toLong) ||
+          facts.facts.hasCapability(Capability.SubgroupBallotKHR.toLong)
+        if (declared) Vec.empty[Finding]
+        else
+          facts.scopes.collect {
+            case use if use.role == VulkanFacts.ScopeRole.Memory && use.value == Scope.Subgroup.toLong =>
+              Finding(
+                use.instruction,
+                "a Subgroup memory scope needs SubgroupVoteKHR, GroupNonUniform or SubgroupBallotKHR"
+              )
+          }
+      case VulkanPredicate.BarrierExecutionScopeSubgroup(models) =>
+        facts.entryPoints
+          .flatMap { entry =>
+            if (models.nonEmpty && !models.contains(entry.executionModel)) Vec.empty[Finding]
+            else {
+              val instructions = facts.entryPointInstructions(entry)
+              facts.scopes.collect {
+                case use
+                    if use.role == VulkanFacts.ScopeRole.Execution && instructions.contains(use.instruction) &&
+                      isControlBarrier(facts, use.instruction) && use.value >= 0 &&
+                      use.value != Scope.Subgroup.toLong =>
+                  Finding(
+                    use.instruction,
+                    s"a barrier in ${executionModelName(entry.executionModel)} must use Subgroup as its execution scope"
+                  )
+              }
+            }
+          }
+          .distinct
+      case VulkanPredicate.ComputeLocalSizeRequired =>
+        val workgroupSize = facts.decorationApplications.exists(application =>
+          application.decoration == Decoration.BuiltIn.toLong &&
+            application.parameters.contains(BuiltIn.WorkgroupSize.toLong)
+        )
+        facts.entryPoints.collect {
+          case entry
+              if entry.executionModel == ExecutionModel.GLCompute.toLong && !workgroupSize &&
+                !facts
+                  .entryPointModes(entry.function)
+                  .exists(mode =>
+                    mode.mode == ExecutionMode.LocalSize.toLong || mode.mode == ExecutionMode.LocalSizeId.toLong
+                  ) =>
+            Finding(
+              entry.instruction,
+              "a compute entry point needs LocalSize, LocalSizeId or a WorkgroupSize decoration"
+            )
+        }
+      case VulkanPredicate.StaticPushConstantUnique =>
+        facts.entryPoints.flatMap { entry =>
+          val reached    = facts.reachedFunctions(entry.function)
+          val referenced =
+            reached.flatMap(id => facts.functions.getOrElse(id, VulkanFacts.Function.empty).referenced) ++
+              entry.interface
+          val count = facts.variables.count(variable =>
+            variable.storageClass == StorageClass.PushConstant.toLong && referenced.contains(variable.id)
+          )
+          if (count <= 1) Vec.empty[Finding]
+          else
+            Vec(Finding(
+              entry.instruction,
+              s"entry point ${entry.function} statically uses $count PushConstant variables"
+            ))
+        }
+      case VulkanPredicate.MemoryOrderAtMostOne =>
+        facts.semantics.collect {
+          case use if use.value >= 0 && java.lang.Long.bitCount(use.value & MemoryOrderAllBits) > 1 =>
+            Finding(use.instruction, "MemorySemantics must have at most one non-relaxed memory order bit set")
+        }
+      case VulkanPredicate.NoSequentiallyConsistent =>
+        facts.semantics.collect {
+          case use if use.value >= 0 && (use.value & SequentiallyConsistent) != 0 =>
+            Finding(use.instruction, "MemorySemantics must not use SequentiallyConsistent in Vulkan")
+        }
+      case VulkanPredicate.AtomicStoreNoAcquire =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & (Acquire | AcquireRelease)) != 0 &&
+                isAtomicStore(facts, use.instruction) =>
+            Finding(use.instruction, "OpAtomicStore must not use Acquire or AcquireRelease memory order")
+        }
+      case VulkanPredicate.AtomicLoadNoRelease =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & (Release | AcquireRelease)) != 0 &&
+                isAtomicLoad(facts, use.instruction) =>
+            Finding(use.instruction, "OpAtomicLoad must not use Release or AcquireRelease memory order")
+        }
+      case VulkanPredicate.MemoryBarrierNotRelaxed =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & MemoryOrderAllBits) == 0 && isMemoryBarrier(facts, use.instruction) =>
+            Finding(use.instruction, "OpMemoryBarrier must not use Relaxed memory order")
+        }
+      case VulkanPredicate.OrderRequiresStorageBits =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & MemoryOrderAllBits) != 0 &&
+                (use.value & VulkanStorageBits) == 0 =>
+            Finding(
+              use.instruction,
+              "a non-relaxed memory order needs a Vulkan-supported storage class semantics bit"
+            )
+        }
+      case VulkanPredicate.StorageBitsRequireOrder =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & VulkanStorageBits) != 0 &&
+                (use.value & MemoryOrderAllBits) == 0 =>
+            Finding(
+              use.instruction,
+              "a Vulkan-supported storage class semantics bit needs a non-relaxed memory order"
+            )
+        }
+      case VulkanPredicate.MakeAvailableRelease =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & MakeAvailable) != 0 && (use.value & (Release | AcquireRelease)) == 0 =>
+            Finding(use.instruction, "MemorySemantics with MakeAvailable must use Release or AcquireRelease")
+        }
+      case VulkanPredicate.MakeVisibleAcquire =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & MakeVisible) != 0 && (use.value & (Acquire | AcquireRelease)) == 0 =>
+            Finding(use.instruction, "MemorySemantics with MakeVisible must use Acquire or AcquireRelease")
+        }
+      case VulkanPredicate.BarrierNoVolatile =>
+        facts.semantics.collect {
+          case use
+              if use.value >= 0 && (use.value & Volatile) != 0 &&
+                (isControlBarrier(facts, use.instruction) || isMemoryBarrier(facts, use.instruction)) =>
+            Finding(use.instruction, "barrier instructions must not use the Volatile memory semantics bit")
+        }
+      case VulkanPredicate.CompareExchangeUnequalNoRelease =>
+        compareExchanges(facts).collect {
+          case (instruction, _, unequal) if unequal >= 0 && (unequal & (Release | AcquireRelease)) != 0 =>
+            Finding(instruction, "UnequalMemorySemantics must not use Release or AcquireRelease")
+        }
+      case VulkanPredicate.CompareExchangeUnequalStronger =>
+        compareExchanges(facts).collect {
+          case (instruction, equal, unequal)
+              if equal >= 0 && unequal >= 0 &&
+                (((unequal & SequentiallyConsistent) != 0 && (equal & SequentiallyConsistent) == 0) ||
+                  ((unequal & Acquire) != 0 &&
+                    (equal & (Acquire | Release | AcquireRelease | SequentiallyConsistent)) == 0)) =>
+            Finding(
+              instruction,
+              "UnequalMemorySemantics must not use a stronger memory order than EqualMemorySemantics"
+            )
+        }
+      case VulkanPredicate.CompareExchangeUnequalStorage =>
+        compareExchanges(facts).collect {
+          case (instruction, equal, unequal)
+              if equal >= 0 && unequal >= 0 && (unequal & ~equal & VulkanStorageBits) != 0 =>
+            Finding(
+              instruction,
+              "UnequalMemorySemantics must not have a storage class semantics bit that EqualMemorySemantics does not"
+            )
+        }
+      case VulkanPredicate.CompareExchangeUnequalMakeVisible =>
+        compareExchanges(facts).collect {
+          case (instruction, equal, unequal) if equal >= 0 && unequal >= 0 && (unequal & ~equal & MakeVisible) != 0 =>
+            Finding(instruction, "UnequalMemorySemantics must not have MakeVisible unless EqualMemorySemantics does")
+        }
+      case VulkanPredicate.CompareExchangeUnequalVolatile =>
+        compareExchanges(facts).collect {
+          case (instruction, equal, unequal)
+              if equal >= 0 && unequal >= 0 && ((equal ^ unequal) & Volatile) != 0 =>
+            Finding(instruction, "UnequalMemorySemantics must have Volatile exactly when EqualMemorySemantics does")
+        }
+      case VulkanPredicate.StorageBlockStruct(storageClasses, decorations) =>
+        facts.variables.collect {
+          case variable
+              if storageClasses.contains(variable.storageClass) && {
+                val base = facts.peelArrays(facts.dataType(variable))
+                base < 0 || !decorations.exists(decoration => facts.hasDecoration(base, decoration))
+              } =>
+            Finding(
+              variable.instruction,
+              s"a variable in ${storageClassName(variable.storageClass)} must point to a structure decorated ${decorations.map(decorationName).mkString(" or ")}"
+            )
+        }
+      case VulkanPredicate.DescriptorDecorated(storageClasses) =>
+        facts.variables.collect {
+          case variable
+              if storageClasses.contains(variable.storageClass) &&
+                !(facts.hasDecoration(variable.id, Decoration.DescriptorSet) &&
+                  facts.hasDecoration(variable.id, Decoration.Binding)) &&
+                !facts.hasDecoration(variable.id, Decoration.BuiltIn) =>
+            Finding(
+              variable.instruction,
+              "a variable in this storage class must be decorated with DescriptorSet and Binding"
+            )
+        }
+      case VulkanPredicate.InputAttachmentStorageClass =>
+        decorationRows(facts).collect {
+          case (instruction, target, decoration, _)
+              if decoration == Decoration.InputAttachmentIndex.toLong &&
+                !associatedVariables(facts, target).exists(_.storageClass == StorageClass.UniformConstant.toLong) =>
+            Finding(instruction, "InputAttachmentIndex is only allowed on UniformConstant variables")
+        }
+      case VulkanPredicate.DescriptorStorageCorrespondence =>
+        facts.variables.collect {
+          case variable
+              if (facts.hasDecoration(variable.id, Decoration.DescriptorSet) ||
+                facts.hasDecoration(variable.id, Decoration.Binding)) &&
+                !descriptorStorageClasses.contains(variable.storageClass) =>
+            Finding(variable.instruction, "a DescriptorSet or Binding variable must be in a descriptor storage class")
+        }
+      case VulkanPredicate.BoolInterfaceBuiltIn =>
+        facts.variables.collect {
+          case variable
+              if (variable.storageClass == StorageClass.Input.toLong ||
+                variable.storageClass == StorageClass.Output.toLong) &&
+                facts.typeOf(facts.dataType(variable)) == SPIRVType.Bool &&
+                !facts.decorationsInTypeGraph(variable).exists(_.decoration == Decoration.BuiltIn.toLong) =>
+            Finding(variable.instruction, "an Input or Output variable of type OpTypeBool must be decorated BuiltIn")
+        }
+      case VulkanPredicate.UntypedVariableDataType =>
+        facts.variables.collect {
+          case variable
+              if isUntyped(facts, variable) && variable.storageClass != StorageClass.UniformConstant.toLong &&
+                variable.dataType.isEmpty =>
+            Finding(variable.instruction, "an OpUntypedVariableKHR outside UniformConstant needs a Data Type operand")
+        }
+      case VulkanPredicate.UntypedUniformConstantHeap =>
+        facts.variables.collect {
+          case variable
+              if isUntyped(facts, variable) && variable.storageClass == StorageClass.UniformConstant.toLong &&
+                variable.dataType.isEmpty =>
+            Finding(
+              variable.instruction,
+              "an OpUntypedVariableKHR in UniformConstant without a Data Type needs SamplerHeapEXT or ResourceHeapEXT"
+            )
+        }
+      case VulkanPredicate.FloatEncodingInterface(encodings) =>
+        facts.variables.collect {
+          case variable
+              if (variable.storageClass == StorageClass.Input.toLong ||
+                variable.storageClass == StorageClass.Output.toLong) &&
+                facts.typeContains(
+                  facts.dataType(variable),
+                  id =>
+                    facts.typeOf(id) match {
+                      case SPIRVType.Floating(_, Some(encoding)) => encodings.contains(encoding)
+                      case _                                     => false
+                    }
+                ) =>
+            Finding(
+              variable.instruction,
+              "this floating-point encoding must not be used in an Input or Output variable"
+            )
+        }
+      case VulkanPredicate.LoadDescriptorDecorated(resultClass) =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (Instruction.Load(resultType, _, pointer, _), instruction) =>
+            val pointerId    = Operand.id(pointer)
+            val storageClass = pointerStorageClass(facts, pointerId)
+            val exempt       =
+              resultClass == "AccelerationStructure" &&
+                (storageClass.contains(StorageClass.Private.toLong) ||
+                  storageClass.contains(StorageClass.Function.toLong))
+            if (
+              matchesClass(facts, resultClass, Operand.id(resultType)) && !exempt &&
+              !pointerFromDescriptor(facts, pointerId)
+            )
+              Vec(Finding(instruction, s"an OpLoad of $resultClass must be from a descriptor-decorated variable"))
+            else Vec.empty[Finding]
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.UntypedPointerStorage(values) =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.TypeUntypedPointerKHR(_, storageClass), instruction)
+              if !values.contains(Operand.unsigned(storageClass)) =>
+            Finding(
+              instruction,
+              s"storage class ${Operand.unsigned(storageClass)} is not allowed for OpTypeUntypedPointerKHR"
+            )
+        }
+      case VulkanPredicate.StoreOpaqueObject =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.Store(_, src, _), instruction)
+              if facts.typeContains(resultTypeOf(facts, Operand.id(src)), id => isOpaqueType(facts, id)) =>
+            Finding(instruction, "an opaque object must not be stored to or modified")
+        }
+      case VulkanPredicate.StoreUniformBlock =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.Store(pointer, _, _), instruction)
+              if facts.variable(facts.pointerBase(Operand.id(pointer))).exists(variable =>
+                variable.storageClass == StorageClass.Uniform.toLong &&
+                  facts.hasDecoration(facts.peelArrays(facts.dataType(variable)), Decoration.Block)
+              ) =>
+            Finding(instruction, "a Uniform Block variable must not be stored to")
+        }
+      case VulkanPredicate.RuntimeArrayInstantiation =>
+        facts.variables.collect {
+          case variable
+              if facts.typeContains(
+                facts.dataType(variable),
+                id =>
+                  facts.typeOf(id) match {
+                    case SPIRVType.RuntimeArray(_) => true
+                    case _                         => false
+                  }
+              ) && !runtimeArrayAllowed(facts, variable) =>
+            Finding(variable.instruction, "OpTypeRuntimeArray is not instantiated in an allowed way")
+        }
+      case VulkanPredicate.ArrayLengthUniformBlock =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.ArrayLength(_, _, structure, arrayMember), instruction)
+              if facts.variable(facts.pointerBase(Operand.id(structure))).exists { variable =>
+                variable.storageClass == StorageClass.Uniform.toLong && {
+                  val member = Operand.unsigned(arrayMember).toInt
+                  facts.typeOf(facts.peelArrays(facts.dataType(variable))) match {
+                    case SPIRVType.Struct(members) =>
+                      member >= 0 && member < members.length &&
+                      (facts.typeOf(members(member)) match {
+                        case SPIRVType.RuntimeArray(_) => true
+                        case _                         => false
+                      })
+                    case _ => false
+                  }
+                }
+              } =>
+            Finding(instruction, "OpArrayLength must not read a runtime array of a Uniform Block")
+        }
+      case VulkanPredicate.StructOpaque =>
+        if (facts.facts.hasCapability(Capability.DescriptorHeapEXT.toLong)) Vec.empty[Finding]
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (Instruction.TypeStruct(_, members), instruction)
+                if members.exists(member => isOpaqueType(facts, facts.peelArrays(Operand.id(member)))) =>
+              Finding(instruction, "a structure type must not contain an opaque type")
+          }
+      case VulkanPredicate.AtomicPointerStorage(values) =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpAtomic") =>
+            atomicPointer(facts, instruction) match {
+              case Some(pointer) =>
+                pointerStorageClass(facts, pointer) match {
+                  case Some(storageClass) if !values.contains(storageClass) =>
+                    Vec(Finding(index, s"storage class $storageClass is not allowed for an atomic pointer"))
+                  case _ => Vec.empty[Finding]
+                }
+              case None => Vec.empty[Finding]
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.PtrAccessChainStorage(values) =>
+        ptrAccessChainBases(facts).flatMap {
+          case (instruction, base) =>
+            pointerStorageClass(facts, base) match {
+              case Some(storageClass) if !values.contains(storageClass) =>
+                Vec(Finding(instruction, s"a Base in storage class $storageClass is not allowed"))
+              case _ => Vec.empty[Finding]
+            }
+        }
+      case VulkanPredicate.PtrAccessChainCapability(storageClass, capabilities) =>
+        ptrAccessChainBases(facts).flatMap {
+          case (instruction, base) =>
+            if (
+              pointerStorageClass(facts, base).contains(storageClass) &&
+              !capabilities.exists(capability => facts.facts.hasCapability(capability))
+            )
+              Vec(
+                Finding(
+                  instruction,
+                  s"a Base in storage class $storageClass needs one of ${capabilities.map(capabilityName).mkString(", ")}"
+                )
+              )
+            else Vec.empty[Finding]
+        }
+      case VulkanPredicate.ImageSampledType =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.TypeImage(_, sampledType, _, _, _, _, _, _, _), instruction)
+              if !scalarAllowedSampledType(facts, Operand.id(sampledType)) =>
+            Finding(
+              instruction,
+              "the Sampled Type of OpTypeImage must be a 32-bit float, 64-bit integer or 32-bit integer scalar"
+            )
+        }
+      case VulkanPredicate.SampledImageSampled =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.TypeSampledImage(_, imageType), instruction)
+              if facts.typeOf(Operand.id(imageType)) match {
+                case SPIRVType.Image(_, _, _, _, _, 1L, _) => false
+                case _                                     => true
+              } =>
+            Finding(instruction, "OpTypeSampledImage must have an OpTypeImage with a Sampled operand of 1")
+        }
+      case VulkanPredicate.ImageFormatMatch =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.TypeImage(_, sampledType, _, _, _, _, _, imageFormat, _), instruction)
+              if !formatMatches(facts, Operand.unsigned(imageFormat), Operand.id(sampledType)) =>
+            Finding(instruction, "the Image Format must match the Sampled Type")
+        }
+      case VulkanPredicate.TexelPointerAtomicFormat(untyped) =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpAtomic") =>
+            atomicPointer(facts, instruction) match {
+              case Some(pointer) =>
+                val format = facts.facts.definition(pointer) match {
+                  case Instruction.ImageTexelPointer(_, _, image, _, _) if !untyped =>
+                    imageTypeOf(facts, Operand.id(image)).map(_.format)
+                  case Instruction.UntypedImageTexelPointerEXT(_, _, imageType, _, _, _) if untyped =>
+                    facts.typeOf(Operand.id(imageType)) match {
+                      case SPIRVType.Image(_, _, _, _, _, _, format) => Some(format)
+                      case _                                         => None
+                    }
+                  case _ => None
+                }
+                format match {
+                  case Some(value) if !texelFormats.contains(value) =>
+                    Vec(Finding(
+                      index,
+                      "an atomic texel pointer needs an image format of R64i, R64ui, R32f, R32i or R32ui"
+                    ))
+                  case _ => Vec.empty[Finding]
+                }
+              case None => Vec.empty[Finding]
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.ImageQuerySampled =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.ImageQuerySizeLod(_, _, image, _), index)
+              if !imageSampled(facts, Operand.id(image)).contains(1L) =>
+            Finding(index, "OpImageQuerySizeLod must consume an image with Sampled 1")
+          case (Instruction.ImageQueryLod(_, _, sampledImage, _), index)
+              if !imageSampled(facts, Operand.id(sampledImage)).contains(1L) =>
+            Finding(index, "OpImageQueryLod must consume an image with Sampled 1")
+          case (Instruction.ImageQueryLevels(_, _, image), index)
+              if !imageSampled(facts, Operand.id(image)).contains(1L) =>
+            Finding(index, "OpImageQueryLevels must consume an image with Sampled 1")
+        }
+      case VulkanPredicate.SubpassDataShape =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.TypeImage(_, _, dim, _, arrayed, _, sampled, _, _), instruction)
+              if Operand.unsigned(dim) == Dim.SubpassData.toLong &&
+                (Operand.unsigned(arrayed) != 0L || Operand.unsigned(sampled) != 2L) =>
+            Finding(instruction, "a SubpassData image must be non-arrayed with Sampled 2")
+        }
+      case VulkanPredicate.SubpassDataCoordinates =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.ImageRead(_, _, image, coordinate, _), index)
+              if imageDim(facts, Operand.id(image)).contains(Dim.SubpassData.toLong) &&
+                !isZeroVectorConstant(facts, Operand.id(coordinate)) =>
+            Finding(index, "the coordinates of a SubpassData read must be a constant vector (0,0)")
+          case (Instruction.ImageWrite(image, coordinate, _, _), index)
+              if imageDim(facts, Operand.id(image)).contains(Dim.SubpassData.toLong) &&
+                !isZeroVectorConstant(facts, Operand.id(coordinate)) =>
+            Finding(index, "the coordinates of a SubpassData write must be a constant vector (0,0)")
+        }
+      case VulkanPredicate.ImageOffsetSampled =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (instruction, index) if usesOffsetOperand(instruction) =>
+            firstIdOfType(facts, instruction, sampledImageLike) match {
+              case Some(id) if !imageSampled(facts, id).contains(1L) =>
+                Vec(
+                  Finding(
+                    index,
+                    "an image instruction with an Offset operand must consume a Sampled Image with Sampled 1"
+                  )
+                )
+              case _ => Vec.empty[Finding]
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.ImageGatherComponentConstant =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.ImageGather(_, _, _, _, component, _), index)
+              if !isConstantInstruction(facts, Operand.id(component)) =>
+            Finding(index, "the Component operand of OpImageGather must be a constant instruction")
+          case (Instruction.ImageSparseGather(_, _, _, _, component, _), index)
+              if !isConstantInstruction(facts, Operand.id(component)) =>
+            Finding(index, "the Component operand of OpImageSparseGather must be a constant instruction")
+        }
+      case VulkanPredicate.ImageDrefNot3D =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (instruction, index)
+              if instruction.definition.opcode.raw.contains("Dref") &&
+                firstIdOfType(facts, instruction, imageLike).exists(id =>
+                  imageDim(facts, id).contains(Dim.Value3D.toLong)
+                ) =>
+            Finding(index, "a Dref image instruction must not consume a 3D image")
+        }
+      case VulkanPredicate.ImageReadResultVector =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.ImageRead(resultType, _, _, _, _), index)
+              if !isVectorOfFour(facts, Operand.id(resultType)) =>
+            Finding(index, "the Result Type of OpImageRead must be a vector of four components")
+          case (Instruction.ImageSparseRead(resultType, _, _, _, _), index)
+              if !isSparseResultOfFour(facts, Operand.id(resultType)) =>
+            Finding(index, "the Result Type of OpImageSparseRead must be a vector of four components")
+        }
+      case VulkanPredicate.LocationRequiredNonStruct =>
+        facts.variables.collect {
+          case variable
+              if interfaceVariable(facts, variable) &&
+                facts.decorationParameters(variable.id, Decoration.Location).isEmpty && {
+                  val data = interfaceDataType(facts, variable)
+                  facts.typeOf(data) match {
+                    case SPIRVType.Struct(_) => false
+                    case _                   => true
+                  }
+                } =>
+            Finding(variable.instruction, "an interface variable of non-structure type must be decorated Location")
+        }
+      case VulkanPredicate.LocationRequiredStruct =>
+        facts.variables.collect {
+          case variable
+              if interfaceVariable(facts, variable) &&
+                facts.decorationParameters(variable.id, Decoration.Location).isEmpty && {
+                  val data = interfaceDataType(facts, variable)
+                  facts.typeOf(data) match {
+                    case SPIRVType.Struct(_) => !facts.hasDecoration(data, Decoration.Block)
+                    case _                   => false
+                  }
+                } =>
+            Finding(
+              variable.instruction,
+              "an interface variable of structure type without Block must be decorated Location"
+            )
+        }
+      case VulkanPredicate.MemberLocationForbidden =>
+        facts.variables.collect {
+          case variable
+              if interfaceVariable(facts, variable) &&
+                facts.decorationParameters(variable.id, Decoration.Location).nonEmpty &&
+                memberDecorated(facts, interfaceDataType(facts, variable), Decoration.Location) =>
+            Finding(variable.instruction, "members of a structure variable decorated Location must not have Location")
+        }
+      case VulkanPredicate.MemberLocationRequired =>
+        facts.variables.collect {
+          case variable
+              if interfaceVariable(facts, variable) &&
+                facts.decorationParameters(variable.id, Decoration.Location).isEmpty && {
+                  val data = interfaceDataType(facts, variable)
+                  facts.hasDecoration(data, Decoration.Block) && missingMemberLocation(facts, data)
+                } =>
+            Finding(variable.instruction, "every member of a Block structure without Location must have Location")
+        }
+      case VulkanPredicate.PerVertexInput =>
+        val fragmentIds = entryPointIds(facts, ExecutionModel.Fragment.toLong)
+        decorationRows(facts).collect {
+          case (instruction, target, decoration, _)
+              if decoration == Decoration.PerVertexKHR.toLong &&
+                !associatedVariables(facts, target).exists(variable =>
+                  variable.storageClass == StorageClass.Input.toLong && fragmentIds.contains(variable.id)
+                ) =>
+            Finding(instruction, "PerVertexKHR is only allowed on Input variables in a fragment shader")
+        }
+      case VulkanPredicate.PerVertexFragmentArray =>
+        val fragmentIds = entryPointIds(facts, ExecutionModel.Fragment.toLong)
+        facts.variables.collect {
+          case variable
+              if fragmentIds.contains(variable.id) && variable.storageClass == StorageClass.Input.toLong &&
+                facts.hasDecoration(variable.id, Decoration.PerVertexKHR) && {
+                  facts.typeOf(facts.dataType(variable)) match {
+                    case SPIRVType.Array(_, _) | SPIRVType.RuntimeArray(_) => false
+                    case _                                                 => true
+                  }
+                } =>
+            Finding(variable.instruction, "a fragment Input decorated PerVertexKHR must be declared as an array")
+        }
+      case VulkanPredicate.ComponentTypeAllowed =>
+        componentTargets(facts).flatMap {
+          case (instruction, target, member, _) =>
+            val typeId = componentType(facts, target, member)
+            if (typeId < 0 || componentShapeAllowed(facts, typeId)) Vec.empty[Finding]
+            else Vec(Finding(instruction, "Component must not be used with this type"))
+        }
+      case VulkanPredicate.ComponentFits(doubled) =>
+        componentTargets(facts).flatMap {
+          case (instruction, target, member, component) =>
+            val typeId = componentType(facts, target, member)
+            if (typeId < 0) Vec.empty[Finding]
+            else {
+              val (width, count) = componentWidthCount(facts, typeId)
+              if (
+                !doubled && width > 0 && width <= 32 && component + count > 4 ||
+                doubled && width == 64 && component + 2 * count > 4
+              ) Vec(Finding(instruction, "the Component decoration exceeds the components of a location"))
+              else Vec.empty[Finding]
+            }
+        }
+      case VulkanPredicate.ComponentValue64 =>
+        componentTargets(facts).flatMap {
+          case (instruction, target, member, component) =>
+            val typeId = componentType(facts, target, member)
+            if (typeId < 0) Vec.empty[Finding]
+            else {
+              val (width, count) = componentWidthCount(facts, typeId)
+              if (width == 64 && count <= 2 && (component == 1 || component == 3))
+                Vec(Finding(instruction, "Component must not be 1 or 3 for 64-bit data types"))
+              else Vec.empty[Finding]
+            }
+        }
+      case VulkanPredicate.ComponentVector64 =>
+        componentTargets(facts).flatMap {
+          case (instruction, target, member, _) =>
+            val typeId = componentType(facts, target, member)
+            if (typeId < 0) Vec.empty[Finding]
+            else {
+              val (width, count) = componentWidthCount(facts, typeId)
+              if (width == 64 && count > 2)
+                Vec(Finding(
+                  instruction,
+                  "Component must not be used for a 64-bit vector with more than two components"
+                ))
+              else Vec.empty[Finding]
+            }
+        }
+      case VulkanPredicate.ComponentArrayOfArrays(storageClass) =>
+        facts.entryPoints
+          .flatMap { entry =>
+            if (
+              entry.executionModel == ExecutionModel.TessellationControl.toLong ||
+              entry.executionModel == ExecutionModel.Geometry.toLong ||
+              (storageClass == StorageClass.Output.toLong && entry.executionModel == ExecutionModel.MeshNV.toLong)
+            ) Vec.empty[Finding]
+            else
+              entry.interface.flatMap(id => facts.variable(id)).collect {
+                case variable
+                    if variable.storageClass == storageClass &&
+                      facts.hasDecoration(variable.id, Decoration.Component) &&
+                      isArrayOfArraysOfScalarOrVector(facts, facts.dataType(variable)) =>
+                  Finding(variable.instruction, "Component is not allowed on arrays of arrays in this entry point")
+              }
+          }
+          .distinct
+      case VulkanPredicate.InterfaceSlotOverlap(storageClass, models, sameIndex) =>
+        facts.entryPoints
+          .flatMap { entry =>
+            if (models.nonEmpty && !models.contains(entry.executionModel)) Vec.empty[Finding]
+            else {
+              val variables = entry.interface
+                .flatMap(id => facts.variable(id))
+                .filter(variable =>
+                  variable.storageClass == storageClass &&
+                    !facts.decorationsInTypeGraph(variable).exists(_.decoration == Decoration.BuiltIn.toLong)
+                )
+                .distinct
+              val (findings, _) = variables.foldLeft((Vector.empty[Finding], Map.empty[(Long, Long), (Int, Long)])) {
+                case ((found, occupied), variable) =>
+                  val index            = facts.decorationParameters(variable.id, Decoration.Index).getOrElse(-1L)
+                  val (conflict, next) = facts.interfaceSlots(variable).foldLeft((false, occupied)) {
+                    case ((conflict, slots), slot) =>
+                      slots.get(slot) match {
+                        case Some((owner, ownerIndex)) if owner != variable.id && (!sameIndex || ownerIndex == index) =>
+                          (true, slots)
+                        case Some(_) => (conflict, slots)
+                        case None    => (conflict, slots.updated(slot, (variable.id, index)))
+                      }
+                  }
+                  if (conflict)
+                    (
+                      found :+ Finding(
+                        variable.instruction,
+                        s"${storageClassName(storageClass)} location assignment overlaps another variable"
+                      ),
+                      next
+                    )
+                  else (found, next)
+              }
+              Vec.from(findings)
+            }
+          }
+          .distinct
+      case VulkanPredicate.InputInterpolationConflict =>
+        facts.entryPoints
+          .filter(_.executionModel == ExecutionModel.Fragment.toLong)
+          .flatMap { entry =>
+            val variables = entry.interface
+              .flatMap(id => facts.variable(id))
+              .filter(variable =>
+                variable.storageClass == StorageClass.Input.toLong &&
+                  !facts.decorationsInTypeGraph(variable).exists(_.decoration == Decoration.BuiltIn.toLong)
+              )
+              .distinct
+            val byLocation = mutable.HashMap.empty[Long, Vec[Long]]
+            variables.flatMap { variable =>
+              facts.decorationParameters(variable.id, Decoration.Location) match {
+                case Some(location) =>
+                  val interpolation = interpolationDecorations(facts, variable)
+                  byLocation.get(location) match {
+                    case Some(other) if other != interpolation =>
+                      Vec(
+                        Finding(
+                          variable.instruction,
+                          s"Location $location is shared with different interpolation decorations"
+                        )
+                      )
+                    case Some(_) => Vec.empty[Finding]
+                    case None    => byLocation(location) = interpolation; Vec.empty[Finding]
+                  }
+                case None => Vec.empty[Finding]
+              }
+            }
+          }
+          .distinct
+      case VulkanPredicate.GroupBallotBitCountOperation =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.GroupNonUniformBallotBitCount(_, _, _, operation, _), index)
+              if Operand.unsigned(operation) > 2L =>
+            Finding(
+              index,
+              "the group operation of OpGroupNonUniformBallotBitCount must be Reduce, InclusiveScan or ExclusiveScan"
+            )
+        }
+      case VulkanPredicate.SpecializationConstantVariable(sized) =>
+        val sizedTypes = specConstantSizedTypes(facts, sized == "Array")
+        facts.variables.flatMap { variable =>
+          val dataType = facts.dataType(variable)
+          sizedTypes.find(typeId => facts.typeContains(dataType, id => id == typeId)) match {
+            case Some(typeId) if !specConstantAllowed(facts, variable, typeId, dataType) =>
+              Vec(
+                Finding(
+                  variable.instruction,
+                  s"the type of variable ${variable.id} contains $typeId sized by a specialization constant"
+                )
+              )
+            case _ => Vec.empty[Finding]
+          }
+        }
+      case VulkanPredicate.DynamicIndexing(kind, capability) =>
+        if (facts.facts.hasCapability(capability)) Vec.empty[Finding]
+        else
+          facts.facts.instructions.zipWithIndex.flatMap {
+            case (instruction, index) =>
+              accessChain(instruction) match {
+                case Some((base, indexes)) =>
+                  facts.variable(facts.pointerBase(Operand.id(base))) match {
+                    case Some(variable) if resourceKind(facts, variable) == kind =>
+                      if (hasDynamicArrayIndex(facts, variable, indexes))
+                        Vec(Finding(
+                          index,
+                          s"an index into a $kind descriptor array must be a constant integral expression"
+                        ))
+                      else Vec.empty[Finding]
+                    case _ => Vec.empty[Finding]
+                  }
+                case None => Vec.empty[Finding]
+              }
+          }
+      case VulkanPredicate.OffsetAligned(width) =>
+        offsetTargets(facts).flatMap {
+          case (instruction, offset, typeId) =>
+            if (typeId >= 0 && offset >= 0 && containsWidth(facts, typeId, width) && offset % (width / 8) != 0)
+              Vec(Finding(instruction, s"an Offset of a $width-bit object must be aligned to ${width / 8} bytes"))
+            else Vec.empty[Finding]
+        }
+      case VulkanPredicate.OffsetBaseTypes =>
+        offsetTargets(facts).flatMap {
+          case (instruction, _, typeId) =>
+            if (typeId >= 0 && hasUnsupportedComponentWidth(facts, typeId))
+              Vec(Finding(instruction, "an Offset-decorated object must only contain 32-bit or 64-bit components"))
+            else Vec.empty[Finding]
+        }
+      case VulkanPredicate.OffsetBlockSize =>
+        Vec.from(facts.outputInterfaceTypes.toVector.flatMap { structure =>
+          val members = facts.typeOf(structure) match {
+            case SPIRVType.Struct(members) => members.indices.toVector
+            case _                         => Vector.empty[Int]
+          }
+          val offsets = members.flatMap(member =>
+            facts.memberDecorationValue(structure, member, Decoration.Offset).map(member -> _)
+          )
+          val wide = members.exists(member => containsWidth(facts, structMemberType(facts, structure, member), 64L))
+          if (offsets.isEmpty || !wide) Vector.empty[Finding]
+          else {
+            val sizes = offsets.map { (member, offset) =>
+              val size = facts.typeSize(structMemberType(facts, structure, member))
+              if (size < 0) -1L else offset + size
+            }
+            val total = sizes.foldLeft(-1L)((maximum, size) => if (size < 0) -1L else math.max(maximum, size))
+            if (total >= 0 && total % 8 != 0)
+              Vector(
+                Finding(
+                  firstInstruction(facts, structure),
+                  "an output block with a 64-bit member must be a multiple of 8 bytes"
+                )
+              )
+            else Vector.empty[Finding]
+          }
+        })
+      case VulkanPredicate.OffsetFirstMember =>
+        Vec.from(facts.outputInterfaceTypes.toVector.flatMap { structure =>
+          val members = facts.typeOf(structure) match {
+            case SPIRVType.Struct(members) => members.indices.toVector
+            case _                         => Vector.empty[Int]
+          }
+          val first = facts.memberDecorationValue(structure, 0, Decoration.Offset)
+          val wide  = members.exists(member => containsWidth(facts, structMemberType(facts, structure, member), 64L))
+          (first, wide) match {
+            case (Some(offset), true) if offset % 8 != 0 =>
+              Vector(
+                Finding(
+                  firstInstruction(facts, structure),
+                  "the first member of a block with 64-bit members must be 8-byte aligned"
+                )
+              )
+            case _ => Vector.empty[Finding]
+          }
+        })
+      case VulkanPredicate.XfbBufferStride =>
+        facts.entryPoints.flatMap { entry =>
+          val grouped = captures(facts, entry).filter(_.buffer.isDefined).groupBy(_.buffer)
+          grouped.values.flatMap { group =>
+            val strides = group.flatMap(_.stride).distinct
+            if (strides.length > 1)
+              Vec(Finding(group.head.instruction, "variables in one XfbBuffer must have identical XfbStride"))
+            else Vec.empty[Finding]
+          }
+        }.distinct
+      case VulkanPredicate.XfbBufferStream =>
+        facts.entryPoints.flatMap { entry =>
+          val all = captures(facts, entry)
+          if (!all.exists(_.stream.isDefined)) Vec.empty[Finding]
+          else
+            all.filter(_.buffer.isDefined).groupBy(_.buffer).values.flatMap { group =>
+              if (group.flatMap(_.stream).distinct.length > 1)
+                Vec(Finding(group.head.instruction, "variables in one XfbBuffer must specify the same Stream"))
+              else Vec.empty[Finding]
+            }
+        }.distinct
+      case VulkanPredicate.XfbBufferOverlap =>
+        facts.entryPoints.flatMap { entry =>
+          captures(facts, entry).filter(capture =>
+            capture.buffer.isDefined && capture.offset.isDefined && capture.size >= 0
+          )
+            .groupBy(_.buffer)
+            .values
+            .flatMap { group =>
+              val ranges = group.flatMap(capture =>
+                capture.offset.map(offset => (offset, offset + capture.size, capture.instruction))
+              )
+              val overlaps = ranges.indices.flatMap { first =>
+                ((first + 1) until ranges.length).flatMap { second =>
+                  val a = ranges(first)
+                  val b = ranges(second)
+                  if (a._1 < b._2 && b._1 < a._2)
+                    Vector(Finding(b._3, "transform feedback ranges in one XfbBuffer must not overlap"))
+                  else Vector.empty[Finding]
+                }
+              }
+              Vec.from(overlaps.distinct)
+            }
+        }.distinct
+      case VulkanPredicate.XfbBufferMemberConsistent =>
+        facts.entryPoints.flatMap { entry =>
+          entry.interface.flatMap(id => facts.variable(id)).flatMap { variable =>
+            if (variable.storageClass != StorageClass.Output.toLong) Vec.empty[Finding]
+            else {
+              val blockBuffer = facts.decorationParameters(variable.id, Decoration.XfbBuffer)
+              facts.typeOf(facts.dataType(variable)) match {
+                case SPIRVType.Struct(members) =>
+                  val values = members.indices.flatMap { member =>
+                    facts.memberDecorationValue(
+                      facts.dataType(variable),
+                      member,
+                      Decoration.XfbBuffer
+                    ).orElse(blockBuffer)
+                  }
+                  if (values.distinct.length > 1)
+                    Vec(Finding(variable.instruction, "block members in one block must specify the same XfbBuffer"))
+                  else Vec.empty[Finding]
+                case _ => Vec.empty[Finding]
+              }
+            }
+          }
+        }.distinct
+      case VulkanPredicate.XfbCapture =>
+        facts.entryPoints.flatMap { entry =>
+          captures(facts, entry).flatMap { capture =>
+            val decorated = capture.buffer.isDefined || capture.stride.isDefined
+            if (decorated && (capture.offset.isEmpty || !capture.buffer.isDefined || !capture.stride.isDefined))
+              Vec(Finding(capture.instruction, "transform feedback needs Offset with XfbBuffer and XfbStride"))
+            else Vec.empty[Finding]
+          }
+        }.distinct
+      case VulkanPredicate.BuiltInAllowed(values) =>
+        decorationRows(facts).collect {
+          case (instruction, _, decoration, parameters)
+              if decoration == Decoration.BuiltIn.toLong && parameters.nonEmpty && !values.contains(parameters.head) =>
+            Finding(instruction, s"BuiltIn ${parameters.head} is not listed in Built-In Variables")
+        }
+      case VulkanPredicate.ExplicitLayout =>
+        facts.variables
+          .flatMap { variable =>
+            val storage = variable.storageClass.toInt
+            if (
+              storage == StorageClass.Uniform || storage == StorageClass.StorageBuffer ||
+              storage == StorageClass.PushConstant || storage == StorageClass.UniformConstant ||
+              storage == StorageClass.PhysicalStorageBuffer
+            ) {
+              val data = facts.peelArrays(facts.dataType(variable))
+              facts.typeOf(data) match {
+                case SPIRVType.Struct(_)
+                    if facts.hasDecoration(data, Decoration.Block) ||
+                      facts.hasDecoration(data, Decoration.BufferBlock) =>
+                  explicitLayoutFindings(facts, data)
+                case _ => Vec.empty[Finding]
+              }
+            } else Vec.empty[Finding]
+          }
+          .distinct
+      case VulkanPredicate.FPRoundingModeAllowed(values) =>
+        decorationRows(facts).collect {
+          case (instruction, _, decoration, parameters)
+              if decoration == Decoration.FPRoundingMode.toLong && parameters.nonEmpty &&
+                !values.contains(parameters.head) =>
+            Finding(instruction, "FPRoundingMode must be round-to-nearest-even or round-towards-zero")
+        }
+      case VulkanPredicate.InvariantStorage =>
+        decorationRows(facts).collect {
+          case (instruction, target, decoration, _)
+              if decoration == Decoration.Invariant.toLong &&
+                !associatedVariables(facts, target).exists(variable =>
+                  variable.storageClass == StorageClass.Input.toLong ||
+                    variable.storageClass == StorageClass.Output.toLong
+                ) =>
+            Finding(instruction, "Invariant is only allowed on Input or Output variables and their structures")
+        }
       case VulkanPredicate.EntryPointSignature =>
         facts.entryPoints.flatMap { entry =>
           val function = facts.facts.definition(entry.function)
@@ -337,6 +1402,629 @@ private[spirv] object VulkanCheck {
           }
       visit(typeId)
     }
+    private val MemoryOrderBits: Long =
+      MemorySemantics.Acquire.toLong | MemorySemantics.Release.toLong |
+        MemorySemantics.AcquireRelease.toLong | MemorySemantics.SequentiallyConsistent.toLong
+
+    private val Acquire                = MemorySemantics.Acquire.toLong
+    private val Release                = MemorySemantics.Release.toLong
+    private val AcquireRelease         = MemorySemantics.AcquireRelease.toLong
+    private val SequentiallyConsistent = MemorySemantics.SequentiallyConsistent.toLong
+    private val MemoryOrderAllBits     = Acquire | Release | AcquireRelease | SequentiallyConsistent
+    private val VulkanStorageBits      =
+      MemorySemantics.UniformMemory.toLong | MemorySemantics.WorkgroupMemory.toLong |
+        MemorySemantics.ImageMemory.toLong | MemorySemantics.OutputMemory.toLong
+    private val MakeAvailable = MemorySemantics.MakeAvailable.toLong
+    private val MakeVisible   = MemorySemantics.MakeVisible.toLong
+    private val Volatile      = MemorySemantics.Volatile.toLong
+
+    private def isAtomicStore(facts: VulkanFacts, instruction: Int): Boolean =
+      instruction >= 0 && instruction < facts.facts.instructions.length &&
+        (facts.facts.instructions(instruction).definition.opcode.raw == "OpAtomicStore" ||
+          facts.facts.instructions(instruction).definition.opcode.raw == "OpAtomicFlagClear")
+
+    private def isAtomicLoad(facts: VulkanFacts, instruction: Int): Boolean =
+      instruction >= 0 && instruction < facts.facts.instructions.length &&
+        facts.facts.instructions(instruction).definition.opcode.raw == "OpAtomicLoad"
+
+    private def isMemoryBarrier(facts: VulkanFacts, instruction: Int): Boolean =
+      instruction >= 0 && instruction < facts.facts.instructions.length &&
+        (facts.facts.instructions(instruction).definition.opcode.raw == "OpMemoryBarrier" ||
+          facts.facts.instructions(instruction).definition.opcode.raw == "OpMemoryNamedBarrier")
+
+    private def compareExchanges(facts: VulkanFacts): Vec[(Int, Long, Long)] =
+      facts.facts.instructions.zipWithIndex.collect {
+        case (Instruction.AtomicCompareExchange(_, _, _, _, equal, unequal, _, _), index) =>
+          (index, facts.constantValue(equal).getOrElse(-1L), facts.constantValue(unequal).getOrElse(-1L))
+        case (Instruction.AtomicCompareExchangeWeak(_, _, _, _, equal, unequal, _, _), index) =>
+          (index, facts.constantValue(equal).getOrElse(-1L), facts.constantValue(unequal).getOrElse(-1L))
+      }
+
+    private val descriptorStorageClasses: Set[Long] = Set(
+      StorageClass.UniformConstant.toLong,
+      StorageClass.Uniform.toLong,
+      StorageClass.StorageBuffer.toLong
+    )
+
+    private def resultTypeOf(facts: VulkanFacts, id: Int): Int =
+      Option(facts.facts.definition(id))
+        .flatMap(_.operands.collectFirst {
+          case operand if operand.kind == OperandKind.IdResultType => Operand.id(operand)
+        })
+        .getOrElse(-1)
+
+    private def isOpaqueType(facts: VulkanFacts, id: Int): Boolean = facts.typeOf(id) match {
+      case SPIRVType.Image(_, _, _, _, _, _, _) => true
+      case SPIRVType.Sampler                    => true
+      case SPIRVType.SampledImage(_)            => true
+      case SPIRVType.Opaque(opcode) => opcode == "OpTypeAccelerationStructureKHR" || opcode == "OpTypeTensorARM"
+      case _                        => false
+    }
+
+    private def isUntyped(facts: VulkanFacts, variable: VulkanFacts.Variable): Boolean =
+      variable.instruction >= 0 && variable.instruction < facts.facts.instructions.length &&
+        (facts.facts.instructions(variable.instruction) match {
+          case Instruction.UntypedVariableKHR(_, _, _, _, _) => true
+          case _                                             => false
+        })
+
+    private def matchesClass(facts: VulkanFacts, resultClass: String, typeId: Int): Boolean =
+      (resultClass, facts.typeOf(typeId)) match {
+        case ("Sampler", SPIRVType.Sampler)                                                => true
+        case ("Image", SPIRVType.Image(_, _, _, _, _, _, _))                               => true
+        case ("AccelerationStructure", SPIRVType.Opaque("OpTypeAccelerationStructureKHR")) => true
+        case _                                                                             => false
+      }
+
+    private def pointerFromDescriptor(facts: VulkanFacts, pointer: Int): Boolean =
+      facts.variable(facts.pointerBase(pointer)).exists(variable =>
+        (facts.hasDecoration(variable.id, Decoration.Binding) &&
+          facts.hasDecoration(variable.id, Decoration.DescriptorSet)) ||
+          facts.hasDecoration(variable.id, Decoration.BuiltIn)
+      )
+
+    private def pointerStorageClass(facts: VulkanFacts, pointer: Int): Option[Long] =
+      facts.typeOf(resultTypeOf(facts, pointer)) match {
+        case SPIRVType.Pointer(storageClass, _)     => Some(storageClass)
+        case SPIRVType.UntypedPointer(storageClass) => Some(storageClass)
+        case _                                      => None
+      }
+
+    private def atomicPointer(facts: VulkanFacts, instruction: Instruction): Option[Int] =
+      instruction.operands.collectFirst {
+        case operand
+            if operand.kind.category == OperandKind.Category.Id && operand.kind != OperandKind.IdResultType &&
+              operand.kind != OperandKind.IdResult && pointerStorageClass(facts, Operand.id(operand)).isDefined =>
+          Operand.id(operand)
+      }
+
+    private def ptrAccessChainBases(facts: VulkanFacts): Vec[(Int, Int)] =
+      facts.facts.instructions.zipWithIndex.collect {
+        case (Instruction.PtrAccessChain(_, _, base, _, _), index)              => (index, Operand.id(base))
+        case (Instruction.UntypedPtrAccessChainKHR(_, _, _, base, _, _), index) => (index, Operand.id(base))
+      }
+
+    private def runtimeArrayAllowed(facts: VulkanFacts, variable: VulkanFacts.Variable): Boolean = {
+      val dataType = facts.dataType(variable)
+      if (
+        variable.storageClass == StorageClass.StorageBuffer.toLong ||
+        variable.storageClass == StorageClass.PhysicalStorageBuffer.toLong
+      ) facts.hasDecoration(facts.peelArrays(dataType), Decoration.Block)
+      else if (variable.storageClass == StorageClass.Uniform.toLong)
+        facts.hasDecoration(facts.peelArrays(dataType), Decoration.Block) ||
+        facts.hasDecoration(facts.peelArrays(dataType), Decoration.BufferBlock)
+      else if (variable.storageClass == StorageClass.UniformConstant.toLong)
+        facts.typeOf(dataType) match {
+          case SPIRVType.RuntimeArray(_) => true
+          case _                         => false
+        }
+      else false
+    }
+
+    private def capabilityName(capability: Long): String = capability.toInt match {
+      case Capability.VariablePointers              => "VariablePointers"
+      case Capability.VariablePointersStorageBuffer => "VariablePointersStorageBuffer"
+      case other                                    => s"capability $other"
+    }
+
+    private val texelFormats: Set[Long] = Set(
+      ImageFormat.R64i.toLong,
+      ImageFormat.R64ui.toLong,
+      ImageFormat.R32f.toLong,
+      ImageFormat.R32i.toLong,
+      ImageFormat.R32ui.toLong
+    )
+
+    private def scalarAllowedSampledType(facts: VulkanFacts, id: Int): Boolean = facts.typeOf(id) match {
+      case SPIRVType.Floating(32, _) => true
+      case SPIRVType.Integer(32, _)  => true
+      case SPIRVType.Integer(64, _)  => true
+      case _                         => false
+    }
+
+    private def imageTypeOf(facts: VulkanFacts, id: Int): Option[SPIRVType.Image] =
+      facts.typeOf(resultTypeOf(facts, id)) match {
+        case image: SPIRVType.Image            => Some(image)
+        case SPIRVType.SampledImage(imageType) =>
+          facts.typeOf(imageType) match {
+            case image: SPIRVType.Image => Some(image)
+            case _                      => None
+          }
+        case _ => None
+      }
+
+    private def imageSampled(facts: VulkanFacts, id: Int): Option[Long] = imageTypeOf(facts, id).map(_.sampled)
+
+    private def imageDim(facts: VulkanFacts, id: Int): Option[Long] = imageTypeOf(facts, id).map(_.dim)
+
+    private def formatMatches(facts: VulkanFacts, format: Long, sampledType: Int): Boolean = {
+      val sampled = facts.typeOf(sampledType)
+      format.toInt match {
+        case ImageFormat.Unknown                                                   => true
+        case value if value >= ImageFormat.Rgba32f && value <= ImageFormat.R8Snorm =>
+          sampled match { case SPIRVType.Floating(32, _) => true; case _ => false }
+        case value if value >= ImageFormat.Rgba32i && value <= ImageFormat.R8i =>
+          sampled match { case SPIRVType.Integer(32, 1) => true; case _ => false }
+        case value if value >= ImageFormat.Rgba32ui && value <= ImageFormat.R8ui =>
+          sampled match { case SPIRVType.Integer(32, 0) => true; case _ => false }
+        case ImageFormat.R64ui => sampled match { case SPIRVType.Integer(64, 0) => true; case _ => false }
+        case ImageFormat.R64i  => sampled match { case SPIRVType.Integer(64, 1) => true; case _ => false }
+        case _                 => true
+      }
+    }
+
+    private def isZeroVectorConstant(facts: VulkanFacts, id: Int): Boolean = facts.facts.definition(id) match {
+      case Instruction.ConstantComposite(_, _, constituents) =>
+        constituents.forall(constituent => facts.constantValue(constituent).contains(0L))
+      case Instruction.ConstantNull(_, _) => true
+      case _                              => false
+    }
+
+    private def usesOffsetOperand(instruction: Instruction): Boolean =
+      instruction.operands.exists { operand =>
+        operand.kind == OperandKind.ImageOperands && operand.words.nonEmpty && {
+          val mask    = operand.words.head.toUnsigned.toLong
+          val offsets =
+            ImageOperands.ConstOffset.toLong | ImageOperands.Offset.toLong | ImageOperands.ConstOffsets.toLong
+          (mask & offsets) != 0
+        }
+      }
+
+    private def firstIdOfType(
+        facts: VulkanFacts,
+        instruction: Instruction,
+        matches: (VulkanFacts, Int) => Boolean
+    ): Option[Int] =
+      instruction.operands.collectFirst {
+        case operand
+            if operand.kind.category == OperandKind.Category.Id && operand.kind != OperandKind.IdResultType &&
+              operand.kind != OperandKind.IdResult && matches(facts, Operand.id(operand)) =>
+          Operand.id(operand)
+      }
+
+    private def imageLike(facts: VulkanFacts, id: Int): Boolean =
+      facts.typeOf(resultTypeOf(facts, id)) match {
+        case SPIRVType.Image(_, _, _, _, _, _, _) => true
+        case SPIRVType.SampledImage(_)            => true
+        case _                                    => false
+      }
+
+    private def sampledImageLike(facts: VulkanFacts, id: Int): Boolean =
+      facts.typeOf(resultTypeOf(facts, id)) match {
+        case SPIRVType.SampledImage(_) => true
+        case _                         => false
+      }
+
+    private def isConstantInstruction(facts: VulkanFacts, id: Int): Boolean =
+      facts.facts.definition(id) match {
+        case Instruction.Constant(_, _, _) | Instruction.SpecConstant(_, _, _) | Instruction.ConstantNull(_, _) =>
+          true
+        case _ => false
+      }
+
+    private def isVectorOfFour(facts: VulkanFacts, id: Int): Boolean = facts.typeOf(id) match {
+      case SPIRVType.Vector(_, 4) => true
+      case _                      => false
+    }
+
+    private def isSparseResultOfFour(facts: VulkanFacts, id: Int): Boolean = facts.typeOf(id) match {
+      case SPIRVType.Vector(_, 4)                        => true
+      case SPIRVType.Struct(members) if members.nonEmpty => isVectorOfFour(facts, members.head)
+      case _                                             => false
+    }
+
+    private def interfaceVariable(facts: VulkanFacts, variable: VulkanFacts.Variable): Boolean = {
+      val graphics = facts.entryPoints.exists(entry =>
+        (entry.executionModel == ExecutionModel.Vertex.toLong ||
+          entry.executionModel == ExecutionModel.Fragment.toLong) && entry.interface.contains(variable.id)
+      )
+      graphics &&
+      (variable.storageClass == StorageClass.Input.toLong || variable.storageClass == StorageClass.Output.toLong) &&
+      !facts.decorationsInTypeGraph(variable).exists(_.decoration == Decoration.BuiltIn.toLong)
+    }
+
+    private def interfaceDataType(facts: VulkanFacts, variable: VulkanFacts.Variable): Int = facts.dataType(variable)
+
+    private def memberDecorated(facts: VulkanFacts, structure: Int, decoration: Long): Boolean =
+      facts.decorationApplications.exists(application =>
+        application.target == structure && application.member >= 0 && application.decoration == decoration
+      )
+
+    private def missingMemberLocation(facts: VulkanFacts, structure: Int): Boolean =
+      facts.typeOf(structure) match {
+        case SPIRVType.Struct(members) =>
+          members.indices.exists(index => facts.memberDecorationValue(structure, index, Decoration.Location).isEmpty)
+        case _ => false
+      }
+
+    private def entryPointIds(facts: VulkanFacts, model: Long): Set[Int] =
+      facts.entryPoints.filter(_.executionModel == model).flatMap(_.interface).toSet
+
+    private def componentTargets(facts: VulkanFacts): Vec[(Int, Int, Option[Int], Long)] =
+      facts.decorationApplications.flatMap { application =>
+        if (application.decoration != Decoration.Component.toLong || application.parameters.isEmpty)
+          Vec.empty[(Int, Int, Option[Int], Long)]
+        else
+          Vec((
+            facts.facts.definitions(application.target),
+            application.target,
+            if (application.member >= 0) Some(application.member) else None,
+            application.parameters.head
+          ))
+      }
+
+    private def componentType(facts: VulkanFacts, target: Int, member: Option[Int]): Int =
+      member match {
+        case Some(index) =>
+          facts.typeOf(target) match {
+            case SPIRVType.Struct(members) if index >= 0 && index < members.length => members(index)
+            case _                                                                 => -1
+          }
+        case None =>
+          facts.facts.definition(target) match {
+            case Instruction.Variable(resultType, _, _, _) =>
+              facts.typeOf(Operand.id(resultType)) match {
+                case SPIRVType.Pointer(_, pointee) => pointee
+                case _                             => -1
+              }
+            case Instruction.UntypedVariableKHR(_, _, _, dataType, _) =>
+              dataType.map(Operand.id).getOrElse(-1)
+            case _ => if (facts.facts.isType(target)) target else -1
+          }
+      }
+
+    private def componentWidthCount(facts: VulkanFacts, typeId: Int): (Long, Long) = facts.typeOf(typeId) match {
+      case SPIRVType.Integer(width, _)      => (width, 1L)
+      case SPIRVType.Floating(width, _)     => (width, 1L)
+      case SPIRVType.Vector(element, count) =>
+        facts.typeOf(element) match {
+          case SPIRVType.Integer(width, _)  => (width, count)
+          case SPIRVType.Floating(width, _) => (width, count)
+          case _                            => (-1L, 0L)
+        }
+      case _ => (-1L, 0L)
+    }
+
+    private def scalarOrVector(facts: VulkanFacts, typeId: Int): Boolean = facts.typeOf(typeId) match {
+      case SPIRVType.Bool | SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) | SPIRVType.Vector(_, _) => true
+      case _                                                                                            => false
+    }
+
+    private def componentShapeAllowed(facts: VulkanFacts, typeId: Int): Boolean = facts.typeOf(typeId) match {
+      case SPIRVType.Bool | SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) => true
+      case SPIRVType.Vector(_, _)                                              => true
+      case SPIRVType.Array(element, _)                                         =>
+        scalarOrVector(facts, element) ||
+        (facts.typeOf(element) match {
+          case SPIRVType.Array(inner, _) => scalarOrVector(facts, inner)
+          case _                         => false
+        })
+      case _ => false
+    }
+
+    private def isArrayOfArraysOfScalarOrVector(facts: VulkanFacts, typeId: Int): Boolean =
+      facts.typeOf(typeId) match {
+        case SPIRVType.Array(first, _) =>
+          facts.typeOf(first) match {
+            case SPIRVType.Array(second, _) => scalarOrVector(facts, second)
+            case _                          => false
+          }
+        case _ => false
+      }
+
+    private def interpolationDecorations(facts: VulkanFacts, variable: VulkanFacts.Variable): Vec[Long] = {
+      val decorations =
+        Vector(
+          Decoration.PerVertexKHR,
+          Decoration.Flat,
+          Decoration.NoPerspective,
+          Decoration.Sample,
+          Decoration.Centroid
+        )
+      Vec.from(
+        decorations
+          .filter(decoration =>
+            facts.hasDecoration(variable.id, decoration.toLong) ||
+              facts.decorationsInTypeGraph(variable).exists(_.decoration == decoration.toLong)
+          )
+          .map(_.toLong)
+      )
+    }
+
+    private def accessChain(instruction: Instruction): Option[(Operand, Vec[Operand])] = instruction match {
+      case Instruction.AccessChain(_, _, base, indexes)         => Some((base, indexes))
+      case Instruction.InBoundsAccessChain(_, _, base, indexes) => Some((base, indexes))
+      case _                                                    => None
+    }
+
+    private def resourceKind(facts: VulkanFacts, variable: VulkanFacts.Variable): String = {
+      val data = facts.peelArrays(facts.dataType(variable))
+      variable.storageClass.toInt match {
+        case StorageClass.Uniform =>
+          facts.typeOf(data) match {
+            case SPIRVType.Struct(_) if facts.hasDecoration(data, Decoration.BufferBlock) => "StorageBuffer"
+            case SPIRVType.Struct(_) if facts.hasDecoration(data, Decoration.Block)       => "UniformBuffer"
+            case _                                                                        => ""
+          }
+        case StorageClass.StorageBuffer   => "StorageBuffer"
+        case StorageClass.UniformConstant =>
+          facts.typeOf(data) match {
+            case SPIRVType.Image(_, dim, _, _, _, sampled, _) =>
+              if (dim == Dim.SubpassData.toLong) "InputAttachment"
+              else if (dim == Dim.Buffer.toLong && sampled == 1) "UniformTexelBuffer"
+              else if (dim == Dim.Buffer.toLong && sampled == 2) "StorageTexelBuffer"
+              else if (sampled == 2) "StorageImage"
+              else "SampledImage"
+            case SPIRVType.Sampler         => "SampledImage"
+            case SPIRVType.SampledImage(_) => "SampledImage"
+            case _                         => ""
+          }
+        case _ => ""
+      }
+    }
+
+    private def hasDynamicArrayIndex(
+        facts: VulkanFacts,
+        variable: VulkanFacts.Variable,
+        indexes: Vec[Operand]
+    ): Boolean = {
+      val (_, found) = indexes.foldLeft((facts.dataType(variable), false)) {
+        case ((current, found), operand) if !found && current >= 0 =>
+          facts.typeOf(current) match {
+            case SPIRVType.Array(element, _) =>
+              (element, !isConstantIntegral(facts, Operand.id(operand)))
+            case SPIRVType.RuntimeArray(element) =>
+              (element, !isConstantIntegral(facts, Operand.id(operand)))
+            case _ => (-1, false)
+          }
+        case ((current, found), _) => (current, found)
+      }
+      found
+    }
+
+    private def isConstantIntegral(facts: VulkanFacts, id: Int): Boolean = facts.facts.definition(id) match {
+      case Instruction.Constant(_, _, _) | Instruction.SpecConstant(_, _, _) |
+          Instruction.SpecConstantOp(_, _, _, _) | Instruction.ConstantNull(_, _) =>
+        true
+      case _ => false
+    }
+
+    private final case class Capture(
+        instruction: Int,
+        offset: Option[Long],
+        buffer: Option[Long],
+        stride: Option[Long],
+        stream: Option[Long],
+        size: Long
+    )
+
+    private def captures(facts: VulkanFacts, entry: VulkanFacts.EntryPoint): Vec[Capture] = {
+      val builder = Vec.newBuilder[Capture]
+      entry.interface.foreach { id =>
+        facts.variable(id).foreach { variable =>
+          if (variable.storageClass == StorageClass.Output.toLong) {
+            val offset = facts.decorationParameters(variable.id, Decoration.Offset)
+            val buffer = facts.decorationParameters(variable.id, Decoration.XfbBuffer)
+            val stride = facts.decorationParameters(variable.id, Decoration.XfbStride)
+            val stream = facts.decorationParameters(variable.id, Decoration.Stream)
+            facts.typeOf(facts.dataType(variable)) match {
+              case SPIRVType.Struct(members)
+                  if members.indices.exists(member =>
+                    facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.Offset) ||
+                      facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.XfbBuffer) ||
+                      facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.XfbStride) ||
+                      facts.hasMemberDecoration(facts.dataType(variable), member, Decoration.Stream)
+                  ) =>
+                members.indices.foreach { index =>
+                  builder += Capture(
+                    variable.instruction,
+                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.Offset),
+                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.XfbBuffer).orElse(buffer),
+                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.XfbStride).orElse(stride),
+                    facts.memberDecorationValue(facts.dataType(variable), index, Decoration.Stream).orElse(stream),
+                    facts.typeSize(members(index))
+                  )
+                }
+              case _ =>
+                builder += Capture(
+                  variable.instruction,
+                  offset,
+                  buffer,
+                  stride,
+                  stream,
+                  facts.typeSize(facts.dataType(variable))
+                )
+            }
+          }
+        }
+      }
+      builder.result()
+    }
+
+    private def structMemberType(facts: VulkanFacts, structure: Int, member: Int): Int = facts.typeOf(structure) match {
+      case SPIRVType.Struct(members) if member >= 0 && member < members.length => members(member)
+      case _                                                                   => -1
+    }
+
+    private def containsWidth(facts: VulkanFacts, typeId: Int, width: Long): Boolean =
+      typeId >= 0 && facts.typeContains(
+        typeId,
+        id =>
+          facts.typeOf(id) match {
+            case SPIRVType.Integer(value, _)  => value == width
+            case SPIRVType.Floating(value, _) => value == width
+            case _                            => false
+          }
+      )
+
+    private def hasUnsupportedComponentWidth(facts: VulkanFacts, typeId: Int): Boolean =
+      facts.typeContains(
+        typeId,
+        id =>
+          facts.typeOf(id) match {
+            case SPIRVType.Integer(value, _)  => value != 32 && value != 64
+            case SPIRVType.Floating(value, _) => value != 32 && value != 64
+            case _                            => false
+          }
+      )
+
+    private def offsetTargets(facts: VulkanFacts): Vec[(Int, Long, Int)] = {
+      val types   = facts.outputInterfaceTypes
+      val members = facts.decorationApplications.flatMap { application =>
+        if (
+          application.member >= 0 && types.contains(application.target) &&
+          application.decoration == Decoration.Offset.toLong && application.parameters.nonEmpty
+        )
+          Vec((
+            facts.facts.definitions(application.target),
+            application.parameters.head,
+            structMemberType(facts, application.target, application.member)
+          ))
+        else Vec.empty[(Int, Long, Int)]
+      }
+      val variables = facts.outputInterfaceVariables.flatMap { variable =>
+        facts.decorationParameters(variable.id, Decoration.Offset) match {
+          case Some(offset) =>
+            Vec((facts.facts.definitions(variable.id), offset, facts.dataType(variable)))
+          case None => Vec.empty[(Int, Long, Int)]
+        }
+      }
+      members ++ variables
+    }
+
+    private def firstInstruction(facts: VulkanFacts, structure: Int): Int =
+      facts.facts.definitions(structure)
+
+    private def explicitLayoutFindings(facts: VulkanFacts, structure: Int): Vec[Finding] = {
+      val builder                           = Vec.newBuilder[Finding]
+      def typeInstruction(typeId: Int): Int =
+        if (typeId >= 0 && typeId < facts.facts.definitions.length) facts.facts.definitions(typeId) else 0
+      def visitType(typeId: Int, budget: Int): Unit =
+        if (budget > 0)
+          facts.typeOf(typeId) match {
+            case SPIRVType.Array(element, _) =>
+              if (facts.decorationParameters(typeId, Decoration.ArrayStride).isEmpty)
+                builder += Finding(typeInstruction(typeId), "an array in a block needs an ArrayStride")
+              visitType(element, budget - 1)
+            case SPIRVType.RuntimeArray(element) =>
+              if (facts.decorationParameters(typeId, Decoration.ArrayStride).isEmpty)
+                builder += Finding(typeInstruction(typeId), "a runtime array in a block needs an ArrayStride")
+              visitType(element, budget - 1)
+            case SPIRVType.Matrix(column, _) =>
+              visitType(column, budget - 1)
+            case SPIRVType.Struct(_) =>
+              visitStructure(typeId, budget - 1)
+            case _ =>
+          }
+      def visitStructure(structId: Int, budget: Int): Unit =
+        if (budget > 0)
+          facts.typeOf(structId) match {
+            case SPIRVType.Struct(members) =>
+              members.indices.foreach { member =>
+                val memberType = members(member)
+                if (facts.memberDecorationValue(structId, member, Decoration.Offset).isEmpty)
+                  builder += Finding(typeInstruction(structId), s"member $member needs an Offset")
+                facts.typeOf(memberType) match {
+                  case SPIRVType.Matrix(_, _) =>
+                    if (facts.memberDecorationValue(structId, member, Decoration.MatrixStride).isEmpty)
+                      builder += Finding(typeInstruction(structId), s"matrix member $member needs a MatrixStride")
+                    val majorness =
+                      facts.hasMemberDecoration(structId, member, Decoration.RowMajor) ^
+                        facts.hasMemberDecoration(structId, member, Decoration.ColMajor)
+                    if (!majorness)
+                      builder += Finding(typeInstruction(structId), s"matrix member $member needs RowMajor or ColMajor")
+                  case _ =>
+                }
+                visitType(memberType, budget - 1)
+              }
+            case _ =>
+          }
+      visitStructure(structure, facts.facts.idBound)
+      builder.result()
+    }
+
+    private def isSpecConstant(facts: VulkanFacts, id: Int): Boolean = facts.facts.definition(id) match {
+      case Instruction.SpecConstant(_, _, _) | Instruction.SpecConstantOp(_, _, _, _) => true
+      case _                                                                          => false
+    }
+
+    private def specConstantSizedTypes(facts: VulkanFacts, array: Boolean): Set[Int] = {
+      val result = mutable.HashSet.empty[Int]
+      facts.facts.instructions.foreach {
+        case Instruction.TypeArray(dest, _, length) if array && isSpecConstant(facts, Operand.id(length)) =>
+          result += Operand.id(dest)
+        case Instruction.TypeVectorIdEXT(dest, _, count) if !array && isSpecConstant(facts, Operand.id(count)) =>
+          result += Operand.id(dest)
+        case _ =>
+      }
+      result.toSet
+    }
+
+    private def specConstantAllowed(
+        facts: VulkanFacts,
+        variable: VulkanFacts.Variable,
+        sized: Int,
+        dataType: Int
+    ): Boolean =
+      dataType == sized ||
+        variable.storageClass == StorageClass.Function.toLong ||
+        variable.storageClass == StorageClass.Private.toLong ||
+        (variable.storageClass == StorageClass.Workgroup.toLong &&
+          !facts.hasDecoration(facts.peelArrays(dataType), Decoration.Block)) ||
+        ((variable.storageClass == StorageClass.Input.toLong || variable.storageClass == StorageClass.Output.toLong) && {
+          facts.typeOf(dataType) match {
+            case SPIRVType.Array(element, _) => element == sized
+            case _                           => false
+          }
+        })
+
+    private def memoryModelInstruction(facts: VulkanFacts): Int = {
+      val index = facts.facts.instructions.indexWhere(_.definition.opcode.raw == "OpMemoryModel")
+      if (index < 0) 0 else index
+    }
+
+    private def isControlBarrier(facts: VulkanFacts, instruction: Int): Boolean =
+      instruction >= 0 && instruction < facts.facts.instructions.length &&
+        facts.facts.instructions(instruction).definition.opcode.raw.startsWith("OpControlBarrier")
+
+    private def addressingModelName(model: Long): String = model.toInt match {
+      case AddressingModel.Logical                 => "Logical"
+      case AddressingModel.Physical32              => "Physical32"
+      case AddressingModel.Physical64              => "Physical64"
+      case AddressingModel.PhysicalStorageBuffer64 => "PhysicalStorageBuffer64"
+      case other                                   => s"addressing model $other"
+    }
+
+    private def scopeName(scope: Long): String = scope.toInt match {
+      case Scope.CrossDevice   => "CrossDevice"
+      case Scope.Device        => "Device"
+      case Scope.Workgroup     => "Workgroup"
+      case Scope.Subgroup      => "Subgroup"
+      case Scope.Invocation    => "Invocation"
+      case Scope.QueueFamily   => "QueueFamily"
+      case Scope.ShaderCallKHR => "ShaderCallKHR"
+      case other               => s"scope $other"
+    }
 
     private def isStructOrArrayOfStruct(facts: VulkanFacts, typeId: Int, arrays: Boolean): Boolean = {
       val visited                        = mutable.HashSet.empty[Int]
@@ -402,14 +2090,20 @@ private[spirv] object VulkanCheck {
       case Decoration.NoPerspective => "NoPerspective"
       case Decoration.Sample        => "Sample"
       case Decoration.Centroid      => "Centroid"
+      case Decoration.Block         => "Block"
+      case Decoration.BufferBlock   => "BufferBlock"
       case other                    => s"decoration $other"
     }
 
     private def storageClassName(storageClass: Long): String = storageClass.toInt match {
-      case StorageClass.Input     => "Input"
-      case StorageClass.Output    => "Output"
-      case StorageClass.Workgroup => "Workgroup"
-      case other                  => s"storage class $other"
+      case StorageClass.Input           => "Input"
+      case StorageClass.Output          => "Output"
+      case StorageClass.Workgroup       => "Workgroup"
+      case StorageClass.PushConstant    => "PushConstant"
+      case StorageClass.StorageBuffer   => "StorageBuffer"
+      case StorageClass.Uniform         => "Uniform"
+      case StorageClass.UniformConstant => "UniformConstant"
+      case other                        => s"storage class $other"
     }
 
     private def imageDimName(dim: Long): String = dim.toInt match {

@@ -87,6 +87,7 @@ object GenerateSPIRVISA {
     "ExecutionMode",
     "ExecutionModel",
     "FPRoundingMode",
+    "FPEncoding",
     "FunctionControl",
     "FunctionParameterAttribute",
     "ImageFormat",
@@ -153,7 +154,7 @@ object GenerateSPIRVISA {
           base.resolve("ForwardReferences.scala")       -> renderForwardReferences(grammar),
           base.resolve("RuleTable.scala")               -> renderRuleTable(grammar, extended, documents),
           base.resolve("VulkanRuleTable.scala")         ->
-            renderVulkanRuleTable(VulkanRules.rules, documents ++ vulkanDocuments),
+            renderVulkanRuleTable(VulkanRules.rules ++ VulkanEnvironmentRules.rules, documents ++ vulkanDocuments),
           base.resolve("Instruction.scala") -> renderInstructions(grammar)
         ) ++ enumerants
       )
@@ -936,15 +937,20 @@ object GenerateSPIRVISA {
         s"Environments.of(${rule.environments.map(name => s"Validation.Environment.$name").mkString(", ")}), " +
         s"${Emission.literal(rule.citation.text)})"
     )
+    // the static initializer has a bytecode size limit, so each chunk of rows is its own method
+    val chunks = rows.grouped(32).toVector
     GeneratedHeader.scala("from the pinned Khronos Vulkan registry") +
       s"""|package net.kurobako.gemstone.isa.spirv
           |
           |import net.kurobako.gemstone.collection.*
           |
           |${GeneratedHeader.annotation()}object VulkanRuleTable {
-          |  val rules: Vec[VulkanCheck.VulkanRule] = Vec(
-          |${rows.map(row => s"    $row").mkString(",\n")}
-          |  )
+          |${chunks.zipWithIndex.map((chunk, index) =>
+           s"  private def chunk$index: Vec[VulkanCheck.VulkanRule] = Vec(\n" +
+             chunk.map(row => s"    $row").mkString(",\n") + "\n  )"
+         ).mkString("\n\n")}
+          |
+          |  val rules: Vec[VulkanCheck.VulkanRule] = ${chunks.indices.map(index => s"chunk$index").mkString(" ++ ")}
           |}
           |""".stripMargin
   }
@@ -952,6 +958,105 @@ object GenerateSPIRVISA {
   private def renderVulkanPredicate(predicate: VulkanRules.Predicate): String = {
     import VulkanRules.Predicate as P
     predicate match {
+      case P.AddressingModelAllowed(values) =>
+        s"VulkanPredicate.AddressingModelAllowed(${longs(values, "AddressingModel")})"
+      case P.EntryPointCallGraphAcyclic => "VulkanPredicate.EntryPointCallGraphAcyclic"
+      case P.ScopeLimited(role, values) =>
+        s"VulkanPredicate.ScopeLimited(VulkanFacts.ScopeRole.$role, ${longs(values, "Scope")})"
+      case P.ScopeWorkgroupModels(role, models) =>
+        s"VulkanPredicate.ScopeWorkgroupModels(VulkanFacts.ScopeRole.$role, ${longs(models, "ExecutionModel")})"
+      case P.MemoryScopeInvocationRelaxed          => "VulkanPredicate.MemoryScopeInvocationRelaxed"
+      case P.SubgroupVoteMemoryScope               => "VulkanPredicate.SubgroupVoteMemoryScope"
+      case P.BarrierExecutionScopeSubgroup(models) =>
+        s"VulkanPredicate.BarrierExecutionScopeSubgroup(${longs(models, "ExecutionModel")})"
+      case P.ComputeLocalSizeRequired                        => "VulkanPredicate.ComputeLocalSizeRequired"
+      case P.StaticPushConstantUnique                        => "VulkanPredicate.StaticPushConstantUnique"
+      case P.MemoryOrderAtMostOne                            => "VulkanPredicate.MemoryOrderAtMostOne"
+      case P.NoSequentiallyConsistent                        => "VulkanPredicate.NoSequentiallyConsistent"
+      case P.AtomicStoreNoAcquire                            => "VulkanPredicate.AtomicStoreNoAcquire"
+      case P.AtomicLoadNoRelease                             => "VulkanPredicate.AtomicLoadNoRelease"
+      case P.MemoryBarrierNotRelaxed                         => "VulkanPredicate.MemoryBarrierNotRelaxed"
+      case P.OrderRequiresStorageBits                        => "VulkanPredicate.OrderRequiresStorageBits"
+      case P.StorageBitsRequireOrder                         => "VulkanPredicate.StorageBitsRequireOrder"
+      case P.MakeAvailableRelease                            => "VulkanPredicate.MakeAvailableRelease"
+      case P.MakeVisibleAcquire                              => "VulkanPredicate.MakeVisibleAcquire"
+      case P.BarrierNoVolatile                               => "VulkanPredicate.BarrierNoVolatile"
+      case P.CompareExchangeUnequalNoRelease                 => "VulkanPredicate.CompareExchangeUnequalNoRelease"
+      case P.CompareExchangeUnequalStronger                  => "VulkanPredicate.CompareExchangeUnequalStronger"
+      case P.CompareExchangeUnequalStorage                   => "VulkanPredicate.CompareExchangeUnequalStorage"
+      case P.CompareExchangeUnequalMakeVisible               => "VulkanPredicate.CompareExchangeUnequalMakeVisible"
+      case P.CompareExchangeUnequalVolatile                  => "VulkanPredicate.CompareExchangeUnequalVolatile"
+      case P.StorageBlockStruct(storageClasses, decorations) =>
+        s"VulkanPredicate.StorageBlockStruct(${longs(storageClasses, "StorageClass")}, ${longs(decorations, "Decoration")})"
+      case P.DescriptorDecorated(storageClasses) =>
+        s"VulkanPredicate.DescriptorDecorated(${longs(storageClasses, "StorageClass")})"
+      case P.InputAttachmentStorageClass       => "VulkanPredicate.InputAttachmentStorageClass"
+      case P.DescriptorStorageCorrespondence   => "VulkanPredicate.DescriptorStorageCorrespondence"
+      case P.BoolInterfaceBuiltIn              => "VulkanPredicate.BoolInterfaceBuiltIn"
+      case P.UntypedVariableDataType           => "VulkanPredicate.UntypedVariableDataType"
+      case P.UntypedUniformConstantHeap        => "VulkanPredicate.UntypedUniformConstantHeap"
+      case P.FloatEncodingInterface(encodings) =>
+        s"VulkanPredicate.FloatEncodingInterface(${longs(encodings, "FPEncoding")})"
+      case P.LoadDescriptorDecorated(resultClass) =>
+        s"VulkanPredicate.LoadDescriptorDecorated(${Emission.literal(resultClass)})"
+      case P.UntypedPointerStorage(values) =>
+        s"VulkanPredicate.UntypedPointerStorage(${longs(values, "StorageClass")})"
+      case P.StoreOpaqueObject            => "VulkanPredicate.StoreOpaqueObject"
+      case P.StoreUniformBlock            => "VulkanPredicate.StoreUniformBlock"
+      case P.RuntimeArrayInstantiation    => "VulkanPredicate.RuntimeArrayInstantiation"
+      case P.ArrayLengthUniformBlock      => "VulkanPredicate.ArrayLengthUniformBlock"
+      case P.StructOpaque                 => "VulkanPredicate.StructOpaque"
+      case P.AtomicPointerStorage(values) =>
+        s"VulkanPredicate.AtomicPointerStorage(${longs(values, "StorageClass")})"
+      case P.PtrAccessChainStorage(values) =>
+        s"VulkanPredicate.PtrAccessChainStorage(${longs(values, "StorageClass")})"
+      case P.PtrAccessChainCapability(storageClass, capabilities) =>
+        s"VulkanPredicate.PtrAccessChainCapability(StorageClass.$storageClass.toLong, ${longs(capabilities, "Capability")})"
+      case P.ImageSampledType                     => "VulkanPredicate.ImageSampledType"
+      case P.SampledImageSampled                  => "VulkanPredicate.SampledImageSampled"
+      case P.ImageFormatMatch                     => "VulkanPredicate.ImageFormatMatch"
+      case P.TexelPointerAtomicFormat(untyped)    => s"VulkanPredicate.TexelPointerAtomicFormat(untyped = $untyped)"
+      case P.ImageQuerySampled                    => "VulkanPredicate.ImageQuerySampled"
+      case P.SubpassDataShape                     => "VulkanPredicate.SubpassDataShape"
+      case P.SubpassDataCoordinates               => "VulkanPredicate.SubpassDataCoordinates"
+      case P.ImageOffsetSampled                   => "VulkanPredicate.ImageOffsetSampled"
+      case P.ImageGatherComponentConstant         => "VulkanPredicate.ImageGatherComponentConstant"
+      case P.ImageDrefNot3D                       => "VulkanPredicate.ImageDrefNot3D"
+      case P.ImageReadResultVector                => "VulkanPredicate.ImageReadResultVector"
+      case P.LocationRequiredNonStruct            => "VulkanPredicate.LocationRequiredNonStruct"
+      case P.LocationRequiredStruct               => "VulkanPredicate.LocationRequiredStruct"
+      case P.MemberLocationForbidden              => "VulkanPredicate.MemberLocationForbidden"
+      case P.MemberLocationRequired               => "VulkanPredicate.MemberLocationRequired"
+      case P.PerVertexInput                       => "VulkanPredicate.PerVertexInput"
+      case P.PerVertexFragmentArray               => "VulkanPredicate.PerVertexFragmentArray"
+      case P.ComponentTypeAllowed                 => "VulkanPredicate.ComponentTypeAllowed"
+      case P.ComponentFits(doubled)               => s"VulkanPredicate.ComponentFits(doubled = $doubled)"
+      case P.ComponentValue64                     => "VulkanPredicate.ComponentValue64"
+      case P.ComponentVector64                    => "VulkanPredicate.ComponentVector64"
+      case P.ComponentArrayOfArrays(storageClass) =>
+        s"VulkanPredicate.ComponentArrayOfArrays(StorageClass.$storageClass.toLong)"
+      case P.InterfaceSlotOverlap(storageClass, models, sameIndex) =>
+        s"VulkanPredicate.InterfaceSlotOverlap(StorageClass.$storageClass.toLong, ${longs(models, "ExecutionModel")}, sameIndex = $sameIndex)"
+      case P.InputInterpolationConflict            => "VulkanPredicate.InputInterpolationConflict"
+      case P.GroupBallotBitCountOperation          => "VulkanPredicate.GroupBallotBitCountOperation"
+      case P.SpecializationConstantVariable(sized) =>
+        s"VulkanPredicate.SpecializationConstantVariable(${Emission.literal(sized)})"
+      case P.DynamicIndexing(kind, capability) =>
+        s"VulkanPredicate.DynamicIndexing(${Emission.literal(kind)}, Capability.$capability.toLong)"
+      case P.OffsetAligned(width)          => s"VulkanPredicate.OffsetAligned(${width}L)"
+      case P.OffsetBaseTypes               => "VulkanPredicate.OffsetBaseTypes"
+      case P.OffsetBlockSize               => "VulkanPredicate.OffsetBlockSize"
+      case P.OffsetFirstMember             => "VulkanPredicate.OffsetFirstMember"
+      case P.XfbBufferStride               => "VulkanPredicate.XfbBufferStride"
+      case P.XfbBufferStream               => "VulkanPredicate.XfbBufferStream"
+      case P.XfbBufferOverlap              => "VulkanPredicate.XfbBufferOverlap"
+      case P.XfbBufferMemberConsistent     => "VulkanPredicate.XfbBufferMemberConsistent"
+      case P.XfbCapture                    => "VulkanPredicate.XfbCapture"
+      case P.BuiltInAllowed(values)        => s"VulkanPredicate.BuiltInAllowed(${longs(values, "BuiltIn")})"
+      case P.ExplicitLayout                => "VulkanPredicate.ExplicitLayout"
+      case P.FPRoundingModeAllowed(values) =>
+        s"VulkanPredicate.FPRoundingModeAllowed(${longs(values, "FPRoundingMode")})"
+      case P.InvariantStorage            => "VulkanPredicate.InvariantStorage"
       case P.EntryPointSignature         => "VulkanPredicate.EntryPointSignature"
       case P.StorageClassAllowed(values) =>
         s"VulkanPredicate.StorageClassAllowed(${longs(values, "StorageClass")})"
