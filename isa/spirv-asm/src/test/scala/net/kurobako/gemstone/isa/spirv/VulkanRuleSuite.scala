@@ -3773,4 +3773,42 @@ class VulkanRuleSuite extends Suite {
       )
     )
   }
+
+  private def hugeInterface(declaration: String): String =
+    s"""$vulkan
+       |OpEntryPoint Vertex %main "main" %in
+       |OpDecorate %in Location 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%float = OpTypeFloat 32
+       |%empty = OpTypeStruct
+       |%len31 = OpConstant %uint 2147483648
+       |%len30 = OpConstant %uint 1073741824
+       |$declaration
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  test("a huge interface array or vector does not make the location check enumerate every slot") {
+    val array31 = hugeInterface(
+      """%arr = OpTypeArray %empty %len31
+        |%ptr = OpTypePointer Input %arr
+        |%in = OpVariable %ptr Input""".stripMargin
+    )
+    val vector31 = hugeInterface(
+      """%vec = OpTypeVector %float 2147483648
+        |%ptr = OpTypePointer Input %vec
+        |%in = OpVariable %ptr Input""".stripMargin
+    )
+    val vector30 = hugeInterface(
+      """%vec = OpTypeVector %float 1073741824
+        |%ptr = OpTypePointer Input %vec
+        |%in = OpVariable %ptr Input""".stripMargin
+    )
+    assertEquals(violations(array31, graphicsEnvironment), Vector.empty)
+    assertEquals(violations(vector31, graphicsEnvironment), Vector.empty)
+    assertEquals(violations(vector30, graphicsEnvironment), Vector.empty)
+  }
 }

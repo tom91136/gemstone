@@ -254,6 +254,9 @@ private[spirv] final class VulkanFacts private (
         }
       )
 
+  private val interfaceLocationLimit = 256L
+  private val interfaceSlotLimit     = interfaceLocationLimit * 4
+
   def interfaceSlots(variable: VulkanFacts.Variable): Vec[(Long, Long)] = {
     val slots = mutable.ArrayBuffer.empty[(Long, Long)]
     val raw   = dataType(variable)
@@ -266,7 +269,7 @@ private[spirv] final class VulkanFacts private (
         }
       else raw
     val span = locationSpan(data)
-    if (span < 0 || span > 256) Vec.empty[(Long, Long)]
+    if (span < 0 || span > interfaceLocationLimit) Vec.empty[(Long, Long)]
     else {
       decorationParameters(variable.id, Decoration.Location) match {
         case Some(location) =>
@@ -296,7 +299,7 @@ private[spirv] final class VulkanFacts private (
       out: mutable.ArrayBuffer[(Long, Long)],
       budget: Int
   ): Unit =
-    if (budget > 0 && location >= 0 && component >= 0 && component < 4)
+    if (budget > 0 && location >= 0 && component >= 0 && component < 4 && out.length < interfaceSlotLimit)
       typeOf(typeId) match {
         case SPIRVType.Bool | SPIRVType.Integer(_, _) | SPIRVType.Floating(_, _) =>
           val width = typeOf(typeId) match {
@@ -314,13 +317,23 @@ private[spirv] final class VulkanFacts private (
           consecutive(location, component, count * (if (width == 64) 2 else 1), out)
         case SPIRVType.Matrix(column, count) =>
           val span = locationSpan(column)
-          if (span >= 0)
-            (0L until count).foreach(index => addSlots(column, location + index * span, 0L, out, budget - 1))
+          if (span > 0) {
+            var index = 0L
+            while (index < count && out.length < interfaceSlotLimit) {
+              addSlots(column, location + index * span, 0L, out, budget - 1)
+              index += 1
+            }
+          }
         case SPIRVType.Array(element, lengthId) =>
           constant(lengthId).foreach { length =>
             val span = locationSpan(element)
-            if (span >= 0)
-              (0L until length).foreach(index => addSlots(element, location + index * span, component, out, budget - 1))
+            if (span > 0) {
+              var index = 0L
+              while (index < length && out.length < interfaceSlotLimit) {
+                addSlots(element, location + index * span, component, out, budget - 1)
+                index += 1
+              }
+            }
           }
         case SPIRVType.Struct(members) =>
           val _ = members.foldLeft(location) { (current, member) =>
@@ -336,9 +349,13 @@ private[spirv] final class VulkanFacts private (
       component: Long,
       count: Long,
       out: mutable.ArrayBuffer[(Long, Long)]
-  ): Unit = (0L until count).foreach { index =>
-    val position = location * 4 + component + index
-    out += ((position / 4, position % 4))
+  ): Unit = {
+    var index = 0L
+    while (index < count && out.length < interfaceSlotLimit) {
+      val position = location * 4 + component + index
+      out += ((position / 4, position % 4))
+      index += 1
+    }
   }
 
   def decorationsInTypeGraph(variable: VulkanFacts.Variable): Vec[VulkanFacts.TypeDecoration] = {
