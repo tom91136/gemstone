@@ -9,7 +9,16 @@ class TestingSuite extends Suite {
   private def shellExecutable: String = if (host.windows) "powershell" else "/bin/sh"
 
   private def shell(script: String): Seq[String] =
-    if (host.windows) Seq(shellExecutable, "-NoProfile", "-NonInteractive", "-Command", script)
+    if (host.windows)
+      Seq(
+        shellExecutable,
+        "-NoProfile",
+        "-NonInteractive",
+        "-EncodedCommand",
+        java.util.Base64.getEncoder.encodeToString(
+          script.getBytes(java.nio.charset.StandardCharsets.UTF_16LE)
+        )
+      )
     else Seq(shellExecutable, "-c", script)
 
   test("processes keep exit status, both streams, environment changes and working directory") {
