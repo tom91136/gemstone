@@ -79,6 +79,7 @@ jobs:
         # the conformance jobserver needs make >= 4.4 and ninja >= 1.13; LLVM is the release the conformance images pin,
         # rather than apt.llvm.org, which drops out often enough to fail runs
         run: |
+          sudo find /etc/apt/sources.list.d -type f ! -name ubuntu.sources -delete
           sudo conformance/apt-install build-essential \
             cmake gdb jq libgc-dev liblz4-dev libzstd-dev zlib1g-dev python3 unzip xz-utils zstd
           tools=~/.local/tools
