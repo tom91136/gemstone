@@ -7342,7 +7342,9 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
           const bool launched = launchAndCollect(launch, result, error);
           if (instrumented) recordLaunchTiming(context, executionStart, hostNanoseconds());
           if (launched) return CUDA_SUCCESS;
-          if (result.failure == gemstone::execution::FailureKind::AssertionFailed) std::fprintf(stderr, "%s\n", error.c_str());
+          if (result.failure == gemstone::execution::FailureKind::AssertionFailed
+              || result.failure == gemstone::execution::FailureKind::TimedOut)
+            std::fprintf(stderr, "%s\n", error.c_str());
           if (gemstone::traceEnabled("cuda")) std::fprintf(stderr, "Gemstone CUDA launch failed: %s\n", error.c_str());
           return latchStatus(failureStatus(result.failure, encoding, CUDA_ERROR_LAUNCH_FAILED));
         },

@@ -1065,6 +1065,30 @@ TEST_CASE("CUDA failed assertions print the execution failure", "[cuda][code-mod
   CHECK(outcome.output.contains("synchronise=710"));
 }
 
+namespace {
+
+void timeoutLaunch() {
+  FailureSession session;
+  const std::string ptx(Ptx);
+  session.loadKernel(ptx.c_str());
+  session.fixture.failNextCompletion(gemstone::execution::FailureKind::TimedOut);
+  REQUIRE(session.launch() == CUDA_SUCCESS);
+  std::fprintf(stderr, "synchronise=%d\n", static_cast<int>(cuCtxSynchronize()));
+  std::fflush(stderr);
+}
+
+} // namespace
+
+TEST_CASE("CUDA launch timeout child", "[.]") { timeoutLaunch(); }
+
+TEST_CASE("CUDA launch timeouts print the execution failure", "[cuda][code-mode]") {
+  const auto outcome = gemstone_test::runChildTest("CUDA launch timeout child");
+  CHECK(outcome.signal == 0);
+  CHECK(outcome.exitCode == 0);
+  CHECK(outcome.output.contains("completion failed"));
+  CHECK(outcome.output.contains("synchronise=702"));
+}
+
 TEST_CASE("CUDA launch timeouts persist", "[cuda][code-mode]") {
   checkStickyFailure(gemstone::execution::FailureKind::TimedOut, CUDA_ERROR_LAUNCH_TIMEOUT);
 }
