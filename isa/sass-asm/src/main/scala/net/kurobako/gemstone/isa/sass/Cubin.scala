@@ -953,9 +953,8 @@ object Cubin {
         offset <- start.toInt.refine[Int >= 0]
         available = math.max(0L, found.bytes.size.toLong - offset.raw.toLong)
         initial   =
-          if (found.kind == SectionType.NoBits) Vec.fill(size)(0.toByte)
+          if (found.kind == SectionType.NoBits) Vec.empty[Byte]
           else found.bytes.slice(offset.raw, offset.raw + math.min(size.raw.toLong, available).toInt)
-        _ <- check(initial.size <= 1024 * 1024, "cubin global exceeds supported initialiser size")
       } yield Some(Global(
         name,
         initial,

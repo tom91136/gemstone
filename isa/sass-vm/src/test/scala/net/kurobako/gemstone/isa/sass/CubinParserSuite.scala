@@ -220,4 +220,24 @@ import net.kurobako.gemstone.constraint.*
       "a stale link must not choose between multiple symbol tables"
     )
   }
+
+  test("a zero-filled cubin global keeps its extent without materialising its bytes") {
+    val extent                     = 8 << 20
+    val (symbolNames, symbolTable) = elfImage.symbols(Seq(elfImage.Symbol("large", 1, 3, 0L, extent.toLong)))
+    val image                      = elfImage.write(
+      190,
+      Seq(
+        elfImage.Section(".strtab", 3, symbolNames),
+        elfImage.Section(".symtab", 2, symbolTable, link = 1, entrySize = 24),
+        elfImage.Section(".nv.global", 8, noBitsSize = extent)
+      ),
+      imageType = 1,
+      abiVersion = 8,
+      flags = 89 << 8
+    )
+    val module = Cubin.decode(Vec.unsafeWrapArray(image)).value
+    val global = module.globals.find(_.symbol == "large").get
+    assertEquals(global.extent.raw, extent.toLong)
+    assertEquals(global.bytes.length, 0)
+  }
 }
