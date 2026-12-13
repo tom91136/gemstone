@@ -4,6 +4,7 @@ extends = "xlong"
 specs = ['*']
 exclude_programs = []
 exclude_cases = []
+program_cases = []
 levelzero_cases = []
 vulkan_cases = []
 vulkan_mustpass = "mustpass/vk-default.txt"

@@ -18,6 +18,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <span>
 #include <sstream>
 #include <stdexcept>
@@ -530,6 +531,137 @@ TEST_CASE("long and xlong select exactly the bounded HeCBench programs", "[drive
       }
     }
   }
+}
+
+static std::vector<std::string> interpreterPrograms() {
+  std::ifstream input(fs::path(CONFORMANCE_PROFILE_DIRECTORY).parent_path() / "interpreters/Packages.cmake");
+  REQUIRE(input);
+  std::vector<std::string> programs;
+  std::string line;
+  while (std::getline(input, line)) {
+    const auto middle = line.find("_programs ");
+    if (!line.starts_with("set(conformance_interpreter_package_") || middle == std::string::npos) continue;
+    std::istringstream words(line.substr(middle + std::string("_programs ").size()));
+    for (std::string word; words >> word;) {
+      if (word.ends_with(')')) word.pop_back();
+      if (!word.empty()) programs.push_back(word);
+    }
+  }
+  return programs;
+}
+
+TEST_CASE("xlong selects each interpreter program's measured case set", "[driver][workload-budget]") {
+  const std::map<std::string, std::string> expected = {
+      {"python_numba", ""},
+      {"python_nvml", ""},
+      {"python_triton", ""},
+      {"python_triton_amd", ""},
+      {"python_cupy", "interpreters-cupy"},
+      {"python_amdsmi", ""},
+      {"python_torch", "interpreters-torch"},
+      {"julia_babelstream_cuda", ""},
+      {"julia_tests_cuda", ""},
+      {"julia_babelstream_amdgpu", ""},
+      {"julia_tests_amdgpu", ""},
+      {"julia_babelstream_oneapi", ""},
+      {"julia_tests_oneapi", ""},
+  };
+  RunOptions options;
+  options.workloads = fs::path(CONFORMANCE_PROFILE_DIRECTORY).parent_path() / "workloads";
+  options.workload = "xlong";
+  const auto xlong = loadWorkload(options);
+  const auto load = [&](const std::string &name) {
+    options.workload = name;
+    return loadWorkload(options);
+  };
+  std::set<std::string> listing{"unbounded"};
+  std::map<std::string, std::set<std::string>> boundedNames;
+  for (const auto *name : {"interpreters-cupy", "interpreters-torch"}) {
+    const auto bounded = load(name);
+    REQUIRE(!bounded.includeCases.empty());
+    for (const auto &pattern : bounded.includeCases) {
+      std::string instantiated = pattern;
+      std::replace(instantiated.begin(), instantiated.end(), '*', 'x');
+      listing.insert(instantiated);
+      boundedNames[name].insert(instantiated);
+    }
+  }
+  const auto programs = interpreterPrograms();
+  REQUIRE(!programs.empty());
+  for (const auto *workloadName : {"long", "xlong"}) {
+    DYNAMIC_SECTION(workloadName) {
+      const auto workload = load(workloadName);
+      for (const auto &program : programs) {
+        CAPTURE(program);
+        INFO("interpreter program is missing from this test");
+        REQUIRE(expected.contains(program));
+        const auto scoped = conformance::driver::caseFilter(workload, program);
+        const auto &bounded = expected.at(program);
+        if (bounded.empty()) {
+          CHECK(scoped.includeCases.empty());
+          CHECK(scoped.excludeCases.empty());
+        } else {
+          const auto source = load(bounded);
+          CHECK(scoped.includeCases == source.includeCases);
+          CHECK(scoped.excludeCases == source.excludeCases);
+        }
+        for (const auto &name : listing) {
+          CAPTURE(name);
+          const auto wanted = bounded.empty() || boundedNames.at(bounded).contains(name);
+          CHECK(conformance::driver::caseSelected(workload, scoped, name) == wanted);
+        }
+      }
+    }
+  }
+  const auto unrelated = conformance::driver::caseFilter(load("xlong"), "unified");
+  CHECK(unrelated.includeCases.empty());
+  CHECK(unrelated.excludeCases.empty());
+  CHECK(load("all").programCases.empty());
+}
+
+TEST_CASE("interpreters-bounded keeps the numba and cupy modules", "[driver][workload-budget]") {
+  RunOptions options;
+  options.workloads = fs::path(CONFORMANCE_PROFILE_DIRECTORY).parent_path() / "workloads";
+  options.workload = "interpreters-bounded";
+  const auto workload = loadWorkload(options);
+  const auto selected = [&](const std::string &program, const std::string &name) {
+    return conformance::driver::caseSelected(workload, conformance::driver::caseFilter(workload, program), name);
+  };
+  CHECK(selected("python_numba", "cudadrv/test_events.py::TestCudaEvent::test_event_elapsed"));
+  CHECK(selected("python_numba", "cudapy/test_array.py::TestCudaArray::test_gpu_array_zero_length"));
+  CHECK_FALSE(selected("python_numba", "cudapy/test_math.py::TestCudaMath::test_math_sin"));
+  CHECK(selected("python_cupy", "cupy_tests/core_tests/test_raw.py::TestRawJitify::test_jitify"));
+  CHECK_FALSE(selected("python_cupy", "cupy_tests/core_tests/test_carray.py::TestCArray32BitBoundary::test"));
+}
+
+TEST_CASE("imported workloads carry their case filters scoped to their programs", "[driver][workload-budget]") {
+  const TemporaryDirectory directory;
+  std::ofstream(directory.path / "source.toml")
+      << "specs = ['*']\ninclude_programs = ['alpha_*']\ninclude_cases = ['kept/*']\nexclude_cases = ['dropped/*']\n";
+  std::ofstream(directory.path / "parent.toml") << "specs = ['*']\nadd_workloads = ['source']\n";
+  RunOptions options;
+  options.workloads = directory.path;
+  options.workload = "parent";
+  const auto workload = loadWorkload(options);
+  const auto scoped = conformance::driver::caseFilter(workload, "alpha_one");
+  CHECK(scoped.includeCases == std::vector<std::string>{"kept/*"});
+  CHECK(scoped.excludeCases == std::vector<std::string>{"dropped/*"});
+  const auto unrelated = conformance::driver::caseFilter(workload, "beta_one");
+  CHECK(unrelated.includeCases.empty());
+  CHECK(unrelated.excludeCases.empty());
+}
+
+TEST_CASE("workload program case filters round trip through TOML", "[driver]") {
+  Workload workload;
+  workload.programCases.push_back(ProgramCases{.program = "alpha_*", .includeCases = {"kept/*"}, .excludeCases = {"dropped/*"}});
+  std::string buffer;
+  REQUIRE(!glz::write_toml(workload, buffer));
+  Workload parsed;
+  REQUIRE(!glz::read_toml(parsed, buffer));
+  REQUIRE(parsed.programCases.size() == 1);
+  CHECK(parsed.programCases.front().program == "alpha_*");
+  CHECK(parsed.programCases.front().includeCases == std::vector<std::string>{"kept/*"});
+  CHECK(parsed.programCases.front().excludeCases == std::vector<std::string>{"dropped/*"});
 }
 
 TEST_CASE("HeCBench output classification separates verified and unverified runs", "[driver]") {

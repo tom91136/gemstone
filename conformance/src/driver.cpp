@@ -466,6 +466,25 @@ bool programSelected(const Workload &workload, std::string_view program) {
          || (!(workload.excludePrograms ^ exists(matches))
              && (workload.includePrograms.empty() || workload.includePrograms ^ exists(matches)));
 }
+CaseFilter caseFilter(const Workload &workload, std::string_view program) {
+  CaseFilter result;
+  const auto append = [](std::vector<std::string> &destination, const std::vector<std::string> &source) {
+    destination.insert(destination.end(), source.begin(), source.end());
+  };
+  for (const auto &cases : workload.programCases) {
+    if (!globMatches(cases.program, program)) continue;
+    append(result.includeCases, cases.includeCases);
+    append(result.excludeCases, cases.excludeCases);
+  }
+  return result;
+}
+bool caseSelected(const Workload &workload, const CaseFilter &scoped, std::string_view name) {
+  const auto matches = [&](const std::vector<std::string> &patterns) {
+    return patterns ^ exists([&](const std::string &pattern) { return globMatches(pattern, name); });
+  };
+  return ((workload.includeCases.empty() && scoped.includeCases.empty()) || matches(workload.includeCases) || matches(scoped.includeCases))
+         && !matches(workload.excludeCases) && !matches(scoped.excludeCases);
+}
 Workload loadWorkload(const RunOptions &configuration) {
   std::set<std::string> active;
   const auto read = [&](auto &&self, const std::string &name) -> Workload {
@@ -490,6 +509,7 @@ Workload loadWorkload(const RunOptions &configuration) {
     replace(workload.excludePrograms, fields.excludePrograms);
     replace(workload.excludeCases, fields.excludeCases);
     replace(workload.includeCases, fields.includeCases);
+    replace(workload.programCases, fields.programCases);
     const auto append = [](auto &destination, auto &source) {
       if (source) destination.insert(destination.end(), source->begin(), source->end());
     };
@@ -499,10 +519,27 @@ Workload loadWorkload(const RunOptions &configuration) {
     append(workload.excludePrograms, fields.addExcludePrograms);
     append(workload.excludeCases, fields.addExcludeCases);
     append(workload.includeCases, fields.addIncludeCases);
+    const auto importCases = [&](const std::string &program, const CaseFilter &filter) {
+      if (filter.includeCases.empty() && filter.excludeCases.empty()) return;
+      const auto found = std::find_if(workload.programCases.begin(), workload.programCases.end(),
+                                      [&](const ProgramCases &cases) { return cases.program == program; });
+      auto &destination = found == workload.programCases.end()
+                              ? workload.programCases.emplace_back(ProgramCases{.program = program, .includeCases = {}, .excludeCases = {}})
+                              : *found;
+      destination.includeCases.insert(destination.includeCases.end(), filter.includeCases.begin(), filter.includeCases.end());
+      destination.excludeCases.insert(destination.excludeCases.end(), filter.excludeCases.begin(), filter.excludeCases.end());
+    };
     for (const auto &imported : fields.addWorkloads.value_or(std::vector<std::string>{})) {
       const auto source = self(self, imported);
       workload.admitPrograms.insert(workload.admitPrograms.end(), source.includePrograms.begin(), source.includePrograms.end());
       workload.admitPrograms.insert(workload.admitPrograms.end(), source.admitPrograms.begin(), source.admitPrograms.end());
+      const CaseFilter cases{source.includeCases, source.excludeCases};
+      if (source.includePrograms.empty()) importCases("*", cases);
+      else
+        for (const auto &pattern : source.includePrograms)
+          importCases(pattern, cases);
+      for (const auto &cases : source.programCases)
+        importCases(cases.program, CaseFilter{cases.includeCases, cases.excludeCases});
       for (const auto &[prog, args] : source.programArguments)
         workload.programArguments[prog] = args;
     }
@@ -743,11 +780,7 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
     }
     if (gtest)
       std::erase_if(names, [&](const std::string &name) { return !gtestCaseSelected(program.name, name, workload.levelzeroCases); });
-    const auto filtered = [&](const std::string &name) {
-      return (!workload.includeCases.empty()
-              && workload.includeCases ^ none_match([&](const std::string &pattern) { return globMatches(pattern, name); }))
-             || workload.excludeCases ^ exists([&](const std::string &pattern) { return globMatches(pattern, name); });
-    };
+    const auto scoped = caseFilter(workload, program.name);
     if (names.size() > UINT32_MAX) throw std::runtime_error("test inventory is too large");
     const auto count = static_cast<uint32_t>(names.size());
     // Physical device throughput does not depend on host cores.
@@ -761,7 +794,7 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
         ^ map([&](const std::string &configured) { return budget(parseTimeout(configured, artifact / "test-programs.txt")); })
         ^ get_or_else(budget(suiteTimeout(program.name, program.timeoutSeconds, configuration.isolatedLauncher)));
     for (uint32_t index = 0; index < count; ++index) {
-      if (filtered(names[index])) continue;
+      if (!caseSelected(workload, scoped, names[index])) continue;
       auto group = groups ^ get_maybe(names[index]);
       tests.push_back({.identity = std::move(names[index]),
                        .program = program.name,

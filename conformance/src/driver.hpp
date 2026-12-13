@@ -44,6 +44,15 @@ struct RunOptions {
   uint32_t threads = availableThreadCount();
   double timeoutScale = 1.0;
 };
+struct CaseFilter {
+  std::vector<std::string> includeCases;
+  std::vector<std::string> excludeCases;
+};
+struct ProgramCases {
+  std::string program;
+  std::vector<std::string> includeCases;
+  std::vector<std::string> excludeCases;
+};
 struct Workload {
   std::vector<std::string> specs{"*"};
   // Discovery-time program-name globs. Empty selects all; exclusions win.
@@ -65,6 +74,7 @@ struct Workload {
   std::vector<std::string> excludeCases;
   // Case-identity globs kept after discovery. Empty keeps every discovered case.
   std::vector<std::string> includeCases;
+  std::vector<ProgramCases> programCases;
   std::map<std::string, std::vector<std::string>> programArguments;
 };
 struct ArtifactMetadata {
@@ -90,6 +100,7 @@ struct WorkloadFields {
   std::optional<std::vector<std::string>> addIncludePrograms, addLevelzeroCases, addVulkanCases, addExcludePrograms, addExcludeCases,
       addIncludeCases;
   std::optional<std::vector<std::string>> includeCases;
+  std::optional<std::vector<ProgramCases>> programCases;
   std::optional<std::vector<std::string>> admitPrograms;
   // Workloads whose include_programs and program_arguments this one takes in.
   std::optional<std::vector<std::string>> addWorkloads;
@@ -187,6 +198,8 @@ std::vector<std::string> deqpMustpassCases(const std::filesystem::path &root, co
 std::vector<std::string> deqpCaseNames(std::istream &input);
 Workload loadWorkload(const RunOptions &configuration);
 bool programSelected(const Workload &workload, std::string_view program);
+CaseFilter caseFilter(const Workload &workload, std::string_view program);
+bool caseSelected(const Workload &workload, const CaseFilter &scoped, std::string_view name);
 DeqpResult deqpResult(std::string_view qpa, std::string_view identity);
 std::vector<std::string> gtestCaseNames(std::string_view listing, std::string_view program);
 bool gtestSkipped(std::string_view report);
@@ -220,5 +233,7 @@ int32_t run(RunOptions configuration);
 } // namespace conformance::driver
 
 // Workload TOML keys are snake_case.
+template <> struct glz::meta<conformance::driver::CaseFilter> : glz::snake_case {};
+template <> struct glz::meta<conformance::driver::ProgramCases> : glz::snake_case {};
 template <> struct glz::meta<conformance::driver::Workload> : glz::snake_case {};
 template <> struct glz::meta<conformance::driver::WorkloadFields> : glz::snake_case {};

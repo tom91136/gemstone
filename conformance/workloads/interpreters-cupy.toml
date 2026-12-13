@@ -1,0 +1,25 @@
+# Bounded CuPy selection: the driver and kernel modules of the package's own suite that a normal run uses.
+specs = ['*']
+include_programs = ['python_cupy']
+include_cases = [
+  "inventory/cupy",
+  "smoke/cupy_vector_add",
+  "cupy_tests/core_tests/test_ndarray.py::TestNdarrayInit*",
+  "cupy_tests/core_tests/test_ndarray.py::TestNdarrayShape*",
+  "cupy_tests/core_tests/test_ndarray.py::TestSize*",
+  "cupy_tests/core_tests/test_ndarray.py::TestPythonInterface*",
+  "cupy_tests/core_tests/test_ndarray.py::TestNdarrayCudaInterface*",
+  "cupy_tests/core_tests/test_ndarray_reduction.py::TestArrayReduction::*",
+  "cupy_tests/core_tests/test_raw.py::TestRawGridSync::*",
+  "cupy_tests/core_tests/test_raw.py::TestRawJitify::*",
+  "cupy_tests/core_tests/test_raw.py::TestCachePayload::*",
+  "cupy_tests/core_tests/test_raw.py::TestRawNameExpressionCache::*",
+  "cupy_tests/core_tests/test_userkernel.py::TestUserkernel::*",
+  "cupy_tests/core_tests/test_userkernel.py::TestUserkernelManualBlockSize::*",
+  "cupy_tests/core_tests/test_userkernel.py::TestElementwiseKernelSize::*",
+  "cupy_tests/core_tests/test_userkernel.py::TestElementwiseKernelTexture*",
+  "cupy_tests/fft_tests/test_fft.py::TestPlanCtxManagerFft::*",
+  "cupy_tests/random_tests/test_distributions.py::TestDistributionsBeta::*",
+  "cupy_tests/linalg_tests/test_solve.py::TestLstsq::*",
+  "cupy_tests/cuda_tests/test_curand.py::TestGenerateNormal::*",
+]
