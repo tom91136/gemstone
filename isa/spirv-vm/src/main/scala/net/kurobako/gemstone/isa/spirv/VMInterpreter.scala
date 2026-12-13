@@ -772,6 +772,8 @@ private object VMInterpreter {
     execution.preempted = false
     var executed                      = 0
     var slices                        = 0
+    val trackPc                       = memory.races != null || memory.init != null || memory.globalInit != null
+    val hasSwitching                  = switching.length != 0
     def charge(): Either[Fault, Unit] =
       if (executed == 0) InstructionCompleted
       else {
@@ -781,7 +783,7 @@ private object VMInterpreter {
       }
     while (execution.pc < execution.currentFunction.end) {
       val at = execution.pc
-      if (memory.races != null || memory.init != null || memory.globalInit != null) memory.pc = at
+      if (trackPc) memory.pc = at
       val result = ops(at).run(execution, memory)
       executed += 1
       execution.issued += 1L
@@ -797,7 +799,7 @@ private object VMInterpreter {
           }
       }
       if (execution.yielded) return charge()
-      if (switching.length != 0 && switching(at)) { execution.preempted = true; return charge() }
+      if (hasSwitching && switching(at)) { execution.preempted = true; return charge() }
       if (executed == ChargeInterval) charge() match {
         case Left(fault) => return Left(fault)
         case Right(())   =>
