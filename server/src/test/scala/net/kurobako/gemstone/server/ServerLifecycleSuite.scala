@@ -3,12 +3,14 @@ package net.kurobako.gemstone.server
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.rpc.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
+import net.kurobako.gemstone.server.Transport.*
 import net.kurobako.gemstone.server.backend.*
 import net.kurobako.gemstone.server.recording.*
 import net.kurobako.gemstone.testing.*
@@ -80,6 +82,34 @@ class ServerLifecycleSuite extends Suite {
         assert(!closer.isAlive, "shutdown waited before cancelling execution")
         assert(!waiter.isAlive)
         assertEquals(cancelled.getCount, 0L)
+      }
+    }
+  }
+
+  test("the accept loop keeps accepting after an out of memory error") {
+    Using.resource(Sockets.listen(Bind.Tcp())) { underlying =>
+      val failNext = AtomicBoolean(true)
+      val served   = CountDownLatch(1)
+      val listener = new Listener {
+        def endpoint: Endpoint = underlying.endpoint
+        def accept(): Channel  =
+          if (failNext.getAndSet(false)) throw OutOfMemoryError("Java heap space")
+          else {
+            val channel = underlying.accept()
+            served.countDown()
+            channel
+          }
+        def isClosed: Boolean = underlying.isClosed
+        def close(): Unit     = underlying.close()
+      }
+      Using.resources(WorkerPool(1), Clients(layout => ExecutionSession(Nil, layout = layout))) { (pool, clients) =>
+        Using.resource(Server(listener, pool, clients, None, 1000)) { server =>
+          server.startAccepting()
+          val connecting = Thread(() => Using.resource(Sockets.connect(listener.endpoint, 10000))(_ => ()))
+          connecting.start()
+          assert(served.await(5, TimeUnit.SECONDS), "the accept loop stopped after an out of memory error")
+          connecting.join()
+        }
       }
     }
   }

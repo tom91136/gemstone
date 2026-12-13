@@ -158,7 +158,7 @@ object Server {
   }
 }
 
-class Server private (
+class Server private[server] (
     listener: Listener,
     pool: WorkerPool,
     clients: Clients,
@@ -172,27 +172,45 @@ class Server private (
   private val acceptThread = Thread(() => accept(), "gemstone-rpc-accept")
   acceptThread.setDaemon(true)
 
+  private[server] def startAccepting(): Unit = acceptThread.start()
+
   def await(): Unit = acceptThread.join()
 
   private def accept(): Unit =
     try
       while (!listener.isClosed) {
-        val connection = listener.accept()
-        val thread     = Thread(
-          () =>
-            try Connection.serve(connection, clients, requestTimeoutMillis, journal, () => listener.close())
-            finally { val _ = connections.remove(connection) },
-          "gemstone-rpc-connection"
-        )
-        thread.setDaemon(true)
-        connections.put(connection, thread)
-        try thread.start()
-        catch {
-          case NonFatal(error) =>
-            connections.remove(connection)
-            try connection.close()
-            catch { case NonFatal(cleanup) => error.addSuppressed(cleanup) }
-            throw error
+        val accepted =
+          try Some(listener.accept())
+          catch {
+            case error: OutOfMemoryError =>
+              scribe.error("RPC accept failed: server heap exhausted", error)
+              None
+          }
+        accepted.foreach { connection =>
+          try {
+            val thread = Thread(
+              () =>
+                try Connection.serve(connection, clients, requestTimeoutMillis, journal, () => listener.close())
+                finally { val _ = connections.remove(connection) },
+              "gemstone-rpc-connection"
+            )
+            thread.setDaemon(true)
+            connections.put(connection, thread)
+            try thread.start()
+            catch {
+              case NonFatal(error) =>
+                connections.remove(connection)
+                try connection.close()
+                catch { case NonFatal(cleanup) => error.addSuppressed(cleanup) }
+                throw error
+            }
+          } catch {
+            case error: OutOfMemoryError =>
+              connections.remove(connection)
+              try connection.close()
+              catch { case NonFatal(cleanup) => error.addSuppressed(cleanup) }
+              scribe.error("RPC connection start failed: server heap exhausted", error)
+          }
         }
       }
     catch {
