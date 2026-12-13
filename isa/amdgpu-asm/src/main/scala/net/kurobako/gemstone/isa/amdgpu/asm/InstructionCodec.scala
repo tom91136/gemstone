@@ -1106,7 +1106,8 @@ private[amdgpu] object InstructionCodec {
             Some(Operand.IntegerLiteral(smemImmediate(target, layout.get(word, EncodingField.OFFSET)), 10))
           else if (off) Some(Operand.Identifier("off"))
           else if (
-            info.bits == 16 && !layout.byName.contains(EncodingField.OP_SEL) && target.isa.isGFX11OrLater &&
+            info.bits == 16 && layout.format.isVector && !layout.byName.contains(EncodingField.OP_SEL) &&
+            target.isa.isGFX11OrLater &&
             (info.kind.isVector || (SourceFields(field) && number >= 256))
           )
             Some(Operand.Half(

@@ -18,4 +18,14 @@ class DecodeGoldenSuite extends Suite {
       "s_fmamk_f32 s0, 0, 0x4f800000, s0"
     )
   }
+
+  test("a data-share 16-bit store keeps the full vector register index") {
+    val target      = Target("gfx1100")
+    val bytes       = hex("00 20 7c d8 87 92 00 00")
+    val instruction = disassembled(bytes, target, 64)
+    assertEquals(
+      Printer.render(Program(Vec(Statement.Instruction(instruction)))),
+      "ds_store_b16 v135, v146 offset1:32"
+    )
+  }
 }
