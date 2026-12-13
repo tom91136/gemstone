@@ -113,4 +113,61 @@ class AMDGPUDeviceHeapSuite extends Suite {
     val device = HeapDevice(1024L)
     assert(device.allocate(8L, withHeap = false).isLeft)
   }
+
+  private class ReuseDevice {
+    val memory: RegionMemory = RegionMemory()
+    memory.allocate(outputId, Lanes * 8)
+    memory.allocate(heapId, 64 * 1024)
+    val monitor: RaceMonitor     = RaceMonitor(_ => Right(()))
+    private val output: Long     = memory.address(outputId, 0L).value.raw
+    private val task: KernelTask = KernelTask.validated(
+      "kernel",
+      Dimensions(Lanes, 1, 1),
+      Dimensions(2, 1, 1),
+      Vec.empty,
+      deviceHeap = Some(KernelTask.DeviceHeap(heapId, 0L, 65536L.unsafe[Long > 0]))
+    ).value
+
+    def allocate: Vec[Instruction] = Vec(
+      Instruction.VMove(0, Constant(64L)),
+      Instruction.VMove(1, Constant(0L)),
+      Instruction.SMove64(4, Constant(AllocPc)),
+      Instruction.SSwapPc(30, Scalar(4))
+    )
+
+    def free: Vec[Instruction] = Vec(
+      Instruction.SMove64(4, Constant(FreePc)),
+      Instruction.SSwapPc(30, Scalar(4))
+    )
+
+    val store: Instruction = Instruction.Store(2, MemoryAddress.Global(8, None, 0), 4, false)
+    val load: Instruction  = Instruction.Load(3, MemoryAddress.Global(8, None, 0), 4, false, LoadPlacement.Full)
+    val mark: Instruction  = Instruction.VMove(2, Constant(7L))
+    val slot: Instruction  = Instruction.VMove64(8, Constant(output))
+
+    def run(operations: Vec[Instruction]): Either[Fault, Unit] =
+      executeKernel(
+        irKernel(Vec(slot) ++ operations, source),
+        task,
+        memory,
+        TaskControl(races = Some(monitor))
+      )
+  }
+
+  test("a store released by one workgroup's free is acquired by the next workgroup's malloc") {
+    val device     = ReuseDevice()
+    val operations =
+      device.allocate ++ Vec(device.mark, device.store) ++ device.free ++ device.allocate ++
+        Vec(device.load) ++ device.free ++ Vec(Instruction.End)
+    assertEquals(device.run(operations), Right(()))
+    assertEquals(device.monitor.detected, 0L, device.monitor.reports.map(_.describe).toString)
+  }
+
+  test("a store after the free is not ordered by the next workgroup's malloc, so it still reports") {
+    val device     = ReuseDevice()
+    val operations =
+      device.allocate ++ device.free ++ Vec(device.mark, device.store, device.load, Instruction.End)
+    assertEquals(device.run(operations), Right(()))
+    assert(device.monitor.detected > 0L, "no race was reported")
+  }
 }

@@ -2501,7 +2501,10 @@ private object VMInterpreter {
                 case Right(_)    => serve(remaining & (remaining - 1L))
               }
             }
-          serve(active.bits)
+          val served = serve(active.bits)
+          if (barriers.global != null)
+            barriers.global.nn.fence(acquire = true, release = true, sequential = true, GlobalRaceShadow.Device)
+          served
       }
 
     // __assert_fail takes the expression, file, line and function in v0-v6, as the HIP header emits them
