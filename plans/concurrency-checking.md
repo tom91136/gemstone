@@ -158,8 +158,11 @@ Run a launch under a chosen, reproducible order of waves and workgroups, and rep
   case budget. The 87 later pass-to-fail cases and three skip-to-fail cases per seeded schedule are collateral, and
   the for-each and adjacent-difference failures are one defect. The HIP full set (1009 cases over four
   schedules) is stable with no race. Bounded in `96592269b`: a seeded launch keeps a window of resident workgroups
-  (`Residents.Window`), so memory no longer grows with the grid; a conformance rerun of the big-index cases is not
-  recorded.
+  (`Residents.Window`), so memory no longer grows with the grid. Reran in T466 on `cuda-sass/sm_89` under `fixed` and
+  `random:1` with races: no heap exhaustion and no collateral launch failures (the node job peaked at 11.2 GiB of
+  memory including file cache), `for-each` passed in 902.66 s under `fixed`, and `adjacent-difference` timed out at
+  its 2400 s case budget under both schedules, with `for-each` not reached under `random:1` before the two-hour job
+  limit.
 - Global-race corpus runs on the rebased tree (`b893e2e4`, `races` enables shared and global): `cuda-ptx/sm_89` is
   clean over 1009 cases and fixed, `random:1`, `pct:5:2` (0 races); `sycl` shard 0 is clean over 794 cases and the
   same three schedules (0 races, 0 seed-dependent). `hip/gfx906` reports 1145 lines in 70 cases, all in code linked
