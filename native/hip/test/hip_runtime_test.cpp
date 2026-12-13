@@ -1578,6 +1578,34 @@ TEST_CASE("HIP device model matches the architecture families", "[hip]") {
   CHECK((gemstone::hsa::deviceModel("gfx1010").wavesPerSimd == 20));
 }
 
+TEST_CASE("HIP function attribute setters validate and accept their values", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1150");
+  const auto bundle = offloadBundle(gemstone::hsa::test::codeObjectFixture(1, true, true));
+  const std::array<const void *, 3> wrapper{nullptr, bundle.data(), nullptr};
+  void **const token = __hipRegisterFatBinary(wrapper.data());
+  __hipRegisterFunction(token, reinterpret_cast<const void *>(&occupancyStub), nullptr, "add", 0, nullptr, nullptr, nullptr, nullptr,
+                        nullptr);
+  const void *const function = reinterpret_cast<const void *>(&occupancyStub);
+  CHECK((hipFuncSetAttribute(function, hipFuncAttributeMaxDynamicSharedMemorySize, 1024) == hipSuccess));
+  hipFuncAttributes attributes{};
+  REQUIRE((hipFuncGetAttributes(&attributes, function) == hipSuccess));
+  CHECK((attributes.maxDynamicSharedSizeBytes == 1024));
+  CHECK((hipFuncSetAttribute(function, hipFuncAttributeMaxDynamicSharedMemorySize, -1) == hipErrorInvalidValue));
+  CHECK((hipFuncSetAttribute(function, hipFuncAttributeMaxDynamicSharedMemorySize, 1 << 20) == hipErrorInvalidValue));
+  CHECK((hipFuncSetAttribute(function, hipFuncAttributePreferredSharedMemoryCarveout, 50) == hipSuccess));
+  CHECK((hipFuncSetAttribute(function, hipFuncAttributePreferredSharedMemoryCarveout, 101) == hipErrorInvalidValue));
+  CHECK((hipFuncSetAttribute(nullptr, hipFuncAttributeMaxDynamicSharedMemorySize, 1024) == hipErrorInvalidDeviceFunction));
+  int unregistered = 0;
+  CHECK((hipFuncSetAttribute(&unregistered, hipFuncAttributeMaxDynamicSharedMemorySize, 1024) == hipErrorInvalidDeviceFunction));
+  CHECK((hipFuncSetCacheConfig(function, hipFuncCachePreferL1) == hipSuccess));
+  CHECK((hipFuncSetCacheConfig(function, static_cast<hipFuncCache_t>(99)) == hipErrorInvalidValue));
+  CHECK((hipFuncSetSharedMemConfig(function, hipSharedMemBankSizeFourByte) == hipSuccess));
+  CHECK((hipFuncSetSharedMemConfig(function, static_cast<hipSharedMemConfig>(99)) == hipErrorInvalidValue));
+  __hipUnregisterFatBinary(token);
+}
+
 TEST_CASE("HIP occupancy reports a block size for a registered kernel", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);

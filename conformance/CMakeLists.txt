@@ -497,6 +497,7 @@ elseif(CONFORMANCE_BACKEND MATCHES "^(hip|hsa)$")
   conformance_runtime_search_directory(/opt/rocm/lib)
   conformance_runtime_search_directory(/opt/rocm/lib64)
   conformance_runtime_search_directory(/opt/rocm/llvm/lib)
+  conformance_runtime_search_directory(/usr/lib/x86_64-linux-gnu)
   conformance_runtime_prefer(libhsa-runtime64.so.1 "^/opt/rocm")
   conformance_runtime_plugins("${CONFORMANCE_HIP_RUNTIME}" "${CONFORMANCE_HSA_RUNTIME}")
   conformance_runtime_plugins(

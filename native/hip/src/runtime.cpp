@@ -220,6 +220,7 @@ struct Kernel {
   uint64_t object = 0;
   gemstone::hsa::KernelLayout layout;
   std::atomic<bool> built{false};
+  size_t dynamicSharedBytes = 0;
 };
 
 uint32_t kernelBlockLimit(const Kernel &kernel) {
@@ -2311,6 +2312,39 @@ extern "C" hipError_t hipFuncGetAttributes(struct hipFuncAttributes *attributes,
   std::memset(attributes, 0, sizeof(*attributes));
   attributes->binaryVersion = 900;
   attributes->maxThreadsPerBlock = static_cast<int>(kernelBlockLimit(*kernel));
+  attributes->maxDynamicSharedSizeBytes =
+      static_cast<int>(kernel->dynamicSharedBytes == 0 ? DeviceSharedMemoryPerBlock : kernel->dynamicSharedBytes);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipFuncSetAttribute(const void *functionAddress, hipFuncAttribute attribute, int value) {
+  if (!functionAddress) return remember(hipErrorInvalidDeviceFunction);
+  if (attribute < 0 || attribute > hipFuncAttributeMax) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  const auto kernel = resolveKernel(functionAddress, currentDevice);
+  if (!kernel) return remember(hipErrorInvalidDeviceFunction);
+  switch (attribute) {
+    case hipFuncAttributeMaxDynamicSharedMemorySize:
+      if (value < 0 || static_cast<uint64_t>(value) > DeviceSharedMemoryPerBlock) return remember(hipErrorInvalidValue);
+      kernel->dynamicSharedBytes = static_cast<size_t>(value);
+      return remember(hipSuccess);
+    case hipFuncAttributePreferredSharedMemoryCarveout: return remember(value >= -1 && value <= 100 ? hipSuccess : hipErrorInvalidValue);
+    default: return remember(hipSuccess);
+  }
+}
+
+extern "C" hipError_t hipFuncSetCacheConfig(const void *functionAddress, hipFuncCache_t config) {
+  if (!functionAddress) return remember(hipErrorInvalidDeviceFunction);
+  if (config != hipFuncCachePreferNone && config != hipFuncCachePreferShared && config != hipFuncCachePreferL1
+      && config != hipFuncCachePreferEqual)
+    return remember(hipErrorInvalidValue);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipFuncSetSharedMemConfig(const void *functionAddress, hipSharedMemConfig config) {
+  if (!functionAddress) return remember(hipErrorInvalidDeviceFunction);
+  if (config != hipSharedMemBankSizeDefault && config != hipSharedMemBankSizeFourByte && config != hipSharedMemBankSizeEightByte)
+    return remember(hipErrorInvalidValue);
   return remember(hipSuccess);
 }
 

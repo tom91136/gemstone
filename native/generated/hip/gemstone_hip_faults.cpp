@@ -128,6 +128,12 @@ hipError_t gemstone_fault_hipFuncGetAttribute(int *, hipFunction_attribute, hipF
 hipError_t gemstone_fault_hipFuncGetAttribute(int *, hipFunction_attribute, hipFunction_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipFuncGetAttributes(struct hipFuncAttributes *, const void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipFuncGetAttributes");
 hipError_t gemstone_fault_hipFuncGetAttributes(struct hipFuncAttributes *, const void *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipFuncSetAttribute(const void *, hipFuncAttribute, int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipFuncSetAttribute");
+hipError_t gemstone_fault_hipFuncSetAttribute(const void *, hipFuncAttribute, int) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipFuncSetCacheConfig(const void *, hipFuncCache_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipFuncSetCacheConfig");
+hipError_t gemstone_fault_hipFuncSetCacheConfig(const void *, hipFuncCache_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipFuncSetSharedMemConfig(const void *, hipSharedMemConfig) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipFuncSetSharedMemConfig");
+hipError_t gemstone_fault_hipFuncSetSharedMemConfig(const void *, hipSharedMemConfig) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipGetChannelDesc(hipChannelFormatDesc *, hipArray_const_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipGetChannelDesc");
 hipError_t gemstone_fault_hipGetChannelDesc(hipChannelFormatDesc *, hipArray_const_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipGetDevice(int *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipGetDevice");

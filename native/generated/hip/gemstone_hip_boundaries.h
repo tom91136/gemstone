@@ -64,6 +64,9 @@ hipError_t gemstone_boundary_hipFreeHost(void *) noexcept __asm__(GEMSTONE_ASM_P
 hipError_t gemstone_boundary_hipFreeMipmappedArray(hipMipmappedArray_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipFreeMipmappedArray") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipFuncGetAttribute(int *, hipFunction_attribute, hipFunction_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipFuncGetAttribute") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipFuncGetAttributes(struct hipFuncAttributes *, const void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipFuncGetAttributes") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipFuncSetAttribute(const void *, hipFuncAttribute, int) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipFuncSetAttribute") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipFuncSetCacheConfig(const void *, hipFuncCache_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipFuncSetCacheConfig") GEMSTONE_PUBLIC_API;
+hipError_t gemstone_boundary_hipFuncSetSharedMemConfig(const void *, hipSharedMemConfig) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipFuncSetSharedMemConfig") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGetChannelDesc(hipChannelFormatDesc *, hipArray_const_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGetChannelDesc") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGetDevice(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGetDevice") GEMSTONE_PUBLIC_API;
 hipError_t gemstone_boundary_hipGetDeviceCount(int *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hipGetDeviceCount") GEMSTONE_PUBLIC_API;

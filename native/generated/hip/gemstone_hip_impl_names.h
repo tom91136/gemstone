@@ -67,6 +67,9 @@ hipError_t hipFreeHost(void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFre
 hipError_t hipFreeMipmappedArray(hipMipmappedArray_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFreeMipmappedArray");
 hipError_t hipFuncGetAttribute(int *, hipFunction_attribute, hipFunction_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFuncGetAttribute");
 hipError_t hipFuncGetAttributes(struct hipFuncAttributes *, const void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFuncGetAttributes");
+hipError_t hipFuncSetAttribute(const void *, hipFuncAttribute, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFuncSetAttribute");
+hipError_t hipFuncSetCacheConfig(const void *, hipFuncCache_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFuncSetCacheConfig");
+hipError_t hipFuncSetSharedMemConfig(const void *, hipSharedMemConfig) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipFuncSetSharedMemConfig");
 hipError_t hipGetChannelDesc(hipChannelFormatDesc *, hipArray_const_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipGetChannelDesc");
 hipError_t hipGetDevice(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipGetDevice");
 hipError_t hipGetDeviceCount(int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hipGetDeviceCount");

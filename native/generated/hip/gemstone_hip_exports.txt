@@ -115,9 +115,9 @@ hipFreeHost	boundary
 hipFreeMipmappedArray	boundary
 hipFuncGetAttribute	boundary
 hipFuncGetAttributes	boundary
-hipFuncSetAttribute	stub
-hipFuncSetCacheConfig	stub
-hipFuncSetSharedMemConfig	stub
+hipFuncSetAttribute	boundary
+hipFuncSetCacheConfig	boundary
+hipFuncSetSharedMemConfig	boundary
 hipGetChannelDesc	boundary
 hipGetDevice	boundary
 hipGetDeviceCount	boundary

@@ -236,6 +236,18 @@ hipError_t gemstone_boundary_hipFuncGetAttributes(struct hipFuncAttributes * p0,
   try { return hipFuncGetAttributes(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipFuncSetAttribute(const void * p0, hipFuncAttribute p1, int p2) noexcept {
+  try { return hipFuncSetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipFuncSetCacheConfig(const void * p0, hipFuncCache_t p1) noexcept {
+  try { return hipFuncSetCacheConfig(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipFuncSetSharedMemConfig(const void * p0, hipSharedMemConfig p1) noexcept {
+  try { return hipFuncSetSharedMemConfig(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipGetChannelDesc(hipChannelFormatDesc * p0, hipArray_const_t p1) noexcept {
   try { return hipGetChannelDesc(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
