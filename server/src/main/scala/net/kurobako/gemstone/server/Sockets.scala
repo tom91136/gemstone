@@ -83,12 +83,12 @@ object Sockets {
 
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     private def owned(): Boolean =
-      if (created) true
-      else
-        owner != null && java.util.Objects.equals(
+      if (owner != null)
+        java.util.Objects.equals(
           Files.readAttributes(path, classOf[BasicFileAttributes], LinkOption.NOFOLLOW_LINKS).fileKey(),
           owner
         )
+      else created
 
     def close(): Unit = if (closed.compareAndSet(false, true)) {
       try listener.close()
