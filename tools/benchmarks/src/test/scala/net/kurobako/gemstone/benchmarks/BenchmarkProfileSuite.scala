@@ -17,7 +17,11 @@ class BenchmarkProfileSuite extends Suite {
 
   Vector(
     ("ptx-vector-add", Vector("--iterations", "1"), "sm_89"),
-    ("ptx-integer-alu", Vector("--iterations", "1"), "sm_89"),
+    (
+      "ptx-integer-alu",
+      Vector("--iterations", "1", "--lanes", "65", "--groups", "3", "--rounds", "4"),
+      "sm_89"
+    ),
     (
       "ptx-calls",
       Vector("--iterations", "1", "--lanes", "2", "--groups", "1", "--workers", "1", "--calls", "1"),

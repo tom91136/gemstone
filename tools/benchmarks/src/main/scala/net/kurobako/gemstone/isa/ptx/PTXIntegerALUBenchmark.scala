@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.ptx
 
+import cats.syntax.all.*
 import net.kurobako.gemstone.benchmarks.*
 import net.kurobako.gemstone.benchmarks.BenchmarkArguments.*
 import net.kurobako.gemstone.constraint.*
@@ -8,15 +9,19 @@ import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
 
-/** A per-lane loop of integer ALU work over 16 groups of 256 lanes, dominated by the integer instruction paths.
+/** A per-lane loop of integer ALU work, dominated by the integer instruction paths.
   */
 object PTXIntegerALUBenchmark {
-  val benchmark: Case = iterations(20).map(count => launch => run(count, launch))
+  private case class Options(iterations: Int > 0, rounds: Int > 0, lanes: Int > 0, groups: Int > 0)
 
-  private val Lanes: Int > 0  = 256
-  private val Groups: Int > 0 = 16
-  private val Rounds          = 64
-  private val source          = s""".version 8.0
+  val benchmark: Case = (
+    iterations(20),
+    positive("rounds", "Loop rounds per lane", 64),
+    positive("lanes", "Lanes per group", 256),
+    positive("groups", "Workgroups per dispatch", 16)
+  ).mapN(Options(_, _, _, _)).map(options => launch => run(options, launch))
+
+  private def source(rounds: Int > 0): String = s""".version 8.0
     .target sm_80
     .address_size 64
     .visible .entry alu(.param .u64 output) {
@@ -43,7 +48,7 @@ object PTXIntegerALUBenchmark {
       or.b32 %r3, %r3, %r4;
       and.b32 %r3, %r3, 0x7fffffff;
       add.u32 %r4, %r4, 1;
-      setp.lt.u32 %p, %r4, $Rounds;
+      setp.lt.u32 %p, %r4, ${rounds.raw};
       @%p bra loop;
       mul.wide.u32 %rd0, %r0, 4;
       add.s64 %rd1, %rd1, %rd0;
@@ -51,7 +56,7 @@ object PTXIntegerALUBenchmark {
       ret;
     }"""
 
-  private def expected(index: Int): Int = (0 until Rounds).foldLeft(index) { (x, round) =>
+  private def expected(index: Int, rounds: Int > 0): Int = (0 until rounds.raw).foldLeft(index) { (x, round) =>
     val added   = x + 0x9e3779b9
     val mixed   = added ^ round
     val shifted = (mixed << 3) ^ (mixed >>> 5)
@@ -64,19 +69,20 @@ object PTXIntegerALUBenchmark {
     ((high - low) | round) & 0x7fffffff
   }
 
-  private def run(iterations: Int > 0, launch: LaunchControl): BenchmarkSample = {
-    val size     = Lanes.raw * Groups.raw
-    val kernel   = VMCompiler.compile(source).fold(error => throw IllegalArgumentException(error.message), identity)
-    val geometry = LaunchGeometry.forLaunch(Dimensions(Lanes, 1, 1), Dimensions(Groups, 1, 1))
+  private def run(options: Options, launch: LaunchControl): BenchmarkSample = {
+    val size   = options.lanes.raw * options.groups.raw
+    val kernel = VMCompiler.compile(source(options.rounds))
+      .fold(error => throw IllegalArgumentException(error.message), identity)
+    val geometry = LaunchGeometry.forLaunch(Dimensions(options.lanes, 1, 1), Dimensions(options.groups, 1, 1))
       .fold(error => throw IllegalArgumentException(error), identity)
     val memory     = BenchmarkMemory(size * 4)
     val output     = memory.ids(0)
     val parameters = Map(("output": NonEmpty[String]) -> Argument.fromLong(memory.base(output).raw))
-    val sample     = Measurement.repeatSucceeding(iterations)(
+    val sample     = Measurement.repeatSucceeding(options.iterations)(
       VMInterpreter.execute(kernel, geometry, parameters, memory, launch())
     )
     (0 until size).foreach { index =>
-      if (memory.getInt(output, index * 4) != expected(index))
+      if (memory.getInt(output, index * 4) != expected(index, options.rounds))
         throw IllegalStateException(s"unexpected result at index $index")
     }
     sample
