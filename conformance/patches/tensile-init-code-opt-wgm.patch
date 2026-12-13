@@ -1,0 +1,11 @@
+--- a/shared/tensile/Tensile/KernelWriterAssembly.py
++++ b/shared/tensile/Tensile/KernelWriterAssembly.py
+@@ -846,6 +846,8 @@
+ 
+     # ISA version, such as 803
+     self.version = kernel["ISA"]
++    if abs(kernel["WorkGroupMapping"]) > 1 and not globalParameters["AsmCaps"][self.version]["HasSMulHi"]:
++      self.isInitCodeOptLW = False
+     if not globalParameters["AsmCaps"][self.version]["SupportedISA"]:
+       defaultIsa = (9,0,0)
+       print("warning: ISA:", self.version, " is not supported; overriding with ", defaultIsa)
