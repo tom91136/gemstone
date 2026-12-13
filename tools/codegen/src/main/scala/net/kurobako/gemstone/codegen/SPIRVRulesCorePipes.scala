@@ -43,6 +43,44 @@ object SPIRVRulesCorePipes {
     "OpReservedWritePipe"
   )
 
+  private val readOnlyPipeOpcodes = Vector(
+    "OpReadPipe",
+    "OpReservedReadPipe",
+    "OpReserveReadPipePackets",
+    "OpCommitReadPipe",
+    "OpGroupReserveReadPipePackets",
+    "OpGroupCommitReadPipe"
+  )
+
+  private val writeOnlyPipeOpcodes = Vector(
+    "OpWritePipe",
+    "OpReservedWritePipe",
+    "OpReserveWritePipePackets",
+    "OpCommitWritePipe",
+    "OpGroupReserveWritePipePackets",
+    "OpGroupCommitWritePipe"
+  )
+
+  private val readWritePipeOpcodes = Vector("OpGetNumPipePackets", "OpGetMaxPipePackets")
+
+  private val reserveIdOpcodes = Vector(
+    "OpReservedReadPipe",
+    "OpReservedWritePipe",
+    "OpCommitReadPipe",
+    "OpCommitWritePipe",
+    "OpGroupCommitReadPipe",
+    "OpGroupCommitWritePipe",
+    "OpIsValidReserveId"
+  )
+
+  private val pipeType      = Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypePipe")))
+  private val reserveIdType = Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypeReserveId")))
+
+  private val readOnlyPipeQuote  = "Pipe must have a type of OpTypePipe with ReadOnly access qualifier."
+  private val writeOnlyPipeQuote = "Pipe must have a type of OpTypePipe with WriteOnly access qualifier."
+  private val readWritePipeQuote = "Pipe must have a type of OpTypePipe with ReadOnly or WriteOnly access qualifier."
+  private val reserveIdQuote     = "Reserve Id must have a type of OpTypeReserveId."
+
   private val unsignedIntegerResultOpcodes = Vector("OpGetNumPipePackets", "OpGetMaxPipePackets")
 
   private val pointerOpcodes = Vector("OpReadPipe", "OpWritePipe", "OpReservedReadPipe", "OpReservedWritePipe")
@@ -79,6 +117,10 @@ object SPIRVRulesCorePipes {
           )
         ) ++
         pointerOpcodes.map(opcode => rule(opcode, "Pointer", genericPointer, genericPointerQuote)) ++
+        readOnlyPipeOpcodes.map(opcode => rule(opcode, "Pipe", pipeType, readOnlyPipeQuote)) ++
+        writeOnlyPipeOpcodes.map(opcode => rule(opcode, "Pipe", pipeType, writeOnlyPipeQuote)) ++
+        readWritePipeOpcodes.map(opcode => rule(opcode, "Pipe", pipeType, readWritePipeQuote)) ++
+        reserveIdOpcodes.map(opcode => rule(opcode, "Reserve Id", reserveIdType, reserveIdQuote)) ++
         packetOpcodes.flatMap(opcode =>
           Vector(
             rule(opcode, "Packet Size", integerScalar32, packetSizeQuote),

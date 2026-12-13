@@ -106,7 +106,30 @@ object CoreRuleCases {
       breaks("Source", 4, "%wgfloatvar", "OpGroupAsyncCopy") ++
       breaks("Event", 7, "%one", "OpGroupAsyncCopy") ++
       breaks("EventsList", 2, "%one", "OpGroupWaitEvents") ++
-      breaks("Targets", 1, "%int", "OpGroupMemberDecorate")
+      breaks("Targets", 1, "%int", "OpGroupMemberDecorate") ++
+      breaks("Pipe", 2, "%one", "OpReadPipe", "OpWritePipe", "OpReservedReadPipe", "OpReservedWritePipe") ++
+      breaks(
+        "Pipe",
+        2,
+        "%one",
+        "OpReserveReadPipePackets",
+        "OpReserveWritePipePackets",
+        "OpGetNumPipePackets",
+        "OpGetMaxPipePackets"
+      ) ++
+      breaks("Pipe", 0, "%one", "OpCommitReadPipe", "OpCommitWritePipe") ++
+      breaks("Pipe", 3, "%one", "OpGroupReserveReadPipePackets", "OpGroupReserveWritePipePackets") ++
+      breaks("Pipe", 1, "%one", "OpGroupCommitReadPipe", "OpGroupCommitWritePipe") ++
+      breaks("ReserveId", 3, "%one", "OpReservedReadPipe", "OpReservedWritePipe") ++
+      breaks("ReserveId", 1, "%one", "OpCommitReadPipe", "OpCommitWritePipe") ++
+      breaks("ReserveId", 2, "%one", "OpGroupCommitReadPipe", "OpGroupCommitWritePipe", "OpIsValidReserveId") ++
+      breaks("WaitEvents", 4, "%one", "OpEnqueueMarker") ++
+      breaks("WaitEvents", 6, "%one", "OpEnqueueKernel") ++
+      breaks("RetEvent", 5, "%one", "OpEnqueueMarker") ++
+      breaks("RetEvent", 7, "%one", "OpEnqueueKernel") ++
+      breaks("Event", 0, "%one", "OpSetUserEventStatus", "OpCaptureEventProfilingInfo") ++
+      breaks("Event", 2, "%one", "OpIsValidEvent") ++
+      breaks("Value", 2, "%one", "OpCaptureEventProfilingInfo")
 
   val owned: Set[String] = Set(
     "OpTypeArray.Length",
@@ -280,6 +303,10 @@ class CoreRuleCoverageSuite extends Suite {
         |%event = OpTypeDeviceEvent
         |%evptr = OpTypePointer Private %event
         |%evvar = OpVariable %evptr Private
+        |%evval = OpUndef %event
+        |%char = OpTypeInt 8 0
+        |%cwchar = OpTypePointer CrossWorkgroup %char
+        |%cwcharval = OpUndef %cwchar
         |%nd = OpTypeStruct %int
         |%ndval = OpUndef %nd
         |%cwptr = OpTypePointer CrossWorkgroup %int
@@ -467,9 +494,11 @@ class CoreRuleCoverageSuite extends Suite {
         deviceTail
       ),
     "OpSetUserEventStatus" ->
-      Witness(deviceBase, "OpSetUserEventStatus", Vector("%evvar", "%one"), deviceTail),
+      Witness(deviceBase, "OpSetUserEventStatus", Vector("%evval", "%one"), deviceTail),
     "OpCaptureEventProfilingInfo" ->
-      Witness(deviceBase, "OpCaptureEventProfilingInfo", Vector("%evvar", "%one", "%cwval"), deviceTail),
+      Witness(deviceBase, "OpCaptureEventProfilingInfo", Vector("%evval", "%one", "%cwcharval"), deviceTail),
+    "OpIsValidEvent" ->
+      Witness(deviceBase, "OpIsValidEvent", Vector("%bool", "%v", "%evval"), deviceTail),
     "OpBuildNDRange" ->
       Witness(deviceBase, "OpBuildNDRange", Vector("%nd", "%r", "%one", "%one", "%one"), deviceTail),
     "OpGetKernelLocalSizeForSubgroupCount" ->

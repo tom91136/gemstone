@@ -23,17 +23,17 @@ object RuleTable {
     imageFetchGather_1 ++ imageSparse_0 ++ imageSparse_1 ++ imageSparse_2 ++ imageSparse_3 ++ coreTypeDeclarations ++
     coreAnnotation ++ coreModeSetting ++ coreDerivative ++ coreGeometryStreams ++ coreNamedBarrier ++
     coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++ corePipes_0 ++
-    corePipes_1 ++ corePipes_2 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++ coreDeviceEnqueue_1 ++
-    coreSubgroupDispatch ++ coreArrayLength ++ coreShaderDerivative ++ explicitLayout ++ l2Composite ++ l2Memory ++
-    l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
-    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
-    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
-    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
-    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
-    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
-    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
-    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
-    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18
+    corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++
+    coreDeviceEnqueue_1 ++ coreSubgroupDispatch ++ coreArrayLength ++ coreShaderDerivative ++ explicitLayout ++
+    l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++
+    l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++
+    l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++
+    extendedGlslOperands_1 ++ extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++
+    extendedGlslOperands_5 ++ extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++
+    extendedGlslOperands_9 ++ extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++
+    extendedOpenCL_4 ++ extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++
+    extendedOpenCL_9 ++ extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++
+    extendedOpenCL_14 ++ extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -7325,6 +7325,159 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedWritePipe: \"Pointer must have a type of OpTypePointer with Storage Class Generic.\""
     ),
     Rule(
+      "OpReadPipe.Pipe",
+      Rule.Target.Operand("OpReadPipe", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReadPipe: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
+    ),
+    Rule(
+      "OpReservedReadPipe.Pipe",
+      Rule.Target.Operand("OpReservedReadPipe", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedReadPipe: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
+    ),
+    Rule(
+      "OpReserveReadPipePackets.Pipe",
+      Rule.Target.Operand("OpReserveReadPipePackets", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReserveReadPipePackets: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
+    ),
+    Rule(
+      "OpCommitReadPipe.Pipe",
+      Rule.Target.Operand("OpCommitReadPipe", 0, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpCommitReadPipe: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
+    ),
+    Rule(
+      "OpGroupReserveReadPipePackets.Pipe",
+      Rule.Target.Operand("OpGroupReserveReadPipePackets", 3, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupReserveReadPipePackets: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
+    )
+  )
+
+  private def corePipes_1: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupCommitReadPipe.Pipe",
+      Rule.Target.Operand("OpGroupCommitReadPipe", 1, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupCommitReadPipe: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
+    ),
+    Rule(
+      "OpWritePipe.Pipe",
+      Rule.Target.Operand("OpWritePipe", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpWritePipe: \"Pipe must have a type of OpTypePipe with WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpReservedWritePipe.Pipe",
+      Rule.Target.Operand("OpReservedWritePipe", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedWritePipe: \"Pipe must have a type of OpTypePipe with WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpReserveWritePipePackets.Pipe",
+      Rule.Target.Operand("OpReserveWritePipePackets", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReserveWritePipePackets: \"Pipe must have a type of OpTypePipe with WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpCommitWritePipe.Pipe",
+      Rule.Target.Operand("OpCommitWritePipe", 0, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpCommitWritePipe: \"Pipe must have a type of OpTypePipe with WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpGroupReserveWritePipePackets.Pipe",
+      Rule.Target.Operand("OpGroupReserveWritePipePackets", 3, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupReserveWritePipePackets: \"Pipe must have a type of OpTypePipe with WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpGroupCommitWritePipe.Pipe",
+      Rule.Target.Operand("OpGroupCommitWritePipe", 1, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupCommitWritePipe: \"Pipe must have a type of OpTypePipe with WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpGetNumPipePackets.Pipe",
+      Rule.Target.Operand("OpGetNumPipePackets", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGetNumPipePackets: \"Pipe must have a type of OpTypePipe with ReadOnly or WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpGetMaxPipePackets.Pipe",
+      Rule.Target.Operand("OpGetMaxPipePackets", 2, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGetMaxPipePackets: \"Pipe must have a type of OpTypePipe with ReadOnly or WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpReservedReadPipe.ReserveId",
+      Rule.Target.Operand("OpReservedReadPipe", 3, "Reserve Id", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedReadPipe: \"Reserve Id must have a type of OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpReservedWritePipe.ReserveId",
+      Rule.Target.Operand("OpReservedWritePipe", 3, "Reserve Id", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedWritePipe: \"Reserve Id must have a type of OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpCommitReadPipe.ReserveId",
+      Rule.Target.Operand("OpCommitReadPipe", 1, "Reserve Id", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpCommitReadPipe: \"Reserve Id must have a type of OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpCommitWritePipe.ReserveId",
+      Rule.Target.Operand("OpCommitWritePipe", 1, "Reserve Id", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpCommitWritePipe: \"Reserve Id must have a type of OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpGroupCommitReadPipe.ReserveId",
+      Rule.Target.Operand("OpGroupCommitReadPipe", 2, "Reserve Id", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupCommitReadPipe: \"Reserve Id must have a type of OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpGroupCommitWritePipe.ReserveId",
+      Rule.Target.Operand("OpGroupCommitWritePipe", 2, "Reserve Id", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupCommitWritePipe: \"Reserve Id must have a type of OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpIsValidReserveId.ReserveId",
+      Rule.Target.Operand("OpIsValidReserveId", 2, "Reserve Id", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpIsValidReserveId: \"Reserve Id must have a type of OpTypeReserveId.\""
+    )
+  )
+
+  private def corePipes_2: Vec[Rule] = Vec(
+    Rule(
       "OpReadPipe.PacketSize",
       Rule.Target.Operand("OpReadPipe", 4, "Packet Size", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
@@ -7358,10 +7511,7 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedReadPipe: \"Packet Size must be a 32-bit integer type scalar that represents the size in bytes of each packet in the pipe.\""
-    )
-  )
-
-  private def corePipes_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpReservedReadPipe.PacketAlignment",
       Rule.Target.Operand("OpReservedReadPipe", 7, "Packet Alignment", OperandQuantifier.One),
@@ -7438,7 +7588,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpCommitWritePipe: \"Packet Alignment must be a 32-bit integer type scalar that represents the alignment in bytes of each packet in the pipe.\""
-    ),
+    )
+  )
+
+  private def corePipes_3: Vec[Rule] = Vec(
     Rule(
       "OpGetNumPipePackets.PacketSize",
       Rule.Target.Operand("OpGetNumPipePackets", 3, "Packet Size", OperandQuantifier.One),
@@ -7473,10 +7626,7 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupReserveReadPipePackets: \"Packet Size must be a 32-bit integer type scalar that represents the size in bytes of each packet in the pipe.\""
-    )
-  )
-
-  private def corePipes_2: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpGroupReserveReadPipePackets.PacketAlignment",
       Rule.Target.Operand("OpGroupReserveReadPipePackets", 6, "Packet Alignment", OperandQuantifier.One),
@@ -7553,7 +7703,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReserveWritePipePackets: \"Num Packets must be a 32-bit OpTypeInt which is treated as an unsigned value.\""
-    ),
+    )
+  )
+
+  private def corePipes_4: Vec[Rule] = Vec(
     Rule(
       "OpGroupReserveReadPipePackets.NumPackets",
       Rule.Target.Operand("OpGroupReserveReadPipePackets", 4, "Num Packets", OperandQuantifier.One),
@@ -7589,6 +7742,20 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueMarker: \"Num Events specifies the number of event objects in the wait list pointed to by Wait Events and must be a 32-bit integer type scalar, which is treated as an unsigned integer.\""
     ),
     Rule(
+      "OpEnqueueMarker.WaitEvents",
+      Rule.Target.Operand("OpEnqueueMarker", 4, "Wait Events", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueMarker: \"Wait Events specifies the list of wait event objects and must be a pointer to OpTypeDeviceEvent.\""
+    ),
+    Rule(
+      "OpEnqueueMarker.RetEvent",
+      Rule.Target.Operand("OpEnqueueMarker", 5, "Ret Event", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueMarker: \"It must have a type of OpTypePointer to OpTypeDeviceEvent.\""
+    ),
+    Rule(
       "OpEnqueueKernel.NumEvents",
       Rule.Target.Operand("OpEnqueueKernel", 5, "Num Events", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
@@ -7603,6 +7770,20 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Flags must be an integer type scalar.\""
     ),
     Rule(
+      "OpEnqueueKernel.WaitEvents",
+      Rule.Target.Operand("OpEnqueueKernel", 6, "Wait Events", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Wait Events specifies the list of wait event objects and must be a pointer to OpTypeDeviceEvent.\""
+    ),
+    Rule(
+      "OpEnqueueKernel.RetEvent",
+      Rule.Target.Operand("OpEnqueueKernel", 7, "Ret Event", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Ret Event must be a pointer to OpTypeDeviceEvent which gets implicitly retained by this instruction.\""
+    ),
+    Rule(
       "OpSetUserEventStatus.Status",
       Rule.Target.Operand("OpSetUserEventStatus", 1, "Status", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
@@ -7610,11 +7791,42 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpSetUserEventStatus: \"Status must have a type of 32-bit OpTypeInt treated as a signed integer.\""
     ),
     Rule(
+      "OpSetUserEventStatus.Event",
+      Rule.Target.Operand("OpSetUserEventStatus", 0, "Event", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpSetUserEventStatus: \"Event must have a type of OpTypeDeviceEvent that was produced by OpCreateUserEvent.\""
+    ),
+    Rule(
+      "OpIsValidEvent.Event",
+      Rule.Target.Operand("OpIsValidEvent", 2, "Event", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpIsValidEvent: \"Event must have a type of OpTypeDeviceEvent\""
+    ),
+    Rule(
+      "OpCaptureEventProfilingInfo.Event",
+      Rule.Target.Operand("OpCaptureEventProfilingInfo", 0, "Event", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpCaptureEventProfilingInfo: \"Event must have a type of OpTypeDeviceEvent that was produced by OpEnqueueKernel or OpEnqueueMarker.\""
+    ),
+    Rule(
       "OpCaptureEventProfilingInfo.ProfilingInfo",
       Rule.Target.Operand("OpCaptureEventProfilingInfo", 1, "Profiling Info", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpCaptureEventProfilingInfo: \"Profiling Info must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpCaptureEventProfilingInfo.Value",
+      Rule.Target.Operand("OpCaptureEventProfilingInfo", 2, "Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Pointer(Vec(5L), Vec.empty),
+        Predicate.TypeShape(TypeRef.OperandPointee(2), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpCaptureEventProfilingInfo: \"Value must be a pointer to a scalar 8-bit integer type in the CrossWorkgroup Storage Class.\""
     ),
     Rule(
       "OpBuildNDRange.LocalWorkSize",
@@ -7636,7 +7848,10 @@ object RuleTable {
       Predicate.Declares(Vec("OpFunction")),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Invoke must be an OpFunction whose OpTypeFunction operand has:\""
-    ),
+    )
+  )
+
+  private def coreDeviceEnqueue_1: Vec[Rule] = Vec(
     Rule(
       "OpGetKernelNDrangeSubGroupCount.Invoke",
       Rule.Target.Operand("OpGetKernelNDrangeSubGroupCount", 3, "Invoke", OperandQuantifier.One),
@@ -7692,10 +7907,7 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeSubGroupCount: \"Param Align is the alignment of Param and must be a 32-bit integer type scalar, which is treated as an unsigned integer.\""
-    )
-  )
-
-  private def coreDeviceEnqueue_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpGetKernelNDrangeMaxSubGroupSize.ParamSize",
       Rule.Target.Operand("OpGetKernelNDrangeMaxSubGroupSize", 5, "Param Size", OperandQuantifier.One),
