@@ -572,6 +572,11 @@ if(CONFORMANCE_BACKEND MATCHES "^(opencl|sycl|levelzero)$")
       DESTINATION "opencl-toolchain/bin/compiler" COMPONENT support)
     install(DIRECTORY "${conformance_opencl_toolchain}/lib/clang"
       DESTINATION "opencl-toolchain/lib" COMPONENT support)
+  elseif(EXISTS "/opt/llvm/bin/clang")
+    install(PROGRAMS /opt/llvm/bin/clang /opt/llvm/bin/llvm-link /opt/spirv-llvm-translator/bin/llvm-spirv
+      DESTINATION "opencl-toolchain/bin/compiler" COMPONENT support)
+    install(DIRECTORY /opt/llvm/lib/clang
+      DESTINATION "opencl-toolchain/bin/lib" COMPONENT support)
   endif()
 endif()
 

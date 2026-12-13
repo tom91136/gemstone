@@ -776,3 +776,38 @@ ENV NVHPC_ROOT="/opt/nvidia/hpc_sdk/Linux_x86_64/${NVHPC_VERSION}" \
     LD_LIBRARY_PATH="/opt/nvidia/hpc_sdk/Linux_x86_64/${NVHPC_VERSION}/compilers/lib"
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
+
+FROM llvm AS spirv-llvm-translator
+RUN mkdir -p /opt/llvm \
+    && tar -xJf /tmp/llvm.tar.xz --strip-components=1 -C /opt/llvm
+ARG SPIRV_LLVM_TRANSLATOR_RELEASE
+ARG SPIRV_LLVM_TRANSLATOR_SHA256
+ARG SPIRV_HEADERS_COMMIT
+ARG SPIRV_HEADERS_SHA256
+RUN apt-install zlib1g-dev libzstd-dev \
+    && curl -fsSL --retry 3 "https://github.com/KhronosGroup/SPIRV-LLVM-Translator/archive/refs/tags/v${SPIRV_LLVM_TRANSLATOR_RELEASE}.tar.gz" \
+       -o /tmp/translator.tar.gz \
+    && echo "${SPIRV_LLVM_TRANSLATOR_SHA256}  /tmp/translator.tar.gz" | sha256sum --check --strict \
+    && curl -fsSL --retry 3 "https://github.com/KhronosGroup/SPIRV-Headers/archive/${SPIRV_HEADERS_COMMIT}.tar.gz" \
+       -o /tmp/spirv-headers.tar.gz \
+    && echo "${SPIRV_HEADERS_SHA256}  /tmp/spirv-headers.tar.gz" | sha256sum --check --strict \
+    && mkdir /tmp/translator /tmp/spirv-headers \
+    && tar -xzf /tmp/translator.tar.gz --strip-components=1 -C /tmp/translator \
+    && tar -xzf /tmp/spirv-headers.tar.gz --strip-components=1 -C /tmp/spirv-headers \
+    && cmake -S /tmp/translator -B /tmp/translator-build -G Ninja \
+       -DCMAKE_BUILD_TYPE=Release \
+       -DCMAKE_C_COMPILER=/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/llvm/bin/clang++ \
+       -DLLVM_DIR=/opt/llvm/lib/cmake/llvm \
+       -DLLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR=/tmp/spirv-headers \
+       -DLLVM_SPIRV_INCLUDE_TESTS=OFF -DLLVM_LINK_LLVM_DYLIB=OFF \
+    && cmake --build /tmp/translator-build --target llvm-spirv --parallel "$(nproc)" \
+    && mkdir -p /opt/spirv-llvm-translator/bin /opt/llvm-link/bin \
+    && install -m755 /tmp/translator-build/tools/llvm-spirv/llvm-spirv /opt/spirv-llvm-translator/bin/llvm-spirv \
+    && install -m755 /opt/llvm/bin/llvm-link /opt/llvm-link/bin/llvm-link
+
+FROM opencl-base AS toolchain-opencl-aarch64
+ARG LLVM_VERSION
+COPY --from=llvm /llvm/usr/lib/llvm-${LLVM_VERSION}/bin/clang /opt/llvm/bin/clang
+COPY --from=llvm /llvm/usr/lib/llvm-${LLVM_VERSION}/lib/clang /opt/llvm/lib/clang
+COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/llvm/bin/llvm-link
+COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/spirv-llvm-translator/bin/llvm-spirv
