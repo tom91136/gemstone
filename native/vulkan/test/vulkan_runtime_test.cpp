@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
-#include <filesystem>
 #include <initializer_list>
 #include <iterator>
 #include <map>
@@ -17,8 +16,6 @@
 #include <utility>
 #include <vector>
 
-#include <link.h>
-
 #include <aspartame/array.hpp>
 #include <aspartame/vector.hpp>
 #include <catch2/catch_test_macros.hpp>
@@ -27,6 +24,7 @@
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_image_formats.hpp"
 #include <gemstone/command_queue.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
@@ -156,11 +154,6 @@ void allocateDescriptors(DescriptorState &state, VkDescriptorSet set, VkDescript
                         .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
                         .pImmutableSamplers = nullptr});
   state.sets.try_emplace(set, bindings);
-}
-int collectVulkanLibraries(dl_phdr_info *info, size_t, void *data) {
-  if (info->dlpi_name && std::strstr(info->dlpi_name, "libvulkan.so"))
-    static_cast<std::vector<std::string> *>(data)->emplace_back(info->dlpi_name);
-  return 0;
 }
 } // namespace
 
@@ -632,7 +625,8 @@ TEST_CASE("Vulkan instance creation is self contained") {
   }
 
   std::vector<std::string> vulkanLibraries;
-  dl_iterate_phdr(collectVulkanLibraries, &vulkanLibraries);
+  for (const auto &image : gemstone::platform::loadedImages())
+    if (image.contains("libvulkan")) vulkanLibraries.push_back(image);
   for (const auto &library : vulkanLibraries)
     INFO(library);
   REQUIRE(vulkanLibraries.size() == 1);
@@ -1539,7 +1533,7 @@ TEST_CASE("Vulkan asynchronous execution failure wakes fence and idle waits") {
 
 TEST_CASE("Vulkan submissions without waits start no covering workers") {
   TestDevice const runtime;
-  const auto threads = [] { return std::distance(std::filesystem::directory_iterator("/proc/self/task"), {}); };
+  const auto threads = [] { return gemstone_test::processThreadCount(); };
   const auto before = threads();
   VkSubmitInfo submit{};
   submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;

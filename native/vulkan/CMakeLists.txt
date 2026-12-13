@@ -71,4 +71,6 @@ if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_L
 endif()
 set_source_files_properties(src/host_allocator.cpp PROPERTIES
   COMPILE_DEFINITIONS GEMSTONE_VULKAN_HOST_IMPLEMENTATION)
-target_link_options(gemstone_vulkan PRIVATE -Wl,-Bsymbolic-functions)
+if(NOT APPLE)
+  target_link_options(gemstone_vulkan PRIVATE -Wl,-Bsymbolic-functions)
+endif()

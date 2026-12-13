@@ -8,8 +8,10 @@
   #include <cstddef>
   #include <new>
 
+  #include <gemstone/export.h>
+
   // the redeclarations are deliberate; spelling them via a macro keeps them out of readability-redundant-declaration
-  #define GEMSTONE_VULKAN_REDIRECT(label, ...) __VA_ARGS__ asm(label)
+  #define GEMSTONE_VULKAN_REDIRECT(label, ...) __VA_ARGS__ asm(GEMSTONE_ASM_PREFIX label)
 
 GEMSTONE_VULKAN_REDIRECT("gemstone_vulkan_host_new", void *operator new(size_t));
 GEMSTONE_VULKAN_REDIRECT("gemstone_vulkan_host_new", void *operator new[](size_t));

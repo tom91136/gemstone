@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vector>
 
 #include <fcntl.h>
 #include <libproc.h>
@@ -175,6 +176,14 @@ size_t threadCount() {
   if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS) return 0;
   vm_deallocate(mach_task_self(), reinterpret_cast<vm_address_t>(threads), count * sizeof(thread_t));
   return count;
+}
+
+std::vector<std::string> loadedImages() {
+  std::vector<std::string> images;
+  const uint32_t count = _dyld_image_count();
+  for (uint32_t index = 0; index < count; ++index)
+    if (const char *name = _dyld_get_image_name(index)) images.emplace_back(name);
+  return images;
 }
 
 } // namespace gemstone::platform

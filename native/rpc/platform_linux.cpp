@@ -11,8 +11,10 @@
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <vector>
 
 #include <dirent.h>
+#include <link.h>
 #include <unistd.h>
 
 #include "gemstone/platform.hpp"
@@ -187,6 +189,17 @@ size_t threadCount() {
   while (const auto *entry = readdir(directory.get()))
     if (entry->d_name[0] != '.') ++count;
   return count;
+}
+
+std::vector<std::string> loadedImages() {
+  std::vector<std::string> images;
+  dl_iterate_phdr(
+      [](dl_phdr_info *info, size_t, void *data) {
+        if (info->dlpi_name && *info->dlpi_name) static_cast<std::vector<std::string> *>(data)->emplace_back(info->dlpi_name);
+        return 0;
+      },
+      &images);
+  return images;
 }
 
 } // namespace gemstone::platform

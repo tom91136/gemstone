@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 namespace gemstone::platform {
 
@@ -27,5 +28,6 @@ int createStreamSocket(int family);
 void configureSocket(int socket);
 ptrdiff_t sendNoSignal(int socket, const void *data, size_t size);
 size_t threadCount();
+std::vector<std::string> loadedImages();
 
 } // namespace gemstone::platform
