@@ -2974,8 +2974,13 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void 
     module->managedVariables.push_back({name, host});
   }
   if (!ensureModuleLoaded(module, currentDevice)) {
+    std::string error;
+    {
+      std::scoped_lock const guard(module->lock);
+      error = module->error;
+    }
     std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: %s\n", name,
-                 module->error.empty() ? "module load failed" : module->error.c_str());
+                 error.empty() ? "module load failed" : error.c_str());
     return;
   }
   {
