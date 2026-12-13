@@ -1054,7 +1054,7 @@ object Architecture {
 
   private val radeonViiScalar = Source.Probed(
     "chain_sload, dependent s_load chain over a 2 KiB constant working set, 16 unrolled hops per back-edge, min of " +
-      "five launches of 1024 and 2048 hops (lane T421's probe, 2026-12-12)",
+      "five launches of 1024 and 2048 hops (2026-12-12)",
     "AMD Radeon VII, gfx906",
     "amdgpu, Linux 7.3.8",
     "HIP 7.1.52802, clang 20.0.0.rocm"
@@ -1427,7 +1427,7 @@ object Architecture {
 
   private val gfx1036Scalar = Source.Probed(
     "dependent s_load chain over a 2 KiB constant working set, 16 unrolled hops per back-edge, min of five launches " +
-      "(lane T421's chain_sload probe, 2026-12-12)",
+      "(2026-12-12)",
     "Ryzen 9 9950X3D integrated GPU, gfx1036, one WGP",
     "amdgpu, ROCm 7.2 runtime",
     "HIP 7.2 hipcc"
@@ -1571,7 +1571,7 @@ object Architecture {
 
   private val rx5500Scalar = Source.Probed(
     "chain_sload, dependent s_load chain over a 2 KiB constant working set, 16 unrolled hops per back-edge, min of " +
-      "five launches of 1024 and 2048 hops (lane T421's probe, 2026-12-12)",
+      "five launches of 1024 and 2048 hops (2026-12-12)",
     "AMD Radeon RX 5500 XT, gfx1012",
     "amdgpu, Linux 7.3.8",
     "HIP 7.1.52802, clang 20.0.0.rocm"
