@@ -35,7 +35,7 @@ object Transport {
 
   /** A host path as a rooted URI path: '/' separators, one leading slash. */
   private def uriPath(path: Path): String = {
-    val text = path.toAbsolutePath.toString.replace(java.io.File.separatorChar, '/')
+    val text = path.toString.replace(java.io.File.separatorChar, '/')
     if (text.startsWith("/")) text else s"/$text"
   }
 
