@@ -12,6 +12,13 @@ set(opencl_cts_categories
   ${CONFORMANCE_OPENCL_RELEASE_CATEGORIES})
 FetchContent_MakeAvailable(opencl_cts opencl_headers opencl_spirv_headers)
 
+set(opencl_compat_include "${CMAKE_CURRENT_BINARY_DIR}/opencl-compat")
+file(MAKE_DIRECTORY "${opencl_compat_include}/OpenCL")
+foreach(header IN ITEMS cl.h cl_ext.h cl_platform.h opencl.h)
+  file(WRITE "${opencl_compat_include}/OpenCL/${header}" "#include <CL/${header}>\n")
+endforeach()
+include_directories(SYSTEM "${opencl_compat_include}")
+
 set(staged_source "${CMAKE_CURRENT_BINARY_DIR}/source")
 set(staging "${staged_source}.staging")
 stage_source("${opencl_cts_SOURCE_DIR}" "${staging}")

@@ -42,6 +42,8 @@ endfunction()
 if(CONFORMANCE_BACKEND STREQUAL "opencl")
   target_compile_definitions(unified PRIVATE UNIFIED_API_OPENCL=1)
   find_package(OpenCL REQUIRED)
+  FetchContent_MakeAvailable(opencl_headers)
+  target_include_directories(unified SYSTEM PRIVATE "${opencl_headers_SOURCE_DIR}")
   target_sources(unified PRIVATE src/opencl/runtime.cpp src/opencl/features.cpp src/opencl/images.cpp src/opencl/pipes.cpp src/opencl/device_enqueue.cpp src/opencl/memory.cpp src/opencl/instructions.cpp src/opencl/vendor.cpp src/opencl/struct_alignment.cpp)
   target_link_libraries(unified PRIVATE OpenCL::OpenCL)
 
