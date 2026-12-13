@@ -67,4 +67,43 @@ class VMMemorySuite extends Suite {
     offsets.foreach(offset => LittleEndian.write(0x12345678L, expected, offset.toInt, 4))
     assertEquals(memory.bytes(region), Vec.from(expected))
   }
+
+  test("a workgroup access wraps its offset at 32 bits") {
+    val memory = RegionMemory()
+    val out    = memory.allocate(4L)
+    val module = spv"""
+      ${openCLWith("OpCapability GenericPointer")}
+      OpEntryPoint Kernel %main "wrapping"
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %ulong = OpTypeInt 64 0
+      %uint_0 = OpConstant %uint 0
+      %uint_2 = OpConstant %uint 2
+      %uint_3 = OpConstant %uint 3
+      %uint_7 = OpConstant %uint 7
+      %uint_4294967294 = OpConstant %uint 4294967294
+      %tile_t = OpTypeArray %uint %uint_3
+      %tile_ptr = OpTypePointer Workgroup %tile_t
+      %shared_ptr = OpTypePointer Workgroup %uint
+      %generic_ptr = OpTypePointer Generic %uint
+      %out_ptr = OpTypePointer CrossWorkgroup %uint
+      %fn = OpTypeFunction %void %out_ptr
+      %tile = OpVariable %tile_ptr Workgroup
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %out_ptr
+      %entry = OpLabel
+      %first = OpAccessChain %shared_ptr %tile %uint_0
+      OpStore %first %uint_7
+      %generic = OpPtrCastToGeneric %generic_ptr %first
+      %base = OpPtrAccessChain %generic_ptr %generic %uint_2
+      %index = OpUConvert %ulong %uint_4294967294
+      %target = OpPtrAccessChain %generic_ptr %base %index
+      %value = OpLoad %uint %target
+      OpStore %out %value
+      OpReturn
+      OpFunctionEnd
+    """
+    assertEquals(run(module, "wrapping", memory, Vec(buffer(out))), Right(()))
+    assertEquals(words(memory, out, 0, 1), Vec(7L))
+  }
 }
