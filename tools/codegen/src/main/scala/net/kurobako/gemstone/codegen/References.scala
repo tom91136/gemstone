@@ -591,55 +591,59 @@ object References {
   }
 
   def spirvTools(cache: Path, output: Path, offline: Boolean): Path = {
-    val platform         = spirvToolsPlatform
-    val install          = cache.resolve("spirv-tools")
-    val bin              = install.resolve("bin")
-    val stamp            = install.resolve("VERSION")
-    val executables      = Vector("spirv-val", "spirv-as", "spirv-dis", "spirv-reduce")
-    val expected         = s"v$SpirvToolsVersion $platform"
-    def current: Boolean =
-      Files.isRegularFile(stamp) &&
-        Files.readString(stamp).trim == expected &&
-        executables.forall(name => Files.isExecutable(bin.resolve(name)))
-    if (!current) {
-      val sources = prepare(SPIRVTools, cache, output, offline)
-      val build   = output.resolve(s"spirv-tools-build-v$SpirvToolsVersion-$platform")
-      if (!Files.isRegularFile(build.resolve("CMakeCache.txt")))
-        run(
-          Vector(
-            "cmake",
-            "-S",
-            s"${sources.resolve("source")}",
-            "-B",
-            s"$build",
-            "-DCMAKE_BUILD_TYPE=Release",
-            "-DSPIRV_SKIP_TESTS=ON",
-            "-DSPIRV_WERROR=OFF",
-            s"-DSPIRV-Headers_SOURCE_DIR=${sources.resolve("headers")}"
-          )
-        )
-      run(
-        Vector("cmake", "--build", s"$build", "--target") ++ executables ++
-          Vector("--parallel", parallelism.toString)
-      )
+    val install = cache.resolve("spirv-tools")
+    val bin     = install.resolve("bin")
+    spirvToolsPlatform.fold {
       Files.createDirectories(bin)
-      executables.foreach { name =>
-        val target = bin.resolve(name)
-        Files.copy(build.resolve(s"tools/$name"), target, StandardCopyOption.REPLACE_EXISTING)
-        require(target.toFile.setExecutable(true), s"cannot mark $target executable")
+      bin
+    } { platform =>
+      val stamp            = install.resolve("VERSION")
+      val executables      = Vector("spirv-val", "spirv-as", "spirv-dis", "spirv-reduce")
+      val expected         = s"v$SpirvToolsVersion $platform"
+      def current: Boolean =
+        Files.isRegularFile(stamp) &&
+          Files.readString(stamp).trim == expected &&
+          executables.forall(name => Files.isExecutable(bin.resolve(name)))
+      if (!current) {
+        val sources = prepare(SPIRVTools, cache, output, offline)
+        val build   = output.resolve(s"spirv-tools-build-v$SpirvToolsVersion-$platform")
+        if (!Files.isRegularFile(build.resolve("CMakeCache.txt")))
+          run(
+            Vector(
+              "cmake",
+              "-S",
+              s"${sources.resolve("source")}",
+              "-B",
+              s"$build",
+              "-DCMAKE_BUILD_TYPE=Release",
+              "-DSPIRV_SKIP_TESTS=ON",
+              "-DSPIRV_WERROR=OFF",
+              s"-DSPIRV-Headers_SOURCE_DIR=${sources.resolve("headers")}"
+            )
+          )
+        run(
+          Vector("cmake", "--build", s"$build", "--target") ++ executables ++
+            Vector("--parallel", parallelism.toString)
+        )
+        Files.createDirectories(bin)
+        executables.foreach { name =>
+          val target = bin.resolve(name)
+          Files.copy(build.resolve(s"tools/$name"), target, StandardCopyOption.REPLACE_EXISTING)
+          require(target.toFile.setExecutable(true), s"cannot mark $target executable")
+        }
+        Files.writeString(stamp, s"$expected\n")
       }
-      Files.writeString(stamp, s"$expected\n")
+      bin
     }
-    bin
   }
 
-  private def spirvToolsPlatform: String = {
+  private def spirvToolsPlatform: Option[String] = {
     val os           = System.getProperty("os.name", "").toLowerCase(java.util.Locale.ROOT)
     val architecture = System.getProperty("os.arch", "").toLowerCase(java.util.Locale.ROOT)
     val system       =
       if (os.contains("mac")) "macos"
       else if (os.contains("linux")) "linux"
-      else os
+      else os.takeWhile(_ != ' ')
     val machine = architecture match {
       case "amd64" | "x86_64"  => "x86_64"
       case "aarch64" | "arm64" => "aarch64"
@@ -647,11 +651,7 @@ object References {
     }
     val platform  = s"$system-$machine"
     val supported = Vector("linux-x86_64", "linux-aarch64", "macos-aarch64")
-    if (!supported.contains(platform))
-      throw IllegalArgumentException(
-        s"SPIRV-Tools $SpirvToolsVersion is not pinned for '$platform'; pinned platforms: ${supported.mkString(", ")}"
-      )
-    platform
+    Option.when(supported.contains(platform))(platform)
   }
 
   private def run(command: Vector[String]): Unit = {
