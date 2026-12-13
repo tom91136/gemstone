@@ -124,7 +124,7 @@ category:ValueEnum	*	L1 checks each enumerant value capability, extension and ve
 category:BitEnum	*	L1 checks each enumerant value capability, extension and version; the parameter kinds are walked with the operand
 kind:IdRef	*	an id operand's type constraints are stated per instruction
 category:Composite	*	checked component by component; its id components are constrained per instruction
-set:GLSL.std.450	*	the plan's V3c open questions list the GLSL.std.450 rules not transcribed
+set:GLSL.std.450	*	IMix was removed from the set by the specification (Appendix A, Bug 15452), which states no operand rules for it
 set:OpenCL.std	*	the plan's open questions record that the OpenCL.std operand rules are not transcribed
 opcode:OpSelectionMerge	SelectionControl	SPIR-V 1.6 rev 8, section 3.2.21 Selection Control: the mask can combine any bits, so Flatten with DontFlatten is not excluded
 opcode:OpFunction	FunctionControl	SPIR-V 1.6 rev 8, section 3.2.23 Function Control: the table states no restriction on combining Inline with DontInline

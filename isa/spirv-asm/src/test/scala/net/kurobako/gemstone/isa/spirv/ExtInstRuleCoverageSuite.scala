@@ -1,0 +1,498 @@
+package net.kurobako.gemstone.isa.spirv
+
+import assembly.*
+import net.kurobako.gemstone.isa.*
+import net.kurobako.gemstone.testing.*
+
+object ExtInstRuleCases {
+
+  final case class Witness(prefix: String, operands: Vector[String], suffix: String) {
+    def text(values: Vector[String]): String =
+      s"$prefix${values(1)} = OpExtInst ${values(0)} ${values(2)} ${values(3)} " +
+        s"${values.drop(4).mkString(" ")}$suffix"
+  }
+
+  final case class Case(
+      witness: String,
+      changes: Vector[(Int, String)],
+      expected: Vector[String],
+      environment: Validation.Environment = Validation.Environment.VulkanCompute
+  )
+
+  private val suffix = "\nOpReturn\nOpFunctionEnd\n"
+
+  private val glslBase =
+    """%void = OpTypeVoid
+      |%fn = OpTypeFunction %void
+      |%int = OpTypeInt 32 0
+      |%long = OpTypeInt 64 0
+      |%float = OpTypeFloat 32
+      |%double = OpTypeFloat 64
+      |%v2int = OpTypeVector %int 2
+      |%v4int = OpTypeVector %int 4
+      |%v2float = OpTypeVector %float 2
+      |%v3float = OpTypeVector %float 3
+      |%v4float = OpTypeVector %float 4
+      |%v2double = OpTypeVector %double 2
+      |%v2dval = OpUndef %v2double
+      |%mat = OpTypeMatrix %v4float 4
+      |%mat24 = OpTypeMatrix %v2float 4
+      |%struct2 = OpTypeStruct %float %float
+      |%struct2i = OpTypeStruct %float %int
+      |%struct2l = OpTypeStruct %float %long
+      |%struct2vi = OpTypeStruct %float %v2int
+      |%fptr = OpTypePointer Function %float
+      |%iptr = OpTypePointer Function %int
+      |%lptr = OpTypePointer Function %long
+      |%v2iptr = OpTypePointer Function %v2int
+      |%inptr = OpTypePointer Input %float
+      |%indptr = OpTypePointer Input %double
+      |%iniptr = OpTypePointer Input %int
+      |%invecptr = OpTypePointer Input %v4float
+      |%one = OpConstant %int 1
+      |%lone = OpConstant %long 1
+      |%fval = OpConstant %float 1.0
+      |%dval = OpConstant %double 1.0
+      |%v2ival = OpUndef %v2int
+      |%v4ival = OpUndef %v4int
+      |%v2fval = OpUndef %v2float
+      |%v3fval = OpUndef %v3float
+      |%v4fval = OpUndef %v4float
+      |%matval = OpUndef %mat
+      |%mat24val = OpUndef %mat24
+      |%fptrval = OpUndef %fptr
+      |%iptrval = OpUndef %iptr
+      |%lptrval = OpUndef %lptr
+      |%v2iptrval = OpUndef %v2iptr
+      |%inptrval = OpUndef %inptr
+      |%indptrval = OpUndef %indptr
+      |%iniptrval = OpUndef %iniptr
+      |%invecptrval = OpUndef %invecptr
+      |""".stripMargin
+
+  private val glslPrefix =
+    s"""%glsl = OpExtInstImport "GLSL.std.450"
+       |$glslBase%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |""".stripMargin
+
+  private def glsl(resultType: String, instruction: String, operands: String*): Witness =
+    Witness(glslPrefix, Vector(resultType, "%r", "%glsl", instruction) ++ operands, suffix)
+
+  private[spirv] val witnesses: Map[String, Witness] = {
+    val unary =
+      Vector("Round", "RoundEven", "Trunc", "FSign", "Floor", "Ceil", "Fract", "InverseSqrt", "Normalize") ++
+        Vector(
+          "Radians",
+          "Degrees",
+          "Sin",
+          "Cos",
+          "Tan",
+          "Asin",
+          "Acos",
+          "Atan",
+          "Sinh",
+          "Cosh",
+          "Tanh",
+          "Asinh",
+          "Acosh",
+          "Atanh",
+          "Exp",
+          "Log",
+          "Exp2",
+          "Log2"
+        )
+    val binary16 = Vector("Atan2", "Pow")
+    val operands = Vector(
+      "FMin"        -> Vector("x", "y"),
+      "FMax"        -> Vector("x", "y"),
+      "NMin"        -> Vector("x", "y"),
+      "NMax"        -> Vector("x", "y"),
+      "FMix"        -> Vector("x", "y", "a"),
+      "SmoothStep"  -> Vector("edge0", "edge1", "x"),
+      "Fma"         -> Vector("a", "b", "c"),
+      "NClamp"      -> Vector("x", "minVal", "maxVal"),
+      "Reflect"     -> Vector("I", "N"),
+      "FaceForward" -> Vector("N", "I", "Nref")
+    )
+    val existing = Map(
+      "FAbs"             -> glsl("%float", "FAbs", "%fval"),
+      "SAbs"             -> glsl("%int", "SAbs", "%one"),
+      "Sqrt"             -> glsl("%float", "Sqrt", "%fval"),
+      "PackSnorm4x8"     -> glsl("%int", "PackSnorm4x8", "%v4fval"),
+      "UnpackDouble2x32" -> glsl("%v2int", "UnpackDouble2x32", "%dval"),
+      "FClamp"           -> glsl("%float", "FClamp", "%fval", "%fval", "%fval"),
+      "Step"             -> glsl("%float", "Step", "%fval", "%fval")
+    )
+    existing ++
+      unary.map(name => name -> glsl("%float", name, "%fval")).toMap ++
+      binary16.map(name => name -> glsl("%float", name, "%fval", "%fval")).toMap ++
+      operands.map((name, names) => name -> glsl("%float", name, names.map(_ => "%fval")*)).toMap ++ Map(
+        "Round.vector"                 -> glsl("%v4float", "Round", "%v4fval"),
+        "Radians.vector"               -> glsl("%v4float", "Radians", "%v4fval"),
+        "Cross"                        -> glsl("%v3float", "Cross", "%v3fval", "%v3fval"),
+        "Refract"                      -> glsl("%v4float", "Refract", "%v4fval", "%v4fval", "%fval"),
+        "Refract.scalar"               -> glsl("%float", "Refract", "%fval", "%fval", "%fval"),
+        "Length"                       -> glsl("%float", "Length", "%v4fval"),
+        "Distance"                     -> glsl("%float", "Distance", "%v4fval", "%v4fval"),
+        "Determinant"                  -> glsl("%float", "Determinant", "%matval"),
+        "MatrixInverse"                -> glsl("%mat", "MatrixInverse", "%matval"),
+        "Modf"                         -> glsl("%float", "Modf", "%fval", "%fptrval"),
+        "ModfStruct"                   -> glsl("%struct2", "ModfStruct", "%fval"),
+        "Frexp"                        -> glsl("%float", "Frexp", "%fval", "%iptrval"),
+        "FrexpStruct"                  -> glsl("%struct2i", "FrexpStruct", "%fval"),
+        "Ldexp"                        -> glsl("%float", "Ldexp", "%fval", "%one"),
+        "PackUnorm4x8"                 -> glsl("%int", "PackUnorm4x8", "%v4fval"),
+        "PackSnorm2x16"                -> glsl("%int", "PackSnorm2x16", "%v2fval"),
+        "PackUnorm2x16"                -> glsl("%int", "PackUnorm2x16", "%v2fval"),
+        "PackHalf2x16"                 -> glsl("%int", "PackHalf2x16", "%v2fval"),
+        "PackDouble2x32"               -> glsl("%double", "PackDouble2x32", "%v2ival"),
+        "UnpackSnorm2x16"              -> glsl("%v2float", "UnpackSnorm2x16", "%one"),
+        "UnpackUnorm2x16"              -> glsl("%v2float", "UnpackUnorm2x16", "%one"),
+        "UnpackHalf2x16"               -> glsl("%v2float", "UnpackHalf2x16", "%one"),
+        "UnpackSnorm4x8"               -> glsl("%v4float", "UnpackSnorm4x8", "%one"),
+        "UnpackUnorm4x8"               -> glsl("%v4float", "UnpackUnorm4x8", "%one"),
+        "SSign"                        -> glsl("%int", "SSign", "%one"),
+        "FindILsb"                     -> glsl("%int", "FindILsb", "%one"),
+        "FindSMsb"                     -> glsl("%int", "FindSMsb", "%one"),
+        "FindUMsb"                     -> glsl("%int", "FindUMsb", "%one"),
+        "SSign.vector"                 -> glsl("%v2int", "SSign", "%v2ival"),
+        "UMin"                         -> glsl("%int", "UMin", "%one", "%one"),
+        "SMin"                         -> glsl("%int", "SMin", "%one", "%one"),
+        "UMax"                         -> glsl("%int", "UMax", "%one", "%one"),
+        "SMax"                         -> glsl("%int", "SMax", "%one", "%one"),
+        "UClamp"                       -> glsl("%int", "UClamp", "%one", "%one", "%one"),
+        "SClamp"                       -> glsl("%int", "SClamp", "%one", "%one", "%one"),
+        "InterpolateAtCentroid"        -> glsl("%float", "InterpolateAtCentroid", "%inptrval"),
+        "InterpolateAtSample"          -> glsl("%float", "InterpolateAtSample", "%inptrval", "%one"),
+        "InterpolateAtOffset"          -> glsl("%float", "InterpolateAtOffset", "%inptrval", "%v2fval"),
+        "InterpolateAtCentroid.vector" -> glsl("%v4float", "InterpolateAtCentroid", "%invecptrval")
+      )
+  }
+
+  private def rule(instruction: String, operand: String, detail: String = "Type"): String =
+    s"GLSL.std.450.$instruction.$operand.$detail"
+
+  private def broken(instruction: String, operand: String, index: Int, breaking: String): Case =
+    Case(instruction, Vector(index -> breaking), Vector(rule(instruction, operand)))
+
+  private[spirv] val cases: Vector[Case] = {
+    val floatUnary =
+      Vector("Round", "RoundEven", "Trunc", "FSign", "Floor", "Ceil", "Fract", "InverseSqrt", "Normalize")
+    val float16Unary = Vector(
+      "Radians" -> "degrees",
+      "Degrees" -> "radians",
+      "Sin"     -> "x",
+      "Cos"     -> "x",
+      "Tan"     -> "x",
+      "Asin"    -> "x",
+      "Acos"    -> "x",
+      "Atan"    -> "y_over_x",
+      "Sinh"    -> "x",
+      "Cosh"    -> "x",
+      "Tanh"    -> "x",
+      "Asinh"   -> "x",
+      "Acosh"   -> "x",
+      "Atanh"   -> "x",
+      "Exp"     -> "x",
+      "Log"     -> "x",
+      "Exp2"    -> "x",
+      "Log2"    -> "x"
+    )
+    val float16Binary = Vector(("Atan2", "y", "x"), ("Pow", "x", "y"))
+    val operands      = Vector(
+      "FMin"        -> Vector("x", "y"),
+      "FMax"        -> Vector("x", "y"),
+      "NMin"        -> Vector("x", "y"),
+      "NMax"        -> Vector("x", "y"),
+      "FMix"        -> Vector("x", "y", "a"),
+      "SmoothStep"  -> Vector("edge0", "edge1", "x"),
+      "Fma"         -> Vector("a", "b", "c"),
+      "NClamp"      -> Vector("x", "minVal", "maxVal"),
+      "Reflect"     -> Vector("I", "N"),
+      "FaceForward" -> Vector("N", "I", "Nref")
+    )
+    val existing = Vector(
+      Case("FAbs", Vector(4 -> "%one"), Vector(rule("FAbs", "x", "Component"), rule("FAbs", "x", "SameType"))),
+      Case("FAbs", Vector(4 -> "%v2fval"), Vector(rule("FAbs", "x", "SameType"))),
+      Case("SAbs", Vector(0 -> "%float"), Vector(rule("SAbs", "ResultType", "Integer"))),
+      Case("SAbs", Vector(4 -> "%fval"), Vector(rule("SAbs", "x", "Integer"))),
+      Case("SAbs", Vector(4 -> "%lone"), Vector(rule("SAbs", "x", "SameShape"))),
+      Case("Sqrt", Vector(4 -> "%one"), Vector(rule("Sqrt", "x", "Component"), rule("Sqrt", "x", "SameType"))),
+      Case("Sqrt", Vector(4 -> "%v2fval"), Vector(rule("Sqrt", "x", "SameType"))),
+      Case("PackSnorm4x8", Vector(4 -> "%v2fval"), Vector(rule("PackSnorm4x8", "v", "Components"))),
+      Case("PackSnorm4x8", Vector(0 -> "%long"), Vector(rule("PackSnorm4x8", "ResultType", "ResultType"))),
+      Case("UnpackDouble2x32", Vector(0 -> "%v4int"), Vector(rule("UnpackDouble2x32", "ResultType", "ResultType"))),
+      Case("FClamp", Vector(4 -> "%one"), Vector(rule("FClamp", "x"))),
+      Case("FClamp", Vector(5 -> "%one"), Vector(rule("FClamp", "minVal"))),
+      Case("FClamp", Vector(6 -> "%one"), Vector(rule("FClamp", "maxVal"))),
+      Case("Step", Vector(4 -> "%one"), Vector(rule("Step", "edge"))),
+      Case("Step", Vector(5 -> "%one"), Vector(rule("Step", "x")))
+    )
+    existing ++
+      floatUnary.map(name => broken(name, "x", 4, "%one")) ++
+      float16Unary.map((name, operand) => broken(name, operand, 4, "%dval")) ++
+      float16Binary.flatMap { (name, first, second) =>
+        Vector(broken(name, first, 4, "%one"), broken(name, second, 5, "%one"))
+      } ++
+      operands.flatMap { (name, names) =>
+        names.zipWithIndex.map((operand, index) => broken(name, operand, 4 + index, "%one"))
+      } ++ Vector(
+        Case("Round.vector", Vector(4 -> "%one"), Vector(rule("Round", "x"))),
+        Case("Round.vector", Vector(4 -> "%v2fval"), Vector(rule("Round", "x"))),
+        Case("Radians.vector", Vector(4 -> "%dval"), Vector(rule("Radians", "degrees"))),
+        Case("Cross", Vector(4 -> "%v4fval"), Vector(rule("Cross", "x"))),
+        Case("Cross", Vector(4 -> "%v4ival"), Vector(rule("Cross", "x"))),
+        Case("Cross", Vector(0 -> "%v4float"), Vector(rule("Cross", "x"), rule("Cross", "y"))),
+        Case("Refract", Vector(4 -> "%one"), Vector(rule("Refract", "I"), rule("Refract", "ResultType", "ComponentI"))),
+        Case("Refract", Vector(6 -> "%v2fval"), Vector(rule("Refract", "eta"))),
+        Case(
+          "Refract.scalar",
+          Vector(4 -> "%v2dval"),
+          Vector(rule("Refract", "ResultType", "ComponentI"))
+        ),
+        Case("Length", Vector(0 -> "%v2float"), Vector(rule("Length", "ResultType", "Scalar"))),
+        Case("Length", Vector(4 -> "%one"), Vector(rule("Length", "x"), rule("Length", "ResultType", "Scalar"))),
+        Case(
+          "Distance",
+          Vector(0 -> "%v2float"),
+          Vector(rule("Distance", "ResultType", "Scalarp0"), rule("Distance", "ResultType", "Scalarp1"))
+        ),
+        Case(
+          "Distance",
+          Vector(5 -> "%one"),
+          Vector(rule("Distance", "p1"), rule("Distance", "ResultType", "Scalarp1"))
+        ),
+        Case("Determinant", Vector(4 -> "%v4fval"), Vector(rule("Determinant", "x", "Matrix"))),
+        Case("Determinant", Vector(4 -> "%mat24val"), Vector(rule("Determinant", "x", "Square"))),
+        Case(
+          "Determinant",
+          Vector(4 -> "%one"),
+          Vector(rule("Determinant", "x", "Matrix"), rule("Determinant", "ResultType", "Component"))
+        ),
+        Case("Determinant", Vector(0 -> "%v2float"), Vector(rule("Determinant", "ResultType", "Component"))),
+        Case(
+          "MatrixInverse",
+          Vector(4 -> "%mat24val"),
+          Vector(rule("MatrixInverse", "x", "Square"), rule("MatrixInverse", "x", "SameType"))
+        ),
+        Case(
+          "MatrixInverse",
+          Vector(4 -> "%v4fval"),
+          Vector(rule("MatrixInverse", "x", "Matrix"), rule("MatrixInverse", "x", "SameType"))
+        ),
+        Case("MatrixInverse", Vector(0 -> "%mat24"), Vector(rule("MatrixInverse", "x", "SameType"))),
+        Case("Modf", Vector(4 -> "%one"), Vector(rule("Modf", "x"), rule("Modf", "ResultType", "SameX"))),
+        Case("Modf", Vector(5 -> "%fval"), Vector(rule("Modf", "i", "Pointer"))),
+        Case(
+          "Modf",
+          Vector(0 -> "%v2float"),
+          Vector(rule("Modf", "ResultType", "SameX"), rule("Modf", "ResultType", "SamePointee"))
+        ),
+        Case(
+          "ModfStruct",
+          Vector(4 -> "%one"),
+          Vector(
+            rule("ModfStruct", "x"),
+            rule("ModfStruct", "ResultType", "Member0"),
+            rule("ModfStruct", "ResultType", "Member1")
+          )
+        ),
+        Case("ModfStruct", Vector(0 -> "%struct2i"), Vector(rule("ModfStruct", "ResultType", "Member1"))),
+        Case("ModfStruct", Vector(0 -> "%v2float"), Vector(rule("ModfStruct", "ResultType", "Struct"))),
+        Case(
+          "Frexp",
+          Vector(4 -> "%one"),
+          Vector(rule("Frexp", "x"), rule("Frexp", "ResultType", "SameType"))
+        ),
+        Case("Frexp", Vector(5 -> "%fptrval"), Vector(rule("Frexp", "exp", "Integer"))),
+        Case("Frexp", Vector(5 -> "%lptrval"), Vector(rule("Frexp", "exp", "Integer"))),
+        Case("Frexp", Vector(5 -> "%v2iptrval"), Vector(rule("Frexp", "exp", "Components"))),
+        Case("Frexp", Vector(5 -> "%one"), Vector(rule("Frexp", "exp", "Pointer"))),
+        Case("Frexp", Vector(0 -> "%v2float"), Vector(rule("Frexp", "ResultType", "SameType"))),
+        Case("FrexpStruct", Vector(0 -> "%struct2l"), Vector(rule("FrexpStruct", "ResultType", "Member1"))),
+        Case("FrexpStruct", Vector(0 -> "%struct2vi"), Vector(rule("FrexpStruct", "ResultType", "Components"))),
+        Case("FrexpStruct", Vector(0 -> "%v2float"), Vector(rule("FrexpStruct", "ResultType", "Struct"))),
+        Case(
+          "FrexpStruct",
+          Vector(4 -> "%v2fval"),
+          Vector(rule("FrexpStruct", "ResultType", "Member0"), rule("FrexpStruct", "ResultType", "Components"))
+        ),
+        Case("Ldexp", Vector(5 -> "%fval"), Vector(rule("Ldexp", "exp"))),
+        Case("Ldexp", Vector(5 -> "%v2ival"), Vector(rule("Ldexp", "exp", "Components"))),
+        Case("Ldexp", Vector(4 -> "%one"), Vector(rule("Ldexp", "x"), rule("Ldexp", "ResultType", "SameType"))),
+        Case("Ldexp", Vector(0 -> "%v2float"), Vector(rule("Ldexp", "ResultType", "SameType"))),
+        Case("PackUnorm4x8", Vector(4 -> "%v2fval"), Vector(rule("PackUnorm4x8", "v"))),
+        Case("PackUnorm4x8", Vector(0 -> "%long"), Vector(rule("PackUnorm4x8", "ResultType", "ResultType"))),
+        Case("PackSnorm2x16", Vector(4 -> "%v4fval"), Vector(rule("PackSnorm2x16", "v"))),
+        Case("PackUnorm2x16", Vector(0 -> "%long"), Vector(rule("PackUnorm2x16", "ResultType", "ResultType"))),
+        Case("PackHalf2x16", Vector(4 -> "%v4ival"), Vector(rule("PackHalf2x16", "v"))),
+        Case("PackDouble2x32", Vector(4 -> "%v2fval"), Vector(rule("PackDouble2x32", "v"))),
+        Case("PackDouble2x32", Vector(0 -> "%int"), Vector(rule("PackDouble2x32", "ResultType", "ResultType"))),
+        Case("UnpackSnorm2x16", Vector(4 -> "%fval"), Vector(rule("UnpackSnorm2x16", "p"))),
+        Case("UnpackSnorm2x16", Vector(0 -> "%v4float"), Vector(rule("UnpackSnorm2x16", "ResultType", "ResultType"))),
+        Case("UnpackUnorm2x16", Vector(0 -> "%v4float"), Vector(rule("UnpackUnorm2x16", "ResultType", "ResultType"))),
+        Case("UnpackHalf2x16", Vector(4 -> "%fval"), Vector(rule("UnpackHalf2x16", "v"))),
+        Case("UnpackSnorm4x8", Vector(4 -> "%v2ival"), Vector(rule("UnpackSnorm4x8", "p"))),
+        Case("UnpackUnorm4x8", Vector(0 -> "%v2float"), Vector(rule("UnpackUnorm4x8", "ResultType", "ResultType"))),
+        Case("SSign", Vector(4 -> "%fval"), Vector(rule("SSign", "x"))),
+        Case("SSign", Vector(4 -> "%lone"), Vector(rule("SSign", "x"))),
+        Case("SSign.vector", Vector(4 -> "%v4ival"), Vector(rule("SSign", "x"))),
+        Case("SSign.vector", Vector(0 -> "%long"), Vector(rule("SSign", "x"))),
+        Case("SSign", Vector(0 -> "%float"), Vector(rule("SSign", "ResultType", "Integer"))),
+        Case("FindILsb", Vector(4 -> "%fval"), Vector(rule("FindILsb", "Value"))),
+        Case("FindSMsb", Vector(4 -> "%lone"), Vector(rule("FindSMsb", "Value"))),
+        Case("FindUMsb", Vector(0 -> "%float"), Vector(rule("FindUMsb", "ResultType", "Integer"))),
+        Case("UMin", Vector(4 -> "%lone"), Vector(rule("UMin", "x"))),
+        Case("UMin", Vector(4 -> "%v2ival"), Vector(rule("UMin", "x"))),
+        Case("UMin", Vector(0 -> "%long"), Vector(rule("UMin", "x"), rule("UMin", "y"))),
+        Case("SMin", Vector(5 -> "%v2ival"), Vector(rule("SMin", "y"))),
+        Case("UMax", Vector(4 -> "%fval"), Vector(rule("UMax", "x"))),
+        Case("SMax", Vector(5 -> "%fval"), Vector(rule("SMax", "y"))),
+        Case("UClamp", Vector(4 -> "%lone"), Vector(rule("UClamp", "x"))),
+        Case("SClamp", Vector(5 -> "%v2ival"), Vector(rule("SClamp", "minVal"))),
+        Case(
+          "InterpolateAtCentroid",
+          Vector(4 -> "%fptrval"),
+          Vector(rule("InterpolateAtCentroid", "interpolant", "Storage"))
+        ),
+        Case(
+          "InterpolateAtCentroid",
+          Vector(4 -> "%indptrval"),
+          Vector(
+            rule("InterpolateAtCentroid", "interpolant", "Pointee"),
+            rule("InterpolateAtCentroid", "ResultType", "SameType")
+          )
+        ),
+        Case(
+          "InterpolateAtCentroid",
+          Vector(4 -> "%iniptrval"),
+          Vector(
+            rule("InterpolateAtCentroid", "interpolant", "Pointee"),
+            rule("InterpolateAtCentroid", "ResultType", "SameType")
+          )
+        ),
+        Case(
+          "InterpolateAtCentroid",
+          Vector(0 -> "%v2float"),
+          Vector(rule("InterpolateAtCentroid", "ResultType", "SameType"))
+        ),
+        Case("InterpolateAtSample", Vector(5 -> "%fval"), Vector(rule("InterpolateAtSample", "sample"))),
+        Case("InterpolateAtOffset", Vector(5 -> "%v3fval"), Vector(rule("InterpolateAtOffset", "offset"))),
+        Case(
+          "InterpolateAtCentroid.vector",
+          Vector(4 -> "%inptrval"),
+          Vector(rule("InterpolateAtCentroid", "ResultType", "SameType"))
+        ),
+        Case(
+          "Distance",
+          Vector(4 -> "%one"),
+          Vector(rule("Distance", "p0"), rule("Distance", "ResultType", "Scalarp0"))
+        ),
+        Case("FindILsb", Vector(0 -> "%float"), Vector(rule("FindILsb", "ResultType", "Integer"))),
+        Case("FindSMsb", Vector(0 -> "%float"), Vector(rule("FindSMsb", "ResultType", "Integer"))),
+        Case("FindUMsb", Vector(4 -> "%fval"), Vector(rule("FindUMsb", "Value"))),
+        Case(
+          "FrexpStruct",
+          Vector(4 -> "%one"),
+          Vector(rule("FrexpStruct", "x"), rule("FrexpStruct", "ResultType", "Member0"))
+        ),
+        Case(
+          "InterpolateAtOffset",
+          Vector(4 -> "%fptrval"),
+          Vector(rule("InterpolateAtOffset", "interpolant", "Storage"))
+        ),
+        Case(
+          "InterpolateAtOffset",
+          Vector(4 -> "%indptrval"),
+          Vector(
+            rule("InterpolateAtOffset", "interpolant", "Pointee"),
+            rule("InterpolateAtOffset", "ResultType", "SameType")
+          )
+        ),
+        Case(
+          "InterpolateAtOffset",
+          Vector(0 -> "%v2float"),
+          Vector(rule("InterpolateAtOffset", "ResultType", "SameType"))
+        ),
+        Case(
+          "InterpolateAtSample",
+          Vector(4 -> "%fptrval"),
+          Vector(rule("InterpolateAtSample", "interpolant", "Storage"))
+        ),
+        Case(
+          "InterpolateAtSample",
+          Vector(4 -> "%indptrval"),
+          Vector(
+            rule("InterpolateAtSample", "interpolant", "Pointee"),
+            rule("InterpolateAtSample", "ResultType", "SameType")
+          )
+        ),
+        Case(
+          "InterpolateAtSample",
+          Vector(0 -> "%v2float"),
+          Vector(rule("InterpolateAtSample", "ResultType", "SameType"))
+        ),
+        Case(
+          "Modf",
+          Vector(0 -> "%int"),
+          Vector(
+            rule("Modf", "ResultType", "Component"),
+            rule("Modf", "ResultType", "SameX"),
+            rule("Modf", "ResultType", "SamePointee")
+          )
+        ),
+        Case("PackHalf2x16", Vector(0 -> "%long"), Vector(rule("PackHalf2x16", "ResultType", "ResultType"))),
+        Case("PackSnorm2x16", Vector(0 -> "%long"), Vector(rule("PackSnorm2x16", "ResultType", "ResultType"))),
+        Case("PackUnorm2x16", Vector(4 -> "%v4fval"), Vector(rule("PackUnorm2x16", "v"))),
+        Case("Refract", Vector(5 -> "%one"), Vector(rule("Refract", "N"), rule("Refract", "ResultType", "ComponentN"))),
+        Case("Refract", Vector(5 -> "%v2dval"), Vector(rule("Refract", "ResultType", "ComponentN"))),
+        Case("Refract", Vector(6 -> "%dval"), Vector(rule("Refract", "ResultType", "Componenteta"))),
+        Case("SClamp", Vector(0 -> "%float"), Vector(rule("SClamp", "ResultType", "Integer"))),
+        Case("SClamp", Vector(4 -> "%fval"), Vector(rule("SClamp", "x"))),
+        Case("SClamp", Vector(6 -> "%fval"), Vector(rule("SClamp", "maxVal"))),
+        Case("SMax", Vector(0 -> "%float"), Vector(rule("SMax", "ResultType", "Integer"))),
+        Case("SMax", Vector(4 -> "%fval"), Vector(rule("SMax", "x"))),
+        Case("SMin", Vector(0 -> "%float"), Vector(rule("SMin", "ResultType", "Integer"))),
+        Case("SMin", Vector(4 -> "%fval"), Vector(rule("SMin", "x"))),
+        Case("UClamp", Vector(0 -> "%float"), Vector(rule("UClamp", "ResultType", "Integer"))),
+        Case("UClamp", Vector(5 -> "%fval"), Vector(rule("UClamp", "minVal"))),
+        Case("UClamp", Vector(6 -> "%fval"), Vector(rule("UClamp", "maxVal"))),
+        Case("UMax", Vector(0 -> "%float"), Vector(rule("UMax", "ResultType", "Integer"))),
+        Case("UMax", Vector(5 -> "%fval"), Vector(rule("UMax", "y"))),
+        Case("UMin", Vector(0 -> "%float"), Vector(rule("UMin", "ResultType", "Integer"))),
+        Case("UnpackDouble2x32", Vector(4 -> "%v2fval"), Vector(rule("UnpackDouble2x32", "v"))),
+        Case("UnpackHalf2x16", Vector(0 -> "%v4float"), Vector(rule("UnpackHalf2x16", "ResultType", "ResultType"))),
+        Case("UnpackSnorm4x8", Vector(0 -> "%v2float"), Vector(rule("UnpackSnorm4x8", "ResultType", "ResultType"))),
+        Case("UnpackUnorm2x16", Vector(4 -> "%fval"), Vector(rule("UnpackUnorm2x16", "p"))),
+        Case("UnpackUnorm4x8", Vector(4 -> "%v2ival"), Vector(rule("UnpackUnorm4x8", "p")))
+      )
+  }
+
+  val coveredRuleIds: Set[String] = cases.flatMap(_.expected).toSet
+}
+
+class ExtInstRuleCoverageSuite extends Suite {
+  import ExtInstRuleCases.*
+
+  test("every extended instruction case has a valid witness and reports its rules") {
+    val failures = Vector.newBuilder[String]
+    witnesses.foreach { (name, witness) =>
+      val reported =
+        RuleCheck.violations(assemble(witness.text(witness.operands)), Validation.Environment.VulkanCompute)
+      if (reported.nonEmpty) failures += s"$name: valid witness reports ${reported.map(_.rule).distinct}"
+    }
+    cases.foreach { testCase =>
+      val witness = witnesses.getOrElse(testCase.witness, fail(s"${testCase.witness}: no witness"))
+      val changed = testCase.changes.foldLeft(witness.operands) { case (values, (index, value)) =>
+        values.updated(index, value)
+      }
+      val reported =
+        RuleCheck.violations(assemble(witness.text(changed)), testCase.environment).map(_.rule).distinct
+      if (reported.toSet != testCase.expected.toSet)
+        failures += s"${testCase.witness} ${testCase.changes}: expected ${testCase.expected.sorted}, " +
+          s"reported ${reported.sorted}"
+    }
+    assertEquals(failures.result(), Vector.empty[String])
+  }
+}

@@ -2611,7 +2611,7 @@ class RuleCoverageSuite extends Suite {
     val ids      = RuleTable.rules.map(_.id)
     if (ids.distinct.size != ids.size) failures += s"duplicate rule ids ${ids.diff(ids.distinct)}"
     val live    = RuleTable.rules.map(rule => rule.id -> rule).toMap
-    val covered = cases.flatMap(_.expected).toSet ++ moduleCases.map(_.rule)
+    val covered = cases.flatMap(_.expected).toSet ++ moduleCases.map(_.rule) ++ ExtInstRuleCases.coveredRuleIds
 
     live.keys.foreach(id => if (!covered.contains(id)) failures += s"$id: no test case")
     covered.foreach(id => if (!live.contains(id)) failures += s"$id: not a rule of the table")

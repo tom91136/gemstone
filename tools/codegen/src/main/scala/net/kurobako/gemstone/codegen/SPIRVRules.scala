@@ -449,5 +449,5 @@ object SPIRVRules {
     SPIRVRulesL2ControlFlow.families ++ SPIRVRulesL2Function.families ++ SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
-    SPIRVRulesL2GroupsImages.extended
+    SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended
 }

@@ -26,7 +26,10 @@ private object generator {
       .sortBy(_._1)
 
   def storageClasses: Vector[String] =
-    ruleEntries.flatMap(_._2).flatMap(rule => GenerateSPIRVISA.storageClasses(rule.predicate)).distinct.sorted
+    (ruleEntries.flatMap(_._2).map(_.predicate) ++ SPIRVRules.extended.flatMap(_._2).map(_.predicate))
+      .flatMap(GenerateSPIRVISA.storageClasses)
+      .distinct
+      .sorted
 
   private def requiredOperands(opcode: String): Int =
     SPIRVForwardReferences.byOpcode.collectFirst {
@@ -92,7 +95,7 @@ private object generator {
     val instructions = rows.groupBy(_.instruction).toVector.sortBy(_._1).zipWithIndex.map {
       case ((name, rules), index) =>
         val operands = rules.filter(_.index >= 0).map(rule => s"""{"kind":"IdRef","name":"${rule.operand}"}""").distinct
-        s"""{"opname":"$name","opcode":${index + 1},"operands":[${operands.mkString(",")}]}"""
+        s"""{"opname":"$name","opcode":${index + 100},"operands":[${operands.mkString(",")}]}"""
     }
     s"""{"instructions":[${instructions.mkString(",")}]}"""
   }

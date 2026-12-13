@@ -15,7 +15,8 @@ object RuleTable {
     l6QuadExecutionScope ++ l6RotateExecutionScope ++ l2RelationalInteger ++ l2RelationalFloating ++
     l2RelationalLogical ++ l2Bit ++ l2Atomic ++ l2CompositeOperands ++ l2MemoryOperands ++ l2ConstantComposite ++
     l2ControlFlow ++ l2Function ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers ++
-    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl
+    l5OpenCLTypes ++ l5OpenCLAtomicPointers ++ l5OpenCLAtomicResults ++ l5OpenCLAtomicValues ++ extendedGlsl ++
+    extendedGlslOperands
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -6394,6 +6395,1248 @@ object RuleTable {
       Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
       Environments.All,
       "GLSL.std.450, Step: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    )
+  )
+
+  private def extendedGlslOperands: Vec[Rule] = Vec(
+    Rule(
+      "GLSL.std.450.Round.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Round", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Round: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.RoundEven.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "RoundEven", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, RoundEven: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Trunc.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Trunc", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Trunc: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FSign.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FSign", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FSign: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Floor.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Floor", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Floor: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Ceil.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Ceil", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Ceil: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Fract.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Fract", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Fract: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.InverseSqrt.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "InverseSqrt", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, InverseSqrt: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Normalize.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Normalize", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Normalize: \"The operand x must be a scalar or vector whose component type is floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Radians.degrees.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Radians", 0, "degrees", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Radians: \"The operand degrees must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of degrees must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Degrees.radians.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Degrees", 0, "radians", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Degrees: \"The operand radians must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of radians must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Sin.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Sin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Sin: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Cos.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Cos", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Cos: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Tan.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Tan", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Tan: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Asin.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Asin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Asin: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Acos.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Acos", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Acos: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Atan.y_over_x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Atan", 0, "y_over_x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Atan: \"The operand y_over_x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of y_over_x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Sinh.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Sinh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Sinh: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Cosh.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Cosh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Cosh: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Tanh.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Tanh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Tanh: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Asinh.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Asinh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Asinh: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Acosh.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Acosh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Acosh: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Atanh.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Atanh", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Atanh: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Exp.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Exp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Exp: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Log.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Log", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Log: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Exp2.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Exp2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Exp2: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Log2.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Log2", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Log2: \"The operand x must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Atan2.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Atan2", 0, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Atan2: \"The operand x and y must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Atan2.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Atan2", 1, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Atan2: \"The operand x and y must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Pow.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Pow", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Pow: \"The operand x and y must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Pow.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Pow", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(16L, 32L), -1L),
+        Predicate.SameAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, Pow: \"The operand x and y must be a scalar or vector whose component type is 16-bit or 32-bit floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FMin.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FMin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FMin: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FMin.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FMin", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FMin: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FMax.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FMax", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FMax: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FMax.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FMax", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FMax: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.NMin.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "NMin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, NMin: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.NMin.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "NMin", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, NMin: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.NMax.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "NMax", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, NMax: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.NMax.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "NMax", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, NMax: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FMix.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FMix", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FMix: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FMix.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FMix", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FMix: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FMix.a.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FMix", 2, "a", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FMix: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.SmoothStep.edge0.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SmoothStep", 0, "edge0", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, SmoothStep: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.SmoothStep.edge1.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SmoothStep", 1, "edge1", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, SmoothStep: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.SmoothStep.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SmoothStep", 2, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, SmoothStep: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Fma.a.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Fma", 0, "a", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Fma: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Fma.b.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Fma", 1, "b", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Fma: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Fma.c.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Fma", 2, "c", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Fma: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.NClamp.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "NClamp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, NClamp: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.NClamp.minVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "NClamp", 1, "minVal", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, NClamp: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.NClamp.maxVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "NClamp", 2, "maxVal", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, NClamp: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Reflect.I.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Reflect", 0, "I", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Reflect: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Reflect.N.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Reflect", 1, "N", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Reflect: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FaceForward.N.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FaceForward", 0, "N", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FaceForward: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FaceForward.I.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FaceForward", 1, "I", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FaceForward: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.FaceForward.Nref.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FaceForward", 2, "Nref", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, FaceForward: \"The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Cross.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Cross", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec(3L), Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Cross: \"All the operands must be vectors of 3 components of a floating-point type. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Cross.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Cross", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.Shape(Vec(TypeClass.Floating), Vec(3L), Vec.empty, -1L), Predicate.SameAsResult)),
+      Environments.All,
+      "GLSL.std.450, Cross: \"All the operands must be vectors of 3 components of a floating-point type. Result Type and the type of all operands must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Refract.I.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Refract", 0, "I", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Refract: \"The type of I and N must be a scalar or vector with a floating-point component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Refract.N.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Refract", 1, "N", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Refract: \"The type of I and N must be a scalar or vector with a floating-point component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Refract.eta.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Refract", 2, "eta", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Refract: \"The type of eta must be a floating-point scalar.\""
+    ),
+    Rule(
+      "GLSL.std.450.Refract.ResultType.ComponentI",
+      Rule.Target.ExtInst("GLSL.std.450", "Refract", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultScalar, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Refract: \"Result Type, the type of I, the type of N, and the type of eta must all have the same component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Refract.ResultType.ComponentN",
+      Rule.Target.ExtInst("GLSL.std.450", "Refract", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultScalar, TypeRef.OperandScalar(5), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Refract: \"Result Type, the type of I, the type of N, and the type of eta must all have the same component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Refract.ResultType.Componenteta",
+      Rule.Target.ExtInst("GLSL.std.450", "Refract", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultScalar, TypeRef.OperandScalar(6), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Refract: \"Result Type, the type of I, the type of N, and the type of eta must all have the same component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Length.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Length", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Length: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.Length.ResultType.Scalar",
+      Rule.Target.ExtInst("GLSL.std.450", "Length", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Length: \"Result Type must be a scalar of the same type as the component type of x.\""
+    ),
+    Rule(
+      "GLSL.std.450.Distance.p0.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Distance", 0, "p0", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Distance: \"The operands must all be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.Distance.p1.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Distance", 1, "p1", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Distance: \"The operands must all be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.Distance.ResultType.Scalarp0",
+      Rule.Target.ExtInst("GLSL.std.450", "Distance", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Distance: \"Result Type must be a scalar of the same type as the component type of the operands.\""
+    ),
+    Rule(
+      "GLSL.std.450.Distance.ResultType.Scalarp1",
+      Rule.Target.ExtInst("GLSL.std.450", "Distance", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(5), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Distance: \"Result Type must be a scalar of the same type as the component type of the operands.\""
+    ),
+    Rule(
+      "GLSL.std.450.Determinant.x.Matrix",
+      Rule.Target.ExtInst("GLSL.std.450", "Determinant", 0, "x", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Matrix)),
+      Environments.All,
+      "GLSL.std.450, Determinant: \"The operand x must be a square matrix.\""
+    ),
+    Rule(
+      "GLSL.std.450.Determinant.x.Square",
+      Rule.Target.ExtInst("GLSL.std.450", "Determinant", 0, "x", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Matrix)),
+        Predicate.Relates(TypeRef.Operand(4), TypeRef.OperandComponent(4), TypeAspect.ComponentCount, true)
+      ),
+      Environments.All,
+      "GLSL.std.450, Determinant: \"The operand x must be a square matrix.\""
+    ),
+    Rule(
+      "GLSL.std.450.Determinant.ResultType.Component",
+      Rule.Target.ExtInst("GLSL.std.450", "Determinant", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandScalar(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Determinant: \"Result Type must be the same type as the component type in the columns of x.\""
+    ),
+    Rule(
+      "GLSL.std.450.MatrixInverse.x.Matrix",
+      Rule.Target.ExtInst("GLSL.std.450", "MatrixInverse", 0, "x", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Matrix)),
+      Environments.All,
+      "GLSL.std.450, MatrixInverse: \"The operand x must be a square matrix.\""
+    ),
+    Rule(
+      "GLSL.std.450.MatrixInverse.x.Square",
+      Rule.Target.ExtInst("GLSL.std.450", "MatrixInverse", 0, "x", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.Matrix)),
+        Predicate.Relates(TypeRef.Operand(4), TypeRef.OperandComponent(4), TypeAspect.ComponentCount, true)
+      ),
+      Environments.All,
+      "GLSL.std.450, MatrixInverse: \"The operand x must be a square matrix.\""
+    ),
+    Rule(
+      "GLSL.std.450.MatrixInverse.x.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "MatrixInverse", 0, "x", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "GLSL.std.450, MatrixInverse: \"Result Type and the type of x must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Modf.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Modf", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Modf: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.Modf.i.Pointer",
+      Rule.Target.ExtInst("GLSL.std.450", "Modf", 1, "i", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "GLSL.std.450, Modf: \"The operand i must have a pointer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Modf.ResultType.SameX",
+      Rule.Target.ExtInst("GLSL.std.450", "Modf", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Modf: \"Result Type, the type of x, and the type i points to must all be the same type and have a floating-point component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Modf.ResultType.SamePointee",
+      Rule.Target.ExtInst("GLSL.std.450", "Modf", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandPointee(5), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Modf: \"Result Type, the type of x, and the type i points to must all be the same type and have a floating-point component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Modf.ResultType.Component",
+      Rule.Target.ExtInst("GLSL.std.450", "Modf", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Modf: \"Result Type, the type of x, and the type i points to must all be the same type and have a floating-point component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.ModfStruct.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "ModfStruct", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, ModfStruct: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.ModfStruct.ResultType.Struct",
+      Rule.Target.ExtInst("GLSL.std.450", "ModfStruct", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.OneOf(Vec(TypeClass.Scalar, TypeClass.Vector))))),
+      Environments.All,
+      "GLSL.std.450, ModfStruct: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "GLSL.std.450.ModfStruct.ResultType.Member0",
+      Rule.Target.ExtInst("GLSL.std.450", "ModfStruct", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultStructMember(0), TypeRef.Operand(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, ModfStruct: \"The two members of the returned struct and x must all be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.ModfStruct.ResultType.Member1",
+      Rule.Target.ExtInst("GLSL.std.450", "ModfStruct", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultStructMember(1), TypeRef.Operand(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, ModfStruct: \"The two members of the returned struct and x must all be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Frexp.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Frexp", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Frexp: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.Frexp.exp.Pointer",
+      Rule.Target.ExtInst("GLSL.std.450", "Frexp", 1, "exp", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec.empty),
+      Environments.All,
+      "GLSL.std.450, Frexp: \"The exp operand must be a pointer to a scalar or vector with integer component type, with 32-bit component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.Frexp.exp.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "Frexp", 1, "exp", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(5), Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, Frexp: \"The exp operand must be a pointer to a scalar or vector with integer component type, with 32-bit component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.Frexp.exp.Components",
+      Rule.Target.ExtInst("GLSL.std.450", "Frexp", 1, "exp", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.OperandPointee(5), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "GLSL.std.450, Frexp: \"The number of components in x and what exp points to must be the same.\""
+    ),
+    Rule(
+      "GLSL.std.450.Frexp.ResultType.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "Frexp", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Frexp: \"Result Type must be the same type as the type of x.\""
+    ),
+    Rule(
+      "GLSL.std.450.FrexpStruct.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FrexpStruct", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, FrexpStruct: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.FrexpStruct.ResultType.Struct",
+      Rule.Target.ExtInst("GLSL.std.450", "FrexpStruct", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(2L, TypeClass.OneOf(Vec(TypeClass.Scalar, TypeClass.Vector))))),
+      Environments.All,
+      "GLSL.std.450, FrexpStruct: \"Result Type must be an OpTypeStruct with two members.\""
+    ),
+    Rule(
+      "GLSL.std.450.FrexpStruct.ResultType.Member0",
+      Rule.Target.ExtInst("GLSL.std.450", "FrexpStruct", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultStructMember(0), TypeRef.Operand(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, FrexpStruct: \"Member 0 must have the same type as the type of x.\""
+    ),
+    Rule(
+      "GLSL.std.450.FrexpStruct.ResultType.Member1",
+      Rule.Target.ExtInst("GLSL.std.450", "FrexpStruct", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.ResultStructMember(1), Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, FrexpStruct: \"Member 1 must be a scalar or vector with integer component type, with 32-bit component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.FrexpStruct.ResultType.Components",
+      Rule.Target.ExtInst("GLSL.std.450", "FrexpStruct", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultStructMember(1), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "GLSL.std.450, FrexpStruct: \"These two members and x must have the same number of components.\""
+    ),
+    Rule(
+      "GLSL.std.450.Ldexp.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Ldexp", 0, "x", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Ldexp: \"The operand x must be a scalar or vector whose component type is floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.Ldexp.exp.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "Ldexp", 1, "exp", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, Ldexp: \"The exp operand must be a scalar or vector with integer component type.\""
+    ),
+    Rule(
+      "GLSL.std.450.Ldexp.exp.Components",
+      Rule.Target.ExtInst("GLSL.std.450", "Ldexp", 1, "exp", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(5), TypeRef.Operand(4), TypeAspect.ComponentCount, true),
+      Environments.All,
+      "GLSL.std.450, Ldexp: \"The number of components in x and exp must be the same.\""
+    ),
+    Rule(
+      "GLSL.std.450.Ldexp.ResultType.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "Ldexp", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(4), TypeAspect.Type, true),
+      Environments.All,
+      "GLSL.std.450, Ldexp: \"Result Type must be the same type as the type of x.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackUnorm4x8.v.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "PackUnorm4x8", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(4L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackUnorm4x8: \"The v operand must be a vector of 4 components whose type is a 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackUnorm4x8.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "PackUnorm4x8", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackUnorm4x8: \"Result Type must be a 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackSnorm2x16.v.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "PackSnorm2x16", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackSnorm2x16: \"The v operand must be a vector of 2 components whose type is a 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackSnorm2x16.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "PackSnorm2x16", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackSnorm2x16: \"Result Type must be a 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackUnorm2x16.v.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "PackUnorm2x16", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackUnorm2x16: \"The v operand must be a vector of 2 components whose type is a 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackUnorm2x16.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "PackUnorm2x16", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackUnorm2x16: \"Result Type must be a 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackHalf2x16.v.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "PackHalf2x16", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackHalf2x16: \"The v operand must be a vector of 2 components whose type is a 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackHalf2x16.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "PackHalf2x16", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackHalf2x16: \"Result Type must be a 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackDouble2x32.v.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "PackDouble2x32", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackDouble2x32: \"The v operand must be a vector of 2 components whose type is a 32-bit integer.\""
+    ),
+    Rule(
+      "GLSL.std.450.PackDouble2x32.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "PackDouble2x32", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(64L), -1L),
+      Environments.All,
+      "GLSL.std.450, PackDouble2x32: \"Result Type must be a 64-bit floating-point scalar.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackSnorm2x16.p.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackSnorm2x16", 0, "p", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackSnorm2x16: \"The p operand must be a scalar with 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackSnorm2x16.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackSnorm2x16", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackSnorm2x16: \"Result Type must be a vector of 2 components whose type is 32-bit floating point.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackUnorm2x16.p.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackUnorm2x16", 0, "p", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackUnorm2x16: \"The p operand must be a scalar with 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackUnorm2x16.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackUnorm2x16", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackUnorm2x16: \"Result Type must be a vector of 2 components whose type is 32-bit floating point.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackHalf2x16.v.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackHalf2x16", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackHalf2x16: \"The v operand must be a scalar with 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackHalf2x16.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackHalf2x16", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackHalf2x16: \"Result Type must be a vector of 2 components whose type is 32-bit floating point.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackSnorm4x8.p.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackSnorm4x8", 0, "p", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackSnorm4x8: \"The p operand must be a scalar with 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackSnorm4x8.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackSnorm4x8", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(4L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackSnorm4x8: \"Result Type must be a vector of 4 components whose type is 32-bit floating point.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackUnorm4x8.p.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackUnorm4x8", 0, "p", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackUnorm4x8: \"The p operand must be a scalar with 32-bit integer type.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackUnorm4x8.ResultType.ResultType",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackUnorm4x8", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(4L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackUnorm4x8: \"Result Type must be a vector of 4 components whose type is 32-bit floating point.\""
+    ),
+    Rule(
+      "GLSL.std.450.UnpackDouble2x32.v.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UnpackDouble2x32", 0, "v", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(64L), -1L),
+      Environments.All,
+      "GLSL.std.450, UnpackDouble2x32: \"The v operand must be a scalar whose type is 64-bit floating point.\""
+    ),
+    Rule(
+      "GLSL.std.450.SSign.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "SSign", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, SSign: \"Result Type and the type of x must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SSign.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SSign", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SSign: \"Result Type and the type of x must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.FindILsb.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "FindILsb", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, FindILsb: \"Result Type and the type of Value must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.FindILsb.Value.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FindILsb", 0, "Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, FindILsb: \"Result Type and the type of Value must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.FindSMsb.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "FindSMsb", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, FindSMsb: \"Result Type and the type of Value must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.FindSMsb.Value.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FindSMsb", 0, "Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, FindSMsb: \"Result Type and the type of Value must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.FindUMsb.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "FindUMsb", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, FindUMsb: \"Result Type and the type of Value must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.FindUMsb.Value.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "FindUMsb", 0, "Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, FindUMsb: \"Result Type and the type of Value must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UMin.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "UMin", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, UMin: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UMin.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UMin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, UMin: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UMin.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UMin", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, UMin: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SMin.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "SMin", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, SMin: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SMin.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SMin", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SMin: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SMin.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SMin", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SMin: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UMax.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "UMax", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, UMax: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UMax.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UMax", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, UMax: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UMax.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UMax", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, UMax: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SMax.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "SMax", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, SMax: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SMax.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SMax", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SMax: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SMax.y.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SMax", 1, "y", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SMax: \"Result Type and the type of x and y must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UClamp.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "UClamp", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, UClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UClamp.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UClamp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, UClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UClamp.minVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UClamp", 1, "minVal", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, UClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.UClamp.maxVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "UClamp", 2, "maxVal", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, UClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SClamp.ResultType.Integer",
+      Rule.Target.ExtInst("GLSL.std.450", "SClamp", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "GLSL.std.450, SClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SClamp.x.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SClamp", 0, "x", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SClamp.minVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SClamp", 1, "minVal", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.SClamp.maxVal.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "SClamp", 2, "maxVal", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.SameShapeAsResult
+      )),
+      Environments.All,
+      "GLSL.std.450, SClamp: \"Result Type and the type of the operands must both be integer scalar or integer vector types. Result Type and operand types must have the same number of components with the same component width.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtCentroid.interpolant.Storage",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtCentroid", 0, "interpolant", OperandQuantifier.One),
+      Predicate.Pointer(Vec(1L), Vec.empty),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtCentroid: \"The operand interpolant must be a pointer to the Input Storage Class.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtCentroid.interpolant.Pointee",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtCentroid", 0, "interpolant", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtCentroid: \"The operand interpolant must be a pointer to a scalar or vector whose component type is 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtCentroid.ResultType.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtCentroid", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAsPointeeOf(4)),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtCentroid: \"Result Type and the type that interpolant points to must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtSample.interpolant.Storage",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtSample", 0, "interpolant", OperandQuantifier.One),
+      Predicate.Pointer(Vec(1L), Vec.empty),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtSample: \"The operand interpolant must be a pointer to the Input Storage Class.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtSample.interpolant.Pointee",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtSample", 0, "interpolant", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtSample: \"The operand interpolant must be a pointer to a scalar or vector whose component type is 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtSample.ResultType.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtSample", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAsPointeeOf(4)),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtSample: \"Result Type and the type that interpolant points to must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtSample.sample.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtSample", 1, "sample", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtSample: \"The sample operand must be a scalar 32-bit integer.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtOffset.interpolant.Storage",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtOffset", 0, "interpolant", OperandQuantifier.One),
+      Predicate.Pointer(Vec(1L), Vec.empty),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtOffset: \"The operand interpolant must be a pointer to the Input Storage Class.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtOffset.interpolant.Pointee",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtOffset", 0, "interpolant", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtOffset: \"The operand interpolant must be a pointer to a scalar or vector whose component type is 32-bit floating-point.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtOffset.ResultType.SameType",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtOffset", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relation(TypeRelation.SameAsPointeeOf(4)),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtOffset: \"Result Type and the type that interpolant points to must be the same type.\""
+    ),
+    Rule(
+      "GLSL.std.450.InterpolateAtOffset.offset.Type",
+      Rule.Target.ExtInst("GLSL.std.450", "InterpolateAtOffset", 1, "offset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec(32L), -1L),
+      Environments.All,
+      "GLSL.std.450, InterpolateAtOffset: \"The offset operand must be a vector of 2 components of 32-bit floating-point type.\""
     )
   )
 }
