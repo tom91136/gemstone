@@ -153,12 +153,12 @@ object ExecutionHandler {
     case request @ Operation.CompletionDirtyRanges(completion, offset) =>
       encode(
         request,
-        session.completionDirtyRanges(id = completion, offset = offset, limit = ExecutionRPC.MaximumElements)
+        session.completionDirtyRanges(id = completion, offset = offset, limit = ExecutionRPC.PageElements)
       )
     case request @ Operation.CompletionPointerRelocations(completion, offset) =>
       encode(
         request,
-        session.completionPointerRelocations(id = completion, offset = offset, limit = ExecutionRPC.MaximumElements)
+        session.completionPointerRelocations(id = completion, offset = offset, limit = ExecutionRPC.PageElements)
       )
     case request @ Operation.CompletionPrints(completion) =>
       encode(request, session.completionPrints(completion).map(PrintText(_)))

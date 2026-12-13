@@ -40,7 +40,7 @@ class CompletionDirtySuite extends Suite {
   }
 
   private def published(target: Completion): Vec[DirtyRange] = {
-    val page = ExecutionRPC.MaximumElements
+    val page = ExecutionRPC.PageElements
     Vec.from(Iterator.iterate(0)(_ + page.raw).map(offset => target.dirtyRanges(offset.unsafe[Int >= 0], page))
       .takeWhile(_.nonEmpty).flatten)
   }

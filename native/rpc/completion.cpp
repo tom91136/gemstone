@@ -67,7 +67,7 @@ bool collectPages(Client &client, CompletionId completion, std::vector<Record> &
     }
     const auto count = page.value().size();
     records.insert(records.end(), std::make_move_iterator(page.value().begin()), std::make_move_iterator(page.value().end()));
-    if (count < MaximumElements) return true;
+    if (count < PageElements) return true;
   }
 }
 

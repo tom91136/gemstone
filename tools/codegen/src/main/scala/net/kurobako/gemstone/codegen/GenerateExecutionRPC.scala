@@ -344,6 +344,7 @@ object GenerateExecutionRPC {
        |inline constexpr uint32_t GraphicsPushConstantBytes = ${GraphicsProtocol.PushConstantBytes}U;
        |inline constexpr uint32_t MaximumPayload = ${ExecutionRPC.MaximumPayload}U;
        |inline constexpr uint32_t MaximumElements = ${ExecutionRPC.MaximumElements}U;
+       |inline constexpr uint32_t PageElements = ${ExecutionRPC.PageElements}U;
        |inline constexpr uint32_t MaximumTextBytes = ${ExecutionRPC.MaximumTextBytes}U;
        |inline constexpr uint32_t HelloMagic = ${ExecutionRPC.HelloMagic}U;
        |inline constexpr uint32_t HelloResponseMagic = ${ExecutionRPC.HelloResponseMagic}U;

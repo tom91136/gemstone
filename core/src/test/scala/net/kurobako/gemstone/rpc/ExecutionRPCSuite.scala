@@ -5,6 +5,7 @@ import net.kurobako.gemstone.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.constraint.auto.implication
 import net.kurobako.gemstone.graphics.GraphicsProtocol.*
 import net.kurobako.gemstone.graphics.ShaderMetadata.*
 import net.kurobako.gemstone.isa.*
@@ -198,7 +199,7 @@ class ExecutionRPCSuite extends Suite {
     Operation.QueryCompletion(completion),
     Operation.CompletionDirtyRanges(completion, 0),
     Operation.CompletionPointerRelocations(completion, 0),
-    Operation.CompletionPointerRelocations(completion, 16384),
+    Operation.CompletionPointerRelocations(completion, ExecutionRPC.PageElements),
     Operation.CompletionPrints(completion),
     Operation.CompletionErrorPrints(completion),
     Operation.ReleaseCompletion(completion)
@@ -212,6 +213,36 @@ class ExecutionRPCSuite extends Suite {
         .fold(message => fail(message), value => value)
       assertEquals(decoded.value, operation)
     }
+  }
+
+  test("a launch carries the pointer relocations of a multi-megabyte pointer array") {
+    val relocations = Vec.from((0 until 262144).map { index =>
+      KernelTask.PointerRelocation(
+        source = KernelTask.RelocationSource.Memory(region),
+        sourceOffset = (index.toLong * 8).unsafe[Long >= 0],
+        target = region,
+        targetOffset = (index.toLong * 8 + 160).unsafe[Long >= 0]
+      )
+    })
+    val launch: Operation[?] = Operation.Launch(
+      program = program,
+      kernelName = "kernel",
+      groupSize = LaunchGeometry.Dimensions.One,
+      groupCount = LaunchGeometry.Dimensions.One,
+      globalSize = LaunchGeometry.Dimensions.One.toGlobalDimensions,
+      workDim = 3,
+      globalOffset = LaunchGeometry.Coordinates(0, 0, 0),
+      privateSegmentBytes = 0,
+      groupSegmentBytes = 0,
+      arguments = Vec.empty,
+      pointerRelocations = relocations,
+      device = 0
+    )
+    val (id, payload) =
+      Wire.Protocol[Operation].encodePayload(launch, ExecutionRPC.Limits).fold(message => fail(message), identity)
+    val decoded = Wire.Protocol[Operation].decodePayload(id, payload, ExecutionRPC.Limits)
+      .fold(message => fail(message), identity)
+    assertEquals(decoded.value, launch)
   }
 
   test("linked image replies carry the kernel name table") {

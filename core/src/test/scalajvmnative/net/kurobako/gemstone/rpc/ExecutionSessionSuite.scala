@@ -797,7 +797,7 @@ class ExecutionSessionSuite extends Suite {
       assertEquals(service.read(AllocationRange(allocation, 2L, 1)), Right(Vec[Byte](42)))
       assertEquals(service.completionPrints(completion), Right("done 42"))
       assertEquals(
-        service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements),
+        service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.PageElements),
         Right(Vec(DirtyRange(allocation, 0L, 8)))
       )
     }
@@ -805,7 +805,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("sparse writeback pages preserve every written granule and exclude unwritten gaps") {
-    val count   = ExecutionRPC.MaximumElements.raw + 3
+    val count   = ExecutionRPC.PageElements.raw + 3
     val granule = Completion.DirtyGranuleBytes.raw.toLong
     val pitch   = 2L * granule
     val backend = TestBackend((task, memory, _) =>
@@ -823,28 +823,28 @@ class ExecutionSessionSuite extends Suite {
       val completion = service.launch(program, task("write", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
       assertEquals(service.awaitCompletion(completion), Right(()))
       val first =
-        service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements).toOption.get
+        service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.PageElements).toOption.get
       val second = service.completionDirtyRanges(
         id = completion,
-        offset = ExecutionRPC.MaximumElements,
-        limit = ExecutionRPC.MaximumElements
+        offset = ExecutionRPC.PageElements,
+        limit = ExecutionRPC.PageElements
       ).toOption.get
-      assertEquals(first.length, ExecutionRPC.MaximumElements.raw)
+      assertEquals(first.length, ExecutionRPC.PageElements.raw)
       assertEquals(second.length, 3)
       assertEquals(
-        service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements),
+        service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.PageElements),
         Right(first)
       )
       assertEquals(
         service.completionDirtyRanges(
           id = completion,
           offset = count.unsafe[Int >= 0],
-          limit = ExecutionRPC.MaximumElements
+          limit = ExecutionRPC.PageElements
         ),
         Right(Vec.empty[DirtyRange])
       )
       assertEquals(
-        service.completionDirtyRanges(id = completion, offset = Int.MaxValue, limit = ExecutionRPC.MaximumElements),
+        service.completionDirtyRanges(id = completion, offset = Int.MaxValue, limit = ExecutionRPC.PageElements),
         Right(Vec.empty[DirtyRange])
       )
       val ranges = first ++ second
@@ -871,7 +871,7 @@ class ExecutionSessionSuite extends Suite {
         )
       }
       assertEquals(service.releaseCompletion(completion), Right(()))
-      assert(service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements).isLeft)
+      assert(service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.PageElements).isLeft)
     }
   }
 
@@ -895,7 +895,7 @@ class ExecutionSessionSuite extends Suite {
         assertEquals(service.awaitCompletion(completion), Right(()))
         assertEquals(service.readValue(AllocationScalar(allocation, 4095L, 8)), Right(128L))
         assertEquals(
-          service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements),
+          service.completionDirtyRanges(id = completion, offset = 0, limit = ExecutionRPC.PageElements),
           Right(Vec(DirtyRange(allocation, 0L, 8192)))
         )
         (0 until 128).foreach { index =>
@@ -911,7 +911,7 @@ class ExecutionSessionSuite extends Suite {
   }
 
   test("pointer relocation metadata is paged without losing identities or offsets") {
-    val count   = ExecutionRPC.MaximumElements.raw + 1
+    val count   = ExecutionRPC.PageElements.raw + 1
     val backend = TestBackend { (task, _, handler) =>
       val KernelTask.Argument.Memory(region, _, _) = task.arguments.head: @unchecked
       (0 until count).foldLeft[Either[Fault, Unit]](Right(())) { (result, index) =>
@@ -924,17 +924,17 @@ class ExecutionSessionSuite extends Suite {
       val completion = session.launch(program, task("write", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
       assertEquals(session.awaitCompletion(completion), Right(()))
       val first =
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements)
+        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements)
           .toOption.get
       val second = session.completionPointerRelocations(
         id = completion,
-        offset = ExecutionRPC.MaximumElements,
-        limit = ExecutionRPC.MaximumElements
+        offset = ExecutionRPC.PageElements,
+        limit = ExecutionRPC.PageElements
       ).toOption.get
-      assertEquals(first.size, ExecutionRPC.MaximumElements.raw)
+      assertEquals(first.size, ExecutionRPC.PageElements.raw)
       assertEquals(second.size, 1)
       assertEquals(
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements),
+        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements),
         Right(first)
       )
       assertEquals((first ++ second).map(_.sourceOffset.raw), Vec.tabulate(count)(_.toLong * 16))
@@ -961,12 +961,12 @@ class ExecutionSessionSuite extends Suite {
         )
       for (offset <- Vec(count.unsafe[Int >= 0], Int.MaxValue.unsafe[Int >= 0]))
         assertEquals(
-          session.completionPointerRelocations(id = completion, offset = offset, limit = ExecutionRPC.MaximumElements),
+          session.completionPointerRelocations(id = completion, offset = offset, limit = ExecutionRPC.PageElements),
           Right(Vec.empty[KernelTask.PointerRelocation])
         )
       assertEquals(session.releaseCompletion(completion), Right(()))
       assert(
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements).isLeft
+        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements).isLeft
       )
     }
   }
@@ -1854,7 +1854,7 @@ class ExecutionSessionSuite extends Suite {
       val completion = session.launch(program, task("relocations")).toOption.get
       assertEquals(session.awaitCompletion(completion), Right(()))
       assertEquals(
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.MaximumElements),
+        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements),
         Right(Vec(
           KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(first), 8L, second, 2L),
           KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(second), 0L, first, 3L),
@@ -1865,7 +1865,7 @@ class ExecutionSessionSuite extends Suite {
       val next = session.launch(program, task("relocations")).toOption.get
       assertEquals(session.awaitCompletion(next), Right(()))
       assertEquals(
-        session.completionPointerRelocations(id = next, offset = 0, limit = ExecutionRPC.MaximumElements),
+        session.completionPointerRelocations(id = next, offset = 0, limit = ExecutionRPC.PageElements),
         Right(Vec.empty[KernelTask.PointerRelocation])
       )
     }
