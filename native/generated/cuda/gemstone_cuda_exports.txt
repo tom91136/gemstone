@@ -308,7 +308,7 @@ cuLogsUnregisterCallback	boundary
 cuMemAddressFree	stub
 cuMemAddressReserve	stub
 cuMemAdvise	boundary
-cuMemAdvise_v2	stub
+cuMemAdvise_v2	boundary
 cuMemAllocAsync	boundary
 cuMemAllocFromPoolAsync	boundary
 cuMemAllocHost	boundary

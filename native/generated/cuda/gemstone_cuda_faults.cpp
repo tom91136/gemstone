@@ -306,6 +306,8 @@ CUresult gemstone_fault_cuLogsUnregisterCallback(CUlogsCallbackHandle) __asm__(G
 CUresult gemstone_fault_cuLogsUnregisterCallback(CUlogsCallbackHandle) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAdvise");
 CUresult gemstone_fault_cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemAdvise_v2(CUdeviceptr, size_t, CUmem_advise, CUmemLocation) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAdvise_v2");
+CUresult gemstone_fault_cuMemAdvise_v2(CUdeviceptr, size_t, CUmem_advise, CUmemLocation) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemAllocAsync(CUdeviceptr *, size_t, CUstream) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAllocAsync");
 CUresult gemstone_fault_cuMemAllocAsync(CUdeviceptr *, size_t, CUstream) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemAllocFromPoolAsync(CUdeviceptr *, size_t, CUmemoryPool, CUstream) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAllocFromPoolAsync");

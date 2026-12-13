@@ -655,6 +655,44 @@ TEST_CASE("cuMemAdvise v1 checks the advice, the device for location advices and
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("cuMemAdvise v2 maps the location and accepts the advice", "[cuda][memory][managed]") {
+  auto *const context = createContext();
+  constexpr size_t size = 4096;
+  CUdeviceptr managed = 0;
+  CUdeviceptr device = 0;
+  void *host = nullptr;
+  REQUIRE(cuMemAllocManaged(&managed, size, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+  REQUIRE(cuMemAlloc_v2(&device, size) == CUDA_SUCCESS);
+  REQUIRE(cuMemHostAlloc(&host, size, 0) == CUDA_SUCCESS);
+  const CUmemLocation first{CU_MEM_LOCATION_TYPE_DEVICE, {0}};
+  const CUmemLocation absent{CU_MEM_LOCATION_TYPE_DEVICE, {99}};
+  const CUmemLocation hostLocation{CU_MEM_LOCATION_TYPE_HOST, {0}};
+  const CUmemLocation invalid{CU_MEM_LOCATION_TYPE_INVALID, {0}};
+  for (const auto advice : {CU_MEM_ADVISE_SET_READ_MOSTLY, CU_MEM_ADVISE_UNSET_READ_MOSTLY, CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION}) {
+    CHECK(cuMemAdvise_v2(managed, size, advice, first) == CUDA_SUCCESS);
+    CHECK(cuMemAdvise_v2(managed, size, advice, absent) == CUDA_SUCCESS);
+    CHECK(cuMemAdvise_v2(managed, size, advice, hostLocation) == CUDA_SUCCESS);
+    CHECK(cuMemAdvise_v2(device, size, advice, first) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemAdvise_v2(reinterpret_cast<CUdeviceptr>(host), size, advice, first) == CUDA_ERROR_INVALID_VALUE);
+  }
+  for (const auto advice : {CU_MEM_ADVISE_SET_PREFERRED_LOCATION, CU_MEM_ADVISE_SET_ACCESSED_BY, CU_MEM_ADVISE_UNSET_ACCESSED_BY}) {
+    CHECK(cuMemAdvise_v2(managed, size, advice, first) == CUDA_SUCCESS);
+    CHECK(cuMemAdvise_v2(managed, size, advice, absent) == CUDA_ERROR_INVALID_VALUE);
+    CHECK(cuMemAdvise_v2(managed, size, advice, hostLocation) == CUDA_SUCCESS);
+    CHECK(cuMemAdvise_v2(device, size, advice, first) == CUDA_ERROR_INVALID_VALUE);
+  }
+  const CUmemLocation numa{CU_MEM_LOCATION_TYPE_HOST_NUMA, {0}};
+  CHECK(cuMemAdvise_v2(managed, size, CU_MEM_ADVISE_SET_READ_MOSTLY, numa) == CUDA_SUCCESS);
+  CHECK(cuMemAdvise_v2(device, size, CU_MEM_ADVISE_SET_READ_MOSTLY, numa) == CUDA_SUCCESS);
+  CHECK(cuMemAdvise_v2(managed, size, CU_MEM_ADVISE_SET_ACCESSED_BY, numa) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemAdvise_v2(managed, size, static_cast<CUmem_advise>(99), first) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemAdvise_v2(managed, size, CU_MEM_ADVISE_SET_READ_MOSTLY, invalid) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFreeHost(host) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(device) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(managed) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("async copy into pageable memory completes before returning", "[cuda][stream]") {
   auto *const context = createContext();
   constexpr size_t bytes = 64;

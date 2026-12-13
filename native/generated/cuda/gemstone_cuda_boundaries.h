@@ -156,6 +156,7 @@ CUresult gemstone_boundary_cuLogsDumpToMemory(CUlogIterator *, char *, size_t *,
 CUresult gemstone_boundary_cuLogsRegisterCallback(CUlogsCallback, void *, CUlogsCallbackHandle *) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuLogsRegisterCallback") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuLogsUnregisterCallback(CUlogsCallbackHandle) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuLogsUnregisterCallback") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemAdvise") GEMSTONE_PUBLIC_API;
+CUresult gemstone_boundary_cuMemAdvise_v2(CUdeviceptr, size_t, CUmem_advise, CUmemLocation) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemAdvise_v2") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemAllocAsync(CUdeviceptr *, size_t, CUstream) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemAllocAsync") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemAllocFromPoolAsync(CUdeviceptr *, size_t, CUmemoryPool, CUstream) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemAllocFromPoolAsync") GEMSTONE_PUBLIC_API;
 CUresult gemstone_boundary_cuMemAllocHost(void **, unsigned) noexcept __asm__(GEMSTONE_ASM_PREFIX "cuMemAllocHost") GEMSTONE_PUBLIC_API;

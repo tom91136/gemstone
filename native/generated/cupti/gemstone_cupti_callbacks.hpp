@@ -2596,6 +2596,13 @@ struct cuMemAdvise_params {
   CUdevice device;
 };
 
+struct cuMemAdvise_v2_params {
+  CUdeviceptr devPtr;
+  size_t count;
+  CUmem_advise advice;
+  CUmemLocation location;
+};
+
 struct cuMemAllocAsync_params {
   CUdeviceptr *dptr;
   size_t bytesize;

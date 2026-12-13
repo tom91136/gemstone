@@ -5391,6 +5391,28 @@ CUresult cuMemAdvise(CUdeviceptr devPtr, size_t, CUmem_advise advice, CUdevice d
   }
 }
 
+CUresult cuMemAdvise_v2(CUdeviceptr devPtr, size_t, CUmem_advise advice, CUmemLocation location) {
+  const bool addressed = location.type == CU_MEM_LOCATION_TYPE_DEVICE || location.type == CU_MEM_LOCATION_TYPE_HOST;
+  if (!addressed && location.type != CU_MEM_LOCATION_TYPE_HOST_NUMA && location.type != CU_MEM_LOCATION_TYPE_HOST_NUMA_CURRENT)
+    return CUDA_ERROR_INVALID_VALUE;
+  if (advice < CU_MEM_ADVISE_SET_READ_MOSTLY || advice > CU_MEM_ADVISE_UNSET_ACCESSED_BY) return CUDA_ERROR_INVALID_VALUE;
+  if (!addressed)
+    return advice == CU_MEM_ADVISE_SET_ACCESSED_BY || advice == CU_MEM_ADVISE_UNSET_ACCESSED_BY ? CUDA_ERROR_INVALID_VALUE : CUDA_SUCCESS;
+  const auto found = pointerMetadata(devPtr);
+  if (!found) return CUDA_ERROR_INVALID_VALUE;
+  switch (advice) {
+    case CU_MEM_ADVISE_SET_READ_MOSTLY:
+    case CU_MEM_ADVISE_UNSET_READ_MOSTLY:
+    case CU_MEM_ADVISE_UNSET_PREFERRED_LOCATION: return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    case CU_MEM_ADVISE_SET_PREFERRED_LOCATION:
+    case CU_MEM_ADVISE_SET_ACCESSED_BY:
+    case CU_MEM_ADVISE_UNSET_ACCESSED_BY:
+      if (location.type == CU_MEM_LOCATION_TYPE_DEVICE && !validDevice(location.id)) return CUDA_ERROR_INVALID_VALUE;
+      return found->managed() ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE;
+    default: return CUDA_ERROR_INVALID_VALUE;
+  }
+}
+
 CUresult cuMemPrefetchAsync(CUdeviceptr devPtr, size_t, CUdevice device, CUstream stream) {
   if (device != CU_DEVICE_CPU && !validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
   const auto found = pointerMetadata(devPtr);

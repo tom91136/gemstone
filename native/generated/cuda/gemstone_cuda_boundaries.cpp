@@ -1984,6 +1984,20 @@ CUresult gemstone_boundary_cuMemAdvise(CUdeviceptr p0, size_t p1, CUmem_advise p
   }
 }
 
+CUresult gemstone_boundary_cuMemAdvise_v2(CUdeviceptr p0, size_t p1, CUmem_advise p2, CUmemLocation p3) noexcept {
+  gemstone::cuda::cupti::cuMemAdvise_v2_params params{.devPtr = p0, .count = p1, .advice = p2, .location = p3};
+  gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuMemAdvise_v2, &params};
+  try {
+    const CUresult status = cuMemAdvise_v2(p0, p1, p2, p3);
+    call.returned(status);
+    return status;
+  } catch (...) {
+    const CUresult error = gemstone::boundary::failure<CUresult>(CUDA_ERROR_OUT_OF_MEMORY, CUDA_ERROR_UNKNOWN);
+    call.returned(error);
+    return error;
+  }
+}
+
 CUresult gemstone_boundary_cuMemAllocAsync(CUdeviceptr * p0, size_t p1, CUstream p2) noexcept {
   gemstone::cuda::cupti::cuMemAllocAsync_params params{.dptr = p0, .bytesize = p1, .hStream = p2};
   gemstone::cuda::cupti::ToolsDriverCall call{gemstone::cuda::cupti::DriverCallback::Callback_cuMemAllocAsync, &params};

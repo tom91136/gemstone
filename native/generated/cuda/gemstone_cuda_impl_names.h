@@ -156,6 +156,7 @@ CUresult cuLogsDumpToMemory(CUlogIterator *, char *, size_t *, unsigned int) __a
 CUresult cuLogsRegisterCallback(CUlogsCallback, void *, CUlogsCallbackHandle *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuLogsRegisterCallback");
 CUresult cuLogsUnregisterCallback(CUlogsCallbackHandle) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuLogsUnregisterCallback");
 CUresult cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAdvise");
+CUresult cuMemAdvise_v2(CUdeviceptr, size_t, CUmem_advise, CUmemLocation) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAdvise_v2");
 CUresult cuMemAllocAsync(CUdeviceptr *, size_t, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAllocAsync");
 CUresult cuMemAllocFromPoolAsync(CUdeviceptr *, size_t, CUmemoryPool, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAllocFromPoolAsync");
 CUresult cuMemAllocHost(void **, unsigned) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAllocHost");
