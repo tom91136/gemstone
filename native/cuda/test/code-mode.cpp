@@ -40,6 +40,9 @@ extern "C" void __cudaUnregisterFatBinary(void **handle);
 extern "C" void __cudaRegisterFunction(void **handle, const char *hostFunction, char *, const char *deviceName, int, uint3 *, uint3 *,
                                        dim3 *, dim3 *, int *);
 extern "C" void __cudaRegisterVar(void **handle, const char *hostVariable, char *, const char *deviceName, int, size_t size, int, int);
+extern "C" void __cudaRegisterManagedVar(void **handle, void **hostVarPtrAddress, char *deviceAddress, const char *deviceName, int,
+                                         size_t size, int, int);
+extern "C" char __cudaInitModule(void **handle);
 
 namespace {
 
@@ -110,11 +113,11 @@ std::vector<uint8_t> cubinFatbin(int32_t target, const std::vector<uint8_t> &cub
   return fatbin;
 }
 
-std::vector<uint8_t> ptxFatbin() {
+std::vector<uint8_t> ptxFatbin(const char *text = Ptx) {
   std::vector<uint8_t> fatbin(16);
   store32(fatbin, 0, 0xba55ed50);
   store16(fatbin, 6, 16);
-  appendFatbinEntry(fatbin, 1, 0, reinterpret_cast<const uint8_t *>(Ptx), sizeof(Ptx) - 1);
+  appendFatbinEntry(fatbin, 1, 0, reinterpret_cast<const uint8_t *>(text), std::strlen(text));
   store64(fatbin, 8, fatbin.size() - 16);
   return fatbin;
 }
@@ -1243,6 +1246,42 @@ TEST_CASE("CUDA dynamic shared memory reported as available keeps that many bloc
       }
     }
   }
+}
+
+TEST_CASE("CUDA managed variable registration shares one address between host and device", "[cuda][code-mode]") {
+  FailureSession session;
+  constexpr char ManagedPtx[] = ".version 8.0\n.target sm_89\n.address_size 64\n.global .align 4 .u32 managed_counter;\n"
+                                ".visible .entry probe() { ret; }\n";
+  auto fatbin = ptxFatbin(ManagedPtx);
+  void **handle = __cudaRegisterFatBinary(fatbin.data());
+  REQUIRE(handle != nullptr);
+  session.fixture.programCatalogue({{.name = "probe", .linkageName = "probe"}},
+                                   {{.name = "managed_counter", .virtualAddress = 0x100, .size = 4, .pointerOffsets = {}}});
+  session.fixture.describeGlobal("managed_counter", 4, {7, 0, 0, 0});
+  session.fixture.expectGlobalBinding("managed_counter", 0, {});
+  int *hostPointer = nullptr;
+  __cudaRegisterManagedVar(handle, reinterpret_cast<void **>(&hostPointer), nullptr, "managed_counter", 0, sizeof(int), 0, 0);
+  REQUIRE(hostPointer == nullptr);
+  REQUIRE(__cudaInitModule(handle) != 0);
+  REQUIRE(hostPointer != nullptr);
+  CHECK(*hostPointer == 7);
+
+  void *address = nullptr;
+  REQUIRE(cudaGetSymbolAddress(&address, hostPointer) == cudaSuccess);
+  CHECK(address == hostPointer);
+  size_t size = 0;
+  REQUIRE(cudaGetSymbolSize(&size, hostPointer) == cudaSuccess);
+  CHECK(size == sizeof(int));
+
+  *hostPointer = 11;
+  int copied = 0;
+  REQUIRE(cudaMemcpyFromSymbol(&copied, hostPointer, sizeof(copied), 0, cudaMemcpyDeviceToHost) == cudaSuccess);
+  CHECK(copied == 11);
+  const int source = 13;
+  REQUIRE(cudaMemcpyToSymbol(hostPointer, &source, sizeof(source), 0, cudaMemcpyHostToDevice) == cudaSuccess);
+  CHECK(*hostPointer == 13);
+  session.fixture.checkGlobalBindings();
+  __cudaUnregisterFatBinary(handle);
 }
 
 TEST_CASE("CUDA occupancy calculator suggests potential block sizes and queries stream priority", "[cuda][code-mode]") {

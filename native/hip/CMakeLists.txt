@@ -32,7 +32,8 @@ target_link_options(gemstone_hip_runtime PRIVATE "-Wl,-Bsymbolic")
 gemstone_require_abi_implementations(
   TARGET gemstone_hip_runtime
   PLATFORM hip
-  EXPORT "hip*" "__hip*")
+  EXPORT "hip*" "__hip*"
+  COMPAT_EXPORT __hipRegisterManagedVar)
 
 if(BUILD_TESTING)
   gemstone_boundary_test(PLATFORM hip CASES hipCases INCLUDE_DIRECTORIES "${HIP_INCLUDE_DIR}" "${HSA_INCLUDE_DIR}")

@@ -280,9 +280,9 @@ public:
     std::scoped_lock const lock(stateMutex);
     expectedGlobals.emplace(std::move(name), std::make_pair(offset, std::move(initial)));
   }
-  void describeGlobal(std::string name, uint64_t size) {
+  void describeGlobal(std::string name, uint64_t size, std::vector<uint8_t> initial = {}) {
     std::scoped_lock const lock(stateMutex);
-    describedGlobals.emplace(std::move(name), size);
+    describedGlobals.emplace(std::move(name), std::make_pair(size, std::move(initial)));
   }
   size_t allocationCount() {
     std::scoped_lock const lock(stateMutex);
@@ -810,7 +810,9 @@ private:
         const auto described = describedGlobals.find(request.name.value);
         GEMSTONE_RPC_REQUIRE(livePrograms.contains(request.program.value) && described != describedGlobals.end());
         gemstone::execution::ProgramGlobal global{};
-        global.size = {static_cast<int64_t>(described->second)};
+        global.size = {static_cast<int64_t>(described->second.first)};
+        for (const uint8_t byte : described->second.second)
+          global.initial.push_back(byte);
         encodePayload(result, global);
       } else if (operationTag == operation::BindProgramGlobal) {
         const auto request = decodePayload<BindProgramGlobal>(payload);
@@ -1229,7 +1231,7 @@ private:
   std::atomic_bool failGraphicsStatistics{false};
   std::string completionPrints;
   std::string rejectedOperation, droppedOperation, linkRejection;
-  std::map<std::string, uint64_t> describedGlobals;
+  std::map<std::string, std::pair<uint64_t, std::vector<uint8_t>>> describedGlobals;
   FailureKind rejectedKind = FailureKind::Failed;
   FailureKind completionKind = FailureKind::Failed;
   std::string completionDetail = "completion failed";

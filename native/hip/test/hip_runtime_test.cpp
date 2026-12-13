@@ -1322,6 +1322,7 @@ TEST_CASE("HIP free waits for queued memory uses", "[hip]") {
 
 extern "C" void **__hipRegisterFatBinary(const void *);
 extern "C" void __hipRegisterVar(void **, void *, char *, char *, int, size_t, int, int);
+extern "C" void __hipRegisterManagedVar(void *, void **, void *, const char *, size_t, unsigned);
 extern "C" void __hipRegisterFunction(void **, const void *, char *, const char *, unsigned int, void *, void *, void *, void *, int *);
 extern "C" void __hipUnregisterFatBinary(void **);
 
@@ -1445,6 +1446,41 @@ TEST_CASE("HIP symbol address and size resolve a registered device variable", "[
   fixture.checkGlobalBindings();
   CHECK((hipGetSymbolSize(&size, unregisteredSymbol) == hipErrorInvalidSymbol));
   CHECK((hipGetSymbolAddress(&address, unregisteredSymbol) == hipErrorInvalidSymbol));
+  __hipUnregisterFatBinary(token);
+}
+
+TEST_CASE("HIP managed variable registration shares one address between host and device", "[hip]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  fixture.programCatalogue({}, {{.name = "arbitrary_data", .virtualAddress = 0x1004, .size = 8, .pointerOffsets = {}}});
+  fixture.expectGlobalBinding("arbitrary_data", 0, {});
+  const auto bundle = offloadBundle(gemstone::hsa::test::variableObjectFixture());
+  const std::array<const void *, 3> wrapper{nullptr, bundle.data(), nullptr};
+  void **const token = __hipRegisterFatBinary(wrapper.data());
+  std::array<uint8_t, 8> initial{1, 2, 3, 4, 5, 6, 7, 8};
+  std::array<char, 16> name{"arbitrary_data"};
+  void *managed = nullptr;
+  __hipRegisterManagedVar(token, &managed, initial.data(), name.data(), initial.size(), 8);
+  REQUIRE((managed != nullptr));
+  for (size_t index = 0; index < initial.size(); ++index)
+    CHECK(static_cast<uint8_t *>(managed)[index] == initial[index]);
+
+  const void *const managedSymbol = managed;
+  void *address = nullptr;
+  REQUIRE((hipGetSymbolAddress(&address, managedSymbol) == hipSuccess));
+  CHECK((address == managed));
+  size_t size = 0;
+  REQUIRE((hipGetSymbolSize(&size, managedSymbol) == hipSuccess));
+  CHECK((size == initial.size()));
+
+  static_cast<uint8_t *>(managed)[0] = 42;
+  uint8_t copied = 0;
+  REQUIRE((hipMemcpyFromSymbol(&copied, managedSymbol, sizeof(copied), 0, hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK((copied == 42));
+  const uint8_t source = 9;
+  REQUIRE((hipMemcpyToSymbol(managedSymbol, &source, sizeof(source), 1, hipMemcpyHostToDevice) == hipSuccess));
+  CHECK((static_cast<uint8_t *>(managed)[1] == 9));
+  fixture.checkGlobalBindings();
   __hipUnregisterFatBinary(token);
 }
 

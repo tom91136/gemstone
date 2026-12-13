@@ -2911,6 +2911,40 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterVar(void **modules, void *var, 
   if (inserted) module->variables.push_back(var);
 }
 
+extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void **pointer, void *initValue, const char *name, size_t size,
+                                                            unsigned) {
+  if (!modules || !pointer || !name || size == 0) return;
+  std::shared_ptr<Module> module;
+  {
+    auto &runtime = state();
+    std::scoped_lock const guard(runtime.lock);
+    const auto found = runtime.modules.find(static_cast<void **>(modules));
+    if (found == runtime.modules.end()) return;
+    module = found->second;
+  }
+  if (!ensureModuleLoaded(module, currentDevice)) return;
+  hsa_executable_t executable{};
+  {
+    std::scoped_lock const guard(module->lock);
+    executable = module->instances[static_cast<size_t>(currentDevice)].executable;
+  }
+  if (executable.handle == 0) return;
+  hsa_executable_symbol_t variable{};
+  const hsa_agent_t agent = gpuAgent(currentDevice);
+  if (hsa_executable_get_symbol_by_name(executable, name, &agent, &variable) != HSA_STATUS_SUCCESS) return;
+  uint64_t address = 0;
+  if (hsa_executable_symbol_get_info(variable, HSA_EXECUTABLE_SYMBOL_INFO_VARIABLE_ADDRESS, &address) != HSA_STATUS_SUCCESS) return;
+  if (address == 0) return;
+  if (initValue) std::memcpy(reinterpret_cast<void *>(address), initValue, size);
+  *pointer = reinterpret_cast<void *>(address);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  const auto [iterator, inserted] =
+      runtime.variables.insert_or_assign(*pointer, Variable{.host = *pointer, .deviceName = name, .size = size, .module = module});
+  (void)iterator;
+  if (inserted) module->variables.push_back(*pointer);
+}
+
 extern "C" GEMSTONE_PUBLIC_API void __hipUnregisterFatBinary(void **modules) {
   (void)waitCommands();
   auto &runtime = state();

@@ -2273,9 +2273,11 @@ struct FatBinary {
 struct RegisteredVariable {
   const void *initial = nullptr;
   const void *hostVariable = nullptr;
+  void **hostPointerAddress = nullptr;
   std::string deviceName;
   size_t size = 0;
   FatBinary *fatBinary = nullptr;
+  bool managed = false;
 };
 
 struct RegisteredFunction {
@@ -2293,12 +2295,38 @@ struct LaunchConfiguration {
   bool valid = false;
 };
 
+struct PendingManagedGlobal {
+  const char *name;
+  size_t size;
+  void **hostPointerAddress;
+};
+
 std::mutex registrationMutex;
 std::vector<std::unique_ptr<FatBinary>> fatBinaries;
 std::vector<std::unique_ptr<RegisteredFunction>> registeredFunctions;
 std::vector<std::unique_ptr<RegisteredVariable>> registeredVariables;
+thread_local std::vector<PendingManagedGlobal> pendingManagedGlobals;
 thread_local LaunchConfiguration launchConfiguration{};
 thread_local cudaError_t lastError = cudaSuccess;
+
+// Callers hold registrationMutex and have loaded the fatbinary.
+CUresult resolveManagedGlobal(RegisteredVariable &variable) {
+  if (variable.hostPointerAddress && *variable.hostPointerAddress) {
+    variable.hostVariable = *variable.hostPointerAddress;
+    return CUDA_SUCCESS;
+  }
+  pendingManagedGlobals = {{variable.deviceName.c_str(), variable.size, variable.hostPointerAddress}};
+  CUdeviceptr address = 0;
+  size_t bytes = 0;
+  auto status = cuModuleGetGlobal_v2(&address, &bytes, variable.fatBinary->module, variable.deviceName.c_str());
+  pendingManagedGlobals.clear();
+  if (status == CUDA_SUCCESS) {
+    const auto metadata = pointerMetadata(address);
+    if (metadata && metadata->managed()) variable.hostVariable = *variable.hostPointerAddress;
+    else status = CUDA_ERROR_INVALID_VALUE;
+  }
+  return status;
+}
 
 CUresult ensureRuntimeContext() {
   if (currentContext) return CUDA_SUCCESS;
@@ -2323,11 +2351,16 @@ CUresult loadFatBinary(FatBinary &fat) {
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return status;
   if (fat.ptx.empty() && fat.cubin.empty()) return CUDA_ERROR_NOT_SUPPORTED;
 
+  pendingManagedGlobals.clear();
+  for (const auto &variable : registeredVariables)
+    if (variable->fatBinary == &fat && variable->managed)
+      pendingManagedGlobals.push_back({variable->deviceName.c_str(), variable->size, variable->hostPointerAddress});
   auto status =
       loadModule(&fat.module, fat.ptx.empty() ? static_cast<const void *>(fat.cubin.data()) : fat.ptx.c_str(), false, false, fat.cubin);
+  pendingManagedGlobals.clear();
   if (status != CUDA_SUCCESS) return status;
   for (const auto &variable : registeredVariables) {
-    if (variable->fatBinary != &fat) continue;
+    if (variable->fatBinary != &fat || variable->managed) continue;
     std::unique_ptr<unsigned char[]> zeros;
     const void *initial = variable->initial;
     if (!initial) {
@@ -2340,6 +2373,13 @@ CUresult loadFatBinary(FatBinary &fat) {
     }
     status = registerGlobal(fat.module, variable->deviceName.c_str(), initial, variable->size);
     if (status != CUDA_SUCCESS) break;
+  }
+  if (status == CUDA_SUCCESS) {
+    for (const auto &variable : registeredVariables) {
+      if (variable->fatBinary != &fat || !variable->managed) continue;
+      status = resolveManagedGlobal(*variable);
+      if (status != CUDA_SUCCESS) break;
+    }
   }
   if (status != CUDA_SUCCESS) {
     (void)cuModuleUnload(fat.module);
@@ -6519,7 +6559,16 @@ CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule modu
     auto global = std::make_unique<Global>();
     global->name = name;
 
-    auto status = allocate(&address, static_cast<size_t>(size), owner);
+    const auto managed = pendingManagedGlobals | find_cref([name](const auto &entry) { return std::strcmp(entry.name, name) == 0; });
+    void *managedHost = nullptr;
+    auto status = CUDA_SUCCESS;
+    if (managed) {
+      if (managed->get().size > size) status = CUDA_ERROR_INVALID_VALUE;
+      else status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false);
+      address = reinterpret_cast<CUdeviceptr>(managedHost);
+    } else {
+      status = allocate(&address, static_cast<size_t>(size), owner);
+    }
     if (status == CUDA_SUCCESS && !initial.empty()) status = cuMemcpyHtoD_v2(address, initial.data(), initial.size());
 
     const auto binding = status == CUDA_SUCCESS ? pointerBinding(address) : std::nullopt;
@@ -6530,9 +6579,11 @@ CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule modu
                                                          .offset = {0}});
     if (binding) invalidateBuilds(*owner);
     if (!bound) {
-      if (address != 0) (void)cuMemFree_v2(address);
+      if (managedHost) (void)freeMirror(reinterpret_cast<uintptr_t>(managedHost));
+      else if (address != 0) (void)cuMemFree_v2(address);
       return status == CUDA_SUCCESS ? CUDA_ERROR_UNKNOWN : status;
     }
+    if (managed) *managed->get().hostPointerAddress = managedHost;
 
     global->address = address;
     global->allocation = binding->allocation;
@@ -6581,8 +6632,9 @@ CUresult cuModuleUnload(CUmodule module) {
     if (!removed) return CUDA_ERROR_INVALID_VALUE;
 
     untrackPointers([owner](const PointerMetadata &p) { return p.module == owner; });
-    for (const auto &global : removed->globals)
-      (void)releaseAllocation(global->allocation);
+    for (const auto &global : removed->globals) {
+      if (const auto mirrored = freeMirror(global->address); !mirrored) (void)releaseAllocation(global->allocation);
+    }
     return CUDA_SUCCESS;
   } catch (...) {
     return CUDA_ERROR_UNKNOWN;
@@ -9115,6 +9167,39 @@ void __cudaRegisterVar(void **handle, const char *hostVariable, char *, const ch
     registeredVariables.push_back(std::move(entry));
   } catch (const std::exception &) {
     std::fprintf(stderr, "Gemstone CUDA cannot register variable %s\n", deviceName);
+  }
+}
+
+extern "C" void __cudaRegisterManagedVar(void **handle, void **hostVarPtrAddress, char *, const char *deviceName, int, size_t size, int,
+                                         int) {
+  if (!handle || !*handle || !hostVarPtrAddress || !deviceName || size == 0) return;
+  try {
+    auto *fat = static_cast<FatBinary *>(*handle);
+    auto entry = std::make_unique<RegisteredVariable>();
+    entry->hostPointerAddress = hostVarPtrAddress;
+    entry->deviceName = deviceName;
+    entry->size = size;
+    entry->fatBinary = fat;
+    entry->managed = true;
+    std::scoped_lock const lock{registrationMutex};
+    if (!(fatBinaries ^ exists([fat](const auto &candidate) { return candidate.get() == fat; }))) return;
+    auto *registered = entry.get();
+    registeredVariables.push_back(std::move(entry));
+    if (fat->module) (void)resolveManagedGlobal(*registered);
+  } catch (const std::exception &) {
+    std::fprintf(stderr, "Gemstone CUDA cannot register managed variable %s\n", deviceName);
+  }
+}
+
+extern "C" char __cudaInitModule(void **handle) {
+  if (!handle || !*handle) return 0;
+  auto *fat = static_cast<FatBinary *>(*handle);
+  try {
+    std::scoped_lock const lock{registrationMutex};
+    if (!(fatBinaries ^ exists([fat](const auto &candidate) { return candidate.get() == fat; }))) return 0;
+    return loadFatBinary(*fat) == CUDA_SUCCESS ? 1 : 0;
+  } catch (...) {
+    return 0;
   }
 }
 

@@ -24,7 +24,6 @@ add_library(gemstone_cuda SHARED
 set_target_properties(gemstone_cuda PROPERTIES OUTPUT_NAME cuda SOVERSION 1)
 if(UNIX AND NOT APPLE)
   target_sources(gemstone_cuda PRIVATE src/device_property_versions.S)
-  set_target_properties(gemstone_cuda PROPERTIES GEMSTONE_COMPAT_EXPORTS "cudaGetDeviceProperties_v2,cudaGetDeviceProperties_compat11,cudaGetDeviceProperties_compat12,cudaGetDeviceProperties_compatV2")
   target_link_options(gemstone_cuda PRIVATE "LINKER:--version-script=${CMAKE_CURRENT_SOURCE_DIR}/cuda.map")
 endif()
 add_dependencies(gemstone_cuda gemstone_cuda_error_texts)
@@ -40,7 +39,12 @@ target_link_libraries(gemstone_cuda PRIVATE
 gemstone_require_abi_implementations(
   TARGET gemstone_cuda
   PLATFORM cuda
-  EXPORT "cu*" "__cuda*")
+  EXPORT "cu*" "__cuda*"
+  COMPAT_EXPORT __cudaRegisterManagedVar __cudaInitModule)
+if(UNIX AND NOT APPLE)
+  set_property(TARGET gemstone_cuda APPEND PROPERTY GEMSTONE_COMPAT_EXPORTS
+    ",cudaGetDeviceProperties_v2,cudaGetDeviceProperties_compat11,cudaGetDeviceProperties_compat12,cudaGetDeviceProperties_compatV2")
+endif()
 set_target_properties(gemstone_cuda PROPERTIES C_VISIBILITY_PRESET default CXX_VISIBILITY_PRESET default)
 if(BUILD_TESTING)
   gemstone_boundary_test(PLATFORM cuda CASES cudaCases INCLUDE_DIRECTORIES "${CUDA_INCLUDE_DIR}")
