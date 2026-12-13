@@ -91,6 +91,15 @@ struct CUlogsCallbackEntry_st {
   void *data;
 };
 
+struct PendingManagedGlobal {
+  const char *name;
+  size_t size;
+  void **hostPointerAddress;
+};
+
+extern "C" CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, const char *name,
+                                 const std::vector<PendingManagedGlobal> *managedGlobals);
+
 namespace {
 
 constexpr size_t MaximumImageSize = size_t{64} * 1024 * 1024;
@@ -2115,19 +2124,19 @@ CUresult initialiseModule(Module &entry, const void *image, bool allowMetadataOn
 
 // Compiler-generated tables can be referenced by kernels without a host cuModuleGetGlobal call. Bind every declared
 // global before any launch.
-CUresult bindDeclaredGlobals(CUmodule handle, const Module &entry) {
+CUresult bindDeclaredGlobals(CUmodule handle, const Module &entry, const std::vector<PendingManagedGlobal> *managedGlobals) {
   auto catalogue = client->call(DescribeProgram{ProgramId{static_cast<int64_t>(entry.program)}});
   if (!catalogue) return failureStatus(catalogue.error().kind, entry.encoding, CUDA_ERROR_UNKNOWN);
   for (const auto &symbol : catalogue.value().globals) {
     CUdeviceptr address = 0;
-    if (const auto status = cuModuleGetGlobal_v2(&address, nullptr, handle, symbol.name.value.c_str()); status != CUDA_SUCCESS)
+    if (const auto status = moduleGlobal(&address, nullptr, handle, symbol.name.value.c_str(), managedGlobals); status != CUDA_SUCCESS)
       return status;
   }
   return CUDA_SUCCESS;
 }
 
-CUresult loadModule(CUmodule *module, const void *image, bool allowMetadataOnly, bool byTools = false,
-                    std::vector<uint8_t> cubin = {}) noexcept {
+CUresult loadModule(CUmodule *module, const void *image, bool allowMetadataOnly, bool byTools = false, std::vector<uint8_t> cubin = {},
+                    const std::vector<PendingManagedGlobal> *managedGlobals = nullptr) noexcept {
   std::optional<uint64_t> loadedProgram;
   try {
     if (!module || !image || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
@@ -2144,7 +2153,7 @@ CUresult loadModule(CUmodule *module, const void *image, bool allowMetadataOnly,
       const std::scoped_lock lock(stateMutex);
       modules.push_back(std::move(entry));
     }
-    if (const auto status = bindDeclaredGlobals(handle, *raw); status != CUDA_SUCCESS) {
+    if (const auto status = bindDeclaredGlobals(handle, *raw, managedGlobals); status != CUDA_SUCCESS) {
       (void)cuModuleUnload(handle);
       return status;
     }
@@ -2215,7 +2224,7 @@ CUresult materialiseModule(CUmodule handle, Module &entry) noexcept {
       status = initialiseModule(entry, entry.deferredImage, true);
       if (status != CUDA_SUCCESS) return status;
       entry.deferredImage = nullptr;
-      status = bindDeclaredGlobals(handle, entry);
+      status = bindDeclaredGlobals(handle, entry, nullptr);
     }
     if (status != CUDA_SUCCESS) (void)cuModuleUnload(handle);
     else toolsNotifyModuleLoaded(handle, entry);
@@ -2295,31 +2304,22 @@ struct LaunchConfiguration {
   bool valid = false;
 };
 
-struct PendingManagedGlobal {
-  const char *name;
-  size_t size;
-  void **hostPointerAddress;
-};
-
 std::mutex registrationMutex;
 std::vector<std::unique_ptr<FatBinary>> fatBinaries;
 std::vector<std::unique_ptr<RegisteredFunction>> registeredFunctions;
 std::vector<std::unique_ptr<RegisteredVariable>> registeredVariables;
-thread_local std::vector<PendingManagedGlobal> pendingManagedGlobals;
 thread_local LaunchConfiguration launchConfiguration{};
 thread_local cudaError_t lastError = cudaSuccess;
 
-// Callers hold registrationMutex and have loaded the fatbinary.
 CUresult resolveManagedGlobal(RegisteredVariable &variable) {
   if (variable.hostPointerAddress && *variable.hostPointerAddress) {
     variable.hostVariable = *variable.hostPointerAddress;
     return CUDA_SUCCESS;
   }
-  pendingManagedGlobals = {{variable.deviceName.c_str(), variable.size, variable.hostPointerAddress}};
+  const std::vector<PendingManagedGlobal> managedGlobals{{variable.deviceName.c_str(), variable.size, variable.hostPointerAddress}};
   CUdeviceptr address = 0;
   size_t bytes = 0;
-  auto status = cuModuleGetGlobal_v2(&address, &bytes, variable.fatBinary->module, variable.deviceName.c_str());
-  pendingManagedGlobals.clear();
+  auto status = moduleGlobal(&address, &bytes, variable.fatBinary->module, variable.deviceName.c_str(), &managedGlobals);
   if (status == CUDA_SUCCESS) {
     const auto metadata = pointerMetadata(address);
     if (metadata && metadata->managed()) variable.hostVariable = *variable.hostPointerAddress;
@@ -2351,13 +2351,12 @@ CUresult loadFatBinary(FatBinary &fat) {
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return status;
   if (fat.ptx.empty() && fat.cubin.empty()) return CUDA_ERROR_NOT_SUPPORTED;
 
-  pendingManagedGlobals.clear();
+  std::vector<PendingManagedGlobal> managedGlobals;
   for (const auto &variable : registeredVariables)
     if (variable->fatBinary == &fat && variable->managed)
-      pendingManagedGlobals.push_back({variable->deviceName.c_str(), variable->size, variable->hostPointerAddress});
-  auto status =
-      loadModule(&fat.module, fat.ptx.empty() ? static_cast<const void *>(fat.cubin.data()) : fat.ptx.c_str(), false, false, fat.cubin);
-  pendingManagedGlobals.clear();
+      managedGlobals.push_back({variable->deviceName.c_str(), variable->size, variable->hostPointerAddress});
+  auto status = loadModule(&fat.module, fat.ptx.empty() ? static_cast<const void *>(fat.cubin.data()) : fat.ptx.c_str(), false, false,
+                           fat.cubin, &managedGlobals);
   if (status != CUDA_SUCCESS) return status;
   for (const auto &variable : registeredVariables) {
     if (variable->fatBinary != &fat || variable->managed) continue;
@@ -6523,7 +6522,8 @@ CUresult cuModuleGetFunction(CUfunction *function, CUmodule module, const char *
   }
 }
 
-CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule module, const char *name) {
+CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, const char *name,
+                      const std::vector<PendingManagedGlobal> *managedGlobals) {
   CUdeviceptr address = 0;
   try {
     if ((!pointer && !bytes) || !name) return CUDA_ERROR_INVALID_VALUE;
@@ -6553,7 +6553,7 @@ CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule modu
 
       CUdeviceptr canonicalAddress = 0;
       size_t canonicalSize = 0;
-      if (const auto status = cuModuleGetGlobal_v2(&canonicalAddress, &canonicalSize, module, canonicalName.c_str());
+      if (const auto status = moduleGlobal(&canonicalAddress, &canonicalSize, module, canonicalName.c_str(), managedGlobals);
           status != CUDA_SUCCESS)
         return status;
       if (offset > canonicalSize || size > canonicalSize - offset || offset > std::numeric_limits<uint64_t>::max() - canonicalAddress)
@@ -6568,11 +6568,14 @@ CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule modu
     auto global = std::make_unique<Global>();
     global->name = name;
 
-    const auto managed = pendingManagedGlobals | find_cref([name](const auto &entry) { return std::strcmp(entry.name, name) == 0; });
+    const PendingManagedGlobal *managed = nullptr;
+    if (managedGlobals)
+      if (const auto found = *managedGlobals | find_cref([name](const auto &entry) { return std::strcmp(entry.name, name) == 0; }))
+        managed = &found->get();
     void *managedHost = nullptr;
     auto status = CUDA_SUCCESS;
     if (managed) {
-      if (managed->get().size > size) status = CUDA_ERROR_INVALID_VALUE;
+      if (managed->size > size) status = CUDA_ERROR_INVALID_VALUE;
       else status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false);
       address = reinterpret_cast<CUdeviceptr>(managedHost);
     } else {
@@ -6592,7 +6595,7 @@ CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule modu
       else if (address != 0) (void)cuMemFree_v2(address);
       return status == CUDA_SUCCESS ? CUDA_ERROR_UNKNOWN : status;
     }
-    if (managed) *managed->get().hostPointerAddress = managedHost;
+    if (managed) *managed->hostPointerAddress = managedHost;
 
     global->address = address;
     global->allocation = binding->allocation;
@@ -6605,6 +6608,10 @@ CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule modu
     if (address != 0) (void)cuMemFree_v2(address);
     return CUDA_ERROR_UNKNOWN;
   }
+}
+
+CUresult cuModuleGetGlobal_v2(CUdeviceptr *pointer, size_t *bytes, CUmodule module, const char *name) {
+  return moduleGlobal(pointer, bytes, module, name, nullptr);
 }
 
 CUresult cuModuleGetGlobal(CUdeviceptr_v1 *pointer, unsigned *bytes, CUmodule module, const char *name) {

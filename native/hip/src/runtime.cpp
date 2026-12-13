@@ -254,6 +254,7 @@ struct ModuleInstance {
 struct ManagedVariable {
   std::string name;
   void *host = nullptr;
+  void *base = nullptr;
 };
 
 struct Module {
@@ -2960,32 +2961,28 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void 
   void *host = reinterpret_cast<void *>((reinterpret_cast<uintptr_t>(base) + alignment - 1) & ~(static_cast<uintptr_t>(alignment) - 1));
   if (initValue) std::memcpy(host, initValue, size);
   else std::memset(host, 0, size);
-  *pointer = host;
   {
     std::scoped_lock const guard(module->lock);
-    module->managedVariables.push_back({name, host});
-  }
-  if (!ensureModuleLoaded(module, currentDevice)) {
-    std::string error;
-    {
-      std::scoped_lock const guard(module->lock);
-      error = module->error;
+    module->managedVariables.push_back({name, host, base});
+    for (auto &instance : module->instances) {
+      if (instance.executable.handle == 0) continue;
+      if (gemstone_hsa_executable_write_global(instance.executable, name, &host, sizeof(host), 0) != HSA_STATUS_SUCCESS) {
+        module->managedVariables.pop_back();
+        (void)hsa_memory_free(base);
+        *pointer = nullptr;
+        std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: device slot rejected it\n", name);
+        return;
+      }
     }
-    std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: %s\n", name,
-                 error.empty() ? "module load failed" : error.c_str());
-    return;
   }
-  {
-    std::scoped_lock const guard(module->lock);
-    const auto &instance = module->instances[static_cast<size_t>(currentDevice)];
-    if (instance.executable.handle != 0) (void)gemstone_hsa_executable_write_global(instance.executable, name, &host, sizeof(host), 0);
-  }
+  *pointer = host;
 }
 
 extern "C" GEMSTONE_PUBLIC_API void __hipUnregisterFatBinary(void **modules) {
   (void)waitCommands();
   auto &runtime = state();
   std::shared_ptr<Module> module;
+  std::vector<ManagedVariable> managed;
   {
     std::scoped_lock const guard(runtime.lock);
     const auto found = runtime.modules.find(modules);
@@ -2999,8 +2996,12 @@ extern "C" GEMSTONE_PUBLIC_API void __hipUnregisterFatBinary(void **modules) {
       }
       for (const void *variable : module->variables)
         runtime.variables.erase(variable);
+      managed = std::move(module->managedVariables);
+      module->managedVariables.clear();
     }
   }
+  for (const auto &variable : managed)
+    (void)hsa_memory_free(variable.base);
 }
 
 /** A linear image in device memory, 256-byte aligned as image descriptors address it, with its mip levels after it. */
