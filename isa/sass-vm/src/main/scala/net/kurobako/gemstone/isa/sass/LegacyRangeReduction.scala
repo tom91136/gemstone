@@ -17,31 +17,6 @@ private object LegacyRangeReduction {
     case _                                        => false
   }
 
-  private def scalarDestination(instruction: DecodedInstruction): Option[Operand] = {
-    val scalar = instruction.operation.form match {
-      case _: Form.Mov | _: Form.Mov32i | _: Form.Rro | _: Form.Mufu |
-          _: Form.Fmul | _: Form.Fmul32i | _: Form.Fadd | _: Form.Fadd32i |
-          _: Form.Ffma | _: Form.Ffma32i | _: Form.Lop |
-          _: Form.Lop32i | _: Form.Iadd | _: Form.Iadd32i | _: Form.Imnmx |
-          _: Form.Iscadd | _: Form.Lea | _: Form.Shl | _: Form.Shr | _: Form.Sel |
-          _: Form.Xmad | _: Form.Imad | _: Form.Icmp |
-          _: Form.Ldg | _: Form.Ld | _: Form.Lds | _: Form.Ldl => true
-      case _ => false
-    }
-    if (scalar && !wideModifier(instruction)) instruction.operands.headOption.filter(OperandQueries.isRegister(_))
-    else None
-  }
-
-  private def words(instruction: DecodedInstruction): Int = if (instruction.modifiers.contains(Modifier.`128`)) 4 else 2
-
-  /** The registers a 64- or 128-bit load writes. */
-  private def wideLoadDestination(instruction: DecodedInstruction): Set[Int] = instruction.operation.form match {
-    case _: Form.Ldg | _: Form.Ld | _: Form.Lds | _: Form.Ldl if wideModifier(instruction) =>
-      instruction.operands.headOption.filter(OperandQueries.isRegister(_)).toSet
-        .flatMap(registers(_)).flatMap(first => first until first + words(instruction))
-    case _ => Set.empty
-  }
-
   private def writesPredicate(instruction: DecodedInstruction, guard: Instruction.Guard): Boolean = guard match {
     case Instruction.Guard(Operand.Predicate(Some(index), _, _)) => written(instruction)(Right(index))
     case _                                                       => false
@@ -90,24 +65,11 @@ private object LegacyRangeReduction {
             val consumers =
               if (producer.modifiers == Vec(Modifier.EX2)) Set(Vec(Modifier.EX2))
               else Set(Vec(Modifier.SIN), Vec(Modifier.COS))
-            val destination                 = scalarDestination(producer).getOrElse(reject())
-            val register                    = registers(destination).head
-            val shadow: VMIR.Value.Register = VMIR.Value.Register(layout.reduction(ordinal))
-
-            def writes(instruction: DecodedInstruction): Boolean =
-              scalarDestination(instruction).exists(registers(_) == Set(register)) ||
-                wideLoadDestination(instruction)(register)
-            def wide(instruction: DecodedInstruction): Boolean =
-              wideModifier(instruction) ||
-                (instruction.operation.form match {
-                  case _: Form.Dadd | _: Form.Dmul | _: Form.Dfma | _: Form.Dsetp | _: Form.Dset | _: Form.Dmnmx => true
-                  case _ => false
-                })
-            // an address names its whole register pair, so only data operands widen
-            def aliases(operand: Operand, width: Int): Boolean = operand match {
-              case Operand.Address(_, _, _, _, _, _) => false
-              case _ => registers(operand).exists(r => r <= register && register < r + width)
+            val register = written(producer).toList match {
+              case List(Left(value)) => value
+              case _                 => reject()
             }
+            val shadow: VMIR.Value.Register = VMIR.Value.Register(layout.reduction(ordinal))
 
             val seen   = mutable.Set.empty[(Int, Phase)]
             val reads  = mutable.Set.empty[Int]
@@ -117,19 +79,14 @@ private object LegacyRangeReduction {
               val frame @ (position, phase) = frames.pop()
               if (seen.add(frame)) {
                 if (position >= instructions.size) reject("past the end of the function")
-                val next    = instructions(position)
-                val loaded  = wideLoadDestination(next)
-                val sources =
-                  if (scalarDestination(next).nonEmpty || loaded.nonEmpty) next.operands.tail else next.operands
-                val referenced = sources.exists(registers(_)(register))
-                if (wide(next) && sources.exists(aliases(_, words(next))))
-                  reject(s"with wide alias at 0x${next.address.raw.toHexString}")
+                val next       = instructions(position)
+                val referenced = uses(next).contains(Left(register))
                 if (referenced) phase match {
                   case Phase.Reduced =>
                     val trigonometric = OperandQueries.is[Form.Mufu](next.operation)
                     if (
                       !trigonometric || next.guard.nonEmpty || next.operands.size != 2 ||
-                      OperandQueries.without(next.operands(1), OperandSelector.reuse) != destination ||
+                      registers(next.operands(1)) != Set(register) ||
                       !consumers(next.modifiers)
                     ) reject(s"read by ${next.mnemonic.raw} at 0x${next.address.raw.toHexString}")
                     reads += position
@@ -143,7 +100,7 @@ private object LegacyRangeReduction {
                   case Phase.Redefined(guard) if writesPredicate(next, guard) => Phase.Mixed
                   case other                                                  => other
                 }
-                if (writes(next)) next.guard.foreach { guard =>
+                if (written(next).contains(Left(register))) next.guard.foreach { guard =>
                   val updated = after match {
                     case Phase.Reduced                                => Phase.Redefined(guard)
                     case Phase.Redefined(earlier) if earlier == guard => after
@@ -180,7 +137,7 @@ private object LegacyRangeReduction {
                 if (predecessor != index && visited.add(predecessor)) {
                   val definition = instructions(predecessor)
                   if (
-                    writes(definition) ||
+                    written(definition).contains(Left(register)) ||
                     definition.operands.headOption.exists(head =>
                       OperandQueries.isRegister(head) && registers(head)(register)
                     )

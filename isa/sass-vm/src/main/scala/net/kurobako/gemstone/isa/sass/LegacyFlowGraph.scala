@@ -48,14 +48,19 @@ private object LegacyFlowGraph {
 
   private def words(instruction: DecodedInstruction): Int = {
     val modifiers = instruction.modifiers
+    val double    = instruction.operation.form match {
+      case _: Form.Dadd | _: Form.Dmul | _: Form.Dfma | _: Form.Dsetp | _: Form.Dset | _: Form.Dmnmx => true
+      case _                                                                                         => false
+    }
     if (modifiers.contains(Instruction.Modifier.`128`)) 4
-    else if (modifiers.contains(Instruction.Modifier.WIDE) || wideModifier(instruction)) 2
+    else if (modifiers.contains(Instruction.Modifier.WIDE) || wideModifier(instruction) || double) 2
     else 1
   }
 
   private def slots(operand: Operand, width: Int): Set[Slot] = OperandQueries.base(operand) match {
     case Operand.Predicate(Some(index), _, _)  => Set[Slot](Right(index))
     case value if OperandQueries.isZero(value) => Set.empty
+    case _: Operand.Address                    => registers(operand).map[Slot](Left(_))
     case value => registers(value).flatMap(first => first until first + width).map[Slot](Left(_))
   }
 

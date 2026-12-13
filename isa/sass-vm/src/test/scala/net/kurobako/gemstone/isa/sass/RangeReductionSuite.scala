@@ -160,6 +160,37 @@ class RangeReductionSuite extends Suite {
       intercept[IllegalArgumentException](LegacyRangeReduction.inputs(50, function, fullLayout))
     }
 
+  test("a shuffle destination ends a consumed range reduction lifetime") {
+    val function =
+      Listing.program("RRO.EX2 R4, R4; MUFU.EX2 R5, R4; SHFL.BFLY PT, R4, R5, 0x10, 0x1f; FADD R6, R4, R4; EXIT").value
+    assertEquals(LegacyRangeReduction.inputs(50, function, fullLayout).inputs.keySet, Set(0, 16))
+  }
+
+  test("a shuffle reading the reduced value is rejected") {
+    val function =
+      Listing.program("RRO.EX2 R4, R4; MUFU.EX2 R5, R4; SHFL.BFLY PT, R6, R4, 0x10, 0x1f; EXIT").value
+    intercept[IllegalArgumentException](LegacyRangeReduction.inputs(50, function, fullLayout))
+  }
+
+  test("a vote predicate result in second place does not hide its ballot register") {
+    val function =
+      Listing.program("RRO.EX2 R4, R4; MUFU.EX2 R5, R4; VOTE.ANY R4, PT, P0; FADD R6, R4, R4; EXIT").value
+    assertEquals(LegacyRangeReduction.inputs(50, function, fullLayout).inputs.keySet, Set(0, 16))
+  }
+
+  test("a guarded shuffle redefines the reduced register only under its guard") {
+    val accepted =
+      Listing.program(
+        "RRO.EX2 R4, R4; MUFU.EX2 R5, R4; @P0 SHFL.BFLY PT, R4, R5, 0x10, 0x1f; @P0 FADD R6, R4, R4; EXIT"
+      ).value
+    assertEquals(LegacyRangeReduction.inputs(50, accepted, fullLayout).inputs.keySet, Set(0, 16))
+    val rejected =
+      Listing.program(
+        "RRO.EX2 R4, R4; MUFU.EX2 R5, R4; @P0 SHFL.BFLY PT, R4, R5, 0x10, 0x1f; @!P0 FADD R6, R4, R4; EXIT"
+      ).value
+    intercept[IllegalArgumentException](LegacyRangeReduction.inputs(50, rejected, fullLayout))
+  }
+
   test("a wide load's address pair does not alias the reduced register through its width") {
     val function =
       Listing.program("RRO.SINCOS R4, R4; MUFU.SIN R5, R4; LDG.E.128 R8, [R2]; MUFU.COS R4, R4; EXIT").value
