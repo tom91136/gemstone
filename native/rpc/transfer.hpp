@@ -41,14 +41,18 @@ inline bool setAllocationDevices(Client &client, AllocationId allocation, uint32
 }
 
 /** Writes client bytes to an allocation range in bounded chunks. Returns false on the first transport error. */
-inline bool uploadAllocation(Client &client, AllocationId allocation, uint64_t offset, const void *bytes, size_t size, size_t chunkLimit) {
+inline bool uploadAllocation(Client &client, AllocationId allocation, uint64_t offset, const void *bytes, size_t size, size_t chunkLimit,
+                             Error *failure = nullptr) {
   if (chunkLimit == 0) return false;
   const auto *source = static_cast<const uint8_t *>(bytes);
   while (size != 0) {
     const auto chunk = std::min(size, chunkLimit);
-    if (!client.call(WriteAllocation{
-            .allocation = allocation, .offset = {static_cast<int64_t>(offset)}, .bytes = std::vector<uint8_t>(source, source + chunk)}))
+    const auto written = client.call(
+        WriteAllocation{.allocation = allocation, .offset = {static_cast<int64_t>(offset)}, .bytes = std::vector<uint8_t>(source, source + chunk)});
+    if (!written) {
+      if (failure) *failure = written.error();
       return false;
+    }
     source += chunk;
     offset += chunk;
     size -= chunk;
@@ -57,14 +61,19 @@ inline bool uploadAllocation(Client &client, AllocationId allocation, uint64_t o
 }
 
 /** Reads an allocation range back into client bytes in bounded chunks. Returns false on the first transport error. */
-inline bool downloadAllocation(Client &client, AllocationId allocation, uint64_t offset, void *bytes, size_t size, size_t chunkLimit) {
+inline bool downloadAllocation(Client &client, AllocationId allocation, uint64_t offset, void *bytes, size_t size, size_t chunkLimit,
+                               Error *failure = nullptr) {
   if (chunkLimit == 0) return false;
   auto *target = static_cast<uint8_t *>(bytes);
   while (size != 0) {
     const auto chunk = std::min(size, chunkLimit);
     auto result = client.call(
         ReadAllocation{.allocation = allocation, .offset = {static_cast<int64_t>(offset)}, .size = {static_cast<int32_t>(chunk)}});
-    if (!result || result.value().size() != chunk) return false;
+    if (!result) {
+      if (failure) *failure = result.error();
+      return false;
+    }
+    if (result.value().size() != chunk) return false;
     std::memcpy(target, result.value().data(), chunk);
     target += chunk;
     offset += chunk;
@@ -179,9 +188,13 @@ inline bool downloadRectangle(Client &client, AllocationId allocation, const Rec
 /** Batch nearby reads, but publish only the exact dirty intervals. Fetching a gap
  * must never overwrite host bytes which the dispatch did not write.
  */
+inline constexpr uint64_t DirtyRangeMaximumGap = 4096;
+inline constexpr uint64_t DirtyRangeBatchBytes = uint64_t{1024} * 1024;
+
 template <class Apply>
-bool readDirtyRanges(Client &client, const std::vector<DirtyRange> &ranges, Apply apply, uint64_t maximumGap = 4096,
-                     uint64_t batchBytes = uint64_t{1024} * 1024) {
+bool readDirtyRanges(Client &client, const std::vector<DirtyRange> &ranges, Apply apply,
+                     uint64_t maximumGap = DirtyRangeMaximumGap, uint64_t batchBytes = DirtyRangeBatchBytes,
+                     Error *failure = nullptr) {
   if (batchBytes == 0 || batchBytes > TransferChunk) return false;
   for (size_t begin = 0; begin < ranges.size();) {
     const auto &first = ranges[begin];
@@ -207,7 +220,11 @@ bool readDirtyRanges(Client &client, const std::vector<DirtyRange> &ranges, Appl
       const auto chunk = std::min<uint64_t>(batchBytes, endOffset - chunkOffset);
       auto bytes = client.call(ReadAllocation{
           .allocation = first.allocation, .offset = {static_cast<int64_t>(chunkOffset)}, .size = {static_cast<int32_t>(chunk)}});
-      if (!bytes || bytes.value().size() != chunk) return false;
+      if (!bytes) {
+        if (failure) *failure = bytes.error();
+        return false;
+      }
+      if (bytes.value().size() != chunk) return false;
       for (size_t index = begin; index < end; ++index) {
         const auto &range = ranges[index];
         const auto start = std::max<uint64_t>(chunkOffset, range.offset.value);

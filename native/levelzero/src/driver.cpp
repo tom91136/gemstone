@@ -1504,7 +1504,7 @@ ze_result_t ZE_APICALL listResetEvent(ze_command_list_handle_t handle, ze_event_
 }
 
 bool uploadAllocations(Client &client, const KernelLaunch &kernel, const std::vector<PointerRelocation> &relocations,
-                       const std::vector<uint64_t> &moduleGlobals) {
+                       const std::vector<uint64_t> &moduleGlobals, Error *failure) {
   std::unordered_set<uint64_t> reachable;
   if (!kernel.indirect)
     for (const auto &relocation : relocations)
@@ -1514,23 +1514,26 @@ bool uploadAllocations(Client &client, const KernelLaunch &kernel, const std::ve
   for (const auto &[base, allocation] : allocations) {
     if (allocation->type != ZE_MEMORY_TYPE_DEVICE || !allocation->id) continue;
     if (!kernel.indirect && !reachable.contains(*allocation->id)) continue;
-    if (!uploadAllocation(client, AllocationId{static_cast<int64_t>(*allocation->id)}, 0, base, allocation->size, MirrorChunkSize))
+    if (!uploadAllocation(client, AllocationId{static_cast<int64_t>(*allocation->id)}, 0, base, allocation->size, MirrorChunkSize, failure))
       return false;
   }
   return true;
 }
 
-bool copyBackDirtyRanges(Client &client, const std::vector<DirtyRange> &ranges) {
+bool copyBackDirtyRanges(Client &client, const std::vector<DirtyRange> &ranges, Error *failure) {
   std::scoped_lock const lock(allocationsMutex);
-  return readDirtyRanges(client, ranges, [&](const DirtyRange &range, const uint8_t *bytes) {
-    const auto id = static_cast<uint64_t>(range.allocation.value);
-    const auto offset = static_cast<uint64_t>(range.offset.value);
-    const auto size = static_cast<uint64_t>(range.size.value);
-    const auto found = allocations ^ find([&](void *, const AllocationRef &entry) { return entry->id == id; });
-    if (!found || offset > found->second->size || size > found->second->size - offset) return false;
-    std::memcpy(static_cast<uint8_t *>(found->first) + offset, bytes, size);
-    return true;
-  });
+  return readDirtyRanges(
+      client, ranges,
+      [&](const DirtyRange &range, const uint8_t *bytes) {
+        const auto id = static_cast<uint64_t>(range.allocation.value);
+        const auto offset = static_cast<uint64_t>(range.offset.value);
+        const auto size = static_cast<uint64_t>(range.size.value);
+        const auto found = allocations ^ find([&](void *, const AllocationRef &entry) { return entry->id == id; });
+        if (!found || offset > found->second->size || size > found->second->size - offset) return false;
+        std::memcpy(static_cast<uint8_t *>(found->first) + offset, bytes, size);
+        return true;
+      },
+      DirtyRangeMaximumGap, DirtyRangeBatchBytes, failure);
 }
 
 // Device faults, traps and hangs all lose the device, as the Level Zero driver reports them.
@@ -1556,7 +1559,8 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
   if (remote.mode() == ClientMode::Misconfigured) return ZE_RESULT_ERROR_UNINITIALIZED;
   if (remote.mode() != ClientMode::Ready) return ZE_RESULT_ERROR_UNSUPPORTED_FEATURE;
   // Ordinary host pointers are serviced by exact interpreter accesses.
-  if (!remote.client()->call(EnableHostMemory{})) return lostStatus(kernel.device, "host memory enable failed: " + remote.error());
+  if (const auto enabled = remote.client()->call(EnableHostMemory{}); !enabled)
+    return lostStatus(kernel.device, "host memory enable failed: " + enabled.error().detail);
   const auto started = std::chrono::steady_clock::now();
   LaunchPerformance performance;
   const auto relocations = collectPointerRelocations(kernel, performance);
@@ -1567,8 +1571,9 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
     opaqueAllocations.push_back(input.recordId);
     if (input.texelsId != 0) opaqueAllocations.push_back(input.texelsId);
   }
-  if (!uploadAllocations(*remote.client(), kernel, relocations, opaqueAllocations)) {
-    recordRemoteError(remote.error());
+  gemstone::execution::Error transferFailure;
+  if (!uploadAllocations(*remote.client(), kernel, relocations, opaqueAllocations, &transferFailure)) {
+    recordRemoteError(transferFailure.detail);
     return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
   }
 
@@ -1669,8 +1674,8 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
       return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
     }
   }
-  if (!copyBackDirtyRanges(*remote.client(), result.dirtyRanges)) {
-    recordRemoteError(remote.error());
+  if (!copyBackDirtyRanges(*remote.client(), result.dirtyRanges, &transferFailure)) {
+    recordRemoteError(transferFailure.detail);
     return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
   }
   if (gemstone::traceEnabled("perf")) {
@@ -1883,9 +1888,12 @@ std::map<void *, AllocationRef, std::less<>> deferredFrees;
 
 ze_result_t releaseAllocation(const AllocationRef &allocation) {
   std::scoped_lock const rpcLock(rpcTransactionMutex);
-  const bool released = remote.mode() != ClientMode::Ready || !allocation->id
-                        || static_cast<bool>(remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}}));
-  if (!released) recordRemoteError(remote.error());
+  bool released = true;
+  if (remote.mode() == ClientMode::Ready && allocation->id) {
+    const auto result = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}});
+    released = static_cast<bool>(result);
+    if (!released) recordRemoteError(result.error().detail);
+  }
   std::free(allocation->base);
   return released ? ZE_RESULT_SUCCESS : ZE_RESULT_ERROR_DEVICE_LOST;
 }
@@ -1932,7 +1940,7 @@ ze_result_t allocate(Context *context, Device *device, size_t size, size_t align
     gemstone::execution::Error failure;
     const auto registered = registerAllocation(*remote.client(), size, *result, true, contextDevices(context), &failure);
     if (!registered) {
-      recordRemoteError(remote.error());
+      recordRemoteError(failure.detail);
       std::free(*result);
       *result = nullptr;
       if (failure.kind == FailureKind::OutOfResources)
@@ -2128,9 +2136,10 @@ void releaseDriverAllocation(void *pointer) {
     allocations.erase(found);
   }
   std::scoped_lock const rpcLock(rpcTransactionMutex);
-  if (remote.mode() == ClientMode::Ready && allocation->id
-      && !remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}}))
-    recordRemoteError(remote.error());
+  if (remote.mode() == ClientMode::Ready && allocation->id) {
+    const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}});
+    if (!released) recordRemoteError(released.error().detail);
+  }
   std::free(pointer);
 }
 
@@ -2445,9 +2454,10 @@ ze_result_t ZE_APICALL virtualReserve(ze_context_handle_t contextHandle, const v
   std::optional<uint64_t> allocationId;
   if (remote.mode() == ClientMode::Ready) {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
-    const auto registered = registerAllocation(*remote.client(), size, address, false, contextDevices(context));
+    gemstone::execution::Error failure;
+    const auto registered = registerAllocation(*remote.client(), size, address, false, contextDevices(context), &failure);
     if (!registered) {
-      recordRemoteError(remote.error());
+      recordRemoteError(failure.detail);
       munmap(address, size);
       return reportStatus(nullptr, ZE_RESULT_ERROR_DEVICE_LOST);
     }
@@ -2489,8 +2499,9 @@ ze_result_t ZE_APICALL virtualFree(ze_context_handle_t contextHandle, const void
   }
   if (remote.mode() == ClientMode::Ready && allocationId) {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
-    if (!remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocationId)}})) {
-      recordRemoteError(remote.error());
+    const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocationId)}});
+    if (!released) {
+      recordRemoteError(released.error().detail);
       return reportStatus(nullptr, ZE_RESULT_ERROR_DEVICE_LOST);
     }
   }
@@ -3040,7 +3051,7 @@ bool linkSpirvModules(const std::vector<std::vector<uint8_t>> &modules, std::vec
   std::scoped_lock const rpcLock(rpcTransactionMutex);
   auto result = remote.client()->call(LinkImages{.images = std::move(inputs)});
   if (!result) {
-    error = recordRemoteError(remote.error());
+    error = recordRemoteError(result.error().detail);
     return false;
   }
   auto image = std::move(result.value());
@@ -3115,7 +3126,7 @@ ze_result_t ZE_APICALL moduleCreate(ze_context_handle_t contextHandle, ze_device
       std::scoped_lock const rpcLock(rpcTransactionMutex);
       auto described = remote.client()->call(DescribeSpecialization{bytes});
       if (!described) {
-        setBuildLog(log, recordRemoteError(remote.error()));
+        setBuildLog(log, recordRemoteError(described.error().detail));
         return ZE_RESULT_ERROR_MODULE_BUILD_FAILURE;
       }
       std::map<uint32_t, size_t> sizes;
@@ -3136,7 +3147,7 @@ ze_result_t ZE_APICALL moduleCreate(ze_context_handle_t contextHandle, ze_device
       }
       auto specialized = remote.client()->call(SpecializeImage{.image = bytes, .constants = values});
       if (!specialized) {
-        setBuildLog(log, recordRemoteError(remote.error()));
+        setBuildLog(log, recordRemoteError(specialized.error().detail));
         return ZE_RESULT_ERROR_MODULE_BUILD_FAILURE;
       }
       bytes = std::move(specialized.value());
@@ -3310,11 +3321,12 @@ ze_result_t bindModuleGlobal(Module *module, const char *name, size_t *size, voi
   bool bound = false;
   {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
-    bound = static_cast<bool>(remote.client()->call(BindProgramGlobal{.program = ProgramId{static_cast<int64_t>(module->program->id)},
-                                                                      .name = {name},
-                                                                      .allocation = AllocationId{static_cast<int64_t>(*allocation->id)},
-                                                                      .offset = LongPositive0{0}}));
-    if (!bound) recordRemoteError(remote.error());
+    const auto binding = remote.client()->call(BindProgramGlobal{.program = ProgramId{static_cast<int64_t>(module->program->id)},
+                                                                 .name = {name},
+                                                                 .allocation = AllocationId{static_cast<int64_t>(*allocation->id)},
+                                                                 .offset = LongPositive0{0}});
+    bound = static_cast<bool>(binding);
+    if (!bound) recordRemoteError(binding.error().detail);
   }
   if (!bound) {
     discard();
@@ -3339,8 +3351,9 @@ ze_result_t ZE_APICALL moduleGlobalPointer(ze_module_handle_t handle, const char
 bool programTeardown(LoadedProgram &program) {
   {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
-    if (!remote.client()->call(UnloadProgram{ProgramId{static_cast<int64_t>(program.id)}})) {
-      recordRemoteError(remote.error());
+    const auto unloaded = remote.client()->call(UnloadProgram{ProgramId{static_cast<int64_t>(program.id)}});
+    if (!unloaded) {
+      recordRemoteError(unloaded.error().detail);
       return false;
     }
   }
@@ -3363,9 +3376,12 @@ bool programTeardown(LoadedProgram &program) {
     if (allocation) {
       if (remote.mode() == ClientMode::Ready) {
         std::scoped_lock const rpcLock(rpcTransactionMutex);
-        if (allocation->id && !remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}})) {
-          recordRemoteError(remote.error());
-          releasedAll = false;
+        if (allocation->id) {
+          const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}});
+          if (!released) {
+            recordRemoteError(released.error().detail);
+            releasedAll = false;
+          }
         }
       }
       std::free(global.base);
@@ -3386,7 +3402,7 @@ std::shared_ptr<LoadedProgram> loadSpirvProgram(const std::vector<uint8_t> &byte
   std::scoped_lock const rpcLock(rpcTransactionMutex);
   auto loaded = remote.client()->call(LoadProgram{.encoding = ProgramEncoding::SPIRVOpenCLCompute, .image = bytes});
   if (!loaded) {
-    error = recordRemoteError(remote.error());
+    error = recordRemoteError(loaded.error().detail);
     return nullptr;
   }
   auto program = std::make_shared<LoadedProgram>(static_cast<uint64_t>(loaded.value().value));
@@ -3515,7 +3531,7 @@ ze_result_t ZE_APICALL kernelCreate(ze_module_handle_t moduleHandle, const ze_ke
   auto described = remote.client()->call(
       DescribeKernel{.program = ProgramId{static_cast<int64_t>(module->program->id)}, .name = {kernel->linkageName()}});
   if (!described) {
-    recordRemoteError(remote.error());
+    recordRemoteError(described.error().detail);
     delete kernel;
     return described.error().kind == FailureKind::NotFound ? ZE_RESULT_ERROR_INVALID_KERNEL_NAME : ZE_RESULT_ERROR_MODULE_BUILD_FAILURE;
   }
@@ -3690,7 +3706,7 @@ ze_result_t ZE_APICALL kernelSourceAttributes(ze_kernel_handle_t handle, uint32_
   auto described = remote.client()->call(
       DescribeKernel{.program = ProgramId{static_cast<int64_t>(kernel->module->program->id)}, .name = {kernel->linkageName()}});
   if (!described) {
-    recordRemoteError(remote.error());
+    recordRemoteError(described.error().detail);
     return reportStatus(kernel->module->device, ZE_RESULT_ERROR_DEVICE_LOST);
   }
   const auto &metadata = described.value();
