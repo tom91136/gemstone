@@ -360,25 +360,33 @@ object BlockAnalysis {
         for {
           schedule <- instruction.schedule.toRight(s"no schedule at ${hex(address)}")
           latency  <- latencyOf(architecture, address, instruction, counters, schedule, footprint)
-        } yield Op(
-          instruction.pipe,
-          lanesOf(counters),
-          instruction.use.reads,
-          instruction.use.writes,
-          latency,
-          1,
-          Some(stallOf(schedule)),
-          trafficOf(counters),
-          backEdge,
-          rate = NvidiaLatency.operandRate(architecture, instruction.text),
-          span = Some(extent),
-          units = instruction.use.units,
-          barrier = architecture.barrierSync.filter(_ => instruction.text.startsWith("BAR")),
-          wide =
-            if (instruction.text.startsWith("BAR")) architecture.barrierSync
-            else if (instruction.text.startsWith("SHFL")) Some(latency)
-            else None
-        )
+        } yield {
+          val barrier = architecture.barrierSync.filter(_ => instruction.text.startsWith("BAR"))
+          val shared  = instruction.space.contains(Space.Shared)
+          val drain   = architecture.barrierDrain.filter(_ => barrier.isDefined)
+          val hold    = barrier.map(cost =>
+            Architecture.Sourced(cost.value + drain.fold(0)(_.value), drain.fold(cost.source)(_.source))
+          )
+          Op(
+            instruction.pipe,
+            lanesOf(counters),
+            instruction.use.reads ++ (if (shared) Vec("mio") else Vec.empty),
+            instruction.use.writes ++ (if (barrier.isDefined) Vec("mio") else Vec.empty),
+            hold.getOrElse(latency),
+            1,
+            Some(stallOf(schedule)),
+            trafficOf(counters),
+            backEdge,
+            rate = NvidiaLatency.operandRate(architecture, instruction.text),
+            span = Some(extent),
+            units = instruction.use.units,
+            barrier = barrier,
+            wide =
+              if (instruction.text.startsWith("BAR")) architecture.barrierSync
+              else if (instruction.text.startsWith("SHFL")) Some(latency)
+              else None
+          )
+        }
     }
 
   private def trafficOf(counters: Profile.Counters): Traffic = {

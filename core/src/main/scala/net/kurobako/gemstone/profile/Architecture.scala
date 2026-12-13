@@ -669,6 +669,14 @@ object Architecture {
     "CUDA UMD 13.5"
   )
 
+  private val adaBarrierDrain = Source.Probed(
+    "clock64 bracket of a BAR.SYNC followed by an LDS with 0, 1 or 4 ALU ops in between, 4096 trips, 40 repeats: " +
+      "61 cycles whatever the gap, 5 more than the barrier completion alone; a store after a barrier measures 55",
+    "RTX 4060 Ti, sm_89, 34 SMs",
+    "NVIDIA 620.85.02",
+    "CUDA 13.3 ptxas loop bodies, Gemstone SASS assembler, regenerated control words"
+  )
+
   private val adaBarrierSkew = Source.Probed(
     "clock64 bracket of loops of 1, 2, 4 and 8 BAR.SYNC with hand-written SASS bodies, 4096 trips, 40 repeats: " +
       "2 cycles per warp sharing the block beyond the first, measured as wall time and divided by the active partitions",
@@ -734,6 +742,7 @@ object Architecture {
     branchRedirect = Some(Sourced(10, adaRedirect)),
     barrierSync = Some(Sourced(24, adaBarrierSync)),
     barrierSkew = Some(Sourced(2, adaBarrierSkew)),
+    barrierDrain = Some(Sourced(5, adaBarrierDrain)),
     pipeRestart = Map(Pipe.Fp64 -> Sourced(21, adaFp64Restart))
   ).on(
     Card("GeForce RTX 4060 Ti", 128, 32768L, Some(288.0), Some(34), Some(2535)),
@@ -1878,6 +1887,7 @@ case class Architecture(
     conditionLatency: Option[Architecture.Sourced[Int]] = None,
     barrierSync: Option[Architecture.Sourced[Int]] = None,
     barrierSkew: Option[Architecture.Sourced[Int]] = None,
+    barrierDrain: Option[Architecture.Sourced[Int]] = None,
     /** Cycles an op without a pipe waits after an op issued to the given pipe. */
     scalarAfter: Map[Pipe, Architecture.Sourced[Int]] = Map.empty,
     /** Ops a pipe holds in its input queue besides the one it runs. A queued op starts when the pipe frees and its
@@ -1937,6 +1947,7 @@ case class Architecture(
       branchRedirect = branchRedirect.map(inherit(_)),
       barrierSync = barrierSync.map(inherit(_)),
       barrierSkew = barrierSkew.map(inherit(_)),
+      barrierDrain = barrierDrain.map(inherit(_)),
       issueOrder = issueOrder.map(inherit(_)),
       scalarCounter = scalarCounter.map(inherit(_)),
       pipeRestart = pipeRestart.view.mapValues(inherit(_)).toMap,

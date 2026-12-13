@@ -130,7 +130,7 @@ class BlockAnalysisSuite extends Suite {
     val one   = cycles(Vec("op0", "op1", "BAR.SYNC", "op3"))
     val two   = cycles(Vec("op0", "op1", "BAR.SYNC", "BAR.SYNC"))
     assertEqualsDouble(plain, 14.0, 1e-9)
-    assertEqualsDouble(one, 34.0, 1e-9)
+    assertEqualsDouble(one, 39.0, 1e-9)
     assert(two >= one, s"one=$one two=$two")
   }
 

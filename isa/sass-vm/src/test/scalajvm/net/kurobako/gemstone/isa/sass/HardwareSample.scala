@@ -16,8 +16,6 @@ object HardwareSample {
 
   private val Usage =
     """usage: HardwareSample list <corpus dir> <candidates.tsv>
-      |       HardwareSample assemble <sass lines file>
-      |       HardwareSample build <cubin> <kernel> <loop address> <trips> <warps> <output cubin>
       |       HardwareSample batch <corpus dir> <selection.tsv> <output dir>
       |       HardwareSample synth <spec.tsv> <output dir>
       |       HardwareSample check <sample.tsv> <loops dir>
@@ -28,45 +26,6 @@ object HardwareSample {
     val status = arguments.toSeq match {
       case Seq("list", corpus, candidates) =>
         listed(Path.of(corpus), Path.of(candidates)).foreach(Console.out.println)
-        0
-      case Seq("assemble", path) =>
-        Files.readString(Path.of(path)).linesIterator.filter(_.trim.nonEmpty).foreach { line =>
-          val result = for {
-            parsed <- Parser.parseProgram(line.trim).left.map(_.toString)
-            target <- Target.parse("sm_89")
-            bytes  <- new Assembler(target).encode(parsed).left.map(_.toString)
-          } yield bytes.map(byte => f"${byte & 0xff}%02x").mkString
-          Console.out.println(s"${line.trim}\t${result.fold("error " + _, identity)}")
-        }
-        0
-      case Seq("build", cubin, kernel, address, trips, warps, output) =>
-        Try(probe(
-          Path.of(cubin),
-          kernel.unsafe[NonEmpty[String]],
-          HardwareSample.address(address),
-          trips.toInt,
-          warps.toInt
-        )).fold(
-          { error => Console.err.println(s"$cubin: $error"); 1 },
-          { result =>
-            Files.createDirectories(Path.of(output).toAbsolutePath.getParent)
-            Files.write(Path.of(output), result.cubin.toArray)
-            Console.out.println(result.summary)
-            0
-          }
-        )
-      case Seq("detail", cubin, kernel, address) =>
-        val module = Cubin
-          .decode(Vec.unsafeWrapArray(Files.readAllBytes(Path.of(cubin))))
-          .fold(error => sys.error(error.raw), identity)
-        val program = new LoadedProgram(module, Map.empty, Workgroups.Sequential, _ => None)
-        val loop    = loopOf(program, kernel.unsafe[NonEmpty[String]], HardwareSample.address(address))
-          .fold(sys.error, identity)
-        loop.body.zip(loop.uses).foreach { (instruction, use) =>
-          Console.out.println(
-            s"${Printer.print(instruction.operation).fold(sys.error, identity)}\t${use.reads.mkString(",")}\t${use.writes.mkString(",")}"
-          )
-        }
         0
       case Seq("batch", corpus, selection, output) =>
         val rows = selections(Path.of(selection))
@@ -186,10 +145,9 @@ object HardwareSample {
     }
 
   private def keeps(instruction: DecodedInstruction, filter: String): Boolean =
-    filter match {
-      case ""                           => true
-      case text if text.startsWith("-") => !instruction.mnemonic.raw.startsWith(text.drop(1))
-      case text                         => instruction.mnemonic.raw.startsWith(text)
+    filter.split(',').filter(_.nonEmpty).forall { part =>
+      if (part.startsWith("-")) !instruction.mnemonic.raw.startsWith(part.drop(1))
+      else instruction.mnemonic.raw.startsWith(part)
     }
 
   private def listed(corpus: Path, path: Path): Vec[String] = {
@@ -594,7 +552,8 @@ object HardwareSample {
           Printer.print(code._3(index).operation).getOrElse(code._3(index).mnemonic.raw),
           timing(index).pipe,
           timing(index).schedule,
-          code._2(index)
+          code._2(index),
+          space = timing(index).space
         )
       }
       stream   <- StaticProfile.stream(kernel, code._1, rows, rows.indices.toVec, resource)
