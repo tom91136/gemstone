@@ -178,7 +178,7 @@ object OperandParser {
       else if (cursor.startsWith("gdesc[") || cursor.startsWith("GDESC[")) matrixDescriptors()
       else if (cursor.startsWith("cx[")) indexedBank()
       else if (cursor.startsWith("c[")) constantBank()
-      else if (cursor.consume('[')) address()
+      else if (cursor.consume('[')) selected(address())
       else if (cursor.consume('{')) group()
       else if (cursor.consume('|')) absolute()
       else if (!cursor.atEnd && cursor.char().isDigit) dimension().getOrElse(selected(magnitude()))

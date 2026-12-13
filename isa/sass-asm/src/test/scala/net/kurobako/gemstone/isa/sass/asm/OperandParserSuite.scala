@@ -163,6 +163,23 @@ class OperandParserSuite extends Suite {
     assert(OperandParser.parse("[R0.X4.64]").isLeft)
   }
 
+  test("a selector follows a bracketed address") {
+    assertEquals(
+      OperandParser.parse("[UR4].tnspA"),
+      Right(Operand.Qualified(
+        Operand.Address(Some(Operand.Register(RegisterBank.UR, 4)), None, 0, 1, None, None),
+        Vec.nonEmpty(OperandSelector.tnspA)
+      ))
+    )
+    assertEquals(
+      OperandParser.parse("[R2+0x8].tnspA.tnspB"),
+      Right(Operand.Qualified(
+        Operand.Address(Some(Operand.Register(RegisterBank.R, 2)), None, 8, 1, None, None),
+        Vec.nonEmpty(OperandSelector.tnspA, OperandSelector.tnspB)
+      ))
+    )
+  }
+
   test("preserves signed integer address terms and explicit descriptors") {
     assertEquals(
       OperandParser.parse("[R4-0x10+0b11+20]"),
