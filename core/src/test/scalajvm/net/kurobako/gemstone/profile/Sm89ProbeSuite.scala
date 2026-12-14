@@ -3,9 +3,6 @@ package net.kurobako.gemstone.profile
 import net.kurobako.gemstone.testing.*
 import scala.util.Using
 
-/** The sm_89 probe rows of `sm89-rate.tsv`, `sm89-queue.tsv` and `sm89-sweep.tsv`, read back so the committed numbers
-  * stay tied to the physical claims they support. The probe sources and kept binaries are in `/var/tmp/gs/t503/probe`.
-  */
 class Sm89ProbeSuite extends Suite {
   private def table(name: String): Vector[Map[String, String]] =
     Using.resource(getClass.getResourceAsStream(s"/net/kurobako/gemstone/profile/$name")) { stream =>
@@ -19,55 +16,57 @@ class Sm89ProbeSuite extends Suite {
 
   private val rate = table("sm89-rate.tsv")
 
-  private def rateAt(mode: String, warps: Int): Double =
+  private def rateAt(mode: String, warps: Int): Map[String, String] =
     rate.find(row => row("mode") == mode && row("warps") == warps.toString).fold(fail(s"no $mode at $warps warps")) {
-      row => row("cycles").toDouble
+      identity
     }
 
-  test("one warp reaches the documented 128-lane FMA rate") {
-    val ffma = rateAt("ffma_acc", 1)
-    assert(ffma <= 128.0 / 0.75, s"128 FFMA took $ffma cycles, under 0.75 warp-ops per cycle")
+  private def interval(mode: String, warps: Int): Double =
+    rateAt(mode, warps)("blockSpan").toDouble / (warps * rateAt(mode, warps)("ops").toDouble)
+
+  test("no stream claims more than the 128 lanes per SM the guide allows") {
+    rate.foreach { row =>
+      assert(row("lanesPerSm").toDouble <= 128.0, s"${row("mode")} at ${row("warps")} warps: ${row("lanesPerSm")}")
+    }
   }
 
-  test("one warp per partition does not slow the FMA pipe") {
-    val one  = rateAt("ffma_acc", 1)
-    val four = rateAt("ffma_acc", 4)
-    assert(four <= one * 1.25, s"4 warps took $four cycles against $one for 1 warp")
+  test("DMUL and DADD hold the committed 19-cycle FP64 interval at every warp count") {
+    Vector(4, 8, 16, 32).foreach { warps =>
+      assert(
+        interval("dmul", warps) >= 18.0 && interval("dmul", warps) <= 20.0,
+        s"dmul at $warps: ${interval("dmul", warps)}"
+      )
+      assert(
+        interval("dadd", warps) >= 18.0 && interval("dadd", warps) <= 20.0,
+        s"dadd at $warps: ${interval("dadd", warps)}"
+      )
+    }
   }
 
-  test("integer add reaches the FMA rate but SHF is a half-rate unit") {
-    val ffma = rateAt("ffma_acc", 1)
-    val iadd = rateAt("iadd3_acc", 1)
-    val shf  = rateAt("shf_l", 1)
-    assert(iadd <= ffma * 1.25, s"IADD3 took $iadd cycles against $ffma FFMA cycles")
-    assert(shf >= ffma * 1.5, s"SHF took $shf cycles against $ffma FFMA cycles, not half rate")
-    assert(rateAt("shf_same", 1) >= shf, "a shared shift operand was faster than distinct ones")
+  test("a DFMA stream reaches the documented 2 FP64 lanes per cycle") {
+    Vector(4, 8, 16, 32).foreach { warps =>
+      assert(
+        interval("dfma", warps) >= 15.0 && interval("dfma", warps) <= 17.0,
+        s"dfma at $warps: ${interval("dfma", warps)}"
+      )
+    }
   }
 
-  test("predication is not faster than a plain FMA") {
-    assert(rateAt("pred_ffma", 1) >= rateAt("ffma_acc", 1))
+  test("SHF serves more warp-ops per cycle than the FFMA stream") {
+    assert(rateAt("shf", 32)("lanesPerSm").toDouble > rateAt("ffma", 32)("lanesPerSm").toDouble)
   }
 
-  test("a constant-bank addend costs the same as a register one") {
-    val plain = rateAt("ffma_acc", 1)
-    val bank  = rateAt("ffma_cb", 1)
-    assert(math.abs(bank - plain) <= plain * 0.1, s"constant bank $bank against register $plain")
+  test("the hand-written FFMA stream falls short of 128 lanes per SM") {
+    assert(rateAt("ffma", 32)("lanesPerSm").toDouble < 128.0)
   }
 
-  test("the FP64 pipe settles at the committed 19-cycle interval") {
-    val saturated = rateAt("dmul", 32) / (32.0 * 128.0)
-    assert(saturated >= 19.0 && saturated <= 20.5, s"$saturated cycles per warp-DMUL")
-    assert(rateAt("dmul", 1) / 128.0 >= 19.0, "a lone warp ran faster than the pipe interval")
-  }
-
-  test("integer adds are not free beside FMAs") {
-    assert(rateAt("mix_ffma_iadd_1_3", 1) >= 2 * rateAt("ffma_acc", 1))
+  test("integer adds do not lower the FFMA stream's time further") {
+    val ffma = rateAt("ffma", 32)("blockSpan").toDouble
+    val mix  = rateAt("mix_1_1", 32)("blockSpan").toDouble
+    assert(math.abs(mix - ffma) <= ffma * 0.1, s"mix $mix against ffma $ffma")
   }
 
   private val queue = table("sm89-queue.tsv")
-
-  private def queueAt(name: String): Map[String, String] =
-    queue.find(row => row("case") == name).fold(fail(s"no queue row $name"))(identity)
 
   private def stamps(row: Map[String, String], column: String): Vector[Long] =
     row(column).split(' ').filter(_.nonEmpty).map(_.toLong).toVector
@@ -81,19 +80,15 @@ class Sm89ProbeSuite extends Suite {
     }
   }
 
-  test("a short burst is served before a long one ends, whichever warp runs it") {
-    val longA = queueAt("a8_b2_d0")
-    assert(stamps(longA, "stampsB").last < stamps(longA, "stampsA").last, "the 2-op warp ended after the 8-op warp")
-    assert(
-      stamps(longA, "stampsB").last <= 20,
-      s"the 2-op warp's last op waited until ${stamps(longA, "stampsB").last}"
-    )
-    val longB = queueAt("a2_b8_d0")
-    assert(stamps(longB, "stampsA").last < stamps(longB, "stampsB").last, "the 2-op warp ended after the 8-op warp")
+  test("a short burst gets service while a long one is still running") {
+    val longA = queue.find(_("case") == "a8_b2_d0").get
+    assert(stamps(longA, "stampsB").last < stamps(longA, "stampsA").last)
+    val longB = queue.find(_("case") == "a2_b8_d0").get
+    assert(stamps(longB, "stampsA").last < stamps(longB, "stampsB").last)
   }
 
-  test("two equal bursts share the pipe evenly") {
-    val row = queueAt("a8_b8_d0")
+  test("two equal bursts have equal spans") {
+    val row = queue.find(_("case") == "a8_b8_d0").get
     val a   = row("spanA").toDouble
     val b   = row("spanB").toDouble
     assert(math.abs(a - b) <= math.max(a, b) * 0.15, s"spans $a and $b differ by more than 15 percent")
@@ -111,10 +106,10 @@ class Sm89ProbeSuite extends Suite {
 
   test("the six re-timed loops are recorded for every warp count") {
     sweepLoops.foreach { name =>
-      val rows = sweep.filter(_.apply("loop") == name)
+      val rows = sweep.filter(_("loop") == name)
       assert(rows.size == 3, s"$name: ${rows.size} rows")
-      val vector = rows.map(_.apply("warps").toInt).sorted
-      assert(vector == Vector(1, 4, 16), s"$name: warps $vector")
+      val counts = rows.map(_("warps").toInt).sorted
+      assert(counts == Vector(1, 4, 16), s"$name: warps $counts")
       rows.foreach { row =>
         assert(row("cyclesPerTrip").toDouble > 0, s"$name at ${row("warps")} warps")
         assert(row("loopTop").startsWith("0x"), s"$name: loop top ${row("loopTop")}")

@@ -19,9 +19,7 @@ import scala.collection.immutable.ArraySeq
   * probes (`/var/tmp/gs/t15-round2/probe` and `probe2`). The `_wide` loops are the placement kernels, which the
   * compiler laid out differently from the sweep kernels of the same body. The 2026-11-10 loops (`chain_ffma`,
   * `stream_ffma`, `stream_mufu`, `stream_dfma`, `mixed_ldg` and `reduce_tree`) have no address: the binary that was
-  * timed was not kept. A 2026-12-14 rebuild of the same sources was kept and re-timed
-  * (`/var/tmp/gs/t503/probe/loops.cubin`, rows in `core/src/test/resources/.../sm89-sweep.tsv`), but its SASS differs
-  * from the recorded rows, so the rows here stay as recorded rather than take the rebuild's addresses.
+  * timed was not kept.
   */
 object HardwareLoops {
   case class Row(

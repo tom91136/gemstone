@@ -7,13 +7,6 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.sass.asm.*
 import net.kurobako.gemstone.vm.*
 
-/** Prints one loop of a kept sm_89 cubin as `HardwareLoops.Row` constructor calls, with the address and encoded
-  * schedule read from the binary.
-  *
-  * {{{
-  * sassVm/Test/runMain net.kurobako.gemstone.isa.sass.Sm89SweepRows <cubin> <kernel> <loop head address in hex>
-  * }}}
-  */
 object Sm89SweepRows {
   def main(arguments: Array[String]): Unit = arguments match {
     case Array(cubin, kernel, head) =>
