@@ -15,6 +15,7 @@ Small and medium items, in priority order. Larger efforts have their own plans, 
 | 9 | Conformance coverage verification | Code items are closed and the `all` tier and the emulated release samples have run; what is left is item 19's open oneMKL failures and the container builds that did not complete | `conformance-coverage.md` | L | | open |
 | 10 | SPIR-V validation | Done to V8, the rule coverage check; V9, the operand rule transcription behind its recorded reasons, is in progress | `spirv-validation.md` | L | | open |
 | 11 | Cooperative-groups syscalls beyond sm_89 and PTX mode | `CGS_sync` and `CGS_get_intrinsic_handle` are linked and run from the SASS path; the wrapper ABI was read from sm_80 and sm_89 only, and PTX mode rejects `cudaCG*` calls | `isa/sass-asm/.../Cubin.scala`, `isa/ptx-vm/.../VMInstructionCompiler.scala` | M | | done |
+| 12 | OpenCL CTS time | Conversions are 83 percent of the bounded OpenCL run's case time and five image cases hit the per-case limit; profiling shows the emulated server, not the CTS host code, is the cost | `isa/spirv-vm` | M | | open |
 
 ## 1. Render-cycle refactor benchmark
 
@@ -71,3 +72,13 @@ The SASS path provides `__cuda_syscall_CGS_get_intrinsic_handle` and `__cuda_sys
 - The `libcudadevrt` wrappers were rechecked on sm_80, sm_89, sm_90, sm_100 and sm_120 from the CUDA 11.8 and 13.3 conformance images. The register ABI is unchanged: the intrinsic-handle wrapper takes the scope in R4 and returns the handle in R4:R5, and the synchronise wrapper takes the handle in R4:R5 and the flags in R6 and returns the result in R4. No member loads a bank-4 pointer; each binds its syscall with a direct `CALL.ABS.NOINC` relocation, R_CUDA_ABS47_34 (0x3a) on sm_80 and sm_89 and R_CUDA_ABS55_16_34 (0x4b) on sm_90, sm_100 and sm_120. `GridSyncSuite` now runs a cooperative grid sync on sm_90 with the 0x4b relocation, so the newer binding is exercised.
 
 PTX mode lowers `cudaCGGetIntrinsicHandle` to `Builtin.GridHandle` and `cudaCGSynchronize` to a load of its arguments, the 0 or 999 return, and the same `GridBarrier`; the `ptxVm` suite runs the conformance fixture's program on a cooperative launch and returns 999 for the zero handle. `CGS_get_size`, `CGS_get_rank` and the multi-grid scope stay unsupported, and a grid synchronisation with flag bit 0 (`cudaCGSynchronizeGrid`) faults.
+
+## 12. OpenCL CTS time
+
+Open. In one shard of the bounded OpenCL run the case times summed to 37646 s, of which the conversions program was 31227 s. Within conversions, 99.1 percent of the time is in cases whose source type is 4 or 8 bytes: the CTS sets `lastCase` to 2^32 elements for those and to 2^8 or 2^16 for 1- and 2-byte sources (`basic_test_conversions.cpp:696`), and with `--wimpy` a wide case still runs 33.5M elements through each of 7 call styles.
+
+Profiling the emulator on a cluster node (server JFR plus 1 Hz `ps` sampling of the process tree) puts the CTS host code at 0.3 percent of the CPU: 24 CPU s for all four CTS client processes against 9192 CPU s in the server JVM over 1206 s. The cost is the SPIR-V interpreter running the kernels the CTS asks for.
+
+Landed so far: a primitive direct-mapped descriptor cache in `VMMemory` (`179a7daad`) and a precomputed leaf-width table in `VMProgram` (`ac71098a2`). On one node the descriptor-memo share of server samples fell from 28.8 to 6.1 percent, `int_int` from 221.93 to 220.41 s and `char_char` from 6.84 to 5.67 s; the image cases still exceed the per-case limit.
+
+The remaining hot spots in the conversion profile are the memory access path with its per-access `Either` and `Option` allocation (about 33 percent), invocation setup (`prepareInvocation`, `builtinValue`, about 13 percent), the RPC and storage path (about 15 percent, including a `ReentrantLock` per written stripe), and the interpreter loop itself. The image profile adds the per-texel derivation of the image level and `Operand.id`.
