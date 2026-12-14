@@ -116,7 +116,10 @@ opcode:OpTypeTensorLayoutNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructi
 opcode:OpTypeTensorViewNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorViewNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeUntypedPointerKHR	StorageClass	SPV_KHR_untyped_pointers rev 4, OpTypeUntypedPointerKHR: "Storage Class is the Storage Class of the memory holding object pointed to. Refer to the client API for allowed storage classes." - the client API selects the allowed storage classes, which the environment rules cover
 opcode:OpTypeVectorIdEXT	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeVectorIdEXT: "Reserved." - the specification states no operand rules for it
-class:Mode-Setting	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions: Capability and Addressing Model are enumerants whose capability, extension and version L1 checks and whose environment rules are V6a's and V6b's; the individual Extra Operands of an Execution Mode take the kinds its grammar entry fixes, and the Mode rules of OpExecutionMode and OpExecutionModeId check the opcode against them
+opcode:OpCapability	Capability	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpCapability: "Capability is the capability declared by this instruction." - L1 checks the capability's own requirements, and the environment rules are V6a's and V6b's
+opcode:OpConditionalCapabilityINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalCapabilityINTEL: "Reserved." - the specification states no operand rules for it
+opcode:OpConditionalEntryPointINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalEntryPointINTEL: "Reserved." - the specification states no operand rules for it
+opcode:OpMemoryModel	AddressingModel	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpMemoryModel: "Addressing Model selects the module..." - the addressing model's environment rules are V6a's and V6b's
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
 category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule
