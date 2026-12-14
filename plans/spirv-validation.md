@@ -99,7 +99,7 @@ V9 sizes the remaining transcription from `RuleFormCoverageSuite`: each row is t
 | capability `Pipes` | 21 |
 | capability `SparseResidency` | 11 |
 | capability `DeviceEnqueue` | 22 |
-| class Type-Declaration | 28 |
+| class Type-Declaration (done) | 0 |
 | class Mode-Setting | 14 |
 | class Composite (done) | 0 |
 | class Relational_and_Logical (done) | 0 |
