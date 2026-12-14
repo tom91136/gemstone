@@ -23,6 +23,7 @@
 #include <dlfcn.h>
 #include <hsa.h>
 #include <hsa_ext_amd.h>
+#include <hsa_ext_image.h>
 #include <unistd.h>
 
 #include <aspartame/optional.hpp>
@@ -1293,6 +1294,21 @@ extern "C" hsa_status_t hsa_agent_get_info(hsa_agent_t agent, hsa_agent_info_t a
       return HSA_STATUS_SUCCESS;
     case HSA_AGENT_INFO_VERSION_MAJOR: return copyStatus(value, uint16_t(1));
     case HSA_AGENT_INFO_VERSION_MINOR: return copyStatus(value, uint16_t(0));
+    case HSA_EXT_AGENT_INFO_IMAGE_1D_MAX_ELEMENTS:
+    case HSA_EXT_AGENT_INFO_IMAGE_1DA_MAX_ELEMENTS: return gpu ? copyStatus(value, uint32_t(16384)) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    case HSA_EXT_AGENT_INFO_IMAGE_1DB_MAX_ELEMENTS:
+      return gpu ? copyStatus(value, uint32_t(UINT32_MAX)) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    case HSA_EXT_AGENT_INFO_IMAGE_2D_MAX_ELEMENTS:
+    case HSA_EXT_AGENT_INFO_IMAGE_2DA_MAX_ELEMENTS:
+    case HSA_EXT_AGENT_INFO_IMAGE_2DDEPTH_MAX_ELEMENTS:
+    case HSA_EXT_AGENT_INFO_IMAGE_2DADEPTH_MAX_ELEMENTS:
+      return gpu ? copyStatus(value, std::array<uint32_t, 2>{16384, 16384}) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    case HSA_EXT_AGENT_INFO_IMAGE_3D_MAX_ELEMENTS:
+      return gpu ? copyStatus(value, std::array<uint32_t, 3>{16384, 16384, 8192}) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    case HSA_EXT_AGENT_INFO_IMAGE_ARRAY_MAX_LAYERS: return gpu ? copyStatus(value, uint32_t(8192)) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    case HSA_EXT_AGENT_INFO_MAX_IMAGE_RD_HANDLES: return gpu ? copyStatus(value, uint32_t(128)) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    case HSA_EXT_AGENT_INFO_MAX_IMAGE_RORW_HANDLES: return gpu ? copyStatus(value, uint32_t(64)) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
+    case HSA_EXT_AGENT_INFO_MAX_SAMPLER_HANDLERS: return gpu ? copyStatus(value, uint32_t(16)) : HSA_STATUS_ERROR_INVALID_ARGUMENT;
     default: return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   }
 }

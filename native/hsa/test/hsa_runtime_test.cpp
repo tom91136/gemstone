@@ -427,6 +427,36 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
   uint32_t bdfid = 0;
   REQUIRE((hsa_agent_get_info(gpu, static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_BDFID), &bdfid) == HSA_STATUS_SUCCESS));
   REQUIRE((bdfid == gemstone::devicePciAddress(0).bdfid()));
+  const auto imageScalar = [&](hsa_agent_info_t attribute, uint32_t expected) {
+    std::array<uint8_t, 16> storage;
+    storage.fill(0xff);
+    REQUIRE((hsa_agent_get_info(gpu, attribute, storage.data()) == HSA_STATUS_SUCCESS));
+    std::array<uint8_t, 16> wanted;
+    wanted.fill(0xff);
+    std::memcpy(wanted.data(), &expected, sizeof(expected));
+    REQUIRE((storage == wanted));
+  };
+  imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_1D_MAX_ELEMENTS), 16384);
+  imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_1DA_MAX_ELEMENTS), 16384);
+  imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_1DB_MAX_ELEMENTS), UINT32_MAX);
+  imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_ARRAY_MAX_LAYERS), 8192);
+  imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_MAX_IMAGE_RD_HANDLES), 128);
+  imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_MAX_IMAGE_RORW_HANDLES), 64);
+  imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_MAX_SAMPLER_HANDLERS), 16);
+  const auto imageExtent = [&](hsa_agent_info_t attribute, std::array<uint32_t, 3> expected, size_t count) {
+    std::array<uint8_t, 16> storage;
+    storage.fill(0xff);
+    REQUIRE((hsa_agent_get_info(gpu, attribute, storage.data()) == HSA_STATUS_SUCCESS));
+    std::array<uint8_t, 16> wanted;
+    wanted.fill(0xff);
+    std::memcpy(wanted.data(), expected.data(), count * sizeof(uint32_t));
+    REQUIRE((storage == wanted));
+  };
+  imageExtent(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_2D_MAX_ELEMENTS), {16384, 16384, 0}, 2);
+  imageExtent(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_2DA_MAX_ELEMENTS), {16384, 16384, 0}, 2);
+  imageExtent(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_2DDEPTH_MAX_ELEMENTS), {16384, 16384, 0}, 2);
+  imageExtent(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_2DADEPTH_MAX_ELEMENTS), {16384, 16384, 0}, 2);
+  imageExtent(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_IMAGE_3D_MAX_ELEMENTS), {16384, 16384, 8192}, 3);
   std::vector<hsa_amd_memory_pool_t> pools;
   REQUIRE((hsa_amd_agent_iterate_memory_pools(
                gpu,
