@@ -100,7 +100,9 @@ class IdRenderer(instance: IdRenderer.Instance, declarations: Scope[Int])
 
   def rounding(result: Int, default: IEEE754.Rounding): IEEE754.Rounding = instance.roundings.getOrElse(result, default)
 
-  def saturates(result: Int): Boolean = instance.saturated.contains(result)
+  def saturates(result: Int): Boolean = saturatedConversion(result)
+
+  def saturatedConversion(result: Int): Boolean = instance.saturated.contains(result)
 
   override def floating(typeId: Int): Boolean = shape(typeId).exists(_.scalar.unranged match {
     case Type.Float(_) => true

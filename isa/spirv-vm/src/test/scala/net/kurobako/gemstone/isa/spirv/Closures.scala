@@ -18,6 +18,7 @@ object Closures extends SPIRVSinks[Long, Seq[Long] => Seq[Long]] {
   def memberType(typeId: Int, index: Int): Int                           = -1
   def rounding(result: Int, default: IEEE754.Rounding): IEEE754.Rounding = default
   def saturates(result: Int): Boolean                                    = false
+  def saturatedConversion(result: Int): Boolean                          = false
 
   private def unsupported: Nothing = throw UnsupportedOperationException("the shape spans whole vectors or matrices")
 

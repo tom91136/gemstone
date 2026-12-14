@@ -49,7 +49,9 @@ private class OpBuilder(site: Site, opcode: String) extends SPIRVSinks[Long, Op]
   def rounding(result: Int, default: IEEE754.Rounding): IEEE754.Rounding =
     program.roundingModes.get(result).fold(default)(ConversionSemantics.rounding(_, default))
 
-  def saturates(result: Int): Boolean = program.saturatedConversions.contains(result) || program.vulkan
+  def saturatedConversion(result: Int): Boolean = program.saturatedConversions.contains(result)
+
+  def saturates(result: Int): Boolean = saturatedConversion(result) || program.vulkan
 
   override def floating(typeId: Int): Boolean = program.floatingShape(typeId).nonEmpty
 

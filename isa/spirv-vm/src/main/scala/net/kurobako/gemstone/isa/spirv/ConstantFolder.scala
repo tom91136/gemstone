@@ -16,6 +16,7 @@ private object ConstantFolder extends SPIRVSinks[Long, Kernel2] {
   def memberType(typeId: Int, index: Int): Int                           = -1
   def rounding(result: Int, default: IEEE754.Rounding): IEEE754.Rounding = default
   def saturates(result: Int): Boolean                                    = false
+  def saturatedConversion(result: Int): Boolean                          = false
 
   /** What a semantics family returns for an opcode outside it. */
   val unmatched: Kernel2 = (_, _) => 0L

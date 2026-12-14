@@ -137,6 +137,38 @@ class ConversionSuite extends Suite {
     }
   }
 
+  for {
+    (opcode, sourceWidth, resultWidth, cases) <- Seq(
+      ("OpSConvert", 32, 8, Seq(128L -> 127L, -129L -> -128L, -1L -> -1L, 0x7fffffffL -> 127L, 0x80000000L -> -128L)),
+      (
+        "OpUConvert",
+        64,
+        32,
+        Seq(0x100000000L -> 0xffffffffL, -1L -> 0xffffffffL, 0xffffffffL -> 0xffffffffL, 7L -> 7L)
+      ),
+      ("OpSConvert", 8, 32, Seq(-1L -> -1L, 0x80L -> -128L)),
+      ("OpUConvert", 8, 32, Seq(0xffL -> 0xffL))
+    )
+    lanes <- LaneCounts
+  } test(s"$opcode saturates int$sourceWidth to int$resultWidth when decorated, $lanes lanes") {
+    val source = converter(
+      opcode,
+      s"OpTypeInt $sourceWidth 0",
+      s"OpTypeInt $resultWidth 0",
+      lanes,
+      "OpDecorate %converted SaturatedConversion"
+    )
+    cases.foreach { (input, expected) =>
+      val inputs = Seq.tabulate(lanes)(lane => if (lane == 0) input else lane.toLong)
+      val wanted = Seq.tabulate(lanes)(lane => if (lane == 0) expected else lane.toLong)
+      assertEquals(
+        convert(source, littleEndian(inputs, sourceWidth), lanes * resultWidth / 8),
+        Right(littleEndian(wanted, resultWidth)),
+        s"$input"
+      )
+    }
+  }
+
   // SPV_EXT_arithmetic_fence: icpx -fsycl -fprotect-parens fences parenthesised expressions; the value passes through
   for (lanes <- Seq(1, 2))
     test(s"OpArithmeticFenceEXT passes its operand through, $lanes lanes") {

@@ -21,9 +21,27 @@ object ConversionSemantics {
   )(
       ids: OperandIds
   )(otherwise: => R): R = opcode match {
-    case SPIRV.Opcode.UConvert | SPIRV.Opcode.Bitcast => sinks.unary(ids)(a => algebra.truncate(a, resultWidth))
-    case SPIRV.Opcode.SConvert => sinks.unary(ids)(a => algebra.truncate(algebra.signExtend(a, width), resultWidth))
-    case _                     => otherwise
+    case SPIRV.Opcode.UConvert =>
+      val saturate = sinks.saturatedConversion(ids.result)
+      sinks.unary(ids)(a =>
+        algebra.truncate(
+          if (saturate)
+            algebra.minimum(algebra.truncate(a, width), algebra.literal(Bits.mask(resultWidth)), signed = false)
+          else algebra.truncate(a, width),
+          resultWidth
+        )
+      )
+    case SPIRV.Opcode.Bitcast  => sinks.unary(ids)(a => algebra.truncate(a, resultWidth))
+    case SPIRV.Opcode.SConvert =>
+      val saturate = sinks.saturatedConversion(ids.result)
+      sinks.unary(ids)(a =>
+        algebra.truncate(
+          if (saturate) algebra.clampSigned(algebra.signExtend(a, width), resultWidth)
+          else algebra.signExtend(a, width),
+          resultWidth
+        )
+      )
+    case _ => otherwise
   }
 
   /** SPV_EXT_ocp_microscaling_types' OpBitcastExtractEXT: the `resultWidth` bits of the base from the offset, which

@@ -32,6 +32,8 @@ trait SPIRVSinks[V, R] {
   /** Whether a float-to-integer conversion into `result` saturates. */
   def saturates(result: Int): Boolean
 
+  def saturatedConversion(result: Int): Boolean
+
   /** Whether the components of a numeric type are floating-point. */
   def floating(typeId: Int): Boolean = false
 
