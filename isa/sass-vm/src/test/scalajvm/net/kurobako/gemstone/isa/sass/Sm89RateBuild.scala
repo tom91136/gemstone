@@ -20,16 +20,29 @@ object Sm89RateBuild {
     def dadd(n: Int)              = s"DADD R${(n % 8) * 2}, R${(n % 8) * 2}, R30"
     def dfma(n: Int)              = s"DFMA R${(n % 8) * 2}, R${(n % 8) * 2}, R30, R28"
     val group: Seq[Int => String] = mode match {
-      case "ffma"    => Seq(fma)
-      case "fadd"    => Seq(fadd)
-      case "iadd3"   => Seq(iadd)
-      case "shf"     => Seq(shf)
-      case "dmul"    => Seq(dmul)
-      case "dadd"    => Seq(dadd)
-      case "dfma"    => Seq(dfma)
-      case "mix_1_1" => Seq(fma, iadd)
-      case "mix_3_1" => Seq(fma, fma, fma, iadd)
-      case other     => sys.error(s"unknown mode $other")
+      case "ffma"       => Seq(fma)
+      case "fadd"       => Seq(fadd)
+      case "iadd3"      => Seq(iadd)
+      case "shf"        => Seq(shf)
+      case "dmul"       => Seq(dmul)
+      case "dadd"       => Seq(dadd)
+      case "dfma"       => Seq(dfma)
+      case "mix_1_1"    => Seq(fma, iadd)
+      case "mix_3_1"    => Seq(fma, fma, fma, iadd)
+      case "ffma_even"  => Seq(n => s"FFMA R${(n % 8) * 2}, R${(n % 8) * 2}, R30, R28")
+      case "ffma_odd"   => Seq(n => s"FFMA R${(n % 8) * 2 + 1}, R${(n % 8) * 2 + 1}, R30, R28")
+      case "ffma_f29"   => Seq(n => s"FFMA R${n % 16}, R${n % 16}, R30, R29")
+      case "ffma_cb"    => Seq(n => s"FFMA R${n % 16}, R${n % 16}, R30, c[0x0][0x170]")
+      case "ffma_cb2"   => Seq(n => s"FFMA R${n % 16}, R${n % 16}, c[0x0][0x160], R28")
+      case "ffma_reuse" => Seq(n => s"FFMA R${n % 16}, R${n % 16}, R30.reuse, R28.reuse")
+      case "fadd_cross" =>
+        Seq(n => if (n % 2 == 0) s"FADD R${n % 16}, R${n % 16}, R31" else s"FADD R${n % 16}, R${n % 16}, R30")
+      case "shf_cross" => Seq(n =>
+          if (n % 2 == 0) s"SHF.L.U32 R${n % 16}, R${n % 16}, R31, RZ" else s"SHF.L.U32 R${n % 16}, R${n % 16}, R30, RZ"
+        )
+      case "iadd3_cross" =>
+        Seq(n => if (n % 2 == 0) s"IADD3 R${n % 16}, R${n % 16}, R31, RZ" else s"IADD3 R${n % 16}, R${n % 16}, R30, RZ")
+      case other => sys.error(s"unknown mode $other")
     }
     Vector.tabulate(128)(n => group(n % group.size)(n))
   }
@@ -40,7 +53,7 @@ object Sm89RateBuild {
         |MOV R28, c[0x0][0x160]
         |MOV R29, c[0x0][0x168]
         |MOV R30, c[0x0][0x170]
-        |MOV R31, RZ
+        |MOV R31, c[0x0][0x168]
         |S2R R34, SR_TID.X
         |SHF.R.U32.HI R34, RZ, 0x5, R34
         |S2R R35, SR_CLOCKLO
@@ -61,7 +74,27 @@ object Sm89RateBuild {
     val name  = "sumloop".unsafe[NonEmpty[String]]
     val model = Target.parse("sm_89").fold(error => sys.error(error), identity)
     val table = ControlWords.tables.get("sm_89").getOrElse(sys.error("no sm_89 control-word table"))
-    for (mode <- Seq("ffma", "fadd", "iadd3", "shf", "dmul", "dadd", "dfma", "mix_1_1", "mix_3_1")) {
+    for (
+      mode <- Seq(
+        "ffma",
+        "fadd",
+        "iadd3",
+        "shf",
+        "dmul",
+        "dadd",
+        "dfma",
+        "mix_1_1",
+        "mix_3_1",
+        "ffma_even",
+        "ffma_odd",
+        "ffma_f29",
+        "ffma_cb",
+        "ffma_cb2",
+        "fadd_cross",
+        "shf_cross",
+        "iadd3_cross"
+      )
+    ) {
       val source   = program(mode)
       val parsed   = Parser.parseProgram(source).fold(error => sys.error(s"$mode: $error\n$source"), identity)
       val bytes    = new Assembler(model).encode(parsed).fold(error => sys.error(s"$mode: $error\n$source"), identity)

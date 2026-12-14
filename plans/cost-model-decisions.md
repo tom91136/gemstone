@@ -113,7 +113,17 @@ Integer and float divide differ across ISAs in pipe classification. SPIR-V class
 
 ## sm_89 rates
 
-Hand-written SASS streams of exactly 128 named ops between two clock reads, no loop, counts verified by disassembling the timed cubins, give the block span at 1, 4, 8, 16 and 32 warps (`sm89-rate.tsv`, `Sm89ProbeSuite`). `DMUL` and `DADD` hold 18.9 cycles per warp-op from 4 to 32 warps, flat, which confirms the committed 19-cycle interval and is 1.7 lanes per SM against the 2 the guide gives; a `DFMA` stream reads 15.9, the documented 2 lanes, so the two forms do not share one measured interval. `FADD` saturates at 82 lanes per SM, `SHF` at 62, and the `FFMA`, `IADD3` and mixed FFMA+IADD3 streams at 50. The documented 128 lanes is not reached by any hand-written stream, and the FADD against FFMA gap on the same pipe follows the regenerated control words rather than a measured pipe rate, so the FMA shortfall stays open and no register bank or operand port hypothesis is separated. The earlier SHF reading of 60.2 lanes is reproduced; the 128 of the guide is not, and integer add does not exceed SHF here, so the probe does not separate them. The loop-overhead and SM-pair hypotheses stay refuted.
+Hand-written SASS streams of exactly 128 named ops between two clock reads, no loop, counts verified by disassembling the timed cubins, give the block span at 1, 4, 8, 16 and 32 warps (`sm89-rate.tsv`, `Sm89ProbeSuite`). The rate saturates at one warp per partition, and the cycles per op follow the most register reads one bank serves in an instruction.
+
+The evidence is on the FFMA and FADD forms. An even accumulator with `R30` and `R28` reads three even-bank registers and takes 3.05 cycles; an odd accumulator takes 2.05; the mixed stream is 2.55, their mean. `FADD` takes 1.56, and pairing each accumulator's parity with a fixed operand of the opposite parity gives 1.07, the 128-lane rate. Replacing one register source by a constant-bank operand takes FFMA from 2.55 to 1.55. This is the FMA shortfall: the documented 128 lanes is reached only when no bank is read twice in a cycle, and the common three-register form averages 2.5 reads.
+
+The exact bank count is not settled. Two banks (even and odd register numbers) predict the even, odd and plain FFMA rows and the FADD rows, but predict 2 cycles for `ffma_f29` where 1.55 is measured; four banks predict that row but not the even/odd split. The parity effect itself is measured; the mapping stays open.
+
+`IADD3` and `SHF` keep a two-cycle floor even when bank-paired (`iadd3_cross` 2.08, `shf_cross` 2.07), so both are 64-lane units. The earlier SHF reading of 60.2 lanes is reproduced at 61.9, and the 128 of the guide is not reached by either integer form.
+
+`DMUL` and `DADD` hold 18.9 cycles per warp-op from 4 to 32 warps, flat, which confirms the committed 19-cycle interval and is 1.7 lanes per SM against the 2 the guide gives; a `DFMA` stream reads 15.9, the documented 2 lanes, so the two forms do not share one measured interval.
+
+The loop-overhead and SM-pair hypotheses stay refuted.
 
 Warp loads on sm_89 run at 0.5 per SM clock for up to 8 bytes per lane, and at 0.25 per SM clock for 16 bytes per lane.
 

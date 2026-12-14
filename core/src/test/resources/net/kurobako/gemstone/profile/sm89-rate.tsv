@@ -3,6 +3,8 @@
 # of 1, 4, 8, 16 or 32 warps, 20 launches, min over launches. blockSpan is max end - min start over
 # the warps of the launch on the SM clock, so it is the block's time, not one warp's. ops is the
 # named op count in the timed region; mixes are 64 FFMA + 64 IADD3 and 96 FFMA + 32 IADD3.
+# Register use: R0-R15 accumulators, R16-R27 integer accumulators, R28 = c[0x0][0x160],
+# R29 = c[0x0][0x168], R30 = c[0x0][0x170], R31 = c[0x0][0x168].
 # Card: RTX 4060 Ti (sm_89, 34 SMs), driver 620.70.06, CUDA 13.4, 2026-12-14.
 mode	ops	warps	blockSpan	warpOpsPerCycle	lanesPerSm
 dadd	128	1	2336	0.055	1.8
@@ -22,19 +24,54 @@ dmul	128	16	38586	0.053	1.7
 dmul	128	32	77499	0.053	1.7
 fadd	128	1	192	0.667	21.3
 fadd	128	4	198	2.586	82.7
-fadd	128	8	397	2.579	82.5
-fadd	128	16	797	2.570	82.2
-fadd	128	32	1607	2.549	81.6
+fadd	128	8	393	2.606	83.4
+fadd	128	16	793	2.583	82.6
+fadd	128	32	1601	2.558	81.9
+fadd_cross	128	1	129	0.992	31.8
+fadd_cross	128	4	135	3.793	121.4
+fadd_cross	128	8	271	3.779	120.9
+fadd_cross	128	16	544	3.765	120.5
+fadd_cross	128	32	1100	3.724	119.2
 ffma	128	1	324	0.395	12.6
 ffma	128	4	330	1.552	49.6
 ffma	128	8	664	1.542	49.3
 ffma	128	16	1308	1.566	50.1
 ffma	128	32	2609	1.570	50.2
+ffma_cb	128	1	198	0.646	20.7
+ffma_cb	128	4	204	2.510	80.3
+ffma_cb	128	8	405	2.528	80.9
+ffma_cb	128	16	797	2.570	82.2
+ffma_cb	128	32	1591	2.574	82.4
+ffma_cb2	128	1	198	0.646	20.7
+ffma_cb2	128	4	204	2.510	80.3
+ffma_cb2	128	8	405	2.528	80.9
+ffma_cb2	128	16	797	2.570	82.2
+ffma_cb2	128	32	1592	2.573	82.3
+ffma_even	128	1	387	0.331	10.6
+ffma_even	128	4	393	1.303	41.7
+ffma_even	128	8	791	1.295	41.4
+ffma_even	128	16	1563	1.310	41.9
+ffma_even	128	32	3120	1.313	42.0
+ffma_f29	128	1	198	0.646	20.7
+ffma_f29	128	4	204	2.510	80.3
+ffma_f29	128	8	405	2.528	80.9
+ffma_f29	128	16	798	2.566	82.1
+ffma_f29	128	32	1592	2.573	82.3
+ffma_odd	128	1	261	0.490	15.7
+ffma_odd	128	4	267	1.918	61.4
+ffma_odd	128	8	527	1.943	62.2
+ffma_odd	128	16	1056	1.939	62.1
+ffma_odd	128	32	2102	1.949	62.4
 iadd3	128	1	320	0.400	12.8
 iadd3	128	4	326	1.571	50.3
 iadd3	128	8	658	1.556	49.8
 iadd3	128	16	1320	1.552	49.6
 iadd3	128	32	2644	1.549	49.6
+iadd3_cross	128	1	257	0.498	15.9
+iadd3_cross	128	4	263	1.947	62.3
+iadd3_cross	128	8	529	1.936	61.9
+iadd3_cross	128	16	1061	1.930	61.8
+iadd3_cross	128	32	2125	1.928	61.7
 mix_1_1	128	1	326	0.393	12.6
 mix_1_1	128	4	332	1.542	49.3
 mix_1_1	128	8	667	1.535	49.1
@@ -50,3 +87,8 @@ shf	128	4	262	1.954	62.5
 shf	128	8	527	1.943	62.2
 shf	128	16	1057	1.938	62.0
 shf	128	32	2117	1.935	61.9
+shf_cross	128	1	256	0.500	16.0
+shf_cross	128	4	262	1.954	62.5
+shf_cross	128	8	527	1.943	62.2
+shf_cross	128	16	1057	1.938	62.0
+shf_cross	128	32	2117	1.935	61.9

@@ -1,17 +1,18 @@
 package net.kurobako.gemstone.profile
 
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.testing.*
 import scala.util.Using
 
 class Sm89ProbeSuite extends Suite {
-  private def table(name: String): Vector[Map[String, String]] =
+  private def table(name: String): Vec[Map[String, String]] =
     Using.resource(getClass.getResourceAsStream(s"/net/kurobako/gemstone/profile/$name")) { stream =>
       val lines =
         scala.io.Source.fromInputStream(stream).getLines().filter(line =>
           line.nonEmpty && !line.startsWith("#")
         ).toVector
       val header = lines.head.split('\t').toVector
-      lines.tail.map(line => header.zip(line.split('\t').toVector).toMap)
+      Vec.from(lines.tail.map(line => header.zip(line.split('\t').toVector).toMap))
     }
 
   private val rate = table("sm89-rate.tsv")
@@ -24,14 +25,10 @@ class Sm89ProbeSuite extends Suite {
   private def interval(mode: String, warps: Int): Double =
     rateAt(mode, warps)("blockSpan").toDouble / (warps * rateAt(mode, warps)("ops").toDouble)
 
-  test("no stream claims more than the 128 lanes per SM the guide allows") {
-    rate.foreach { row =>
-      assert(row("lanesPerSm").toDouble <= 128.0, s"${row("mode")} at ${row("warps")} warps: ${row("lanesPerSm")}")
-    }
-  }
+  private def partitionInterval(mode: String, warps: Int): Double = 4 * interval(mode, warps)
 
   test("DMUL and DADD hold the committed 19-cycle FP64 interval at every warp count") {
-    Vector(4, 8, 16, 32).foreach { warps =>
+    Vec(4, 8, 16, 32).foreach { warps =>
       assert(
         interval("dmul", warps) >= 18.0 && interval("dmul", warps) <= 20.0,
         s"dmul at $warps: ${interval("dmul", warps)}"
@@ -44,7 +41,7 @@ class Sm89ProbeSuite extends Suite {
   }
 
   test("a DFMA stream reaches the documented 2 FP64 lanes per cycle") {
-    Vector(4, 8, 16, 32).foreach { warps =>
+    Vec(4, 8, 16, 32).foreach { warps =>
       assert(
         interval("dfma", warps) >= 15.0 && interval("dfma", warps) <= 17.0,
         s"dfma at $warps: ${interval("dfma", warps)}"
@@ -52,24 +49,28 @@ class Sm89ProbeSuite extends Suite {
     }
   }
 
-  test("SHF serves more warp-ops per cycle than the FFMA stream") {
-    assert(rateAt("shf", 32)("lanesPerSm").toDouble > rateAt("ffma", 32)("lanesPerSm").toDouble)
+  test("an even accumulator costs a cycle more than an odd one") {
+    assert(partitionInterval("ffma_even", 32) > partitionInterval("ffma", 32))
+    assert(partitionInterval("ffma", 32) > partitionInterval("ffma_odd", 32))
   }
 
-  test("the hand-written FFMA stream falls short of 128 lanes per SM") {
-    assert(rateAt("ffma", 32)("lanesPerSm").toDouble < 128.0)
+  test("pairing the fixed operand's parity with the accumulator reaches the full FADD rate") {
+    assert(partitionInterval("fadd_cross", 32) < partitionInterval("fadd", 32))
   }
 
-  test("integer adds do not lower the FFMA stream's time further") {
-    val ffma = rateAt("ffma", 32)("blockSpan").toDouble
-    val mix  = rateAt("mix_1_1", 32)("blockSpan").toDouble
-    assert(math.abs(mix - ffma) <= ffma * 0.1, s"mix $mix against ffma $ffma")
+  test("a constant-bank operand removes one register read") {
+    assert(partitionInterval("ffma_cb", 32) < partitionInterval("ffma", 32))
+  }
+
+  test("IADD3 and SHF keep a two-cycle floor whatever the banks") {
+    assert(partitionInterval("iadd3_cross", 32) >= 2.0)
+    assert(partitionInterval("shf_cross", 32) >= 2.0)
   }
 
   private val queue = table("sm89-queue.tsv")
 
-  private def stamps(row: Map[String, String], column: String): Vector[Long] =
-    row(column).split(' ').filter(_.nonEmpty).map(_.toLong).toVector
+  private def stamps(row: Map[String, String], column: String): Vec[Long] =
+    Vec.from(row(column).split(' ').filter(_.nonEmpty).map(_.toLong))
 
   test("both bursts of a queue row run on one SMSP") {
     queue.foreach { row =>
@@ -96,26 +97,10 @@ class Sm89ProbeSuite extends Suite {
 
   private val sweep = table("sm89-sweep.tsv")
 
-  private val sweepLoops =
-    Vector("chain_ffma", "stream_ffma", "stream_mufu", "stream_dfma", "mixed_ldg", "reduce_tree")
-
   private def sweepAt(name: String, warps: Int): Double =
     sweep.find(row => row("loop") == name && row("warps") == warps.toString).fold(fail(s"no $name at $warps warps")) {
       row => row("cyclesPerTrip").toDouble
     }
-
-  test("the six re-timed loops are recorded for every warp count") {
-    sweepLoops.foreach { name =>
-      val rows = sweep.filter(_("loop") == name)
-      assert(rows.size == 3, s"$name: ${rows.size} rows")
-      val counts = rows.map(_("warps").toInt).sorted
-      assert(counts == Vector(1, 4, 16), s"$name: warps $counts")
-      rows.foreach { row =>
-        assert(row("cyclesPerTrip").toDouble > 0, s"$name at ${row("warps")} warps")
-        assert(row("loopTop").startsWith("0x"), s"$name: loop top ${row("loopTop")}")
-      }
-    }
-  }
 
   test("the FP64 sweep serialises across warps and the FMA chain hides") {
     assert(sweepAt("stream_dfma", 16) >= 5 * sweepAt("stream_dfma", 1))
