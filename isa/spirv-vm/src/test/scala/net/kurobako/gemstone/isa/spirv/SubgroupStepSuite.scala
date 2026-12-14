@@ -421,4 +421,116 @@ class SubgroupStepSuite extends Suite {
       assertEquals(words(memory, region, 0, 4), expected)
     }
   }
+
+  private def parameterExchange: Module = spv"""
+    ${openCLWith("OpCapability SubgroupDispatch")}
+    OpEntryPoint Kernel %main "parameterExchange" %lid
+    OpExecutionMode %main LocalSize 4 1 1
+    OpExecutionMode %main SubgroupSize 4
+    OpDecorate %lid BuiltIn LocalInvocationIndex
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %shared_ptr = OpTypePointer Workgroup %uint
+    %lid_ptr = OpTypePointer Input %uint
+    %length = OpConstant %uint 4
+    %tile_t = OpTypeArray %uint %length
+    %shared_array = OpTypePointer Workgroup %tile_t
+    %fn = OpTypeFunction %void %uint_ptr %shared_array
+    %ten = OpConstant %uint 10
+    %one = OpConstant %uint 1
+    %two = OpConstant %uint 2
+    %subgroup = OpConstant %uint ${Scope.Subgroup}
+    %semantics = OpConstant %uint 776
+    %lid = OpVariable %lid_ptr Input
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %uint_ptr
+    %tile = OpFunctionParameter %shared_array
+    %entry = OpLabel
+    %lane = OpLoad %uint %lid
+    %value = OpIAdd %uint %lane %ten
+    %own = OpAccessChain %shared_ptr %tile %lane
+    OpStore %own %value
+    OpMemoryBarrier %subgroup %semantics
+    %rem = OpUMod %uint %lane %two
+    %base = OpISub %uint %lane %rem
+    %next = OpIAdd %uint %lane %one
+    %next_rem = OpUMod %uint %next %two
+    %target = OpIAdd %uint %base %next_rem
+    %slot = OpAccessChain %shared_ptr %tile %target
+    %seen = OpLoad %uint %slot
+    %out_slot = OpPtrAccessChain %uint_ptr %out %lane
+    OpStore %out_slot %seen
+    OpReturn
+    OpFunctionEnd
+  """
+
+  private def globalExchange: Module = spv"""
+    ${openCLWith("OpCapability SubgroupDispatch")}
+    OpEntryPoint Kernel %main "globalExchange" %lid
+    OpExecutionMode %main LocalSize 4 1 1
+    OpExecutionMode %main SubgroupSize 4
+    OpDecorate %lid BuiltIn LocalInvocationIndex
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %lid_ptr = OpTypePointer Input %uint
+    %length = OpConstant %uint 4
+    %tile_t = OpTypeArray %uint %length
+    %global_array = OpTypePointer CrossWorkgroup %tile_t
+    %fn = OpTypeFunction %void %global_array %uint_ptr
+    %ten = OpConstant %uint 10
+    %one = OpConstant %uint 1
+    %two = OpConstant %uint 2
+    %subgroup = OpConstant %uint ${Scope.Subgroup}
+    %semantics = OpConstant %uint 776
+    %lid = OpVariable %lid_ptr Input
+    %main = OpFunction %void None %fn
+    %tile = OpFunctionParameter %global_array
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    %lane = OpLoad %uint %lid
+    %value = OpIAdd %uint %lane %ten
+    %own = OpAccessChain %uint_ptr %tile %lane
+    OpStore %own %value
+    OpMemoryBarrier %subgroup %semantics
+    %rem = OpUMod %uint %lane %two
+    %base = OpISub %uint %lane %rem
+    %next = OpIAdd %uint %lane %one
+    %next_rem = OpUMod %uint %next %two
+    %target = OpIAdd %uint %base %next_rem
+    %slot = OpAccessChain %uint_ptr %tile %target
+    %seen = OpLoad %uint %slot
+    %out_slot = OpPtrAccessChain %uint_ptr %out %lane
+    OpStore %out_slot %seen
+    OpReturn
+    OpFunctionEnd
+  """
+
+  test("a fenced exchange through a Workgroup pointer parameter runs the lanes in step") {
+    val memory  = RegionMemory()
+    val out     = memory.allocate(16L)
+    val program = load(parameterExchange).value
+    assertEquals(
+      execute(
+        program,
+        task("parameterExchange", Vec(buffer(out), KernelTask.Argument.Local(16L)), local = testDimensions(4)),
+        memory
+      ),
+      Right(())
+    )
+    assertEquals(words(memory, out, 0, 4), Vec(11L, 10L, 13L, 12L))
+  }
+
+  test("a fenced exchange through CrossWorkgroup memory runs the lanes in step") {
+    val memory  = RegionMemory()
+    val tile    = memory.allocate(16L)
+    val out     = memory.allocate(16L)
+    val program = load(globalExchange).value
+    assertEquals(
+      execute(program, task("globalExchange", Vec(buffer(tile), buffer(out)), local = testDimensions(4)), memory),
+      Right(())
+    )
+    assertEquals(words(memory, out, 0, 4), Vec(11L, 10L, 13L, 12L))
+  }
 }
