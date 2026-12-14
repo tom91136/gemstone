@@ -202,12 +202,43 @@ private object VMMemory {
     }
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  final class DescriptorCache {
+    private val addresses = new Array[Long](DescriptorCache.Size)
+    private val sizes     = new Array[Int](DescriptorCache.Size)
+    private val values    = new Array[Long](DescriptorCache.Size)
+    private val present   = new Array[Boolean](DescriptorCache.Size)
+
+    def slot(address: Long, size: Int): Int =
+      (((address ^ (size.toLong << 32)) * DescriptorCache.Golden) >>> (64 - DescriptorCache.Bits)).toInt
+
+    def matches(at: Int, address: Long, size: Int): Boolean =
+      present(at) && addresses(at) == address && sizes(at) == size
+
+    def value(at: Int): Long = values(at)
+
+    def store(at: Int, address: Long, size: Int, value: Long): Unit = {
+      addresses(at) = address
+      sizes(at) = size
+      values(at) = value
+      present(at) = true
+    }
+  }
+
+  object DescriptorCache {
+    private val Bits   = 8
+    private val Size   = 1 << Bits
+    private val Golden = 0x9e3779b97f4a7c15L
+
+    def apply(): DescriptorCache = new DescriptorCache
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   object MemoryState {
     def apply(
         shared: Storage,
         observer: LaunchObserver | Null = null,
-        descriptors: mutable.HashMap[(Long, Int), Long] = mutable.HashMap.empty
+        descriptors: DescriptorCache = DescriptorCache()
     ): MemoryState = new MemoryState(shared, descriptors, observer)
   }
 
@@ -215,7 +246,7 @@ private object VMMemory {
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   class MemoryState(
       shared: Storage,
-      descriptors: mutable.HashMap[(Long, Int), Long],
+      descriptors: DescriptorCache,
       val observer: LaunchObserver | Null
   ) {
     private val memory                        = shared.memory
@@ -419,10 +450,12 @@ private object VMMemory {
       if (address == 0L) Left(Fault.InvalidRequest(s"cannot $operation a null SPIR-V pointer"))
       else memory.locate(GuestAddress(address), size)
 
-    private def outsideBounds(pointer: Pointer, size: Long): Boolean = pointer.bounds match {
-      case Some((begin, end)) => pointer.address < begin || pointer.address > end || size > end - pointer.address
+    private def outsideBounds(address: Long, bounds: Option[(Long, Long)], size: Long): Boolean = bounds match {
+      case Some((begin, end)) => address < begin || address > end || size > end - address
       case None               => false
     }
+
+    private def outsideBounds(pointer: Pointer, size: Long): Boolean = outsideBounds(pointer.address, pointer.bounds, size)
 
     private def relocation(id: AllocationId, offset: Long): Option[(AllocationId, Long)] =
       if (shared.pointers.isEmpty || memory.hasNativePointers(id)) None
@@ -515,17 +548,16 @@ private object VMMemory {
       * dispatch runs, so each word is read once.
       */
     def descriptor(record: Pointer, offset: Long, size: Int in 1 ~ 8): AddressSpace.ReadResult[Long] = {
-      val word = record.copy(address = record.address + offset)
-      if (outsideBounds(word, size.raw)) Right(0L)
+      val address = record.address + offset
+      if (outsideBounds(address, record.bounds, size.raw)) Right(0L)
       else {
-        val key = (word.address, size.raw)
-        descriptors.get(key) match {
-          case Some(value) => Right(value)
-          case None        => load(word.address, size).map { value =>
-              descriptors.update(key, value)
-              value
-            }
-        }
+        val at = descriptors.slot(address, size.raw)
+        if (descriptors.matches(at, address, size.raw)) Right(descriptors.value(at))
+        else
+          load(address, size).map { value =>
+            descriptors.store(at, address, size.raw, value)
+            value
+          }
       }
     }
 
@@ -534,10 +566,12 @@ private object VMMemory {
     def descriptorPointer(record: Pointer, pointee: Int, storageClass: Int): Either[Fault, Option[Pointer]] =
       guest(record.address, 8, "read through").flatMap {
         case AddressSpace.Location.Within(id, offset) =>
-          Option(shared.pointers.get(id -> offset)) match {
-            case Some(target) => addressOf(target).map(address => Some(Pointer(address, pointee, storageClass)))
-            case None         => Right(None)
-          }
+          if (shared.pointers.isEmpty) Right(None)
+          else
+            Option(shared.pointers.get(id -> offset)) match {
+              case Some(target) => addressOf(target).map(address => Some(Pointer(address, pointee, storageClass)))
+              case None         => Right(None)
+            }
         case AddressSpace.Location.Absolute(_) => Right(None)
       }
 
