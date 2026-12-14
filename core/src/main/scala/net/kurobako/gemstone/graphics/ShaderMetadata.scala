@@ -50,7 +50,8 @@ object ShaderMetadata {
       image: Vec[Byte],
       entry: NonEmpty[String],
       kind: ShaderStageKind,
-      constants: Vec[SpecializationConstant]
+      constants: Vec[SpecializationConstant],
+      device: Option[VulkanDevice] = None
   )
 
   case class PreparedShader(

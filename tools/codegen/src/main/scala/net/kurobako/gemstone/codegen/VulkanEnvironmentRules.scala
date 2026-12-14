@@ -703,6 +703,170 @@ object VulkanEnvironmentRules {
       "VUID-StandaloneSpirv-OpEntryPoint-08722",
       Predicate.InterfaceSlotOverlap("Output", Vector.empty, sameIndex = true),
       "Each OpEntryPoint must not have more than one Output variable assigned the same Component word inside a Location slot, either explicitly or implicitly"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-x-06429",
+      Predicate.ComputeWorkGroupDimensionLimit(0, "maxComputeWorkGroupSize[0]"),
+      "In compute shaders using the GLCompute Execution Model the x size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupSize[0]"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-y-06430",
+      Predicate.ComputeWorkGroupDimensionLimit(1, "maxComputeWorkGroupSize[1]"),
+      "In compute shaders using the GLCompute Execution Model the y size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupSize[1]"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-z-06431",
+      Predicate.ComputeWorkGroupDimensionLimit(2, "maxComputeWorkGroupSize[2]"),
+      "In compute shaders using the GLCompute Execution Model the z size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupSize[2]"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-x-06432",
+      Predicate.ComputeWorkGroupInvocationsLimit,
+      "In compute shaders using the GLCompute Execution Model the product of x size, y size, and z size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupInvocations"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-LocalSizeId-06434",
+      Predicate.LocalSizeIdMaintenance4,
+      "If Execution Mode LocalSizeId is used, maintenance4 must be enabled"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-Workgroup-06530",
+      Predicate.ComputeSharedMemoryLimit,
+      "The sum of size in bytes for variables and padding in the Workgroup Storage Class in the GLCompute Execution Model must be less than or equal to maxComputeSharedMemorySize"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-storageBuffer16BitAccess-11161",
+      Predicate.StorageWidth(
+        Vector("StorageBuffer", "ShaderRecordBufferKHR", "PhysicalStorageBuffer"),
+        width = 16L,
+        feature = "storageBuffer16BitAccess",
+        exception = "storageBuffer8BitAccess",
+        untypedEscape = true
+      ),
+      "If storageBuffer16BitAccess is VK_FALSE, then objects containing 16-bit integer or 16-bit floating-point elements must not have Storage Class of StorageBuffer, ShaderRecordBufferKHR, or PhysicalStorageBuffer"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer16BitAccess-06332",
+      Predicate.StorageWidth(
+        Vector("Uniform"),
+        width = 16L,
+        feature = "uniformAndStorageBuffer16BitAccess",
+        exception = "uniformAndStorageBuffer8BitAccess",
+        untypedEscape = true,
+        block = true
+      ),
+      "If uniformAndStorageBuffer16BitAccess is VK_FALSE, then objects in the Uniform Storage Class with the Block decoration must not have 16-bit integer or 16-bit floating-point members"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-storagePushConstant16-06333",
+      Predicate.StorageWidth(
+        Vector("PushConstant"),
+        width = 16L,
+        feature = "storagePushConstant16",
+        exception = "storagePushConstant8",
+        untypedEscape = true
+      ),
+      "If storagePushConstant16 is VK_FALSE, then objects containing 16-bit integer or 16-bit floating-point elements must not have Storage Class of PushConstant"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-storageInputOutput16-11162",
+      Predicate.StorageWidth(
+        Vector("Input", "Output"),
+        width = 16L,
+        feature = "storageInputOutput16",
+        exception = "",
+        untypedEscape = false
+      ),
+      "If storageInputOutput16 is VK_FALSE, then objects containing 16-bit integer or 16-bit floating-point elements must not have storage class of Input or Output"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-storageBuffer8BitAccess-06328",
+      Predicate.StorageWidth(
+        Vector("StorageBuffer", "ShaderRecordBufferKHR", "PhysicalStorageBuffer"),
+        width = 8L,
+        feature = "storageBuffer8BitAccess",
+        exception = "",
+        untypedEscape = true
+      ),
+      "If storageBuffer8BitAccess is VK_FALSE, then objects containing an 8-bit integer element must not have Storage Class of StorageBuffer, ShaderRecordBufferKHR, or PhysicalStorageBuffer"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer8BitAccess-06329",
+      Predicate.StorageWidth(
+        Vector("Uniform"),
+        width = 8L,
+        feature = "uniformAndStorageBuffer8BitAccess",
+        exception = "",
+        untypedEscape = true,
+        block = true
+      ),
+      "If uniformAndStorageBuffer8BitAccess is VK_FALSE, then objects in the Uniform Storage Class with the Block decoration must not have an 8-bit integer member"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-storagePushConstant8-06330",
+      Predicate.StorageWidth(
+        Vector("PushConstant"),
+        width = 8L,
+        feature = "storagePushConstant8",
+        exception = "",
+        untypedEscape = true
+      ),
+      "If storagePushConstant8 is VK_FALSE, then objects containing an 8-bit integer element must not have Storage Class of PushConstant"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-06275",
+      Predicate.GroupSubgroupExtendedTypes,
+      "shaderSubgroupExtendedTypes must be enabled for group operations to use 8-bit integer, 16-bit integer, 64-bit integer, 16-bit floating-point, and vectors of these types"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-06278",
+      Predicate.AtomicWidth(Vector("StorageBuffer", "Uniform"), "shaderBufferInt64Atomics"),
+      "shaderBufferInt64Atomics must be enabled for 64-bit integer atomic operations to be supported on a Pointer with a Storage Class of StorageBuffer or Uniform"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-06279",
+      Predicate.AtomicWidth(Vector("Workgroup"), "shaderSharedInt64Atomics"),
+      "shaderSharedInt64Atomics must be enabled for 64-bit integer atomic operations to be supported on a Pointer with a Storage Class of Workgroup"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-vulkanMemoryModel-06265",
+      Predicate.MemoryScopeFeature("Device", "vulkanMemoryModel", "vulkanMemoryModelDeviceScope"),
+      "If the vulkanMemoryModel feature is enabled and the vulkanMemoryModelDeviceScope feature is not enabled, Device memory scope must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-vulkanMemoryModel-06266",
+      Predicate.MemoryScopeFeature("QueueFamily", "", "vulkanMemoryModel"),
+      "If the vulkanMemoryModel feature is not enabled, QueueFamily memory scope must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderSubgroupClock-06267",
+      Predicate.ReadClockScopeFeature("Subgroup", "shaderSubgroupClock"),
+      "If the shaderSubgroupClock feature is not enabled, the Subgroup scope must not be used for OpReadClockKHR"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderDeviceClock-06268",
+      Predicate.ReadClockScopeFeature("Device", "shaderDeviceClock"),
+      "If the shaderDeviceClock feature is not enabled, the Device scope must not be used for OpReadClockKHR"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-apiVersion-07954",
+      Predicate.StorageImageFormatDecorated(write = true),
+      "If VkPhysicalDeviceProperties::apiVersion is less than Vulkan 1.3, the VK_KHR_format_feature_flags2 extension is not supported, and the shaderStorageImageWriteWithoutFormat feature is not enabled, any variable created with a \u201cType\u201d of OpTypeImage that has a \u201cSampled\u201d operand of 2 and an \u201cImage Format\u201d operand of Unknown must be decorated with NonWritable"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-apiVersion-07955",
+      Predicate.StorageImageFormatDecorated(write = false),
+      "If VkPhysicalDeviceProperties::apiVersion is less than Vulkan 1.3, the VK_KHR_format_feature_flags2 extension is not supported, and the shaderStorageImageReadWithoutFormat feature is not enabled, any variable created with a \u201cType\u201d of OpTypeImage that has a \u201cSampled\u201d operand of 2 and an \u201cImage Format\u201d operand of Unknown must be decorated with NonReadable"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-09558",
+      Predicate.SubpassDataInputAttachmentIndex,
+      "If the dynamicRenderingLocalRead feature is not enabled, any variable created with a \u201cType\u201d of OpTypeImage that has a \u201cDim\u201d operand of SubpassData must be decorated with InputAttachmentIndex"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-06343",
+      Predicate.SubgroupSupportedStage,
+      "Group operations with subgroup scope must not be used if the shader stage is not in subgroupSupportedStages"
     )
   )
 }

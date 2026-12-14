@@ -6,6 +6,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.graphics.GraphicsProtocol.*
 import net.kurobako.gemstone.graphics.ShaderMetadata.*
+import net.kurobako.gemstone.graphics.VulkanDevice
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.Wire.*
@@ -271,8 +272,10 @@ object ExecutionRPC {
         image: Vec[Byte],
         entry: NonEmpty[String],
         stage: ShaderStageKind,
-        constants: Vec[SpecializationConstant]
+        constants: Vec[SpecializationConstant],
+        device: Option[VulkanDevice] = None
     )                                                                          extends Operation[PreparedShader]
+    case ConfigureVulkanDevice(device: VulkanDevice)                           extends Operation[Unit]
     case SubmitGraphics(submission: GraphicsSubmission, device: Int in 0 ~ 15) extends Operation[CompletionId]
     case ReadGraphicsStatistics(completion: CompletionId)                      extends Operation[GraphicsStatistics]
     case UnloadProgram(program: ProgramId)

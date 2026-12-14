@@ -149,6 +149,10 @@ Result<PreparedShader> Client::call(const PrepareShader &request) {
   return implementation->call<PreparedShader>(operation::PrepareShader, request);
 }
 
+Result<Unit> Client::call(const ConfigureVulkanDevice &request) {
+  return implementation->call<Unit>(operation::ConfigureVulkanDevice, request);
+}
+
 Result<CompletionId> Client::call(const SubmitGraphics &request) {
   return implementation->call<CompletionId>(operation::SubmitGraphics, request);
 }

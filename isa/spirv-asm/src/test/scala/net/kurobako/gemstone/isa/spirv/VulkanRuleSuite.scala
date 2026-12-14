@@ -2,6 +2,8 @@ package net.kurobako.gemstone.isa.spirv
 
 import assembly.*
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.graphics.VulkanDevice
+import net.kurobako.gemstone.graphics.VulkanDeviceValue
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.testing.*
 
@@ -2255,21 +2257,285 @@ class VulkanRuleSuite extends Suite {
        |OpReturn
        |OpFunctionEnd""".stripMargin
 
-  private def violations(source: String, environment: Validation.Environment): Vector[String] = {
-    val module = assemble(source)
-    VulkanCheck.violations(module, ModuleFacts.of(module), environment).map(_.rule).distinct.toVector
+  private val deviceFeatures: Vector[String] = Vector(
+    "storageBuffer16BitAccess",
+    "uniformAndStorageBuffer16BitAccess",
+    "storagePushConstant16",
+    "storageInputOutput16",
+    "storageBuffer8BitAccess",
+    "uniformAndStorageBuffer8BitAccess",
+    "storagePushConstant8",
+    "shaderSubgroupExtendedTypes",
+    "shaderBufferInt64Atomics",
+    "shaderSharedInt64Atomics",
+    "vulkanMemoryModel",
+    "vulkanMemoryModelDeviceScope",
+    "shaderSubgroupClock",
+    "shaderDeviceClock",
+    "maintenance4",
+    "dynamicRenderingLocalRead"
+  )
+
+  private def vulkanDevice(
+      features: Vector[String] = deviceFeatures,
+      apiVersion: Int = VulkanCapabilityTable.versions("VK_VERSION_1_2"),
+      stages: Long = 0x20L,
+      invocations: Long = 1024L
+  ): VulkanDevice =
+    VulkanDevice(
+      apiVersion,
+      Vec("VK_KHR_16bit_storage", "VK_KHR_8bit_storage"),
+      Vec.from(features),
+      Vec(
+        VulkanDeviceValue("subgroupSupportedStages", stages),
+        VulkanDeviceValue("subgroupSupportedOperations", 0x3fL)
+      ),
+      Vec(
+        VulkanDeviceValue("maxComputeWorkGroupSize[0]", 1024L),
+        VulkanDeviceValue("maxComputeWorkGroupSize[1]", 1024L),
+        VulkanDeviceValue("maxComputeWorkGroupSize[2]", 64L),
+        VulkanDeviceValue("maxComputeWorkGroupInvocations", invocations),
+        VulkanDeviceValue("maxComputeSharedMemorySize", 65536L)
+      )
+    )
+
+  private def withoutFeature(features: String*): VulkanDevice =
+    vulkanDevice(features = deviceFeatures.filterNot(features.contains))
+
+  private def computeWith(
+      mode: String = "LocalSize 1 1 1",
+      capabilities: String = "",
+      decorations: String = "",
+      types: String = "",
+      body: String = "",
+      interface: String = ""
+  ): String =
+    s"""${vulkanWith(capabilities)}
+       |OpEntryPoint GLCompute %main "main"$interface
+       |OpExecutionMode %main $mode
+       |$decorations
+       |%void = OpTypeVoid
+       |$types
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$body
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def workgroupMemory(elements: Int): String =
+    computeWith(
+      types =
+        s"""|%uint = OpTypeInt 32 0
+            |%count = OpConstant %uint $elements
+            |%array = OpTypeArray %uint %count
+            |%ptr = OpTypePointer Workgroup %array
+            |%var = OpVariable %ptr Workgroup""".stripMargin,
+      interface = " %var"
+    )
+
+  private def storageElement(
+      storageClass: String,
+      width: Int,
+      extra: String = "",
+      blockDecoration: String = "Block"
+  ): String = {
+    val scalar                           = if (width == 16) "OpTypeInt 16 0" else "OpTypeInt 8 0"
+    val name                             = if (width == 16) "short" else "char"
+    val (pointer, variable, decorations) = storageClass match {
+      case "Uniform" =>
+        (
+          "%ptr = OpTypePointer Uniform %block",
+          "%var = OpVariable %ptr Uniform",
+          s"OpDecorate %block $blockDecoration\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %var DescriptorSet 0\nOpDecorate %var Binding 0"
+        )
+      case "StorageBuffer" =>
+        (
+          "%ptr = OpTypePointer StorageBuffer %block",
+          "%var = OpVariable %ptr StorageBuffer",
+          "OpDecorate %block Block\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %var DescriptorSet 0\nOpDecorate %var Binding 0"
+        )
+      case "PushConstant" =>
+        (
+          "%ptr = OpTypePointer PushConstant %block",
+          "%var = OpVariable %ptr PushConstant",
+          "OpDecorate %block Block\nOpMemberDecorate %block 0 Offset 0"
+        )
+      case _ =>
+        (
+          s"%ptr = OpTypePointer $storageClass %$name",
+          s"%var = OpVariable %ptr $storageClass",
+          if (storageClass == "Input") "OpDecorate %var Location 0" else ""
+        )
+    }
+    val struct =
+      if (storageClass == "Input" || storageClass == "Output") ""
+      else s"%block = OpTypeStruct %$name"
+    s"""${vulkanWith(extra)}
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |$decorations
+       |%void = OpTypeVoid
+       |%$name = $scalar
+       |$struct
+       |$pointer
+       |$variable
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
   }
 
-  private case class Broken(name: String, source: String, expected: Vector[String], environment: Validation.Environment)
-  private case class Accepted(rule: String, name: String, source: String, environment: Validation.Environment)
+  private def memoryBarrier(scope: Long): String =
+    computeWith(
+      types = s"%uint = OpTypeInt 32 0\n%scope = OpConstant %uint $scope\n%sem = OpConstant %uint 66",
+      body = "OpMemoryBarrier %scope %sem"
+    )
+
+  private def readClock(scope: Long): String =
+    computeWith(
+      capabilities = "OpCapability ShaderClockKHR",
+      types = s"%uint = OpTypeInt 32 0\n%scope = OpConstant %uint $scope",
+      body = "%now = OpReadClockKHR %uint %scope"
+    )
+
+  private def atomic64(storageClass: String): String =
+    if (storageClass == "StorageBuffer")
+      computeWith(
+        capabilities = "OpCapability Int64",
+        decorations =
+          "OpDecorate %block Block\nOpMemberDecorate %block 0 Offset 0\nOpDecorate %var DescriptorSet 0\nOpDecorate %var Binding 0",
+        types =
+          """|%uint = OpTypeInt 32 0
+             |%ulong = OpTypeInt 64 0
+             |%block = OpTypeStruct %ulong
+             |%ptr = OpTypePointer StorageBuffer %block
+             |%ptr64 = OpTypePointer StorageBuffer %ulong
+             |%var = OpVariable %ptr StorageBuffer
+             |%zero = OpConstant %uint 0
+             |%scope = OpConstant %uint 1
+             |%sem = OpConstant %uint 0
+             |%value = OpConstant %ulong 1""".stripMargin,
+        body = "%element = OpAccessChain %ptr64 %var %zero\nOpAtomicStore %element %scope %sem %value"
+      )
+    else
+      computeWith(
+        capabilities = "OpCapability Int64",
+        types =
+          """|%uint = OpTypeInt 32 0
+             |%ulong = OpTypeInt 64 0
+             |%ptr = OpTypePointer Workgroup %ulong
+             |%var = OpVariable %ptr Workgroup
+             |%scope = OpConstant %uint 1
+             |%sem = OpConstant %uint 0""".stripMargin,
+        body = "%value = OpAtomicLoad %ulong %var %scope %sem"
+      )
+
+  private val groupOperation =
+    s"""${vulkanWith("OpCapability GroupNonUniform")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%long = OpTypeInt 64 0
+       |%bool = OpTypeBool
+       |%subgroup = OpConstant %uint 3
+       |%zero = OpConstant %uint 0
+       |%one = OpConstant %long 1
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%result = OpGroupNonUniformBroadcast %long %subgroup %one %zero
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val vertexGroupOperation =
+    s"""${vulkanWith("OpCapability GroupNonUniform")}
+       |OpEntryPoint Vertex %main "main"
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%bool = OpTypeBool
+       |%subgroup = OpConstant %uint 3
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%result = OpGroupNonUniformElect %bool %subgroup
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val storageImage =
+    s"""${vulkanWith()}
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%image = OpTypeImage %float 2D 0 0 0 2 Unknown
+       |%ptr = OpTypePointer UniformConstant %image
+       |%var = OpVariable %ptr UniformConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val subpassImage =
+    s"""${vulkanWith()}
+       |OpEntryPoint Fragment %main "main" %var
+       |OpExecutionMode %main OriginUpperLeft
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |OpDecorate %var NonWritable
+       |OpDecorate %var NonReadable
+       |%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%image = OpTypeImage %float SubpassData 0 0 0 2 Unknown
+       |%ptr = OpTypePointer UniformConstant %image
+       |%var = OpVariable %ptr UniformConstant
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def violations(
+      source: String,
+      environment: Validation.Environment,
+      device: Option[VulkanDevice] = None
+  ): Vector[String] = {
+    val module = assemble(source)
+    VulkanCheck
+      .violations(module, ModuleFacts.of(module), environment, device)
+      .map(_.rule)
+      .distinct
+      .toVector
+  }
+
+  private case class Broken(
+      name: String,
+      source: String,
+      expected: Vector[String],
+      environment: Validation.Environment,
+      device: Option[VulkanDevice] = None
+  )
+  private case class Accepted(
+      rule: String,
+      name: String,
+      source: String,
+      environment: Validation.Environment,
+      device: Option[VulkanDevice] = None
+  )
 
   private def accepted(
       rule: String,
       name: String,
       source: String,
-      environment: Validation.Environment = Validation.Environment.VulkanCompute
+      environment: Validation.Environment = Validation.Environment.VulkanCompute,
+      device: Option[VulkanDevice] = None
   ): Accepted =
-    Accepted(rule, name, source, environment)
+    Accepted(rule, name, source, environment, device)
 
   private val graphicsEnvironment = Validation.Environment.VulkanGraphics
 
@@ -3764,21 +4030,358 @@ class VulkanRuleSuite extends Suite {
     )
   )
 
-  brokenCases.foreach(broken =>
+  private val deviceBrokenCases: Vector[Broken] = Vector(
+    Broken(
+      "a LocalSize x above maxComputeWorkGroupSize[0] breaks 06429",
+      computeWith(mode = "LocalSize 2048 1 1"),
+      Vector("VUID-RuntimeSpirv-x-06429"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice(invocations = 4096L))
+    ),
+    Broken(
+      "a LocalSize y above maxComputeWorkGroupSize[1] breaks 06430",
+      computeWith(mode = "LocalSize 1 2048 1"),
+      Vector("VUID-RuntimeSpirv-y-06430"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice(invocations = 4096L))
+    ),
+    Broken(
+      "a LocalSize z above maxComputeWorkGroupSize[2] breaks 06431",
+      computeWith(mode = "LocalSize 1 1 128"),
+      Vector("VUID-RuntimeSpirv-z-06431"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a LocalSize product above maxComputeWorkGroupInvocations breaks 06432",
+      computeWith(mode = "LocalSize 64 32 1"),
+      Vector("VUID-RuntimeSpirv-x-06432"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a Workgroup variable above maxComputeSharedMemorySize breaks 06530",
+      workgroupMemory(16385),
+      Vector("VUID-RuntimeSpirv-Workgroup-06530"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "LocalSizeId without maintenance4 breaks 06434",
+      computeWith(
+        mode = "LocalSizeId %uint_1 %uint_1 %uint_1",
+        types = "%uint = OpTypeInt 32 0\n%uint_1 = OpConstant %uint 1"
+      ),
+      Vector("VUID-RuntimeSpirv-LocalSizeId-06434"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("maintenance4"))
+    ),
+    Broken(
+      "a 64-bit group operation without extended types breaks 06275",
+      groupOperation,
+      Vector("VUID-RuntimeSpirv-None-06275"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("shaderSubgroupExtendedTypes"))
+    ),
+    Broken(
+      "a 64-bit storage buffer atomic without the feature breaks 06278",
+      atomic64("StorageBuffer"),
+      Vector("VUID-RuntimeSpirv-None-06278"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("shaderBufferInt64Atomics"))
+    ),
+    Broken(
+      "a 64-bit Workgroup atomic without the feature breaks 06279",
+      atomic64("Workgroup"),
+      Vector("VUID-RuntimeSpirv-None-06279"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("shaderSharedInt64Atomics"))
+    ),
+    Broken(
+      "a 16-bit storage buffer element without the feature breaks 11161",
+      storageElement("StorageBuffer", 16),
+      Vector("VUID-RuntimeSpirv-storageBuffer16BitAccess-11161"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("storageBuffer16BitAccess", "storageBuffer8BitAccess"))
+    ),
+    Broken(
+      "a 16-bit uniform member without the feature breaks 06332",
+      storageElement("Uniform", 16),
+      Vector("VUID-RuntimeSpirv-uniformAndStorageBuffer16BitAccess-06332"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("uniformAndStorageBuffer16BitAccess", "uniformAndStorageBuffer8BitAccess"))
+    ),
+    Broken(
+      "a 16-bit push constant element without the feature breaks 06333",
+      storageElement("PushConstant", 16),
+      Vector("VUID-RuntimeSpirv-storagePushConstant16-06333"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("storagePushConstant16", "storagePushConstant8"))
+    ),
+    Broken(
+      "a 16-bit input element without the feature breaks 11162",
+      storageElement("Input", 16),
+      Vector("VUID-RuntimeSpirv-storageInputOutput16-11162"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("storageInputOutput16"))
+    ),
+    Broken(
+      "an 8-bit storage buffer element without the feature breaks 06328",
+      storageElement("StorageBuffer", 8),
+      Vector("VUID-RuntimeSpirv-storageBuffer8BitAccess-06328"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("storageBuffer8BitAccess"))
+    ),
+    Broken(
+      "an 8-bit uniform member without the feature breaks 06329",
+      storageElement("Uniform", 8),
+      Vector("VUID-RuntimeSpirv-uniformAndStorageBuffer8BitAccess-06329"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("uniformAndStorageBuffer8BitAccess"))
+    ),
+    Broken(
+      "an 8-bit push constant element without the feature breaks 06330",
+      storageElement("PushConstant", 8),
+      Vector("VUID-RuntimeSpirv-storagePushConstant8-06330"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("storagePushConstant8"))
+    ),
+    Broken(
+      "a Subgroup group operation in a stage the device does not support breaks 06343",
+      vertexGroupOperation,
+      Vector("VUID-RuntimeSpirv-None-06343"),
+      graphicsEnvironment,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a Device memory scope without device scope breaks 06265",
+      memoryBarrier(1L),
+      Vector("VUID-RuntimeSpirv-vulkanMemoryModel-06265"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("vulkanMemoryModelDeviceScope"))
+    ),
+    Broken(
+      "a QueueFamily memory scope without the memory model breaks 06266",
+      memoryBarrier(5L),
+      Vector("VUID-RuntimeSpirv-vulkanMemoryModel-06266"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("vulkanMemoryModel"))
+    ),
+    Broken(
+      "a Subgroup clock scope without the feature breaks 06267",
+      readClock(3L),
+      Vector("VUID-RuntimeSpirv-shaderSubgroupClock-06267"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("shaderSubgroupClock"))
+    ),
+    Broken(
+      "a Device clock scope without the feature breaks 06268",
+      readClock(1L),
+      Vector("VUID-RuntimeSpirv-shaderDeviceClock-06268"),
+      Validation.Environment.VulkanCompute,
+      Some(withoutFeature("shaderDeviceClock"))
+    ),
+    Broken(
+      "a storage image without NonWritable breaks 07954",
+      storageImage + "\nOpDecorate %var NonReadable",
+      Vector("VUID-RuntimeSpirv-apiVersion-07954"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a storage image without NonReadable breaks 07955",
+      storageImage + "\nOpDecorate %var NonWritable",
+      Vector("VUID-RuntimeSpirv-apiVersion-07955"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a SubpassData image without InputAttachmentIndex breaks 09558",
+      subpassImage,
+      Vector("VUID-RuntimeSpirv-None-09558"),
+      graphicsEnvironment,
+      Some(withoutFeature("dynamicRenderingLocalRead"))
+    )
+  )
+
+  private val deviceAcceptedCases: Vector[Accepted] = Vector(
+    accepted(
+      "VUID-RuntimeSpirv-x-06429",
+      "a LocalSize within maxComputeWorkGroupSize[0] is accepted",
+      computeWith(mode = "LocalSize 2 1 1"),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-y-06430",
+      "a LocalSize within maxComputeWorkGroupSize[1] is accepted",
+      computeWith(mode = "LocalSize 1 2 1"),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-z-06431",
+      "a LocalSize within maxComputeWorkGroupSize[2] is accepted",
+      computeWith(mode = "LocalSize 1 1 2"),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-x-06432",
+      "a LocalSize product within maxComputeWorkGroupInvocations is accepted",
+      computeWith(mode = "LocalSize 16 16 4"),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-Workgroup-06530",
+      "Workgroup storage exactly at maxComputeSharedMemorySize is accepted",
+      workgroupMemory(16384),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-LocalSizeId-06434",
+      "LocalSizeId with maintenance4 is accepted",
+      computeWith(
+        mode = "LocalSizeId %uint_1 %uint_1 %uint_1",
+        types = "%uint = OpTypeInt 32 0\n%uint_1 = OpConstant %uint 1"
+      ),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-None-06275",
+      "a 64-bit group operation with extended types is accepted",
+      groupOperation,
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-None-06278",
+      "a 64-bit storage buffer atomic with the feature is accepted",
+      atomic64("StorageBuffer"),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-None-06279",
+      "a 64-bit Workgroup atomic with the feature is accepted",
+      atomic64("Workgroup"),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-storageBuffer16BitAccess-11161",
+      "a 16-bit storage buffer element with the feature is accepted",
+      storageElement("StorageBuffer", 16),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer16BitAccess-06332",
+      "a 16-bit uniform member with the feature is accepted",
+      storageElement("Uniform", 16),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-storagePushConstant16-06333",
+      "a 16-bit push constant element with the feature is accepted",
+      storageElement("PushConstant", 16),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-storageInputOutput16-11162",
+      "a 16-bit input element with the feature is accepted",
+      storageElement("Input", 16),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-storageBuffer8BitAccess-06328",
+      "an 8-bit storage buffer element with the feature is accepted",
+      storageElement("StorageBuffer", 8),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer8BitAccess-06329",
+      "an 8-bit uniform member with the feature is accepted",
+      storageElement("Uniform", 8),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-storagePushConstant8-06330",
+      "an 8-bit push constant element with the feature is accepted",
+      storageElement("PushConstant", 8),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer16BitAccess-06332",
+      "a 16-bit BufferBlock member without the feature is accepted",
+      storageElement("Uniform", 16, blockDecoration = "BufferBlock"),
+      device = Some(withoutFeature("uniformAndStorageBuffer16BitAccess", "uniformAndStorageBuffer8BitAccess"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer8BitAccess-06329",
+      "an 8-bit BufferBlock member without the feature is accepted",
+      storageElement("Uniform", 8, blockDecoration = "BufferBlock"),
+      device = Some(withoutFeature("uniformAndStorageBuffer8BitAccess"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-None-06343",
+      "a Subgroup group operation in a supported stage is accepted",
+      groupOperation,
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-vulkanMemoryModel-06265",
+      "a Device memory scope with device scope is accepted",
+      memoryBarrier(1L),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-vulkanMemoryModel-06266",
+      "a QueueFamily memory scope with the memory model is accepted",
+      memoryBarrier(5L),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderSubgroupClock-06267",
+      "a Subgroup clock scope with the feature is accepted",
+      readClock(3L),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderDeviceClock-06268",
+      "a Device clock scope with the feature is accepted",
+      readClock(1L),
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-apiVersion-07954",
+      "a NonWritable storage image is accepted",
+      storageImage + "\nOpDecorate %var NonWritable\nOpDecorate %var NonReadable",
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-apiVersion-07955",
+      "a NonReadable storage image is accepted",
+      storageImage + "\nOpDecorate %var NonWritable\nOpDecorate %var NonReadable",
+      device = Some(vulkanDevice())
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-None-09558",
+      "a SubpassData image with InputAttachmentIndex is accepted",
+      subpassImage + "\nOpDecorate %var InputAttachmentIndex 0",
+      graphicsEnvironment,
+      device = Some(withoutFeature("dynamicRenderingLocalRead"))
+    )
+  )
+
+  (brokenCases ++ deviceBrokenCases).foreach(broken =>
     test(broken.name) {
-      assertEquals(violations(broken.source, broken.environment), broken.expected)
+      assertEquals(violations(broken.source, broken.environment, broken.device), broken.expected)
     }
   )
 
-  acceptedCases.foreach(accepted =>
+  (acceptedCases ++ deviceAcceptedCases).foreach(accepted =>
     test(accepted.name) {
-      assertEquals(violations(accepted.source, accepted.environment), Vector.empty)
+      assertEquals(violations(accepted.source, accepted.environment, accepted.device), Vector.empty)
     }
   )
 
   test("every Vulkan rule has a broken and an accepted case") {
-    val brokenRules     = brokenCases.flatMap(_.expected).toSet
-    val acceptedRules   = acceptedCases.map(_.rule).toSet
+    val brokenRules     = (brokenCases ++ deviceBrokenCases).flatMap(_.expected).toSet
+    val acceptedRules   = (acceptedCases ++ deviceAcceptedCases).map(_.rule).toSet
     val missingBroken   = VulkanRuleTable.rules.map(_.id).filterNot(brokenRules).toVector
     val missingAccepted = VulkanRuleTable.rules.map(_.id).filterNot(acceptedRules).toVector
     assertEquals(missingBroken, Vector.empty[String])

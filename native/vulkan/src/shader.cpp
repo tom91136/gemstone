@@ -1,7 +1,9 @@
 #include "shader.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -11,13 +13,30 @@
 
 #include "client.hpp"
 #include "host_allocator.hpp"
+#include "physical_device.hpp"
+#include "process_identity.hpp"
 
 namespace gemstone::vulkan {
+namespace {
+void configureDevice() {
+  static std::mutex mutex;
+  static std::atomic<uint64_t> configured{0};
+  const auto incarnation = execution::processIncarnation();
+  if (configured.load(std::memory_order_acquire) == incarnation) return;
+  std::scoped_lock const lock(mutex);
+  if (configured.load(std::memory_order_relaxed) == incarnation) return;
+  execution::ClientManager connection;
+  if (auto *client = connection.client())
+    if (client->call(execution::ConfigureVulkanDevice{.device = deviceFacts()})) configured.store(incarnation, std::memory_order_release);
+}
+} // namespace
+
 std::optional<execution::PreparedShader> prepareShader(const std::vector<uint8_t> &image, const char *entry,
                                                        execution::ShaderStageKind kind, const VkSpecializationInfo *specialization) {
   if (!entry || !*entry) return std::nullopt;
   // Transport buffers must outlive neither this call nor its ordinary host arena.
   host::Scope const rpcScope(nullptr);
+  configureDevice();
   execution::ClientManager connection;
   auto *client = connection.client();
   if (!client) return std::nullopt;

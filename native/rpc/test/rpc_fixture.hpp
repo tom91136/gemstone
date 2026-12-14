@@ -417,6 +417,10 @@ public:
     std::scoped_lock const lock(stateMutex);
     return deviceGrants;
   }
+  std::optional<VulkanDevice> lastConfiguredDevice() {
+    std::scoped_lock const lock(stateMutex);
+    return configuredDevice;
+  }
   uint32_t lastGraphicsDevice() {
     std::scoped_lock const lock(stateMutex);
     return graphicsDevice;
@@ -698,6 +702,10 @@ private:
         GEMSTONE_RPC_REQUIRE(allocations.count(id) == 1);
         allocationDevices[id] = static_cast<uint32_t>(request.devices);
         ++deviceGrants;
+        encodePayload(result, Unit{});
+      } else if (operationTag == operation::ConfigureVulkanDevice) {
+        const auto request = decodePayload<ConfigureVulkanDevice>(payload);
+        configuredDevice = request.device;
         encodePayload(result, Unit{});
       } else if (operationTag == operation::WriteAllocation) {
         const auto request = decodePayload<WriteAllocation>(payload);
@@ -1259,6 +1267,7 @@ private:
   uint32_t launchDevice = 0;
   uint32_t graphicsDevice = 0;
   uint32_t deviceGrants = 0;
+  std::optional<VulkanDevice> configuredDevice;
   bool accessDenied = false;
   std::map<std::string, std::pair<uint64_t, std::vector<uint8_t>>> expectedGlobals;
   std::vector<std::pair<uint64_t, uint32_t>> ranges;

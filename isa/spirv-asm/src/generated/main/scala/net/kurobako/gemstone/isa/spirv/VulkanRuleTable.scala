@@ -1078,6 +1078,210 @@ object VulkanRuleTable {
       VulkanPredicate.InterfaceSlotOverlap(StorageClass.Output.toLong, Vec(), sameIndex = true),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpEntryPoint-08722: \"Each OpEntryPoint must not have more than one Output variable assigned the same Component word inside a Location slot, either explicitly or implicitly\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-x-06429",
+      VulkanPredicate.ComputeWorkGroupDimensionLimit(0, "maxComputeWorkGroupSize[0]"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-x-06429: \"In compute shaders using the GLCompute Execution Model the x size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupSize[0]\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-y-06430",
+      VulkanPredicate.ComputeWorkGroupDimensionLimit(1, "maxComputeWorkGroupSize[1]"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-y-06430: \"In compute shaders using the GLCompute Execution Model the y size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupSize[1]\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-z-06431",
+      VulkanPredicate.ComputeWorkGroupDimensionLimit(2, "maxComputeWorkGroupSize[2]"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-z-06431: \"In compute shaders using the GLCompute Execution Model the z size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupSize[2]\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-x-06432",
+      VulkanPredicate.ComputeWorkGroupInvocationsLimit,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-x-06432: \"In compute shaders using the GLCompute Execution Model the product of x size, y size, and z size in LocalSize or LocalSizeId must be less than or equal to VkPhysicalDeviceLimits::maxComputeWorkGroupInvocations\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-LocalSizeId-06434",
+      VulkanPredicate.LocalSizeIdMaintenance4,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-LocalSizeId-06434: \"If Execution Mode LocalSizeId is used, maintenance4 must be enabled\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-Workgroup-06530",
+      VulkanPredicate.ComputeSharedMemoryLimit,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-Workgroup-06530: \"The sum of size in bytes for variables and padding in the Workgroup Storage Class in the GLCompute Execution Model must be less than or equal to maxComputeSharedMemorySize\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-storageBuffer16BitAccess-11161",
+      VulkanPredicate.StorageWidth(
+        Vec(
+          StorageClass.StorageBuffer.toLong,
+          StorageClass.ShaderRecordBufferKHR.toLong,
+          StorageClass.PhysicalStorageBuffer.toLong
+        ),
+        16L,
+        "storageBuffer16BitAccess",
+        "storageBuffer8BitAccess",
+        untypedEscape = true,
+        block = false
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-storageBuffer16BitAccess-11161: \"If storageBuffer16BitAccess is VK_FALSE, then objects containing 16-bit integer or 16-bit floating-point elements must not have Storage Class of StorageBuffer, ShaderRecordBufferKHR, or PhysicalStorageBuffer\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer16BitAccess-06332",
+      VulkanPredicate.StorageWidth(
+        Vec(StorageClass.Uniform.toLong),
+        16L,
+        "uniformAndStorageBuffer16BitAccess",
+        "uniformAndStorageBuffer8BitAccess",
+        untypedEscape = true,
+        block = true
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-uniformAndStorageBuffer16BitAccess-06332: \"If uniformAndStorageBuffer16BitAccess is VK_FALSE, then objects in the Uniform Storage Class with the Block decoration must not have 16-bit integer or 16-bit floating-point members\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-storagePushConstant16-06333",
+      VulkanPredicate.StorageWidth(
+        Vec(StorageClass.PushConstant.toLong),
+        16L,
+        "storagePushConstant16",
+        "storagePushConstant8",
+        untypedEscape = true,
+        block = false
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-storagePushConstant16-06333: \"If storagePushConstant16 is VK_FALSE, then objects containing 16-bit integer or 16-bit floating-point elements must not have Storage Class of PushConstant\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-storageInputOutput16-11162",
+      VulkanPredicate.StorageWidth(
+        Vec(StorageClass.Input.toLong, StorageClass.Output.toLong),
+        16L,
+        "storageInputOutput16",
+        "",
+        untypedEscape = false,
+        block = false
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-storageInputOutput16-11162: \"If storageInputOutput16 is VK_FALSE, then objects containing 16-bit integer or 16-bit floating-point elements must not have storage class of Input or Output\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-storageBuffer8BitAccess-06328",
+      VulkanPredicate.StorageWidth(
+        Vec(
+          StorageClass.StorageBuffer.toLong,
+          StorageClass.ShaderRecordBufferKHR.toLong,
+          StorageClass.PhysicalStorageBuffer.toLong
+        ),
+        8L,
+        "storageBuffer8BitAccess",
+        "",
+        untypedEscape = true,
+        block = false
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-storageBuffer8BitAccess-06328: \"If storageBuffer8BitAccess is VK_FALSE, then objects containing an 8-bit integer element must not have Storage Class of StorageBuffer, ShaderRecordBufferKHR, or PhysicalStorageBuffer\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-uniformAndStorageBuffer8BitAccess-06329",
+      VulkanPredicate.StorageWidth(
+        Vec(StorageClass.Uniform.toLong),
+        8L,
+        "uniformAndStorageBuffer8BitAccess",
+        "",
+        untypedEscape = true,
+        block = true
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-uniformAndStorageBuffer8BitAccess-06329: \"If uniformAndStorageBuffer8BitAccess is VK_FALSE, then objects in the Uniform Storage Class with the Block decoration must not have an 8-bit integer member\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-storagePushConstant8-06330",
+      VulkanPredicate.StorageWidth(
+        Vec(StorageClass.PushConstant.toLong),
+        8L,
+        "storagePushConstant8",
+        "",
+        untypedEscape = true,
+        block = false
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-storagePushConstant8-06330: \"If storagePushConstant8 is VK_FALSE, then objects containing an 8-bit integer element must not have Storage Class of PushConstant\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-06275",
+      VulkanPredicate.GroupSubgroupExtendedTypes,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-06275: \"shaderSubgroupExtendedTypes must be enabled for group operations to use 8-bit integer, 16-bit integer, 64-bit integer, 16-bit floating-point, and vectors of these types\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-06278",
+      VulkanPredicate.AtomicWidth(
+        Vec(StorageClass.StorageBuffer.toLong, StorageClass.Uniform.toLong),
+        "shaderBufferInt64Atomics"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-06278: \"shaderBufferInt64Atomics must be enabled for 64-bit integer atomic operations to be supported on a Pointer with a Storage Class of StorageBuffer or Uniform\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-06279",
+      VulkanPredicate.AtomicWidth(Vec(StorageClass.Workgroup.toLong), "shaderSharedInt64Atomics"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-06279: \"shaderSharedInt64Atomics must be enabled for 64-bit integer atomic operations to be supported on a Pointer with a Storage Class of Workgroup\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-vulkanMemoryModel-06265",
+      VulkanPredicate.MemoryScopeFeature(Scope.Device.toLong, "vulkanMemoryModel", "vulkanMemoryModelDeviceScope"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-vulkanMemoryModel-06265: \"If the vulkanMemoryModel feature is enabled and the vulkanMemoryModelDeviceScope feature is not enabled, Device memory scope must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-vulkanMemoryModel-06266",
+      VulkanPredicate.MemoryScopeFeature(Scope.QueueFamily.toLong, "", "vulkanMemoryModel"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-vulkanMemoryModel-06266: \"If the vulkanMemoryModel feature is not enabled, QueueFamily memory scope must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderSubgroupClock-06267",
+      VulkanPredicate.ReadClockScopeFeature(Scope.Subgroup.toLong, "shaderSubgroupClock"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderSubgroupClock-06267: \"If the shaderSubgroupClock feature is not enabled, the Subgroup scope must not be used for OpReadClockKHR\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderDeviceClock-06268",
+      VulkanPredicate.ReadClockScopeFeature(Scope.Device.toLong, "shaderDeviceClock"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderDeviceClock-06268: \"If the shaderDeviceClock feature is not enabled, the Device scope must not be used for OpReadClockKHR\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-apiVersion-07954",
+      VulkanPredicate.StorageImageFormatDecorated(write = true),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-apiVersion-07954: \"If VkPhysicalDeviceProperties::apiVersion is less than Vulkan 1.3, the VK_KHR_format_feature_flags2 extension is not supported, and the shaderStorageImageWriteWithoutFormat feature is not enabled, any variable created with a \u201cType\u201d of OpTypeImage that has a \u201cSampled\u201d operand of 2 and an \u201cImage Format\u201d operand of Unknown must be decorated with NonWritable\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-apiVersion-07955",
+      VulkanPredicate.StorageImageFormatDecorated(write = false),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-apiVersion-07955: \"If VkPhysicalDeviceProperties::apiVersion is less than Vulkan 1.3, the VK_KHR_format_feature_flags2 extension is not supported, and the shaderStorageImageReadWithoutFormat feature is not enabled, any variable created with a \u201cType\u201d of OpTypeImage that has a \u201cSampled\u201d operand of 2 and an \u201cImage Format\u201d operand of Unknown must be decorated with NonReadable\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-09558",
+      VulkanPredicate.SubpassDataInputAttachmentIndex,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-09558: \"If the dynamicRenderingLocalRead feature is not enabled, any variable created with a \u201cType\u201d of OpTypeImage that has a \u201cDim\u201d operand of SubpassData must be decorated with InputAttachmentIndex\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-06343",
+      VulkanPredicate.SubgroupSupportedStage,
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-06343: \"Group operations with subgroup scope must not be used if the shader stage is not in subgroupSupportedStages\""
     )
   )
 

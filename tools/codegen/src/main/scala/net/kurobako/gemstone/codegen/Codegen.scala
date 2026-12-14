@@ -175,7 +175,9 @@ object Codegen {
       path("isa/spirv-asm/src/generated/main/scala"),
       path("native/generated/spirv"),
       "--validusage",
-      s"$api/khronos/vulkan/registry/validusage.json"
+      s"$api/khronos/vulkan/registry/validusage.json",
+      "--vulkanregistry",
+      s"$api/khronos/vulkan/registry/vk.xml"
     ))
 
     announce(GenerateCuptiCallbacks)

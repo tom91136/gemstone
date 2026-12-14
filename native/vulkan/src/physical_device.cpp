@@ -11,6 +11,7 @@
 
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
+#include "gemstone_vulkan_device_facts.hpp"
 #include <gemstone/environment.hpp>
 
 #include "environment_keys.hpp"
@@ -418,4 +419,31 @@ bool featureChainSupported(const void *next) {
 }
 
 #undef GEMSTONE_FEATURE_STRUCTURES
+
+static std::vector<execution::VulkanDeviceValue> deviceValues(const std::vector<std::pair<const char *, uint64_t>> &facts) {
+  std::vector<execution::VulkanDeviceValue> values;
+  values.reserve(facts.size());
+  for (const auto &[name, value] : facts)
+    if (value != 0) values.push_back({.name = name, .value = static_cast<int64_t>(value)});
+  return values;
+}
+
+execution::VulkanDevice deviceFacts() {
+  execution::VulkanDevice facts{};
+  facts.apiVersion = static_cast<int32_t>(configuredApiVersion().value_or(VK_API_VERSION_1_0));
+  facts.extensions.emplace_back(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME);
+  for (const auto &extension : supportedDeviceExtensions())
+    facts.extensions.emplace_back(extension.extensionName);
+  device_facts::FeatureChain features;
+  fillFeatures(&features.core);
+  fillFeatureChain(features.head());
+  facts.features = device_facts::featureFacts(features);
+  device_facts::PropertyChain properties;
+  fillPropertyChain(properties.head(), 0);
+  facts.properties = deviceValues(device_facts::propertyFacts(properties));
+  VkPhysicalDeviceProperties physical{};
+  fillProperties(&physical, 0);
+  facts.limits = deviceValues(device_facts::limitFacts(physical.limits));
+  return facts;
+}
 } // namespace gemstone::vulkan

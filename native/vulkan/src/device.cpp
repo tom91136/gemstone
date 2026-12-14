@@ -6,6 +6,7 @@
 #include <cstring>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -42,6 +43,8 @@ constexpr std::array<VkExtensionProperties, 4> SupportedDeviceExtensions{{
     {.extensionName = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_EXTENSION_NAME, .specVersion = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_SPEC_VERSION},
     {.extensionName = VK_EXT_PCI_BUS_INFO_EXTENSION_NAME, .specVersion = VK_EXT_PCI_BUS_INFO_SPEC_VERSION},
 }};
+
+std::span<const VkExtensionProperties> supportedDeviceExtensions() { return SupportedDeviceExtensions; }
 
 VkResult implVkEnumerateInstanceVersion(uint32_t *version) {
   if (!version || !environmentAccepted()) return VK_ERROR_INITIALIZATION_FAILED;

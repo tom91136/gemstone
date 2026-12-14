@@ -18,7 +18,8 @@ object GenerateSPIRVISA {
       specification: Option[Path],
       sourceRoot: Path,
       nativeRoot: Path,
-      validusage: Option[Path]
+      validusage: Option[Path],
+      vulkanregistry: Option[Path]
   )
   private case class ExtendedInstructionSet(
       name: String,
@@ -119,13 +120,25 @@ object GenerateSPIRVISA {
         Opts
           .option[String]("validusage", "Vulkan validusage.json for the Vulkan rule quotes")
           .map(Path.of(_))
+          .orNone,
+        Opts
+          .option[String]("vulkanregistry", "Vulkan registry vk.xml for the SPIR-V capability tables")
+          .map(Path.of(_))
           .orNone
-      ).mapN(Instructions(_, _, _, _, _, _)))
+      ).mapN(Instructions(_, _, _, _, _, _, _)))
     )
   )
 
   def main(arguments: Array[String]): Unit = CodegenCommand.run(command, arguments) {
-    case Instructions(grammarPath, extinstDirectory, specification, sourceRoot, nativeRoot, validusage) =>
+    case Instructions(
+          grammarPath,
+          extinstDirectory,
+          specification,
+          sourceRoot,
+          nativeRoot,
+          validusage,
+          vulkanregistry
+        ) =>
       val grammar   = readGrammar(grammarPath)
       val extended  = readExtendedInstructions(extinstDirectory)
       val documents = specification.fold(Map.empty[SPIRVRules.Document, SPIRVSpecification.DocumentText]) { root =>
@@ -139,6 +152,8 @@ object GenerateSPIRVISA {
         grammar.kinds.toVector.filter(kind => kind.enumerants.nonEmpty && EnumerantObjects(kind.kind)).map { kind =>
           base.resolve(s"${kind.kind}.scala") -> renderEnumerants(kind)
         }
+      val capabilityRegistry =
+        vulkanregistry.map(path => VulkanCapabilities.parse(Files.readString(path)))
       syncRoot(
         sourceRoot,
         Map(
@@ -156,7 +171,18 @@ object GenerateSPIRVISA {
           base.resolve("VulkanRuleTable.scala")         ->
             renderVulkanRuleTable(VulkanRules.rules ++ VulkanEnvironmentRules.rules, documents ++ vulkanDocuments),
           base.resolve("Instruction.scala") -> renderInstructions(grammar)
-        ) ++ enumerants
+        ) ++ enumerants ++ capabilityRegistry.toVector.flatMap { registry =>
+          Vector(
+            base.resolve("VulkanCapabilityTable.scala") ->
+              VulkanCapabilities.renderScala(registry, grammar.capabilityValues.view.mapValues(_.toInt).toMap)
+          )
+        }
+      )
+      capabilityRegistry.foreach(registry =>
+        GeneratedFiles.write(
+          nativeRoot.resolve("gemstone_vulkan_device_facts.hpp"),
+          VulkanCapabilities.renderNative(registry)
+        )
       )
       val _ = GeneratedFiles.write(nativeRoot.resolve("gemstone_image_formats.hpp"), ImageFormats.nativeSource)
       val nativeOutput = nativeRoot.resolve("gemstone_spirv_constants.hpp")
@@ -1110,6 +1136,24 @@ object GenerateSPIRVISA {
       case P.PushConstantInterfaceUnique          => "VulkanPredicate.PushConstantInterfaceUnique"
       case P.BuiltInInterfaceUnique(storageClass) =>
         s"VulkanPredicate.BuiltInInterfaceUnique(StorageClass.$storageClass.toLong)"
+      case P.ComputeWorkGroupDimensionLimit(dimension, limit) =>
+        s"VulkanPredicate.ComputeWorkGroupDimensionLimit($dimension, ${Emission.literal(limit)})"
+      case P.ComputeWorkGroupInvocationsLimit => "VulkanPredicate.ComputeWorkGroupInvocationsLimit"
+      case P.ComputeSharedMemoryLimit         => "VulkanPredicate.ComputeSharedMemoryLimit"
+      case P.LocalSizeIdMaintenance4          => "VulkanPredicate.LocalSizeIdMaintenance4"
+      case P.StorageWidth(storageClasses, width, feature, exception, untypedEscape, block) =>
+        s"VulkanPredicate.StorageWidth(${longs(storageClasses, "StorageClass")}, ${width}L, ${Emission.literal(feature)}, ${Emission.literal(exception)}, untypedEscape = $untypedEscape, block = $block)"
+      case P.GroupSubgroupExtendedTypes           => "VulkanPredicate.GroupSubgroupExtendedTypes"
+      case P.AtomicWidth(storageClasses, feature) =>
+        s"VulkanPredicate.AtomicWidth(${longs(storageClasses, "StorageClass")}, ${Emission.literal(feature)})"
+      case P.MemoryScopeFeature(scope, enabled, disabled) =>
+        s"VulkanPredicate.MemoryScopeFeature(Scope.$scope.toLong, ${Emission.literal(enabled)}, ${Emission.literal(disabled)})"
+      case P.ReadClockScopeFeature(scope, feature) =>
+        s"VulkanPredicate.ReadClockScopeFeature(Scope.$scope.toLong, ${Emission.literal(feature)})"
+      case P.StorageImageFormatDecorated(write) =>
+        s"VulkanPredicate.StorageImageFormatDecorated(write = $write)"
+      case P.SubpassDataInputAttachmentIndex => "VulkanPredicate.SubpassDataInputAttachmentIndex"
+      case P.SubgroupSupportedStage          => "VulkanPredicate.SubgroupSupportedStage"
     }
   }
 

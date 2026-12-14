@@ -7,6 +7,7 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.*
+import net.kurobako.gemstone.graphics.VulkanDevice
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.vm.*
 import scala.util.control.NonFatal
@@ -16,10 +17,11 @@ private object LoadedProgram {
       module: Module,
       environment: Validation.Environment,
       workgroups: Workgroups = Workgroups.Sequential,
-      strict: Boolean = false
+      strict: Boolean = false,
+      device: Option[VulkanDevice] = None
   ): Either[Fault, LoadedProgram] = {
     val policy = if (strict) Validation.Policy.Strict else Validation.Policy.Compatible
-    val report = Validation.check(module, environment, policy)
+    val report = Validation.check(module, environment, policy, device)
     report.warnings.foreach(issue => Console.err.println(s"SPIR-V validation warning: ${issue.message}"))
     report.outcome match {
       case ValidationOutcome.Accepted         => loadUnchecked(module, workgroups, report.forwardReferences, strict)

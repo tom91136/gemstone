@@ -107,6 +107,25 @@ object VulkanRules {
     case ComponentAtMost(limit: Long)
     case PushConstantInterfaceUnique
     case BuiltInInterfaceUnique(storageClass: String)
+    case ComputeWorkGroupDimensionLimit(dimension: Int, limit: String)
+    case ComputeWorkGroupInvocationsLimit
+    case ComputeSharedMemoryLimit
+    case LocalSizeIdMaintenance4
+    case StorageWidth(
+        storageClasses: Vector[String],
+        width: Long,
+        feature: String,
+        exception: String,
+        untypedEscape: Boolean,
+        block: Boolean = false
+    )
+    case GroupSubgroupExtendedTypes
+    case AtomicWidth(storageClasses: Vector[String], feature: String)
+    case MemoryScopeFeature(scope: String, enabled: String, disabled: String)
+    case ReadClockScopeFeature(scope: String, feature: String)
+    case StorageImageFormatDecorated(write: Boolean)
+    case SubpassDataInputAttachmentIndex
+    case SubgroupSupportedStage
   }
 
   case class Rule(vuid: String, predicate: Predicate, environments: Vector[String], citation: SPIRVRules.Citation)

@@ -2,8 +2,13 @@
 
 #include <limits>
 #include <optional>
+#include <span>
 
 #include <vulkan/vulkan.h>
+
+namespace gemstone::execution {
+struct VulkanDevice;
+} // namespace gemstone::execution
 
 namespace gemstone::vulkan {
 constexpr VkDeviceSize MaxAllocationSize = static_cast<VkDeviceSize>(std::numeric_limits<int32_t>::max());
@@ -19,4 +24,7 @@ void fillMemoryProperties(VkPhysicalDeviceMemoryProperties *properties);
 void fillPropertyChain(void *next, uint32_t physicalOrdinal);
 void fillFeatureChain(void *next);
 bool featureChainSupported(const void *next);
+std::span<const VkExtensionProperties> supportedDeviceExtensions();
+
+execution::VulkanDevice deviceFacts();
 } // namespace gemstone::vulkan

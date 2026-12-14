@@ -8,6 +8,8 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.implication
 import net.kurobako.gemstone.graphics.GraphicsProtocol.*
 import net.kurobako.gemstone.graphics.ShaderMetadata.*
+import net.kurobako.gemstone.graphics.VulkanDevice
+import net.kurobako.gemstone.graphics.VulkanDeviceValue
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.{*, given}
@@ -150,6 +152,15 @@ class ExecutionRPCSuite extends Suite {
       "main",
       ShaderStageKind.Fragment,
       Vec(SpecializationConstant(Binary32(101L), Vec[Byte](1, 2, 3, 4)))
+    ),
+    Operation.ConfigureVulkanDevice(
+      VulkanDevice(
+        4202496,
+        Vec("VK_KHR_16bit_storage"),
+        Vec("storageBuffer16BitAccess"),
+        Vec(VulkanDeviceValue("subgroupSupportedOperations", 1L)),
+        Vec(VulkanDeviceValue("maxComputeSharedMemorySize", 65536L))
+      )
     ),
     Operation.SubmitGraphics(GraphicsSubmission(Vec.empty), 0),
     Operation.ReadGraphicsStatistics(completion),

@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.spirv
 import cats.data.Chain
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.graphics.VulkanDevice
 import net.kurobako.gemstone.isa.*
 
 object Validation {
@@ -109,25 +110,33 @@ object Validation {
   def validate(
       module: Module,
       environment: Environment,
-      policy: Policy = Policy.Compatible
+      policy: Policy = Policy.Compatible,
+      device: Option[VulkanDevice] = None
   ): ValidationOutcome[Issue] =
-    check(module, environment, policy).outcome
+    check(module, environment, policy, device).outcome
 
-  def check(module: Module, environment: Environment, policy: Policy): Report = environment match {
+  def check(
+      module: Module,
+      environment: Environment,
+      policy: Policy,
+      device: Option[VulkanDevice] = None
+  ): Report = environment match {
     case Environment.OpenCLCompute | Environment.OpenCLLibrary =>
-      checkEnvironment(module, environment, openCL, policy)
+      checkEnvironment(module, environment, openCL, policy, device)
     case Environment.VulkanCompute =>
       checkEnvironment(
         module,
         environment,
         vulkan(Set(ExecutionModel.GLCompute), Issue.MissingGLComputeEntryPoint),
-        policy
+        policy,
+        device
       )
     case Environment.VulkanGraphics => checkEnvironment(
         module,
         environment,
         vulkan(Set(ExecutionModel.Vertex, ExecutionModel.Fragment), Issue.MissingGraphicsEntryPoint),
-        policy
+        policy,
+        device
       )
   }
 
@@ -157,7 +166,8 @@ object Validation {
       module: Module,
       environment: Environment,
       requirements: Requirements,
-      policy: Policy
+      policy: Policy,
+      device: Option[VulkanDevice]
   ): Report = {
     val facts        = ModuleFacts.of(module)
     val headerIssues =
@@ -211,14 +221,20 @@ object Validation {
     )
     val structure  = StructureCheck.check(module, facts)
     val vuidIssues = if (kernelEnvironment) Vec.empty[Issue]
-    else VulkanCheck.violations(module, facts, environment).map(Issue.InvalidRule(_))
+    else VulkanCheck.violations(module, facts, environment, device).map(Issue.InvalidRule(_))
+    val deviceIssues = if (kernelEnvironment) Vec.empty[Issue]
+    else
+      device.fold(Vec.empty[Issue]) { advertised =>
+        VulkanDeviceCheck.violations(module, advertised).map(Issue.InvalidRule(_))
+      }
     val ruleIssues = Vec.from(
       (if (kernelEnvironment) entryIssue else Chain.empty).toVector.view ++
         RuleCheck.violations(facts, environment).view.map(Issue.InvalidOperand(_)) ++
         structure.violations.view.map(Issue.InvalidRule(_)) ++
         ControlFlowCheck.violations(facts).view.map(Issue.InvalidRule(_)) ++
         RequirementCheck.violations(module, facts).view.map(Issue.InvalidRule(_)) ++
-        vuidIssues.view
+        vuidIssues.view ++
+        deviceIssues.view
     )
     val (invalidIssues, warnings) = policy match {
       case Policy.Strict     => (baseIssues ++ ruleIssues, Vec.empty[Issue])

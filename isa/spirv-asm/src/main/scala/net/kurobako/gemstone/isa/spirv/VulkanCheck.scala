@@ -2,6 +2,7 @@ package net.kurobako.gemstone.isa.spirv
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.graphics.VulkanDevice
 import scala.collection.mutable
 
 private[spirv] enum VulkanPredicate derives CanEqual {
@@ -107,6 +108,25 @@ private[spirv] enum VulkanPredicate derives CanEqual {
   case ComponentAtMost(limit: Long)
   case PushConstantInterfaceUnique
   case BuiltInInterfaceUnique(storageClass: Long)
+  case ComputeWorkGroupDimensionLimit(dimension: Int, limit: String)
+  case ComputeWorkGroupInvocationsLimit
+  case ComputeSharedMemoryLimit
+  case LocalSizeIdMaintenance4
+  case StorageWidth(
+      storageClasses: Vec[Long],
+      width: Long,
+      feature: String,
+      exception: String,
+      untypedEscape: Boolean,
+      block: Boolean = false
+  )
+  case GroupSubgroupExtendedTypes
+  case AtomicWidth(storageClasses: Vec[Long], feature: String)
+  case MemoryScopeFeature(scope: Long, enabled: String, disabled: String)
+  case ReadClockScopeFeature(scope: Long, feature: String)
+  case StorageImageFormatDecorated(write: Boolean)
+  case SubpassDataInputAttachmentIndex
+  case SubgroupSupportedStage
 }
 
 private[spirv] object VulkanCheck {
@@ -117,9 +137,10 @@ private[spirv] object VulkanCheck {
   def violations(
       module: Module,
       facts: ModuleFacts,
-      environment: Validation.Environment
+      environment: Validation.Environment,
+      device: Option[VulkanDevice] = None
   ): Vec[Validation.RuleViolation] = {
-    val vulkan  = VulkanFacts.of(module, facts)
+    val vulkan  = VulkanFacts.of(module, facts, device)
     val builder = Vec.newBuilder[Validation.RuleViolation]
     var index   = 0
     while (index < VulkanRuleTable.rules.length) {
@@ -150,8 +171,20 @@ private[spirv] object VulkanCheck {
 
   private object VulkanPredicates {
 
+    private def deviceOnly(predicate: VulkanPredicate): Boolean = predicate match {
+      case VulkanPredicate.ComputeWorkGroupDimensionLimit(_, _) | VulkanPredicate.ComputeWorkGroupInvocationsLimit |
+          VulkanPredicate.ComputeSharedMemoryLimit | VulkanPredicate.LocalSizeIdMaintenance4 |
+          VulkanPredicate.StorageWidth(_, _, _, _, _, _) | VulkanPredicate.GroupSubgroupExtendedTypes |
+          VulkanPredicate.AtomicWidth(_, _) | VulkanPredicate.MemoryScopeFeature(_, _, _) |
+          VulkanPredicate.ReadClockScopeFeature(_, _) | VulkanPredicate.StorageImageFormatDecorated(_) |
+          VulkanPredicate.SubpassDataInputAttachmentIndex | VulkanPredicate.SubgroupSupportedStage =>
+        true
+      case _ => false
+    }
+
     def findings(predicate: VulkanPredicate, facts: VulkanFacts): Vec[Finding] = predicate match {
-      case VulkanPredicate.AddressingModelAllowed(values) =>
+      case _ if deviceOnly(predicate) && facts.device.isEmpty => Vec.empty[Finding]
+      case VulkanPredicate.AddressingModelAllowed(values)     =>
         if (values.contains(facts.facts.addressingModel.toLong)) Vec.empty[Finding]
         else
           Vec(
@@ -1367,6 +1400,171 @@ private[spirv] object VulkanCheck {
               )
             )
         }
+      case VulkanPredicate.ComputeWorkGroupDimensionLimit(dimension, limit) =>
+        (workGroupSizes(facts), deviceLimit(facts, limit)) match {
+          case (sizes, Some(maximum)) =>
+            sizes.collect {
+              case size if Vector(size.x, size.y, size.z)(dimension) > maximum =>
+                Finding(
+                  size.instruction,
+                  s"LocalSize dimension $dimension is ${Vector(size.x, size.y, size.z)(dimension)}, above $limit $maximum"
+                )
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.ComputeWorkGroupInvocationsLimit =>
+        deviceLimit(facts, "maxComputeWorkGroupInvocations") match {
+          case Some(maximum) =>
+            workGroupSizes(facts).collect {
+              case size if size.x * size.y * size.z > maximum =>
+                Finding(
+                  size.instruction,
+                  s"${size.x} x ${size.y} x ${size.z} invocations is above maxComputeWorkGroupInvocations $maximum"
+                )
+            }
+          case None => Vec.empty[Finding]
+        }
+      case VulkanPredicate.ComputeSharedMemoryLimit =>
+        deviceLimit(facts, "maxComputeSharedMemorySize") match {
+          case Some(maximum) =>
+            facts.entryPoints.collect {
+              case entry
+                  if entry.executionModel == ExecutionModel.GLCompute.toLong &&
+                    sharedMemorySize(facts, entry) > maximum =>
+                Finding(
+                  entry.instruction,
+                  s"Workgroup storage ${sharedMemorySize(facts, entry)} bytes is above maxComputeSharedMemorySize $maximum"
+                )
+            }
+          case None => Vec.empty[Finding]
+        }
+      case VulkanPredicate.LocalSizeIdMaintenance4 =>
+        if (deviceFeature(facts, "maintenance4")) Vec.empty[Finding]
+        else
+          facts.entryPoints.flatMap { entry =>
+            facts.entryPointModes(entry.function).collect {
+              case mode if mode.mode == ExecutionMode.LocalSizeId.toLong =>
+                Finding(mode.instruction, "LocalSizeId needs the maintenance4 feature")
+            }
+          }
+      case VulkanPredicate.StorageWidth(storageClasses, width, feature, exception, untypedEscape, block) =>
+        val escaped = deviceFeature(facts, feature) || deviceFeature(facts, exception) ||
+          (untypedEscape && deviceFeature(facts, "shaderUntypedPointers"))
+        if (escaped) Vec.empty[Finding]
+        else
+          facts.variables.collect {
+            case variable
+                if storageClasses.contains(variable.storageClass) &&
+                  (!block ||
+                    facts.hasDecoration(facts.peelArrays(facts.dataType(variable)), Decoration.Block.toLong)) &&
+                  containsElementWidth(facts, facts.dataType(variable), width) =>
+              Finding(
+                variable.instruction,
+                s"a $width-bit element in ${storageClassName(variable.storageClass)} needs the $feature feature"
+              )
+          }
+      case VulkanPredicate.GroupSubgroupExtendedTypes =>
+        if (deviceFeature(facts, "shaderSubgroupExtendedTypes")) Vec.empty[Finding]
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (instruction, index)
+                if instruction.definition.opcode.raw.startsWith("OpGroupNonUniform") &&
+                  instruction.operands.exists(operand =>
+                    operand.kind.category == OperandKind.Category.Id && extendedShape(
+                      facts,
+                      operandType(facts, operand)
+                    )
+                  ) =>
+              Finding(
+                index,
+                "a group operation on an 8, 16 or 64-bit type needs the shaderSubgroupExtendedTypes feature"
+              )
+          }
+      case VulkanPredicate.AtomicWidth(storageClasses, feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (instruction, index)
+                if instruction.definition.opcode.raw.startsWith("OpAtomic") &&
+                  atomicPointer(facts, instruction).exists(pointer =>
+                    pointerStorageClass(facts, pointer).exists(storageClasses.contains) &&
+                      atomicWidth(facts, instruction) == 64L
+                  ) =>
+              Finding(index, s"a 64-bit integer atomic needs the $feature feature")
+          }
+      case VulkanPredicate.MemoryScopeFeature(scope, enabled, disabled) =>
+        val applies = (enabled.isEmpty || deviceFeature(facts, enabled)) &&
+          (disabled.isEmpty || !deviceFeature(facts, disabled))
+        if (!applies) Vec.empty[Finding]
+        else
+          facts.scopes.collect {
+            case use if use.role == VulkanFacts.ScopeRole.Memory && use.value == scope =>
+              Finding(use.instruction, s"${scopeName(scope)} memory scope is not allowed by the device")
+          }
+      case VulkanPredicate.ReadClockScopeFeature(scope, feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (instruction, index)
+                if instruction.definition.opcode.raw == "OpReadClockKHR" &&
+                  instruction.operands.collectFirst {
+                    case operand if operand.kind == OperandKind.IdScope => facts.constant(Operand.id(operand))
+                    case operand if operand.kind == OperandKind.Scope   => Some(Operand.unsigned(operand))
+                  }.flatten.contains(scope) =>
+              Finding(index, s"${scopeName(scope)} clock scope needs the $feature feature")
+          }
+      case VulkanPredicate.StorageImageFormatDecorated(write) =>
+        val feature = if (write) "shaderStorageImageWriteWithoutFormat" else "shaderStorageImageReadWithoutFormat"
+        val applies = facts.device.exists(device =>
+          device.apiVersion < VulkanCapabilityTable.versions("VK_VERSION_1_3") &&
+            !device.extensionSet.contains("VK_KHR_format_feature_flags2") &&
+            !device.featureSet.contains(feature)
+        )
+        if (!applies) Vec.empty[Finding]
+        else {
+          val decoration = if (write) Decoration.NonWritable.toLong else Decoration.NonReadable.toLong
+          facts.variables.collect {
+            case variable
+                if imageType(facts, facts.dataType(variable)).exists(image =>
+                  image.sampled == 2L && image.format == 0L
+                ) &&
+                  !facts.hasDecoration(variable.id, decoration) =>
+              Finding(
+                variable.instruction,
+                s"a storage image of Unknown format needs the $feature feature or the ${decorationName(decoration)} decoration"
+              )
+          }
+        }
+      case VulkanPredicate.SubpassDataInputAttachmentIndex =>
+        if (deviceFeature(facts, "dynamicRenderingLocalRead")) Vec.empty[Finding]
+        else
+          facts.variables.collect {
+            case variable
+                if imageType(facts, facts.dataType(variable)).exists(_.dim == Dim.SubpassData.toLong) &&
+                  !facts.hasDecoration(variable.id, Decoration.InputAttachmentIndex.toLong) =>
+              Finding(variable.instruction, "a SubpassData image variable needs the InputAttachmentIndex decoration")
+          }
+      case VulkanPredicate.SubgroupSupportedStage =>
+        facts.device match {
+          case None         => Vec.empty[Finding]
+          case Some(device) =>
+            facts.entryPoints.flatMap { entry =>
+              val stage = shaderStage(entry.executionModel)
+              if ((device.property("subgroupSupportedStages") & stage) != 0L) Vec.empty[Finding]
+              else {
+                val reached = facts.entryPointInstructions(entry)
+                facts.scopes.collect {
+                  case use
+                      if use.role == VulkanFacts.ScopeRole.Group && use.value == Scope.Subgroup.toLong &&
+                        reached.contains(use.instruction) =>
+                    Finding(
+                      use.instruction,
+                      s"a Subgroup group operation is not supported in ${executionModelName(entry.executionModel)}"
+                    )
+                }
+              }
+            }
+        }
     }
 
     private def decorationRows(facts: VulkanFacts): Vec[(Int, Int, Long, Vec[Long])] = {
@@ -2157,6 +2355,143 @@ private[spirv] object VulkanCheck {
       case Dim.Buffer      => "Buffer"
       case Dim.SubpassData => "SubpassData"
       case other           => s"Dim $other"
+    }
+
+    private final case class WorkGroupSize(instruction: Int, x: Long, y: Long, z: Long)
+
+    private def deviceFeature(facts: VulkanFacts, name: String): Boolean =
+      name.nonEmpty && facts.device.exists(_.featureSet.contains(name))
+
+    private def deviceLimit(facts: VulkanFacts, name: String): Option[Long] =
+      facts.device.map(_.limit(name)).filter(_ > 0)
+
+    private def workGroupSizes(facts: VulkanFacts): Vec[WorkGroupSize] =
+      facts.entryPoints
+        .filter(_.executionModel == ExecutionModel.GLCompute.toLong)
+        .flatMap { entry =>
+          facts.entryPointModes(entry.function).flatMap { mode =>
+            if (mode.mode == ExecutionMode.LocalSize.toLong && mode.parameters.length >= 3)
+              Vec(WorkGroupSize(mode.instruction, mode.parameters(0), mode.parameters(1), mode.parameters(2)))
+            else if (mode.mode == ExecutionMode.LocalSizeId.toLong) {
+              val values = facts.facts.instructions(mode.instruction).operands
+                .filter(_.kind.category == OperandKind.Category.Id)
+                .drop(2)
+                .flatMap(operand => facts.constant(Operand.id(operand)))
+              if (values.length >= 3) Vec(WorkGroupSize(mode.instruction, values(0), values(1), values(2)))
+              else Vec.empty[WorkGroupSize]
+            } else Vec.empty[WorkGroupSize]
+          }
+        }
+
+    private def entryVariables(facts: VulkanFacts, entry: VulkanFacts.EntryPoint): Vec[VulkanFacts.Variable] = {
+      val reached             = facts.reachedFunctions(entry.function)
+      val reachedInstructions =
+        reached.flatMap(id => facts.functions.getOrElse(id, VulkanFacts.Function.empty).instructions).toSet
+      val referenced =
+        reached.flatMap(id => facts.functions.getOrElse(id, VulkanFacts.Function.empty).referenced).toSet ++
+          entry.interface
+      facts.variables.filter(variable =>
+        reachedInstructions.contains(variable.instruction) || referenced.contains(variable.id)
+      )
+    }
+
+    private def sharedMemorySize(facts: VulkanFacts, entry: VulkanFacts.EntryPoint): Long =
+      entryVariables(facts, entry)
+        .filter(_.storageClass == StorageClass.Workgroup.toLong)
+        .foldLeft(0L) { (total, variable) =>
+          val size = alignedTypeSize(facts, facts.dataType(variable))
+          if (size < 0 || total < 0) -1L else math.min(total + size, Long.MaxValue / 2)
+        }
+
+    private def alignedTypeSize(facts: VulkanFacts, typeId: Int): Long = {
+      val size      = declaredTypeSize(facts, typeId, 0)
+      val alignment = typeAlignment(facts, typeId, 0)
+      if (size < 0 || alignment <= 0) size
+      else ((size + alignment - 1) / alignment) * alignment
+    }
+
+    private def declaredTypeSize(facts: VulkanFacts, typeId: Int, depth: Int): Long =
+      if (depth > 64) -1L
+      else
+        facts.typeOf(typeId) match {
+          case SPIRVType.Struct(members) if members.nonEmpty =>
+            val offsets = members.indices.map(index =>
+              facts.memberDecorationValue(typeId, index, Decoration.Offset.toLong)
+            )
+            if (offsets.forall(_.nonEmpty))
+              offsets.indices.foldLeft(0L) { (total, index) =>
+                val member = declaredTypeSize(facts, members(index), depth + 1)
+                if (total < 0 || member < 0) -1L else total.max(offsets(index).get + member)
+              }
+            else facts.typeSize(typeId)
+          case _ => facts.typeSize(typeId)
+        }
+
+    private def typeAlignment(facts: VulkanFacts, typeId: Int, depth: Int): Long =
+      if (depth > 64) 1L
+      else
+        facts.typeOf(typeId) match {
+          case SPIRVType.Bool                     => 4L
+          case SPIRVType.Integer(width, _)        => math.max(1L, width / 8)
+          case SPIRVType.Floating(width, _)       => math.max(1L, width / 8)
+          case SPIRVType.Vector(component, count) =>
+            val element = typeAlignment(facts, component, depth + 1)
+            if (count == 2) element * 2 else if (count >= 3) element * 4 else element
+          case SPIRVType.Matrix(column, _)     => typeAlignment(facts, column, depth + 1)
+          case SPIRVType.Array(element, _)     => typeAlignment(facts, element, depth + 1)
+          case SPIRVType.RuntimeArray(element) => typeAlignment(facts, element, depth + 1)
+          case SPIRVType.Struct(members)       =>
+            members.foldLeft(1L)((alignment, member) => math.max(alignment, typeAlignment(facts, member, depth + 1)))
+          case SPIRVType.Pointer(_, _) | SPIRVType.UntypedPointer(_) => 8L
+          case _                                                     => 4L
+        }
+
+    private def containsElementWidth(facts: VulkanFacts, typeId: Int, width: Long): Boolean =
+      facts.typeContains(
+        typeId,
+        candidate =>
+          facts.typeOf(candidate) match {
+            case SPIRVType.Integer(value, _)  => value == width
+            case SPIRVType.Floating(value, _) => value == width
+            case _                            => false
+          }
+      )
+
+    private def extendedShape(facts: VulkanFacts, shape: SPIRVType): Boolean = shape match {
+      case SPIRVType.Integer(width, _)    => width == 8 || width == 16 || width == 64
+      case SPIRVType.Floating(width, _)   => width == 16
+      case SPIRVType.Vector(component, _) => extendedShape(facts, facts.typeOf(component))
+      case _                              => false
+    }
+
+    private def operandType(facts: VulkanFacts, operand: Operand): SPIRVType =
+      if (operand.kind == OperandKind.IdResultType) facts.typeOf(Operand.id(operand))
+      else facts.typeOf(resultTypeOf(facts, Operand.id(operand)))
+
+    private def atomicWidth(facts: VulkanFacts, instruction: Instruction): Long = {
+      val widths = instruction.operands.iterator
+        .filter(_.kind.category == OperandKind.Category.Id)
+        .map(operand => operandType(facts, operand))
+        .collect { case SPIRVType.Integer(width, _) => width }
+        .toVector
+      if (instruction.operands.exists(_.kind == OperandKind.IdResultType)) widths.headOption.getOrElse(-1L)
+      else widths.lastOption.getOrElse(-1L)
+    }
+
+    private def imageType(facts: VulkanFacts, typeId: Int): Option[SPIRVType.Image] =
+      facts.typeOf(facts.peelArrays(typeId)) match {
+        case image: SPIRVType.Image => Some(image)
+        case _                      => None
+      }
+
+    private def shaderStage(model: Long): Long = model.toInt match {
+      case ExecutionModel.Vertex                 => 0x00000001L
+      case ExecutionModel.TessellationControl    => 0x00000002L
+      case ExecutionModel.TessellationEvaluation => 0x00000004L
+      case ExecutionModel.Geometry               => 0x00000008L
+      case ExecutionModel.Fragment               => 0x00000010L
+      case ExecutionModel.GLCompute              => 0x00000020L
+      case _                                     => 0L
     }
   }
 }

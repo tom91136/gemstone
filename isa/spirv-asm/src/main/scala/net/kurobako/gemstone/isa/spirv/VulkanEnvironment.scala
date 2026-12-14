@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.isa.spirv
 
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.graphics.VulkanDevice
 import scala.annotation.tailrec
 import scala.collection.mutable
 
@@ -12,7 +13,8 @@ private[spirv] final class VulkanFacts private (
     val functions: Map[Int, VulkanFacts.Function],
     val storageClassOperands: Vec[(Int, Long)],
     val scopes: Vec[VulkanFacts.ScopeUse],
-    val semantics: Vec[VulkanFacts.SemanticsUse]
+    val semantics: Vec[VulkanFacts.SemanticsUse],
+    val device: Option[VulkanDevice]
 ) {
   val decorationGroups: Set[Int] =
     facts.instructions.collect { case Instruction.DecorationGroup(dest) => Operand.id(dest) }.toSet
@@ -417,7 +419,7 @@ private[spirv] object VulkanFacts {
   final case class SemanticsUse(instruction: Int, value: Long) derives CanEqual
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  def of(module: Module, facts: ModuleFacts): VulkanFacts = {
+  def of(module: Module, facts: ModuleFacts, device: Option[VulkanDevice]): VulkanFacts = {
     val entryPoints     = Vec.newBuilder[EntryPoint]
     val executionModes  = Map.newBuilder[Int, Vec[ExecutionMode]]
     val variables       = Vec.newBuilder[Variable]
@@ -518,7 +520,8 @@ private[spirv] object VulkanFacts {
       functions.result(),
       storageClasses.result(),
       scopes,
-      semantics
+      semantics,
+      device
     )
   }
 

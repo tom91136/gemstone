@@ -208,6 +208,8 @@ class ExecutionSession(
   private var executionWorkers = 0
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   @volatile private var closed = false
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  @volatile private var vulkanDevice = Option.empty[VulkanDevice]
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private val host = HostCoherence(
@@ -426,8 +428,12 @@ class ExecutionSession(
   def describeSpecialization(image: Vec[Byte]): Either[ExecutionFailure, Vec[SpecializationInfo]] =
     specializer.flatMap(_.describe(image).left.map(failure(_)))
 
+  def configureVulkanDevice(device: VulkanDevice): Either[ExecutionFailure, Unit] = stateLock.withLock {
+    open.map { _ => vulkanDevice = Some(device) }
+  }
+
   def prepareShader(shader: ShaderStage): Either[ExecutionFailure, PreparedShader] =
-    graphicsBackend.flatMap(_.prepare(shader).left.map(failure(_)))
+    graphicsBackend.flatMap(_.prepare(shader.copy(device = shader.device.orElse(vulkanDevice))).left.map(failure(_)))
 
   def specializeImage(image: Vec[Byte], constants: Vec[SpecializationConstant]): Either[ExecutionFailure, Vec[Byte]] =
     specializer.flatMap(_.specialize(image, constants).left.map(failure(_)))

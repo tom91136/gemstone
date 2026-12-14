@@ -11,6 +11,11 @@ import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.given
+import net.kurobako.gemstone.graphics.GraphicsBackend
+import net.kurobako.gemstone.graphics.GraphicsProtocol.*
+import net.kurobako.gemstone.graphics.ShaderMetadata.*
+import net.kurobako.gemstone.graphics.VulkanDevice
+import net.kurobako.gemstone.graphics.VulkanDeviceValue
 import net.kurobako.gemstone.isa.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
@@ -2037,5 +2042,67 @@ class ExecutionSessionSuite extends Suite {
       }
       assertEquals(reply.map(_.toList), Right(List[Byte](3, 4, 8, 9, 13, 14, 23, 24, 28, 29, 33, 34)))
     }
+  }
+
+  test("device facts configured once reach every later shader preparation") {
+    val seen     = Vec.newBuilder[Option[VulkanDevice]]
+    val graphics = new GraphicsBackend {
+      override def prepare(shader: ShaderStage): Either[Fault, PreparedShader] = {
+        seen += shader.device
+        Right(
+          PreparedShader(
+            shader.image,
+            shader.entry,
+            shader.kind,
+            Vec.empty,
+            pushConstants = false,
+            Vec.empty,
+            None,
+            earlyFragmentTests = false,
+            fragmentQuads = false
+          )
+        )
+      }
+      override def validate(
+          submission: GraphicsSubmission,
+          size: AllocationId => Option[Long > 0]
+      ): Either[String, Set[AllocationId]] = Left("unused")
+      override def validateDescriptorBindings(
+          bindings: Vec[DescriptorBinding],
+          argumentCount: Int >= 0,
+          size: AllocationId => Option[Long > 0]
+      ): Either[String, Set[AllocationId]] = Left("unused")
+      override def withDescriptorBindings[A](
+          bindings: Vec[DescriptorBinding],
+          memory: AddressSpace,
+          control: TaskControl
+      )(execute: (AddressSpace, Vec[GraphicsRange], Vec[KernelTask.PointerRelocation]) => Either[Fault, A])
+          : Either[Fault, A] = Left(Fault.InvalidRequest("unused"))
+      override def execute(
+          submission: GraphicsSubmission,
+          context: TaskContext
+      ): Either[Fault, GraphicsStatistics] = Left(Fault.InvalidRequest("unused"))
+    }
+    val device = VulkanDevice(
+      4202496,
+      Vec("VK_KHR_16bit_storage"),
+      Vec("storageBuffer16BitAccess"),
+      Vec(VulkanDeviceValue("subgroupSupportedOperations", 1L)),
+      Vec(VulkanDeviceValue("maxComputeSharedMemorySize", 65536L))
+    )
+    val shader = ShaderStage(Vec.empty, "main", ShaderStageKind.Compute, Vec.empty)
+    Using.resource(
+      ExecutionSession(
+        backends = List(TestBackend()),
+        graphics = Some(graphics),
+        layout = AddressLayout.Host
+      )
+    ) { service =>
+      assert(service.prepareShader(shader).isRight)
+      service.configureVulkanDevice(device)
+      assert(service.prepareShader(shader).isRight)
+      assert(service.prepareShader(shader).isRight)
+    }
+    assertEquals(seen.result(), Vec(None, Some(device), Some(device)))
   }
 }

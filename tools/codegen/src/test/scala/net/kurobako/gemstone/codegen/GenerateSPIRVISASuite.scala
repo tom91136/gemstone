@@ -164,4 +164,75 @@ class GenerateSPIRVISASuite extends Suite {
       assert(!Files.exists(output))
     }
   }
+
+  test("the Vulkan registry's SPIR-V tables parse into capability, extension and device fact data") {
+    val registry = VulkanCapabilities.parse(
+      """<registry>
+        |  <types>
+        |    <type category="struct" name="VkPhysicalDeviceFeatures">
+        |      <member><type>VkBool32</type> <name>shaderInt64</name></member>
+        |    </type>
+        |    <type category="struct" name="VkPhysicalDeviceVulkan11Features">
+        |      <member values="VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES"><type>VkStructureType</type> <name>sType</name></member>
+        |      <member><type>VkBool32</type> <name>storageBuffer16BitAccess</name></member>
+        |    </type>
+        |    <type category="struct" name="VkPhysicalDeviceVulkan11Properties">
+        |      <member values="VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_PROPERTIES"><type>VkStructureType</type> <name>sType</name></member>
+        |      <member><type>uint32_t</type> <name>subgroupSupportedOperations</name></member>
+        |    </type>
+        |    <type category="struct" name="VkPhysicalDeviceLimits">
+        |      <member><type>uint32_t</type> <name>maxComputeSharedMemorySize</name></member>
+        |      <member><type>uint32_t</type> <name>maxComputeWorkGroupSize</name>[3]</member>
+        |      <member><type>float</type> <name>maxSamplerLodBias</name></member>
+        |    </type>
+        |  </types>
+        |  <enums>
+        |    <enum value="1" name="VK_TRUE"/>
+        |    <enum bitpos="0" name="VK_SUBGROUP_FEATURE_BASIC_BIT"/>
+        |  </enums>
+        |  <spirvextensions>
+        |    <spirvextension name="SPV_KHR_16bit_storage">
+        |      <enable version="VK_VERSION_1_1"/>
+        |      <enable extension="VK_KHR_16bit_storage"/>
+        |    </spirvextension>
+        |  </spirvextensions>
+        |  <spirvcapabilities>
+        |    <spirvcapability name="Int64">
+        |      <enable struct="VkPhysicalDeviceFeatures" feature="shaderInt64" requires="VK_VERSION_1_0"/>
+        |    </spirvcapability>
+        |    <spirvcapability name="GroupNonUniform">
+        |      <enable property="VkPhysicalDeviceVulkan11Properties" member="subgroupSupportedOperations" value="VK_SUBGROUP_FEATURE_BASIC_BIT" requires="VK_VERSION_1_1"/>
+        |    </spirvcapability>
+        |    <spirvcapability name="StorageBuffer16BitAccess">
+        |      <enable struct="VkPhysicalDeviceVulkan11Features" feature="storageBuffer16BitAccess" requires="VK_VERSION_1_2"/>
+        |    </spirvcapability>
+        |  </spirvcapabilities>
+        |</registry>""".stripMargin
+    )
+    assertEquals(registry.capabilities.map(_.name), Vector("Int64", "GroupNonUniform", "StorageBuffer16BitAccess"))
+    assertEquals(registry.extensions.map(_.name), Vector("SPV_KHR_16bit_storage"))
+    assertEquals(
+      registry.extensions.head.enables.map(_.requires),
+      Vector(Vector("VK_VERSION_1_1"), Vector("VK_KHR_16bit_storage"))
+    )
+    assertEquals(
+      registry.structureTypes("VkPhysicalDeviceVulkan11Features"),
+      "VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES"
+    )
+    assertEquals(
+      registry.integerMembers("VkPhysicalDeviceLimits").map(_.name),
+      Vector("maxComputeSharedMemorySize", "maxComputeWorkGroupSize")
+    )
+    val values = Map("Int64" -> 11, "GroupNonUniform" -> 61, "StorageBuffer16BitAccess" -> 4438)
+    val source = VulkanCapabilities.renderScala(registry, values)
+    assert(source.contains("""property = "subgroupSupportedOperations", propertyValue = 1L"""), source)
+    assert(source.contains("""requires = Vec("VK_VERSION_1_2")"""), source)
+    val native = VulkanCapabilities.renderNative(registry)
+    assert(native.contains("s0.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;"), native)
+    assert(
+      native.contains("""{"maxComputeWorkGroupSize[2]", static_cast<uint64_t>(limits.maxComputeWorkGroupSize[2])}"""),
+      native
+    )
+    assert(!native.contains("maxSamplerLodBias"), native)
+  }
 }

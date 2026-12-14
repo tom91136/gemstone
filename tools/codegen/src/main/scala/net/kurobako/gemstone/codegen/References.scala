@@ -248,7 +248,13 @@ object References {
         ),
         "khronos/vulkan",
         s"Vulkan-Headers-${VulkanHeadersVersion.stripPrefix("v")}",
-        Vector("LICENSE.md", "include/vulkan/**", "include/vk_video/**", "registry/validusage.json")
+        Vector(
+          "LICENSE.md",
+          "include/vulkan/**",
+          "include/vk_video/**",
+          "registry/validusage.json",
+          "registry/vk.xml"
+        )
       )
     ),
     Vector(
@@ -285,7 +291,8 @@ object References {
       Expect("amd/amd_smi/include/amd_smi/amdsmi.h"),
       Expect("khronos/opencl/CL/cl.h"),
       Expect("oneapi/level-zero/include/ze_api.h"),
-      Expect("khronos/vulkan/include/vulkan/vulkan.h")
+      Expect("khronos/vulkan/include/vulkan/vulkan.h"),
+      Expect("khronos/vulkan/registry/vk.xml")
     )
   )
 
