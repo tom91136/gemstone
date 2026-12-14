@@ -45,6 +45,9 @@ function main()
     arguments = ["-s", "4096", "-n", "2"]
     if backend == "oneapi"
         push!(arguments, "--float")
+    elseif backend == "ka"
+        # the KA stream lists the CPU first, then each backend's devices
+        push!(arguments, "--device", "2")
     end
     command = `$(Base.julia_cmd()) --startup-file=no --project=$(Base.active_project()) $source $arguments`
     println("running: ", command)

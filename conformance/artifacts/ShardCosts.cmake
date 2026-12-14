@@ -17,7 +17,7 @@ set(conformance_shard_wall_seconds 14400)
 
 set(conformance_cost_programs
   python_numba python_nvml python_triton python_triton_amd python_cupy python_amdsmi python_torch python_torch_amd julia_babelstream_cuda julia_tests_cuda julia_babelstream_amdgpu julia_tests_amdgpu
-  julia_babelstream_oneapi julia_tests_oneapi hecbench_abacus hecbench_bitpacking hecbench_fsm hecbench_laplace
+  julia_babelstream_oneapi julia_tests_oneapi julia_babelstream_ka hecbench_abacus hecbench_bitpacking hecbench_fsm hecbench_laplace
   hecbench_minimod hecbench_overlap hecbench_sdma hecbench_streamcluster)
 set(conformance_cost_python_numba 10824)
 set(conformance_cost_python_nvml 60)
@@ -32,6 +32,7 @@ set(conformance_cost_julia_tests_cuda 30841)
 set(conformance_cost_julia_babelstream_amdgpu 109)
 set(conformance_cost_julia_tests_amdgpu 9782)
 set(conformance_cost_julia_babelstream_oneapi 45)
+set(conformance_cost_julia_babelstream_ka 40)
 set(conformance_cost_julia_tests_oneapi 14351)
 set(conformance_cost_hecbench_abacus 9)
 set(conformance_cost_hecbench_bitpacking 2341)

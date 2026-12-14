@@ -569,6 +569,7 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
       {"julia_tests_amdgpu", ""},
       {"julia_babelstream_oneapi", ""},
       {"julia_tests_oneapi", ""},
+      {"julia_babelstream_ka", ""},
   };
   RunOptions options;
   options.workloads = fs::path(CONFORMANCE_PROFILE_DIRECTORY).parent_path() / "workloads";
