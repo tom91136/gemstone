@@ -4,6 +4,7 @@ import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesCoreSubgroupDispatch {
 
@@ -26,6 +27,17 @@ object SPIRVRulesCoreSubgroupDispatch {
 
   private val opcodes = Vector("OpGetKernelLocalSizeForSubgroupCount", "OpGetKernelMaxNumSubgroups")
 
+  private val pointerTo8BitInteger =
+    Predicate.All(
+      Vector(
+        Predicate.Pointer(Vector.empty, Vector(TypeClass.Integer)),
+        Predicate.TypeShape(TypeRef.OperandPointee("Param"), Vector(TypeClass.Integer), Vector(1L), Vector(8L), -1L)
+      )
+    )
+
+  private val paramQuote =
+    "Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar."
+
   val families: Vector[(String, Vector[Rule])] = Vector(
     "coreSubgroupDispatch" ->
       (opcodes.map(opcode =>
@@ -40,6 +52,20 @@ object SPIRVRulesCoreSubgroupDispatch {
           )
         ) ++
         opcodes.map(opcode => rule(opcode, "Invoke", Predicate.Declares(Vector("OpFunction")), invokeQuote)) ++
+        Vector(
+          rule(
+            "OpGetKernelLocalSizeForSubgroupCount",
+            "Param",
+            Predicate.All(Vector(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(3, 4))),
+            paramQuote
+          ),
+          rule(
+            "OpGetKernelMaxNumSubgroups",
+            "Param",
+            Predicate.All(Vector(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(2, 3))),
+            paramQuote
+          )
+        ) ++
         opcodes.flatMap(opcode =>
           Vector(
             rule(opcode, "Param Size", integerScalar32, paramSizeQuote),

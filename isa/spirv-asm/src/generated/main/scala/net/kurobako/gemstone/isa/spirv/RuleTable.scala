@@ -24,16 +24,17 @@ object RuleTable {
     coreAnnotation ++ coreModeSetting ++ coreDerivative ++ coreGeometryStreams ++ coreNamedBarrier ++
     coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++ corePipes_0 ++
     corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++
-    coreDeviceEnqueue_1 ++ coreSubgroupDispatch ++ coreArrayLength ++ coreShaderDerivative ++ explicitLayout ++
-    l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++
-    l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++
-    l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++
-    extendedGlslOperands_1 ++ extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++
-    extendedGlslOperands_5 ++ extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++
-    extendedGlslOperands_9 ++ extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++
-    extendedOpenCL_4 ++ extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++
-    extendedOpenCL_9 ++ extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++
-    extendedOpenCL_14 ++ extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18
+    coreDeviceEnqueue_1 ++ coreDeviceEnqueue_2 ++ coreDeviceEnqueue_3 ++ coreSubgroupDispatch ++ coreArrayLength ++
+    coreShaderDerivative ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
+    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
+    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
+    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
+    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
+    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
+    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
+    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
+    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
+    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -7339,6 +7340,48 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpIsValidReserveId: \"Result Type must be a Boolean type.\""
     ),
     Rule(
+      "OpReserveReadPipePackets.IdResultType",
+      Rule.Target.Operand("OpReserveReadPipePackets", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReserveReadPipePackets: \"Result Type must be an OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpReserveWritePipePackets.IdResultType",
+      Rule.Target.Operand("OpReserveWritePipePackets", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReserveWritePipePackets: \"Result Type must be an OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpGroupReserveReadPipePackets.IdResultType",
+      Rule.Target.Operand("OpGroupReserveReadPipePackets", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupReserveReadPipePackets: \"Result Type must be an OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpGroupReserveWritePipePackets.IdResultType",
+      Rule.Target.Operand("OpGroupReserveWritePipePackets", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupReserveWritePipePackets: \"Result Type must be an OpTypeReserveId.\""
+    ),
+    Rule(
+      "OpConstantPipeStorage.IdResultType",
+      Rule.Target.Operand("OpConstantPipeStorage", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypePipeStorage"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpConstantPipeStorage: \"Result Type must be OpTypePipeStorage.\""
+    ),
+    Rule(
+      "OpCreatePipeFromPipeStorage.IdResultType",
+      Rule.Target.Operand("OpCreatePipeFromPipeStorage", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpCreatePipeFromPipeStorage: \"Result Type must be OpTypePipe.\""
+    ),
+    Rule(
       "OpReadPipe.Pointer",
       Rule.Target.Operand("OpReadPipe", 3, "Pointer", OperandQuantifier.One),
       Predicate.Pointer(Vec(8L), Vec.empty),
@@ -7358,7 +7401,10 @@ object RuleTable {
       Predicate.Pointer(Vec(8L), Vec.empty),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedReadPipe: \"Pointer must have a type of OpTypePointer with Storage Class Generic.\""
-    ),
+    )
+  )
+
+  private def corePipes_1: Vec[Rule] = Vec(
     Rule(
       "OpReservedWritePipe.Pointer",
       Rule.Target.Operand("OpReservedWritePipe", 5, "Pointer", OperandQuantifier.One),
@@ -7400,10 +7446,7 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupReserveReadPipePackets: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
-    )
-  )
-
-  private def corePipes_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpGroupCommitReadPipe.Pipe",
       Rule.Target.Operand("OpGroupCommitReadPipe", 1, "Pipe", OperandQuantifier.One),
@@ -7473,7 +7516,10 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReservedReadPipe: \"Reserve Id must have a type of OpTypeReserveId.\""
-    ),
+    )
+  )
+
+  private def corePipes_2: Vec[Rule] = Vec(
     Rule(
       "OpReservedWritePipe.ReserveId",
       Rule.Target.Operand("OpReservedWritePipe", 3, "Reserve Id", OperandQuantifier.One),
@@ -7515,10 +7561,7 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeReserveId"))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpIsValidReserveId: \"Reserve Id must have a type of OpTypeReserveId.\""
-    )
-  )
-
-  private def corePipes_2: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpReadPipe.PacketSize",
       Rule.Target.Operand("OpReadPipe", 4, "Packet Size", OperandQuantifier.One),
@@ -7588,7 +7631,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReserveReadPipePackets: \"Packet Alignment must be a 32-bit integer type scalar that represents the alignment in bytes of each packet in the pipe.\""
-    ),
+    )
+  )
+
+  private def corePipes_3: Vec[Rule] = Vec(
     Rule(
       "OpReserveWritePipePackets.PacketSize",
       Rule.Target.Operand("OpReserveWritePipePackets", 4, "Packet Size", OperandQuantifier.One),
@@ -7630,10 +7676,7 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpCommitWritePipe: \"Packet Alignment must be a 32-bit integer type scalar that represents the alignment in bytes of each packet in the pipe.\""
-    )
-  )
-
-  private def corePipes_3: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpGetNumPipePackets.PacketSize",
       Rule.Target.Operand("OpGetNumPipePackets", 3, "Packet Size", OperandQuantifier.One),
@@ -7703,7 +7746,10 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpGroupCommitReadPipe: \"Packet Alignment must be a 32-bit integer type scalar that represents the alignment in bytes of each packet in the pipe.\""
-    ),
+    )
+  )
+
+  private def corePipes_4: Vec[Rule] = Vec(
     Rule(
       "OpGroupCommitWritePipe.PacketSize",
       Rule.Target.Operand("OpGroupCommitWritePipe", 3, "Packet Size", OperandQuantifier.One),
@@ -7745,10 +7791,7 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.23 Pipe Instructions, OpReserveWritePipePackets: \"Num Packets must be a 32-bit OpTypeInt which is treated as an unsigned value.\""
-    )
-  )
-
-  private def corePipes_4: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpGroupReserveReadPipePackets.NumPackets",
       Rule.Target.Operand("OpGroupReserveReadPipePackets", 4, "Num Packets", OperandQuantifier.One),
@@ -7991,6 +8034,200 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelPreferredWorkGroupSizeMultiple: \"Param Align is the alignment of Param and must be a 32-bit integer type scalar, which is treated as an unsigned integer.\""
+    ),
+    Rule(
+      "OpEnqueueMarker.IdResultType",
+      Rule.Target.Operand("OpEnqueueMarker", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueMarker: \"Result Type must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpEnqueueKernel.IdResultType",
+      Rule.Target.Operand("OpEnqueueKernel", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Result Type must be a 32-bit integer type scalar.\""
+    )
+  )
+
+  private def coreDeviceEnqueue_2: Vec[Rule] = Vec(
+    Rule(
+      "OpGetKernelNDrangeSubGroupCount.IdResultType",
+      Rule.Target.Operand("OpGetKernelNDrangeSubGroupCount", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeSubGroupCount: \"Result Type must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelNDrangeMaxSubGroupSize.IdResultType",
+      Rule.Target.Operand("OpGetKernelNDrangeMaxSubGroupSize", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeMaxSubGroupSize: \"Result Type must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelWorkGroupSize.IdResultType",
+      Rule.Target.Operand("OpGetKernelWorkGroupSize", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelWorkGroupSize: \"Result Type must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelPreferredWorkGroupSizeMultiple.IdResultType",
+      Rule.Target.Operand("OpGetKernelPreferredWorkGroupSizeMultiple", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelPreferredWorkGroupSizeMultiple: \"Result Type must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpEnqueueMarker.Queue",
+      Rule.Target.Operand("OpEnqueueMarker", 2, "Queue", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeQueue"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueMarker: \"Queue must be of the type OpTypeQueue.\""
+    ),
+    Rule(
+      "OpEnqueueKernel.Queue",
+      Rule.Target.Operand("OpEnqueueKernel", 2, "Queue", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeQueue"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Queue must be of the type OpTypeQueue.\""
+    ),
+    Rule(
+      "OpEnqueueKernel.NDRange",
+      Rule.Target.Operand("OpEnqueueKernel", 4, "ND Range", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.StructOf(4L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"The type of ND Range must be an OpTypeStruct whose members are as described by the Result Type of OpBuildNDRange.\""
+    ),
+    Rule(
+      "OpGetKernelNDrangeSubGroupCount.NDRange",
+      Rule.Target.Operand("OpGetKernelNDrangeSubGroupCount", 2, "ND Range", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.StructOf(4L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeSubGroupCount: \"The type of ND Range must be an OpTypeStruct whose members are as described by the Result Type of OpBuildNDRange.\""
+    ),
+    Rule(
+      "OpGetKernelNDrangeMaxSubGroupSize.NDRange",
+      Rule.Target.Operand("OpGetKernelNDrangeMaxSubGroupSize", 2, "ND Range", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.StructOf(4L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeMaxSubGroupSize: \"The type of ND Range must be an OpTypeStruct whose members are as described by the Result Type of OpBuildNDRange.\""
+    ),
+    Rule(
+      "OpEnqueueKernel.Param",
+      Rule.Target.Operand("OpEnqueueKernel", 9, "Param", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
+          Predicate.TypeShape(TypeRef.OperandPointee(9), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+        )),
+        Predicate.ArgumentMatchesFunction(function = 8, argumentsFrom = 9)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelNDrangeSubGroupCount.Param",
+      Rule.Target.Operand("OpGetKernelNDrangeSubGroupCount", 4, "Param", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
+          Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+        )),
+        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeSubGroupCount: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelNDrangeMaxSubGroupSize.Param",
+      Rule.Target.Operand("OpGetKernelNDrangeMaxSubGroupSize", 4, "Param", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
+          Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+        )),
+        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeMaxSubGroupSize: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelWorkGroupSize.Param",
+      Rule.Target.Operand("OpGetKernelWorkGroupSize", 3, "Param", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
+          Predicate.TypeShape(TypeRef.OperandPointee(3), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+        )),
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelWorkGroupSize: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelPreferredWorkGroupSizeMultiple.Param",
+      Rule.Target.Operand("OpGetKernelPreferredWorkGroupSizeMultiple", 3, "Param", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
+          Predicate.TypeShape(TypeRef.OperandPointee(3), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+        )),
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelPreferredWorkGroupSizeMultiple: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpCreateUserEvent.IdResultType",
+      Rule.Target.Operand("OpCreateUserEvent", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeDeviceEvent"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpCreateUserEvent: \"Result Type must be OpTypeDeviceEvent.\""
+    ),
+    Rule(
+      "OpIsValidEvent.IdResultType",
+      Rule.Target.Operand("OpIsValidEvent", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpIsValidEvent: \"Result Type must be a Boolean type.\""
+    )
+  )
+
+  private def coreDeviceEnqueue_3: Vec[Rule] = Vec(
+    Rule(
+      "OpGetDefaultQueue.IdResultType",
+      Rule.Target.Operand("OpGetDefaultQueue", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeQueue"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetDefaultQueue: \"Result Type must be an OpTypeQueue.\""
+    ),
+    Rule(
+      "OpBuildNDRange.IdResultType.Struct",
+      Rule.Target.Operand("OpBuildNDRange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.StructOf(4L, TypeClass.NonPointer))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpBuildNDRange: \"Result Type must be an OpTypeStruct with the following ordered list of members, starting from the first to last:\""
+    ),
+    Rule(
+      "OpBuildNDRange.IdResultType.Dimensions",
+      Rule.Target.Operand("OpBuildNDRange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultMember(0, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L)))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpBuildNDRange: \"A 32-bit integer type scalar that specifies the number of dimensions in the global size and the workgroup size.\""
+    ),
+    Rule(
+      "OpBuildNDRange.IdResultType.WorkSizes",
+      Rule.Target.Operand("OpBuildNDRange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ResultMember(1, Vec(TypeCheck.ArrayOf(Vec(TypeClass.Integer), 1L, 3L, Vec(32L, 64L)))),
+        Predicate.ResultMember(2, Vec(TypeCheck.ArrayOf(Vec(TypeClass.Integer), 1L, 3L, Vec(32L, 64L)))),
+        Predicate.ResultMember(3, Vec(TypeCheck.ArrayOf(Vec(TypeClass.Integer), 1L, 3L, Vec(32L, 64L))))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpBuildNDRange: \"An OpTypeArray with 3 elements, where each element is a 32-bit integer type scalar if the addressing model is Physical32 or a 64-bit integer type scalar if the addressing model is Physical64.\""
     )
   )
 
@@ -8029,6 +8266,32 @@ object RuleTable {
       Predicate.Declares(Vec("OpFunction")),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelMaxNumSubgroups: \"Invoke must be an OpFunction whose OpTypeFunction operand has:\""
+    ),
+    Rule(
+      "OpGetKernelLocalSizeForSubgroupCount.Param",
+      Rule.Target.Operand("OpGetKernelLocalSizeForSubgroupCount", 4, "Param", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
+          Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+        )),
+        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelLocalSizeForSubgroupCount: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpGetKernelMaxNumSubgroups.Param",
+      Rule.Target.Operand("OpGetKernelMaxNumSubgroups", 3, "Param", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(
+          Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
+          Predicate.TypeShape(TypeRef.OperandPointee(3), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
+        )),
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelMaxNumSubgroups: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
     ),
     Rule(
       "OpGetKernelLocalSizeForSubgroupCount.ParamSize",

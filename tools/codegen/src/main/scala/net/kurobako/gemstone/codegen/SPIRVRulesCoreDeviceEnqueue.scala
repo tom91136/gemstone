@@ -3,6 +3,7 @@ package net.kurobako.gemstone.codegen
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeCheck
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeRelation
@@ -14,8 +15,8 @@ object SPIRVRulesCoreDeviceEnqueue {
   private def cite(opcode: String, quote: String): Citation =
     Citation.core(enqueueInstructions, opcode, quote)
 
-  private def rule(opcode: String, operand: String, predicate: Predicate, quote: String): Rule =
-    Rule(opcode, operand, predicate, cite(opcode, quote))
+  private def rule(opcode: String, operand: String, predicate: Predicate, quote: String, detail: String = ""): Rule =
+    Rule(opcode, operand, predicate, cite(opcode, quote), detail)
 
   private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
@@ -42,6 +43,56 @@ object SPIRVRulesCoreDeviceEnqueue {
     "OpGetKernelWorkGroupSize",
     "OpGetKernelPreferredWorkGroupSizeMultiple"
   )
+
+  private val invokeParameters = Vector(
+    ("OpEnqueueKernel", 8, 9),
+    ("OpGetKernelNDrangeSubGroupCount", 3, 4),
+    ("OpGetKernelNDrangeMaxSubGroupSize", 3, 4),
+    ("OpGetKernelWorkGroupSize", 2, 3),
+    ("OpGetKernelPreferredWorkGroupSizeMultiple", 2, 3)
+  )
+
+  private val ndRangeOpcodes = Vector(
+    "OpEnqueueKernel",
+    "OpGetKernelNDrangeSubGroupCount",
+    "OpGetKernelNDrangeMaxSubGroupSize"
+  )
+
+  private val queueOpcodes = Vector("OpEnqueueMarker", "OpEnqueueKernel")
+
+  private val int32ResultOpcodes = Vector(
+    "OpEnqueueMarker",
+    "OpEnqueueKernel",
+    "OpGetKernelNDrangeSubGroupCount",
+    "OpGetKernelNDrangeMaxSubGroupSize",
+    "OpGetKernelWorkGroupSize",
+    "OpGetKernelPreferredWorkGroupSizeMultiple"
+  )
+
+  private val queueType            = Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypeQueue")))
+  private val ndRangeType          = Predicate.ValueOf(Vector(TypeClass.StructOf(4L, TypeClass.NonPointer)))
+  private val pointerTo8BitInteger =
+    all(
+      Predicate.Pointer(Vector.empty, Vector(TypeClass.Integer)),
+      Predicate.TypeShape(TypeRef.OperandPointee("Param"), Vector(TypeClass.Integer), Vector(1L), Vector(8L), -1L)
+    )
+
+  private val int32ResultQuote = "Result Type must be a 32-bit integer type scalar."
+  private val queueQuote       = "Queue must be of the type OpTypeQueue."
+  private val ndRangeQuote     =
+    "The type of ND Range must be an OpTypeStruct whose members are as described by the Result Type of OpBuildNDRange."
+  private val paramQuote =
+    "Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar."
+  private val createUserEventQuote    = "Result Type must be OpTypeDeviceEvent."
+  private val isValidEventResultQuote = "Result Type must be a Boolean type."
+  private val defaultQueueQuote       = "Result Type must be an OpTypeQueue."
+  private val ndRangeResultQuote      =
+    "Result Type must be an OpTypeStruct with the following ordered list of members, starting from the first to last:"
+  private val dimensionQuote =
+    "A 32-bit integer type scalar that specifies the number of dimensions in the global size and the workgroup size."
+  private val workSizeQuote =
+    "An OpTypeArray with 3 elements, where each element is a 32-bit integer type scalar if the addressing model is Physical32 " +
+      "or a 64-bit integer type scalar if the addressing model is Physical64."
 
   private val deviceEventPointer =
     Predicate.Pointer(Vector.empty, Vector(TypeClass.Opaque("OpTypeDeviceEvent")))
@@ -119,6 +170,57 @@ object SPIRVRulesCoreDeviceEnqueue {
           Vector(
             rule(opcode, "Param Size", integerScalar32, paramSizeQuote),
             rule(opcode, "Param Align", integerScalar32, paramAlignQuote)
+          )
+        ) ++
+        int32ResultOpcodes.map(opcode => rule(opcode, "IdResultType", integerScalar32, int32ResultQuote)) ++
+        queueOpcodes.map(opcode => rule(opcode, "Queue", queueType, queueQuote)) ++
+        ndRangeOpcodes.map(opcode =>
+          rule(opcode, "ND Range", ndRangeType, ndRangeQuote)
+        ) ++
+        invokeParameters.map((opcode, invoke, param) =>
+          rule(opcode, "Param", all(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(invoke, param)), paramQuote)
+        ) ++
+        Vector(
+          rule(
+            "OpCreateUserEvent",
+            "IdResultType",
+            Predicate.TypeOf(Vector(TypeClass.Opaque("OpTypeDeviceEvent"))),
+            createUserEventQuote
+          ),
+          rule("OpIsValidEvent", "IdResultType", Predicate.TypeOf(Vector(TypeClass.Bool)), isValidEventResultQuote),
+          rule(
+            "OpGetDefaultQueue",
+            "IdResultType",
+            Predicate.TypeOf(Vector(TypeClass.Opaque("OpTypeQueue"))),
+            defaultQueueQuote
+          ),
+          rule(
+            "OpBuildNDRange",
+            "IdResultType",
+            Predicate.TypeOf(Vector(TypeClass.StructOf(4L, TypeClass.NonPointer))),
+            ndRangeResultQuote,
+            detail = "Struct"
+          ),
+          rule(
+            "OpBuildNDRange",
+            "IdResultType",
+            Predicate.ResultMember(0, Vector(TypeCheck.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L)))),
+            dimensionQuote,
+            detail = "Dimensions"
+          ),
+          rule(
+            "OpBuildNDRange",
+            "IdResultType",
+            Predicate.All(
+              Vector(1, 2, 3).map(index =>
+                Predicate.ResultMember(
+                  index,
+                  Vector(TypeCheck.ArrayOf(Vector(TypeClass.Integer), 1L, 3L, Vector(32L, 64L)))
+                )
+              )
+            ),
+            workSizeQuote,
+            detail = "WorkSizes"
           )
         ))
   )

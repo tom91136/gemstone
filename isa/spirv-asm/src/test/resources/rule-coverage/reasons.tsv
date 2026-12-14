@@ -91,12 +91,10 @@ extension:SPV_VALVE_mixed_float_dot_product	*	the plan's V3a list records the do
 capability:Addresses	*	operand type rules are not transcribed yet
 capability:AtomicFloat16AddEXT	*	SPIR-V 1.6 rev 8, OpAtomicFAddEXT: "Reserved." - the specification states no operand rules for it
 capability:AtomicFloat16MinMaxEXT	*	SPIR-V 1.6 rev 8, OpAtomicFMinEXT and OpAtomicFMaxEXT: "Reserved." - the specification states no operand rules for them
-capability:DeviceEnqueue	*	operand type rules are not transcribed yet
 capability:LiteralSampler	*	operand type rules are not transcribed yet
 capability:NamedBarrier	*	operand type rules are not transcribed yet
 capability:SparseResidency	*	SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: "Resident Code is a value from an OpImageSparse... instruction that results in a resident code" - the type algebra does not follow the first member of a sparse result structure back to its producer; the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved in SPIR-V 1.6 rev 8, so the specification states no operand rules for them
 capability:SparseResidency	IdRef	an Image Operands parameter id is checked by the ImageOperands kind rules; it is not a separate operand
-capability:SubgroupDispatch	IdRef	SPIR-V 1.6 rev 8, OpGetKernelLocalSizeForSubgroupCount: "Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar." - the type algebra cannot relate a parameter to its function or test the pointee's 8-bit width
 capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it
 opcode:OpCapability	Capability	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpCapability: "Capability is the capability declared by this instruction." - L1 checks the capability's own requirements, and the environment rules are V6a's and V6b's
 opcode:OpConditionalCapabilityINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalCapabilityINTEL: "Reserved." - the specification states no operand rules for it
@@ -132,3 +130,7 @@ set:OpenCL.std	*	OpenCL.std: "offset must be size_t" and "num_elements must be s
 opcode:OpSelectionMerge	SelectionControl	SPIR-V 1.6 rev 8, section 3.2.21 Selection Control: the mask can combine any bits, so Flatten with DontFlatten is not excluded
 opcode:OpFunction	FunctionControl	SPIR-V 1.6 rev 8, section 3.2.23 Function Control: the table states no restriction on combining Inline with DontInline
 opcode:OpGroupNonUniformBallotBitCount	GroupOperation	SPIR-V 1.6 rev 8, OpGroupNonUniformBallotBitCount: the specification states no restriction on Operation; the Vulkan environment allows only Reduce, InclusiveScan or ExclusiveScan (VUID-StandaloneSpirv-OpGroupNonUniformBallotBitCount-04685), which the Vulkan rule set covers
+opcode:OpEnqueueKernel	IdRef	SPIR-V 1.6 rev 8, OpEnqueueKernel: "Each Local Size operand corresponds (in order) to one OpTypePointer to Workgroup Storage Class parameter to the Invoke function, and specifies the number of bytes of Workgroup storage used to back the pointer during the execution of the Invoke function." - a Local Size operand is a byte count, not the parameter's pointer type, so the type algebra cannot pair them
+opcode:OpBuildNDRange	IdRef	SPIR-V 1.6 rev 8, OpBuildNDRange: "GlobalWorkSize must be a scalar or an array with 2 or 3 components. Where the type of each element in the array is 32-bit integer type scalar if the addressing model is Physical32 or 64-bit integer type scalar if the addressing model is Physical64." - the type algebra has no predicate for an array's component count or for the addressing model
+opcode:OpRetainEvent	IdRef	SPIR-V 1.6 rev 8, OpRetainEvent: "Behavior is undefined if Event is not a valid event." - the specification states no operand type rule for Event
+opcode:OpReleaseEvent	IdRef	SPIR-V 1.6 rev 8, OpReleaseEvent: "Behavior is undefined if Event is not a valid event." - the specification states no operand type rule for Event

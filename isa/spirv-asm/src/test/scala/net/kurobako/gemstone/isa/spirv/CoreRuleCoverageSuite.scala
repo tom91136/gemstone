@@ -74,6 +74,16 @@ object CoreRuleCases {
       breaks("NumPackets", 3, "%fval", "OpReserveReadPipePackets", "OpReserveWritePipePackets") ++
       breaks("NumPackets", 4, "%fval", "OpGroupReserveReadPipePackets", "OpGroupReserveWritePipePackets") ++
       breaks("PipeStorage", 2, "%pipe", "OpCreatePipeFromPipeStorage") ++
+      breaks(
+        "IdResultType",
+        0,
+        "%int",
+        "OpReserveReadPipePackets",
+        "OpReserveWritePipePackets",
+        "OpGroupReserveReadPipePackets",
+        "OpGroupReserveWritePipePackets"
+      ) ++
+      breaks("IdResultType", 0, "%int", "OpConstantPipeStorage", "OpCreatePipeFromPipeStorage") ++
       breaks("NumEvents", 3, "%fval", "OpEnqueueMarker") ++
       breaks("NumEvents", 5, "%fval", "OpEnqueueKernel") ++
       breaks("Flags", 3, "%fval", "OpEnqueueKernel") ++ breaks("Flags", 3, "%v2ival", "OpEnqueueKernel") ++
@@ -129,7 +139,39 @@ object CoreRuleCases {
       breaks("RetEvent", 7, "%one", "OpEnqueueKernel") ++
       breaks("Event", 0, "%one", "OpSetUserEventStatus", "OpCaptureEventProfilingInfo") ++
       breaks("Event", 2, "%one", "OpIsValidEvent") ++
-      breaks("Value", 2, "%one", "OpCaptureEventProfilingInfo")
+      breaks("Value", 2, "%one", "OpCaptureEventProfilingInfo") ++
+      breaks(
+        "IdResultType",
+        0,
+        "%bool",
+        "OpEnqueueMarker",
+        "OpEnqueueKernel",
+        "OpGetKernelNDrangeSubGroupCount",
+        "OpGetKernelNDrangeMaxSubGroupSize",
+        "OpGetKernelWorkGroupSize",
+        "OpGetKernelPreferredWorkGroupSizeMultiple"
+      ) ++
+      breaks("Queue", 2, "%one", "OpEnqueueMarker", "OpEnqueueKernel") ++
+      breaks("NDRange", 4, "%one", "OpEnqueueKernel") ++
+      breaks("NDRange", 2, "%one", "OpGetKernelNDrangeSubGroupCount", "OpGetKernelNDrangeMaxSubGroupSize") ++
+      breaks("Param", 9, "%one", "OpEnqueueKernel") ++
+      breaks(
+        "Param",
+        4,
+        "%one",
+        "OpGetKernelNDrangeSubGroupCount",
+        "OpGetKernelNDrangeMaxSubGroupSize",
+        "OpGetKernelLocalSizeForSubgroupCount"
+      ) ++
+      breaks(
+        "Param",
+        3,
+        "%one",
+        "OpGetKernelWorkGroupSize",
+        "OpGetKernelPreferredWorkGroupSizeMultiple",
+        "OpGetKernelMaxNumSubgroups"
+      ) ++
+      breaks("IdResultType", 0, "%int", "OpCreateUserEvent", "OpIsValidEvent", "OpGetDefaultQueue")
 
   val owned: Set[String] = Set(
     "OpTypeArray.Length",
@@ -173,7 +215,13 @@ object CoreRuleCases {
     "OpPtrDiff.Operand1",
     "OpPtrDiff.Operand2",
     "OpSizeOf.Pointer"
-  ) ++ breaks.flatMap(_.expected) ++ Set("OpExecutionMode.Mode", "OpExecutionModeId.Mode")
+  ) ++ breaks.flatMap(_.expected) ++ Set(
+    "OpExecutionMode.Mode",
+    "OpExecutionModeId.Mode",
+    "OpBuildNDRange.IdResultType.Struct",
+    "OpBuildNDRange.IdResultType.Dimensions",
+    "OpBuildNDRange.IdResultType.WorkSizes"
+  )
 }
 
 class CoreRuleCoverageSuite extends Suite {
@@ -304,6 +352,7 @@ class CoreRuleCoverageSuite extends Suite {
         |%queue = OpTypeQueue
         |%qptr = OpTypePointer Private %queue
         |%qvar = OpVariable %qptr Private
+        |%qval = OpUndef %queue
         |%event = OpTypeDeviceEvent
         |%evptr = OpTypePointer Private %event
         |%evvar = OpVariable %evptr Private
@@ -311,11 +360,17 @@ class CoreRuleCoverageSuite extends Suite {
         |%char = OpTypeInt 8 0
         |%cwchar = OpTypePointer CrossWorkgroup %char
         |%cwcharval = OpUndef %cwchar
-        |%nd = OpTypeStruct %int
+        |%three = OpConstant %int 3
+        |%garr = OpTypeArray %int %three
+        |%nd = OpTypeStruct %int %garr %garr %garr
         |%ndval = OpUndef %nd
+        |%ndfloat = OpTypeStruct %float %garr %garr %garr
+        |%ndshort = OpTypeStruct %int %int %garr %garr
         |%cwptr = OpTypePointer CrossWorkgroup %int
         |%cwval = OpUndef %cwptr
-        |%kern = OpFunction %void None %fn
+        |%kfn = OpTypeFunction %void %cwchar
+        |%kern = OpFunction %void None %kfn
+        |%kparam = OpFunctionParameter %cwchar
         |%klabel = OpLabel
         |OpReturn
         |OpFunctionEnd
@@ -327,7 +382,16 @@ class CoreRuleCoverageSuite extends Suite {
 
   private val subgroupBase =
     base +
-      """%main = OpFunction %void None %fn
+      """%char = OpTypeInt 8 0
+        |%cwchar = OpTypePointer CrossWorkgroup %char
+        |%cwcharval = OpUndef %cwchar
+        |%kfn = OpTypeFunction %void %cwchar
+        |%kern = OpFunction %void None %kfn
+        |%kparam = OpFunctionParameter %cwchar
+        |%klabel = OpLabel
+        |OpReturn
+        |OpFunctionEnd
+        |%main = OpFunction %void None %fn
         |%entry = OpLabel
         |""".stripMargin
 
@@ -447,8 +511,10 @@ class CoreRuleCoverageSuite extends Suite {
       Witness(pipeBase, "OpIsValidReserveId", Vector("%bool", "%b", "%rid"), ""),
     "OpCreatePipeFromPipeStorage" ->
       Witness(pipeBase, "OpCreatePipeFromPipeStorage", Vector("%pipe", "%p", "%psloaded"), ""),
+    "OpConstantPipeStorage" ->
+      Witness(pipeBase, "OpConstantPipeStorage", Vector("%pst", "%ps", "1", "1", "1"), ""),
     "OpEnqueueMarker" ->
-      Witness(deviceBase, "OpEnqueueMarker", Vector("%int", "%r", "%qvar", "%one", "%evvar", "%evvar"), deviceTail),
+      Witness(deviceBase, "OpEnqueueMarker", Vector("%int", "%r", "%qval", "%one", "%evvar", "%evvar"), deviceTail),
     "OpEnqueueKernel" ->
       Witness(
         deviceBase,
@@ -456,14 +522,14 @@ class CoreRuleCoverageSuite extends Suite {
         Vector(
           "%int",
           "%r",
-          "%qvar",
+          "%qval",
           "%one",
           "%ndval",
           "%one",
           "%evvar",
           "%evvar",
           "%kern",
-          "%evvar",
+          "%cwcharval",
           "%one",
           "%one",
           "%one"
@@ -474,28 +540,28 @@ class CoreRuleCoverageSuite extends Suite {
       Witness(
         deviceBase,
         "OpGetKernelNDrangeSubGroupCount",
-        Vector("%int", "%r", "%ndval", "%kern", "%evvar", "%one", "%one"),
+        Vector("%int", "%r", "%ndval", "%kern", "%cwcharval", "%one", "%one"),
         deviceTail
       ),
     "OpGetKernelNDrangeMaxSubGroupSize" ->
       Witness(
         deviceBase,
         "OpGetKernelNDrangeMaxSubGroupSize",
-        Vector("%int", "%r", "%ndval", "%kern", "%evvar", "%one", "%one"),
+        Vector("%int", "%r", "%ndval", "%kern", "%cwcharval", "%one", "%one"),
         deviceTail
       ),
     "OpGetKernelWorkGroupSize" ->
       Witness(
         deviceBase,
         "OpGetKernelWorkGroupSize",
-        Vector("%int", "%r", "%kern", "%evvar", "%one", "%one"),
+        Vector("%int", "%r", "%kern", "%cwcharval", "%one", "%one"),
         deviceTail
       ),
     "OpGetKernelPreferredWorkGroupSizeMultiple" ->
       Witness(
         deviceBase,
         "OpGetKernelPreferredWorkGroupSizeMultiple",
-        Vector("%int", "%r", "%kern", "%evvar", "%one", "%one"),
+        Vector("%int", "%r", "%kern", "%cwcharval", "%one", "%one"),
         deviceTail
       ),
     "OpSetUserEventStatus" ->
@@ -510,16 +576,20 @@ class CoreRuleCoverageSuite extends Suite {
       Witness(
         subgroupBase,
         "OpGetKernelLocalSizeForSubgroupCount",
-        Vector("%int", "%r", "%one", "%kern", "%one", "%one", "%one"),
+        Vector("%int", "%r", "%one", "%kern", "%cwcharval", "%one", "%one"),
         subgroupTail
       ),
     "OpGetKernelMaxNumSubgroups" ->
       Witness(
         subgroupBase,
         "OpGetKernelMaxNumSubgroups",
-        Vector("%int", "%r", "%kern", "%one", "%one", "%one"),
+        Vector("%int", "%r", "%kern", "%cwcharval", "%one", "%one"),
         subgroupTail
       ),
+    "OpCreateUserEvent" ->
+      Witness(deviceBase, "OpCreateUserEvent", Vector("%event", "%ev"), deviceTail),
+    "OpGetDefaultQueue" ->
+      Witness(deviceBase, "OpGetDefaultQueue", Vector("%queue", "%q"), deviceTail),
     "OpArrayLength" ->
       Witness(shaderBase, "OpArrayLength", Vector("%int", "%r", "%ptrval", "0"), shaderTail),
     "OpDPdx"   -> Witness(shaderBase, "OpDPdx", Vector("%float", "%r", "%fval"), shaderTail),
@@ -595,7 +665,10 @@ class CoreRuleCoverageSuite extends Suite {
       "OpExecutionModeId",
       Vector(1 -> "LocalSize", 2 -> "1", 3 -> "1", 4 -> "1"),
       Vector("OpExecutionModeId.Mode")
-    )
+    ),
+    new Case("OpBuildNDRange.IdResultType.Struct", "OpBuildNDRange", 0, "%int"),
+    new Case("OpBuildNDRange.IdResultType.Dimensions", "OpBuildNDRange", 0, "%ndfloat"),
+    new Case("OpBuildNDRange.IdResultType.WorkSizes", "OpBuildNDRange", 0, "%ndshort")
   ) ++ CoreRuleCases.breaks.map(b => new Case(b.opcode, Vector(b.index -> b.value), b.expected))
 
   test("every core rule has a valid module and a module that breaks it") {

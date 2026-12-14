@@ -83,6 +83,17 @@ object SPIRVRulesCorePipes {
 
   private val unsignedIntegerResultOpcodes = Vector("OpGetNumPipePackets", "OpGetMaxPipePackets")
 
+  private val reserveIdResultOpcodes = Vector(
+    "OpReserveReadPipePackets",
+    "OpReserveWritePipePackets",
+    "OpGroupReserveReadPipePackets",
+    "OpGroupReserveWritePipePackets"
+  )
+
+  private val reserveIdResultQuote   = "Result Type must be an OpTypeReserveId."
+  private val pipeStorageResultQuote = "Result Type must be OpTypePipeStorage."
+  private val pipeResultQuote        = "Result Type must be OpTypePipe."
+
   private val pointerOpcodes = Vector("OpReadPipe", "OpWritePipe", "OpReservedReadPipe", "OpReservedWritePipe")
 
   private val packetOpcodes = Vector(
@@ -114,6 +125,28 @@ object SPIRVRulesCorePipes {
             "IdResultType",
             Predicate.TypeOf(Vector(TypeClass.Bool)),
             "Result Type must be a Boolean type."
+          )
+        ) ++
+        reserveIdResultOpcodes.map(opcode =>
+          rule(
+            opcode,
+            "IdResultType",
+            Predicate.TypeOf(Vector(TypeClass.Opaque("OpTypeReserveId"))),
+            reserveIdResultQuote
+          )
+        ) ++
+        Vector(
+          rule(
+            "OpConstantPipeStorage",
+            "IdResultType",
+            Predicate.TypeOf(Vector(TypeClass.Opaque("OpTypePipeStorage"))),
+            pipeStorageResultQuote
+          ),
+          rule(
+            "OpCreatePipeFromPipeStorage",
+            "IdResultType",
+            Predicate.TypeOf(Vector(TypeClass.Opaque("OpTypePipe"))),
+            pipeResultQuote
           )
         ) ++
         pointerOpcodes.map(opcode => rule(opcode, "Pointer", genericPointer, genericPointerQuote)) ++
