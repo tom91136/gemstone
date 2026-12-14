@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -13,6 +14,7 @@
 #include <gemstone/test_support.hpp>
 #include <gemstone_texture_layout.hpp>
 
+#include "../../generated/rpc/gemstone_execution_rpc.hpp"
 #include "../../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
 
@@ -946,4 +948,29 @@ TEST_CASE("the runtime creates texture objects over mipmapped arrays", "[cuda][t
   CHECK(gotTexture.mipmapFilterMode == cudaFilterModeLinear);
   CHECK(cudaDestroyTextureObject(handle) == cudaSuccess);
   CHECK(cuMipmappedArrayDestroy(driverArray) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a destroyed texture object stays live until queued work runs", "[cuda][texture]") {
+  setup();
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  auto *array = makeArray(CU_AD_FORMAT_FLOAT, 1, 4, 4);
+  const auto resource = arrayResource(array);
+  CUDA_TEXTURE_DESC texture{};
+  for (auto &mode : texture.addressMode)
+    mode = CU_TR_ADDRESS_MODE_CLAMP;
+  texture.filterMode = CU_TR_FILTER_MODE_POINT;
+  CUtexObject object = 0;
+  REQUIRE(cuTexObjectCreate(&object, &resource, &texture, nullptr) == CUDA_SUCCESS);
+  CUdeviceptr pointer = 0;
+  REQUIRE(cuMemAlloc_v2(&pointer, 16) == CUDA_SUCCESS);
+  const uint32_t word = 0x3f800000;
+  fixture.stallNext(gemstone::execution::operation::WriteAllocation, std::chrono::milliseconds(2000), std::chrono::milliseconds(2000),
+                    true);
+  REQUIRE(cuMemcpyHtoDAsync_v2(pointer, &word, sizeof word, nullptr) == CUDA_SUCCESS);
+  REQUIRE(cuTexObjectDestroy(object) == CUDA_SUCCESS);
+  fixture.checkAllocationWord(table(), (object * layout::Table::EntryBytes) + layout::Field::Pitch, 16);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
+  fixture.checkAllocationWord(table(), (object * layout::Table::EntryBytes) + layout::Field::Pitch, 0);
+  REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+  REQUIRE(cuArrayDestroy(array) == CUDA_SUCCESS);
 }

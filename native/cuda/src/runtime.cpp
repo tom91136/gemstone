@@ -6040,6 +6040,7 @@ using Entry = std::array<unsigned char, layout::Table::EntryBytes>;
 
 std::mutex mutex;
 std::map<uint32_t, Slot> slots;
+std::set<uint32_t> retiring;
 std::optional<uint64_t> tableAllocation;
 std::optional<uint64_t> keplerAllocation;
 
@@ -6260,6 +6261,15 @@ CUresult writeEntry(uint32_t index, const Entry &entry) {
   return upload(binding, entry.data(), entry.size()) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
 }
 
+CUresult clearEntry(uint32_t index, bool kepler) {
+  if (!kepler) return writeEntry(index, Entry{});
+  if (!keplerAllocation) return CUDA_ERROR_UNKNOWN;
+  const KeplerRecord record{};
+  const PointerBinding binding{
+      .allocation = *keplerAllocation, .offset = static_cast<uint64_t>(index * layout::Kepler::Bytes), .remaining = record.size()};
+  return upload(binding, record.data(), record.size()) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
+}
+
 CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE_DESC *resource, const CUDA_TEXTURE_DESC *texture,
                 const CUDA_RESOURCE_VIEW_DESC *view) {
   if (!handle || !resource || (object == layout::Object::Texture && !texture)) return CUDA_ERROR_INVALID_VALUE;
@@ -6280,7 +6290,7 @@ CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE
     if (!tableAllocation) return CUDA_ERROR_UNKNOWN;
   }
   uint32_t index = 1;
-  for (auto it = slots.begin(); it != slots.end() && it->first == index; ++it)
+  while (slots.contains(index) || retiring.contains(index))
     ++index;
   if (index >= layout::Table::Entries) return CUDA_ERROR_OUT_OF_MEMORY;
   const bool kepler = object == layout::Object::Surface && keplerDevice();
@@ -6313,21 +6323,40 @@ CUresult create(uint32_t object, unsigned long long *handle, const CUDA_RESOURCE
 }
 
 CUresult destroy(uint32_t object, unsigned long long handle) {
-  std::scoped_lock const lock{mutex};
-  const auto found = slots.find(slotIndex(handle));
-  if (found == slots.end() || found->second.object != object) return CUDA_SUCCESS;
-  if (handle >= layout::KeplerTable::BaseAddress) {
-    if (!keplerAllocation) return CUDA_ERROR_UNKNOWN;
-    const KeplerRecord record{};
-    const PointerBinding binding{
-        .allocation = *keplerAllocation, .offset = static_cast<uint64_t>(found->first * layout::Kepler::Bytes), .remaining = record.size()};
-    if (!upload(binding, record.data(), record.size())) return CUDA_ERROR_UNKNOWN;
-  } else if (const auto status = writeEntry(found->first, Entry{}); status != CUDA_SUCCESS) {
-    return status;
+  const uint32_t index = slotIndex(handle);
+  const bool kepler = handle >= layout::KeplerTable::BaseAddress;
+  const auto reached = commands().snapshotAll();
+  const bool queued = reached && !commands().ready(reached);
+  Slot slot{};
+  {
+    std::scoped_lock const lock{mutex};
+    const auto found = slots.find(index);
+    if (found == slots.end() || found->second.object != object) return CUDA_SUCCESS;
+    if (kepler && !keplerAllocation) return CUDA_ERROR_UNKNOWN;
+    slot = found->second;
+    slots.erase(found);
+    if (queued) {
+      retiring.insert(index);
+    } else {
+      const auto status = clearEntry(index, kepler);
+      if (status != CUDA_SUCCESS) {
+        slots.emplace(index, slot);
+        return status;
+      }
+    }
   }
-  const auto levelTable = found->second.levelTable;
-  slots.erase(found);
-  return levelTable ? cuMemFree_v2(levelTable) : CUDA_SUCCESS;
+  const auto levelTable = slot.levelTable;
+  if (!queued) return levelTable ? cuMemFree_v2(levelTable) : CUDA_SUCCESS;
+  return enqueueCommand(nullptr, Kind::Work, [index, kepler, levelTable] {
+    CUresult status = CUDA_SUCCESS;
+    {
+      std::scoped_lock const lock{mutex};
+      status = clearEntry(index, kepler);
+      retiring.erase(index);
+    }
+    if (levelTable) (void)cuMemFree_v2(levelTable);
+    return static_cast<int32_t>(status);
+  });
 }
 
 template <class Read> CUresult query(uint32_t object, unsigned long long handle, Read read) {
