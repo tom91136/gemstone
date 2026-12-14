@@ -145,7 +145,9 @@ size_t allocationGranularity() {
 }
 
 uintptr_t reserveAny(size_t size) {
-  void *const found = VirtualAlloc(nullptr, size, MEM_RESERVE, PAGE_NOACCESS);
+  const auto granularity = allocationGranularity();
+  const auto rounded = (size + granularity - 1) / granularity * granularity;
+  void *const found = VirtualAlloc(nullptr, rounded, MEM_RESERVE, PAGE_NOACCESS);
   return found ? reinterpret_cast<uintptr_t>(found) : 0;
 }
 
