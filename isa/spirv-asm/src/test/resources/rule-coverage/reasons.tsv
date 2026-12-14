@@ -63,7 +63,7 @@ extension:SPV_KHR_quad_control	*	operand type rules are not transcribed yet
 extension:SPV_KHR_ray_query	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_KHR_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_KHR_ray_tracing_position_fetch	*	the VM does not model ray tracing, so no operand rule applies
-extension:SPV_KHR_shader_ballot	*	operand type rules are not transcribed yet
+extension:SPV_KHR_shader_ballot	*	SPV_KHR_shader_ballot rev 11, OpSubgroupReadInvocationKHR: the extension states no type rule for Index
 extension:SPV_KHR_subgroup_vote	*	operand type rules are not transcribed yet
 extension:SPV_KHR_uniform_group_instructions	*	operand type rules are not transcribed yet
 extension:SPV_KHR_untyped_pointers	*	the plan's V3b list records the untyped pointer rules still to transcribe

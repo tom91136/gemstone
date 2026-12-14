@@ -1366,7 +1366,13 @@ class RuleCoverageSuite extends Suite {
         "OpGroupNonUniformRotateKHR",
         Vector("%int", "%r", "%subgroup", "%one", "%one", "%one"),
         functionTail
-      )
+      ),
+    "OpSubgroupBallotKHR" ->
+      Witness(l2Head, "OpSubgroupBallotKHR", Vector("%ivec4", "%r", "%yes"), functionTail),
+    "OpSubgroupFirstInvocationKHR" ->
+      Witness(l2Head, "OpSubgroupFirstInvocationKHR", Vector("%int", "%r", "%one"), functionTail),
+    "OpSubgroupReadInvocationKHR" ->
+      Witness(l2Head, "OpSubgroupReadInvocationKHR", Vector("%int", "%r", "%one", "%one"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -2713,7 +2719,21 @@ class RuleCoverageSuite extends Suite {
       Case("OpGroupNonUniformRotateKHR.Value", "OpGroupNonUniformRotateKHR", 3, "%fval"),
       Case("OpGroupNonUniformRotateKHR.Delta", "OpGroupNonUniformRotateKHR", 4, "%fval"),
       Case("OpGroupNonUniformRotateKHR.ClusterSize.Type", "OpGroupNonUniformRotateKHR", 5, "%fval"),
-      Case("OpGroupNonUniformRotateKHR.ClusterSize.Constant", "OpGroupNonUniformRotateKHR", 5, "%undefInt")
+      Case("OpGroupNonUniformRotateKHR.ClusterSize.Constant", "OpGroupNonUniformRotateKHR", 5, "%undefInt"),
+      Case("OpSubgroupBallotKHR", Vector(0 -> "%int"), Vector("OpSubgroupBallotKHR.IdResultType")),
+      Case("OpSubgroupBallotKHR", Vector(2 -> "%one"), Vector("OpSubgroupBallotKHR.Predicate")),
+      Case(
+        "OpSubgroupFirstInvocationKHR",
+        Vector(0 -> "%long"),
+        Vector("OpSubgroupFirstInvocationKHR.IdResultType", "OpSubgroupFirstInvocationKHR.Value")
+      ),
+      Case("OpSubgroupFirstInvocationKHR", Vector(2 -> "%fval"), Vector("OpSubgroupFirstInvocationKHR.Value")),
+      Case(
+        "OpSubgroupReadInvocationKHR",
+        Vector(0 -> "%long"),
+        Vector("OpSubgroupReadInvocationKHR.IdResultType", "OpSubgroupReadInvocationKHR.Value")
+      ),
+      Case("OpSubgroupReadInvocationKHR", Vector(2 -> "%fval"), Vector("OpSubgroupReadInvocationKHR.Value"))
     )
   }
 
