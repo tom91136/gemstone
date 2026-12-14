@@ -223,24 +223,28 @@ RUN for attempt in 1 2 3 4 5 6 7 8; do \
     && echo "${LLVM_TOOLS_SOURCE_SHA256}  /tmp/llvm-src.tar.xz" | sha256sum --check --strict \
     && mkdir /tmp/llvm-src \
     && tar -xJf /tmp/llvm-src.tar.xz --strip-components=1 -C /tmp/llvm-src \
-    && rm /tmp/llvm-src.tar.xz \
-    && cmake -S /tmp/llvm-src/runtimes -B /tmp/runtimes-build -G Ninja \
-       -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/libcxx \
-       -DCMAKE_C_COMPILER=/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/llvm/bin/clang++ \
-       -DCMAKE_C_COMPILER_TARGET=${GNU_TRIPLE} -DCMAKE_CXX_COMPILER_TARGET=${GNU_TRIPLE} \
-       -DCMAKE_SYSROOT=/opt/sysroot -DCMAKE_AR=/opt/llvm/bin/llvm-ar -DCMAKE_RANLIB=/opt/llvm/bin/llvm-ranlib \
-       -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DLLVM_USE_LINKER=lld -DLLVM_INCLUDE_TESTS=OFF \
-       -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi;libunwind" \
-       -DLIBCXX_ENABLE_SHARED=OFF -DLIBCXX_ENABLE_STATIC=ON \
-       -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON -DLIBCXX_HERMETIC_STATIC_LIBRARY=ON \
-       -DLIBCXX_CXX_ABI=libcxxabi -DLIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY=ON \
-       -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_DOCS=OFF \
-       -DLIBCXXABI_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_STATIC=ON \
-       -DLIBCXXABI_USE_LLVM_UNWINDER=ON -DLIBCXXABI_ENABLE_STATIC_UNWINDER=ON \
-       -DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_STATIC_LIBRARY=ON \
-       -DLIBUNWIND_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_STATIC=ON -DLIBUNWIND_INCLUDE_DOCS=OFF \
+    && rm /tmp/llvm-src.tar.xz
+RUN flags="-DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_COMPILER=/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/llvm/bin/clang++ \
+      -DCMAKE_C_COMPILER_TARGET=$GNU_TRIPLE -DCMAKE_CXX_COMPILER_TARGET=$GNU_TRIPLE \
+      -DCMAKE_SYSROOT=/opt/sysroot -DCMAKE_AR=/opt/llvm/bin/llvm-ar -DCMAKE_RANLIB=/opt/llvm/bin/llvm-ranlib \
+      -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DLLVM_USE_LINKER=lld -DLLVM_INCLUDE_TESTS=OFF \
+      -DLLVM_ENABLE_RUNTIMES=libcxx;libcxxabi;libunwind \
+      -DLIBCXX_ENABLE_SHARED=OFF -DLIBCXX_ENABLE_STATIC=ON \
+      -DLIBCXX_ENABLE_STATIC_ABI_LIBRARY=ON -DLIBCXX_HERMETIC_STATIC_LIBRARY=ON \
+      -DLIBCXX_CXX_ABI=libcxxabi -DLIBCXX_STATICALLY_LINK_ABI_IN_STATIC_LIBRARY=ON \
+      -DLIBCXX_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_DOCS=OFF \
+      -DLIBCXXABI_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_STATIC=ON \
+      -DLIBCXXABI_USE_LLVM_UNWINDER=ON -DLIBCXXABI_ENABLE_STATIC_UNWINDER=ON \
+      -DLIBCXXABI_STATICALLY_LINK_UNWINDER_IN_STATIC_LIBRARY=ON \
+      -DLIBUNWIND_ENABLE_SHARED=OFF -DLIBUNWIND_ENABLE_STATIC=ON -DLIBUNWIND_INCLUDE_DOCS=OFF" \
+    && cmake -S /tmp/llvm-src/runtimes -B /tmp/runtimes-build -G Ninja $flags -DCMAKE_INSTALL_PREFIX=/opt/libcxx \
     && ninja -C /tmp/runtimes-build -j16 install \
-    && rm -rf /tmp/llvm-src /tmp/runtimes-build
+    && rm -rf /tmp/runtimes-build \
+    && cmake -S /tmp/llvm-src/runtimes -B /tmp/runtimes-asan -G Ninja $flags \
+       -DLLVM_USE_SANITIZER=Address -DCMAKE_INSTALL_PREFIX=/opt/libcxx-asan \
+    && ninja -C /tmp/runtimes-asan -j16 install \
+    && rm -rf /tmp/llvm-src /tmp/runtimes-asan
 
 FROM native-toolchain-base AS native-toolchain-x86_64
 COPY --from=oneapi-opencl-compiler /opt/intel/oneapi/compiler/latest/bin/compiler/clang /opt/intel/oneapi/compiler/latest/bin/compiler/clang

@@ -1,3 +1,4 @@
+set(GEMSTONE_LIBCXX_DIR /opt/libcxx-asan)
 include("${CMAKE_CURRENT_LIST_DIR}/linux-x86_64-libcxx.cmake")
 
 set(_gemstone_sanitizer_flags
