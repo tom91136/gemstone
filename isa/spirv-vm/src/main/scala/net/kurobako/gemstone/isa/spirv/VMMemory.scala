@@ -43,11 +43,12 @@ private object VMMemory {
       stride: Long
   )
 
-  private inline val ApertureShift = AddressLayout.SpirvApertureShift.toInt
-  private inline val OffsetMask    = (1L << ApertureShift) - 1L
-  private inline val Alignment     = 16
-  inline val GlobalAperture        = AddressLayout.SpirvGlobalAperture
-  inline val WorkgroupAperture     = AddressLayout.SpirvWorkgroupAperture
+  private inline val ApertureShift       = AddressLayout.SpirvApertureShift.toInt
+  private inline val OffsetMask          = (1L << ApertureShift) - 1L
+  private inline val WorkgroupOffsetMask = 0xffffffffL
+  private inline val Alignment           = 16
+  inline val GlobalAperture              = AddressLayout.SpirvGlobalAperture
+  inline val WorkgroupAperture           = AddressLayout.SpirvWorkgroupAperture
 
   private inline val AcquireSemantics              = 0x2L
   private inline val ReleaseSemantics              = 0x4L
@@ -64,7 +65,10 @@ private object VMMemory {
 
   def aperture(address: Long): Long = address >>> ApertureShift
 
-  def offsetOf(address: Long): Long >= 0 = (address & OffsetMask).unsafe[Long >= 0]
+  private def apertureOffset(address: Long): Long =
+    if (aperture(address) == WorkgroupAperture) address & WorkgroupOffsetMask else address & OffsetMask
+
+  def offsetOf(address: Long): Long >= 0 = apertureOffset(address).unsafe[Long >= 0]
 
   /** The storage class an address belongs to, as generic casts observe it. */
   def storageClassOf(address: Long): Int = aperture(address) match {
@@ -377,9 +381,8 @@ private object VMMemory {
 
     /** The byte offset of `size` bytes at `address` within `bytes`, or -1 when they do not fit. */
     private def offsetIn(bytes: Array[Byte], address: Long, size: Int): Int = {
-      val offset =
-        if (aperture(address) == WorkgroupAperture) address & 0xffffffffL else address & OffsetMask
-      val limit = extent(bytes, address)
+      val offset = apertureOffset(address)
+      val limit  = extent(bytes, address)
       if (offset <= limit && size.toLong <= limit - offset) offset.toInt else -1
     }
 

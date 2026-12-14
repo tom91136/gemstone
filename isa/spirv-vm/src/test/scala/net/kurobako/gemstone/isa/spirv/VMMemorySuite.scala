@@ -6,9 +6,12 @@ import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
+import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
 import net.kurobako.gemstone.vm.*
+import net.kurobako.gemstone.vm.LaunchGeometry.*
+import scala.collection.mutable
 
 class VMMemorySuite extends Suite {
   private def storage(memory: AddressSpace, globals: Array[Byte] = Array.emptyByteArray): VMMemory.Storage =
@@ -105,5 +108,142 @@ class VMMemorySuite extends Suite {
     """
     assertEquals(run(module, "wrapping", memory, Vec(buffer(out))), Right(()))
     assertEquals(words(memory, out, 0, 1), Vec(7L))
+  }
+
+  private def workgroup(lanes: Int, body: String): Module = spv"""
+    ${openCLWith("OpCapability GenericPointer")}
+    OpEntryPoint Kernel %main "wrapping" %builtin
+    OpExecutionMode %main LocalSize $lanes 1 1
+    OpDecorate %builtin BuiltIn LocalInvocationId
+    %void = OpTypeVoid
+    %uint = OpTypeInt 32 0
+    %ulong = OpTypeInt 64 0
+    %bool = OpTypeBool
+    %id_vector = OpTypeVector %ulong 3
+    %id_vector_ptr = OpTypePointer Input %id_vector
+    %uint_ptr = OpTypePointer CrossWorkgroup %uint
+    %shared_ptr = OpTypePointer Workgroup %uint
+    %generic_ptr = OpTypePointer Generic %uint
+    %uint_0 = OpConstant %uint 0
+    %uint_1 = OpConstant %uint 1
+    %uint_2 = OpConstant %uint 2
+    %uint_3 = OpConstant %uint 3
+    %uint_7 = OpConstant %uint 7
+    %uint_9 = OpConstant %uint 9
+    %uint_4294967294 = OpConstant %uint 4294967294
+    %tile_t = OpTypeArray %uint %uint_3
+    %tile_ptr = OpTypePointer Workgroup %tile_t
+    %fn = OpTypeFunction %void %uint_ptr
+    %tile = OpVariable %tile_ptr Workgroup
+    %builtin = OpVariable %id_vector_ptr Input
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %uint_ptr
+    %entry = OpLabel
+    %ids = OpLoad %id_vector %builtin
+    %wide = OpCompositeExtract %ulong %ids 0
+    %lane = OpUConvert %uint %wide
+    %first = OpAccessChain %shared_ptr %tile %uint_0
+    %base = OpAccessChain %shared_ptr %tile %uint_2
+    %generic_base = OpPtrCastToGeneric %generic_ptr %base
+    %index = OpUConvert %ulong %uint_4294967294
+    %target = OpPtrAccessChain %generic_ptr %generic_base %index
+    $body
+    OpFunctionEnd
+  """
+
+  private def launch(
+      module: Module,
+      memory: AddressSpace,
+      out: AllocationId,
+      local: Dimensions,
+      control: TaskControl,
+      strict: Boolean = false
+  ): Either[Fault, Unit] =
+    load(module, strict = strict).flatMap(program =>
+      execute(program, task("wrapping", Vec(buffer(out)), local = local), memory, control)
+    )
+
+  test("a wrapped workgroup store races with a direct store to the same element") {
+    val memory  = RegionMemory()
+    val out     = memory.allocate(4L)
+    val checked = RaceMonitor(_ => Right(()))
+    val module  = workgroup(
+      2,
+      """
+      %is_first = OpIEqual %bool %lane %uint_0
+      OpSelectionMerge %merge None
+      OpBranchConditional %is_first %direct %wrapped
+      %direct = OpLabel
+      OpStore %first %uint_7
+      OpBranch %merge
+      %wrapped = OpLabel
+      OpStore %target %uint_9
+      OpBranch %merge
+      %merge = OpLabel
+      OpReturn
+    """
+    )
+    assertEquals(launch(module, memory, out, testDimensions(2), TaskControl(races = Some(checked))), Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+    assertEquals(checked.reports.map(_.offset), Vector(0L))
+  }
+
+  test("a wrapped workgroup store initialises the element it writes") {
+    val memory  = RegionMemory()
+    val out     = memory.allocate(8L)
+    val checked = StrictMonitor(_ => Right(()))
+    val module  = workgroup(
+      1,
+      """
+      OpStore %target %uint_9
+      %direct_value = OpLoad %uint %first
+      OpStore %out %direct_value
+      OpStore %first %uint_7
+      %wrapped_value = OpLoad %uint %target
+      %second = OpPtrAccessChain %uint_ptr %out %uint_1
+      OpStore %second %wrapped_value
+      OpReturn
+    """
+    )
+    assertEquals(
+      launch(module, memory, out, testDimensions(1), TaskControl(strict = Some(checked)), strict = true),
+      Right(())
+    )
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+    assertEquals(words(memory, out, 0, 2), Vec(9L, 7L))
+  }
+
+  private class Recording extends LaunchObserver {
+    val addresses: mutable.ArrayBuffer[(Space, Long)] = mutable.ArrayBuffer.empty
+
+    def instruction(at: Fault.Location, state: ArchitecturalState): Either[Fault, Unit] = Right(())
+
+    override def access(
+        lane: Int >= 0,
+        space: Space,
+        kind: LaunchObserver.AccessKind,
+        address: Long,
+        bytes: Int >= 0,
+        scalar: Boolean
+    ): Unit = {
+      val _ = addresses += space -> address
+    }
+  }
+
+  test("an observer sees a wrapped workgroup access at the wrapped address") {
+    val memory   = RegionMemory()
+    val out      = memory.allocate(4L)
+    val observer = Recording()
+    assertEquals(
+      launch(
+        workgroup(1, "OpStore %target %uint_9\nOpReturn"),
+        memory,
+        out,
+        testDimensions(1),
+        TaskControl(observer = Some(observer))
+      ),
+      Right(())
+    )
+    assertEquals(observer.addresses.toVector, Vector(Space.Shared -> 0L))
   }
 }
