@@ -11,9 +11,13 @@ import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.isa.nvidia.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.isa.ptx as PTX
+import net.kurobako.gemstone.isa.sass.*
+import net.kurobako.gemstone.isa.sass.Instruction as SASSInstruction
 import net.kurobako.gemstone.isa.sass.asm.*
+import net.kurobako.gemstone.profile.Architecture
 import net.kurobako.gemstone.vm.*
 import net.kurobako.gemstone.vm.LaunchGeometry.*
+import scala.collection.mutable
 
 /** Equivalent PTX and encoded SASS kernels exercise divergent branches, predicate guards, loops and memory. Profiling
   * records the first launch only.
@@ -41,7 +45,7 @@ object NVIDIAControlFlowBenchmark {
     workers
   ).mapN(Options(_, _, _, _, _, _)).map(options => launch => run(options, launch))
 
-  // The SM80 launch parameter bank starts at 0x160: pointer, rounds, then lane count.
+  // The launch parameter bank starts at 0x160: pointer, rounds, then lane count.
   private val parameterBase: Int >= 0 = 0x160
   private val sass                    = s"""MOV R20, 0;
     S2R R0, SR_TID.X;
@@ -74,13 +78,19 @@ object NVIDIAControlFlowBenchmark {
     @P2 BRA loop;
     EXIT;"""
 
-  private def sassKernel(): VMIR.Kernel = {
-    val target  = Target.parse("SM80").fold(error => throw IllegalArgumentException(error), identity)
+  private def sassKernel(architecture: Option[Architecture]): VMIR.Kernel = {
+    val target = architecture match {
+      case None => throw IllegalArgumentException("--isa sass needs a SASS target, and --architecture selects one")
+      case Some(value) =>
+        Target.parse(value.name).fold(
+          error =>
+            throw IllegalArgumentException(s"nvidia-control-flow --isa sass cannot build for ${value.name}: $error"),
+          identity
+        )
+    }
     val program = Parser.parseProgram(sass).fold(error => throw IllegalArgumentException(error.toString), identity)
     val bytes   =
       Assembler(target).encode(program).fold(error => throw IllegalArgumentException(error.toString), identity)
-    val decoded =
-      CodeSection.decode(bytes.toArray, target).fold(error => throw IllegalArgumentException(error), identity)
     val entry = Cubin.Kernel(
       name = "control",
       section = 0,
@@ -112,15 +122,43 @@ object NVIDIAControlFlowBenchmark {
     )
     val module =
       Cubin.Module(sm = target.sm, sections = Vec(section, constants), kernels = Vec(entry), globals = Vec.empty)
-    VMCompiler.compile(module, entry, Vec(DecodedFunction("control", decoded.instructions)))
+    val text: SASSInstruction => Option[String] = instruction => Printer.print(instruction).toOption
+    VMCompiler.compile(module, entry, Vec(DecodedFunction("control", scheduled(module, entry, text))), text = text)
       .map(_.kernel)
       .fold(error => throw IllegalArgumentException(error), identity)
+  }
+
+  private def scheduled(
+      module: Cubin.Module,
+      entry: Cubin.Kernel,
+      text: SASSInstruction => Option[String]
+  ): Vec[DecodedInstruction] = {
+    val loaded = LoadedProgram(module, Map.empty, Workgroups.Sequential, text)
+    try {
+      val (graph, uses, instructions) =
+        loaded.staticCode(entry.name).fold(error => throw IllegalArgumentException(error.message.raw), identity)
+      val table = ControlWords.tables.getOrElse(
+        s"sm_${module.sm}",
+        throw IllegalArgumentException(s"no control word table for sm_${module.sm}")
+      )
+      val schedules = mutable.HashMap.empty[Int, Scheduling]
+      ControlWords.paths(graph, uses, instructions).foreach { path =>
+        val words = ControlWords.regenerate(table, path).fold(
+          error => throw IllegalArgumentException(error),
+          identity
+        )
+        words.zipWithIndex.foreach((scheduling, index) => schedules(path.first + index) = scheduling)
+      }
+      instructions.zipWithIndex.map((instruction, index) =>
+        instruction.copy(scheduling = schedules.get(index).orElse(instruction.scheduling))
+      )
+    } finally loaded.close()
   }
 
   private def run(options: Options, launch: LaunchControl): BenchmarkSample = {
     val kernel = options.isa match {
       case ISA.PTX  => PTX.PTXControlFlowFixture.compile()
-      case ISA.SASS => sassKernel()
+      case ISA.SASS => sassKernel(launch.architecture)
     }
     val geometry = LaunchGeometry.forLaunch(Dimensions(options.lanes, 1, 1), Dimensions(options.groups, 1, 1))
       .fold(error => throw IllegalArgumentException(error), identity)

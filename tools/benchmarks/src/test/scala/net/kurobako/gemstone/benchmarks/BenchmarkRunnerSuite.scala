@@ -30,8 +30,8 @@ class BenchmarkRunnerSuite extends Suite {
       case BenchmarkRunner.Action.Run(options, _) => assert(options.observe)
       case action                                 => fail(s"unexpected action $action")
     }
-    assert(BenchmarkRunner.launch(true)().observer.nonEmpty)
-    assert(BenchmarkRunner.launch(false)().observer.isEmpty)
+    assert(BenchmarkRunner.launch(true, None)().observer.nonEmpty)
+    assert(BenchmarkRunner.launch(false, None)().observer.isEmpty)
   }
 
   test("profile defaults the architecture from the platform") {
@@ -280,7 +280,9 @@ class BenchmarkRunnerSuite extends Suite {
     test(s"$name ${arguments.mkString(" ")} verifies its work") {
       parse(Vector("run", name, "--") ++ arguments*) match {
         case BenchmarkRunner.Action.Run(_, benchmark) =>
-          val sample = benchmark(BenchmarkRunner.launch(false))
+          val architecture = PlatformBenchmarks.find(name).toOption
+            .flatMap(entry => BenchmarkRunner.architectureFor(entry, None).toOption)
+          val sample = benchmark(BenchmarkRunner.launch(false, architecture))
           assertEquals(sample.operations.raw, operations)
           assertEquals(
             sample.allocationScope,

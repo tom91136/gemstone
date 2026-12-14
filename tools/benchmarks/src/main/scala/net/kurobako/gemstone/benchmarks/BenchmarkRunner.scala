@@ -147,7 +147,9 @@ object BenchmarkRunner {
       case Right(Action.List) => PlatformBenchmarks.cases.foreach(entry => Console.out.println(entry.name))
       case Right(Action.Run(options, benchmark)) =>
         Using.resource(PlatformMetrics.startRecording(options.name, options.jfr)) { _ =>
-          val measure = () => benchmark(launch(options.observe))
+          val architecture = PlatformBenchmarks.find(options.name).toOption
+            .flatMap(entry => architectureFor(entry, None).toOption)
+          val measure = () => benchmark(launch(options.observe, architecture))
           (0 until options.warmups).foreach(_ => measure())
           Vec.indices(options.samples.widen[Int >= 0]).foreach { sample =>
             val started = platform.epochMillis
@@ -155,7 +157,7 @@ object BenchmarkRunner {
           }
         }
       case Right(Action.Profile(options, benchmark)) =>
-        stream(options.replay, benchmark) match {
+        stream(options.replay, benchmark, options.architecture) match {
           case Left(error) =>
             Console.err.println(error)
             sys.exit(1)
@@ -168,7 +170,7 @@ object BenchmarkRunner {
             )
         }
       case Right(Action.Analyse(options, benchmark)) =>
-        val analysed = stream(options.replay, benchmark).flatMap { recorded =>
+        val analysed = stream(options.replay, benchmark, options.architecture).flatMap { recorded =>
           persist(options.stream, recorded)
           BlockAnalysis.of(recorded, options.architecture).flatMap(_.select(options.block))
         }
@@ -182,7 +184,7 @@ object BenchmarkRunner {
             Console.out.println(BlockAnalysisReport.text(regions))
         }
       case Right(Action.Timing(options, benchmark)) =>
-        stream(options.replay, benchmark) match {
+        stream(options.replay, benchmark, options.architecture) match {
           case Left(error) =>
             Console.err.println(error)
             sys.exit(1)
@@ -204,22 +206,31 @@ object BenchmarkRunner {
     }
   }
 
-  def launch(observe: Boolean): LaunchControl = {
+  def launch(observe: Boolean, architecture: Option[Architecture]): LaunchControl = {
     val checks = ConcurrencyChecks.fromEnvironment(sys.env).fold(error => sys.error(error), identity)
-    () =>
-      TaskControl(
-        observer = Option.when(observe)(ProfileRecorder()),
-        races = checks.monitor(_ => Right(())),
-        strict = checks.strictMonitor(_ => Right(()))
-      )
+    LaunchControl(
+      architecture,
+      () =>
+        TaskControl(
+          observer = Option.when(observe)(ProfileRecorder()),
+          races = checks.monitor(_ => Right(())),
+          strict = checks.strictMonitor(_ => Right(()))
+        )
+    )
   }
 
-  def record(benchmark: LaunchControl => BenchmarkSample): Either[String, ProfileStream] = {
+  def record(
+      benchmark: LaunchControl => BenchmarkSample,
+      architecture: Option[Architecture]
+  ): Either[String, ProfileStream] = {
     val recorder = ProfileRecorder()
     val claimed  = AtomicBoolean(false)
-    val _        = benchmark(() =>
-      if (claimed.compareAndSet(false, true)) TaskControl(observer = Some(recorder)) else TaskControl()
-    )
+    val _        = benchmark(LaunchControl(
+      architecture,
+      () =>
+        if (claimed.compareAndSet(false, true)) TaskControl(observer = Some(recorder))
+        else TaskControl()
+    ))
     val recorded = recorder.stream
     Either.cond(recorded.instructions.nonEmpty, recorded, "case launched no kernel")
   }
@@ -299,7 +310,7 @@ object BenchmarkRunner {
       Action.Timing(TimingOptions(resolved, stream, replay, json), benchmark)
     }
 
-  private def architectureFor(
+  private[benchmarks] def architectureFor(
       entry: PlatformBenchmarks.Entry,
       requested: Option[String]
   ): Either[String, Architecture] =
@@ -313,12 +324,13 @@ object BenchmarkRunner {
 
   private def stream(
       replay: Option[Path],
-      benchmark: LaunchControl => BenchmarkSample
+      benchmark: LaunchControl => BenchmarkSample,
+      architecture: Architecture
   ): Either[String, ProfileStream] =
     replay match {
       case Some(path) =>
         Using.resource(DataInputStream(BufferedInputStream(Files.newInputStream(path))))(ProfileStream.read(_))
-      case None => record(benchmark)
+      case None => record(benchmark, Some(architecture))
     }
 
   private def persist(file: Option[Path], recorded: ProfileStream): Unit =

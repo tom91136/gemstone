@@ -65,9 +65,10 @@ class BenchmarkProfileSuite extends Suite {
     ("hip-cloverleaf-flux", Vector("--iterations", "1"), "gfx1036")
   ).foreach { (name, arguments, architectureName) =>
     test(s"$name ${arguments.mkString(" ")} profile round-trips through the stream format") {
-      val recorded = BenchmarkRunner.record(benchmark(name, arguments)).fold(fail(_), identity)
-      val bytes    = ByteArrayOutputStream()
-      val out      = DataOutputStream(bytes)
+      val recorded =
+        BenchmarkRunner.record(benchmark(name, arguments), Some(architecture(architectureName))).fold(fail(_), identity)
+      val bytes = ByteArrayOutputStream()
+      val out   = DataOutputStream(bytes)
       recorded.write(out)
       out.flush()
       val readBack =
@@ -81,13 +82,53 @@ class BenchmarkProfileSuite extends Suite {
     }
   }
 
+  test("nvidia-control-flow sass profiles SASS text with planned cycles") {
+    val recorded = BenchmarkRunner
+      .record(
+        benchmark(
+          "nvidia-control-flow",
+          Vector(
+            "--isa",
+            "sass",
+            "--iterations",
+            "1",
+            "--lanes",
+            "65",
+            "--groups",
+            "3",
+            "--workers",
+            "2",
+            "--rounds",
+            "1"
+          )
+        ),
+        Some(architecture("sm_89"))
+      )
+      .fold(fail(_), identity)
+    val profile = Profiler.run(recorded, architecture("sm_89"))
+    val texts   = profile.instructions.filter(_._2.issues > 0).map(_._1.text).distinct
+    assert(texts.exists(_.contains("EXIT")), texts)
+    assert(!texts.exists(_.startsWith("SetPredicate(")), texts)
+    assert(profile.total.plannedCycles > 0, profile.total.plannedCycles)
+  }
+
+  test("nvidia-control-flow sass rejects an architecture it cannot build for") {
+    val failure = intercept[IllegalArgumentException] {
+      BenchmarkRunner.record(
+        benchmark("nvidia-control-flow", Vector("--isa", "sass", "--iterations", "1")),
+        Some(architecture("gfx1030"))
+      )
+    }
+    assert(failure.getMessage.contains("gfx1030"), failure.getMessage)
+  }
+
   Vector(
     ("ptx-cache", Vector("--workers", "2", "--images", "1", "--entries", "2", "--iterations", "2")),
     ("ptx-program-lifecycle", Vector("--operation", "decode", "--entries", "2", "--iterations", "1")),
     ("amdgpu-dispatch-memory", Vector("--iterations", "1"))
   ).foreach { (name, arguments) =>
     test(s"$name ${arguments.mkString(" ")} has no launch to profile") {
-      assert(BenchmarkRunner.record(benchmark(name, arguments)).isLeft)
+      assert(BenchmarkRunner.record(benchmark(name, arguments), None).isLeft)
     }
   }
 }
