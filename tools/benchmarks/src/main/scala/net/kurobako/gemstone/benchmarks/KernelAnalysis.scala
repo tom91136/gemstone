@@ -221,7 +221,7 @@ object KernelAnalysis {
     rows = Vec.tabulate(code._3.size) { index =>
       StaticProfile.Row(
         timing(index).offset.toLong,
-        code._3(index),
+        code._3(index).fold(error => s"undecodable: $error", identity),
         timing(index).pipe,
         timing(index).schedule,
         code._2(index)

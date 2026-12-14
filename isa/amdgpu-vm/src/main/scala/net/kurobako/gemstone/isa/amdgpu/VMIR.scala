@@ -1654,23 +1654,24 @@ private object VMIR {
     val discarded: Int = nullRegister(isa).fold(-1)(_.raw)
 
     private lazy val textBytes: Array[Byte] = Vec.toArray(source.text)
-    private val assemblies                  = Array.fill(instructions.size)("")
+    private val assemblies                  = Array.fill[Option[String]](instructions.size)(None)
 
     /** The assembly of instruction `index`, or why its text does not decode as one. */
-    def assembly(index: Int): Either[NonEmpty[String], String] = {
-      val cached = assemblies(index)
-      if (cached.nonEmpty) Right(cached)
-      else
-        statements(index) match {
-          case Right(statement) =>
-            val text = asm.Printer.render(asm.Program(Vec(statement)))
-            assemblies(index) = text
-            Right(text)
-          case Left(error) => Left(error)
-        }
-    }
+    def assembly(index: Int): Either[NonEmpty[String], String] =
+      statements(index).map(statement => asm.Printer.render(asm.Program(Vec(statement))))
 
-    def text(index: Int): String = assembly(index).getOrElse(instructions(index).toString)
+    def text(index: Int): String = assemblies(index) match {
+      case Some(cached) => cached
+      case None         =>
+        val rendered = assembly(index) match {
+          case Right(value) => value
+          case Left(error)  =>
+            if (instructionOffsets(index) + 4 <= textBytes.length) s"${instructions(index)} [undecodable: $error]"
+            else instructions(index).toString
+        }
+        assemblies(index) = Some(rendered)
+        rendered
+    }
 
     /** Which instructions end a wave's turn under a seeded schedule. */
     lazy val memoryPoints: Array[Boolean] =

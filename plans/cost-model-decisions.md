@@ -149,7 +149,7 @@ Code objects with a generic mach load: the ELF mach name from `EncodingConstants
 
 ## Output review notes
 
-- `Kernel.assembly` returns the decode error as a value instead of falling back silently, and `LoadedProgram.staticCode` reports it as an invalid program, while a launch trace keeps the lowered text (`KernelAssemblySuite`).
+- `Kernel.assembly` returns the decode error as a value instead of falling back silently, `LoadedProgram.staticCode` keeps one result per instruction, and the explorer renders a failure as `undecodable` text that bounds a rewrite window, while a launch trace names the reason beside the lowered form (`KernelAssemblySuite`).
 - An unused `SRC2` on VOP3 no longer selects a literal. A source field the encoding does not read is ignored when a layout's conditions are checked, and a literal marker in it is kept through the re-encode, so `v_add_f64` with SRC2 = 255 decodes as the same 8-byte instruction and the next instruction follows. `llvm-mc` 23 disassembles SRC2 = 0, 2, 128, 254 and 255 alike on gfx906 and gfx1030, and the RDNA 2 ISA calls SRC2 the third operand, unused in VOPC forms. Canonical encodings are unchanged.
 - `nvidia-control-flow --isa sass` builds its kernel for the `--architecture` target, records that target's SASS text and regenerates the control words, so the profile plans issue cycles (`BenchmarkProfileSuite`). An architecture that is not a SASS target fails with its name.
 - On GFX6 and GFX7, `llvm-mc` assembles `v_readlane_b32 s4, v2, 3` to a VOP2 encoding that `Binary` does not decode, so that form falls back. The Gemstone encoder emits VOP3, which decodes. The VOP2 semantics are unverified, and `v_writelane_b32` and the SGPR lane-select forms are unmeasured.

@@ -3,10 +3,9 @@ package net.kurobako.gemstone.isa.amdgpu
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.testing.*
 import net.kurobako.gemstone.testing.either.*
-import net.kurobako.gemstone.vm.Fault
 
 class KernelAssemblySuite extends Suite {
-  private val undecodable = bytes.words(0x5a0a0aff, 0xbf810000)
+  private val undecodable = bytes.words(0x5a0a0aff, 0xbf810000, 0xbf810000)
 
   private def loaded: LoadedProgram =
     LoadedProgram.load(
@@ -20,13 +19,16 @@ class KernelAssemblySuite extends Suite {
         .value
     )
 
-  test("static code reports an instruction whose text does not decode") {
+  test("static code reports an instruction whose text does not decode and keeps the others") {
     val program = loaded
-    try
-      program.staticCode("kernel") match {
-        case Left(Fault.InvalidProgram(detail)) => assert(detail.raw.startsWith("byte 0: "), detail)
-        case other                              => fail(s"expected an invalid program, got $other")
+    try {
+      val (_, _, assembly) = program.staticCode("kernel").value
+      assertEquals(assembly.size, 2)
+      assembly(0) match {
+        case Left(detail) => assert(detail.raw.startsWith("byte 0: "), detail)
+        case Right(text)  => fail(s"expected the first instruction to be undecodable, got $text")
       }
-    finally program.close()
+      assert(assembly(1).toOption.exists(_.startsWith("s_endpgm")), assembly(1))
+    } finally program.close()
   }
 }

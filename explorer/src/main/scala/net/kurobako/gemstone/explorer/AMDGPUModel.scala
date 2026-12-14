@@ -257,7 +257,9 @@ object AMDGPUModel extends Model {
       image: Vec[Byte],
       function: String
   ): Either[String, (ControlFlowGraph, Vec[RegisterUse], Vec[String])] =
-    loaded(image, function)(_.staticCode(_))
+    loaded(image, function)(_.staticCode(_).map((graph, uses, assembly) =>
+      (graph, uses, assembly.map(_.fold(error => s"undecodable: $error", identity)))
+    ))
 
   private def loaded[A](image: Vec[Byte], function: String)(
       read: (LoadedProgram, NonEmpty[String]) => Either[Fault, A]
