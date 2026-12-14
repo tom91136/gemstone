@@ -220,6 +220,8 @@ jobs:
         with:
           path: .cache/coursier
           key: coursier-${{ hashFiles('build.sbt', '**/*.sbt', 'project/**') }}
+          restore-keys: |
+            coursier-
       - name: Resolve dependencies
         if: ${{ steps.coursier.outputs.cache-hit != 'true' }}
         run: sbt --server --batch update
