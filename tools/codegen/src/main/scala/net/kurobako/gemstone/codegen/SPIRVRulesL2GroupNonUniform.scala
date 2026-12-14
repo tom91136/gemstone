@@ -46,7 +46,7 @@ object SPIRVRulesL2GroupNonUniform {
   private def nonUniformValue(opcode: String, quote: String): Rule =
     rule(opcode, "Value", sameAsResult, spec(opcode, quote))
 
-  private def constantOperand(opcode: String, operand: String, quote: String, detail: String = ""): Rule =
+  private def constantOperand(opcode: String, operand: String, quote: String, detail: String): Rule =
     rule(opcode, operand, Predicate.IsConstant, spec(opcode, quote), detail)
 
   private def arithmetic(opcode: String, resultType: Predicate, resultQuote: String): Vector[Rule] =
