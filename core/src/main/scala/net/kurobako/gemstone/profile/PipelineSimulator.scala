@@ -2,7 +2,6 @@ package net.kurobako.gemstone.profile
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.flow.Liveness
-import scala.annotation.tailrec
 import scala.collection.mutable
 
 object PipelineSimulator {
@@ -99,39 +98,63 @@ object PipelineSimulator {
   case class Placement(warpsPerPartition: Vec[Int])
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class Warp() {
-    var position: Long                             = 0L
-    var dispatch: Long                             = 0L
-    var next: Long                                 = 0L
-    var done: Boolean                              = false
-    var stalls: Map[Stall, Long]                   = Map.empty
-    val ready: mutable.Map[String, Long]           = mutable.Map.empty[String, Long]
-    var restarts: Map[ProfileReport.Binding, Long] = Map.empty
-    var scalarFrom: Long                           = 0L
-    var vectorFrom: Long                           = 0L
-    var wideUntil: Long                            = 0L
-    val condition: mutable.Map[String, Long]       = mutable.Map.empty
-    val scoreboards: mutable.Map[Int, Long]        = mutable.Map.empty[Int, Long]
+  private class Pending {
+    private var keys  = Array.ofDim[String](16)
+    private var times = Array.ofDim[Long](16)
+    private var size  = 0
+
+    def add(key: String, time: Long): Unit = {
+      if (size == keys.length) {
+        keys = java.util.Arrays.copyOf(keys, size * 2)
+        times = java.util.Arrays.copyOf(times, size * 2)
+      }
+      keys(size) = key
+      times(size) = time
+      size += 1
+    }
+
+    def rebuild(map: mutable.HashMap[String, Long], now: Long): Unit = {
+      size = 0
+      map.foreachEntry((key, time) => if (time > now) add(key, time))
+    }
+
+    def hash(map: mutable.HashMap[String, Long], now: Long): Long = {
+      var sum  = 0L
+      var read = 0
+      var keep = 0
+      while (read < size) {
+        val key  = keys(read)
+        val time = times(read)
+        if (time > now && map.get(key).contains(time)) {
+          sum += (key.hashCode().toLong * 0x9e3779b97f4a7c15L) ^ ((time - now) * 0xc2b2ae3d27d4eb4fL)
+          keys(keep) = key
+          times(keep) = time
+          keep += 1
+        }
+        read += 1
+      }
+      size = keep
+      sum
+    }
   }
 
-  private type Signature = (
-      Int,
-      Vec[(
-          Long,
-          Long,
-          Long,
-          Long,
-          Long,
-          Map[String, Long],
-          Map[String, Long],
-          Map[Int, Long],
-          Map[ProfileReport.Binding, Long]
-      )],
-      Map[ProfileReport.Binding, Long],
-      Map[ProfileReport.Binding, Vec[Long]]
-  )
-
-  private case class Mark(time: Long, positions: Vec[Long], busy: Map[ProfileReport.Binding, Long], issued: Long)
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private class Warp() {
+    var position: Long                                         = 0L
+    var dispatch: Long                                         = 0L
+    var next: Long                                             = 0L
+    var done: Boolean                                          = false
+    var stalls: Map[Stall, Long]                               = Map.empty
+    val ready: mutable.HashMap[String, Long]                   = mutable.HashMap.empty[String, Long]
+    val readyPending: Pending                                  = Pending()
+    val restarts: mutable.HashMap[ProfileReport.Binding, Long] = mutable.HashMap.empty
+    var scalarFrom: Long                                       = 0L
+    var vectorFrom: Long                                       = 0L
+    var wideUntil: Long                                        = 0L
+    val condition: mutable.HashMap[String, Long]               = mutable.HashMap.empty
+    val conditionPending: Pending                              = Pending()
+    val scoreboards: mutable.HashMap[Int, Long]                = mutable.HashMap.empty[Int, Long]
+  }
 
   private case class Window(
       length: Long,
@@ -154,9 +177,6 @@ object PipelineSimulator {
     case ProfileReport.Binding.Loads            => Pipe.values.length + 3
     case ProfileReport.Binding.Path             => Pipe.values.length + 4
   }
-
-  private def ahead[K](times: scala.collection.Map[K, Long], now: Long): Map[K, Long] =
-    times.view.collect { case (key, time) if time > now => key -> (time - now) }.toMap
 
   private case class Residency(count: Int, active: Int, scheduled: Architecture.IssueOrder, total: Int)
 
@@ -223,8 +243,8 @@ object PipelineSimulator {
     val scheduled  = waves.scheduled
     val slots      = math.max(1, (rates.issues.value / partitions).toInt)
     val warps      = Vec.fill(count)(Warp())
-    val busyUntil  = mutable.Map.empty[ProfileReport.Binding, Long]
-    val queued     = mutable.Map.empty[ProfileReport.Binding, Vec[Long]]
+    val busyUntil  = mutable.HashMap.empty[ProfileReport.Binding, Long]
+    val queued     = mutable.HashMap.empty[ProfileReport.Binding, Vec[Long]]
     val busyCycles = mutable.Map.empty[ProfileReport.Binding, Long]
     val timeline   = mutable.ArrayBuffer.empty[Entry]
     val sources    = mutable.Set(rates.issues.source, architecture.limits.partitions.source)
@@ -238,7 +258,6 @@ object PipelineSimulator {
       } yield Architecture.Sourced(inside.value, inside.source)
       within.getOrElse(crossing)
     }
-    val marks       = mutable.Map.empty[Signature, Mark]
     var issuedSlots = 0L
 
     def claim(
@@ -333,7 +352,13 @@ object PipelineSimulator {
                   busyCycles(demand.resource) = busyCycles.getOrElse(demand.resource, 0L) + demand.cycles
                   sources ++= demand.sources
                 }
-                writes.foreach(r => warp.ready(r) = math.max(warp.ready.getOrElse(r, 0L), begin + latency))
+                writes.foreach { r =>
+                  val until = math.max(warp.ready.getOrElse(r, 0L), begin + latency)
+                  if (!warp.ready.get(r).contains(until)) {
+                    warp.ready(r) = until
+                    warp.readyPending.add(r, until)
+                  }
+                }
                 op.writeBarrier.foreach(bit =>
                   warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), begin + latency)
                 )
@@ -341,7 +366,13 @@ object PipelineSimulator {
                   warp.scoreboards(bit) = math.max(warp.scoreboards.getOrElse(bit, 0L), t + 1)
                 )
                 architecture.conditionLatency.foreach(condition =>
-                  writes.foreach(r => warp.condition(r) = t + condition.value)
+                  writes.foreach { r =>
+                    val until = t + condition.value
+                    if (!warp.condition.get(r).contains(until)) {
+                      warp.condition(r) = until
+                      warp.conditionPending.add(r, until)
+                    }
+                  }
                 )
                 gated.foreach(condition => sources += condition.source)
                 op.pipe.foreach { pipe =>
@@ -363,7 +394,7 @@ object PipelineSimulator {
                 restarted.foreach { pipe =>
                   val binding = ProfileReport.Binding.Arithmetic(pipe)
                   if (!warp.restarts.contains(binding))
-                    warp.restarts = warp.restarts.updated(binding, begin + latency)
+                    warp.restarts(binding) = begin + latency
                 }
                 timeline += Entry(index, iteration, opIndex, warp.dispatch, t, begin + latency, warp.stalls)
                 op.wide.foreach { wide =>
@@ -376,7 +407,7 @@ object PipelineSimulator {
                 warp.next = t + taken.fold(hold)(_.value).toLong
                 if (op.backEdge) {
                   if (count == 1)
-                    warp.restarts.foreach { (binding, gate) =>
+                    warp.restarts.foreachEntry { (binding, gate) =>
                       val restart = binding match {
                         case ProfileReport.Binding.Arithmetic(pipe) => architecture.pipeRestart.get(pipe)
                         case _                                      => None
@@ -387,7 +418,7 @@ object PipelineSimulator {
                         sources += cycles.source
                       }
                     }
-                  warp.restarts = Map.empty
+                  warp.restarts.clear()
                 }
                 warp.dispatch = t + 1
                 warp.stalls = Map.empty
@@ -408,44 +439,189 @@ object PipelineSimulator {
       next
     }
 
-    @tailrec
-    def settle(t: Long, start: Int): Window = stream.period match {
-      case Some(_) if t > limit => Window(0L, 0L, Map.empty, 0L, -1L)
-      case Some(p)              =>
-        val key = (
-          start,
-          warps.map(warp =>
-            (
-              warp.position % p,
-              math.max(0L, warp.next - t),
-              math.max(0L, warp.scalarFrom - t),
-              math.max(0L, warp.vectorFrom - t),
-              math.max(0L, warp.wideUntil - t),
-              ahead(warp.ready, t),
-              ahead(warp.condition, t),
-              warp.scoreboards.view.filter(_._2 > t).map((bit, at) => bit -> (at - t)).toMap,
-              ahead(warp.restarts, t)
-            )
-          ),
-          ahead(busyUntil, t),
-          queued.view.mapValues(_.filter(_ > t).map(_ - t)).filter(_._2.nonEmpty).toMap
+    def activeAhead[K](times: scala.collection.Map[K, Long], now: Long): Map[K, Long] =
+      times.view.collect { case (key, time) if time > now => key -> (time - now) }.toMap
+
+    def activeQueued(
+        times: scala.collection.Map[ProfileReport.Binding, Vec[Long]],
+        now: Long
+    ): Map[ProfileReport.Binding, Vec[Long]] =
+      times.view.mapValues(_.filter(_ > now).map(_ - now)).filter(_._2.nonEmpty).toMap
+
+    def stateKey(t: Long, start: Int, period: Long): Long = {
+      var key                    = 0x9e3779b97f4a7c15L
+      def mix(value: Long): Unit = {
+        key ^= value
+        key *= 0xbf58476d1ce4e5b9L
+        key = java.lang.Long.rotateLeft(key, 31)
+      }
+      def entry(name: Long, deadline: Long): Long =
+        (name * 0x9e3779b97f4a7c15L) ^ ((deadline - t) * 0xc2b2ae3d27d4eb4fL)
+      mix(start.toLong)
+      warps.foreach { warp =>
+        mix(warp.position % period)
+        mix(math.max(0L, warp.next - t))
+        mix(math.max(0L, warp.scalarFrom - t))
+        mix(math.max(0L, warp.vectorFrom - t))
+        mix(math.max(0L, warp.wideUntil - t))
+        mix(warp.readyPending.hash(warp.ready, t))
+        mix(warp.conditionPending.hash(warp.condition, t))
+        var sum = 0L
+        warp.scoreboards.foreachEntry((bit, deadline) => if (deadline > t) sum += entry(bit.toLong, deadline))
+        mix(sum)
+        sum = 0L
+        warp.restarts.foreachEntry((binding, deadline) =>
+          if (deadline > t) sum += entry(binding.hashCode.toLong, deadline)
         )
-        marks.get(key) match {
-          case Some(mark) =>
-            Window(
-              length = t - mark.time,
-              passes = warps.zip(mark.positions).map((warp, before) => (warp.position - before) / p).sum,
-              busy =
-                busyCycles.toMap.map((resource, cycles) => resource -> (cycles - mark.busy.getOrElse(resource, 0L))),
-              issued = issuedSlots - mark.issued,
-              from = mark.time
-            )
-          case None =>
-            marks(key) = Mark(t, warps.map(_.position), busyCycles.toMap, issuedSlots)
-            val next = cycle(t, start)
-            settle(t + 1, if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next)
+        mix(sum)
+      }
+      var busy = 0L
+      busyUntil.foreachEntry((binding, deadline) => if (deadline > t) busy += entry(binding.hashCode.toLong, deadline))
+      mix(busy)
+      var queue = 0L
+      queued.foreachEntry { (binding, times) =>
+        var at = 0
+        while (at < times.size) {
+          val deadline = times(at)
+          if (deadline > t) queue += entry(binding.hashCode.toLong + at, deadline)
+          at += 1
         }
-      case None if warps.forall(_.done) =>
+      }
+      mix(queue)
+      key
+    }
+
+    final case class WarpState(
+        position: Long,
+        dispatch: Long,
+        next: Long,
+        done: Boolean,
+        stalls: Map[Stall, Long],
+        scalarFrom: Long,
+        vectorFrom: Long,
+        wideUntil: Long,
+        ready: Map[String, Long],
+        condition: Map[String, Long],
+        scoreboards: Map[Int, Long],
+        restarts: Map[ProfileReport.Binding, Long]
+    )
+
+    final case class Machine(
+        time: Long,
+        start: Int,
+        warps: Vec[WarpState],
+        busyUntil: Map[ProfileReport.Binding, Long],
+        queued: Map[ProfileReport.Binding, Vec[Long]],
+        busyCycles: Map[ProfileReport.Binding, Long],
+        issued: Long
+    )
+
+    def machine(time: Long, at: Int): Machine =
+      Machine(
+        time,
+        at,
+        warps.map(warp =>
+          WarpState(
+            warp.position,
+            warp.dispatch,
+            warp.next,
+            warp.done,
+            warp.stalls,
+            warp.scalarFrom,
+            warp.vectorFrom,
+            warp.wideUntil,
+            warp.ready.toMap,
+            warp.condition.toMap,
+            warp.scoreboards.toMap,
+            warp.restarts.toMap
+          )
+        ),
+        busyUntil.toMap,
+        queued.view.mapValues(values => Vec.from(values)).toMap,
+        busyCycles.toMap,
+        issuedSlots
+      )
+
+    def restoreMachine(saved: Machine): Unit = {
+      warps.zip(saved.warps).foreach { (warp, before) =>
+        warp.position = before.position
+        warp.dispatch = before.dispatch
+        warp.next = before.next
+        warp.done = before.done
+        warp.stalls = before.stalls
+        warp.scalarFrom = before.scalarFrom
+        warp.vectorFrom = before.vectorFrom
+        warp.wideUntil = before.wideUntil
+        warp.ready.clear()
+        warp.ready ++= before.ready
+        warp.condition.clear()
+        warp.condition ++= before.condition
+        warp.scoreboards.clear()
+        warp.scoreboards ++= before.scoreboards
+        warp.restarts.clear()
+        warp.restarts ++= before.restarts
+      }
+      warps.foreach { warp =>
+        warp.readyPending.rebuild(warp.ready, saved.time)
+        warp.conditionPending.rebuild(warp.condition, saved.time)
+      }
+      busyUntil.clear()
+      busyUntil ++= saved.busyUntil
+      queued.clear()
+      queued ++= saved.queued
+      busyCycles.clear()
+      busyCycles ++= saved.busyCycles
+      issuedSlots = saved.issued
+    }
+
+    def resume(from: Machine, until: Long): Machine = {
+      restoreMachine(from)
+      var t     = from.time
+      var start = from.start
+      while (t < until) {
+        val next = cycle(t, start)
+        t += 1
+        start = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
+      }
+      machine(t, start)
+    }
+
+    def matches(mark: Machine, t: Long, start: Int, period: Long): Boolean =
+      mark.start == start && warps.zip(mark.warps).forall { (warp, before) =>
+        warp.position % period == before.position % period &&
+        math.max(0L, warp.next - t) == math.max(0L, before.next - mark.time) &&
+        math.max(0L, warp.scalarFrom - t) == math.max(0L, before.scalarFrom - mark.time) &&
+        math.max(0L, warp.vectorFrom - t) == math.max(0L, before.vectorFrom - mark.time) &&
+        math.max(0L, warp.wideUntil - t) == math.max(0L, before.wideUntil - mark.time) &&
+        activeAhead(warp.ready, t) == activeAhead(before.ready, mark.time) &&
+        activeAhead(warp.condition, t) == activeAhead(before.condition, mark.time) &&
+        activeAhead(warp.scoreboards, t) == activeAhead(before.scoreboards, mark.time) &&
+        activeAhead(warp.restarts, t) == activeAhead(before.restarts, mark.time)
+      } &&
+        activeAhead(busyUntil, t) == activeAhead(mark.busyUntil, mark.time) &&
+        activeQueued(queued, t) == activeQueued(mark.queued, mark.time)
+
+    def windowOf(mark: Machine, t: Long, period: Long): Window =
+      Window(
+        length = t - mark.time,
+        passes = warps.zip(mark.warps).map((warp, before) => (warp.position - before.position) / period).sum,
+        busy =
+          busyCycles.toMap.map((resource, cycles) => resource -> (cycles - mark.busyCycles.getOrElse(resource, 0L))),
+        issued = issuedSlots - mark.issued,
+        from = mark.time
+      )
+
+    val Checkpoint = 8192L
+
+    def settle(t0: Long, start0: Int): Window = stream.period match {
+      case None =>
+        var t     = t0
+        var start = start0
+        while (!warps.forall(_.done)) {
+          val next = cycle(t, start)
+          t += 1
+          start = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
+        }
         Window(
           length = (timeline.map(_.retire) ++ busyUntil.values).maxOption.getOrElse(0L),
           passes = count.toLong,
@@ -453,9 +629,47 @@ object PipelineSimulator {
           issued = issuedSlots,
           from = -1L
         )
-      case None =>
-        val next = cycle(t, start)
-        settle(t + 1, if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next)
+      case Some(p) =>
+        val marks                 = mutable.LongMap.empty[Long]
+        val exact                 = mutable.LongMap.empty[List[Machine]]
+        val checkpoints           = mutable.ArrayBuffer.empty[Machine]
+        var t                     = t0
+        var start                 = start0
+        var found: Option[Window] = None
+        var nextCheckpoint        = t
+        while (found.isEmpty && t <= limit) {
+          if (t == nextCheckpoint) {
+            checkpoints += machine(t, start)
+            nextCheckpoint += Checkpoint
+          }
+          val key = stateKey(t, start, p)
+          marks.get(key) match {
+            case Some(mark) =>
+              val chain = exact.getOrElse(key, List.empty[Machine])
+              chain.find(before => matches(before, t, start, p)) match {
+                case Some(before)                         => found = Some(windowOf(before, t, p))
+                case None if chain.exists(_.time == mark) => ()
+                case None                                 =>
+                  val current  = machine(t, start)
+                  val issuedTo = timeline.size
+                  val seen     = sources.toSet
+                  val saved    = resume(checkpoints((mark / Checkpoint).toInt), mark)
+                  timeline.dropRightInPlace(timeline.size - issuedTo)
+                  sources.clear()
+                  sources ++= seen
+                  restoreMachine(current)
+                  if (matches(saved, t, start, p)) found = Some(windowOf(saved, t, p))
+                  else exact.update(key, (chain :+ saved :+ current).sortBy(_.time))
+              }
+            case None => marks.update(key, t)
+          }
+          if (found.isEmpty) {
+            val next = cycle(t, start)
+            t += 1
+            start = if (scheduled == Architecture.IssueOrder.OldestFirst) 0 else next
+          }
+        }
+        found.getOrElse(Window(0L, 0L, Map.empty, 0L, -1L))
     }
 
     val window    = settle(0L, 0)
