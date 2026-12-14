@@ -825,3 +825,11 @@ COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt
 FROM native-toolchain-aarch64 AS native-toolchain-aarch64-opencl
 COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/opencl-compiler/bin/compiler/llvm-link
 COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/opencl-compiler/bin/compiler/llvm-spirv
+
+FROM toolchain-cuda AS toolchain-cuda-11.8-aarch64
+COPY --from=cuda-sdk /usr/include /opt/cuda-host-include
+RUN mkdir -p /usr/local/cuda/compat \
+    && ln -s /usr/local/cuda/targets/${CUDA_TARGET_TRIPLE}/lib/stubs/libcuda.so /usr/local/cuda/compat/libcuda.so.1 \
+    && printf '#!/bin/sh\nexec /usr/bin/g++-11 -isystem /opt/cuda-host-include/c++/11 -isystem /opt/cuda-host-include/aarch64-linux-gnu/c++/11 -isystem /opt/cuda-host-include -isystem /opt/cuda-host-include/aarch64-linux-gnu "$@"\n' > /opt/cuda-host-g++ \
+    && chmod +x /opt/cuda-host-g++
+ENV CUDAHOSTCXX=/opt/cuda-host-g++

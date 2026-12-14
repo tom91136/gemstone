@@ -318,6 +318,9 @@ function(conformance_toolchain_definition backend architecture compiler lint
   elseif(backend STREQUAL "cuda" AND NOT architecture IN_LIST conformance_cuda_11_8_architectures)
     # CUDA 11.8's nvcc rejects GCC later than 11 and the sysroot's GCC 8.5 is too old for the suite's dependencies.
     set(stage "toolchain-cuda-sysroot")
+  elseif(backend STREQUAL "cuda" AND architecture IN_LIST conformance_cuda_11_8_architectures
+      AND conformance_native_architecture STREQUAL "aarch64")
+    set(stage "toolchain-cuda-11.8-aarch64")
   endif()
   if(NOT lint AND backend STREQUAL "opencl" AND NOT conformance_native_architecture STREQUAL "x86_64")
     set(stage "toolchain-opencl-aarch64")
