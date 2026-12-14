@@ -49,6 +49,12 @@ class GenerateAddressLayoutSuite extends Suite {
     assertEquals(GenerateAddressLayout.X86_64.base, 1L << 47)
   }
 
+  test("the ppc64le reserved range stays above the 128 TiB default map window") {
+    val reserved = GenerateAddressLayout.Ppc64leLinux
+    assert(reserved.base >= (128L << 40), reserved.name)
+    assert(reserved.base + GenerateAddressLayout.ReservedSize <= TaskSize48, reserved.name)
+  }
+
   test("generation is stable and checks every output for drift without rewriting") {
     inDirectory { root =>
       GenerateAddressLayout.generate(root, check = false)
@@ -60,7 +66,9 @@ class GenerateAddressLayoutSuite extends Suite {
       assert(Files.readString(scala).contains("val Host: ReservedLayout"))
       assert(Files.readString(
         scala
-      ).contains("val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64)"))
+      ).contains(
+        "val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64, Ppc64leLinux)"
+      ))
       assert(Files.readString(scala).contains("def of(base: Long): Option[ReservedLayout] = all.find(_.base == base)"))
       assert(Files.readString(scala).contains("val Windows: List[(String, Long, Long)] = Host.windows"))
       assert(
@@ -68,6 +76,9 @@ class GenerateAddressLayoutSuite extends Suite {
           .contains("#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))")
       )
       assert(Files.readString(native).contains("#elif defined(__aarch64__) || defined(_M_ARM64)"))
+      assert(
+        Files.readString(native).contains("#elif defined(__powerpc64__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__")
+      )
       for (path <- List(scala, native)) {
         val original = Files.readString(path)
         val _        = Files.writeString(path, original + "stale\n")

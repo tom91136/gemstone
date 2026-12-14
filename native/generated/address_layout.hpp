@@ -14,6 +14,9 @@ inline constexpr uint64_t ReservedBase = 0x180000000000ull;
 #elif defined(__aarch64__) || defined(_M_ARM64)
 // aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48
 inline constexpr uint64_t ReservedBase = 0x210000000000ull;
+#elif defined(__powerpc64__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+// ppc64le on Linux with 64 KiB pages, whose default map window and stack top are 128 TiB
+inline constexpr uint64_t ReservedBase = 0xa00000000000ull;
 #else
 // x86-64 with 4-level paging, whose user space ends at 2^47
 inline constexpr uint64_t ReservedBase = 0x800000000000ull;

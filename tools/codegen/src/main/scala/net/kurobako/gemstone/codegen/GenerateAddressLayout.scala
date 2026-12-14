@@ -46,8 +46,16 @@ object GenerateAddressLayout {
   val WindowsX86_64: Reserved =
     Reserved("WindowsX86_64", 0x180000000000L, "x86-64 Windows, whose user address space is 47 bits")
 
+  val Ppc64leLinux: Reserved =
+    Reserved(
+      "Ppc64leLinux",
+      0xa00000000000L,
+      "ppc64le on Linux with 64 KiB pages, whose default map window and stack top are 128 TiB"
+    )
+
   /** The reserved range of each host architecture. */
-  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64)
+  val ReservedLayouts: Vector[Reserved] =
+    Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64, Ppc64leLinux)
 
   /** Constants inside a reserved range, as name, offset from its base and doc. */
   val reservedConstants: Vector[(String, Long, String)] = {
@@ -190,6 +198,7 @@ object GenerateAddressLayout {
          |    if (PlatformArchitecture.windows) WindowsX86_64
          |    else if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
          |    else if (PlatformArchitecture.aarch64) Aarch64Linux48
+         |    else if (PlatformArchitecture.ppc64le) Ppc64leLinux
          |    else X86_64
          |
          |  val all: Vector[ReservedLayout] = Vector($every)
@@ -232,6 +241,9 @@ object GenerateAddressLayout {
          |#elif defined(__aarch64__) || defined(_M_ARM64)
          |// ${Aarch64Linux48.doc}
          |inline constexpr uint64_t ReservedBase = ${hex(Aarch64Linux48.base)}ull;
+         |#elif defined(__powerpc64__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+         |// ${Ppc64leLinux.doc}
+         |inline constexpr uint64_t ReservedBase = ${hex(Ppc64leLinux.base)}ull;
          |#else
          |// ${X86_64.doc}
          |inline constexpr uint64_t ReservedBase = ${hex(X86_64.base)}ull;

@@ -137,13 +137,17 @@ object AddressLayout {
   /** x86-64 Windows, whose user address space is 47 bits. */
   val WindowsX86_64: ReservedLayout = ReservedLayout(0x180000000000L)
 
+  /** ppc64le on Linux with 64 KiB pages, whose default map window and stack top are 128 TiB. */
+  val Ppc64leLinux: ReservedLayout = ReservedLayout(0xa00000000000L)
+
   val Host: ReservedLayout =
     if (PlatformArchitecture.windows) WindowsX86_64
     else if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
     else if (PlatformArchitecture.aarch64) Aarch64Linux48
+    else if (PlatformArchitecture.ppc64le) Ppc64leLinux
     else X86_64
 
-  val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64)
+  val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64, Ppc64leLinux)
 
   def of(base: Long): Option[ReservedLayout] = all.find(_.base == base)
 

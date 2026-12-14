@@ -16,6 +16,9 @@ private[gemstone] object PlatformArchitecture {
   val aarch64: Boolean = host.exists {
     case (_, machine) => machine == "aarch64" || machine == "arm64"
   }
+  val ppc64le: Boolean = host.exists {
+    case (_, machine) => machine == "ppc64le"
+  }
   val darwin: Boolean = host.exists {
     case (system, _) => system == "Darwin"
   }
