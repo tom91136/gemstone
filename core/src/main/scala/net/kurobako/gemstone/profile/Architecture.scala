@@ -1190,9 +1190,75 @@ object Architecture {
     )
   }
 
+  private val rx550Tiers = Source.Probed(
+    "probe.cl on one lane: a warmed line-granular chase over a full permutation cycle (64-byte lines, the whole " +
+      "cycle walked once before s_memtime), min of 15 launches of 8192 hops: L1 185.3 at 4 to 16 KiB; a second " +
+      "plateau of 260.1 from 32 to 256 KiB; the L2 capacity lies between 256 and 512 KiB (512 KiB reads 580 to " +
+      "600, 1 MiB 968); DRAM 957.2 at 64 MiB (917.0 at 16 and 32 MiB, the TLB cost of the larger set). The " +
+      "dependent LDS read chain reads 60.02 cycles at stride 1. s_memtime reads 42.42 cycles per s_memrealtime " +
+      "tick whether the card reports 734 or 1071 MHz, so it is a fixed domain; the shader clock was forced high " +
+      "(1071 MHz) for these runs",
+    "AMD Radeon RX 550, gfx803, 8 compute units",
+    "amdgpu, Linux 7.3.8",
+    "clang 23.1.6, ROCr 5.7.1 (plain HSA dispatch)"
+  )
+
+  private val rx550Chain = Source.Probed(
+    "probe2.cl dependent chains, 16 unrolled operations per back-edge, one wave, min of launches: v_mul_f32 4.98 " +
+      "and its VOP3 form v_mul_f32_e64 5.88, v_add_f32 4.98 and v_add_f32_e64 5.87, v_mad_f32 5.87, v_mul_f32 " +
+      "plus v_exp_f32 21.8, v_fma_f32 16.99 and v_fma_f64 64.97 cycles per operation. The VOP3 encodings cost " +
+      "about one cycle more than their VOP2 forms, so the 17 of v_fma_f32 is not an encoding cost but a quarter rate: " +
+      "LLVM gives gfx803 no FeatureFastFMAF32 (AMDGPU.td line 75; FeatureISAVersion8_0_3 at line 1718 adds it " +
+      "nowhere, while FeatureISAVersion8_0_1 at line 1708 sets it)",
+    "AMD Radeon RX 550, gfx803, 8 compute units",
+    "amdgpu, Linux 7.3.8",
+    "clang 23.1.6, ROCr 5.7.1 (plain HSA dispatch)"
+  )
+
+  private val rx550Scalar = Source.Probed(
+    "probe.cl chain over a 2 KiB constant working set (index = in[index & 511]), 16 unrolled hops per back-edge, " +
+      "one wave: 36.8 cycles per hop. The same kernel on the Radeon VII reads 48.5",
+    "AMD Radeon RX 550, gfx803, 8 compute units",
+    "amdgpu, Linux 7.3.8",
+    "clang 23.1.6, ROCr 5.7.1 (plain HSA dispatch)"
+  )
+
+  private val rx550Rates = Source.Probed(
+    "probe2.cl peak rate kernels at 128 waves, s_memtime around 16000 operations per wave: v_mul_f32 487.2 lane " +
+      "results per cycle over the card, 60.9 per CU of the eight; v_mul_f32_e64 478.1 (59.8); v_add_f32 487.2 " +
+      "(60.9); v_add_f32_e64 478.1 (59.8); v_mad_f32 478.1 (59.8); v_xor_b32 486.7 (60.8); v_exp_f32 127.1 " +
+      "(15.9); v_fma_f32 126.4 (15.8), a quarter of the other FP32 forms. v_fma_f64 reaches 4.0 per CU by 64 waves; " +
+      "a sweep at 96 to 256 waves does not raise it, and the larger counts only report one wave's window rather " +
+      "than the whole kernel's, so they are not a rate",
+    "AMD Radeon RX 550, gfx803, 8 compute units",
+    "amdgpu, Linux 7.3.8",
+    "clang 23.1.6, ROCr 5.7.1 (plain HSA dispatch)"
+  )
+
   val gfx801: Architecture = gfx8("gfx801", banks = 32)
   val gfx802: Architecture = gfx8("gfx802", banks = 32)
-  val gfx803: Architecture = gfx8("gfx803", banks = 32)
+  val gfx803: Architecture = {
+    val base = gfx8("gfx803", banks = 32)
+    base.copy(
+      throughput = base.throughput.copy(
+        fma = Sourced(59.8, rx550Rates),
+        alu = Sourced(60.8, rx550Rates),
+        mufu = Sourced(15.9, rx550Rates)
+      ),
+      latency = Latency(
+        Sourced(60.02, rx550Tiers),
+        Some(Sourced(185.28, rx550Tiers)),
+        Some(Sourced(260.08, rx550Tiers)),
+        Sourced(957.2, rx550Tiers),
+        Some(Sourced(36.8, rx550Scalar))
+      ),
+      pipeLatency = Map(
+        Pipe.Fma  -> Sourced(6, rx550Chain),
+        Pipe.Fp64 -> Sourced(65, rx550Chain),
+        Pipe.Mufu -> Sourced(22, rx550Chain)
+      )
+    )
+  }
   val gfx805: Architecture = gfx802.derived(
     "gfx805",
     "LLVM gives gfx805 the feature set of gfx802 (GCNProcessors.td 143); the CU is assumed to match, not checked"
