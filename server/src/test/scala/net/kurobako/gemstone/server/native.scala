@@ -35,7 +35,7 @@ private object native {
     Launch.Environment(Map(env.RpcEndpoint -> endpoint.toString, env.RpcClientId -> client.raw.toString) ++ set, unset)
 
   private val OverridePrefixes = Vector("GEMSTONE_", "ZE_", "ZEL_", "ZET_", "OCL_ICD_")
-  private val OverrideNames    = Set("UR_ADAPTERS_FORCE_LOAD", HostPlatform.current.preloadVariable)
+  private val OverrideNames    = Set("UR_ADAPTERS_FORCE_LOAD") ++ HostPlatform.current.preloadVariable
 
   def run(
       command: NonEmpty[Vec[String]],

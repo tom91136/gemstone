@@ -1,41 +1,66 @@
 package net.kurobako.gemstone.server
 
 enum HostPlatform derives CanEqual {
-  case Linux, Darwin
+  case Linux, Darwin, Windows
 
   def library(name: String): String = this match {
-    case Linux  => name
-    case Darwin => name.replaceFirst("\\.so\\.([0-9]+)$", ".$1.dylib")
+    case Linux   => name
+    case Darwin  => name.replaceFirst("\\.so\\.([0-9]+)$", ".$1.dylib")
+    case Windows => HostPlatform.windowsLibraries.getOrElse(name, HostPlatform.windowsLibrary(name))
   }
 
-  def preloadVariable: String = this match {
-    case Linux  => "LD_PRELOAD"
-    case Darwin => "DYLD_INSERT_LIBRARIES"
+  def preloadVariable: Option[String] = this match {
+    case Linux   => Some("LD_PRELOAD")
+    case Darwin  => Some("DYLD_INSERT_LIBRARIES")
+    case Windows => None
   }
 
   def libraryPathVariable: String = this match {
-    case Linux  => "LD_LIBRARY_PATH"
-    case Darwin => "DYLD_LIBRARY_PATH"
+    case Linux   => "LD_LIBRARY_PATH"
+    case Darwin  => "DYLD_LIBRARY_PATH"
+    case Windows => "PATH"
+  }
+
+  def pathSeparator: String = this match {
+    case Windows => ";"
+    case _       => ":"
   }
 
   def providers: Set[API] = this match {
-    case Linux  => API.values.toSet
-    case Darwin => Set(API.OpenCL, API.Vulkan)
+    case Linux   => API.values.toSet
+    case Darwin  => Set(API.OpenCL, API.Vulkan)
+    case Windows => Set(API.CUDA, API.HIP, API.OpenCL, API.Vulkan, API.LevelZero)
   }
 
-  def preloads: Boolean = this match {
-    case Linux  => true
-    case Darwin => false
-  }
+  def preloads: Boolean = this == Linux
 
   def frameworkVariable: Option[String] = this match {
-    case Linux  => None
     case Darwin => Some("DYLD_FRAMEWORK_PATH")
+    case _      => None
   }
 }
 
 object HostPlatform {
-  val current: HostPlatform =
-    if (System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("mac")) HostPlatform.Darwin
+  private val windowsLibraries = Map(
+    "libcuda.so.1"            -> "nvcuda.dll",
+    "libamdhip64.so.7"        -> "amdhip64_7.dll",
+    "libhsa-runtime64.so.1"   -> "hsa-runtime64.dll",
+    "libhsakmt.so.1"          -> "hsakmt.dll",
+    "libOpenCL_gemstone.so.1" -> "OpenCL.dll",
+    "vulkan/libvulkan.so.1"   -> "vulkan/vulkan-1.dll",
+    "libze_gemstone.so.1"     -> "ze_loader.dll",
+    "libnvidia-ml.so.1"       -> "nvml.dll",
+    "librocm_smi64.so.1"      -> "rocm_smi64.dll",
+    "libamd_smi.so.26"        -> "amd_smi.dll"
+  )
+
+  private def windowsLibrary(name: String): String =
+    name.replaceFirst("^.*/", "").replaceFirst("^lib", "").replaceFirst("\\.so(\\.[0-9]+)?$", ".dll")
+
+  val current: HostPlatform = {
+    val name = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT)
+    if (name.contains("mac")) HostPlatform.Darwin
+    else if (name.contains("win")) HostPlatform.Windows
     else HostPlatform.Linux
+  }
 }

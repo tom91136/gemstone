@@ -80,31 +80,36 @@ class LaunchSuite extends Suite {
     assert(Launch.deviceEnvironment(rtx5080, Map(env.TargetArch -> "sm_89")).isLeft)
   }
 
+  private def separator(host: HostPlatform): String = host.pathSeparator
+
   for (host <- hosts)
     test(s"all selected APIs coexist in one environment on $host") {
-      val environment = Launch.prepareEnvironment(
-        selected(API.values.toSeq*),
-        root,
-        endpoint,
-        client,
-        Map(host.preloadVariable -> "/existing.so", host.libraryPathVariable -> "/vendor/lib"),
-        host
-      )
+      val inherited = host.preloadVariable.map(_ -> "/existing.so").toMap + (host.libraryPathVariable -> "/vendor/lib")
+      val environment =
+        Launch.prepareEnvironment(selected(API.values.toSeq*), root, endpoint, client, inherited, host)
+      val interposed  = Vector(API.CUDA, API.HIP, API.HSA, API.OpenCL).map(api => library(host, api).toString)
+      val directories = Vector(API.CUDA, API.HIP, API.HSA, API.OpenCL, API.Vulkan).map(library(host, _))
+        .flatMap(path => Option(path.getParent))
+        .distinct
+        .map(_.toString)
 
       host match {
         case HostPlatform.Linux =>
-          assertEquals(
-            environment.set("LD_PRELOAD"),
-            "/opt/gemstone/libcuda.so.1:/opt/gemstone/libamdhip64.so.7:/opt/gemstone/libhsa-runtime64.so.1:/opt/gemstone/libOpenCL_gemstone.so.1:/existing.so"
-          )
-          assertEquals(environment.set("LD_LIBRARY_PATH"), "/opt/gemstone:/opt/gemstone/vulkan:/vendor/lib")
+          assertEquals(environment.set("LD_PRELOAD"), (interposed :+ "/existing.so").mkString(separator(host)))
+          assertEquals(environment.set("LD_LIBRARY_PATH"), (directories :+ "/vendor/lib").mkString(separator(host)))
         case HostPlatform.Darwin =>
-          assert(environment.set.get("DYLD_INSERT_LIBRARIES").isEmpty)
-          assertEquals(environment.set("DYLD_LIBRARY_PATH"), "/opt/gemstone:/opt/gemstone/vulkan:/vendor/lib")
-          assertEquals(environment.set("DYLD_FRAMEWORK_PATH"), "/opt/gemstone")
+          assert(!environment.set.contains("DYLD_INSERT_LIBRARIES"))
+          assertEquals(environment.set("DYLD_LIBRARY_PATH"), (directories :+ "/vendor/lib").mkString(separator(host)))
+          assertEquals(environment.set("DYLD_FRAMEWORK_PATH"), root.toString)
+        case HostPlatform.Windows =>
+          assert(environment.set.get("LD_PRELOAD").isEmpty)
+          assertEquals(environment.set("PATH"), (directories :+ "/vendor/lib").mkString(separator(host)))
       }
       assertEquals(environment.set("OCL_ICD_FILENAMES"), library(host, API.OpenCL).toString)
-      assertEquals(environment.set("OCL_ICD_VENDORS"), "/opt/gemstone/opencl/vendors/")
+      assertEquals(
+        environment.set("OCL_ICD_VENDORS"),
+        s"${root.resolve("opencl").resolve("vendors")}${separator(host)}"
+      )
       assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(host, API.LevelZero).toString)
       assertEquals(environment.set(env.RpcEndpoint), s"$endpoint")
       assertEquals(environment.set(env.RpcClientId), s"$client")
@@ -113,8 +118,8 @@ class LaunchSuite extends Suite {
   for (host <- hosts)
     test(s"a Level Zero only environment interposes nothing on $host") {
       val environment = Launch.prepareEnvironment(selected(API.LevelZero), root, endpoint, client, Map.empty, host)
-      assert(environment.set.get(host.preloadVariable).isEmpty)
-      assert(environment.set.get(host.libraryPathVariable).isEmpty)
+      assert(host.preloadVariable.forall(name => !environment.set.contains(name)))
+      assert(!environment.set.contains(host.libraryPathVariable))
       assertEquals(environment.set("ZE_ENABLE_ALT_DRIVERS"), library(host, API.LevelZero).toString)
     }
 
@@ -123,11 +128,11 @@ class LaunchSuite extends Suite {
       val environment = Launch.prepareEnvironment(selected(API.OpenCL), root, endpoint, client, Map.empty, host)
       assertEquals(environment.set("OCL_ICD_FILENAMES"), library(host, API.OpenCL).toString)
       val vendors = environment.set("OCL_ICD_VENDORS")
-      assert(vendors.endsWith("/"))
-      assertEquals(Path.of(vendors), root.resolve("opencl").resolve("vendors"))
+      assert(vendors.endsWith(separator(host)))
+      assertEquals(Path.of(vendors.dropRight(separator(host).length)), root.resolve("opencl").resolve("vendors"))
       host.frameworkVariable match {
         case Some(name) => assertEquals(environment.set(name), root.toString)
-        case None       => assert(environment.set.get("DYLD_FRAMEWORK_PATH").isEmpty)
+        case None       => assert(!environment.set.contains("DYLD_FRAMEWORK_PATH"))
       }
     }
 
@@ -156,10 +161,11 @@ class LaunchSuite extends Suite {
   }
 
   test("child receives the selected provider environment") {
-    val host   = HostPlatform.current
-    val api    = if (host.preloads) API.HSA else API.OpenCL
-    val result = Launch.launch(selected(api), directory, Map.empty) { environment =>
-      environment.set(if (host.preloads) host.preloadVariable else "OCL_ICD_FILENAMES")
+    val host     = HostPlatform.current
+    val api      = if (host.preloads) API.HSA else API.OpenCL
+    val variable = if (host.preloads) host.preloadVariable.get else "OCL_ICD_FILENAMES"
+    val result   = Launch.launch(selected(api), directory, Map.empty) { environment =>
+      environment.set(variable)
     }
     assertEquals(result, Right(directory.toAbsolutePath.normalize().resolve(host.library(api.lib)).toString))
   }

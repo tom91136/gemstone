@@ -172,7 +172,7 @@ object Launch {
     val directories = (interposed ++ Option.when(apis(API.Vulkan))(library(API.Vulkan)))
       .flatMap(path => Option(path.getParent))
       .distinct
-    val inheritedPreload     = inherited.get(host.preloadVariable).filter(_.nonEmpty).toVector
+    val inheritedPreload     = host.preloadVariable.toVector.flatMap(name => inherited.get(name).filter(_.nonEmpty))
     val inheritedLibraryPath = inherited.get(host.libraryPathVariable).filter(_.nonEmpty).toVector
     val common               = Map[String, String](
       env.RpcEndpoint -> endpoint.toString,
@@ -180,14 +180,14 @@ object Launch {
     )
     val dynamic                                                                      = Map.newBuilder[String, String]
     def searchPath(name: String, own: Vector[Path], inherited: Vector[String]): Unit =
-      if (own.nonEmpty) dynamic += name -> (own.map(path => s"$path") ++ inherited).mkString(":")
-    searchPath(host.preloadVariable, preload, inheritedPreload)
+      if (own.nonEmpty) dynamic += name -> (own.map(path => s"$path") ++ inherited).mkString(host.pathSeparator)
+    host.preloadVariable.foreach(name => searchPath(name, preload, inheritedPreload))
     searchPath(host.libraryPathVariable, directories, inheritedLibraryPath)
     host.frameworkVariable.foreach(name => if (apis(API.OpenCL)) dynamic += name -> s"$root")
     if (apis(API.OpenCL)) {
       dynamic += "OCL_ICD_FILENAMES" -> s"${library(API.OpenCL)}"
       // the Khronos ICD loader concatenates the entries of this directory onto the value, so it must end in a separator
-      dynamic += "OCL_ICD_VENDORS" -> s"${root.resolve("opencl").resolve("vendors")}/"
+      dynamic += "OCL_ICD_VENDORS" -> s"${root.resolve("opencl").resolve("vendors")}${host.pathSeparator}"
     }
     if (apis(API.LevelZero)) {
       dynamic += "ZE_ENABLE_ALT_DRIVERS"        -> s"${library(API.LevelZero)}"
