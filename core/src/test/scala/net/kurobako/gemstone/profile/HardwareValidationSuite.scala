@@ -44,9 +44,8 @@ import net.kurobako.gemstone.vm.*
   * 21: 385 inline asm loops of 4, 8 or 16 `v_fma_f32`, 4 `v_fma_f64` or 8 `v_rcp_f32` with the loop control after the
   * body (`tail`), ahead of it (`head`) or interleaved as the compiler places it (`comp`), each at loop-top offsets of 0
   * to 124 bytes in 4-byte steps (`a<offset>`), timed as the `ctl_*` rows in two passes of opposite order that agree to
-  * 0.33 cycles. The committed rows are
-  * its calibration and hold-out points. The 8-FMA and 4-DFMA register-operand loops (`layout_f8_*`, `layout_d4v_*`)
-  * were held out of the front-end fit.
+  * 0.33 cycles. The committed rows are its calibration and hold-out points. The 8-FMA and 4-DFMA register-operand loops
+  * (`layout_f8_*`, `layout_d4v_*`) were held out of the front-end fit.
   *
   * The expected binding is the partition-local resource, the issue slots or a non-shared pipe, when the placement
   * leaves one wave set on a partition, or one wave on each active partition, and the case saturates it. A spread

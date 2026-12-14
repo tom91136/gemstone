@@ -13,12 +13,11 @@ import scala.collection.immutable.ArraySeq
   * code object; reads and writes follow the operands of each instruction.
   *
   * A row's address is the instruction's address in the binary that was timed, read back from that binary with
-  * `cuobjdump` (sm_89) or `llvm-objdump` (gfx1036): the 2026-11-11 sweep kernels (the sm_89 sweep was
-  * rebuilt from its source, and its SASS matches the recorded listing), the 2026-11-13 placement kernels and the
-  * 2026-11-15 loop control and layout probes. The `_wide` loops are the placement kernels, which the
-  * compiler laid out differently from the sweep kernels of the same body. The 2026-11-10 loops (`chain_ffma`,
-  * `stream_ffma`, `stream_mufu`, `stream_dfma`, `mixed_ldg` and `reduce_tree`) have no address: the binary that was
-  * timed was not kept.
+  * `cuobjdump` (sm_89) or `llvm-objdump` (gfx1036): the 2026-11-11 sweep kernels (the sm_89 sweep was rebuilt from its
+  * source, and its SASS matches the recorded listing), the 2026-11-13 placement kernels and the 2026-11-15 loop control
+  * and layout probes. The `_wide` loops are the placement kernels, which the compiler laid out differently from the
+  * sweep kernels of the same body. The 2026-11-10 loops (`chain_ffma`, `stream_ffma`, `stream_mufu`, `stream_dfma`,
+  * `mixed_ldg` and `reduce_tree`) have no address: the binary that was timed was not kept.
   */
 object HardwareLoops {
   case class Row(

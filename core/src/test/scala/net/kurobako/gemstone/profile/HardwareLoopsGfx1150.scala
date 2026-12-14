@@ -4,11 +4,11 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.vm.*
 
-/** The gfx1150 (Radeon 890M) front-end probe rows of the 2026-12-14 T509 round, with the addresses read from the timed
-  * code object and the cycles per trip measured on one wave32 with `clock64` (`s_memtime`), 1024 trips per launch,
-  * median of 101 launches after 5 warm-ups (raw log `p4-gfx1150-frontend.log`). The bodies are 16 `v_fma_f32`, 4
-  * `v_fma_f64` or 8 `v_rcp_f32` with the control ahead of, after or through the body, and the loop top moved in 4-byte
-  * steps by `s_nop` padding.
+/** The gfx1150 (Radeon 890M) front-end probe rows of 2026-12-14, with the addresses read from the timed code object and
+  * the cycles per trip measured on one wave32 with `clock64` (`s_memtime`), 1024 trips per launch, median of 101
+  * launches after 5 warm-ups (raw log `p4-gfx1150-frontend.log`). The bodies are 16 `v_fma_f32`, 4 `v_fma_f64` or 8
+  * `v_rcp_f32` with the control ahead of, after or through the body, and the loop top moved in 4-byte steps by `s_nop`
+  * padding.
   */
 object HardwareLoopsGfx1150 {
   import HardwareLoops.Row
