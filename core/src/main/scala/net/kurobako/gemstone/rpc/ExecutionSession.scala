@@ -264,11 +264,8 @@ class ExecutionSession(
         else if (allocation.aliased && allocation.base == address && allocation.hostBacked == hostBacked) Right(())
         else if (allocation.aliased)
           Left(ExecutionFailure.InvalidRequest("allocation address alias cannot be remapped"))
-        else if (
-          current.addresses.allocations.exists(other =>
-            other.aliased && address.raw < other.base.raw + other.size && other.base.raw < address.raw + size
-          )
-        ) Left(ExecutionFailure.InvalidRequest("allocation address aliases overlap"))
+        else if (current.addresses.overlapsAlias(address.raw, size))
+          Left(ExecutionFailure.InvalidRequest("allocation address aliases overlap"))
         else {
           if (hostBacked) allocation.storage.markWritten()
           val aliased = allocation.copy(base = address, aliased = true, hostBacked = hostBacked, devices = devices)

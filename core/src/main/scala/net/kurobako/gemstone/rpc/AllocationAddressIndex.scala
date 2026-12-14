@@ -134,6 +134,17 @@ private class AllocationAddressIndex private (
     if (entry == null) None else Some(entry.id -> entry.offsetOf(address))
   }
 
+  def overlapsAlias(address: Long, size: Long): Boolean = {
+    val above    = upperBound(aliases, address)
+    val previous =
+      if (above == 0) false
+      else {
+        val entry = aliases(above - 1)
+        entry.base.raw + entry.size.raw > address
+      }
+    previous || (above < aliases.length && aliases(above).base.raw < address + size)
+  }
+
   /** The span around `address` over which every lookup resolves to the same entry. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   def run(address: Long): Run = {
