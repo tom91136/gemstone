@@ -718,6 +718,9 @@ class RuleCoverageSuite extends Suite {
        |%matA = OpTypeCooperativeMatrixKHR %float %subgroup %one %one %zero
        |%matB = OpTypeCooperativeMatrixKHR %float %subgroup %one %one %one
        |%matC = OpTypeCooperativeMatrixKHR %float %subgroup %one %one %two
+       |%matNVA = OpTypeCooperativeMatrixNV %float %subgroup %one %one
+       |%matNVC = OpTypeCooperativeMatrixNV %float %subgroup %one %one
+       |%colMajor = OpConstantTrue %bool
        |%layout = OpConstant %int 0
        |%stride = OpConstant %int 1
        |""".stripMargin
@@ -728,6 +731,8 @@ class RuleCoverageSuite extends Suite {
        |%matAVal = OpUndef %matA
        |%matBVal = OpUndef %matB
        |%matCVal = OpUndef %matC
+       |%matNVAVal = OpUndef %matNVA
+       |%matNVCVal = OpUndef %matNVC
        |%nonconst = OpIAdd %int %one %one
        |""".stripMargin
 
@@ -1612,6 +1617,36 @@ class RuleCoverageSuite extends Suite {
         coopHead,
         "OpCooperativeMatrixMulAddKHR",
         Vector("%matC", "%r", "%matAVal", "%matBVal", "%matCVal"),
+        functionTail
+      ),
+    "OpTypeCooperativeMatrixNV" ->
+      Witness(
+        coopHead,
+        "OpTypeCooperativeMatrixNV",
+        Vector("%matNV", "%float", "%subgroup", "%one", "%one"),
+        ""
+      ),
+    "OpCooperativeMatrixLoadNV" ->
+      Witness(
+        coopHead,
+        "OpCooperativeMatrixLoadNV",
+        Vector("%matNVC", "%r", "%wgvar", "%stride", "%colMajor"),
+        functionTail
+      ),
+    "OpCooperativeMatrixStoreNV" ->
+      Witness(
+        coopHead,
+        "OpCooperativeMatrixStoreNV",
+        Vector("%wgvar", "%matNVCVal", "%stride", "%colMajor"),
+        functionTail
+      ),
+    "OpCooperativeMatrixLengthNV" ->
+      Witness(coopTypes, "OpCooperativeMatrixLengthNV", Vector("%int", "%r", "%matNVC"), ""),
+    "OpCooperativeMatrixMulAddNV" ->
+      Witness(
+        coopHead,
+        "OpCooperativeMatrixMulAddNV",
+        Vector("%matNVC", "%r", "%matNVAVal", "%matNVAVal", "%matNVCVal"),
         functionTail
       )
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
@@ -3039,7 +3074,28 @@ class RuleCoverageSuite extends Suite {
   )
 
   private lazy val extensionCases: Vector[Case] =
-    uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases
+    uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
+      cooperativeMatrixNVCases
+
+  private val cooperativeMatrixNVCases: Vector[Case] = Vector(
+    Case("OpTypeCooperativeMatrixNV", Vector(1 -> "%struct"), Vector("OpTypeCooperativeMatrixNV.ComponentType")),
+    Case("OpTypeCooperativeMatrixNV", Vector(3 -> "%nonconst"), Vector("OpTypeCooperativeMatrixNV.Rows")),
+    Case("OpTypeCooperativeMatrixNV", Vector(4 -> "%nonconst"), Vector("OpTypeCooperativeMatrixNV.Columns")),
+    Case("OpCooperativeMatrixLoadNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixLoadNV.IdResultType")),
+    Case("OpCooperativeMatrixLoadNV", Vector(2 -> "%matCVal"), Vector("OpCooperativeMatrixLoadNV.Pointer")),
+    Case("OpCooperativeMatrixLoadNV", Vector(3 -> "%fval"), Vector("OpCooperativeMatrixLoadNV.Stride")),
+    Case("OpCooperativeMatrixLoadNV", Vector(4 -> "%one"), Vector("OpCooperativeMatrixLoadNV.ColumnMajor")),
+    Case("OpCooperativeMatrixStoreNV", Vector(0 -> "%matCVal"), Vector("OpCooperativeMatrixStoreNV.Pointer")),
+    Case("OpCooperativeMatrixStoreNV", Vector(1 -> "%one"), Vector("OpCooperativeMatrixStoreNV.Object")),
+    Case("OpCooperativeMatrixStoreNV", Vector(2 -> "%fval"), Vector("OpCooperativeMatrixStoreNV.Stride")),
+    Case("OpCooperativeMatrixStoreNV", Vector(3 -> "%one"), Vector("OpCooperativeMatrixStoreNV.ColumnMajor")),
+    Case("OpCooperativeMatrixLengthNV", Vector(0 -> "%long"), Vector("OpCooperativeMatrixLengthNV.IdResultType")),
+    Case("OpCooperativeMatrixLengthNV", Vector(2 -> "%int"), Vector("OpCooperativeMatrixLengthNV.Type")),
+    Case("OpCooperativeMatrixMulAddNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixMulAddNV.IdResultType")),
+    Case("OpCooperativeMatrixMulAddNV", Vector(2 -> "%one"), Vector("OpCooperativeMatrixMulAddNV.A")),
+    Case("OpCooperativeMatrixMulAddNV", Vector(3 -> "%one"), Vector("OpCooperativeMatrixMulAddNV.B")),
+    Case("OpCooperativeMatrixMulAddNV", Vector(4 -> "%one"), Vector("OpCooperativeMatrixMulAddNV.C"))
+  )
 
   private val cooperativeMatrixCases: Vector[Case] = Vector(
     Case("OpTypeCooperativeMatrixKHR", Vector(1 -> "%struct"), Vector("OpTypeCooperativeMatrixKHR.ComponentType")),
