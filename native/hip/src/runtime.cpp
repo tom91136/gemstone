@@ -2410,6 +2410,16 @@ extern "C" hipError_t hipHostGetFlags(unsigned *flags, void *host) {
 extern "C" hipError_t hipPointerGetAttributes(hipPointerAttribute_t *attributes, const void *pointer) {
   if (!attributes || !pointer) return remember(hipErrorInvalidValue);
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  {
+    std::scoped_lock const guard{hipVirtualMutex};
+    if (hipVirtualMemory.mappingAt(reinterpret_cast<uintptr_t>(pointer)) != nullptr) {
+      std::memset(attributes, 0, sizeof(*attributes));
+      attributes->type = hipMemoryTypeDevice;
+      attributes->device = currentDevice;
+      attributes->devicePointer = gemstone::apiAddress(pointer);
+      return remember(hipSuccess);
+    }
+  }
   hsa_amd_pointer_info_t info{};
   info.size = sizeof(info);
   const auto status = hsa_amd_pointer_info(pointer, &info, nullptr, nullptr, nullptr);

@@ -2324,7 +2324,10 @@ TEST_CASE("HIP virtual memory round-trips a mapped allocation", "[hip][memory][v
   CHECK(flags == hipMemAccessFlagsProtNone);
   hipPointerAttribute_t attributes{};
   REQUIRE((hipPointerGetAttributes(&attributes, address) == hipSuccess));
-  CHECK(attributes.type == hipMemoryTypeUnregistered);
+  CHECK(attributes.type == hipMemoryTypeDevice);
+  CHECK(attributes.device == 0);
+  CHECK(attributes.hostPointer == nullptr);
+  CHECK(attributes.devicePointer == address);
 
   const hipMemAccessDesc descriptor{.location = location, .flags = hipMemAccessFlagsProtReadWrite};
   REQUIRE((hipMemSetAccess(address, 2 * granularity, &descriptor, 1) == hipSuccess));
@@ -2332,8 +2335,10 @@ TEST_CASE("HIP virtual memory round-trips a mapped allocation", "[hip][memory][v
   CHECK(flags == hipMemAccessFlagsProtReadWrite);
   attributes = {};
   REQUIRE((hipPointerGetAttributes(&attributes, address) == hipSuccess));
-  CHECK(attributes.type == hipMemoryTypeHost);
-  CHECK(attributes.hostPointer == address);
+  CHECK(attributes.type == hipMemoryTypeDevice);
+  CHECK(attributes.device == 0);
+  CHECK(attributes.hostPointer == nullptr);
+  CHECK(attributes.devicePointer == address);
 
   const uint32_t pattern = 0x13579bdf;
   std::memcpy(address, &pattern, sizeof(pattern));
@@ -2343,13 +2348,53 @@ TEST_CASE("HIP virtual memory round-trips a mapped allocation", "[hip][memory][v
 
   const hipMemAccessDesc noneDescriptor{.location = location, .flags = hipMemAccessFlagsProtNone};
   REQUIRE((hipMemSetAccess(address, 2 * granularity, &noneDescriptor, 1) == hipSuccess));
+  REQUIRE((hipMemGetAccess(&flags, &location, address) == hipSuccess));
+  CHECK(flags == hipMemAccessFlagsProtNone);
+
+  REQUIRE((hipMemUnmap(address, 2 * granularity) == hipSuccess));
   attributes = {};
   REQUIRE((hipPointerGetAttributes(&attributes, address) == hipSuccess));
   CHECK(attributes.type == hipMemoryTypeUnregistered);
-
-  REQUIRE((hipMemUnmap(address, 2 * granularity) == hipSuccess));
   REQUIRE((hipMemAddressFree(address, 2 * granularity) == hipSuccess));
   REQUIRE((hipMemRelease(handle) == hipSuccess));
+}
+
+TEST_CASE("HIP copies across the boundary of two adjacent mappings", "[hip][memory][virtual]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  hipMemAllocationProp prop{};
+  prop.type = hipMemAllocationTypePinned;
+  prop.location.type = hipMemLocationTypeDevice;
+  prop.location.id = 0;
+  void *range = nullptr;
+  REQUIRE((hipMemAddressReserve(&range, 2 * granularity, 0, nullptr, 0) == hipSuccess));
+  hipMemGenericAllocationHandle_t first = nullptr;
+  hipMemGenericAllocationHandle_t second = nullptr;
+  REQUIRE((hipMemCreate(&first, granularity, &prop, 0) == hipSuccess));
+  REQUIRE((hipMemCreate(&second, granularity, &prop, 0) == hipSuccess));
+  auto *const split = static_cast<unsigned char *>(range) + granularity;
+  REQUIRE((hipMemMap(range, granularity, 0, first, 0) == hipSuccess));
+  REQUIRE((hipMemMap(split, granularity, 0, second, 0) == hipSuccess));
+  const hipMemLocation location{.type = hipMemLocationTypeDevice, .id = 0};
+  const hipMemAccessDesc descriptor{.location = location, .flags = hipMemAccessFlagsProtReadWrite};
+  REQUIRE((hipMemSetAccess(range, granularity, &descriptor, 1) == hipSuccess));
+  REQUIRE((hipMemSetAccess(split, granularity, &descriptor, 1) == hipSuccess));
+
+  std::vector<unsigned char> bytes(2 * granularity);
+  for (size_t index = 0; index < bytes.size(); ++index)
+    bytes[index] = static_cast<unsigned char>(index * 3);
+  REQUIRE((hipMemcpy(range, bytes.data(), bytes.size(), hipMemcpyHostToDevice) == hipSuccess));
+  std::vector<unsigned char> read(bytes.size());
+  REQUIRE((hipMemcpy(read.data(), range, read.size(), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK(read == bytes);
+
+  REQUIRE((hipMemUnmap(range, granularity) == hipSuccess));
+  REQUIRE((hipMemUnmap(split, granularity) == hipSuccess));
+  REQUIRE((hipMemAddressFree(range, 2 * granularity) == hipSuccess));
+  REQUIRE((hipMemRelease(first) == hipSuccess));
+  REQUIRE((hipMemRelease(second) == hipSuccess));
 }
 
 TEST_CASE("HIP one virtual handle mapped twice shows the same bytes", "[hip][memory][virtual]") {
