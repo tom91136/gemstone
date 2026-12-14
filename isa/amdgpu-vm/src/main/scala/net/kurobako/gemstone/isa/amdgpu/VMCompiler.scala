@@ -35,11 +35,6 @@ private object VMCompiler {
   private def absentScalarOffset(target: Target)(value: Long): Boolean =
     isAbsentScalarOffset(value) || (target.isa.isGFX11OrLater && value == 124L)
 
-  /** The scope of a memory access. GFX942 and GFX950 carry it in SC0 and SC1, GFX12 in SCOPE, and older targets name no
-    * scope, where an atomic is agent scoped.
-    */
-  private inline val Gfx12AtomicScopeBits = 42
-
   private[amdgpu] def memoryScope(
       machine: InstructionDecoder.Decoded,
       target: Target,
@@ -54,8 +49,7 @@ private object VMCompiler {
       )
     } else {
       val encoded =
-        if (atomic && target.isa == ISA.RDNA4) Some(machine.word.bits(Gfx12AtomicScopeBits, 2))
-        else if (machine.contains(EncodingField.SCOPE)) Some(machine(EncodingField.SCOPE))
+        if (machine.contains(EncodingField.SCOPE)) Some(machine(EncodingField.SCOPE))
         else None
       encoded match {
         case None        => Right(MemoryScope.Device)

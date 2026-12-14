@@ -103,7 +103,6 @@ class GlobalRaceSuite extends Suite {
 
   private def atomicOf(target: Target, code: Int*): Instruction.Atomic =
     program(target, octets(code*)).collectFirst { case atomic: Instruction.Atomic => atomic }.get
-      .copy(address = MemoryAddress.Global(0, Some(2), 0))
 
   private def publishedAtomic(counter: Instruction.Atomic): Vec[Instruction] = Vec[Instruction](
     Instruction.VMove64(0, InstructionSource.Constant(0L)),
@@ -115,7 +114,7 @@ class GlobalRaceSuite extends Suite {
     Instruction.CacheInvalidate(deviceFence),
     Instruction.Load(8, global(10), 4, false, LoadPlacement.Full),
     Instruction.Store(12, global(10), 4, false)
-  ) ++ waitStores :+ counter :+ Instruction.End
+  ) ++ waitStores ++ Vec(Instruction.VMove(5, InstructionSource.Constant(0L)), counter, Instruction.End)
 
   private def run(
       operations: Vec[Instruction],
@@ -421,14 +420,17 @@ class GlobalRaceSuite extends Suite {
       ),
       (
         Target("gfx1201"),
-        Vec(0x02, 0x40, 0x0d, 0xee, 0x00, 0x04, 0x00, 0x02, 0x05, 0x00, 0x00, 0x00),
-        Vec(0x02, 0x40, 0x0d, 0xee, 0x00, 0x08, 0x00, 0x02, 0x05, 0x00, 0x00, 0x00)
+        Vec(0x02, 0x40, 0x0d, 0xee, 0x00, 0x00, 0x04, 0x02, 0x05, 0x00, 0x00, 0x00),
+        Vec(0x02, 0x40, 0x0d, 0xee, 0x00, 0x00, 0x08, 0x02, 0x05, 0x00, 0x00, 0x00)
       )
     )
   ) {
     test(s"$target a workgroup-scope atomic does not order the data of another workgroup") {
-      val operations = publishedAtomic(atomicOf(target, workgroup*))
+      val counter    = atomicOf(target, workgroup*)
+      val operations = publishedAtomic(counter)
       val checked    = monitor()
+      assertEquals(counter.address, MemoryAddress.Global(5, Some(2), 0))
+      assertEquals(MemoryOrder.scope(counter.order), MemoryScope.Workgroup)
       assertEquals(run(operations, 2, Some(checked), target), Right(()))
       assert(checked.detected > 0L, checked.reports.map(_.describe).toString)
     }
@@ -437,6 +439,7 @@ class GlobalRaceSuite extends Suite {
       val counter    = atomicOf(target, agent*)
       val operations = publishedAtomic(counter)
       val checked    = monitor()
+      assertEquals(counter.address, MemoryAddress.Global(5, Some(2), 0))
       assertEquals(MemoryOrder.scope(counter.order), MemoryScope.Device)
       assertEquals(run(operations, 2, Some(checked), target), Right(()))
       assertEquals(checked.reports.map(_.describe), Vector.empty)
