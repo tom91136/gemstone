@@ -27,6 +27,12 @@ class ToolchainCheckSuite extends Suite {
   private def passed(result: process.Result): Boolean  = result.exit == 0 && result.stdout.startsWith("passed")
   private def stalled(result: process.Result): Boolean = result.exit == 1 && result.stdout.startsWith("stalled")
 
+  private def wakeUpFailed(result: process.Result): Boolean =
+    result.exit == -1 ||
+      (result.exit == 134 &&
+        result.stdout.startsWith("java.lang.NullPointerException") &&
+        result.stderr.contains("Failed to throw exception"))
+
   for {
     collector <- collectors
     check     <- Seq("reference-handler", "reference-burst")
@@ -42,14 +48,13 @@ class ToolchainCheckSuite extends Suite {
 
   // Each defect fails its own way; another failure would hide whether the defect is still there.
   for {
-    (collector, check, failure) <- Seq[(String, String, process.Result => Boolean)](
-      ("commix", "reference-handler", stalled),
-      ("boehm", "reference-burst", _.exit == -1),
-      ("commix", "heap-growth", !passed(_)),
-      ("immix", "heap-growth", !passed(_))
+    (collector, check, symptom, failure) <- Seq[(String, String, String, process.Result => Boolean)](
+      ("commix", "reference-handler", "stalls", stalled),
+      ("boehm", "reference-burst", "deadlocks or aborts in the weak-reference wake-up", wakeUpFailed),
+      ("commix", "heap-growth", "grows past its heap", !passed(_)),
+      ("immix", "heap-growth", "grows past its heap", !passed(_))
     )
-  } test(s"$collector still fails $check unpatched") {
-    // the deadlock freezes the whole process, so only the timeout ends it
+  } test(s"$collector still fails $check unpatched: $symptom") {
     val result = run(collector, check, workarounds = false, 15.seconds)
     assert(
       failure(result),
