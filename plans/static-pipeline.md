@@ -1,6 +1,6 @@
 # Static pipeline analysis
 
-Status: steps 1 to 5 are done; all 373 `HardwareValidationSuite` tests pass. The gfx1036 rows carry real loop addresses and the simulator models a fetch-line redirect, a condition latency, a scalar delay behind `v_fma` and a one-op queue on the FP64 and MUFU pipes. A register name expands to the 32-bit units it spans before a read waits for a write, and a global access is charged the tier its moved bytes fit. It builds on the cost model (`cost-model.md`, F3) and shares its pipeline model with F4 of `performance-profile.md`, the dynamic timing replay. `rewrite-equivalence.md` and `rewrite-search.md` use it as their cost function.
+Status: steps 1 to 5 are done; all `HardwareValidationSuite` tests pass. The gfx1036 rows carry real loop addresses and the simulator models a fetch-line redirect, a condition latency, a scalar delay behind `v_fma` and a one-op queue on the FP64 and MUFU pipes. The gfx906 and gfx1012 rows carry real loop addresses too, with the same rule and their own fitted constants (see the section on their front ends below). A register name expands to the 32-bit units it spans before a read waits for a write, and a global access is charged the tier its moved bytes fit. It builds on the cost model (`cost-model.md`, F3) and shares its pipeline model with F4 of `performance-profile.md`, the dynamic timing replay. `rewrite-equivalence.md` and `rewrite-search.md` use it as their cost function.
 
 ## Goal
 
@@ -146,7 +146,7 @@ Calibration rows. A row is calibration when a model constant was derived from th
 - sm_89 FP64 issue interval of 19 for both register and constant-bank operands: the constant form was derived from the 8 and 16 DFMA loops, the one-warp rows `stream_dfma_8` (188.03), `stream_dfma_16` (340.03) and the saturated 2 and 4-warp rows of the same kernels; the register form was first estimated at 16 from `stream_dfma_reg_8` (166.08) and `stream_dfma_reg_16` (294.08), then measured at 19 by the hand-written SASS bracket, which pins it in the `HardwareQueue` rows and `HardwareValidationSuite`. The register DFMA rows still pass at the 25 percent tolerance.
 - sm_89 shared FP64 pipe: derived from the one-warp `stream_dfma` row, where one warp reaches 1.5 lanes per cycle.
 - gfx1036 front end (`branchRedirect` 23, `lineRedirect` 11, `conditionLatency` 11, `scalarAfter` for `Fma` 3, `pipeQueue` 1 for FP64 and MUFU): fitted jointly to the 360 calibration cells, which are the `ctl_*` rows, the `layout_*` rows other than the held-out `layout_f8_*` and `layout_d4v_*`, and the back-edge sweep and placement kernels whose timings are committed in the `HardwareLoops` rows. The held-out layout rows above are independent checks. The earlier redirect of 22, derived from `ctl_f16_head` (40.01) and `ctl_f16_head1` (39.99), is replaced.
-- gfx1036 memory tier: L1 16 KiB and L2 256 KiB come from `rocminfo` on the integrated GPU (128-byte line), and the tier latencies are the gfx1036 latency probe (L1 114.0, L2 232.0, DRAM 595.7). A one-lane pointer chase on the card costs 241 cycles per trip at 4 KiB, 276 at 64 KiB, 379 at 256 KiB, 508 at 1 MiB and 550 at 4 MiB (`s_memtime`, median of 21 launches, `/var/tmp/gs/t364/hw/chase.hip`), so a dependent chain's cost rises with its working set. `AMDGPUBlockCostSuite` costs a recorded launch of `square_plus_one` over 32 KiB at no less than the L2 latency, which needs the span expansion above: the 8-dword scalar load's result reaches the FMAs that read one word each, and costs a loop that re-reads one line after 512 KiB of traffic at less than the L2 latency, which the traffic total would charge DRAM.
+- gfx1036 memory tier: L1 16 KiB and L2 256 KiB come from `rocminfo` on the integrated GPU (128-byte line), and the tier latencies are the gfx1036 latency probe (L1 114.0, L2 232.0, DRAM 595.7). A one-lane pointer chase on the card costs 241 cycles per trip at 4 KiB, 276 at 64 KiB, 379 at 256 KiB, 508 at 1 MiB and 550 at 4 MiB (`s_memtime`, median of 21 launches), so a dependent chain's cost rises with its working set. `AMDGPUBlockCostSuite` costs a recorded launch of `square_plus_one` over 32 KiB at no less than the L2 latency, which needs the span expansion above: the 8-dword scalar load's result reaches the FMAs that read one word each, and costs a loop that re-reads one line after 512 KiB of traffic at less than the L2 latency, which the traffic total would charge DRAM.
 - sm_89 `layout_f*` rows: independent checks; no constant is derived from them. The modelled 27.0 for `layout_f12_o70`, `layout_f1_o70` and `layout_f8_o60` sits 1 to 2 cycles under the measured step.
 - gfx1036 dependent `Fma` latency of 5: derived from dependent chains of 16, 32 and 64 ops. `chain_ffma_64` (169.50) is the 64-op point; the other two are not suite rows.
 - gfx1036 oldest-first issue order: derived from the same-SIMD placements of `stream_dfma_16_wide`, `stream_mufu_16_wide` and `stream_ffma_8`. The per-wave times that fixed it are not committed, so the rows hold only their per-warp averages.
@@ -176,6 +176,28 @@ Unit suites:
 - `PipelineSimulatorSuite` pins each rule of the front end on a small loop: the sm_89 back-edge costing 14 cycles whatever its own stall (1, 5 or 15), body stalls adding to the redirect (22 and 29), 29 cycles within a line and 41 across, the scalar delay (issues at 0, 3, 4, 5), the condition latency (0 then 11), the queue (issues at 0 and 15, retire at 20 and 36) and a younger wave taking the queue while the oldest is held. It also waits a reader of `s8` for a write of `s[8:15]` at 10 cycles, where a reader of a name the writer did not spell used to issue at once. The oldest-first priority test now uses an FMA body, because the queue lets a younger wave issue a MUFU while the oldest wave is held.
 - `BlockAnalysisSuite` expects 14 cycles for its synthetic loop, whose conditional back-edge pays the 10-cycle sm_89 redirect.
 - `NvidiaLatencySuite` expects `ISETP` to name a producer now that the predicate latency is a measured value.
+
+## Front ends of gfx906 and gfx1012
+
+The same rule with per-target constants, from the front-end probe of 2026-12-14: inline asm loops of 16 `v_fma_f32`, 4 `v_fma_f64` or 8 `v_rcp_f32` with the control ahead of, after or through the body, the loop top moved in 4-byte steps by `s_nop` padding, timed with `clock64` (`s_memtime`) on one wave, 1024 trips per launch, median of 101 launches after 5 warm-ups. The cards are the Radeon VII (gfx906) on the 3900x and the Radeon RX 5500 XT (gfx1012) on the 7950x; the rows of each timed loop are in `HardwareLoopsAmd`.
+
+| target | fetch line | line redirect | branch redirect | condition latency | scalar after `v_fma` | issue order |
+|--------|-----------|---------------|-----------------|-------------------|----------------------|-------------|
+| gfx906 | 32 | 22 | 25 | 16 | none | oldest-first |
+| gfx1012 | 64 | 7 | 20 | 12 | 2 | oldest-first |
+
+Derivation: coordinate descent with the simulator itself as the model, on the 35 loop rows of each target's committed set, minimising first the rows outside 25 percent and then the worst relative error. The means are 7.7 and 1.9 percent and the worst rows 17.5 and 9.6 percent. The constants are weakly identified: a fit over a subset, or a mean-error objective, picks different redirects, so these are the values the admission criterion picks, not a sharp physical reading.
+
+Held out: fitting on the control loops alone and scoring the layout rows gives mean errors of 6.6 (gfx906) and 2.2 percent (gfx1012), with worst rows of 14.6 and 5.1 percent. The other direction, fitting on the layout rows and scoring the control loops, is worse (11.4 percent mean and 60.4 worst on gfx906, 7.8 and 40.5 on gfx1012), because the layout rows alone do not identify the condition latency and the scalar delay.
+
+Issue order: same-SIMD wave placements with clock64. Waves that share a hw_id run successively 1.0, 1.7, 2.5 and 3.3 (gfx906) and 1.0, 1.5, 2.1 and 2.7 (gfx1012) times the first wave's time for a MUFU loop, so the oldest wave keeps its rate.
+
+Not modelled, with the reason:
+
+- The 4-cycle issue interval of a GCN wave: `waveIssueCycles` is carried but the simulator does not use it, so a scalar op after the body costs 4 cycles on the card against 1 in the model.
+- The gfx906 fetch cost is periodic in 32 bytes with a 16-cycle sawtooth (the `layout_f4_head_b*` rows), which one fetch-line test cannot express; its fetch line of 32 is an average of that.
+
+gfx1150 stays refused. Its one-wave FP64 interval is 32 cycles and its MUFU interval 4, twice what its probed per-WGP rates give (16 and 2), so the per-partition rate model is wrong for it and a per-wave initiation interval would be needed; `waveIssueCycles` is carried but unused. The same-SIMD placements show its issue order is round-robin, unlike the two above. Its loops and their timings stay in the probe logs.
 
 ## Open decisions
 

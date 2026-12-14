@@ -251,6 +251,35 @@ class ArchitectureSuite extends Suite {
     assertMeasured(Architecture.gfx1036.throughput.fp64, 7.9996)
   }
 
+  test("gfx906 and gfx1012 front ends are the loop and placement probes") {
+    def front(architecture: Architecture) = (
+      architecture.fetchLine.map(_.value),
+      architecture.lineRedirect.map(_.value),
+      architecture.branchRedirect.map(_.value),
+      architecture.conditionLatency.map(_.value),
+      architecture.scalarAfter.view.mapValues(_.value).toMap,
+      architecture.pipeQueue.view.mapValues(_.value).toMap
+    )
+    assertEquals(
+      front(Architecture.gfx906),
+      (Some(32), Some(22), Some(25), Some(16), Map.empty[Pipe, Int], Map.empty[Pipe, Int])
+    )
+    assertEquals(
+      front(Architecture.gfx1012),
+      (Some(64), Some(7), Some(20), Some(12), Map(Pipe.Fma -> 2), Map.empty[Pipe, Int])
+    )
+    Vec(Architecture.gfx906, Architecture.gfx1012).foreach { gfx =>
+      val sources = gfx.fetchLine.toVector ++ gfx.lineRedirect ++ gfx.branchRedirect ++ gfx.conditionLatency ++
+        gfx.scalarAfter.values ++ gfx.pipeQueue.values ++ gfx.issueOrder
+      assert(sources.nonEmpty && sources.forall(_.source.kind == "probed"), gfx.name)
+    }
+  }
+
+  test("gfx906 and gfx1012 issue orders are the placement probe") {
+    assertEquals(Architecture.gfx906.issueOrder.map(_.value), Some(Architecture.IssueOrder.OldestFirst))
+    assertEquals(Architecture.gfx1012.issueOrder.map(_.value), Some(Architecture.IssueOrder.OldestFirst))
+  }
+
   test("gfx1036 shared latency matches its probe") {
     assertMeasured(Architecture.gfx1036.latency.shared, 54.0034)
   }
@@ -693,14 +722,13 @@ class ArchitectureSuite extends Suite {
   test("unreachable fp64 rates are estimates") {
     assertEquals(
       Vec(
-        Architecture.gfx906,
         Architecture.gfx908,
         Architecture.gfx90a,
         Architecture.gfx942,
         Architecture.gfx950,
         Architecture.gfx1030
       ).map(a => a.name -> a.throughput.fp64.source.kind),
-      Vec("gfx906", "gfx908", "gfx90a", "gfx942", "gfx950", "gfx1030").map(_ -> "estimate")
+      Vec("gfx908", "gfx90a", "gfx942", "gfx950", "gfx1030").map(_ -> "estimate")
     )
   }
 

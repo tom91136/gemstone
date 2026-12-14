@@ -266,6 +266,9 @@ class HardwareValidationSuite extends Suite {
   private def branchBytes(architecture: Architecture): Long =
     if architecture == Architecture.sm89 || architecture == Architecture.sm120 then 16L else 4L
 
+  /** Lanes of a wave: 64 on GCN, 32 on RDNA and SASS. */
+  private def wave(architecture: Architecture): Int = if architecture == Architecture.gfx906 then 64 else 32
+
   private def analysed(
       architecture: Architecture,
       rows: Vec[Row],
@@ -277,7 +280,8 @@ class HardwareValidationSuite extends Suite {
       rows,
       warps,
       shared,
-      branchBytes(architecture)
+      branchBytes(architecture),
+      wave(architecture)
     ).flatMap(BlockAnalysis.of(_, architecture, placement)).fold(
       fail(_),
       _.regions.find(_.kind == BlockAnalysis.Kind.Loop).map(_.status) match {
@@ -292,6 +296,9 @@ class HardwareValidationSuite extends Suite {
       math.abs(modelled - measured) <= tolerance * measured,
       f"modelled $modelled%.2f against measured $measured%.2f cycles per iteration"
     )
+
+  private def measured(cases: Map[String, Double]): Vec[Measured] =
+    Vec.from(cases.toVector.sortBy(_._1).map((name, cycles) => Measured(name, 1, cycles, None, Some(oneSimd))))
 
   private def assertBinding(block: PipelineSimulator.Block, expected: Binding): Unit = {
     val leading = block.pressure.maxBy(_._2)
@@ -339,7 +346,7 @@ class HardwareValidationSuite extends Suite {
     val ops = rows.zipWithIndex.map { case (row, index) =>
       PipelineSimulator.Op(
         row.pipe,
-        32,
+        wave(architecture),
         row.reads,
         row.writes,
         tableLatency(architecture, row),
@@ -409,6 +416,8 @@ class HardwareValidationSuite extends Suite {
   register(Architecture.sm89, HardwareLoops.sm89, sm89Cases, sm89Shared)
   register(Architecture.sm120, HardwareLoops.sm120, sm120Cases, sm120Shared)
   register(Architecture.gfx1036, HardwareLoops.gfx1036, gfx1036Cases, gfx1036Shared)
+  register(Architecture.gfx906, HardwareLoops.gfx906, measured(HardwareLoopsAmd.gfx906Cases), 0L)
+  register(Architecture.gfx1012, HardwareLoops.gfx1012, measured(HardwareLoopsAmd.gfx1012Cases), 0L)
   expectationsFollowRule(Architecture.sm89, sm89Cases)
   expectationsFollowRule(Architecture.gfx1036, gfx1036Cases)
 

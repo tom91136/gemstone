@@ -1082,6 +1082,25 @@ object Architecture {
     "HIP 7.1.52802, clang 20.0.0.rocm"
   )
 
+  private val gfx906FrontEnd = Source.Probed(
+    "front-end probe: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control ahead of, after " +
+      "or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with clock64 on one wave " +
+      "(1024 trips, median of 101 launches); fitted to 35 loop rows: fetch line 32, line redirect 22, branch " +
+      "redirect 25 and condition latency 16 (mean 7.7 percent, worst 17.5 percent)",
+    "AMD Radeon VII, gfx906",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx906IssueOrder = Source.Probed(
+    "same-SIMD wave placements timed with clock64: with 8 and 16 waves of one workgroup the waves that report one " +
+      "hw_id run successively 1.0, 1.7, 2.5 and 3.3 times the first group's time for a MUFU loop, and a FMA loop " +
+      "steps the same way, so the oldest wave keeps its rate (median of 101 launches)",
+    "AMD Radeon VII, gfx906",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
   val gfx906: Architecture = Architecture(
     "gfx906",
     Global(Sourced(64, gcnSectors), Sourced(64, gcnSectors)),
@@ -1096,10 +1115,14 @@ object Architecture {
     ),
     gcnThroughput(
       Sourced(
-        32.0,
-        Source.Estimate(
-          "Wikipedia Graphics_Core_Next page, Vega 20 Radeon Instinct row: FP64 at half the FP32 rate; " +
-            "the primary AMD source was unreachable"
+        16.0,
+        Source.Probed(
+          "one-wave v_fma_f64 loops of 1, 2, 4 and 6 operations timed with clock64: 16 cycles per operation, " +
+            "which is 64 lanes at 4 lanes per cycle, a quarter of the FP32 rate; the Radeon VII's 3.46 TFLOPS of " +
+            "FP64 at 1.8 GHz over 60 CUs gives the same 16 lanes per cycle",
+          "AMD Radeon VII, gfx906",
+          "amdgpu, Linux 7.3.8",
+          "HIP 7.2.53211, clang 22.0.0.rocm"
         )
       ),
       Sourced(0.0, noMatrix)
@@ -1115,7 +1138,12 @@ object Architecture {
       Pipe.Fma  -> Sourced(7, radeonViiChain),
       Pipe.Fp64 -> Sourced(19, radeonViiChain),
       Pipe.Mufu -> Sourced(39, radeonViiChain)
-    )
+    ),
+    branchRedirect = Some(Sourced(25, gfx906FrontEnd)),
+    issueOrder = Some(Sourced(Architecture.IssueOrder.OldestFirst, gfx906IssueOrder)),
+    fetchLine = Some(Sourced(32, gfx906FrontEnd)),
+    lineRedirect = Some(Sourced(22, gfx906FrontEnd)),
+    conditionLatency = Some(Sourced(16, gfx906FrontEnd))
   )
 
   private val gfx6Basis = "GFX6 keeps the GCN CU of four SIMD16s; only the LDS addressing and register file differ"
@@ -1471,8 +1499,7 @@ object Architecture {
   private val gfx1036Redirect = Source.Probed(
     "taken s_cbranch back-edge of a loop crossing a 64-byte line, fitted with the other front-end constants to the " +
       "360 calibration cells of the 2026-11-15 layout, loop-control and back-edge probes: mean error 1.69 cycles, " +
-      "worst 9.0, 96 further layout cells held out with mean error 1.85 and worst 7.1 " +
-      "(/var/tmp/gs/t15-round4/fit3.log)",
+      "worst 9.0, 96 further layout cells held out with mean error 1.85 and worst 7.1",
     "Ryzen 9 9950X3D integrated GPU, gfx1036, one WGP",
     "Linux 7.3.3 amdgpu",
     "ROCm 7.2 hipcc"
@@ -1483,7 +1510,7 @@ object Architecture {
       "through the body at loop-top offsets of 0 to 124 bytes, whose cycles per trip step by 12 where the loop " +
       "crosses a 64-byte line, with the loop-control and back-edge probes; line redirect 11, condition latency 11, " +
       "scalar op after a v_fma 3 and one-op pipe queues fitted to the 360 calibration cells " +
-      "(/var/tmp/gs/t15-round4/fit3.log, 2026-11-15)",
+      "(2026-11-15)",
     "Ryzen 9 9950X3D integrated GPU, gfx1036, one WGP",
     "Linux 7.3.3 amdgpu",
     "ROCm 7.2 hipcc"
@@ -1500,7 +1527,7 @@ object Architecture {
   private val gfx1036IssueOrder = Source.Probed(
     "same-SIMD wave placements with clock64: the oldest of 2, 4 and 8 waves keeps its lone MUFU, DFMA and FFMA " +
       "rate while the youngest is 1.5 to 5.5 times slower, and delayed starts are not equalised " +
-      "(/var/tmp/gs/laneA2/notes.md, 2026-11-13, median of 201 launches each)",
+      "(2026-11-13, median of 201 launches each)",
     "Ryzen 9 9950X3D integrated GPU, gfx1036, one WGP",
     "Linux 7.2.15 amdgpu",
     "ROCm 7.2 hipcc"
@@ -1665,6 +1692,25 @@ object Architecture {
     "HIP 7.1.52802, clang 20.0.0.rocm"
   )
 
+  private val gfx1012FrontEnd = Source.Probed(
+    "front-end probe: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control ahead of, after " +
+      "or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with clock64 on one wave " +
+      "(1024 trips, median of 101 launches); fitted to 35 loop rows: fetch line 64, line redirect 7, branch " +
+      "redirect 20, condition latency 12 and a scalar op 2 cycles after a v_fma (mean 1.9 percent, worst 9.6 percent)",
+    "AMD Radeon RX 5500 XT, gfx1012",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx1012IssueOrder = Source.Probed(
+    "same-SIMD wave placements timed with clock64: with 8 and 16 waves of one workgroup the waves that share a " +
+      "hw_id run successively 1.0, 1.5, 2.1 and 2.7 times the first group's time for a MUFU loop, so the oldest " +
+      "wave keeps its rate (median of 101 launches)",
+    "AMD Radeon RX 5500 XT, gfx1012",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
   val gfx1012: Architecture =
     rdna1("gfx1012")
       .on(Card("Radeon RX 5500 XT", 128, 2048L, Some(224.0), Some(22), Some(1845)))
@@ -1680,7 +1726,13 @@ object Architecture {
           Pipe.Fma  -> Sourced(7, rx5500Chain),
           Pipe.Fp64 -> Sourced(23, rx5500Chain),
           Pipe.Mufu -> Sourced(28, rx5500Chain)
-        )
+        ),
+        branchRedirect = Some(Sourced(20, gfx1012FrontEnd)),
+        issueOrder = Some(Sourced(Architecture.IssueOrder.OldestFirst, gfx1012IssueOrder)),
+        fetchLine = Some(Sourced(64, gfx1012FrontEnd)),
+        lineRedirect = Some(Sourced(7, gfx1012FrontEnd)),
+        conditionLatency = Some(Sourced(12, gfx1012FrontEnd)),
+        scalarAfter = Map(Pipe.Fma -> Sourced(2, gfx1012FrontEnd))
       )
   val gfx1013: Architecture = rdna1("gfx1013")
 

@@ -53,9 +53,16 @@ object HardwareLoops {
   def loads(row: Row): Boolean = row.text.startsWith("LDG") || row.text.startsWith("global_load")
 
   /** The stream of `warps` warps per workgroup running the loop `rows` four times between an entry and an exit
-    * instruction, `branchBytes` away from the loop when the rows carry addresses.
+    * instruction, `branchBytes` away from the loop when the rows carry addresses. `wave` is the lanes of a wave, 32 on
+    * RDNA and 64 on GCN, so each row's pipe demand is the wave's.
     */
-  def stream(rows: Vec[Row], warps: Int, shared: Long, branchBytes: Long): Either[String, ProfileStream] = {
+  def stream(
+      rows: Vec[Row],
+      warps: Int,
+      shared: Long,
+      branchBytes: Long,
+      wave: Int = 32
+  ): Either[String, ProfileStream] = {
     val last  = rows.size + 1
     val graph = ControlFlowGraph(
       Vec(Some(Vec(1))) ++
@@ -74,7 +81,7 @@ object HardwareLoops {
     def static(offsets: Vec[Long]) = all.zipWithIndex.map { (row, index) =>
       val accesses =
         if (loads(row))
-          Vec.tabulate(32)(lane =>
+          Vec.tabulate(wave)(lane =>
             StaticProfile.Access(
               lane.unsafe,
               Space.Global,
@@ -100,7 +107,7 @@ object HardwareLoops {
         graph,
         static(found),
         order,
-        KernelResources((32 * warps).unsafe, 32, None, shared.unsafe)
+        KernelResources((wave * warps).unsafe, wave.unsafe[Int > 0], None, shared.unsafe)
       )
     )
   }
@@ -1875,6 +1882,8 @@ object HardwareLoops {
     )
   )
 
+  val gfx906: Map[String, Vec[Row]]  = HardwareLoopsAmd.gfx906
+  val gfx1012: Map[String, Vec[Row]] = HardwareLoopsAmd.gfx1012
 }
 
 /** Cycles of the straight-line clock bracket used by the sm_89 pipe-queue probe on the RTX 4060 Ti. Each row holds a
