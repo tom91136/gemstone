@@ -1,6 +1,6 @@
 # RTX 4060 Ti (AD106, sm_89), NVIDIA driver 620.85.02, CUPTI 2026.2.1.
 # Launch-domain (subscriber domain 3) deliveries recorded from the real driver for an
-# identity kernel (probe /var/tmp/gs/t337/probe/descriptors3.log). The words are the callback
+# identity kernel. The words are the callback
 # parameter structure: 0x100 bytes at launch begin (callback 1), 0x70 at launch end
 # (callback 9) although end w0 says 0x40.
 # ? is not asserted (a pointer or an unidentified word); <context>, <module> and <function>

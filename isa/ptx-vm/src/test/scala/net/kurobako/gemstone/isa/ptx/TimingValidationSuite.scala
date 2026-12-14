@@ -10,8 +10,8 @@ import net.kurobako.gemstone.vm.*
 
 /** The timing replay against the RTX 4060 Ti, replaying the exact PTX that was timed there. Each kernel copies 512
   * bytes into shared memory and runs 32 FFMAs on the copied value, 1000 rounds in the VM; the hardware rows are cycles
-  * per round from `clock64` around the loop, 10000 rounds, kept in `/var/tmp/gs/t354/logs/hardware-pipeline2.log`:
-  * serial 134.04, overlapped 95.04.
+  * per round from `clock64` around the loop, 10000 rounds: serial 134.04,
+  * overlapped 95.04.
   *
   * Hardware: GeForce RTX 4060 Ti, sm_89, driver 620.85.02, PTX 7.1 JIT, 2026-12-10. Absolute cycles are not a goal: the
   * model is checked on the ratio between the two pipelines, which is what overlap analysis claims.
