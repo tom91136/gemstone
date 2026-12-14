@@ -1173,7 +1173,7 @@ TEST_CASE("Level Zero device lost is sticky", "[level-zero][rpc]") {
 }
 
 TEST_CASE("Level Zero context destroy releases the server allocations of its context", "[level-zero][rpc]") {
-  MockServer server;
+  MockServer const server;
   const auto port = "tcp://127.0.0.1:" + std::to_string(server.port);
   const gemstone_test::RpcEnvironment environment(port);
   REQUIRE((zeInit(ZE_INIT_FLAG_GPU_ONLY) == ZE_RESULT_SUCCESS));
@@ -1195,7 +1195,7 @@ TEST_CASE("Level Zero context destroy releases the server allocations of its con
 }
 
 TEST_CASE("Level Zero context destroy releases the server allocation of a virtual reservation", "[level-zero][rpc]") {
-  MockServer server(1);
+  MockServer const server(1);
   const auto port = "tcp://127.0.0.1:" + std::to_string(server.port);
   const gemstone_test::RpcEnvironment environment(port);
   REQUIRE((zeInit(ZE_INIT_FLAG_GPU_ONLY) == ZE_RESULT_SUCCESS));
@@ -1213,7 +1213,7 @@ TEST_CASE("Level Zero context destroy releases the server allocation of a virtua
 }
 
 TEST_CASE("Level Zero context destroy releases an allocation held by a recorded list", "[level-zero][rpc]") {
-  MockServer server(1);
+  MockServer const server(1);
   const auto port = "tcp://127.0.0.1:" + std::to_string(server.port);
   const gemstone_test::RpcEnvironment environment(port);
   REQUIRE((zeInit(ZE_INIT_FLAG_GPU_ONLY) == ZE_RESULT_SUCCESS));

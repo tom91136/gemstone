@@ -8,6 +8,8 @@
 #include <limits>
 #include <optional>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"

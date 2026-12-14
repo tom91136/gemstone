@@ -2340,7 +2340,7 @@ TEST_CASE("Level Zero context destroy unmaps the virtual reservations of its con
 }
 
 TEST_CASE("Level Zero child objects stay destroyable after their context is destroyed", "[level-zero]") {
-  auto handles = createContext();
+  const auto handles = createContext();
   ze_event_pool_desc_t poolDesc{};
   poolDesc.stype = ZE_STRUCTURE_TYPE_EVENT_POOL_DESC;
   poolDesc.flags = ZE_EVENT_POOL_FLAG_HOST_VISIBLE;
@@ -2353,7 +2353,7 @@ TEST_CASE("Level Zero child objects stay destroyable after their context is dest
   eventDesc.wait = ZE_EVENT_SCOPE_FLAG_HOST;
   ze_event_handle_t event = nullptr;
   REQUIRE(zeEventCreate(pool, &eventDesc, &event) == ZE_RESULT_SUCCESS);
-  ze_image_desc_t imageDesc = imageDescription(ZE_IMAGE_TYPE_2D, 4, 4, 1, 0);
+  const ze_image_desc_t imageDesc = imageDescription(ZE_IMAGE_TYPE_2D, 4, 4, 1, 0);
   ze_image_handle_t image = nullptr;
   REQUIRE(zeImageCreate(handles.context, handles.device, &imageDesc, &image) == ZE_RESULT_SUCCESS);
   ze_sampler_desc_t samplerDesc{};
