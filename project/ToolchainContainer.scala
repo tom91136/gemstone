@@ -34,6 +34,9 @@ final case class ToolchainContainer(
   def extract(source: String, destination: Path, log: String => Unit): Unit = {
     val stamp = destination / ".image"
     if (!Files.isRegularFile(stamp) || Files.readString(stamp).trim != image) {
+      if (!present) throw MessageOnlyException(
+        s"the native toolchain image $image is not present; build it with native/container or restore the native-toolchain cache"
+      )
       IO.delete(destination.toFile)
       Files.createDirectories(destination)
       val command =
@@ -53,6 +56,9 @@ final case class ToolchainContainer(
       val _ = Files.writeString(stamp, image)
     }
   }
+
+  def present: Boolean =
+    Process(Seq(executable, "image", "inspect", image)).!(ProcessLogger(_ => (), _ => ())) == 0
 }
 
 object ToolchainContainer {

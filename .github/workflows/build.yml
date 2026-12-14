@@ -4,10 +4,10 @@
 # `printf 'FROM catthehacker/ubuntu:act-24.04\nRUN rm /var/run && ln -s ../run /var/run\n' | podman build -t act-24.04-podman -`.
 # build's and conformance-build's sibling containers bind by host path, so move the host's target/native and
 # target/conformance aside first; other jobs need only shards, which their matrices come from, as act would otherwise
-# follow `needs` back to build. conformance-package also takes the package-cache job for its key:
+# follow `needs` back to build:
 #   act -j build $a --container-options "$v -v $PWD/.cache:$PWD/.cache -v $PWD/target/native:$PWD/target/native -v $PWD/target/conformance:$PWD/target/conformance"
 #   act -j conformance-build --matrix shard:sycl-0 $a --container-options "$v -v $PWD/.cache:$PWD/.cache -v $PWD/target/conformance:$PWD/target/conformance"
-#   sed 's/^    needs:.*/    needs: [shards, conformance-package-cache]/' .github/workflows/build.yml > /tmp/ci.yml && act -W /tmp/ci.yml -j conformance-package $a --container-options "$v -v $PWD/target/conformance:$PWD/target/conformance"
+#   sed 's/^    needs:.*/    needs: shards/' .github/workflows/build.yml > /tmp/ci.yml && act -W /tmp/ci.yml -j conformance-package $a --container-options "$v -v $PWD/target/conformance:$PWD/target/conformance"
 #   sed 's/^    needs:.*/    needs: shards/' .github/workflows/build.yml > /tmp/ci.yml && act -W /tmp/ci.yml -j <job> $a --container-options "$v:ro -v $PWD/target/conformance:$PWD/target/conformance"
 name: Build
 on:
@@ -266,32 +266,9 @@ jobs:
           } | sed 's/.*/"&"/' | paste -sd ,)
           echo "semantics=[$isas]" | tee -a "$GITHUB_OUTPUT"
 
-  conformance-package-cache:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    outputs:
-      package-hit: ${{ steps.package.outputs.cache-hit }}
-      package-key: ${{ steps.package.outputs.cache-primary-key }}
-    steps:
-      - *checkout
-      - name: Restore package
-        id: package
-        uses: actions/cache/restore@v6
-        with:
-          path: target/ci/conformance.tar.zst
-          key: conformance-package-${{ env.CONFORMANCE_BUILD_PROFILE }}-${{ hashFiles('conformance/**', '!conformance/**/*.md', 'tools/conformance/**', 'build.sbt', 'project/**') }}
-      - name: Upload package
-        if: ${{ steps.package.outputs.cache-hit == 'true' && !env.ACT }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: conformance
-          path: target/ci/conformance.tar.zst
-          compression-level: 0
-
   # the artifact builds do not depend on the rest of build, so they run beside it
   llvm-offload:
-    needs: [resolve, conformance-package-cache]
-    if: ${{ needs.conformance-package-cache.outputs.package-hit != 'true' }}
+    needs: [resolve]
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -323,8 +300,7 @@ jobs:
           key: llvm-offload-${{ steps.offload.outputs.key }}
 
   conformance-build:
-    needs: [resolve, shards, conformance-package-cache, llvm-offload]
-    if: ${{ needs.conformance-package-cache.outputs.package-hit != 'true' }}
+    needs: [resolve, shards, llvm-offload]
     name: conformance-build (${{ matrix.shard }})
     runs-on: ubuntu-24.04
     timeout-minutes: 360
@@ -406,13 +382,10 @@ jobs:
           retention-days: 1
 
   conformance-package:
-    needs: [shards, conformance-package-cache, conformance-build]
-    if: ${{ !cancelled() && needs.conformance-package-cache.outputs.package-hit != 'true' }}
+    needs: [shards, conformance-build]
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
-    permissions:
-      contents: read
-      actions: write
     steps:
       - *free-disk
       - *checkout
@@ -424,21 +397,6 @@ jobs:
           merge-multiple: true
       - name: Merge and pack
         run: cmake -DMODE=full -P conformance/artifacts/Package.cmake
-      - name: Save package
-        if: ${{ needs.conformance-build.result == 'success' }}
-        uses: actions/cache/save@v6
-        with:
-          path: target/ci/conformance.tar.zst
-          key: ${{ needs.conformance-package-cache.outputs.package-key }}
-      - name: Prune packages
-        if: ${{ needs.conformance-build.result == 'success' && !env.ACT && !github.event.pull_request.head.repo.fork }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEY: ${{ needs.conformance-package-cache.outputs.package-key }}
-        run: |
-          gh cache list --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF" --key "conformance-package-$CONFORMANCE_BUILD_PROFILE-" \
-            --limit 100 --json id,key --jq '.[] | select(.key != env.KEY) | .id' |
-            xargs -r -n1 gh cache delete --repo "$GITHUB_REPOSITORY"
       - name: Upload
         if: ${{ !env.ACT }}
         uses: actions/upload-artifact@v7
@@ -701,7 +659,7 @@ jobs:
       - run: sbt --server --batch 'semanticsCheck${{ matrix.isa }}/testOnly *'
 
   conformance:
-    needs: [resolve, shards, build, conformance-package-cache, conformance-build, conformance-package]
+    needs: [resolve, shards, build, conformance-build, conformance-package]
     if: ${{ !cancelled() }}
     name: conformance (${{ matrix.shard }})
     runs-on: ubuntu-24.04
