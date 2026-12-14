@@ -48,6 +48,7 @@
 #include <gemstone/memory.hpp>
 #include <gemstone/program_binary.hpp>
 #include <gemstone/trace.hpp>
+#include <gemstone/virtual_memory.hpp>
 
 #include "client.hpp"
 #include "completion.hpp"
@@ -56,7 +57,6 @@
 #include "spirv_resources.hpp"
 #include "transfer.hpp"
 #include <sys/mman.h>
-#include <sys/syscall.h>
 
 using namespace aspartame;
 
@@ -91,35 +91,16 @@ std::mutex rpcTransactionMutex;
 
 struct PhysicalMemory final : Handle {
   static constexpr Kind HandleKind = Kind::PhysicalMemory;
-  PhysicalMemory(Context *owner, int file, size_t bytes, ze_physical_mem_flags_t flagsValue)
-      : Handle(HandleKind), context(owner), fd(file), size(bytes), flags(flagsValue) {}
-  ~PhysicalMemory() override { close(fd); }
+  PhysicalMemory(Context *owner, size_t bytes, ze_physical_mem_flags_t flagsValue, uint64_t memoryValue)
+      : Handle(HandleKind), context(owner), size(bytes), flags(flagsValue), memory(memoryValue) {}
   HandleUse<Context> context;
-  int fd;
   size_t size;
   ze_physical_mem_flags_t flags;
-};
-
-struct VirtualMapping {
-  size_t size;
-  ze_memory_access_attribute_t access;
-  HandleUse<PhysicalMemory> physical;
-};
-
-struct VirtualReservation {
-  HandleUse<Context> context;
-  size_t size;
-  std::map<uintptr_t, VirtualMapping> mappings;
+  uint64_t memory;
 };
 
 std::mutex virtualMemoryMutex;
-std::map<uintptr_t, VirtualReservation> virtualReservations;
-
-// The caller holds virtualMemoryMutex.
-auto reservationContaining(uintptr_t address) {
-  const auto next = virtualReservations.upper_bound(address);
-  return next == virtualReservations.begin() ? virtualReservations.end() : std::prev(next);
-}
+gemstone::vm::Registry virtualMemory;
 
 ClientManager remote;
 
@@ -1974,7 +1955,7 @@ ze_result_t ZE_APICALL memFree(ze_context_handle_t contextHandle, void *pointer)
   if (!pointer) return ZE_RESULT_SUCCESS;
   {
     std::scoped_lock const lock(virtualMemoryMutex);
-    if (virtualReservations.contains(reinterpret_cast<uintptr_t>(pointer))) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+    if (virtualMemory.reservationAt(reinterpret_cast<uintptr_t>(pointer))) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   }
   reapDeferredFrees();
   AllocationRef allocation;
@@ -2444,38 +2425,37 @@ ze_result_t ZE_APICALL virtualReserve(ze_context_handle_t contextHandle, const v
   if (size == 0 || size % PageSize != 0) return ZE_RESULT_ERROR_UNSUPPORTED_SIZE;
   if (start && reinterpret_cast<uintptr_t>(start) % PageSize != 0) return ZE_RESULT_ERROR_UNSUPPORTED_ALIGNMENT;
   if (remote.mode() == ClientMode::Misconfigured) return ZE_RESULT_ERROR_UNINITIALIZED;
-  void *address = MAP_FAILED;
-  if (start)
-    address = mmap(gemstone::apiAddress(start), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-  if (address == MAP_FAILED) address = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
-  if (address == MAP_FAILED) return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  std::scoped_lock const lock(virtualMemoryMutex);
+  uintptr_t address = 0;
+  auto status = virtualMemory.reserve(&address, size, PageSize, reinterpret_cast<uintptr_t>(start), owner, 0);
+  if (status != gemstone::vm::Status::Success && start) status = virtualMemory.reserve(&address, size, PageSize, 0, owner, 0);
+  if (status != gemstone::vm::Status::Success) return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
   std::optional<uint64_t> allocationId;
   if (remote.mode() == ClientMode::Ready) {
     std::scoped_lock const rpcLock(rpcTransactionMutex);
     gemstone::execution::Error failure;
-    const auto registered = registerAllocation(*remote.client(), size, address, false, contextDevices(context), &failure);
+    const auto registered =
+        registerAllocation(*remote.client(), size, reinterpret_cast<const void *>(address), false, contextDevices(context), &failure);
     if (!registered) {
       recordRemoteError(failure.detail);
-      munmap(address, size);
+      (void)virtualMemory.addressFree(owner, address, size);
       return reportStatus(nullptr, ZE_RESULT_ERROR_DEVICE_LOST);
     }
     allocationId = static_cast<uint64_t>(registered->value);
   }
   {
     std::scoped_lock const allocationLock(allocationsMutex);
-    allocations.emplace(address, std::make_shared<Allocation>(Allocation{.context = HandleUse<Context>(context),
-                                                                         .base = address,
-                                                                         .size = size,
-                                                                         .type = ZE_MEMORY_TYPE_DEVICE,
-                                                                         .id = allocationId,
-                                                                         .device = 0}));
+    allocations.emplace(reinterpret_cast<void *>(address),
+                        std::make_shared<Allocation>(Allocation{.context = HandleUse<Context>(context),
+                                                                .base = reinterpret_cast<void *>(address),
+                                                                .size = size,
+                                                                .type = ZE_MEMORY_TYPE_DEVICE,
+                                                                .id = allocationId,
+                                                                .device = 0}));
   }
-  {
-    std::scoped_lock const lock(virtualMemoryMutex);
-    virtualReservations.emplace(reinterpret_cast<uintptr_t>(address),
-                                VirtualReservation{.context = HandleUse<Context>(context), .size = size, .mappings = {}});
-  }
-  *result = address;
+  virtualMemory.reservations[address].registration = allocationId.value_or(0);
+  *result = reinterpret_cast<void *>(address);
   return ZE_RESULT_SUCCESS;
 }
 
@@ -2483,35 +2463,37 @@ ze_result_t ZE_APICALL virtualFree(ze_context_handle_t contextHandle, const void
   auto *context = cast<Context>(contextHandle);
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!pointer) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  std::map<uintptr_t, VirtualMapping> mappings;
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  std::scoped_lock const lock(virtualMemoryMutex);
+  const auto [base, reservation] = virtualMemory.reservationEntry(reinterpret_cast<uintptr_t>(pointer));
+  if (!reservation || reservation->owner != owner || base != reinterpret_cast<uintptr_t>(pointer) || reservation->size != size)
+    return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+  std::optional<uint64_t> allocationId;
   {
-    std::scoped_lock const lock(virtualMemoryMutex);
-    const auto found = virtualReservations.find(reinterpret_cast<uintptr_t>(pointer));
-    if (found == virtualReservations.end() || found->second.context.get() != context || found->second.size != size)
-      return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-    std::optional<uint64_t> allocationId;
-    {
-      std::scoped_lock const allocationLock(allocationsMutex);
-      const auto allocation = allocations.find(pointer);
-      if (allocation == allocations.end() || allocation->second.use_count() != 1) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
-      allocationId = allocation->second->id;
-    }
-    if (remote.mode() == ClientMode::Ready && allocationId) {
-      std::scoped_lock const rpcLock(rpcTransactionMutex);
-      const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocationId)}});
-      if (!released) {
-        recordRemoteError(released.error().detail);
-        return reportStatus(nullptr, ZE_RESULT_ERROR_DEVICE_LOST);
-      }
-    }
-    if (munmap(gemstone::apiAddress(pointer), size) != 0) return ZE_RESULT_ERROR_UNKNOWN;
-    {
-      std::scoped_lock const allocationLock(allocationsMutex);
-      if (const auto allocation = allocations.find(pointer); allocation != allocations.end()) allocations.erase(allocation);
-    }
-    mappings = std::move(found->second.mappings);
-    virtualReservations.erase(found);
+    std::scoped_lock const allocationLock(allocationsMutex);
+    const auto allocation = allocations.find(pointer);
+    if (allocation == allocations.end() || allocation->second.use_count() != 1) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+    allocationId = allocation->second->id;
   }
+  if (remote.mode() == ClientMode::Ready && allocationId) {
+    std::scoped_lock const rpcLock(rpcTransactionMutex);
+    const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocationId)}});
+    if (!released) {
+      recordRemoteError(released.error().detail);
+      return reportStatus(nullptr, ZE_RESULT_ERROR_DEVICE_LOST);
+    }
+  }
+  while (!reservation->mappings.empty()) {
+    const auto mapping = reservation->mappings.begin();
+    if (virtualMemory.unmap(owner, mapping->first, mapping->second.size, nullptr) != gemstone::vm::Status::Success)
+      return ZE_RESULT_ERROR_UNKNOWN;
+  }
+  if (::munmap(gemstone::apiAddress(pointer), size) != 0) return ZE_RESULT_ERROR_UNKNOWN;
+  {
+    std::scoped_lock const allocationLock(allocationsMutex);
+    if (const auto allocation = allocations.find(pointer); allocation != allocations.end()) allocations.erase(allocation);
+  }
+  virtualMemory.reservations.erase(base);
   return ZE_RESULT_SUCCESS;
 }
 
@@ -2525,15 +2507,17 @@ ze_result_t ZE_APICALL physicalCreate(ze_context_handle_t contextHandle, ze_devi
       || (desc->flags & ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_HOST && desc->flags & ZE_PHYSICAL_MEM_FLAG_ALLOCATE_ON_DEVICE))
     return ZE_RESULT_ERROR_INVALID_ENUMERATION;
   if (desc->size == 0 || desc->size % PageSize != 0) return ZE_RESULT_ERROR_UNSUPPORTED_SIZE;
-  const int fd = static_cast<int>(syscall(SYS_memfd_create, "gemstone-levelzero-physical", 0x0001U));
-  if (fd < 0) return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
-  if (ftruncate(fd, static_cast<int64_t>(desc->size)) != 0) {
-    close(fd);
-    return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
+  uint64_t memory = 0;
+  {
+    std::scoped_lock const lock(virtualMemoryMutex);
+    if (virtualMemory.create("gemstone-levelzero-physical", desc->size, reinterpret_cast<uintptr_t>(context), &memory)
+        != gemstone::vm::Status::Success)
+      return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
   }
-  auto *created = createHandle<PhysicalMemory>(context, fd, desc->size, desc->flags);
+  auto *created = createHandle<PhysicalMemory>(context, desc->size, desc->flags, memory);
   if (!created) {
-    close(fd);
+    std::scoped_lock const lock(virtualMemoryMutex);
+    (void)virtualMemory.release(memory, nullptr);
     return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
   }
   *result = reinterpret_cast<ze_physical_mem_handle_t>(created);
@@ -2545,7 +2529,16 @@ ze_result_t ZE_APICALL physicalDestroy(ze_context_handle_t contextHandle, ze_phy
   auto *physical = cast<PhysicalMemory>(handle);
   if (!context || !physical) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (physical->context.get() != context) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  return destroyHandle(physical);
+  {
+    std::scoped_lock const lock(virtualMemoryMutex);
+    const auto *record = virtualMemory.physical(physical->memory);
+    if (record && record->mappings != 0) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+  }
+  const auto memory = physical->memory;
+  if (const auto status = destroyHandle(physical); status != ZE_RESULT_SUCCESS) return status;
+  std::scoped_lock const lock(virtualMemoryMutex);
+  (void)virtualMemory.release(memory, nullptr);
+  return ZE_RESULT_SUCCESS;
 }
 
 ze_result_t ZE_APICALL physicalProperties(ze_context_handle_t contextHandle, ze_physical_mem_handle_t handle,
@@ -2574,20 +2567,13 @@ ze_result_t ZE_APICALL virtualMap(ze_context_handle_t contextHandle, const void 
   const auto address = reinterpret_cast<uintptr_t>(pointer);
   if (size > std::numeric_limits<uintptr_t>::max() - address) return ZE_RESULT_ERROR_INVALID_SIZE;
   std::scoped_lock const lock(virtualMemoryMutex);
-  const auto reservation = reservationContaining(address);
-  if (reservation == virtualReservations.end()) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  auto &record = reservation->second;
-  if (record.context.get() != context || address < reservation->first || size > record.size
-      || address - reservation->first > record.size - size)
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  if (virtualMemory.map(owner, address, size, physical->memory, offset, PageSize) != gemstone::vm::Status::Success)
     return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  const auto next = record.mappings.lower_bound(address);
-  if ((next != record.mappings.end() && next->first < address + size)
-      || (next != record.mappings.begin() && std::prev(next)->first + std::prev(next)->second.size > address))
+  if (virtualMemory.setAccess(owner, address, size, access, PageSize) != gemstone::vm::Status::Success) {
+    (void)virtualMemory.unmap(owner, address, size, nullptr);
     return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  if (mmap(gemstone::apiAddress(pointer), size, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_FIXED, physical->fd, static_cast<int64_t>(offset))
-      == MAP_FAILED)
-    return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
-  record.mappings.emplace(address, VirtualMapping{.size = size, .access = access, .physical = HandleUse<PhysicalMemory>(physical)});
+  }
   return ZE_RESULT_SUCCESS;
 }
 
@@ -2595,15 +2581,10 @@ ze_result_t ZE_APICALL virtualUnmap(ze_context_handle_t contextHandle, const voi
   auto *context = cast<Context>(contextHandle);
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!pointer) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto address = reinterpret_cast<uintptr_t>(pointer);
   std::scoped_lock const lock(virtualMemoryMutex);
-  const auto reservation = reservationContaining(address);
-  if (reservation == virtualReservations.end() || reservation->second.context.get() != context) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  const auto mapping = reservation->second.mappings.find(address);
-  if (mapping == reservation->second.mappings.end() || mapping->second.size != size) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  if (mmap(gemstone::apiAddress(pointer), size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0) == MAP_FAILED)
-    return ZE_RESULT_ERROR_UNKNOWN;
-  reservation->second.mappings.erase(mapping);
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  if (virtualMemory.unmap(owner, reinterpret_cast<uintptr_t>(pointer), size, nullptr) != gemstone::vm::Status::Success)
+    return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   return ZE_RESULT_SUCCESS;
 }
 
@@ -2614,11 +2595,11 @@ ze_result_t ZE_APICALL virtualSetAccess(ze_context_handle_t contextHandle, const
   if (!pointer) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   if (access > ZE_MEMORY_ACCESS_ATTRIBUTE_READONLY) return ZE_RESULT_ERROR_INVALID_ENUMERATION;
   std::scoped_lock const lock(virtualMemoryMutex);
-  const auto reservation = reservationContaining(reinterpret_cast<uintptr_t>(pointer));
-  if (reservation == virtualReservations.end() || reservation->second.context.get() != context) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  const auto mapping = reservation->second.mappings.find(reinterpret_cast<uintptr_t>(pointer));
-  if (mapping == reservation->second.mappings.end() || mapping->second.size != size) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  mapping->second.access = access;
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  const auto *mapping = virtualMemory.mappingAt(reinterpret_cast<uintptr_t>(pointer));
+  if (!mapping || mapping->size != size) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+  if (virtualMemory.setAccess(owner, reinterpret_cast<uintptr_t>(pointer), size, access, PageSize) != gemstone::vm::Status::Success)
+    return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   return ZE_RESULT_SUCCESS;
 }
 
@@ -2628,24 +2609,16 @@ ze_result_t ZE_APICALL virtualGetAccess(ze_context_handle_t contextHandle, const
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!pointer || !access || !outSize) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   std::scoped_lock const lock(virtualMemoryMutex);
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  const auto [base, reservation] = virtualMemory.reservationEntry(reinterpret_cast<uintptr_t>(pointer));
+  if (!reservation || reservation->owner != owner) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
   const auto address = reinterpret_cast<uintptr_t>(pointer);
-  const auto reservation = reservationContaining(address);
-  if (reservation == virtualReservations.end() || reservation->second.context.get() != context) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  if (address < reservation->first || address - reservation->first >= reservation->second.size
-      || size > reservation->second.size - (address - reservation->first))
-    return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-  auto mapping = reservation->second.mappings.upper_bound(address);
-  if (mapping != reservation->second.mappings.begin()) {
-    --mapping;
-    if (address >= mapping->first && address - mapping->first < mapping->second.size) {
-      *access = mapping->second.access;
-      *outSize = mapping->second.size - (address - mapping->first);
-      return ZE_RESULT_SUCCESS;
-    }
-    ++mapping;
-  }
-  *access = ZE_MEMORY_ACCESS_ATTRIBUTE_NONE;
-  *outSize = (mapping == reservation->second.mappings.end() ? reservation->first + reservation->second.size : mapping->first) - address;
+  if (address - base >= reservation->size || size > reservation->size - (address - base)) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+  uint32_t value = 0;
+  size_t extent = 0;
+  if (virtualMemory.getAccess(owner, address, &value, &extent) != gemstone::vm::Status::Success) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+  *access = static_cast<ze_memory_access_attribute_t>(value);
+  *outSize = std::min(extent, size);
   return ZE_RESULT_SUCCESS;
 }
 ze_result_t ZE_APICALL memProperties(ze_context_handle_t contextHandle, const void *pointer, ze_memory_allocation_properties_t *properties,

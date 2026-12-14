@@ -155,6 +155,8 @@ CUresult cuLogsCurrent(CUlogIterator *, unsigned int) __asm__(GEMSTONE_ASM_PREFI
 CUresult cuLogsDumpToMemory(CUlogIterator *, char *, size_t *, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuLogsDumpToMemory");
 CUresult cuLogsRegisterCallback(CUlogsCallback, void *, CUlogsCallbackHandle *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuLogsRegisterCallback");
 CUresult cuLogsUnregisterCallback(CUlogsCallbackHandle) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuLogsUnregisterCallback");
+CUresult cuMemAddressFree(CUdeviceptr, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAddressFree");
+CUresult cuMemAddressReserve(CUdeviceptr *, size_t, size_t, CUdeviceptr, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAddressReserve");
 CUresult cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAdvise");
 CUresult cuMemAdvise_v2(CUdeviceptr, size_t, CUmem_advise, CUmemLocation) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAdvise_v2");
 CUresult cuMemAllocAsync(CUdeviceptr *, size_t, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAllocAsync");
@@ -164,11 +166,14 @@ CUresult cuMemAllocHost_v2(void **, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemston
 CUresult cuMemAllocManaged(CUdeviceptr *, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAllocManaged");
 CUresult cuMemAllocPitch_v2(CUdeviceptr *, size_t *, size_t, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAllocPitch_v2");
 CUresult cuMemAlloc_v2(CUdeviceptr *, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemAlloc_v2");
+CUresult cuMemCreate(CUmemGenericAllocationHandle *, size_t, const CUmemAllocationProp *, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemCreate");
 CUresult cuMemFreeAsync(CUdeviceptr, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemFreeAsync");
 CUresult cuMemFreeHost(void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemFreeHost");
 CUresult cuMemFree_v2(CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemFree_v2");
+CUresult cuMemGetAccess(unsigned long long *, const CUmemLocation *, CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemGetAccess");
 CUresult cuMemGetAddressRange_v2(CUdeviceptr *, size_t *, CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemGetAddressRange_v2");
 CUresult cuMemGetAllocationGranularity(size_t *, const CUmemAllocationProp *, CUmemAllocationGranularity_flags) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemGetAllocationGranularity");
+CUresult cuMemGetAllocationPropertiesFromHandle(CUmemAllocationProp *, CUmemGenericAllocationHandle) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemGetAllocationPropertiesFromHandle");
 CUresult cuMemGetDefaultMemPool(CUmemoryPool *, CUmemLocation *, CUmemAllocationType) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemGetDefaultMemPool");
 CUresult cuMemGetInfo(unsigned int *, unsigned int *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemGetInfo");
 CUresult cuMemGetInfo_v2(size_t *, size_t *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemGetInfo_v2");
@@ -177,6 +182,7 @@ CUresult cuMemHostGetDevicePointer_v2(CUdeviceptr *, void *, unsigned int) __asm
 CUresult cuMemHostGetFlags(unsigned int *, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemHostGetFlags");
 CUresult cuMemHostRegister_v2(void *, size_t, unsigned int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemHostRegister_v2");
 CUresult cuMemHostUnregister(void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemHostUnregister");
+CUresult cuMemMap(CUdeviceptr, size_t, size_t, CUmemGenericAllocationHandle, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemMap");
 CUresult cuMemPoolCreate(CUmemoryPool *, const CUmemPoolProps *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemPoolCreate");
 CUresult cuMemPoolDestroy(CUmemoryPool) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemPoolDestroy");
 CUresult cuMemPoolGetAttribute(CUmemoryPool, CUmemPool_attribute, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemPoolGetAttribute");
@@ -184,7 +190,11 @@ CUresult cuMemPoolSetAttribute(CUmemoryPool, CUmemPool_attribute, void *) __asm_
 CUresult cuMemPoolTrimTo(CUmemoryPool, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemPoolTrimTo");
 CUresult cuMemPrefetchAsync(CUdeviceptr, size_t, CUdevice, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemPrefetchAsync");
 CUresult cuMemPrefetchAsync_v2(CUdeviceptr, size_t, CUmemLocation, unsigned int, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemPrefetchAsync_v2");
+CUresult cuMemRelease(CUmemGenericAllocationHandle) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemRelease");
+CUresult cuMemRetainAllocationHandle(CUmemGenericAllocationHandle *, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemRetainAllocationHandle");
+CUresult cuMemSetAccess(CUdeviceptr, size_t, const CUmemAccessDesc *, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemSetAccess");
 CUresult cuMemSetMemPool(CUmemLocation *, CUmemAllocationType, CUmemoryPool) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemSetMemPool");
+CUresult cuMemUnmap(CUdeviceptr, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemUnmap");
 CUresult cuMemcpy(CUdeviceptr, CUdeviceptr, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemcpy");
 CUresult cuMemcpy2D(const CUDA_MEMCPY2D_v1 *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemcpy2D");
 CUresult cuMemcpy2DAsync(const CUDA_MEMCPY2D_v1 *, CUstream) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_cuMemcpy2DAsync");

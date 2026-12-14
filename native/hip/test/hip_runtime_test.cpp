@@ -2297,3 +2297,125 @@ TEST_CASE("HIP extended allocations serve every supported flag", "[hip]") {
   void *invalid = nullptr;
   CHECK((hipExtMallocWithFlags(&invalid, 256, 0xdead) == hipErrorInvalidValue));
 }
+
+TEST_CASE("HIP virtual memory round-trips a mapped allocation", "[hip][memory][virtual]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  hipMemAllocationProp prop{};
+  prop.type = hipMemAllocationTypePinned;
+  prop.location.type = hipMemLocationTypeDevice;
+  prop.location.id = 0;
+  size_t queried = 0;
+  REQUIRE((hipMemGetAllocationGranularity(&queried, &prop, hipMemAllocationGranularityMinimum) == hipSuccess));
+  CHECK(queried == granularity);
+
+  void *address = nullptr;
+  REQUIRE((hipMemAddressReserve(&address, 2 * granularity, 0, nullptr, 0) == hipSuccess));
+  REQUIRE(address != nullptr);
+  hipMemGenericAllocationHandle_t handle = nullptr;
+  REQUIRE((hipMemCreate(&handle, 2 * granularity, &prop, 0) == hipSuccess));
+  REQUIRE((hipMemMap(address, 2 * granularity, 0, handle, 0) == hipSuccess));
+
+  unsigned long long flags = 99;
+  const hipMemLocation location{.type = hipMemLocationTypeDevice, .id = 0};
+  REQUIRE((hipMemGetAccess(&flags, &location, address) == hipSuccess));
+  CHECK(flags == hipMemAccessFlagsProtNone);
+  hipPointerAttribute_t attributes{};
+  REQUIRE((hipPointerGetAttributes(&attributes, address) == hipSuccess));
+  CHECK(attributes.type == hipMemoryTypeUnregistered);
+
+  const hipMemAccessDesc descriptor{.location = location, .flags = hipMemAccessFlagsProtReadWrite};
+  REQUIRE((hipMemSetAccess(address, 2 * granularity, &descriptor, 1) == hipSuccess));
+  REQUIRE((hipMemGetAccess(&flags, &location, address) == hipSuccess));
+  CHECK(flags == hipMemAccessFlagsProtReadWrite);
+  attributes = {};
+  REQUIRE((hipPointerGetAttributes(&attributes, address) == hipSuccess));
+  CHECK(attributes.type == hipMemoryTypeHost);
+  CHECK(attributes.hostPointer == address);
+
+  const uint32_t pattern = 0x13579bdf;
+  std::memcpy(address, &pattern, sizeof(pattern));
+  uint32_t read = 0;
+  REQUIRE((hipMemcpy(&read, address, sizeof(read), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK(read == pattern);
+
+  const hipMemAccessDesc noneDescriptor{.location = location, .flags = hipMemAccessFlagsProtNone};
+  REQUIRE((hipMemSetAccess(address, 2 * granularity, &noneDescriptor, 1) == hipSuccess));
+  attributes = {};
+  REQUIRE((hipPointerGetAttributes(&attributes, address) == hipSuccess));
+  CHECK(attributes.type == hipMemoryTypeUnregistered);
+
+  REQUIRE((hipMemUnmap(address, 2 * granularity) == hipSuccess));
+  REQUIRE((hipMemAddressFree(address, 2 * granularity) == hipSuccess));
+  REQUIRE((hipMemRelease(handle) == hipSuccess));
+}
+
+TEST_CASE("HIP one virtual handle mapped twice shows the same bytes", "[hip][memory][virtual]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  hipMemAllocationProp prop{};
+  prop.type = hipMemAllocationTypePinned;
+  prop.location.type = hipMemLocationTypeDevice;
+  prop.location.id = 0;
+  void *first = nullptr;
+  void *second = nullptr;
+  REQUIRE((hipMemAddressReserve(&first, granularity, 0, nullptr, 0) == hipSuccess));
+  REQUIRE((hipMemAddressReserve(&second, granularity, 0, nullptr, 0) == hipSuccess));
+  hipMemGenericAllocationHandle_t handle = nullptr;
+  REQUIRE((hipMemCreate(&handle, granularity, &prop, 0) == hipSuccess));
+  REQUIRE((hipMemMap(first, granularity, 0, handle, 0) == hipSuccess));
+  REQUIRE((hipMemMap(second, granularity, 0, handle, 0) == hipSuccess));
+  const hipMemLocation location{.type = hipMemLocationTypeDevice, .id = 0};
+  const hipMemAccessDesc descriptor{.location = location, .flags = hipMemAccessFlagsProtReadWrite};
+  REQUIRE((hipMemSetAccess(first, granularity, &descriptor, 1) == hipSuccess));
+  REQUIRE((hipMemSetAccess(second, granularity, &descriptor, 1) == hipSuccess));
+
+  const uint32_t pattern = 0x0badcafe;
+  std::memcpy(first, &pattern, sizeof(pattern));
+  uint32_t read = 0;
+  REQUIRE((hipMemcpy(&read, second, sizeof(read), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK(read == pattern);
+  const uint32_t other = 0xfeedface;
+  std::memcpy(second, &other, sizeof(other));
+  REQUIRE((hipMemcpy(&read, first, sizeof(read), hipMemcpyDeviceToHost) == hipSuccess));
+  CHECK(read == other);
+
+  REQUIRE((hipMemUnmap(first, granularity) == hipSuccess));
+  REQUIRE((hipMemUnmap(second, granularity) == hipSuccess));
+  REQUIRE((hipMemAddressFree(first, granularity) == hipSuccess));
+  REQUIRE((hipMemAddressFree(second, granularity) == hipSuccess));
+  REQUIRE((hipMemRelease(handle) == hipSuccess));
+}
+
+TEST_CASE("HIP refuses partial unmaps and frees of mapped virtual ranges", "[hip][memory][virtual]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  hipMemAllocationProp prop{};
+  prop.type = hipMemAllocationTypePinned;
+  prop.location.type = hipMemLocationTypeDevice;
+  prop.location.id = 0;
+  void *address = nullptr;
+  REQUIRE((hipMemAddressReserve(&address, 2 * granularity, 0, nullptr, 0) == hipSuccess));
+  hipMemGenericAllocationHandle_t handle = nullptr;
+  REQUIRE((hipMemCreate(&handle, 2 * granularity, &prop, 0) == hipSuccess));
+  REQUIRE((hipMemMap(address, 2 * granularity, 0, handle, 0) == hipSuccess));
+  CHECK((hipMemUnmap(address, granularity) == hipErrorInvalidValue));
+  CHECK((hipMemAddressFree(address, 2 * granularity) == hipErrorInvalidValue));
+  REQUIRE((hipMemUnmap(address, 2 * granularity) == hipSuccess));
+  REQUIRE((hipMemAddressFree(address, 2 * granularity) == hipSuccess));
+  REQUIRE((hipMemRelease(handle) == hipSuccess));
+}
+
+TEST_CASE("HIP reports virtual memory management support", "[hip][memory][virtual]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  int supported = 0;
+  REQUIRE((hipDeviceGetAttribute(&supported, hipDeviceAttributeVirtualMemoryManagementSupported, 0) == hipSuccess));
+  CHECK(supported == 1);
+}

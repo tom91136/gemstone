@@ -26,6 +26,7 @@
 #include <fstream>
 #include <functional>
 #include <ios>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <memory>
@@ -69,6 +70,7 @@
 #include <gemstone/lz4.hpp>
 #include <gemstone/memory.hpp>
 #include <gemstone/trace.hpp>
+#include <gemstone/virtual_memory.hpp>
 #include <gemstone/zstd.hpp>
 #include <gemstone_cuda_error_texts.hpp>
 
@@ -101,6 +103,9 @@ struct PendingManagedGlobal {
 
 extern "C" CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, const char *name,
                                  const std::vector<PendingManagedGlobal> *managedGlobals);
+
+extern "C" void releaseVirtualMemory(CUcontext context);
+extern "C" bool virtualMappingAccess(CUdeviceptr pointer, uint32_t *access);
 
 namespace {
 
@@ -865,7 +870,7 @@ uint32_t contextUidOf(CUcontext context) {
 
 // Allocation metadata is populated by successful driver RPC lifecycle hooks and
 // local managed/host allocation paths, never inferred from virtual addresses.
-enum class AllocationKind { Device, Host, Managed, Imported, Shared };
+enum class AllocationKind { Device, Host, Managed, Imported, Shared, Virtual };
 
 struct PointerMetadata {
   CUdeviceptr base;
@@ -921,6 +926,7 @@ void untrackDevice(CUdeviceptr pointer) {
 void forgetLaunchTimings(CUcontext context);
 
 void untrackContext(CUcontext context) {
+  releaseVirtualMemory(context);
   {
     std::scoped_lock const lock{deviceHeapMutex};
     deviceHeaps.erase(context);
@@ -5508,6 +5514,379 @@ CUresult cuMemHostUnregister(void *pointer) {
   return freeMirror(reinterpret_cast<uintptr_t>(pointer), gemstone::MemoryOwnership::Borrowed).value_or(CUDA_ERROR_INVALID_VALUE);
 }
 
+constexpr size_t VirtualMemoryGranularity = size_t{2} << 20;
+constexpr uint32_t VirtualAccessWrite = 2;
+
+struct VirtualPhysical {
+  CUmemAllocationProp properties;
+  int device;
+  int physical;
+  size_t charged;
+};
+
+struct VirtualRegistration {
+  size_t size;
+  uint64_t allocation;
+};
+
+std::mutex virtualMemoryMutex;
+gemstone::vm::Registry virtualMemory;
+std::map<uint64_t, VirtualPhysical> virtualPhysicalRecords;
+std::map<uintptr_t, VirtualRegistration> virtualRegistrations;
+
+void detachVirtualRegistrations(const gemstone::vm::Reservation &reservation, uintptr_t begin, uintptr_t end);
+
+uintptr_t virtualOwner() { return reinterpret_cast<uintptr_t>(activeContext()); }
+
+CUresult virtualStatus(gemstone::vm::Status status) {
+  using gemstone::vm::Status;
+  switch (status) {
+    case Status::Success: return CUDA_SUCCESS;
+    case Status::InvalidHandle: return CUDA_ERROR_INVALID_HANDLE;
+    case Status::OutOfMemory: return CUDA_ERROR_OUT_OF_MEMORY;
+    case Status::Busy:
+    case Status::NotMapped:
+    case Status::InvalidValue: return CUDA_ERROR_INVALID_VALUE;
+  }
+  return CUDA_ERROR_INVALID_VALUE;
+}
+
+void refundVirtualPhysical(uint64_t handle) {
+  const auto found = virtualPhysicalRecords.find(handle);
+  if (found == virtualPhysicalRecords.end()) return;
+  deviceLedger.refund(static_cast<uint32_t>(found->second.physical), found->second.charged);
+  virtualPhysicalRecords.erase(found);
+}
+
+void dropVirtualPhysical(uint64_t handle) {
+  const auto physical = virtualMemory.physicals.find(handle);
+  if (physical == virtualMemory.physicals.end()) return;
+  --physical->second->mappings;
+  if (--physical->second->references != 0) return;
+  virtualMemory.physicals.erase(physical);
+  refundVirtualPhysical(handle);
+}
+
+void discardVirtualReservation(gemstone::vm::Reservation &reservation) {
+  for (const auto &[address, mapping] : reservation.mappings)
+    dropVirtualPhysical(mapping.physical);
+  reservation.mappings.clear();
+}
+
+void releaseVirtualMemory(CUcontext context) {
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  std::scoped_lock const lock{virtualMemoryMutex};
+  for (auto entry = virtualMemory.reservations.begin(); entry != virtualMemory.reservations.end();) {
+    if (entry->second.owner != owner) {
+      ++entry;
+      continue;
+    }
+    detachVirtualRegistrations(entry->second, entry->first, entry->first + entry->second.size);
+    discardVirtualReservation(entry->second);
+    ::munmap(reinterpret_cast<void *>(entry->first), entry->second.size);
+    entry = virtualMemory.reservations.erase(entry);
+  }
+  for (auto entry = virtualMemory.physicals.begin(); entry != virtualMemory.physicals.end();) {
+    if (entry->second->owner != owner) {
+      ++entry;
+      continue;
+    }
+    const auto handle = entry->first;
+    entry = virtualMemory.physicals.erase(entry);
+    refundVirtualPhysical(handle);
+  }
+}
+
+CUresult reserveVirtualAddress(CUdeviceptr *pointer, size_t size, size_t alignment, CUdeviceptr requested) {
+  if (!pointer || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (size == 0 || size % VirtualMemoryGranularity != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (requested != 0 && requested % gemstone::vm::pageSize() != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (alignment & (alignment - 1)) return CUDA_ERROR_INVALID_VALUE;
+  const size_t placement = std::max(alignment, VirtualMemoryGranularity);
+  std::scoped_lock const lock{virtualMemoryMutex};
+  uintptr_t address = 0;
+  if (requested != 0 && virtualMemory.reserve(&address, size, placement, requested, virtualOwner(), 0) == gemstone::vm::Status::Success) {
+    *pointer = address;
+    return CUDA_SUCCESS;
+  }
+  for (;;) {
+    uintptr_t candidate = 0;
+    {
+      std::scoped_lock const stateLock{stateMutex};
+      if (nextDeviceAddress == 0) nextDeviceAddress = keplerDevice() ? 0x0000008000000000 : 0x0000400000000000;
+      candidate = (static_cast<uintptr_t>(nextDeviceAddress) + placement - 1) & ~static_cast<uintptr_t>(placement - 1);
+      nextDeviceAddress = candidate + size;
+    }
+    const auto status = virtualMemory.reserve(&address, size, placement, 0, virtualOwner(), candidate);
+    if (status == gemstone::vm::Status::Success) {
+      *pointer = address;
+      return CUDA_SUCCESS;
+    }
+    if (status != gemstone::vm::Status::InvalidValue) return virtualStatus(status);
+  }
+}
+
+CUresult attachVirtualMapping(uintptr_t address, size_t size, uint64_t *registration) {
+  gemstone::execution::Error failure;
+  const auto id = bindAllocation(size, address, true, AllocationKind::Virtual, &failure);
+  if (!id) return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
+  if (const auto tracked = trackPointer(address, size, *id, nullptr, AllocationKind::Virtual); tracked != CUDA_SUCCESS) {
+    (void)releaseAllocation(*id);
+    return tracked;
+  }
+  {
+    std::scoped_lock const mirrorLock{mirrorMutex};
+    if (!mirrors.add({.base = address, .size = size}, gemstone::MemoryOwnership::Borrowed, 0)) {
+      untrackDevice(address);
+      (void)releaseAllocation(*id);
+      return CUDA_ERROR_UNKNOWN;
+    }
+  }
+  *registration = *id;
+  return CUDA_SUCCESS;
+}
+
+void detachVirtualMapping(uintptr_t address, size_t size, uint64_t registration) {
+  {
+    std::scoped_lock const mirrorLock{mirrorMutex};
+    mirrors.remove(address, gemstone::MemoryOwnership::Borrowed, size);
+  }
+  untrackDevice(address);
+  if (registration) (void)releaseAllocation(registration);
+}
+
+void detachVirtualRegistrations(const gemstone::vm::Reservation &reservation, uintptr_t begin, uintptr_t end) {
+  const uintptr_t low = reservation.base;
+  const uintptr_t high = reservation.base + reservation.size;
+  auto entry = virtualRegistrations.lower_bound(begin);
+  if (entry != virtualRegistrations.begin()) {
+    const auto previous = std::prev(entry);
+    if (previous->first >= low && previous->first + previous->second.size >= begin) entry = previous;
+  }
+  while (entry != virtualRegistrations.end() && entry->first <= end && entry->first < high) {
+    detachVirtualMapping(entry->first, entry->second.size, entry->second.allocation);
+    entry = virtualRegistrations.erase(entry);
+  }
+}
+
+CUresult attachVirtualRegistration(uintptr_t begin, uintptr_t end) {
+  uint64_t registration = 0;
+  if (const auto status = attachVirtualMapping(begin, end - begin, &registration); status != CUDA_SUCCESS) return status;
+  virtualRegistrations.emplace(begin, VirtualRegistration{.size = end - begin, .allocation = registration});
+  return CUDA_SUCCESS;
+}
+
+CUresult refreshVirtualRegistrations(const gemstone::vm::Reservation &reservation, uintptr_t begin, uintptr_t end) {
+  detachVirtualRegistrations(reservation, begin, end);
+  std::vector<uintptr_t> boundaries;
+  for (const auto &[address, mapping] : reservation.mappings) {
+    boundaries.push_back(address);
+    boundaries.push_back(address + mapping.size);
+  }
+  for (const auto &[address, access] : reservation.accesses) {
+    boundaries.push_back(address);
+    boundaries.push_back(address + access.size);
+  }
+  std::sort(boundaries.begin(), boundaries.end());
+  boundaries.erase(std::unique(boundaries.begin(), boundaries.end()), boundaries.end());
+  if (boundaries.empty()) return CUDA_SUCCESS;
+  uintptr_t runStart = 0;
+  bool running = false;
+  for (size_t index = 0; index + 1 < boundaries.size(); ++index) {
+    const uintptr_t at = boundaries[index];
+    const bool accessible = virtualMemory.mappingAt(at) != nullptr && gemstone::vm::Registry::accessAt(reservation, at) != 0;
+    if (accessible && !running) {
+      runStart = at;
+      running = true;
+    } else if (!accessible && running) {
+      running = false;
+      if (runStart <= end && begin <= at)
+        if (const auto status = attachVirtualRegistration(runStart, at); status != CUDA_SUCCESS) return status;
+    }
+  }
+  if (running && runStart <= end && begin <= boundaries.back())
+    if (const auto status = attachVirtualRegistration(runStart, boundaries.back()); status != CUDA_SUCCESS) return status;
+  return CUDA_SUCCESS;
+}
+
+CUresult mapVirtual(CUdeviceptr address, size_t size, size_t offset, uint64_t handle) {
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (size == 0 || address % VirtualMemoryGranularity != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto *record = virtualMemory.physical(handle);
+  if (!record || record->owner != virtualOwner()) return CUDA_ERROR_INVALID_VALUE;
+  if (offset != 0 || size != record->size) return CUDA_ERROR_NOT_SUPPORTED;
+  return virtualStatus(virtualMemory.map(virtualOwner(), address, size, handle, offset, VirtualMemoryGranularity));
+}
+
+CUresult unmapVirtual(CUdeviceptr address, size_t size) {
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto [reservationBase, reservation] = virtualMemory.reservationEntry(address);
+  if (!reservation || reservation->owner != virtualOwner()) return CUDA_ERROR_INVALID_VALUE;
+  const auto *mapping = virtualMemory.mappingAt(address);
+  if (!mapping) {
+    if (size == 0 || address - reservationBase > reservation->size || size > reservation->size - (address - reservationBase))
+      return CUDA_ERROR_INVALID_VALUE;
+    const auto next = reservation->mappings.lower_bound(address);
+    return next != reservation->mappings.end() && next->first < address + size ? CUDA_ERROR_INVALID_VALUE : CUDA_SUCCESS;
+  }
+  if (mapping->size != size) return CUDA_ERROR_INVALID_VALUE;
+  uint64_t handle = 0;
+  if (virtualMemory.unmap(virtualOwner(), address, size, &handle) != gemstone::vm::Status::Success) return CUDA_ERROR_INVALID_VALUE;
+  if (!virtualMemory.physical(handle)) refundVirtualPhysical(handle);
+  return refreshVirtualRegistrations(*virtualMemory.reservationAt(address), address, address + size);
+}
+
+struct VirtualPointer {
+  uintptr_t reservationBase;
+  size_t reservationSize;
+  uintptr_t mappingBase;
+  size_t mappingSize;
+  uint32_t access;
+  uint64_t physical;
+  uintptr_t owner;
+  int device;
+};
+
+bool virtualPointer(CUdeviceptr pointer, VirtualPointer *metadata) {
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto [base, reservation] = virtualMemory.reservationEntry(pointer);
+  if (!reservation) return false;
+  *metadata = VirtualPointer{.reservationBase = base,
+                             .reservationSize = reservation->size,
+                             .mappingBase = 0,
+                             .mappingSize = 0,
+                             .access = gemstone::vm::Registry::accessAt(*reservation, pointer),
+                             .physical = 0,
+                             .owner = reservation->owner,
+                             .device = contextDevice(reinterpret_cast<CUcontext>(reservation->owner))};
+  if (const auto [mappingBase, mapping] = virtualMemory.mappingEntry(pointer); mapping) {
+    metadata->mappingBase = mappingBase;
+    metadata->mappingSize = mapping->size;
+    metadata->physical = mapping->physical;
+    if (const auto found = virtualPhysicalRecords.find(mapping->physical); found != virtualPhysicalRecords.end())
+      metadata->device = found->second.device;
+  }
+  return true;
+}
+
+bool virtualMappingAccess(CUdeviceptr pointer, uint32_t *access) {
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto [base, reservation] = virtualMemory.reservationEntry(pointer);
+  if (!reservation) return false;
+  if (!virtualMemory.mappingEntry(pointer).second) return false;
+  *access = gemstone::vm::Registry::accessAt(*reservation, pointer);
+  return true;
+}
+CUresult cuMemAddressReserve(CUdeviceptr *ptr, size_t size, size_t alignment, CUdeviceptr addr, unsigned long long flags) {
+  if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  return reserveVirtualAddress(ptr, size, alignment, addr);
+}
+
+CUresult cuMemAddressFree(CUdeviceptr ptr, size_t size) {
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto [base, reservation] = virtualMemory.reservationEntry(ptr);
+  if (!reservation || reservation->owner != virtualOwner()) return CUDA_ERROR_INVALID_VALUE;
+  if (!reservation->mappings.empty()) return CUDA_ERROR_INVALID_VALUE;
+  detachVirtualRegistrations(*reservation, ptr, ptr + size);
+  return virtualStatus(virtualMemory.addressFree(virtualOwner(), ptr, size));
+}
+
+CUresult cuMemCreate(CUmemGenericAllocationHandle *handle, size_t size, const CUmemAllocationProp *prop, unsigned long long flags) {
+  if (!handle || !prop || flags != 0 || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (prop->type != CU_MEM_ALLOCATION_TYPE_PINNED) return CUDA_ERROR_INVALID_VALUE;
+  if (prop->location.type != CU_MEM_LOCATION_TYPE_DEVICE) return CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(prop->location.id)) return CUDA_ERROR_INVALID_DEVICE;
+  if (prop->requestedHandleTypes != CU_MEM_HANDLE_TYPE_NONE && prop->requestedHandleTypes != CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR)
+    return CUDA_ERROR_INVALID_VALUE;
+  if (prop->win32HandleMetaData != nullptr) return CUDA_ERROR_INVALID_VALUE;
+  if (prop->allocFlags.compressionType != CU_MEM_ALLOCATION_COMP_NONE || prop->allocFlags.gpuDirectRDMACapable != 0
+      || prop->allocFlags.usage != 0)
+    return CUDA_ERROR_INVALID_VALUE;
+  if (size == 0 || size % VirtualMemoryGranularity != 0) return CUDA_ERROR_INVALID_VALUE;
+  const int device = prop->location.id;
+  const auto physical = physicalDevice(device);
+  if (!deviceLedger.tryCharge(physical, size, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  uint64_t id = 0;
+  if (virtualMemory.create("gemstone-cuda-physical", size, virtualOwner(), &id) != gemstone::vm::Status::Success) {
+    deviceLedger.refund(physical, size);
+    return CUDA_ERROR_OUT_OF_MEMORY;
+  }
+  virtualPhysicalRecords.emplace(
+      id, VirtualPhysical{.properties = *prop, .device = device, .physical = static_cast<int>(physical), .charged = size});
+  *handle = id;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemRelease(CUmemGenericAllocationHandle handle) {
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  bool freed = false;
+  if (virtualMemory.release(handle, &freed) != gemstone::vm::Status::Success) return CUDA_ERROR_INVALID_VALUE;
+  if (freed) refundVirtualPhysical(handle);
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemMap(CUdeviceptr ptr, size_t size, size_t offset, CUmemGenericAllocationHandle handle, unsigned long long flags) {
+  if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  return mapVirtual(ptr, size, offset, handle);
+}
+
+CUresult cuMemUnmap(CUdeviceptr ptr, size_t size) { return unmapVirtual(ptr, size); }
+
+CUresult cuMemSetAccess(CUdeviceptr ptr, size_t size, const CUmemAccessDesc *desc, size_t count) {
+  if (!desc || count == 0 || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
+  if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
+  for (size_t index = 0; index < count; ++index) {
+    if (desc[index].location.type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(desc[index].location.id)) return CUDA_ERROR_INVALID_VALUE;
+    if (desc[index].flags != CU_MEM_ACCESS_FLAGS_PROT_NONE && desc[index].flags != CU_MEM_ACCESS_FLAGS_PROT_READ
+        && desc[index].flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE)
+      return CUDA_ERROR_INVALID_VALUE;
+  }
+  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  for (size_t index = 0; index < count; ++index)
+    if (virtualMemory.setAccess(virtualOwner(), ptr, size, desc[index].flags, VirtualMemoryGranularity) != gemstone::vm::Status::Success)
+      return CUDA_ERROR_INVALID_VALUE;
+  return refreshVirtualRegistrations(*virtualMemory.reservationAt(ptr), ptr, ptr + size);
+}
+
+CUresult cuMemGetAccess(unsigned long long *flags, const CUmemLocation *location, CUdeviceptr ptr) {
+  if (!flags || !location) return CUDA_ERROR_INVALID_VALUE;
+  if (location->type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(location->id)) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  uint32_t access = 0;
+  if (virtualMemory.getAccess(virtualOwner(), ptr, &access, nullptr) != gemstone::vm::Status::Success) return CUDA_ERROR_INVALID_VALUE;
+  *flags = access;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemGetAllocationPropertiesFromHandle(CUmemAllocationProp *prop, CUmemGenericAllocationHandle handle) {
+  if (!prop) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto found = virtualPhysicalRecords.find(handle);
+  if (found == virtualPhysicalRecords.end()) return CUDA_ERROR_INVALID_VALUE;
+  *prop = found->second.properties;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemRetainAllocationHandle(CUmemGenericAllocationHandle *handle, void *addr) {
+  if (!handle || !addr) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{virtualMemoryMutex};
+  const auto *mapping = virtualMemory.mappingAt(reinterpret_cast<uintptr_t>(addr));
+  if (!mapping) return CUDA_ERROR_INVALID_VALUE;
+  if (virtualMemory.reservationAt(reinterpret_cast<uintptr_t>(addr))->owner != virtualOwner()) return CUDA_ERROR_INVALID_VALUE;
+  if (virtualMemory.retain(mapping->physical) != gemstone::vm::Status::Success) return CUDA_ERROR_INVALID_VALUE;
+  *handle = mapping->physical;
+  return CUDA_SUCCESS;
+}
+
 CUresult cuMemGetAllocationGranularity(size_t *granularity, const CUmemAllocationProp *prop, CUmemAllocationGranularity_flags option) {
   if (!granularity || !prop) return CUDA_ERROR_INVALID_VALUE;
   if (option != CU_MEM_ALLOC_GRANULARITY_MINIMUM && option != CU_MEM_ALLOC_GRANULARITY_RECOMMENDED) return CUDA_ERROR_INVALID_VALUE;
@@ -5536,6 +5915,13 @@ CUresult cuMemGetInfo(unsigned int *freeBytes, unsigned int *totalBytes) {
 }
 
 CUresult cuMemGetAddressRange_v2(CUdeviceptr *base, size_t *size, CUdeviceptr pointer) {
+  VirtualPointer virtualRange{};
+  if (virtualPointer(pointer, &virtualRange)) {
+    const auto mapped = virtualRange.mappingSize != 0;
+    if (base) *base = mapped ? virtualRange.mappingBase : virtualRange.reservationBase;
+    if (size) *size = mapped ? virtualRange.mappingSize : virtualRange.reservationSize;
+    return mapped ? CUDA_SUCCESS : CUDA_ERROR_NOT_FOUND;
+  }
   if (const auto global = moduleGlobalRange(pointer)) {
     if (base) *base = global->first;
     if (size) *size = global->second;
@@ -5724,6 +6110,36 @@ CUresult cuMemSetMemPool(CUmemLocation *, CUmemAllocationType, CUmemoryPool) { r
 
 CUresult cuPointerGetAttribute(void *data, CUpointer_attribute attribute, CUdeviceptr pointer) {
   if (!data || pointer == 0) return CUDA_ERROR_INVALID_VALUE;
+  VirtualPointer virtualRange{};
+  if (virtualPointer(pointer, &virtualRange)) {
+    if (virtualRange.mappingSize == 0) return CUDA_ERROR_INVALID_VALUE;
+    switch (attribute) {
+      case CU_POINTER_ATTRIBUTE_CONTEXT:
+        *static_cast<CUcontext *>(data) = reinterpret_cast<CUcontext>(virtualRange.owner);
+        return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_MEMORY_TYPE: *static_cast<unsigned *>(data) = CU_MEMORYTYPE_DEVICE; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_DEVICE_POINTER:
+        if (!currentContext) return CUDA_ERROR_INVALID_CONTEXT;
+        *static_cast<CUdeviceptr *>(data) = pointer;
+        return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_HOST_POINTER: return CUDA_ERROR_INVALID_VALUE;
+      case CU_POINTER_ATTRIBUTE_DEVICE_ORDINAL: *static_cast<int *>(data) = virtualRange.device; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_SYNC_MEMOPS:
+      case CU_POINTER_ATTRIBUTE_ALLOWED_HANDLE_TYPES:
+      case CU_POINTER_ATTRIBUTE_IS_HW_DECOMPRESS_CAPABLE: *static_cast<unsigned *>(data) = 0; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_MAPPED: *static_cast<unsigned *>(data) = virtualRange.mappingSize != 0; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_IS_MANAGED: *static_cast<unsigned *>(data) = 0; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_ACCESS_FLAGS: *static_cast<unsigned *>(data) = virtualRange.access; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_RANGE_START_ADDR: *static_cast<uint64_t *>(data) = virtualRange.reservationBase; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_RANGE_SIZE: *static_cast<uint64_t *>(data) = virtualRange.reservationSize; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_MAPPING_BASE_ADDR: *static_cast<uint64_t *>(data) = virtualRange.mappingBase; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_MAPPING_SIZE: *static_cast<uint64_t *>(data) = virtualRange.mappingSize; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_BUFFER_ID:
+      case CU_POINTER_ATTRIBUTE_MEMORY_BLOCK_ID: *static_cast<uint64_t *>(data) = virtualRange.physical; return CUDA_SUCCESS;
+      case CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE: *static_cast<CUmemoryPool *>(data) = nullptr; return CUDA_SUCCESS;
+      default: return CUDA_ERROR_INVALID_VALUE;
+    }
+  }
   const auto found = pointerMetadata(pointer);
   if (!found) return CUDA_ERROR_INVALID_VALUE;
   const auto &metadata = *found;
@@ -5778,8 +6194,18 @@ CUresult cuPointerSetAttribute(const void *value, CUpointer_attribute attribute,
 CUresult cuPointerGetAttributes(unsigned count, CUpointer_attribute *attributes, void **data, CUdeviceptr pointer) {
   if (count != 0 && (!attributes || !data)) return CUDA_ERROR_INVALID_VALUE;
   const auto found = pointerMetadata(pointer);
+  VirtualPointer reservedRange{};
+  const bool reserved = !found && pointer != 0 && virtualPointer(pointer, &reservedRange);
   for (unsigned index = 0; index < count; ++index) {
     if (!data[index]) return CUDA_ERROR_INVALID_VALUE;
+    if (reserved) {
+      if (attributes[index] == CU_POINTER_ATTRIBUTE_HOST_POINTER) {
+        *static_cast<void **>(data[index]) = nullptr;
+        continue;
+      }
+      if (const auto status = cuPointerGetAttribute(data[index], attributes[index], pointer); status != CUDA_SUCCESS) return status;
+      continue;
+    }
     if (!found || (attributes[index] == CU_POINTER_ATTRIBUTE_HOST_POINTER && !found->host() && !found->managed())) {
       switch (attributes[index]) {
         case CU_POINTER_ATTRIBUTE_CONTEXT:
@@ -5817,6 +6243,8 @@ CUresult cuMemcpyHtoD_v2(CUdeviceptr destination, const void *source, size_t siz
   if (!source) return CUDA_ERROR_INVALID_VALUE;
   const auto binding = pointerBinding(destination);
   if (!binding || size > binding->remaining) return CUDA_ERROR_INVALID_VALUE;
+  uint32_t access = 0;
+  if (virtualMappingAccess(destination, &access) && (access & VirtualAccessWrite) == 0) return CUDA_ERROR_INVALID_VALUE;
   if (copyMirrored(reinterpret_cast<void *>(destination), source, destination, size)) return CUDA_SUCCESS;
   return upload(*binding, source, size) ? CUDA_SUCCESS : CUDA_ERROR_UNKNOWN;
 }
@@ -5825,6 +6253,8 @@ CUresult cuMemcpyDtoH_v2(void *destination, CUdeviceptr source, size_t size) {
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (size == 0) return CUDA_SUCCESS;
   if (!destination) return CUDA_ERROR_INVALID_VALUE;
+  uint32_t access = 0;
+  if (virtualMappingAccess(source, &access) && (access & CU_MEM_ACCESS_FLAGS_PROT_READ) == 0) return CUDA_ERROR_INVALID_VALUE;
   if (copyMirrored(destination, reinterpret_cast<const void *>(source), source, size)) return CUDA_SUCCESS;
   const auto binding = pointerBinding(source);
   if (!binding || size > binding->remaining) return CUDA_ERROR_INVALID_VALUE;
@@ -7393,6 +7823,10 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
       if (parameter.kind == ParameterKind::Allocation && width == sizeof(pointer))
         std::memcpy(&pointer, kernelParams[index], sizeof(pointer));
       const auto binding = parameter.kind == ParameterKind::Allocation ? pointerBinding(pointer) : std::nullopt;
+      VirtualPointer virtualRange{};
+      if (parameter.kind == ParameterKind::Allocation && width == sizeof(pointer) && pointer != 0 && !binding
+          && virtualPointer(pointer, &virtualRange))
+        return latchStatus(CUDA_ERROR_ILLEGAL_ADDRESS);
       if (width == sizeof(pointer) && binding) {
         arguments.emplace_back(ArgumentMemory{.region = AllocationId{static_cast<int64_t>(binding->allocation)},
                                               .offset = {static_cast<int64_t>(binding->offset)}});
@@ -8573,6 +9007,10 @@ cudaError_t cudaDeviceGetStreamPriorityRange(int *leastPriority, int *greatestPr
 
 cudaError_t cudaDeviceGetAttribute(int *value, cudaDeviceAttr attribute, int device) {
   if (!value || !validDevice(device)) return cudaErrorInvalidValue;
+  if (static_cast<int>(attribute) == 102) {
+    *value = 1;
+    return cudaSuccess;
+  }
   using namespace device_limits;
   const auto spec = deviceSpec();
   switch (attribute) {

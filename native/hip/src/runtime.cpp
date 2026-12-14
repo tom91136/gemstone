@@ -14,6 +14,7 @@
 #include <ios>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <new>
@@ -65,11 +66,13 @@
 #include <gemstone/graph.hpp>
 #include <gemstone/memory.hpp>
 #include <gemstone/trace.hpp>
+#include <gemstone/virtual_memory.hpp>
 #include <gemstone/zstd.hpp>
 
 #include <amdgpu_generic_families.hpp>
 #include <bundle_families.hpp>
 #include <environment_keys.hpp>
+#include <sys/mman.h>
 
 namespace {
 
@@ -1367,11 +1370,226 @@ extern "C" hipError_t hipDeviceSetLimit(hipLimit_t limit, size_t value) {
   return remember(hipSuccess);
 }
 
+namespace {
+inline size_t hipVirtualGranularity() { return gemstone::vm::pageSize(); }
+
+std::mutex hipVirtualMutex;
+gemstone::vm::Registry hipVirtualMemory;
+std::map<uint64_t, hipMemAllocationProp> hipVirtualProperties;
+std::map<uintptr_t, size_t> hipVirtualRegistrations;
+
+hipMemGenericAllocationHandle_t hipVirtualHandle(uint64_t id) {
+  return reinterpret_cast<hipMemGenericAllocationHandle_t>(static_cast<uintptr_t>(id));
+}
+
+uint64_t hipVirtualId(hipMemGenericAllocationHandle_t handle) { return static_cast<uint64_t>(reinterpret_cast<uintptr_t>(handle)); }
+
+uintptr_t hipVirtualOwner() { return 0; }
+
+hipError_t registerHipVirtual(uintptr_t address, size_t size) {
+  if (const auto status = hsa_memory_register(reinterpret_cast<void *>(address), size); status != HSA_STATUS_SUCCESS) return mapHsa(status);
+  hipVirtualRegistrations[address] = size;
+  return hipSuccess;
+}
+
+hipError_t unregisterHipVirtual(uintptr_t address) {
+  const auto found = hipVirtualRegistrations.find(address);
+  if (found == hipVirtualRegistrations.end()) return hipSuccess;
+  const auto status = hsa_memory_deregister(reinterpret_cast<void *>(address), found->second);
+  hipVirtualRegistrations.erase(found);
+  return status == HSA_STATUS_SUCCESS ? hipSuccess : mapHsa(status);
+}
+
+void releaseHipVirtualMemory() {
+  std::scoped_lock const guard{hipVirtualMutex};
+  for (auto &[address, size] : hipVirtualRegistrations)
+    (void)hsa_memory_deregister(reinterpret_cast<void *>(address), size);
+  hipVirtualRegistrations.clear();
+  for (auto &[address, reservation] : hipVirtualMemory.reservations)
+    (void)::munmap(reinterpret_cast<void *>(address), reservation.size);
+  hipVirtualMemory.reservations.clear();
+  hipVirtualMemory.physicals.clear();
+  hipVirtualProperties.clear();
+}
+} // namespace
+
+extern "C" hipError_t hipMemAddressReserve(void **ptr, size_t size, size_t alignment, void *addr, unsigned long long flags) {
+  if (!ptr || flags != 0) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  if (size == 0 || size % hipVirtualGranularity() != 0 || (alignment & (alignment - 1)) != 0) return remember(hipErrorInvalidValue);
+  const size_t placement = std::max(alignment, hipVirtualGranularity());
+  std::scoped_lock const guard{hipVirtualMutex};
+  uintptr_t address = 0;
+  auto status = hipVirtualMemory.reserve(&address, size, placement, reinterpret_cast<uintptr_t>(addr), hipVirtualOwner(), 0);
+  if (status != gemstone::vm::Status::Success && addr != nullptr)
+    status = hipVirtualMemory.reserve(&address, size, placement, 0, hipVirtualOwner(), 0);
+  if (status == gemstone::vm::Status::OutOfMemory) return remember(hipErrorOutOfMemory);
+  if (status != gemstone::vm::Status::Success) return remember(hipErrorInvalidValue);
+  *ptr = reinterpret_cast<void *>(address);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemAddressFree(void *devPtr, size_t) {
+  if (!devPtr) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
+  std::scoped_lock const guard{hipVirtualMutex};
+  const auto *reservation = hipVirtualMemory.reservationAt(reinterpret_cast<uintptr_t>(devPtr));
+  if (!reservation || reservation->owner != hipVirtualOwner()) return remember(hipErrorInvalidValue);
+  const auto status = hipVirtualMemory.addressFree(hipVirtualOwner(), reinterpret_cast<uintptr_t>(devPtr), reservation->size);
+  return remember(status == gemstone::vm::Status::Success ? hipSuccess : hipErrorInvalidValue);
+}
+
+extern "C" hipError_t hipMemCreate(hipMemGenericAllocationHandle_t *handle, size_t size, const hipMemAllocationProp *prop,
+                                   unsigned long long flags) {
+  if (!handle || !prop || flags != 0) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  if (prop->type != hipMemAllocationTypePinned) return remember(hipErrorInvalidValue);
+  if (prop->location.type != hipMemLocationTypeDevice || !validDevice(prop->location.id)) return remember(hipErrorInvalidValue);
+  if (prop->requestedHandleTypes != hipMemHandleTypeNone && prop->requestedHandleTypes != hipMemHandleTypePosixFileDescriptor)
+    return remember(hipErrorInvalidValue);
+  if (prop->win32HandleMetaData != nullptr) return remember(hipErrorInvalidValue);
+  if (size == 0 || size % hipVirtualGranularity() != 0) return remember(hipErrorInvalidValue);
+  std::scoped_lock const guard{hipVirtualMutex};
+  uint64_t id = 0;
+  if (hipVirtualMemory.create("gemstone-hip-physical", size, hipVirtualOwner(), &id) != gemstone::vm::Status::Success)
+    return remember(hipErrorOutOfMemory);
+  hipVirtualProperties.emplace(id, *prop);
+  *handle = hipVirtualHandle(id);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemRelease(hipMemGenericAllocationHandle_t handle) {
+  std::scoped_lock const guard{hipVirtualMutex};
+  bool last = false;
+  if (hipVirtualMemory.release(hipVirtualId(handle), &last) != gemstone::vm::Status::Success) return remember(hipErrorInvalidValue);
+  if (last) hipVirtualProperties.erase(hipVirtualId(handle));
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemMap(void *ptr, size_t size, size_t offset, hipMemGenericAllocationHandle_t handle, unsigned long long flags) {
+  if (!ptr || flags != 0) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  if (reinterpret_cast<uintptr_t>(ptr) % hipVirtualGranularity() != 0) return remember(hipErrorInvalidValue);
+  std::scoped_lock const guard{hipVirtualMutex};
+  const auto *record = hipVirtualMemory.physical(hipVirtualId(handle));
+  if (!record || record->owner != hipVirtualOwner()) return remember(hipErrorInvalidValue);
+  if (offset != 0 || size != record->size) return remember(hipErrorNotSupported);
+  if (const auto *existing = hipVirtualMemory.mappingAt(reinterpret_cast<uintptr_t>(ptr));
+      existing && existing->size == size && existing->physical == hipVirtualId(handle))
+    return remember(hipSuccess);
+  const auto status = hipVirtualMemory.map(hipVirtualOwner(), reinterpret_cast<uintptr_t>(ptr), size, hipVirtualId(handle), offset,
+                                           hipVirtualGranularity());
+  return remember(status == gemstone::vm::Status::Success ? hipSuccess : hipErrorInvalidValue);
+}
+
+extern "C" hipError_t hipMemUnmap(void *ptr, size_t size) {
+  if (!ptr) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
+  std::scoped_lock const guard{hipVirtualMutex};
+  const auto [reservationBase, reservation] = hipVirtualMemory.reservationEntry(reinterpret_cast<uintptr_t>(ptr));
+  if (!reservation || reservation->owner != hipVirtualOwner()) return remember(hipErrorInvalidValue);
+  const auto *mapping = hipVirtualMemory.mappingAt(reinterpret_cast<uintptr_t>(ptr));
+  if (!mapping) {
+    const auto offset = reinterpret_cast<uintptr_t>(ptr) - reservationBase;
+    return remember(offset <= reservation->size && size <= reservation->size - offset ? hipSuccess : hipErrorInvalidValue);
+  }
+  if (mapping->size != size) return remember(hipErrorInvalidValue);
+  if (const auto unregistered = unregisterHipVirtual(reinterpret_cast<uintptr_t>(ptr)); unregistered != hipSuccess)
+    return remember(unregistered);
+  uint64_t physical = 0;
+  if (hipVirtualMemory.unmap(hipVirtualOwner(), reinterpret_cast<uintptr_t>(ptr), size, &physical) != gemstone::vm::Status::Success)
+    return remember(hipErrorInvalidValue);
+  if (!hipVirtualMemory.physical(physical)) hipVirtualProperties.erase(physical);
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemSetAccess(void *ptr, size_t size, const hipMemAccessDesc *desc, size_t count) {
+  if (!ptr || !desc || count == 0) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
+  for (size_t index = 0; index < count; ++index) {
+    if (desc[index].location.type != hipMemLocationTypeDevice || !validDevice(desc[index].location.id))
+      return remember(hipErrorInvalidValue);
+    if (desc[index].flags != hipMemAccessFlagsProtNone && desc[index].flags != hipMemAccessFlagsProtRead
+        && desc[index].flags != hipMemAccessFlagsProtReadWrite)
+      return remember(hipErrorInvalidValue);
+  }
+  std::scoped_lock const guard{hipVirtualMutex};
+  for (size_t index = 0; index < count; ++index)
+    if (hipVirtualMemory.setAccess(hipVirtualOwner(), reinterpret_cast<uintptr_t>(ptr), size, desc[index].flags, hipVirtualGranularity())
+        != gemstone::vm::Status::Success)
+      return remember(hipErrorInvalidValue);
+  const auto *reservation = hipVirtualMemory.reservationAt(reinterpret_cast<uintptr_t>(ptr));
+  auto entry = reservation->mappings.upper_bound(reinterpret_cast<uintptr_t>(ptr));
+  if (entry != reservation->mappings.begin()) --entry;
+  const uintptr_t end = reinterpret_cast<uintptr_t>(ptr) + size;
+  for (; entry != reservation->mappings.end() && entry->first < end; ++entry) {
+    const uintptr_t mappingEnd = entry->first + entry->second.size;
+    bool accessible = false;
+    for (const auto &[accessAddress, access] : reservation->accesses)
+      if (access.value != 0 && accessAddress < mappingEnd && entry->first < accessAddress + access.size) {
+        accessible = true;
+        break;
+      }
+    const bool registered = hipVirtualRegistrations.contains(entry->first);
+    if (accessible && !registered) {
+      if (const auto status = registerHipVirtual(entry->first, entry->second.size); status != hipSuccess) return remember(status);
+    } else if (!accessible && registered) {
+      if (const auto status = unregisterHipVirtual(entry->first); status != hipSuccess) return remember(status);
+    }
+  }
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemGetAccess(unsigned long long *flags, const hipMemLocation *location, void *ptr) {
+  if (!flags || !location || !ptr) return remember(hipErrorInvalidValue);
+  if (location->type != hipMemLocationTypeDevice || !validDevice(location->id)) return remember(hipErrorInvalidValue);
+  std::scoped_lock const guard{hipVirtualMutex};
+  uint32_t access = 0;
+  if (hipVirtualMemory.getAccess(hipVirtualOwner(), reinterpret_cast<uintptr_t>(ptr), &access, nullptr) != gemstone::vm::Status::Success)
+    return remember(hipErrorInvalidValue);
+  *flags = access;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemGetAllocationGranularity(size_t *granularity, const hipMemAllocationProp *prop,
+                                                     hipMemAllocationGranularity_flags option) {
+  if (!granularity || !prop) return remember(hipErrorInvalidValue);
+  if (option != hipMemAllocationGranularityMinimum && option != hipMemAllocationGranularityRecommended)
+    return remember(hipErrorInvalidValue);
+  if (prop->type != hipMemAllocationTypePinned || prop->location.type != hipMemLocationTypeDevice || !validDevice(prop->location.id))
+    return remember(hipErrorInvalidValue);
+  *granularity = hipVirtualGranularity();
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemGetAllocationPropertiesFromHandle(hipMemAllocationProp *prop, hipMemGenericAllocationHandle_t handle) {
+  if (!prop) return remember(hipErrorInvalidValue);
+  std::scoped_lock const guard{hipVirtualMutex};
+  const auto found = hipVirtualProperties.find(hipVirtualId(handle));
+  if (found == hipVirtualProperties.end()) return remember(hipErrorInvalidValue);
+  *prop = found->second;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemRetainAllocationHandle(hipMemGenericAllocationHandle_t *handle, void *addr) {
+  if (!handle || !addr) return remember(hipErrorInvalidValue);
+  std::scoped_lock const guard{hipVirtualMutex};
+  const auto *mapping = hipVirtualMemory.mappingAt(reinterpret_cast<uintptr_t>(addr));
+  if (!mapping) return remember(hipErrorInvalidValue);
+  if (hipVirtualMemory.retain(mapping->physical) != gemstone::vm::Status::Success) return remember(hipErrorInvalidValue);
+  *handle = hipVirtualHandle(mapping->physical);
+  return remember(hipSuccess);
+}
+
 extern "C" hipError_t hipDeviceReset() {
   stickyError.store(hipSuccess);
   lastError = hipSuccess;
   if (const auto pending = static_cast<hipError_t>(commands().waitAll()); pending != hipSuccess && pending != hipErrorAssert)
     return remember(pending);
+  releaseHipVirtualMemory();
   auto &runtime = state();
   if (!ensureInitialised()) return remember(hipErrorNoDevice);
   std::scoped_lock const guard(runtime.lock);
@@ -1641,6 +1859,7 @@ extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t att
     case hipDeviceAttributeHostNativeAtomicSupported:
     case hipDeviceAttributeConcurrentManagedAccess:
     case hipDeviceAttributeManagedMemory:
+    case hipDeviceAttributeVirtualMemoryManagementSupported:
     case hipDeviceAttributeCooperativeLaunch: *value = 1; break;
     case hipDeviceAttributePageableMemoryAccess:
       *value = gemstone::environment::enabled(gemstone::environment::SystemPagingOn) ? 1 : 0;

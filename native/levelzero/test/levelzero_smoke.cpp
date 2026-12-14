@@ -2235,6 +2235,38 @@ TEST_CASE("Level Zero reserves address space beyond the server allocation limit"
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 
+TEST_CASE("Level Zero refuses to destroy a mapped physical handle", "[level-zero][memory][virtual]") {
+  const auto handles = createContext();
+  constexpr size_t size = size_t{64} * 1024;
+  void *reservation = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, nullptr, size, &reservation) == ZE_RESULT_SUCCESS);
+  ze_physical_mem_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_PHYSICAL_MEM_DESC;
+  desc.size = size;
+  ze_physical_mem_handle_t physical = nullptr;
+  REQUIRE(zePhysicalMemCreate(handles.context, handles.device, &desc, &physical) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeVirtualMemMap(handles.context, reservation, size, physical, 0, ZE_MEMORY_ACCESS_ATTRIBUTE_READWRITE) == ZE_RESULT_SUCCESS);
+  CHECK(zePhysicalMemDestroy(handles.context, physical) == ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE);
+  REQUIRE(zeVirtualMemUnmap(handles.context, reservation, size) == ZE_RESULT_SUCCESS);
+  CHECK(zePhysicalMemDestroy(handles.context, physical) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeVirtualMemFree(handles.context, reservation, size) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero falls back when a virtual reservation hint is taken", "[level-zero][memory][virtual]") {
+  const auto handles = createContext();
+  constexpr size_t size = size_t{64} * 1024;
+  void *first = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, nullptr, size, &first) == ZE_RESULT_SUCCESS);
+  void *second = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, first, size, &second) == ZE_RESULT_SUCCESS);
+  CHECK(second != first);
+  CHECK(second != nullptr);
+  REQUIRE(zeVirtualMemFree(handles.context, second, size) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeVirtualMemFree(handles.context, first, size) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
 TEST_CASE("Level Zero freeing a virtual range unmaps its mappings", "[level-zero][memory][virtual]") {
   const auto handles = createContext();
   constexpr size_t size = size_t{64} * 1024;

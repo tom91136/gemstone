@@ -242,10 +242,24 @@ hipError_t gemstone_fault_hipMallocMipmappedArray(hipMipmappedArray_t *, const s
 hipError_t gemstone_fault_hipMallocMipmappedArray(hipMipmappedArray_t *, const struct hipChannelFormatDesc *, struct hipExtent, unsigned int, unsigned int) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMallocPitch(void **, size_t *, size_t, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMallocPitch");
 hipError_t gemstone_fault_hipMallocPitch(void **, size_t *, size_t, size_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemAddressFree(void *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemAddressFree");
+hipError_t gemstone_fault_hipMemAddressFree(void *, size_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemAddressReserve(void **, size_t, size_t, void *, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemAddressReserve");
+hipError_t gemstone_fault_hipMemAddressReserve(void **, size_t, size_t, void *, unsigned long long) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemAdvise(const void *, size_t, hipMemoryAdvise, int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemAdvise");
 hipError_t gemstone_fault_hipMemAdvise(const void *, size_t, hipMemoryAdvise, int) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemCreate(hipMemGenericAllocationHandle_t *, size_t, const hipMemAllocationProp *, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemCreate");
+hipError_t gemstone_fault_hipMemCreate(hipMemGenericAllocationHandle_t *, size_t, const hipMemAllocationProp *, unsigned long long) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemGetAccess(unsigned long long *, const hipMemLocation *, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemGetAccess");
+hipError_t gemstone_fault_hipMemGetAccess(unsigned long long *, const hipMemLocation *, void *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemGetAllocationGranularity(size_t *, const hipMemAllocationProp *, hipMemAllocationGranularity_flags) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemGetAllocationGranularity");
+hipError_t gemstone_fault_hipMemGetAllocationGranularity(size_t *, const hipMemAllocationProp *, hipMemAllocationGranularity_flags) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemGetAllocationPropertiesFromHandle(hipMemAllocationProp *, hipMemGenericAllocationHandle_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemGetAllocationPropertiesFromHandle");
+hipError_t gemstone_fault_hipMemGetAllocationPropertiesFromHandle(hipMemAllocationProp *, hipMemGenericAllocationHandle_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemGetInfo(size_t *, size_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemGetInfo");
 hipError_t gemstone_fault_hipMemGetInfo(size_t *, size_t *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemMap(void *, size_t, size_t, hipMemGenericAllocationHandle_t, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemMap");
+hipError_t gemstone_fault_hipMemMap(void *, size_t, size_t, hipMemGenericAllocationHandle_t, unsigned long long) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemPoolCreate(hipMemPool_t *, const hipMemPoolProps *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemPoolCreate");
 hipError_t gemstone_fault_hipMemPoolCreate(hipMemPool_t *, const hipMemPoolProps *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemPoolDestroy(hipMemPool_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemPoolDestroy");
@@ -256,6 +270,14 @@ hipError_t gemstone_fault_hipMemPoolSetAttribute(hipMemPool_t, hipMemPoolAttr, v
 hipError_t gemstone_fault_hipMemPoolSetAttribute(hipMemPool_t, hipMemPoolAttr, void *) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemPoolTrimTo(hipMemPool_t, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemPoolTrimTo");
 hipError_t gemstone_fault_hipMemPoolTrimTo(hipMemPool_t, size_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemRelease(hipMemGenericAllocationHandle_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemRelease");
+hipError_t gemstone_fault_hipMemRelease(hipMemGenericAllocationHandle_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemRetainAllocationHandle(hipMemGenericAllocationHandle_t *, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemRetainAllocationHandle");
+hipError_t gemstone_fault_hipMemRetainAllocationHandle(hipMemGenericAllocationHandle_t *, void *) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemSetAccess(void *, size_t, const hipMemAccessDesc *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemSetAccess");
+hipError_t gemstone_fault_hipMemSetAccess(void *, size_t, const hipMemAccessDesc *, size_t) { gemstone::fault::raise(); }
+hipError_t gemstone_fault_hipMemUnmap(void *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemUnmap");
+hipError_t gemstone_fault_hipMemUnmap(void *, size_t) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemcpy(void *, const void *, size_t, hipMemcpyKind) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemcpy");
 hipError_t gemstone_fault_hipMemcpy(void *, const void *, size_t, hipMemcpyKind) { gemstone::fault::raise(); }
 hipError_t gemstone_fault_hipMemcpy2D(void *, size_t, const void *, size_t, size_t, size_t, hipMemcpyKind) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hipMemcpy2D");

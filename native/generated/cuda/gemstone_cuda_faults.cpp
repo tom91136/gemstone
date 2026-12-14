@@ -304,6 +304,10 @@ CUresult gemstone_fault_cuLogsRegisterCallback(CUlogsCallback, void *, CUlogsCal
 CUresult gemstone_fault_cuLogsRegisterCallback(CUlogsCallback, void *, CUlogsCallbackHandle *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuLogsUnregisterCallback(CUlogsCallbackHandle) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuLogsUnregisterCallback");
 CUresult gemstone_fault_cuLogsUnregisterCallback(CUlogsCallbackHandle) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemAddressFree(CUdeviceptr, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAddressFree");
+CUresult gemstone_fault_cuMemAddressFree(CUdeviceptr, size_t) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemAddressReserve(CUdeviceptr *, size_t, size_t, CUdeviceptr, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAddressReserve");
+CUresult gemstone_fault_cuMemAddressReserve(CUdeviceptr *, size_t, size_t, CUdeviceptr, unsigned long long) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAdvise");
 CUresult gemstone_fault_cuMemAdvise(CUdeviceptr, size_t, CUmem_advise, CUdevice) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemAdvise_v2(CUdeviceptr, size_t, CUmem_advise, CUmemLocation) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAdvise_v2");
@@ -322,16 +326,22 @@ CUresult gemstone_fault_cuMemAllocPitch_v2(CUdeviceptr *, size_t *, size_t, size
 CUresult gemstone_fault_cuMemAllocPitch_v2(CUdeviceptr *, size_t *, size_t, size_t, unsigned int) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemAlloc_v2(CUdeviceptr *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemAlloc_v2");
 CUresult gemstone_fault_cuMemAlloc_v2(CUdeviceptr *, size_t) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemCreate(CUmemGenericAllocationHandle *, size_t, const CUmemAllocationProp *, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemCreate");
+CUresult gemstone_fault_cuMemCreate(CUmemGenericAllocationHandle *, size_t, const CUmemAllocationProp *, unsigned long long) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemFreeAsync(CUdeviceptr, CUstream) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemFreeAsync");
 CUresult gemstone_fault_cuMemFreeAsync(CUdeviceptr, CUstream) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemFreeHost(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemFreeHost");
 CUresult gemstone_fault_cuMemFreeHost(void *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemFree_v2(CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemFree_v2");
 CUresult gemstone_fault_cuMemFree_v2(CUdeviceptr) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemGetAccess(unsigned long long *, const CUmemLocation *, CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemGetAccess");
+CUresult gemstone_fault_cuMemGetAccess(unsigned long long *, const CUmemLocation *, CUdeviceptr) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemGetAddressRange_v2(CUdeviceptr *, size_t *, CUdeviceptr) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemGetAddressRange_v2");
 CUresult gemstone_fault_cuMemGetAddressRange_v2(CUdeviceptr *, size_t *, CUdeviceptr) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemGetAllocationGranularity(size_t *, const CUmemAllocationProp *, CUmemAllocationGranularity_flags) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemGetAllocationGranularity");
 CUresult gemstone_fault_cuMemGetAllocationGranularity(size_t *, const CUmemAllocationProp *, CUmemAllocationGranularity_flags) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemGetAllocationPropertiesFromHandle(CUmemAllocationProp *, CUmemGenericAllocationHandle) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemGetAllocationPropertiesFromHandle");
+CUresult gemstone_fault_cuMemGetAllocationPropertiesFromHandle(CUmemAllocationProp *, CUmemGenericAllocationHandle) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemGetDefaultMemPool(CUmemoryPool *, CUmemLocation *, CUmemAllocationType) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemGetDefaultMemPool");
 CUresult gemstone_fault_cuMemGetDefaultMemPool(CUmemoryPool *, CUmemLocation *, CUmemAllocationType) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemGetInfo(unsigned int *, unsigned int *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemGetInfo");
@@ -348,6 +358,8 @@ CUresult gemstone_fault_cuMemHostRegister_v2(void *, size_t, unsigned int) __asm
 CUresult gemstone_fault_cuMemHostRegister_v2(void *, size_t, unsigned int) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemHostUnregister(void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemHostUnregister");
 CUresult gemstone_fault_cuMemHostUnregister(void *) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemMap(CUdeviceptr, size_t, size_t, CUmemGenericAllocationHandle, unsigned long long) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemMap");
+CUresult gemstone_fault_cuMemMap(CUdeviceptr, size_t, size_t, CUmemGenericAllocationHandle, unsigned long long) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolCreate(CUmemoryPool *, const CUmemPoolProps *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolCreate");
 CUresult gemstone_fault_cuMemPoolCreate(CUmemoryPool *, const CUmemPoolProps *) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPoolDestroy(CUmemoryPool) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPoolDestroy");
@@ -362,8 +374,16 @@ CUresult gemstone_fault_cuMemPrefetchAsync(CUdeviceptr, size_t, CUdevice, CUstre
 CUresult gemstone_fault_cuMemPrefetchAsync(CUdeviceptr, size_t, CUdevice, CUstream) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemPrefetchAsync_v2(CUdeviceptr, size_t, CUmemLocation, unsigned int, CUstream) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemPrefetchAsync_v2");
 CUresult gemstone_fault_cuMemPrefetchAsync_v2(CUdeviceptr, size_t, CUmemLocation, unsigned int, CUstream) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemRelease(CUmemGenericAllocationHandle) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemRelease");
+CUresult gemstone_fault_cuMemRelease(CUmemGenericAllocationHandle) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemRetainAllocationHandle(CUmemGenericAllocationHandle *, void *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemRetainAllocationHandle");
+CUresult gemstone_fault_cuMemRetainAllocationHandle(CUmemGenericAllocationHandle *, void *) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemSetAccess(CUdeviceptr, size_t, const CUmemAccessDesc *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemSetAccess");
+CUresult gemstone_fault_cuMemSetAccess(CUdeviceptr, size_t, const CUmemAccessDesc *, size_t) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemSetMemPool(CUmemLocation *, CUmemAllocationType, CUmemoryPool) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemSetMemPool");
 CUresult gemstone_fault_cuMemSetMemPool(CUmemLocation *, CUmemAllocationType, CUmemoryPool) { gemstone::fault::raise(); }
+CUresult gemstone_fault_cuMemUnmap(CUdeviceptr, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemUnmap");
+CUresult gemstone_fault_cuMemUnmap(CUdeviceptr, size_t) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemcpy(CUdeviceptr, CUdeviceptr, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemcpy");
 CUresult gemstone_fault_cuMemcpy(CUdeviceptr, CUdeviceptr, size_t) { gemstone::fault::raise(); }
 CUresult gemstone_fault_cuMemcpy2D(const CUDA_MEMCPY2D_v1 *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "cuMemcpy2D");

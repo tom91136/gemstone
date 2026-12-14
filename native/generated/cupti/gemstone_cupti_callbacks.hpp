@@ -2589,6 +2589,19 @@ struct cuLogsUnregisterCallback_params {
   CUlogsCallbackHandle callback;
 };
 
+struct cuMemAddressFree_params {
+  CUdeviceptr ptr;
+  size_t size;
+};
+
+struct cuMemAddressReserve_params {
+  CUdeviceptr *ptr;
+  size_t size;
+  size_t alignment;
+  CUdeviceptr addr;
+  unsigned long long flags;
+};
+
 struct cuMemAdvise_params {
   CUdeviceptr devPtr;
   size_t count;
@@ -2645,6 +2658,13 @@ struct cuMemAlloc_v2_params {
   size_t bytesize;
 };
 
+struct cuMemCreate_params {
+  CUmemGenericAllocationHandle *handle;
+  size_t size;
+  const CUmemAllocationProp *prop;
+  unsigned long long flags;
+};
+
 struct cuMemFreeAsync_params {
   CUdeviceptr dptr;
   CUstream hStream;
@@ -2658,6 +2678,12 @@ struct cuMemFree_v2_params {
   CUdeviceptr dptr;
 };
 
+struct cuMemGetAccess_params {
+  unsigned long long *flags;
+  const CUmemLocation *location;
+  CUdeviceptr ptr;
+};
+
 struct cuMemGetAddressRange_v2_params {
   CUdeviceptr *pbase;
   size_t *psize;
@@ -2668,6 +2694,11 @@ struct cuMemGetAllocationGranularity_params {
   size_t *granularity;
   const CUmemAllocationProp *prop;
   CUmemAllocationGranularity_flags option;
+};
+
+struct cuMemGetAllocationPropertiesFromHandle_params {
+  CUmemAllocationProp *prop;
+  CUmemGenericAllocationHandle handle;
 };
 
 struct cuMemGetDefaultMemPool_params {
@@ -2725,6 +2756,14 @@ struct cuMemHostUnregister_params {
   void *p;
 };
 
+struct cuMemMap_params {
+  CUdeviceptr ptr;
+  size_t size;
+  size_t offset;
+  CUmemGenericAllocationHandle handle;
+  unsigned long long flags;
+};
+
 struct cuMemPoolCreate_params {
   CUmemoryPool *pool;
   const CUmemPoolProps *poolProps;
@@ -2766,10 +2805,31 @@ struct cuMemPrefetchAsync_v2_params {
   CUstream hStream;
 };
 
+struct cuMemRelease_params {
+  CUmemGenericAllocationHandle handle;
+};
+
+struct cuMemRetainAllocationHandle_params {
+  CUmemGenericAllocationHandle *handle;
+  void *addr;
+};
+
+struct cuMemSetAccess_params {
+  CUdeviceptr ptr;
+  size_t size;
+  const CUmemAccessDesc *desc;
+  size_t count;
+};
+
 struct cuMemSetMemPool_params {
   CUmemLocation *location;
   CUmemAllocationType type;
   CUmemoryPool pool;
+};
+
+struct cuMemUnmap_params {
+  CUdeviceptr ptr;
+  size_t size;
 };
 
 #if defined(__CUDA_API_VERSION_INTERNAL)
