@@ -425,8 +425,6 @@ jobs:
           - platform: JVM
             runner: ubuntu-24.04-arm
             native: true
-          - platform: Host
-            runner: macos-26
     env:
       GEMSTONE_OFFLINE_ON: 1
     steps:
@@ -474,12 +472,8 @@ jobs:
         run: sbt --server --batch native/build native/test conformance/conformanceHost
       - *toolchain-image-export
       - *toolchain-image-save
-      - name: Empty native directory
-        if: ${{ matrix.platform == 'Host' }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/native"
-          echo "GEMSTONE_NATIVE_DIR=$RUNNER_TEMP/native" >> "$GITHUB_ENV"
-      - name: Bitwuzla
+      - &bitwuzla
+        name: Bitwuzla
         run: |
           release=$(sed -n 's/^set(conformance_bitwuzla_release \([0-9.]*\))$/\1/p' conformance/artifacts/Toolchains.cmake)
           case "${{ runner.os }}-${{ runner.arch }}" in
@@ -501,6 +495,36 @@ jobs:
       - run: sbt --server --batch 'tests${{ matrix.platform }}/testFull'
       - if: matrix.platform == 'JVM'
         run: sbt --server --batch 'gemstoneRun -- printenv GEMSTONE_RPC_ENDPOINT'
+
+  macos:
+    needs: [resolve]
+    runs-on: macos-26
+    timeout-minutes: 240
+    steps:
+      - *checkout
+      - *java
+      - *sbt
+      - *coursier
+      - *references
+      - name: Homebrew LLVM
+        run: |
+          for formula in llvm@20 llvm; do
+            llvm=$(brew --prefix "$formula" 2>/dev/null) || continue
+            if [ -x "$llvm/bin/clang" ]; then
+              echo "$llvm/bin" >> "$GITHUB_PATH"
+              exit 0
+            fi
+          done
+          echo "no Homebrew LLVM for the OpenCL SPIR-V backend"
+          exit 1
+      - name: Native build and test
+        run: |
+          sbt --server --batch -J-Xmx4g native/build native/test
+          echo "GEMSTONE_NATIVE_DIR=$GITHUB_WORKSPACE/target/native/build" >> "$GITHUB_ENV"
+      - *bitwuzla
+      - name: JVM tests
+        if: ${{ !cancelled() }}
+        run: sbt --server --batch -J-Xmx4g 'testsHost/testFull'
 
   ctest:
     needs: [resolve, build]
