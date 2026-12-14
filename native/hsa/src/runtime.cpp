@@ -1205,10 +1205,12 @@ extern "C" hsa_status_t hsa_agent_get_info(hsa_agent_t agent, hsa_agent_info_t a
   if (!value) return HSA_STATUS_ERROR_INVALID_ARGUMENT;
   const bool gpu = validGpu(agent);
   const uint32_t ordinal = handleOrdinal(agent.handle);
+  const auto device = gemstone::amd_device::preset();
+  const auto pci = device ? device->pci : std::nullopt;
   switch (static_cast<int>(attribute)) {
     // Software agents have no physical PCI identity, HDP registers, or device and VRAM clocks. ROCclr queries these
     // properties during discovery even when it does not use them.
-    case HSA_AMD_AGENT_INFO_CHIP_ID:
+    case HSA_AMD_AGENT_INFO_CHIP_ID: return copyStatus(value, gpu && pci ? uint32_t(pci->deviceId) : uint32_t(0));
     case HSA_AMD_AGENT_INFO_ASIC_REVISION: return copyStatus(value, uint32_t(0));
     case HSA_AMD_AGENT_INFO_DOMAIN: return copyStatus(value, gpu ? gemstone::devicePciAddress(ordinal).domain : uint32_t(0));
     case HSA_AMD_AGENT_INFO_MEMORY_WIDTH:

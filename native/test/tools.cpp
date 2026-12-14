@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
 #include <gemstone/environment.hpp>
@@ -23,6 +24,7 @@ namespace {
 using Catch::Matchers::ContainsSubstring;
 
 constexpr std::string_view RadeonPreset = "Radeon RX 9070 XT";
+constexpr std::string_view RadeonSecondaryPreset = "Radeon RX 6800";
 
 gemstone::ProcessResult runTool(const std::string &program, const std::vector<std::string> &arguments) {
   std::vector<std::string> argv{program};
@@ -39,16 +41,34 @@ std::string uuidText(uint32_t ordinal) {
   return buffer;
 }
 
-gemstone::DevicePreset radeon() {
-  const auto preset = gemstone::devicePreset(RadeonPreset);
+gemstone::DevicePreset radeon(std::string_view name = RadeonPreset) {
+  const auto preset = gemstone::devicePreset(name);
   if (preset) return *preset;
   throw std::runtime_error("unknown preset");
 }
+
+std::string amdPresetName() { return GENERATE(std::string(RadeonSecondaryPreset), std::string(RadeonPreset)); }
 
 gemstone::DevicePreset nvidiaPreset() {
   const auto preset = gemstone::devicePreset("GeForce GTX 1080");
   if (preset) return *preset;
   throw std::runtime_error("unknown preset");
+}
+
+const gemstone::PciIdentity &pci(const gemstone::DevicePreset &preset) {
+  if (!preset.pci) throw std::runtime_error("preset has no PCI identity");
+  return *preset.pci;
+}
+
+uint16_t revision(const gemstone::DevicePreset &preset) {
+  const auto &identity = pci(preset);
+  if (!identity.revision) throw std::runtime_error("preset has no revision");
+  return *identity.revision;
+}
+
+const gemstone::PcieLink &pcie(const gemstone::DevicePreset &preset) {
+  if (!preset.pcie) throw std::runtime_error("preset has no PCIe link");
+  return *preset.pcie;
 }
 
 std::string uniqueIdHex(uint32_t ordinal) {
@@ -62,6 +82,12 @@ std::string uniqueIdHex(uint32_t ordinal) {
 }
 
 std::string uniqueIdText(uint32_t ordinal) { return "Unique ID: 0x" + uniqueIdHex(ordinal); }
+
+std::string hexText(uint32_t value) {
+  char buffer[16];
+  std::snprintf(buffer, sizeof(buffer), "0x%x", value);
+  return buffer;
+}
 
 std::string upperHex(std::string text) {
   for (char &character : text)
@@ -142,7 +168,7 @@ std::string memoryMegabytes(const gemstone::DevicePreset &preset) { return std::
 
 TEST_CASE("rocminfo reports the preset identity and capacity", "[tools][rocminfo]") {
   requireVendorTool(GEMSTONE_TOOL_ROCMINFO);
-  const auto preset = radeon();
+  const auto preset = radeon(amdPresetName());
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_ROCMINFO, {});
   INFO(result.output);
@@ -152,6 +178,8 @@ TEST_CASE("rocminfo reports the preset identity and capacity", "[tools][rocminfo
   REQUIRE_THAT(result.output, ContainsSubstring("Compute Unit:            " + std::to_string(preset.multiprocessors)));
   REQUIRE_THAT(result.output, ContainsSubstring("Max Clock Freq. (MHz):   " + std::to_string(preset.boostMhz)));
   REQUIRE_THAT(result.output, ContainsSubstring("Size:                    " + memoryKilobytes(preset)));
+  REQUIRE_THAT(result.output, ContainsSubstring("Chip ID"));
+  REQUIRE_THAT(result.output, ContainsSubstring(std::to_string(pci(preset).deviceId) + "(" + hexText(pci(preset).deviceId) + ")"));
 }
 
 TEST_CASE("clinfo reports the preset identity and capacity", "[tools][clinfo]") {
@@ -258,7 +286,7 @@ TEST_CASE("nvtop draws the preset identity", "[tools][nvtop]") {
 
 TEST_CASE("rocm-smi reports the preset identity and capacity", "[tools][rocm-smi]") {
   requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
-  const auto preset = radeon();
+  const auto preset = radeon(amdPresetName());
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_ROCM_SMI, {});
   INFO(result.output);
@@ -268,7 +296,7 @@ TEST_CASE("rocm-smi reports the preset identity and capacity", "[tools][rocm-smi
 
 TEST_CASE("rocm-smi --showproductname --showbus --showuniqueid reports preset details", "[tools][rocm-smi]") {
   requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
-  const auto preset = radeon();
+  const auto preset = radeon(amdPresetName());
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_ROCM_SMI, {"--showproductname", "--showbus", "--showuniqueid"});
   INFO(result.output);
@@ -277,11 +305,28 @@ TEST_CASE("rocm-smi --showproductname --showbus --showuniqueid reports preset de
   REQUIRE_THAT(result.output, ContainsSubstring(gemstone::devicePciBusId(0)));
   REQUIRE_THAT(result.output, ContainsSubstring(std::string(preset.target)));
   REQUIRE_THAT(result.output, ContainsSubstring(uniqueIdText(0)));
+  REQUIRE_THAT(result.output, ContainsSubstring("Card Model: \t\t" + hexText(pci(preset).deviceId)));
+  REQUIRE_THAT(result.output, ContainsSubstring("Device Rev: \t\t" + hexText(revision(preset))));
+  REQUIRE_THAT(result.output, ContainsSubstring("Card Vendor: \t\t" + std::string(pci(preset).vendorName)));
+  REQUIRE_THAT(result.output, ContainsSubstring("Subsystem ID: \tN/A"));
+}
+
+TEST_CASE("rocm-smi --showclocks reports the preset PCIe link", "[tools][rocm-smi]") {
+  requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
+  const auto preset = radeon(amdPresetName());
+  const ToolEnvironment environment(preset);
+  const auto result = runTool(GEMSTONE_TOOL_ROCM_SMI, {"--showclocks"});
+  INFO(result.output);
+  REQUIRE(result.status == 0);
+  char link[32];
+  std::snprintf(link, sizeof(link), "%.1fGT/s x%d", static_cast<double>(gemstone::pcieSpeedMTs(pcie(preset).generation)) / 1000.0,
+                pcie(preset).width);
+  REQUIRE_THAT(result.output, ContainsSubstring(link));
 }
 
 TEST_CASE("amd-smi list reports the preset identity", "[tools][amd-smi]") {
   requireVendorTool(GEMSTONE_TOOL_AMD_SMI);
-  const auto preset = radeon();
+  const auto preset = radeon(amdPresetName());
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_AMD_SMI, {"list"});
   INFO(result.output);
@@ -292,7 +337,7 @@ TEST_CASE("amd-smi list reports the preset identity", "[tools][amd-smi]") {
 
 TEST_CASE("amd-smi static reports market name and capacity", "[tools][amd-smi]") {
   requireVendorTool(GEMSTONE_TOOL_AMD_SMI);
-  const auto preset = radeon();
+  const auto preset = radeon(amdPresetName());
   const ToolEnvironment environment(preset);
   const auto result = runTool(GEMSTONE_TOOL_AMD_SMI, {"static"});
   INFO(result.output);
@@ -302,6 +347,16 @@ TEST_CASE("amd-smi static reports market name and capacity", "[tools][amd-smi]")
   REQUIRE_THAT(result.output, ContainsSubstring(std::string(preset.target)));
   REQUIRE_THAT(result.output, ContainsSubstring(memoryMegabytes(preset) + " MB"));
   REQUIRE_THAT(result.output, ContainsSubstring("BIT_WIDTH: " + std::to_string(preset.busWidthBits)));
+  REQUIRE_THAT(result.output, ContainsSubstring("MARKET_NAME: " + std::string(preset.name)));
+  REQUIRE_THAT(result.output, ContainsSubstring("VENDOR_ID: 0x1002"));
+  REQUIRE_THAT(result.output, ContainsSubstring("DEVICE_ID: " + hexText(pci(preset).deviceId)));
+  REQUIRE_THAT(result.output, ContainsSubstring("REV_ID: " + hexText(revision(preset))));
+  REQUIRE_THAT(result.output, ContainsSubstring("SUBSYSTEM_ID: N/A"));
+  REQUIRE_THAT(result.output, ContainsSubstring("TYPE: GDDR6"));
+  REQUIRE_THAT(result.output, ContainsSubstring("MAX_PCIE_WIDTH: " + std::to_string(pcie(preset).width)));
+  REQUIRE_THAT(result.output,
+               ContainsSubstring("MAX_PCIE_SPEED: " + std::to_string(gemstone::pcieSpeedMTs(pcie(preset).generation) / 1000) + " GT/s"));
+  REQUIRE_THAT(result.output, ContainsSubstring("PCIE_INTERFACE_VERSION: Gen " + std::to_string(pcie(preset).generation)));
 }
 
 TEST_CASE("xpu-smi discovery reports the preset identity and capacity", "[tools][xpu-smi]") {
@@ -324,7 +379,7 @@ TEST_CASE("AMD tools agree on the device unique ID", "[tools][rocminfo][rocm-smi
   requireVendorTool(GEMSTONE_TOOL_ROCMINFO);
   requireVendorTool(GEMSTONE_TOOL_ROCM_SMI);
   requireVendorTool(GEMSTONE_TOOL_AMD_SMI);
-  const auto preset = radeon();
+  const auto preset = radeon(amdPresetName());
   const ToolEnvironment environment(preset);
   const auto rocminfo = runTool(GEMSTONE_TOOL_ROCMINFO, {});
   INFO(rocminfo.output);

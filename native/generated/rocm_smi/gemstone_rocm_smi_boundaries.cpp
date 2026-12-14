@@ -120,6 +120,10 @@ rsmi_status_t gemstone_boundary_rsmi_dev_unique_id_get(uint32_t p0, uint64_t * p
   try { return rsmi_dev_unique_id_get(p0, p1); } catch (...) { return gemstone::boundary::failure<rsmi_status_t>(RSMI_STATUS_OUT_OF_RESOURCES, RSMI_STATUS_UNKNOWN_ERROR); }
 }
 
+rsmi_status_t gemstone_boundary_rsmi_dev_vbios_version_get(uint32_t p0, char * p1, uint32_t p2) noexcept {
+  try { return rsmi_dev_vbios_version_get(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<rsmi_status_t>(RSMI_STATUS_OUT_OF_RESOURCES, RSMI_STATUS_UNKNOWN_ERROR); }
+}
+
 rsmi_status_t gemstone_boundary_rsmi_dev_vendor_id_get(uint32_t p0, uint16_t * p1) noexcept {
   try { return rsmi_dev_vendor_id_get(p0, p1); } catch (...) { return gemstone::boundary::failure<rsmi_status_t>(RSMI_STATUS_OUT_OF_RESOURCES, RSMI_STATUS_UNKNOWN_ERROR); }
 }

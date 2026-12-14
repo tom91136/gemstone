@@ -2,6 +2,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
+#include <optional>
+#include <string_view>
 
 #include "gemstone_amd_smi_api.h"
 #include <gemstone/amd_device.hpp>
@@ -24,6 +27,13 @@ bool validHandle(amdsmi_processor_handle handle) noexcept {
 }
 
 uint32_t toOrdinal(amdsmi_processor_handle handle) noexcept { return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(handle) - 1); }
+
+amdsmi_vram_type_t vramType(std::string_view kind) noexcept {
+  if (kind == "GDDR6") return AMDSMI_VRAM_TYPE_GDDR6;
+  if (kind == "HBM2") return AMDSMI_VRAM_TYPE_HBM2;
+  if (kind == "HBM3") return AMDSMI_VRAM_TYPE_HBM3;
+  return AMDSMI_VRAM_TYPE_UNKNOWN;
+}
 
 } // namespace
 
@@ -138,38 +148,41 @@ amdsmi_status_t amdsmi_get_gpu_asic_info(amdsmi_processor_handle processorHandle
   const auto model = gemstone::amd_device::model();
   const auto target = gemstone::amd_device::targetArch();
   const auto name = gemstone::amd_device::name(target);
+  const auto device = gemstone::amd_device::preset();
+  const auto pci = device ? device->pci : std::nullopt;
   const uint32_t ordinal = toOrdinal(processorHandle);
   std::memset(info, 0, sizeof(*info));
   std::snprintf(info->market_name, sizeof(info->market_name), "%s", name.c_str());
-  info->vendor_id = 0x1002U;
-  std::snprintf(info->vendor_name, sizeof(info->vendor_name), "Advanced Micro Devices Inc. [AMD/ATI]");
-  info->subvendor_id = 0x1002U;
-  info->device_id = 0x744cU;
-  info->rev_id = 0;
+  info->vendor_id = gemstone::amd_device::vendorId();
+  std::snprintf(info->vendor_name, sizeof(info->vendor_name), "%s", std::string(gemstone::amd_device::vendorName()).c_str());
+  info->subvendor_id = pci && pci->subsystemVendorId ? *pci->subsystemVendorId : std::numeric_limits<uint32_t>::max();
+  info->device_id = pci ? pci->deviceId : std::numeric_limits<uint64_t>::max();
+  info->rev_id = pci && pci->revision ? *pci->revision : std::numeric_limits<uint16_t>::max();
   std::snprintf(info->asic_serial, sizeof(info->asic_serial), "0x%016llx",
                 static_cast<unsigned long long>(gemstone::deviceUniqueId(ordinal)));
-  info->oam_id = 0xFFFFFFFFU;
+  info->oam_id = std::numeric_limits<uint32_t>::max();
   info->num_of_compute_units = model.computeUnits;
   info->target_graphics_version = gemstone::graphicsVersion(target);
-  info->subsystem_id = 0x0b35U;
+  info->subsystem_id = pci && pci->subsystemId ? *pci->subsystemId : std::numeric_limits<uint32_t>::max();
   return AMDSMI_STATUS_SUCCESS;
 }
 
 amdsmi_status_t amdsmi_get_gpu_board_info(amdsmi_processor_handle processorHandle, amdsmi_board_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
-  const auto name = gemstone::amd_device::name();
   std::memset(info, 0, sizeof(*info));
-  std::snprintf(info->product_name, sizeof(info->product_name), "%s", name.c_str());
-  std::snprintf(info->manufacturer_name, sizeof(info->manufacturer_name), "Advanced Micro Devices, Inc. [AMD/ATI]");
+  std::snprintf(info->product_name, sizeof(info->product_name), "%s", gemstone::amd_device::name().c_str());
+  std::snprintf(info->manufacturer_name, sizeof(info->manufacturer_name), "%s", std::string(gemstone::amd_device::vendorName()).c_str());
   return AMDSMI_STATUS_SUCCESS;
 }
 
 amdsmi_status_t amdsmi_get_gpu_vram_info(amdsmi_processor_handle processorHandle, amdsmi_vram_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
   const auto model = gemstone::amd_device::model();
+  const auto device = gemstone::amd_device::preset();
+  const auto vram = device ? device->vram : std::nullopt;
   std::memset(info, 0, sizeof(*info));
-  info->vram_type = AMDSMI_VRAM_TYPE_GDDR6;
-  std::snprintf(info->vram_vendor, sizeof(info->vram_vendor), "UNKNOWN");
+  info->vram_type = vram && vram->kind ? vramType(*vram->kind) : AMDSMI_VRAM_TYPE_UNKNOWN;
+  std::snprintf(info->vram_vendor, sizeof(info->vram_vendor), "%s", vram && vram->vendor ? std::string(*vram->vendor).c_str() : "UNKNOWN");
   info->vram_size = static_cast<uint64_t>(model.globalMemoryBytes / (1024ULL * 1024ULL));
   info->vram_bit_width = static_cast<uint32_t>(model.busWidthBits);
   info->vram_max_bandwidth = 0;
@@ -279,9 +292,59 @@ amdsmi_status_t amdsmi_get_gpu_driver_info(amdsmi_processor_handle processorHand
 
 amdsmi_status_t amdsmi_get_gpu_vbios_info(amdsmi_processor_handle processorHandle, amdsmi_vbios_info_t *info) {
   if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
+  const auto device = gemstone::amd_device::preset();
+  const auto vbios = device ? device->vbios : std::nullopt;
+  if (!vbios) return AMDSMI_STATUS_NOT_SUPPORTED;
   std::memset(info, 0, sizeof(*info));
-  std::snprintf(info->name, sizeof(info->name), "Gemstone Generic VBIOS");
-  std::snprintf(info->version, sizeof(info->version), "1.0");
+  if (vbios->name) std::snprintf(info->name, sizeof(info->name), "%s", std::string(*vbios->name).c_str());
+  if (vbios->version) std::snprintf(info->version, sizeof(info->version), "%s", std::string(*vbios->version).c_str());
+  if (vbios->partNumber) std::snprintf(info->part_number, sizeof(info->part_number), "%s", std::string(*vbios->partNumber).c_str());
+  if (vbios->buildDate) std::snprintf(info->build_date, sizeof(info->build_date), "%s", std::string(*vbios->buildDate).c_str());
+  return AMDSMI_STATUS_SUCCESS;
+}
+
+amdsmi_status_t amdsmi_get_gpu_revision(amdsmi_processor_handle processorHandle, uint16_t *revision) {
+  if (!revision || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
+  const auto device = gemstone::amd_device::preset();
+  if (!device || !device->pci || !device->pci->revision) return AMDSMI_STATUS_NOT_SUPPORTED;
+  *revision = *device->pci->revision;
+  return AMDSMI_STATUS_SUCCESS;
+}
+
+amdsmi_status_t amdsmi_get_gpu_subsystem_id(amdsmi_processor_handle processorHandle, uint16_t *id) {
+  if (!id || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
+  const auto device = gemstone::amd_device::preset();
+  if (!device || !device->pci || !device->pci->subsystemId) return AMDSMI_STATUS_NOT_SUPPORTED;
+  *id = *device->pci->subsystemId;
+  return AMDSMI_STATUS_SUCCESS;
+}
+
+amdsmi_status_t amdsmi_get_gpu_pci_bandwidth(amdsmi_processor_handle processorHandle, amdsmi_pcie_bandwidth_t *bandwidth) {
+  if (!validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
+  const auto device = gemstone::amd_device::preset();
+  if (!device || !device->pcie) return AMDSMI_STATUS_NOT_SUPPORTED;
+  if (!bandwidth) return AMDSMI_STATUS_INVAL;
+  bandwidth->transfer_rate.num_supported = 1;
+  bandwidth->transfer_rate.current = 0;
+  bandwidth->transfer_rate.frequency[0] = static_cast<uint64_t>(gemstone::pcieSpeedMTs(device->pcie->generation)) * 1000000ULL;
+  bandwidth->lanes[0] = static_cast<uint32_t>(device->pcie->width);
+  return AMDSMI_STATUS_SUCCESS;
+}
+
+amdsmi_status_t amdsmi_get_pcie_info(amdsmi_processor_handle processorHandle, amdsmi_pcie_info_t *info) {
+  if (!info || !validHandle(processorHandle)) return AMDSMI_STATUS_INVAL;
+  const auto device = gemstone::amd_device::preset();
+  if (!device || !device->pcie) return AMDSMI_STATUS_NOT_SUPPORTED;
+  const uint32_t speed = gemstone::pcieSpeedMTs(device->pcie->generation);
+  std::memset(info, 0, sizeof(*info));
+  info->pcie_static.max_pcie_width = static_cast<uint16_t>(device->pcie->width);
+  info->pcie_static.max_pcie_speed = speed;
+  info->pcie_static.pcie_interface_version = static_cast<uint32_t>(device->pcie->generation);
+  info->pcie_static.max_pcie_interface_version = static_cast<uint32_t>(device->pcie->generation);
+  info->pcie_static.slot_type = AMDSMI_CARD_FORM_FACTOR_PCIE;
+  info->pcie_metric.pcie_width = static_cast<uint16_t>(device->pcie->width);
+  info->pcie_metric.pcie_speed = speed;
+  info->pcie_metric.pcie_bandwidth = 0;
   return AMDSMI_STATUS_SUCCESS;
 }
 

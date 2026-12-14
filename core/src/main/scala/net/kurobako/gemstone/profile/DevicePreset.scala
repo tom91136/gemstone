@@ -28,6 +28,26 @@ case class MemoryPartitions(
     query15: Int
 )
 
+case class PciIdentity(
+    vendorId: Sourced[Int],
+    vendorName: Sourced[String],
+    deviceId: Sourced[Int],
+    subsystemVendorId: Option[Sourced[Int]] = None,
+    subsystemId: Option[Sourced[Int]] = None,
+    revision: Option[Sourced[Int]] = None
+)
+
+case class VramIdentity(kind: Option[Sourced[String]] = None, vendor: Option[Sourced[String]] = None)
+
+case class PcieLink(generation: Sourced[Int], width: Sourced[Int])
+
+case class VbiosIdentity(
+    name: Option[Sourced[String]] = None,
+    version: Option[Sourced[String]] = None,
+    partNumber: Option[Sourced[String]] = None,
+    buildDate: Option[Sourced[String]] = None
+)
+
 /** A card a run can report as. A card without `clusters` derives them from its multiprocessors. */
 case class DevicePreset(
     name: String,
@@ -38,10 +58,28 @@ case class DevicePreset(
     memoryMTps: Int,
     busWidthBits: Int,
     l2Bytes: Int,
-    clusters: Option[Sourced[Vec[GraphicsCluster]]] = None
+    clusters: Option[Sourced[Vec[GraphicsCluster]]] = None,
+    pci: Option[PciIdentity] = None,
+    vram: Option[VramIdentity] = None,
+    pcie: Option[PcieLink] = None,
+    vbios: Option[VbiosIdentity] = None
 )
 
 object DevicePreset {
+
+  private def pciIds(entry: String): Source = Source.Documented(s"pci.ids 2026.10.31, $entry")
+
+  private def amdgpuIds(entry: String): Source = Source.Documented(s"amdgpu.ids 1.0.0, $entry")
+
+  private def wikipedia(article: String, card: String): Source = Source.Published(s"Wikipedia, $article", card)
+
+  private def nvidiaPci(deviceId: Int, entry: String): Option[PciIdentity] = Some(
+    PciIdentity(
+      vendorId = Sourced(0x10de, pciIds("vendor 10de")),
+      vendorName = Sourced("NVIDIA Corporation", pciIds("vendor 10de")),
+      deviceId = Sourced(deviceId, pciIds(entry))
+    )
+  )
 
   /** The first compute capability, times ten, whose texture clusters hold two multiprocessors instead of one. */
   val pairedMultiprocessorsFrom: Sourced[Int] = Sourced(
@@ -109,7 +147,8 @@ object DevicePreset {
       memoryBytes = 4L << 30,
       memoryMTps = 7000,
       busWidthBits = 256,
-      l2Bytes = 2 << 20
+      l2Bytes = 2 << 20,
+      pci = nvidiaPci(0x13c0, "device 13c0")
     ),
     DevicePreset(
       "GeForce GTX 1080",
@@ -119,7 +158,8 @@ object DevicePreset {
       memoryBytes = 8L << 30,
       memoryMTps = 10000,
       busWidthBits = 256,
-      l2Bytes = 2 << 20
+      l2Bytes = 2 << 20,
+      pci = nvidiaPci(0x1b80, "device 1b80")
     ),
     DevicePreset(
       "Quadro GV100",
@@ -129,7 +169,8 @@ object DevicePreset {
       memoryBytes = 32L << 30,
       memoryMTps = 1696,
       busWidthBits = 4096,
-      l2Bytes = 6 << 20
+      l2Bytes = 6 << 20,
+      pci = nvidiaPci(0x1dba, "device 1dba")
     ),
     DevicePreset(
       "GeForce RTX 2080",
@@ -139,7 +180,8 @@ object DevicePreset {
       memoryBytes = 8L << 30,
       memoryMTps = 14000,
       busWidthBits = 256,
-      l2Bytes = 4 << 20
+      l2Bytes = 4 << 20,
+      pci = nvidiaPci(0x1e82, "device 1e82")
     ),
     DevicePreset(
       "GeForce RTX 4060 Ti",
@@ -150,6 +192,7 @@ object DevicePreset {
       memoryMTps = 18000,
       busWidthBits = 128,
       l2Bytes = 32 << 20,
+      pci = nvidiaPci(0x2805, "device 2805"),
       clusters = Some(ad106Clusters)
     ),
     DevicePreset(
@@ -160,7 +203,8 @@ object DevicePreset {
       memoryBytes = 16L << 30,
       memoryMTps = 30000,
       busWidthBits = 256,
-      l2Bytes = 64 << 20
+      l2Bytes = 64 << 20,
+      pci = nvidiaPci(0x2c02, "device 2c02")
     ),
     DevicePreset(
       "Radeon RX 6800",
@@ -170,7 +214,22 @@ object DevicePreset {
       memoryBytes = 16L << 30,
       memoryMTps = 16000,
       busWidthBits = 256,
-      l2Bytes = 4 << 20
+      l2Bytes = 4 << 20,
+      pci = Some(
+        PciIdentity(
+          vendorId = Sourced(0x1002, pciIds("vendor 1002")),
+          vendorName = Sourced("Advanced Micro Devices, Inc. [AMD/ATI]", pciIds("vendor 1002")),
+          deviceId = Sourced(0x73bf, pciIds("device 73bf")),
+          revision = Some(Sourced(0xc3, amdgpuIds("73BF C3")))
+        )
+      ),
+      vram = Some(VramIdentity(kind = Some(Sourced("GDDR6", wikipedia("Radeon RX 6000 series", "Radeon RX 6800"))))),
+      pcie = Some(
+        PcieLink(
+          generation = Sourced(4, wikipedia("Radeon RX 6000 series", "Radeon RX 6800")),
+          width = Sourced(16, wikipedia("Radeon RX 6000 series", "Radeon RX 6800"))
+        )
+      )
     ),
     DevicePreset(
       "Radeon RX 9070 XT",
@@ -180,7 +239,22 @@ object DevicePreset {
       memoryBytes = 16L << 30,
       memoryMTps = 20100,
       busWidthBits = 256,
-      l2Bytes = 8 << 20
+      l2Bytes = 8 << 20,
+      pci = Some(
+        PciIdentity(
+          vendorId = Sourced(0x1002, pciIds("vendor 1002")),
+          vendorName = Sourced("Advanced Micro Devices, Inc. [AMD/ATI]", pciIds("vendor 1002")),
+          deviceId = Sourced(0x7550, pciIds("device 7550")),
+          revision = Some(Sourced(0xc0, amdgpuIds("7550 C0")))
+        )
+      ),
+      vram = Some(VramIdentity(kind = Some(Sourced("GDDR6", wikipedia("Radeon RX 9000 series", "Radeon RX 9070 XT"))))),
+      pcie = Some(
+        PcieLink(
+          generation = Sourced(5, wikipedia("Radeon RX 9000 series", "Radeon RX 9070 XT")),
+          width = Sourced(16, wikipedia("Radeon RX 9000 series", "Radeon RX 9070 XT"))
+        )
+      )
     )
   )
 }

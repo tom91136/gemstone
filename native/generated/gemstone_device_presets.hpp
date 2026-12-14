@@ -32,6 +32,32 @@ inline constexpr uint32_t PartitionMask6 = 3;
 inline constexpr uint64_t PartitionQuery14 = 86;
 inline constexpr uint32_t PartitionQuery15 = 0;
 
+struct VramIdentity {
+  std::optional<std::string_view> kind;
+  std::optional<std::string_view> vendor;
+};
+
+struct PcieLink {
+  int32_t generation;
+  int32_t width;
+};
+
+struct VbiosIdentity {
+  std::optional<std::string_view> name;
+  std::optional<std::string_view> version;
+  std::optional<std::string_view> partNumber;
+  std::optional<std::string_view> buildDate;
+};
+
+struct PciIdentity {
+  uint16_t vendorId;
+  std::string_view vendorName;
+  uint16_t deviceId;
+  std::optional<uint16_t> subsystemVendorId;
+  std::optional<uint16_t> subsystemId;
+  std::optional<uint16_t> revision;
+};
+
 struct DevicePreset {
   std::string_view name;
   std::string_view target;
@@ -42,6 +68,10 @@ struct DevicePreset {
   int32_t busWidthBits;
   int32_t l2Bytes;
   std::span<const GraphicsCluster> graphicsClusters{};
+  std::optional<PciIdentity> pci{};
+  std::optional<VramIdentity> vram{};
+  std::optional<PcieLink> pcie{};
+  std::optional<VbiosIdentity> vbios{};
 };
 
 struct PciAddress {
@@ -98,17 +128,29 @@ constexpr uint32_t graphicsVersion(std::string_view target) noexcept {
   return version;
 }
 
+constexpr uint32_t pcieSpeedMTs(int32_t generation) noexcept {
+  switch (generation) {
+    case 1: return 2500;
+    case 2: return 5000;
+    case 3: return 8000;
+    case 4: return 16000;
+    case 5: return 32000;
+    case 6: return 64000;
+    default: return 0;
+  }
+}
+
 inline constexpr std::array<GraphicsCluster, 3> GraphicsClusters3{{{0, 62, 7, 3}, {1, 63, 7, 3}, {2, 63, 7, 3}}};
 
 inline constexpr DevicePreset devicePresets[] = {
-    {"GeForce GTX 1080", "sm_61", 20, 1733, 8589934592, 10000, 256, 2097152},
-    {"GeForce GTX 980", "sm_52", 16, 1216, 4294967296, 7000, 256, 2097152},
-    {"GeForce RTX 2080", "sm_75", 46, 1710, 8589934592, 14000, 256, 4194304},
-    {"GeForce RTX 4060 Ti", "sm_89", 34, 2535, 17179869184, 18000, 128, 33554432, GraphicsClusters3},
-    {"GeForce RTX 5080", "sm_120", 84, 2617, 17179869184, 30000, 256, 67108864},
-    {"Quadro GV100", "sm_70", 80, 1627, 34359738368, 1696, 4096, 6291456},
-    {"Radeon RX 6800", "gfx1030", 60, 2105, 17179869184, 16000, 256, 4194304},
-    {"Radeon RX 9070 XT", "gfx1201", 64, 2970, 17179869184, 20100, 256, 8388608},
+    {"GeForce GTX 1080", "sm_61", 20, 1733, 8589934592, 10000, 256, 2097152, {}, {{0x10de, "NVIDIA Corporation", 0x1b80, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
+    {"GeForce GTX 980", "sm_52", 16, 1216, 4294967296, 7000, 256, 2097152, {}, {{0x10de, "NVIDIA Corporation", 0x13c0, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
+    {"GeForce RTX 2080", "sm_75", 46, 1710, 8589934592, 14000, 256, 4194304, {}, {{0x10de, "NVIDIA Corporation", 0x1e82, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
+    {"GeForce RTX 4060 Ti", "sm_89", 34, 2535, 17179869184, 18000, 128, 33554432, GraphicsClusters3, {{0x10de, "NVIDIA Corporation", 0x2805, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
+    {"GeForce RTX 5080", "sm_120", 84, 2617, 17179869184, 30000, 256, 67108864, {}, {{0x10de, "NVIDIA Corporation", 0x2c02, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
+    {"Quadro GV100", "sm_70", 80, 1627, 34359738368, 1696, 4096, 6291456, {}, {{0x10de, "NVIDIA Corporation", 0x1dba, std::nullopt, std::nullopt, std::nullopt}}, std::nullopt, std::nullopt, std::nullopt},
+    {"Radeon RX 6800", "gfx1030", 60, 2105, 17179869184, 16000, 256, 4194304, {}, {{0x1002, "Advanced Micro Devices, Inc. [AMD/ATI]", 0x73bf, std::nullopt, std::nullopt, 0x00c3}}, {{"GDDR6", std::nullopt}}, {{4, 16}}, std::nullopt},
+    {"Radeon RX 9070 XT", "gfx1201", 64, 2970, 17179869184, 20100, 256, 8388608, {}, {{0x1002, "Advanced Micro Devices, Inc. [AMD/ATI]", 0x7550, std::nullopt, std::nullopt, 0x00c0}}, {{"GDDR6", std::nullopt}}, {{5, 16}}, std::nullopt},
 };
 
 inline std::optional<DevicePreset> devicePreset(std::string_view name) noexcept {

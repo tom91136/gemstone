@@ -3,15 +3,50 @@ package net.kurobako.gemstone.codegen
 import java.nio.file.Path
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.profile.DevicePreset
+import net.kurobako.gemstone.profile.PciIdentity
+import net.kurobako.gemstone.profile.PcieLink
+import net.kurobako.gemstone.profile.VbiosIdentity
+import net.kurobako.gemstone.profile.VramIdentity
 
 /** Renders the device presets for the native runtimes to report. */
 object GenerateDevicePresets {
 
+  private def hex16(value: Int): String = f"0x$value%04x"
+
+  private def optional[A](value: Option[A])(render: A => String): String = value.fold("std::nullopt")(render)
+
+  private def text(value: String): String = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+  private def pci(identity: Option[PciIdentity]): String =
+    identity.fold("std::nullopt") { value =>
+      s"{{${hex16(value.vendorId.value)}, ${text(value.vendorName.value)}, ${hex16(value.deviceId.value)}, " +
+        s"${optional(value.subsystemVendorId)(id => hex16(id.value))}, " +
+        s"${optional(value.subsystemId)(id => hex16(id.value))}, " +
+        s"${optional(value.revision)(revision => hex16(revision.value))}}}"
+    }
+
+  private def vram(identity: Option[VramIdentity]): String =
+    identity.fold("std::nullopt")(value =>
+      s"{{${optional(value.kind)(kind => text(kind.value))}, ${optional(value.vendor)(vendor => text(vendor.value))}}}"
+    )
+
+  private def pcie(link: Option[PcieLink]): String =
+    link.fold("std::nullopt")(value => s"{{${value.generation.value}, ${value.width.value}}}")
+
+  private def vbios(identity: Option[VbiosIdentity]): String =
+    identity.fold("std::nullopt")(value =>
+      s"{{${optional(value.name)(v => text(v.value))}, ${optional(value.version)(v => text(v.value))}, " +
+        s"${optional(value.partNumber)(v => text(v.value))}, ${optional(value.buildDate)(v => text(v.value))}}}"
+    )
+
   def render(presets: Vec[DevicePreset]): String = {
     val sorted = presets.sortBy(_.name)
     val rows   = sorted.zipWithIndex.map { (preset, index) =>
-      val clusters = preset.clusters.fold("")(_ => s", GraphicsClusters$index")
-      s"""    {"${preset.name}", "${preset.target}", ${preset.multiprocessors}, ${preset.boostMhz}, ${preset.memoryBytes}, ${preset.memoryMTps}, ${preset.busWidthBits}, ${preset.l2Bytes}$clusters},"""
+      val identity =
+        if (preset.pci.isEmpty && preset.vram.isEmpty && preset.pcie.isEmpty && preset.vbios.isEmpty) ""
+        else s", ${pci(preset.pci)}, ${vram(preset.vram)}, ${pcie(preset.pcie)}, ${vbios(preset.vbios)}"
+      val clusters = preset.clusters.fold(if (identity.isEmpty) "" else ", {}")(_ => s", GraphicsClusters$index")
+      s"""    {"${preset.name}", "${preset.target}", ${preset.multiprocessors}, ${preset.boostMhz}, ${preset.memoryBytes}, ${preset.memoryMTps}, ${preset.busWidthBits}, ${preset.l2Bytes}$clusters$identity},"""
     }
     val clusters = sorted.zipWithIndex.flatMap { (preset, index) =>
       preset.clusters.toList.map { sourced =>
@@ -55,6 +90,32 @@ object GenerateDevicePresets {
          |inline constexpr uint64_t PartitionQuery14 = ${partitions.query14};
          |inline constexpr uint32_t PartitionQuery15 = ${partitions.query15};
          |
+         |struct VramIdentity {
+         |  std::optional<std::string_view> kind;
+         |  std::optional<std::string_view> vendor;
+         |};
+         |
+         |struct PcieLink {
+         |  int32_t generation;
+         |  int32_t width;
+         |};
+         |
+         |struct VbiosIdentity {
+         |  std::optional<std::string_view> name;
+         |  std::optional<std::string_view> version;
+         |  std::optional<std::string_view> partNumber;
+         |  std::optional<std::string_view> buildDate;
+         |};
+         |
+         |struct PciIdentity {
+         |  uint16_t vendorId;
+         |  std::string_view vendorName;
+         |  uint16_t deviceId;
+         |  std::optional<uint16_t> subsystemVendorId;
+         |  std::optional<uint16_t> subsystemId;
+         |  std::optional<uint16_t> revision;
+         |};
+         |
          |struct DevicePreset {
          |  std::string_view name;
          |  std::string_view target;
@@ -65,6 +126,10 @@ object GenerateDevicePresets {
          |  int32_t busWidthBits;
          |  int32_t l2Bytes;
          |  std::span<const GraphicsCluster> graphicsClusters{};
+         |  std::optional<PciIdentity> pci{};
+         |  std::optional<VramIdentity> vram{};
+         |  std::optional<PcieLink> pcie{};
+         |  std::optional<VbiosIdentity> vbios{};
          |};
          |
          |struct PciAddress {
@@ -119,6 +184,18 @@ object GenerateDevicePresets {
          |    else break;
          |  }
          |  return version;
+         |}
+         |
+         |constexpr uint32_t pcieSpeedMTs(int32_t generation) noexcept {
+         |  switch (generation) {
+         |    case 1: return 2500;
+         |    case 2: return 5000;
+         |    case 3: return 8000;
+         |    case 4: return 16000;
+         |    case 5: return 32000;
+         |    case 6: return 64000;
+         |    default: return 0;
+         |  }
          |}
          |
          |${clusters.mkString("\n")}

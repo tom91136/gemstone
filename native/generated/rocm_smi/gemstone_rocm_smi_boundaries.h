@@ -35,6 +35,7 @@ rsmi_status_t gemstone_boundary_rsmi_dev_subsystem_vendor_id_get(uint32_t, uint1
 rsmi_status_t gemstone_boundary_rsmi_dev_target_graphics_version_get(uint32_t, uint64_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "rsmi_dev_target_graphics_version_get") GEMSTONE_PUBLIC_API;
 rsmi_status_t gemstone_boundary_rsmi_dev_temp_metric_get(uint32_t, uint32_t, rsmi_temperature_metric_t, int64_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "rsmi_dev_temp_metric_get") GEMSTONE_PUBLIC_API;
 rsmi_status_t gemstone_boundary_rsmi_dev_unique_id_get(uint32_t, uint64_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "rsmi_dev_unique_id_get") GEMSTONE_PUBLIC_API;
+rsmi_status_t gemstone_boundary_rsmi_dev_vbios_version_get(uint32_t, char *, uint32_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "rsmi_dev_vbios_version_get") GEMSTONE_PUBLIC_API;
 rsmi_status_t gemstone_boundary_rsmi_dev_vendor_id_get(uint32_t, uint16_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "rsmi_dev_vendor_id_get") GEMSTONE_PUBLIC_API;
 rsmi_status_t gemstone_boundary_rsmi_dev_vendor_name_get(uint32_t, char *, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "rsmi_dev_vendor_name_get") GEMSTONE_PUBLIC_API;
 rsmi_status_t gemstone_boundary_rsmi_dev_volt_metric_get(uint32_t, rsmi_voltage_type_t, rsmi_voltage_metric_t, int64_t *) noexcept __asm__(GEMSTONE_ASM_PREFIX "rsmi_dev_volt_metric_get") GEMSTONE_PUBLIC_API;

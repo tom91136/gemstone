@@ -86,7 +86,7 @@ rsmi_dev_supported_variant_iterator_open	stub
 rsmi_dev_target_graphics_version_get	boundary
 rsmi_dev_temp_metric_get	boundary
 rsmi_dev_unique_id_get	boundary
-rsmi_dev_vbios_version_get	stub
+rsmi_dev_vbios_version_get	boundary
 rsmi_dev_vendor_id_get	boundary
 rsmi_dev_vendor_name_get	boundary
 rsmi_dev_volt_metric_get	boundary

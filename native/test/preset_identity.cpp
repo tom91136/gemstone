@@ -55,6 +55,14 @@ struct RuntimeReport {
   std::array<uint8_t, 16> uuid{};
   gemstone::PciAddress pci{};
   std::string pciBusId;
+  uint32_t vendorId = 0;
+  uint32_t deviceId = 0;
+  uint32_t revision = 0;
+  uint32_t subsystemId = 0;
+  uint32_t vramType = 0;
+  int32_t pcieGeneration = 0;
+  int32_t pcieWidth = 0;
+  uint32_t pciDeviceId = 0;
 };
 
 RuntimeReport queryCuda(int ordinal) {
@@ -228,6 +236,7 @@ RuntimeReport queryNvml(unsigned int ordinal) {
   REQUIRE(nvmlDeviceGetPciInfo_v3(handle, &pci) == NVML_SUCCESS);
   report.pci = {.domain = pci.domain, .bus = pci.bus, .device = pci.device, .function = 0};
   report.pciBusId = pci.busIdLegacy;
+  report.pciDeviceId = pci.pciDeviceId;
   return report;
 }
 
@@ -263,6 +272,13 @@ RuntimeReport queryRocmSmi(uint32_t ordinal) {
   uint64_t targetVersion = 0;
   REQUIRE(rsmi_dev_target_graphics_version_get(ordinal, &targetVersion) == RSMI_STATUS_SUCCESS);
   report.targetVersion = static_cast<uint32_t>(targetVersion);
+  uint16_t vendorId = 0;
+  REQUIRE(rsmi_dev_vendor_id_get(ordinal, &vendorId) == RSMI_STATUS_SUCCESS);
+  report.vendorId = vendorId;
+  uint16_t deviceId = 0;
+  if (rsmi_dev_id_get(ordinal, &deviceId) == RSMI_STATUS_SUCCESS) report.deviceId = deviceId;
+  uint16_t revision = 0;
+  if (rsmi_dev_revision_get(ordinal, &revision) == RSMI_STATUS_SUCCESS) report.revision = revision;
   return report;
 }
 
@@ -283,6 +299,16 @@ RuntimeReport queryAmdSmi(uint32_t ordinal) {
   REQUIRE(amdsmi_get_gpu_vram_info(handle, &vram) == AMDSMI_STATUS_SUCCESS);
   report.memoryBytes = vram.vram_size * (1024ULL * 1024ULL);
   report.busWidthBits = static_cast<int32_t>(vram.vram_bit_width);
+  report.vramType = static_cast<uint32_t>(vram.vram_type);
+  report.vendorId = asic.vendor_id;
+  report.deviceId = static_cast<uint32_t>(asic.device_id);
+  report.revision = asic.rev_id;
+  report.subsystemId = asic.subsystem_id;
+  amdsmi_pcie_info_t pcie{};
+  if (amdsmi_get_pcie_info(handle, &pcie) == AMDSMI_STATUS_SUCCESS) {
+    report.pcieGeneration = static_cast<int32_t>(pcie.pcie_static.pcie_interface_version);
+    report.pcieWidth = static_cast<int32_t>(pcie.pcie_static.max_pcie_width);
+  }
   amdsmi_clk_info_t sysClk{};
   REQUIRE(amdsmi_get_clock_info(handle, AMDSMI_CLK_TYPE_SYS, &sysClk) == AMDSMI_STATUS_SUCCESS);
   report.boostMhz = static_cast<int32_t>(sysClk.clk);
@@ -333,6 +359,13 @@ std::vector<hsa_agent_t> hsaGpuAgents() {
               &agents)
           == HSA_STATUS_SUCCESS);
   return agents;
+}
+
+std::string wideName(const HSAuint16 *name, size_t size) {
+  std::string text;
+  for (size_t index = 0; index < size && name[index] != 0; ++index)
+    text.push_back(static_cast<char>(name[index]));
+  return text;
 }
 
 uint32_t publishedCudaCores(std::string_view name) {
@@ -462,6 +495,7 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
       CHECK(nvml.pci.bus == ref.pci.bus);
       CHECK(nvml.pci.device == ref.pci.device);
       CHECK(nvml.pciBusId == ref.pciBusId);
+      if (expectedPreset.pci) CHECK(nvml.pciDeviceId == ((uint32_t(expectedPreset.pci->deviceId) << 16U) | expectedPreset.pci->vendorId));
     }
 
     if (amd) {
@@ -471,6 +505,8 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
       uint32_t hsaClockMhz = 0;
       uint32_t hsaMemoryClockMhz = 0;
       uint32_t hsaBusWidth = 0;
+      uint32_t hsaChipId = 0;
+      uint32_t hsaAsicRevision = 0;
       std::array<uint32_t, 4> hsaCacheSizes{};
       uint32_t hsaDomain = UINT32_MAX;
       uint32_t hsaBdfid = UINT32_MAX;
@@ -478,6 +514,10 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
       REQUIRE(hsa_agent_get_info(hsaGpus[ordinal], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_PRODUCT_NAME), hsaProductName)
               == HSA_STATUS_SUCCESS);
       REQUIRE(hsa_agent_get_info(hsaGpus[ordinal], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_UUID), hsaUuid) == HSA_STATUS_SUCCESS);
+      REQUIRE(hsa_agent_get_info(hsaGpus[ordinal], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_CHIP_ID), &hsaChipId)
+              == HSA_STATUS_SUCCESS);
+      REQUIRE(hsa_agent_get_info(hsaGpus[ordinal], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_ASIC_REVISION), &hsaAsicRevision)
+              == HSA_STATUS_SUCCESS);
       REQUIRE(hsa_agent_get_info(hsaGpus[ordinal], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_COMPUTE_UNIT_COUNT), &hsaComputeUnits)
               == HSA_STATUS_SUCCESS);
       REQUIRE(hsa_agent_get_info(hsaGpus[ordinal], static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_MAX_CLOCK_FREQUENCY), &hsaClockMhz)
@@ -543,6 +583,31 @@ TEST_CASE("Every runtime reports the same identity and capacity for every preset
       CHECK(amdSmi.pciBusId == ref.pciBusId);
       CHECK(rocmSmi.targetVersion == gemstone::graphicsVersion(expectedPreset.target));
       CHECK(amdSmi.targetVersion == rocmSmi.targetVersion);
+      CHECK(hsaAsicRevision == 0);
+      if (expectedPreset.pci) {
+        const uint32_t vendor = expectedPreset.pci->vendorId;
+        const uint32_t device = expectedPreset.pci->deviceId;
+        CHECK(rocmSmi.vendorId == vendor);
+        CHECK(rocmSmi.deviceId == device);
+        CHECK(amdSmi.vendorId == vendor);
+        CHECK(amdSmi.deviceId == device);
+        CHECK(hsaChipId == device);
+        CHECK(kmtProps.VendorId == vendor);
+        CHECK(kmtProps.DeviceId == device);
+        CHECK(wideName(kmtProps.MarketingName, HSA_PUBLIC_NAME_SIZE) == expectedPreset.name);
+        if (expectedPreset.pci->revision) {
+          const uint32_t revision = *expectedPreset.pci->revision;
+          CHECK(rocmSmi.revision == revision);
+          CHECK(amdSmi.revision == revision);
+        }
+      }
+      if (expectedPreset.pcie) {
+        CHECK(amdSmi.pcieGeneration == expectedPreset.pcie->generation);
+        CHECK(amdSmi.pcieWidth == expectedPreset.pcie->width);
+      }
+      if (expectedPreset.vram && expectedPreset.vram->kind) {
+        CHECK(amdSmi.vramType == AMDSMI_VRAM_TYPE_GDDR6);
+      }
     }
   }
 
@@ -617,6 +682,13 @@ TEST_CASE("HIP, HSA, ROCm SMI, and AMD SMI report the same device without a pres
   const auto hip = queryHip(0);
   const auto rocmSmi = queryRocmSmi(0);
   const auto amdSmi = queryAmdSmi(0);
+
+  uint16_t deviceId = 0;
+  CHECK(rsmi_dev_id_get(0, &deviceId) == RSMI_STATUS_NOT_SUPPORTED);
+  CHECK(rocmSmi.deviceId == 0);
+  CHECK(rocmSmi.revision == 0);
+  CHECK(amdSmi.pcieGeneration == 0);
+  CHECK(amdSmi.pcieWidth == 0);
 
   CHECK(std::string_view(hsaProductName) == hip.name);
   CHECK(rocmSmi.name == hip.name);

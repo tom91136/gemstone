@@ -66,6 +66,8 @@ rsmi_status_t gemstone_fault_rsmi_dev_temp_metric_get(uint32_t, uint32_t, rsmi_t
 rsmi_status_t gemstone_fault_rsmi_dev_temp_metric_get(uint32_t, uint32_t, rsmi_temperature_metric_t, int64_t *) { gemstone::fault::raise(); }
 rsmi_status_t gemstone_fault_rsmi_dev_unique_id_get(uint32_t, uint64_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "rsmi_dev_unique_id_get");
 rsmi_status_t gemstone_fault_rsmi_dev_unique_id_get(uint32_t, uint64_t *) { gemstone::fault::raise(); }
+rsmi_status_t gemstone_fault_rsmi_dev_vbios_version_get(uint32_t, char *, uint32_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "rsmi_dev_vbios_version_get");
+rsmi_status_t gemstone_fault_rsmi_dev_vbios_version_get(uint32_t, char *, uint32_t) { gemstone::fault::raise(); }
 rsmi_status_t gemstone_fault_rsmi_dev_vendor_id_get(uint32_t, uint16_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "rsmi_dev_vendor_id_get");
 rsmi_status_t gemstone_fault_rsmi_dev_vendor_id_get(uint32_t, uint16_t *) { gemstone::fault::raise(); }
 rsmi_status_t gemstone_fault_rsmi_dev_vendor_name_get(uint32_t, char *, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "rsmi_dev_vendor_name_get");

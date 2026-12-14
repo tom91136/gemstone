@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <optional>
 #include <string_view>
 
 #include "gemstone_rocm_smi_api.h"
@@ -14,6 +15,21 @@
 namespace {
 
 bool validOrdinal(uint32_t ordinal) noexcept { return ordinal < gemstone::deviceCount(); }
+
+std::optional<gemstone::PciIdentity> pciIdentity() {
+  const auto device = gemstone::amd_device::preset();
+  return device ? device->pci : std::nullopt;
+}
+
+std::optional<gemstone::PcieLink> pcieLink() {
+  const auto device = gemstone::amd_device::preset();
+  return device ? device->pcie : std::nullopt;
+}
+
+std::optional<gemstone::VbiosIdentity> vbiosIdentity() {
+  const auto device = gemstone::amd_device::preset();
+  return device ? device->vbios : std::nullopt;
+}
 
 rsmi_status_t copyString(char *destination, size_t length, std::string_view source) noexcept {
   if (!destination || length == 0) return RSMI_STATUS_INVALID_ARGS;
@@ -38,48 +54,56 @@ rsmi_status_t rsmi_num_monitor_devices(uint32_t *numDevices) {
 }
 
 rsmi_status_t rsmi_dev_id_get(uint32_t dvInd, uint16_t *id) {
-  if (!id) return RSMI_STATUS_INVALID_ARGS;
+  const auto pci = pciIdentity();
+  if (!id) return pci ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *id = 0x744cU;
+  if (!pci) return RSMI_STATUS_NOT_SUPPORTED;
+  *id = pci->deviceId;
   return RSMI_STATUS_SUCCESS;
 }
 
 rsmi_status_t rsmi_dev_sku_get(uint32_t dvInd, uint16_t *sku) {
   if (!sku) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *sku = 0;
-  return RSMI_STATUS_SUCCESS;
+  return RSMI_STATUS_NOT_SUPPORTED;
 }
 
 rsmi_status_t rsmi_dev_vendor_id_get(uint32_t dvInd, uint16_t *id) {
   if (!id) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *id = 0x1002U;
+  *id = gemstone::amd_device::vendorId();
   return RSMI_STATUS_SUCCESS;
 }
 
 rsmi_status_t rsmi_dev_subsystem_id_get(uint32_t dvInd, uint16_t *id) {
-  if (!id) return RSMI_STATUS_INVALID_ARGS;
+  const auto pci = pciIdentity();
+  const auto subsystem = pci ? pci->subsystemId : std::nullopt;
+  if (!id) return subsystem ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *id = 0x0b35U;
+  if (!subsystem) return RSMI_STATUS_NOT_SUPPORTED;
+  *id = *subsystem;
   return RSMI_STATUS_SUCCESS;
 }
 
 rsmi_status_t rsmi_dev_subsystem_vendor_id_get(uint32_t dvInd, uint16_t *id) {
-  if (!id) return RSMI_STATUS_INVALID_ARGS;
+  const auto pci = pciIdentity();
+  const auto subvendor = pci ? pci->subsystemVendorId : std::nullopt;
+  if (!id) return subvendor ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *id = 0x1002U;
+  if (!subvendor) return RSMI_STATUS_NOT_SUPPORTED;
+  *id = *subvendor;
   return RSMI_STATUS_SUCCESS;
 }
 
 rsmi_status_t rsmi_dev_vendor_name_get(uint32_t dvInd, char *name, size_t len) {
+  if (!name || len == 0) return RSMI_STATUS_INVALID_ARGS;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  return copyString(name, len, "Advanced Micro Devices, Inc. [AMD/ATI]");
+  return copyString(name, len, gemstone::amd_device::vendorName());
 }
 
-rsmi_status_t rsmi_dev_subsystem_name_get(uint32_t dvInd, char *name, size_t len) {
+rsmi_status_t rsmi_dev_subsystem_name_get(uint32_t dvInd, char * /*name*/, size_t /*len*/) {
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  return copyString(name, len, "Advanced Micro Devices, Inc. [AMD/ATI]");
+  return RSMI_STATUS_NOT_SUPPORTED;
 }
 
 rsmi_status_t rsmi_dev_name_get(uint32_t dvInd, char *name, size_t len) {
@@ -105,12 +129,14 @@ rsmi_status_t rsmi_dev_pci_id_get(uint32_t dvInd, uint64_t *bdfid) {
 }
 
 rsmi_status_t rsmi_dev_pci_bandwidth_get(uint32_t dvInd, rsmi_pcie_bandwidth_t *bandwidth) {
-  if (!bandwidth) return RSMI_STATUS_INVALID_ARGS;
+  const auto link = pcieLink();
+  if (!bandwidth) return link ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
+  if (!link) return RSMI_STATUS_NOT_SUPPORTED;
   bandwidth->transfer_rate.num_supported = 1;
   bandwidth->transfer_rate.current = 0;
-  bandwidth->transfer_rate.frequency[0] = 16000000000ULL;
-  bandwidth->lanes[0] = 16;
+  bandwidth->transfer_rate.frequency[0] = static_cast<uint64_t>(gemstone::pcieSpeedMTs(link->generation)) * 1000000ULL;
+  bandwidth->lanes[0] = static_cast<uint32_t>(link->width);
   return RSMI_STATUS_SUCCESS;
 }
 
@@ -157,10 +183,22 @@ rsmi_status_t rsmi_dev_drm_render_minor_get(uint32_t dvInd, uint32_t *minor) {
 }
 
 rsmi_status_t rsmi_dev_revision_get(uint32_t dvInd, uint16_t *revision) {
-  if (!revision) return RSMI_STATUS_INVALID_ARGS;
+  const auto pci = pciIdentity();
+  const auto value = pci ? pci->revision : std::nullopt;
+  if (!revision) return value ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  *revision = 0;
+  if (!value) return RSMI_STATUS_NOT_SUPPORTED;
+  *revision = *value;
   return RSMI_STATUS_SUCCESS;
+}
+
+rsmi_status_t rsmi_dev_vbios_version_get(uint32_t dvInd, char *vbios, uint32_t len) {
+  const auto identity = vbiosIdentity();
+  const auto version = identity ? identity->version : std::nullopt;
+  if (!vbios || len == 0) return version ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
+  if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
+  if (!version) return RSMI_STATUS_NOT_SUPPORTED;
+  return copyString(vbios, len, *version);
 }
 
 rsmi_status_t rsmi_dev_memory_total_get(uint32_t dvInd, rsmi_memory_type_t memType, uint64_t *total) {

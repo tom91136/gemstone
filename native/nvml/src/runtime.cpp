@@ -9,6 +9,7 @@
 #include "gemstone_nvml_api.h"
 #include <gemstone/device_identity.hpp>
 #include <gemstone/devices.hpp>
+#include <gemstone/environment.hpp>
 #include <gemstone/export.h>
 #include <gemstone_device_presets.hpp>
 
@@ -153,7 +154,8 @@ nvmlReturn_t nvmlDeviceGetPciInfo_v3(nvmlDevice_t device, nvmlPciInfo_t *pci) {
   pci->domain = address.domain;
   pci->bus = address.bus;
   pci->device = address.device;
-  pci->pciDeviceId = (0x1000U << 16U) | 0x10deU;
+  const auto preset = gemstone::environment::selectedDevicePreset();
+  pci->pciDeviceId = preset && preset->pci ? (uint32_t(preset->pci->deviceId) << 16U) | preset->pci->vendorId : 0U;
   std::snprintf(pci->busIdLegacy, sizeof(pci->busIdLegacy), "%04x:%02x:%02x.%u", address.domain, address.bus, address.device,
                 address.function);
   std::snprintf(pci->busId, sizeof(pci->busId), "%08x:%02x:%02x.%u", address.domain, address.bus, address.device, address.function);
@@ -168,7 +170,8 @@ nvmlReturn_t nvmlDeviceGetPciInfoExt(nvmlDevice_t device, nvmlPciInfoExt_t *pci)
   pci->domain = address.domain;
   pci->bus = address.bus;
   pci->device = address.device;
-  pci->pciDeviceId = (0x1000U << 16U) | 0x10deU;
+  const auto preset = gemstone::environment::selectedDevicePreset();
+  pci->pciDeviceId = preset && preset->pci ? (uint32_t(preset->pci->deviceId) << 16U) | preset->pci->vendorId : 0U;
   pci->pciSubSystemId = 0;
   pci->baseClass = 0x03;
   pci->subClass = 0x00;

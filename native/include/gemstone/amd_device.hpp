@@ -29,6 +29,21 @@ inline std::optional<DevicePreset> targetPreset(std::string_view target) {
   return std::nullopt;
 }
 
+inline std::optional<DevicePreset> preset() { return targetPreset(targetArch()); }
+
+inline constexpr uint16_t AmdVendorId = 0x1002;
+inline constexpr std::string_view AmdVendorName = "Advanced Micro Devices, Inc. [AMD/ATI]";
+
+inline uint16_t vendorId() {
+  const auto device = preset();
+  return device && device->pci ? device->pci->vendorId : AmdVendorId;
+}
+
+inline std::string_view vendorName() {
+  const auto device = preset();
+  return device && device->pci ? std::string_view(device->pci->vendorName) : AmdVendorName;
+}
+
 struct TargetVersion {
   unsigned major = 0;
   unsigned minor = 0;

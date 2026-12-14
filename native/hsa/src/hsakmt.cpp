@@ -9,6 +9,7 @@
 #include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -26,6 +27,7 @@
 #include "gemstone/hsa/target.hpp"
 #include "gemstone_device_presets.hpp"
 #include "gemstone_execution_rpc.hpp"
+#include <gemstone/amd_device.hpp>
 #include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
 #include <gemstone/trace.hpp>
@@ -594,8 +596,10 @@ extern "C" HSAKMT_STATUS hsaKmtGetNodeProperties(HSAuint32 node, HsaNodeProperti
   const auto version = gemstone::hsa::targetVersion();
   properties->EngineId.ui32.Major = version.major;
   properties->EngineId.ui32.Minor = version.minor;
-  properties->VendorId = 0x1002;
-  properties->DeviceId = 0x6860;
+  const auto device = gemstone::amd_device::preset();
+  const auto pci = device ? device->pci : std::nullopt;
+  properties->VendorId = gemstone::amd_device::vendorId();
+  properties->DeviceId = pci ? pci->deviceId : 0;
   properties->LocalMemSize = AvailableMemory;
   properties->MaxEngineClockMhzFCompute = 1500;
   properties->MaxEngineClockMhzCCompute = 3000;
@@ -614,8 +618,8 @@ extern "C" HSAKMT_STATUS hsaKmtGetNodeProperties(HSAuint32 node, HsaNodeProperti
   const size_t nameSize = std::min(std::strlen(name.c_str()), sizeof(properties->AMDName) - 1U);
   std::memcpy(properties->AMDName, name.c_str(), nameSize);
   properties->AMDName[nameSize] = 0;
-  const char *marketing = "Gemstone Virtual AMDGPU";
-  for (size_t index = 0; marketing[index] != '\0' && index + 1 < HSA_PUBLIC_NAME_SIZE; ++index)
+  const std::string marketing = gemstone::amd_device::name();
+  for (size_t index = 0; index < marketing.size() && index + 1 < HSA_PUBLIC_NAME_SIZE; ++index)
     properties->MarketingName[index] = static_cast<HSAuint16>(static_cast<unsigned char>(marketing[index]));
   return HSAKMT_STATUS_SUCCESS;
 }
@@ -626,9 +630,10 @@ extern "C" HSAKMT_STATUS hsaKmtGetNodeMemoryProperties(HSAuint32 node, HSAuint32
   std::fill_n(properties, count, HsaMemoryProperties{});
   properties[0].HeapType = node == CpuNode ? HSA_HEAPTYPE_SYSTEM : HSA_HEAPTYPE_FRAME_BUFFER_PUBLIC;
   properties[0].SizeInBytes = AvailableMemory;
-  properties[0].Width = 256;
-  properties[0].MemoryClockMax = 1000;
   if (isGpuNode(node)) {
+    const auto model = gemstone::amd_device::model();
+    properties[0].Width = static_cast<HSAuint32>(model.busWidthBits);
+    properties[0].MemoryClockMax = model.memoryClockMHz;
     properties[1].HeapType = HSA_HEAPTYPE_GPU_LDS;
     properties[1].SizeInBytes = uint64_t{64} * 1024;
     properties[1].VirtualBaseAddress = uint64_t{0x100000000000};

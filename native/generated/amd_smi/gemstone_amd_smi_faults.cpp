@@ -35,8 +35,14 @@ amdsmi_status_t gemstone_fault_amdsmi_get_gpu_memory_total(amdsmi_processor_hand
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_memory_total(amdsmi_processor_handle, amdsmi_memory_type_t, uint64_t *) { gemstone::fault::raise(); }
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_memory_usage(amdsmi_processor_handle, amdsmi_memory_type_t, uint64_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_gpu_memory_usage");
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_memory_usage(amdsmi_processor_handle, amdsmi_memory_type_t, uint64_t *) { gemstone::fault::raise(); }
+amdsmi_status_t gemstone_fault_amdsmi_get_gpu_pci_bandwidth(amdsmi_processor_handle, amdsmi_pcie_bandwidth_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_gpu_pci_bandwidth");
+amdsmi_status_t gemstone_fault_amdsmi_get_gpu_pci_bandwidth(amdsmi_processor_handle, amdsmi_pcie_bandwidth_t *) { gemstone::fault::raise(); }
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_process_list(amdsmi_processor_handle, uint32_t *, amdsmi_proc_info_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_gpu_process_list");
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_process_list(amdsmi_processor_handle, uint32_t *, amdsmi_proc_info_t *) { gemstone::fault::raise(); }
+amdsmi_status_t gemstone_fault_amdsmi_get_gpu_revision(amdsmi_processor_handle, uint16_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_gpu_revision");
+amdsmi_status_t gemstone_fault_amdsmi_get_gpu_revision(amdsmi_processor_handle, uint16_t *) { gemstone::fault::raise(); }
+amdsmi_status_t gemstone_fault_amdsmi_get_gpu_subsystem_id(amdsmi_processor_handle, uint16_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_gpu_subsystem_id");
+amdsmi_status_t gemstone_fault_amdsmi_get_gpu_subsystem_id(amdsmi_processor_handle, uint16_t *) { gemstone::fault::raise(); }
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_vbios_info(amdsmi_processor_handle, amdsmi_vbios_info_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_gpu_vbios_info");
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_vbios_info(amdsmi_processor_handle, amdsmi_vbios_info_t *) { gemstone::fault::raise(); }
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_vram_info(amdsmi_processor_handle, amdsmi_vram_info_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_gpu_vram_info");
@@ -45,6 +51,8 @@ amdsmi_status_t gemstone_fault_amdsmi_get_gpu_vram_usage(amdsmi_processor_handle
 amdsmi_status_t gemstone_fault_amdsmi_get_gpu_vram_usage(amdsmi_processor_handle, amdsmi_vram_usage_t *) { gemstone::fault::raise(); }
 amdsmi_status_t gemstone_fault_amdsmi_get_lib_version(amdsmi_version_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_lib_version");
 amdsmi_status_t gemstone_fault_amdsmi_get_lib_version(amdsmi_version_t *) { gemstone::fault::raise(); }
+amdsmi_status_t gemstone_fault_amdsmi_get_pcie_info(amdsmi_processor_handle, amdsmi_pcie_info_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_pcie_info");
+amdsmi_status_t gemstone_fault_amdsmi_get_pcie_info(amdsmi_processor_handle, amdsmi_pcie_info_t *) { gemstone::fault::raise(); }
 amdsmi_status_t gemstone_fault_amdsmi_get_power_info(amdsmi_processor_handle, amdsmi_power_info_t *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_power_info");
 amdsmi_status_t gemstone_fault_amdsmi_get_power_info(amdsmi_processor_handle, amdsmi_power_info_t *) { gemstone::fault::raise(); }
 amdsmi_status_t gemstone_fault_amdsmi_get_processor_handle_from_bdf(amdsmi_bdf_t, amdsmi_processor_handle *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "amdsmi_get_processor_handle_from_bdf");

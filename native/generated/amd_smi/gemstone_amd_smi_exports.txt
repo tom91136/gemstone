@@ -84,7 +84,7 @@ amdsmi_get_gpu_od_volt_curve_regions	stub
 amdsmi_get_gpu_od_volt_info	stub
 amdsmi_get_gpu_overdrive_level	stub
 amdsmi_get_gpu_partition_metrics_info	stub
-amdsmi_get_gpu_pci_bandwidth	stub
+amdsmi_get_gpu_pci_bandwidth	boundary
 amdsmi_get_gpu_pci_replay_counter	stub
 amdsmi_get_gpu_pci_throughput	stub
 amdsmi_get_gpu_perf_level	stub
@@ -95,8 +95,8 @@ amdsmi_get_gpu_process_list	boundary
 amdsmi_get_gpu_ras_block_features_enabled	stub
 amdsmi_get_gpu_ras_feature_info	stub
 amdsmi_get_gpu_reg_table_info	stub
-amdsmi_get_gpu_revision	stub
-amdsmi_get_gpu_subsystem_id	stub
+amdsmi_get_gpu_revision	boundary
+amdsmi_get_gpu_subsystem_id	boundary
 amdsmi_get_gpu_subsystem_name	stub
 amdsmi_get_gpu_topo_numa_affinity	stub
 amdsmi_get_gpu_total_ecc_count	stub
@@ -115,7 +115,7 @@ amdsmi_get_lib_version	boundary
 amdsmi_get_link_metrics	stub
 amdsmi_get_link_topology_nearest	stub
 amdsmi_get_minmax_bandwidth_between_processors	stub
-amdsmi_get_pcie_info	stub
+amdsmi_get_pcie_info	boundary
 amdsmi_get_power_cap_info	stub
 amdsmi_get_power_info	boundary
 amdsmi_get_processor_count_from_handles	stub
