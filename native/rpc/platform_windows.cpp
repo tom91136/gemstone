@@ -11,6 +11,8 @@
 #include <string_view>
 #include <vector>
 
+#include <malloc.h>
+
 #include "gemstone/platform.hpp"
 #include "gemstone/windows.hpp"
 
@@ -149,6 +151,31 @@ uintptr_t reserveAny(size_t size) {
   const auto rounded = (size + granularity - 1) / granularity * granularity;
   void *const found = VirtualAlloc(nullptr, rounded, MEM_RESERVE, PAGE_NOACCESS);
   return found ? reinterpret_cast<uintptr_t>(found) : 0;
+}
+
+SharedMemory createSharedMemory(std::string_view, size_t size) {
+  const HANDLE section = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, static_cast<DWORD>(size >> 32),
+                                            static_cast<DWORD>(size & 0xffffffffU), nullptr);
+  return section ? reinterpret_cast<SharedMemory>(section) : InvalidSharedMemory;
+}
+
+bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t offset, Protection protection) {
+  if (memory == InvalidSharedMemory) return false;
+  DWORD access = FILE_MAP_READ;
+  switch (protection) {
+    case Protection::None: access = FILE_MAP_READ; break;
+    case Protection::Read: access = FILE_MAP_READ; break;
+    case Protection::Write: access = FILE_MAP_WRITE; break;
+    case Protection::ReadWrite: access = FILE_MAP_ALL_ACCESS; break;
+    case Protection::Execute: access = FILE_MAP_EXECUTE; break;
+  }
+  void *const mapped = MapViewOfFileEx(reinterpret_cast<HANDLE>(memory), access, static_cast<DWORD>(offset >> 32),
+                                       static_cast<DWORD>(offset & 0xffffffffU), size, reinterpret_cast<void *>(address));
+  return mapped && reinterpret_cast<uintptr_t>(mapped) == address;
+}
+
+void closeSharedMemory(SharedMemory memory) {
+  if (memory != InvalidSharedMemory) (void)CloseHandle(reinterpret_cast<HANDLE>(memory));
 }
 
 ReserveResult reserveRange(uint64_t base, uint64_t size) {

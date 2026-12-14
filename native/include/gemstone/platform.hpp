@@ -51,6 +51,13 @@ std::string rangeCoverage(uint64_t base, uint64_t size);
 
 uintptr_t reserveAny(size_t size);
 
+using SharedMemory = intptr_t;
+inline constexpr SharedMemory InvalidSharedMemory = -1;
+
+SharedMemory createSharedMemory(std::string_view name, size_t size);
+bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t offset, Protection protection);
+void closeSharedMemory(SharedMemory memory);
+
 uint64_t virtualBytes();
 std::string addressSpaceLimit();
 uint64_t processIncarnation();

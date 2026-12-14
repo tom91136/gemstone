@@ -6,10 +6,9 @@
 #include <limits>
 #include <map>
 #include <memory>
-#include <sys/mman.h>
-#include <sys/syscall.h>
-#include <unistd.h>
 #include <utility>
+
+#include <gemstone/platform.hpp>
 
 namespace gemstone::vm {
 
@@ -36,7 +35,7 @@ struct Reservation {
 };
 
 struct Physical {
-  int descriptor = -1;
+  gemstone::platform::SharedMemory descriptor = gemstone::platform::InvalidSharedMemory;
   size_t size = 0;
   uintptr_t owner = 0;
   uint32_t references = 0;
@@ -46,12 +45,10 @@ struct Physical {
   Physical() = default;
   Physical(const Physical &) = delete;
   Physical &operator=(const Physical &) = delete;
-  ~Physical() {
-    if (descriptor >= 0) ::close(descriptor);
-  }
+  ~Physical() { gemstone::platform::closeSharedMemory(descriptor); }
 };
 
-inline size_t pageSize() { return static_cast<size_t>(::sysconf(_SC_PAGESIZE)); }
+inline size_t pageSize() { return gemstone::platform::pageSize(); }
 
 inline bool aligned(uintptr_t value, size_t alignment) { return alignment != 0 && value % alignment == 0; }
 
@@ -64,26 +61,16 @@ struct Registry {
   std::map<uint64_t, std::unique_ptr<Physical>> physicals;
   uint64_t nextPhysical = 1;
 
-  static int createDescriptor(const char *name, size_t size) {
-    const int descriptor = static_cast<int>(::syscall(SYS_memfd_create, name, 0x0001U));
-    if (descriptor < 0) return -1;
-    if (::ftruncate(descriptor, static_cast<int64_t>(size)) != 0) {
-      ::close(descriptor);
-      return -1;
-    }
-    return descriptor;
+  static gemstone::platform::SharedMemory createDescriptor(const char *name, size_t size) {
+    return gemstone::platform::createSharedMemory(name, size);
   }
 
-  static bool mapDescriptor(uintptr_t address, size_t size, int descriptor, size_t offset, int protection) {
-    void *const mapped = ::mmap(reinterpret_cast<void *>(address), size, protection, MAP_SHARED | MAP_FIXED, descriptor,
-                                static_cast<int64_t>(offset));
-    return mapped != MAP_FAILED && reinterpret_cast<uintptr_t>(mapped) == address;
+  static bool mapDescriptor(uintptr_t address, size_t size, gemstone::platform::SharedMemory descriptor, size_t offset) {
+    return gemstone::platform::mapSharedMemory(descriptor, address, size, offset, gemstone::platform::Protection::ReadWrite);
   }
 
-  static bool mapAnonymous(uintptr_t address, size_t size, int protection) {
-    void *const mapped = ::mmap(reinterpret_cast<void *>(address), size, protection,
-                               MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
-    return mapped != MAP_FAILED && reinterpret_cast<uintptr_t>(mapped) == address;
+  static bool mapAnonymous(uintptr_t address, size_t size, gemstone::platform::Protection protection) {
+    return gemstone::platform::mapRange(address, size, protection);
   }
 
   [[nodiscard]] std::pair<uintptr_t, Reservation *> reservationEntry(uintptr_t address) {
@@ -149,25 +136,22 @@ struct Registry {
       chosen = (searchBase + alignment - 1) & ~static_cast<uintptr_t>(alignment - 1);
       for (;;) {
         if (size > std::numeric_limits<uintptr_t>::max() - chosen) return Status::InvalidValue;
-        void *const mapped = ::mmap(reinterpret_cast<void *>(chosen), size, PROT_NONE,
-                                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
-        if (mapped == reinterpret_cast<void *>(chosen)) break;
-        if (mapped != MAP_FAILED) ::munmap(mapped, size);
+        const auto result = gemstone::platform::reserveRange(chosen, size);
+        if (result.outcome == gemstone::platform::ReserveOutcome::Reserved) break;
+        if (result.outcome != gemstone::platform::ReserveOutcome::Occupied) return Status::OutOfMemory;
         chosen += alignment;
         if (chosen == 0) return Status::OutOfMemory;
       }
+    } else if (requested == 0) {
+      chosen = gemstone::platform::reserveAny(size);
+      if (chosen == 0) return Status::OutOfMemory;
     } else {
-      void *const hint = requested == 0 ? nullptr : reinterpret_cast<void *>(requested);
-      const int flags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | (requested == 0 ? 0 : MAP_FIXED_NOREPLACE);
-      void *const mapped = ::mmap(hint, size, PROT_NONE, flags, -1, 0);
-      if (mapped == MAP_FAILED) return requested == 0 ? Status::OutOfMemory : Status::InvalidValue;
-      if (requested != 0 && reinterpret_cast<uintptr_t>(mapped) != requested) {
-        ::munmap(mapped, size);
+      if (gemstone::platform::reserveRange(requested, size).outcome != gemstone::platform::ReserveOutcome::Reserved)
         return Status::InvalidValue;
-      }
-      chosen = reinterpret_cast<uintptr_t>(mapped);
+      chosen = requested;
     }
-    reservations.emplace(chosen, Reservation{.owner = owner, .base = chosen, .size = size, .mappings = {}, .accesses = {}, .registration = {}});
+    reservations.emplace(chosen,
+                         Reservation{.owner = owner, .base = chosen, .size = size, .mappings = {}, .accesses = {}, .registration = {}});
     *address = chosen;
     return Status::Success;
   }
@@ -176,15 +160,15 @@ struct Registry {
     const auto found = reservations.find(address);
     if (found == reservations.end() || found->second.owner != owner || found->second.size != size) return Status::InvalidValue;
     if (!found->second.mappings.empty()) return Status::Busy;
-    if (::munmap(reinterpret_cast<void *>(address), size) != 0) return Status::InvalidValue;
+    gemstone::platform::unmapRange(address, size);
     reservations.erase(found);
     return Status::Success;
   }
 
   Status create(const char *name, size_t size, uintptr_t owner, uint64_t *handle) {
     if (!handle || size == 0) return Status::InvalidValue;
-    const int descriptor = createDescriptor(name, size);
-    if (descriptor < 0) return Status::OutOfMemory;
+    const auto descriptor = createDescriptor(name, size);
+    if (descriptor == gemstone::platform::InvalidSharedMemory) return Status::OutOfMemory;
     auto record = std::make_unique<Physical>();
     record->descriptor = descriptor;
     record->size = size;
@@ -225,8 +209,8 @@ struct Registry {
     if ((next != reservation->mappings.end() && next->first < address + size)
         || (next != reservation->mappings.begin() && std::prev(next)->first + std::prev(next)->second.size > address))
       return Status::InvalidValue;
-    if (!mapDescriptor(address, size, record->descriptor, offset, PROT_READ | PROT_WRITE)) {
-      mapAnonymous(address, size, PROT_NONE);
+    if (!mapDescriptor(address, size, record->descriptor, offset)) {
+      mapAnonymous(address, size, gemstone::platform::Protection::None);
       return Status::OutOfMemory;
     }
     reservation->mappings.emplace(address, Mapping{.size = size, .offset = offset, .physical = handle});
@@ -240,7 +224,7 @@ struct Registry {
     const auto found = reservation->mappings.find(address);
     if (found == reservation->mappings.end() || found->second.size != size) return Status::NotMapped;
     const auto record = physicals.find(found->second.physical);
-    if (!mapAnonymous(address, size, PROT_NONE)) return Status::InvalidValue;
+    if (!mapAnonymous(address, size, gemstone::platform::Protection::None)) return Status::InvalidValue;
     if (handle) *handle = found->second.physical;
     bool gone = false;
     if (record != physicals.end()) {
