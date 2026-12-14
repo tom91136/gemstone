@@ -231,7 +231,6 @@ bool collectCompletion(Client &client, CompletionId completion, CompletionResult
                        const std::function<void()> &synchronised) {
   if (graphics) *graphics = {};
   result.dirtyRanges.clear();
-  result.pointerRelocations.clear();
   error.clear();
 
   result.failure = FailureKind::Transport;
@@ -243,7 +242,6 @@ bool collectCompletion(Client &client, CompletionId completion, CompletionResult
     else error = statistics.error().detail;
   }
   if (succeeded) succeeded = completionDirtyRanges(client, completion, result.dirtyRanges, error);
-  if (succeeded) succeeded = collectPages<CompletionPointerRelocations>(client, completion, result.pointerRelocations, error);
   if (succeeded) {
     auto prints = client.call(CompletionPrints{completion});
     succeeded = static_cast<bool>(prints);

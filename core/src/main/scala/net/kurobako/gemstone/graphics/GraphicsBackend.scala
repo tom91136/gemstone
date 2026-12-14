@@ -23,7 +23,6 @@ trait GraphicsBackend {
       bindings: Vec[DescriptorBinding],
       memory: AddressSpace,
       control: TaskControl
-  )(execute: (AddressSpace, Vec[GraphicsRange], Vec[KernelTask.PointerRelocation]) => Either[Fault, A])
-      : Either[Fault, A]
+  )(execute: (AddressSpace, Vec[GraphicsRange]) => Either[Fault, A]): Either[Fault, A]
   def execute(submission: GraphicsSubmission, context: TaskContext): Either[Fault, GraphicsStatistics]
 }

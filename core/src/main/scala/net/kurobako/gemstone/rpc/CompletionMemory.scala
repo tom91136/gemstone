@@ -166,11 +166,6 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     else Left(Fault.Memory(s"address ${address.show} is not bound"))
   }
 
-  override def hasNativePointers(region: AllocationId): Boolean = {
-    val entry = storage.index.entry(region)
-    entry != null && entry.allocation.aliased
-  }
-
   // The synchronisation word can be device-owned while the ordered payload is
   // host-owned. Publication/acquisition must cover both kinds of backing.
   private inline def deviceAtomic(inline operation: => Either[Fault, Long]): Either[Fault, Long] = {

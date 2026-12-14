@@ -135,8 +135,7 @@ private:
   void fail(std::string message);
   std::optional<Resolved> resolve(uint64_t pointer);
   std::optional<Kernel> kernel(uint64_t kernelObject) const;
-  bool relocations(const Kernel &kernel, uint64_t kernarg, std::optional<execution::ArgumentBuffer> &buffer,
-                   std::vector<execution::PointerRelocation> &relocations);
+  bool kernargBuffer(const Kernel &kernel, uint64_t kernarg, std::optional<execution::ArgumentBuffer> &buffer);
   PacketResult failPacket(uint64_t completionSignal, PacketFailure failure, std::string message);
   PacketResult barrier(const AqlPacket &packet);
   PacketResult dispatch(const AqlPacket &packet, bool cooperative, uint32_t device);

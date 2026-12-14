@@ -25,8 +25,7 @@ private class ShaderExecutor(
     val (region, size) = memory.allocate(shader.pushConstants.toArray)
     Vec(KernelTask.Argument.Memory(region, 0L, Some(size)))
   }
-  private val relocations = shader.relocations
-  private val context     = TaskContext(memory, memory.control, handler, schedule = schedule)
+  private val context = TaskContext(memory, memory.control, handler, schedule = schedule)
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   def execute(count: Int >= 0, records: Array[Array[Byte]]): Unit = {
     require(!shader.fragmentQuads || count.raw % 4 == 0, "invalid shader invocation count")
@@ -56,7 +55,6 @@ private class ShaderExecutor(
           LaunchGeometry.Dimensions(group, 1, 1),
           LaunchGeometry.Dimensions(batch.ceilDiv(group), 1, 1),
           arguments,
-          pointerRelocations = relocations,
           workDim = 1
         )
           .fold(error => throw GraphicsAccess.Failure(Fault.InvalidRequest(error)), identity)

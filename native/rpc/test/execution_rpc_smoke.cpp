@@ -48,7 +48,6 @@ TEST_CASE("execution RPC end-to-end smoke test", "[rpc][integration]") {
       .privateSegmentBytes = {0},
       .groupSegmentBytes = {0},
       .arguments = std::move(arguments),
-      .pointerRelocations = {},
   });
   REQUIRE((completionResult));
   const auto completion = completionResult.value();
@@ -66,8 +65,6 @@ TEST_CASE("execution RPC end-to-end smoke test", "[rpc][integration]") {
     break;
   }
 
-  auto relocations = executionClient->call(CompletionPointerRelocations{.completion = completion});
-  REQUIRE((relocations && relocations.value().empty()));
   auto dirtyRanges = memoryClient->call(CompletionDirtyRanges{.completion = completion, .offset = {0}});
   REQUIRE((dirtyRanges && dirtyRanges.value().size() == 1));
   const auto &dirty = dirtyRanges.value()[0];

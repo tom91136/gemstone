@@ -373,10 +373,10 @@ class StorageImageSuite extends Suite {
     val out        = memory.allocate(64L)
     writeWords(memory, texels, 0, 0xfeedL)
     writeWords(memory, texels, 4 + payload, 0xbeefL)
-    val relocation = writeImage(memory, descriptor, 0, view, texels, 4L)
-    val bound      = buffer(descriptor, range = Some(size))
-    val arguments  = Vec(bound, bound, buffer(out, range = Some(64L)))
-    assertEquals(run(module, "main", memory, arguments, relocations = Vec(relocation)), Right(()))
+    writeImage(memory, descriptor, 0, view, texels, 4L)
+    val bound     = buffer(descriptor, range = Some(size))
+    val arguments = Vec(bound, bound, buffer(out, range = Some(64L)))
+    assertEquals(run(module, "main", memory, arguments), Right(()))
 
     val selected = coordinate.map(_._2)
     val valid    = selected.head >= 0 && selected.head < shape.width &&

@@ -154,7 +154,6 @@ private object VMInterpreter {
       initialGlobals = placed ++ addressConstants ++ samplers
       storage        = Storage(
         memory,
-        dispatch.pointerRelocations,
         globalLayout.result(),
         context.handler,
         if (program.workGraph.isEmpty) 0 else WorkGraph.Capacity
@@ -587,11 +586,6 @@ private object VMInterpreter {
   ): Either[Fault, Map[Int, VMValue]] =
     KernelArguments.resolve(dispatch, memory).flatMap(resolved =>
       function.parameters.zipWithIndex.toVector.traverse { case ((parameterId, parameterType), index) =>
-        val relocatedAtZero = dispatch.pointerRelocations.exists {
-          case KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(source), offset, _, _) =>
-            source.raw == index && offset == 0L
-          case _ => false
-        }
         val bound = resolved(index) match {
           case KernelArguments.Resolved.Local(size) =>
             workgroupLayout.reserve(size, LocalArgumentAlignment).map(address =>
@@ -606,7 +600,6 @@ private object VMInterpreter {
             program.byValueParameters.contains(parameterId),
             dispatch.arguments(index),
             bytes,
-            relocatedAtZero,
             local,
             privateLayout
           ).map(parameterId -> _)

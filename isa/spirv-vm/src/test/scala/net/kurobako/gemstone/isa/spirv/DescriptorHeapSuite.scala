@@ -51,13 +51,12 @@ class DescriptorHeapSuite extends Suite {
       entry: NonEmpty[String],
       memory: AddressSpace,
       arguments: Vec[KernelTask.Argument],
-      relocations: Vec[KernelTask.PointerRelocation],
       strict: Boolean
   ): Outcome = {
     val events = Vector.newBuilder[String]
     val result = execute(
       load(module).value,
-      task(entry, arguments, relocations = relocations),
+      task(entry, arguments),
       memory,
       TaskControl(strict = Option.when(strict)(StrictMonitor(_ => Right(())))),
       handler = {
@@ -185,19 +184,18 @@ class DescriptorHeapSuite extends Suite {
     Vec(buffer(record, range = Some(view.size.toLong.unsafe[Long > 0])), buffer(out))
 
   test("an untyped image texel pointer addresses a texel for atomics") {
-    val memory     = RegionMemory()
-    val view       = ImageView(ImageFormat.R32ui, Vec(ImageLevel(2, 2)), 16L)
-    val texels     = memory.allocate(16L)
-    val record     = memory.allocate(view.size.toLong.unsafe[Long > 0])
-    val relocation = writeImage(memory, record, 0, view, texels)
-    val out        = memory.allocate(4L)
+    val memory = RegionMemory()
+    val view   = ImageView(ImageFormat.R32ui, Vec(ImageLevel(2, 2)), 16L)
+    val texels = memory.allocate(16L)
+    val record = memory.allocate(view.size.toLong.unsafe[Long > 0])
+    writeImage(memory, record, 0, view, texels)
+    val out = memory.allocate(4L)
     assertEquals(
       run(
         atomicModule("%uint_0"),
         "atomic",
         memory,
-        atomicArguments(view, record, out),
-        relocations = Vec(relocation)
+        atomicArguments(view, record, out)
       ),
       Right(())
     )
@@ -206,14 +204,14 @@ class DescriptorHeapSuite extends Suite {
   }
 
   test("a non-zero sample on a single-sample image warns and uses sample zero") {
-    val memory                   = RegionMemory()
-    val view                     = ImageView(ImageFormat.R32ui, Vec(ImageLevel(2, 2)), 16L)
-    val texels                   = memory.allocate(16L)
-    val record                   = memory.allocate(view.size.toLong.unsafe[Long > 0])
-    val relocation               = writeImage(memory, record, 0, view, texels)
+    val memory = RegionMemory()
+    val view   = ImageView(ImageFormat.R32ui, Vec(ImageLevel(2, 2)), 16L)
+    val texels = memory.allocate(16L)
+    val record = memory.allocate(view.size.toLong.unsafe[Long > 0])
+    writeImage(memory, record, 0, view, texels)
     val out                      = memory.allocate(4L)
     def checked(strict: Boolean) =
-      launch(atomicModule("%uint_1"), "atomic", memory, atomicArguments(view, record, out), Vec(relocation), strict)
+      launch(atomicModule("%uint_1"), "atomic", memory, atomicArguments(view, record, out), strict)
     val compatible = checked(strict = false)
     assertEquals(compatible.result, Right(()))
     assertEquals(compatible.warnings.count(_.contains("using sample 0")), 1)

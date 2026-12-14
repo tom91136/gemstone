@@ -26,7 +26,6 @@ class RasteriserSuite extends Suite {
       entry = "main",
       interfaces = Vec.empty,
       arguments = Vec.empty,
-      relocations = Vec.empty,
       pushConstants = Vec.empty,
       earlyFragmentTests = false,
       fragmentQuads = false

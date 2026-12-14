@@ -123,8 +123,6 @@ private class GraphicsAccess(val backing: AddressSpace, val control: TaskControl
   )(update: Long => Long): Either[Fault, Long] =
     if (index(region) < 0) backing.atomicModifyValue(region, offset, size)(update)
     else Left(Fault.Unsupported("atomic access to shader interface records"))
-  override def hasNativePointers(region: AllocationId): Boolean =
-    (index(region) >= 0) || backing.hasNativePointers(region)
   override def address(region: AllocationId, offset: Long >= 0): Either[Fault, GuestAddress] =
     if (index(region) < 0) backing.address(region, offset)
     else localRange(region, offset, 0).map(_ =>

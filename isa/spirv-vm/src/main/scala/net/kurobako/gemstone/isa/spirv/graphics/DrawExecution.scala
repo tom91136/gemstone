@@ -89,7 +89,6 @@ private class DrawExecution(
           arguments = Vec.from(shader.arguments.zipWithIndex.map { (argument, index) =>
             replacements.get(index).orElse(argument)
           }),
-          relocations = shader.relocations ++ images.relocations,
           descriptorBindings = Vec.empty
         )
       }

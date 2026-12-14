@@ -681,14 +681,8 @@ class ExecutionSession(
         current <- open
         entry   <- current.loaded(program)
         _ <- Either.cond(!entry.isBinding, (), ExecutionFailure.InvalidRequest("program global binding is in progress"))
-        loaded = entry.loaded
-        effective <-
-          if (!task.discoverArgumentRelocations) Right(task)
-          else
-            loaded.kernel(task.kernelName).left.map(failure(_)).flatMap(metadata =>
-              task.withPointerRelocations(TaskValidation.discover(task, metadata, current.addresses))
-                .left.map(ExecutionFailure.InvalidRequest(_))
-            )
+        loaded    = entry.loaded
+        effective = task
         _ <- TaskValidation.validate(effective, current.addresses, descriptorBindings)
         _ <- effective.argumentBuffer.fold[Either[ExecutionFailure, Unit]](Right(())) { buffer =>
           loaded.kernel(effective.kernelName).left.map(failure(_)).flatMap(metadata =>
@@ -718,13 +712,13 @@ class ExecutionSession(
         if (descriptorBindings.isEmpty) loaded.execute(effective, context).map(_ => None)
         else graphics.toRight(Fault.Unsupported("graphics backend is unavailable")).flatMap(
           _.withDescriptorBindings(descriptorBindings, context.memory, context.control) {
-            (preparedMemory, descriptors, relocations) =>
+            (preparedMemory, descriptors) =>
               val replacements = descriptorBindings.zip(descriptors).map { (binding, range) =>
                 binding.argument.raw -> KernelTask.Argument.Memory(range.allocation, range.offset, Some(range.size))
               }.toMap
               effective.withArguments(Vec.from(effective.arguments.zipWithIndex.map { (argument, index) =>
                 replacements.getOrElse(index, argument)
-              })).flatMap(_.withPointerRelocations(relocations)).left.map(Fault.InvalidRequest(_)).flatMap(prepared =>
+              })).left.map(Fault.InvalidRequest(_)).flatMap(prepared =>
                 loaded.execute(prepared, context.withMemory(preparedMemory)).map(_ => None)
               )
           }
@@ -936,13 +930,6 @@ class ExecutionSession(
   ): Either[ExecutionFailure, Vec[DirtyRange]] =
     succeededCompletion(id)(_.dirtyRanges(offset, limit))
 
-  def completionPointerRelocations(
-      id: CompletionId,
-      offset: Int >= 0,
-      limit: Int > 0
-  ): Either[ExecutionFailure, Vec[KernelTask.PointerRelocation]] =
-    succeededCompletion(id)(_.pointerRelocations(offset, limit))
-
   def completionPrints(
       id: CompletionId,
       stream: Event.PrintStream = Event.PrintStream.Stdout
@@ -1128,12 +1115,5 @@ class ExecutionSession(
       stateLock.withLock {
         completionRecord(completion).flatMap(_.record(event))
       }.left.map(error => Fault.EventHandling(s"print capture failed: ${error.message}"))
-    case Event.PointerRelocation(source, sourceOffset, target, targetOffset) =>
-      stateLock.withLock {
-        state.get().completions.get(completion).foreach(_.record(
-          KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(source), sourceOffset, target, targetOffset)
-        ))
-      }
-      Right(())
   }
 }

@@ -8,7 +8,6 @@ import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.graphics.GraphicsProtocol.*
 import net.kurobako.gemstone.isa.spirv.*
 import net.kurobako.gemstone.isa.spirv.ImageFormats.*
-import net.kurobako.gemstone.vm.KernelTask.*
 import scala.collection.mutable
 
 private object ShaderDescriptors {
@@ -77,21 +76,19 @@ private object ShaderDescriptors {
   */
 private class ShaderDescriptors(memory: GraphicsAccess) {
   import ImageDescriptor.*
-  private val decoded                     = mutable.Map.empty[GraphicsImage, GraphicsImage]
-  private val descriptors                 = mutable.Map.empty[(GraphicsImage, GraphicsComponents), GraphicsRange]
-  private val pointers                    = mutable.ArrayBuffer.empty[PointerRelocation]
-  def relocations: Vec[PointerRelocation] = Vec.from(pointers)
+  private val decoded     = mutable.Map.empty[GraphicsImage, GraphicsImage]
+  private val descriptors = mutable.Map.empty[(GraphicsImage, GraphicsComponents), GraphicsRange]
 
   private def allocate(bytes: Array[Byte]): GraphicsRange = {
     val (region, size) = memory.allocate(bytes)
     GraphicsRange(region, 0L, size)
   }
   private def point(source: GraphicsRange, offset: Int >= 0, target: GraphicsRange): Unit =
-    pointers += PointerRelocation(
-      RelocationSource.Memory(source.allocation),
-      offset.widen[Long >= 0],
-      target.allocation,
-      target.offset
+    memory.putWord(
+      source,
+      offset.toLong,
+      8,
+      GraphicsAccess.get(memory.address(target.allocation, target.offset)).raw
     )
 
   private def decode(image: GraphicsImage): GraphicsImage = decoded.getOrElseUpdate(

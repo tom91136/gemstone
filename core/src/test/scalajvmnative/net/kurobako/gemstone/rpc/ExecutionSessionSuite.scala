@@ -917,67 +917,6 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
-  test("pointer relocation metadata is paged without losing identities or offsets") {
-    val count   = ExecutionRPC.PageElements.raw + 1
-    val backend = TestBackend { (task, _, handler) =>
-      val KernelTask.Argument.Memory(region, _, _) = task.arguments.head: @unchecked
-      (0 until count).foldLeft[Either[Fault, Unit]](Right(())) { (result, index) =>
-        result.flatMap(_ => handler(Event.PointerRelocation(region, (index.toLong * 16).unsafe[Long >= 0], region, 0L)))
-      }
-    }
-    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { session =>
-      val allocation = session.registerAllocation((count * 16).toLong.unsafe[Long > 0]).toOption.get
-      val program    = session.load(encoding, Vec[Byte](1)).toOption.get
-      val completion = session.launch(program, task("write", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
-      assertEquals(session.awaitCompletion(completion), Right(()))
-      val first =
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements)
-          .toOption.get
-      val second = session.completionPointerRelocations(
-        id = completion,
-        offset = ExecutionRPC.PageElements,
-        limit = ExecutionRPC.PageElements
-      ).toOption.get
-      assertEquals(first.size, ExecutionRPC.PageElements.raw)
-      assertEquals(second.size, 1)
-      assertEquals(
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements),
-        Right(first)
-      )
-      assertEquals((first ++ second).map(_.sourceOffset.raw), Vec.tabulate(count)(_.toLong * 16))
-      assertEquals(
-        session.completionPointerRelocations(id = completion, offset = 1, limit = 2),
-        Right(first.slice(1, 3))
-      )
-      assertEquals(
-        session.completionPointerRelocations(id = completion, offset = (count - 1).unsafe[Int >= 0], limit = 2),
-        Right(second)
-      )
-      assertEquals(
-        session.completionPointerRelocations(id = completion, offset = 1, limit = Int.MaxValue),
-        Right((first ++ second).drop(1))
-      )
-      assert((first ++ second).forall(value =>
-        value.source == KernelTask.RelocationSource.Memory(allocation) &&
-          value.target == allocation && value.targetOffset == 0L
-      ))
-      for (page <- Vec(first, second))
-        assert(
-          ExecutionRPC.Operation.CompletionPointerRelocations(completion, 0).replyCodec
-            .encode(page, ExecutionRPC.Limits).isRight
-        )
-      for (offset <- Vec(count.unsafe[Int >= 0], Int.MaxValue.unsafe[Int >= 0]))
-        assertEquals(
-          session.completionPointerRelocations(id = completion, offset = offset, limit = ExecutionRPC.PageElements),
-          Right(Vec.empty[KernelTask.PointerRelocation])
-        )
-      assertEquals(session.releaseCompletion(completion), Right(()))
-      assert(
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements).isLeft
-      )
-    }
-  }
-
   test("unloading retains bound allocations until backend close finishes, including failed close") {
     for (failClose <- List(false, true)) {
       val entered = CountDownLatch(1)
@@ -1778,14 +1717,9 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
-  test("pointer-bearing scalar arguments are relocated from client aliases, including one past the end") {
-    val captured = AtomicReference(Vec.empty[KernelTask.PointerRelocation])
-    class PointerProgram
-        extends Program(AtomicBoolean(), (task, _, _) => Right(captured.set(task.pointerRelocations))) {
-      override def kernel(name: NonEmpty[String]): Either[Fault, KernelMetadata] =
-        KernelMetadata.validated(16, 1, Vec(KernelMetadata.Parameter(16, 0, KernelMetadata.ParameterKind.Scalar, true)))
-          .left.map(Fault.InvalidRequest(_))
-    }
+  test("pointer-bearing scalar arguments keep their native bytes") {
+    val captured = AtomicReference(Vec.empty[KernelTask.Argument])
+    class PointerProgram extends Program(AtomicBoolean(), (task, _, _) => Right(captured.set(task.arguments)))
     Using.resource(ExecutionSession(List(ProgramBackend(PointerProgram())), layout = AddressLayout.Host)) { service =>
       val target = service.registerAllocation(64).toOption.get
       val next   = service.registerAllocation(64).toOption.get
@@ -1794,21 +1728,14 @@ class ExecutionSessionSuite extends Suite {
       val program = service.load(encoding, Vec[Byte](1)).toOption.get
       val scalar  = LittleEndian.toVec(0x1008L, 8) ++ LittleEndian.toVec(0x1080L, 8)
       val task    = KernelTask.validated(
-        "relocate",
+        "pointers",
         LaunchGeometry.Dimensions.One,
         LaunchGeometry.Dimensions.One,
-        Vec(KernelTask.Argument.Scalar(scalar.unsafe)),
-        discoverArgumentRelocations = true
+        Vec(KernelTask.Argument.Scalar(scalar.unsafe))
       ).toOption.get
       val completion = service.launch(program, task).toOption.get
       assertEquals(service.completion(completion), Right(CompletionStatus.Succeeded))
-      assertEquals(
-        captured.get(),
-        Vec(
-          KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(0), 0L, target, 8L),
-          KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(0), 8L, next, 64L)
-        )
-      )
+      assertEquals(captured.get(), Vec(KernelTask.Argument.Scalar(scalar.unsafe)))
     }
   }
 
@@ -1840,41 +1767,6 @@ class ExecutionSessionSuite extends Suite {
       val program    = service.load(encoding, Vec[Byte](1)).toOption.get
       val completion = service.launch(program, task("address", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
       assertEquals(service.completion(completion), Right(CompletionStatus.Succeeded))
-    }
-  }
-
-  test("output relocations replace only the same allocation and source offset") {
-    val events  = AtomicReference(Vec.empty[Event])
-    val backend = TestBackend((_, _, handler) =>
-      events.get().foldLeft[Either[Fault, Unit]](Right(()))((result, event) => result.flatMap(_ => handler(event)))
-    )
-    Using.resource(ExecutionSession(List(backend), layout = AddressLayout.Host)) { session =>
-      val first  = session.registerAllocation(32).toOption.get
-      val second = session.registerAllocation(32).toOption.get
-      events.set(Vec(
-        Event.PointerRelocation(first, 0L, second, 1L),
-        Event.PointerRelocation(first, 8L, second, 2L),
-        Event.PointerRelocation(second, 0L, first, 3L),
-        Event.PointerRelocation(first, 0L, first, 4L)
-      ))
-      val program    = session.load(encoding, Vec[Byte](1)).toOption.get
-      val completion = session.launch(program, task("relocations")).toOption.get
-      assertEquals(session.awaitCompletion(completion), Right(()))
-      assertEquals(
-        session.completionPointerRelocations(id = completion, offset = 0, limit = ExecutionRPC.PageElements),
-        Right(Vec(
-          KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(first), 8L, second, 2L),
-          KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(second), 0L, first, 3L),
-          KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(first), 0L, first, 4L)
-        ))
-      )
-      events.set(Vec.empty)
-      val next = session.launch(program, task("relocations")).toOption.get
-      assertEquals(session.awaitCompletion(next), Right(()))
-      assertEquals(
-        session.completionPointerRelocations(id = next, offset = 0, limit = ExecutionRPC.PageElements),
-        Right(Vec.empty[KernelTask.PointerRelocation])
-      )
     }
   }
 
@@ -2076,7 +1968,7 @@ class ExecutionSessionSuite extends Suite {
           bindings: Vec[DescriptorBinding],
           memory: AddressSpace,
           control: TaskControl
-      )(execute: (AddressSpace, Vec[GraphicsRange], Vec[KernelTask.PointerRelocation]) => Either[Fault, A])
+      )(execute: (AddressSpace, Vec[GraphicsRange]) => Either[Fault, A])
           : Either[Fault, A] = Left(Fault.InvalidRequest("unused"))
       override def execute(
           submission: GraphicsSubmission,

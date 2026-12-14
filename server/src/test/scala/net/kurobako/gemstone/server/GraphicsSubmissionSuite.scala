@@ -198,16 +198,16 @@ class GraphicsSubmissionSuite extends Suite {
         }
         captured += context.memory -> region
         if (standalone) {
-          assert(task.pointerRelocations.isEmpty)
           val bias =
             context.memory.readValue(region, (ImageDescriptor.SamplerWord.MipLodBias * 4L).unsafe, 4).toOption.get
           assertEquals(java.lang.Float.intBitsToFloat(bias.toInt), -0.75f)
         } else {
-          val texels = task.pointerRelocations.find(r =>
-            r.source == KernelTask.RelocationSource.Memory(region) &&
-              r.sourceOffset.raw == ImageDescriptor.Layout.Texels
-          ).get
-          val red = context.memory.readValue(texels.target, 0L, 4).toOption.get.toInt
+          val stored = context.memory.readValue(region, ImageDescriptor.Layout.Texels.toLong.unsafe, 8).toOption.get
+          val texels = context.memory.locate(GuestAddress(stored), 0).toOption.get match {
+            case AddressSpace.Location.Within(id, offset) => id -> offset
+            case other => fail(s"descriptor does not hold an allocation address: $other")
+          }
+          val red = context.memory.readValue(texels._1, texels._2, 4).toOption.get.toInt
           assertEqualsFloat(java.lang.Float.intBitsToFloat(red), 2f / 255f, 0.000001f)
         }
         if (reject) Left(Fault.Backend("consumer rejected execution")) else Right(())

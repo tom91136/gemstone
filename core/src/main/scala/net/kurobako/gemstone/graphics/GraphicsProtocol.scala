@@ -6,7 +6,6 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.given
 import net.kurobako.gemstone.rpc.Wire.*
-import net.kurobako.gemstone.vm.KernelTask.*
 
 /** Immutable execution snapshots. All storage is named by registered allocations and bounded views. Vulkan handles,
   * pointers, dynamic-state selection and render-pass object lifetime stay in the facade.
@@ -157,7 +156,6 @@ object GraphicsProtocol {
       entry: NonEmpty[String],
       interfaces: Vec[ShaderInterface],
       arguments: Vec[Option[GraphicsRange]],
-      relocations: Vec[PointerRelocation],
       pushConstants: Vec[Byte],
       earlyFragmentTests: Boolean,
       fragmentQuads: Boolean,

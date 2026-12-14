@@ -205,10 +205,6 @@ Result<std::vector<DirtyRange>> Client::call(const CompletionDirtyRanges &reques
   return implementation->call<std::vector<DirtyRange>>(operation::CompletionDirtyRanges, request);
 }
 
-Result<std::vector<PointerRelocation>> Client::call(const CompletionPointerRelocations &request) {
-  return implementation->call<std::vector<PointerRelocation>>(operation::CompletionPointerRelocations, request);
-}
-
 Result<PrintText> Client::call(const CompletionPrints &request) {
   return implementation->call<PrintText>(operation::CompletionPrints, request);
 }

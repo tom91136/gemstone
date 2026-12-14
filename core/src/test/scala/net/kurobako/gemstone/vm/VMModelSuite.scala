@@ -23,62 +23,18 @@ class VMModelSuite extends Suite {
     )
   }
 
-  test("kernel task excludes runtime identity and validates relocation sources") {
-    val arguments = Vec[KernelTask.Argument](KernelTask.Argument.Memory(AllocationId(7L), 0L))
-    val valid     = KernelTask.validated(
-      "fill",
-      LaunchGeometry.Dimensions.One,
-      LaunchGeometry.Dimensions.One,
-      arguments,
-      pointerRelocations = Vec(
-        KernelTask.PointerRelocation(
-          KernelTask.RelocationSource.Argument(0),
-          0L,
-          AllocationId(8L),
-          0L
-        )
-      )
-    )
-    assert(valid.isRight)
-
-    val invalid = KernelTask.validated(
-      "fill",
-      LaunchGeometry.Dimensions.One,
-      LaunchGeometry.Dimensions.One,
-      arguments,
-      pointerRelocations = Vec(
-        KernelTask.PointerRelocation(
-          KernelTask.RelocationSource.Argument(1),
-          0L,
-          AllocationId(8L),
-          0L
-        )
-      )
-    )
-    assert(invalid.isLeft)
-    val invalidUpdate = valid.toOption.get.withPointerRelocations(Vec(
-      KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(1), 0L, AllocationId(8L), 0L)
-    ))
-    assert(invalidUpdate.isLeft)
-    assertEquals(valid.toOption.get.withPointerRelocations(Vec.empty), valid)
-  }
-
-  test("argument buffers exclude structured arguments and inferred argument relocations") {
+  test("argument buffers exclude structured arguments") {
     val buffer              = KernelTask.ArgumentBuffer(AllocationId(7L), 0L)
     val structuredArguments = Vec(KernelTask.Argument.Memory(buffer.region, 0L))
-    for {
-      structured <- booleans
-      discover   <- booleans
-    } {
+    for (structured <- booleans) {
       val task = KernelTask.validated(
         kernelName = "fill",
         groupSize = LaunchGeometry.Dimensions.One,
         groupCount = LaunchGeometry.Dimensions.One,
         arguments = if (structured) structuredArguments else Vec.empty,
-        discoverArgumentRelocations = discover,
         argumentBuffer = Some(buffer)
       )
-      assertEquals(task.isRight, !structured && !discover)
+      assertEquals(task.isRight, !structured)
     }
   }
 

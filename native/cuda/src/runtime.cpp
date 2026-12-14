@@ -8110,9 +8110,7 @@ CUresult launchKernel(CUfunction function, unsigned gridX, unsigned gridY, unsig
         .globalOffset = Coordinates{},
         .privateSegmentBytes = {0},
         .groupSegmentBytes = {static_cast<int32_t>(sharedMemoryBytes)},
-        .arguments = std::move(arguments),
-        .pointerRelocations = {},
-        .discoverArgumentRelocations = true};
+        .arguments = std::move(arguments)};
     if (!cluster && required ^ exists([](int size) { return size != 0; }))
       cluster = ClusterShape{static_cast<uint32_t>(std::max(1, required[0])), static_cast<uint32_t>(std::max(1, required[1])),
                              static_cast<uint32_t>(std::max(1, required[2]))};

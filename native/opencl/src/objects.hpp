@@ -95,10 +95,6 @@ struct Allocation {
   uint64_t svmContextIdentity = 0;
   cl_unified_shared_memory_type_intel usmType = CL_MEM_TYPE_UNKNOWN_INTEL;
   _cl_device_id *device = nullptr;
-  // Host-visible buffers can be copied by the SYCL runtime without updating
-  // their host mirror.  Preserve pointer identities discovered by the
-  // relocation scan so copied aggregate arguments remain relocatable.
-  std::map<size_t, std::pair<std::shared_ptr<Allocation>, size_t>> pointerRelocations;
 };
 
 // One lease per enqueued command, released on both execution and dependency failure.

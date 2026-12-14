@@ -310,8 +310,6 @@ object ExecutionRPC {
         privateSegmentBytes: Int >= 0,
         groupSegmentBytes: Int >= 0,
         arguments: Vec[KernelTask.Argument],
-        pointerRelocations: Vec[KernelTask.PointerRelocation],
-        discoverArgumentRelocations: Boolean = false,
         descriptorBindings: Vec[DescriptorBinding] = Vec.empty,
         argumentBuffer: Option[KernelTask.ArgumentBuffer] = None,
         clusterSize: Option[LaunchGeometry.Dimensions] = None,
@@ -324,8 +322,6 @@ object ExecutionRPC {
     // Stable pages of at most MaximumElements records; a short page ends the result.
     case CompletionDirtyRanges(completion: CompletionId, offset: Int >= 0)
         extends Operation[Vec[DirtyRange]]
-    case CompletionPointerRelocations(completion: CompletionId, offset: Int >= 0)
-        extends Operation[Vec[KernelTask.PointerRelocation]]
     case CompletionPrints(completion: CompletionId)
         extends Operation[PrintText]
     case CompletionErrorPrints(completion: CompletionId)

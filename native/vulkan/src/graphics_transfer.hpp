@@ -77,7 +77,6 @@ public:
                               .entry = {stage.entry.value},
                               .interfaces = stage.interfaces,
                               .arguments = {},
-                              .relocations = {},
                               .pushConstants = {},
                               .earlyFragmentTests = stage.earlyFragmentTests,
                               .fragmentQuads = stage.fragmentQuads};

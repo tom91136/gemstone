@@ -4,7 +4,6 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.graphics.GraphicsProtocol.*
 import net.kurobako.gemstone.memory.*
-import net.kurobako.gemstone.vm.KernelTask.*
 import scala.collection.mutable
 
 /** Validate storage and invocation layouts before reserving a completion or touching host memory. */
@@ -92,14 +91,6 @@ private class GraphicsValidation(allocationSize: AllocationId => Option[Long > 0
           "shader location exceeds four components"
         )
       }
-    }
-    value.relocations.foreach { relocation =>
-      relocation.source match {
-        case RelocationSource.Memory(id)  => range(id, relocation.sourceOffset, 8)
-        case RelocationSource.Argument(_) =>
-          throw IllegalArgumentException("graphics descriptor relocations must name allocations")
-      }
-      range(relocation.target, relocation.targetOffset, 0)
     }
   }
 

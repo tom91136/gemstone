@@ -241,13 +241,12 @@ private[gemstone] class DeviceHeap(backing: AddressSpace, base: GuestAddress = G
   override def readValueDeferred(region: AllocationId, offset: Long >= 0, size: Int in 1 ~ 8, since: Long)
       : AddressSpace.ReadResult[Long] = backing.readValueDeferred(region, offset, size, since)
 
-  override def hasNativePointers(region: AllocationId): Boolean = backing.hasNativePointers(region)
-  override def fenceHostMemory(): Either[Fault, Unit]           = backing.fenceHostMemory()
-  override def flushHostWrites(): Either[Fault, Unit]           = backing.flushHostWrites()
-  override def invalidateHostReads(): Unit                      = backing.invalidateHostReads()
-  override def defersHostReads: Boolean                         = backing.defersHostReads
-  override def flushHostReads(): Either[Fault, Unit]            = backing.flushHostReads()
-  override def readStamp: Long                                  = backing.readStamp
+  override def fenceHostMemory(): Either[Fault, Unit] = backing.fenceHostMemory()
+  override def flushHostWrites(): Either[Fault, Unit] = backing.flushHostWrites()
+  override def invalidateHostReads(): Unit            = backing.invalidateHostReads()
+  override def defersHostReads: Boolean               = backing.defersHostReads
+  override def flushHostReads(): Either[Fault, Unit]  = backing.flushHostReads()
+  override def readStamp: Long                        = backing.readStamp
 
   override def prepareReads(ranges: AddressSpace.ReadRanges): Either[Fault, Unit] =
     external(ranges)(backing.prepareReads(_))

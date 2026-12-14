@@ -118,7 +118,7 @@ class DispatchSuite extends Suite {
     assertEquals(rendered(AtomicOperation.FloatMaximum, 16), "Float16.maxNum(zext16(old), zext16(operand))")
   }
 
-  test("kernel arguments resolve memory addresses and apply argument pointer relocations") {
+  test("kernel arguments resolve memory addresses") {
     val base = Map(AllocationId(1L) -> 0x1000L, AllocationId(2L) -> 0x8000L)
     def address(region: AllocationId, offset: Long >= 0): Either[Fault, GuestAddress] =
       base.get(region).map(start => GuestAddress(start + offset)).toRight(Fault.Memory("unknown allocation"))
@@ -130,10 +130,6 @@ class DispatchSuite extends Suite {
         KernelTask.Argument.Scalar(Vec.fill[Byte](12)(0x7f.toByte).unsafe),
         KernelTask.Argument.Memory(AllocationId(1L), 0x10L),
         KernelTask.Argument.Local(64L)
-      ),
-      pointerRelocations = Vec(
-        KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(0), 4L, AllocationId(2L), 8L),
-        KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(AllocationId(1L)), 0L, AllocationId(2L), 0L)
       )
     ).fold(message => fail(message), identity)
     val resolved = KernelArguments.resolve(task, address(_, _)).fold(fault => fail(fault.message), identity)
@@ -143,15 +139,11 @@ class DispatchSuite extends Suite {
         case KernelArguments.Resolved.Local(size)  => List(size.toInt)
       },
       Vec(
-        List(0x7f, 0x7f, 0x7f, 0x7f, 0x08, 0x80, 0, 0, 0, 0, 0, 0),
+        List(0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f, 0x7f),
         List(0x10, 0x10, 0, 0, 0, 0, 0, 0),
         List(64)
       )
     )
-    val overflowing = task.withPointerRelocations(Vec(
-      KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(0), 5L, AllocationId(2L), 0L)
-    )).fold(message => fail(message), identity)
-    assert(KernelArguments.resolve(overflowing, address(_, _)).isLeft)
     val empty = task.withArguments(Vec(
       KernelTask.Argument.Descriptor,
       KernelTask.Argument.Memory(AllocationId(1L), 0L),

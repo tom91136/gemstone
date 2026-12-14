@@ -1,7 +1,6 @@
 package net.kurobako.gemstone.isa.spirv
 
 import fixtures.*
-import java.util.concurrent.atomic.AtomicReference
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
@@ -255,7 +254,7 @@ class ExecutionPointerSuite extends Suite {
     assertEquals(pointers(body, 0L, 0L), ulong(1L))
   }
 
-  test("pointer stores write the address and report an output relocation") {
+  test("pointer stores write the native address") {
     val module = spv"""
       $openCL
       OpEntryPoint Kernel %main "store_pointer"
@@ -274,35 +273,12 @@ class ExecutionPointerSuite extends Suite {
     """
     val memory     = RegionMemory()
     val allocation = memory.allocate(16L)
-    val relocated  = AtomicReference(Option.empty[KernelTask.PointerRelocation])
     val program    = load(module).value
-    val pointers   = task("store_pointer", Vec(buffer(allocation, 8L), buffer(allocation)))
-    val recorded   = execute(
-      program,
-      pointers,
-      memory,
-      handler = {
-        case Event.PointerRelocation(source, sourceOffset, target, targetOffset) =>
-          relocated.set(Some(KernelTask.PointerRelocation(
-            KernelTask.RelocationSource.Memory(source),
-            sourceOffset,
-            target,
-            targetOffset
-          )))
-          Right(())
-        case _ => Right(())
-      }
-    )
-    assertEquals(recorded, Right(()))
+    val pointers   = task("store_pointer", Vec(buffer(allocation, 8L), buffer(allocation, 4L)))
+    assertEquals(execute(program, pointers, memory), Right(()))
     assertEquals(
-      relocated.get(),
-      Some(KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(allocation), 8L, allocation, 0L))
-    )
-    assert(memory.bytes(allocation).slice(8, 16).exists(_ != 0))
-    val failure = Fault.EventHandling("relocation sink closed")
-    assertEquals(
-      execute(program, pointers, RegionMemory(allocation -> 16), handler = _ => Left(failure)),
-      Left(failure)
+      LittleEndian.decode(memory.bytes(allocation), 8, 8),
+      memory.address(allocation, 4L).toOption.get.raw
     )
   }
 
@@ -358,7 +334,7 @@ class ExecutionPointerSuite extends Suite {
   }
 
   for (copy <- Seq("OpCopyMemory %holder %source", "OpCopyMemorySized %holder_bytes %source_bytes %ulong_8"))
-    test(s"${copy.takeWhile(_ != ' ')} relocates a client pointer copied into private storage") {
+    test(s"${copy.takeWhile(_ != ' ')} keeps a pointer copied into private storage") {
       val module = spv"""
         $openCL
         OpEntryPoint Kernel %main "copy_pointer"
@@ -392,12 +368,11 @@ class ExecutionPointerSuite extends Suite {
         OpFunctionEnd
       """
       val memory = RegionMemory()
-      val source = memory.allocate(littleEndian(Seq(0x7f00deadbeefL), 64))
       val target = memory.allocate(littleEndian(Seq(1L, 23L), 32))
+      val source = memory.allocate(LittleEndian.toVec(memory.address(target, 4L).toOption.get.raw, 8))
       val out    = memory.allocate(4L)
-      val moved  = KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(source), 0L, target, 4L)
       assertEquals(
-        run(module, "copy_pointer", memory, Vec(buffer(source), buffer(out)), relocations = Vec(moved)),
+        run(module, "copy_pointer", memory, Vec(buffer(source), buffer(out))),
         Right(())
       )
       assertEquals(word(memory, out, 0), 23L)
@@ -410,7 +385,7 @@ class ExecutionPointerSuite extends Suite {
       ("a copy", "OpCopyMemorySized %slot_bytes %pattern_bytes %ulong_8", 0x1122334455667788L)
     )
   )
-    test(s"$name over a relocated client pointer slot replaces the relocation") {
+    test(s"$name over a pointer slot replaces its bytes") {
       val module = spv"""
         $openCL
         OpEntryPoint Kernel %main "overwrite"
@@ -447,11 +422,9 @@ class ExecutionPointerSuite extends Suite {
       val memory  = RegionMemory()
       val slot    = memory.allocate(littleEndian(Seq(0x7f00deadbeefL), 64))
       val pattern = memory.allocate(littleEndian(Seq(0x1122334455667788L), 64))
-      val target  = memory.allocate(4L)
       val out     = memory.allocate(8L)
-      val client  = KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(slot), 0L, target, 0L)
       assertEquals(
-        run(module, "overwrite", memory, Vec(buffer(slot), buffer(pattern), buffer(out)), relocations = Vec(client)),
+        run(module, "overwrite", memory, Vec(buffer(slot), buffer(pattern), buffer(out))),
         Right(())
       )
       assertEquals(memory.bytes(out), LittleEndian.toVec(expected, 8))

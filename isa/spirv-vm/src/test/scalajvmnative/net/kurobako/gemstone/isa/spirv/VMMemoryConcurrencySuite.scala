@@ -13,7 +13,7 @@ import scala.util.Using
 
 class VMMemoryConcurrencySuite extends Suite {
   private def storage(memory: AddressSpace, globals: Array[Byte]): VMMemory.Storage =
-    VMMemory.Storage(memory, Vec.empty, globals, _ => Right(()))
+    VMMemory.Storage(memory, globals, _ => Right(()))
 
   test("concurrent atomics serialise updates to dispatch-owned global storage") {
     val workers    = 4

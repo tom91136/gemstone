@@ -68,7 +68,6 @@ object GenerateEnvironment {
       "GEMSTONE_OPENCL_COMPILER_EXE"             -> "",
       "GEMSTONE_OPENCL_LLVM_LINK_EXE"            -> "",
       "GEMSTONE_OPENCL_LLVM_SPIRV_EXE"           -> "",
-      "GEMSTONE_OPENCL_SCAN_BUFFER_POINTERS_ON"  -> "",
       "GEMSTONE_PREBUILT_MEMORY_FIXTURES"        -> "",
       "GEMSTONE_PROFILE_NAME"                    -> "",
       "GEMSTONE_RECORD_FILE"                     -> "",

@@ -15,7 +15,7 @@ import scala.collection.mutable
 
 class VMMemorySuite extends Suite {
   private def storage(memory: AddressSpace, globals: Array[Byte] = Array.emptyByteArray): VMMemory.Storage =
-    VMMemory.Storage(memory, Vec.empty, globals, _ => Right(()))
+    VMMemory.Storage(memory, globals, _ => Right(()))
 
   test("guest stores write through and loads observe other writers") {
     val backing          = RegionMemory()

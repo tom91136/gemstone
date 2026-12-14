@@ -61,8 +61,6 @@ class HostMemoryExecutionSuite extends Suite {
       hostBacked: Boolean = false,
       beforeSync: (HostMemorySync, LongMap[Byte]) => Map[Long, Byte] = (_, _) => Map.empty,
       beforeRead: (HostMemoryRange, mutable.LongMap[Byte]) => Map[Long, Byte] = (_, _) => Map.empty,
-      relocations: Vec[KernelTask.PointerRelocation] = Vec.empty,
-      afterCompletion: Vec[KernelTask.PointerRelocation] => Unit = _ => (),
       afterExecution: (ExecutionSession, Map[Long, AllocationId]) => Unit = (_, _) => (),
       memory: MemoryBudget = MemoryBudget.Unlimited
   ) =
@@ -87,8 +85,7 @@ class HostMemoryExecutionSuite extends Suite {
         "probe",
         LaunchGeometry.Dimensions(lanes.unsafe[Int > 0], 1, 1),
         LaunchGeometry.Dimensions.One,
-        arguments,
-        pointerRelocations = relocations
+        arguments
       ).toOption.get
       val completion = service.launch(program, task).toOption.get
       val reads      = mutable.ArrayBuffer.empty[HostMemoryRange]
@@ -160,11 +157,6 @@ class HostMemoryExecutionSuite extends Suite {
       }
       assert(done)
       assertEquals(service.awaitCompletion(completion), Right(()))
-      afterCompletion(service.completionPointerRelocations(
-        id = completion,
-        offset = 0,
-        limit = ExecutionRPC.MaximumElements
-      ).toOption.get)
       afterExecution(service, allocations.toMap)
       assertEquals(service.releaseCompletion(completion), Right(()))
       (reads.toVector, writes.toMap, batches)
@@ -804,12 +796,10 @@ class HostMemoryExecutionSuite extends Suite {
     if (scope == 2) assertEquals(syncs.get, 0) else assert(syncs.get >= 8, s"${syncs.get}")
   }
 
-  for {
-    reload    <- Booleans
-    relocated <- Booleans
-  } test(s"SPIR-V synchronised host pointer replacement stays authoritative, reload=$reload relocated=$relocated") {
-    val reloading = "%reloaded = OpLoad %uint_ptr %slot\n%value = OpLoad %uint %reloaded\nOpStore %output %value"
-    val image     = spirvAssembly.image(s"""
+  for (reload <- Booleans)
+    test(s"SPIR-V synchronised host pointer replacement stays authoritative, reload=$reload") {
+      val reloading = "%reloaded = OpLoad %uint_ptr %slot\n%value = OpLoad %uint %reloaded\nOpStore %output %value"
+      val image     = spirvAssembly.image(s"""
       ${spirvAssembly.openCL}
       OpEntryPoint Kernel %main "probe"
       %void = OpTypeVoid
@@ -830,39 +820,25 @@ class HostMemoryExecutionSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """)
-    val (_, writes, _) = runImage(
-      ProgramEncoding.SPIRVOpenCLCompute,
-      image,
-      1,
-      Vec(
-        KernelTask.Argument.Memory(AllocationId(1), 8L),
-        KernelTask.Argument.Memory(AllocationId(2), 0L),
-        scalar(0x8000)
-      ),
-      bytes(0x1008, 0x4000, 8) ++ bytes(0x4000, 11, 4) ++ bytes(0x5000, 29, 4),
-      List(0x1000L -> Vec.fill(24)(0.toByte), 0x4000L -> encoded(0, 4), 0x5000L -> encoded(0, 4)),
-      hostBacked = true,
-      beforeSync = (_, native) => {
-        assertEquals((0 until 8).map(i => native(0x1008L + i)), encoded(0x4000, 8))
-        bytes(address = 0x1008, value = 0x5000, 8)
-      },
-      relocations = if (relocated)
-        Vec(KernelTask.PointerRelocation(
-          KernelTask.RelocationSource.Memory(AllocationId(1)),
-          8L,
-          AllocationId(2),
-          0L
-        ))
-      else Vec.empty,
-      afterCompletion = values =>
-        assertEquals(
-          values,
-          Vec.empty[KernelTask.PointerRelocation],
-          "native pointer stores must not be replayed after host synchronisation"
-        )
-    )
-    if (reload) assertEquals(writes.filter((address, _) => address >= 0x8000), bytes(address = 0x8000, value = 29, 4))
-  }
+      val (_, writes, _) = runImage(
+        ProgramEncoding.SPIRVOpenCLCompute,
+        image,
+        1,
+        Vec(
+          KernelTask.Argument.Memory(AllocationId(1), 8L),
+          KernelTask.Argument.Memory(AllocationId(2), 0L),
+          scalar(0x8000)
+        ),
+        bytes(0x1008, 0x4000, 8) ++ bytes(0x4000, 11, 4) ++ bytes(0x5000, 29, 4),
+        List(0x1000L -> Vec.fill(24)(0.toByte), 0x4000L -> encoded(0, 4), 0x5000L -> encoded(0, 4)),
+        hostBacked = true,
+        beforeSync = (_, native) => {
+          assertEquals((0 until 8).map(i => native(0x1008L + i)), encoded(0x4000, 8))
+          bytes(address = 0x1008, value = 0x5000, 8)
+        }
+      )
+      if (reload) assertEquals(writes.filter((address, _) => address >= 0x8000), bytes(address = 0x8000, value = 29, 4))
+    }
 
   for (registered <- Booleans)
     test(s"SPIR-V ByVal aggregate preserves native pointer bytes without relocation, registered=$registered") {

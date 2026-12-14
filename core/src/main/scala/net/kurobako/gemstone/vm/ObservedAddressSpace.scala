@@ -45,13 +45,12 @@ private class ObservedAddressSpace(backing: AddressSpace, observer: LaunchObserv
 
   override def firstUnwritten(region: AllocationId, offset: Long >= 0, size: Int >= 0): Long =
     backing.firstUnwritten(region, offset, size)
-  override def hasNativePointers(region: AllocationId): Boolean = backing.hasNativePointers(region)
-  override def fenceHostMemory(): Either[Fault, Unit]           = backing.fenceHostMemory()
-  override def flushHostWrites(): Either[Fault, Unit]           = backing.flushHostWrites()
-  override def invalidateHostReads(): Unit                      = backing.invalidateHostReads()
-  override def defersHostReads: Boolean                         = backing.defersHostReads
-  override def flushHostReads(): Either[Fault, Unit]            = backing.flushHostReads()
-  override def readStamp: Long                                  = backing.readStamp
+  override def fenceHostMemory(): Either[Fault, Unit] = backing.fenceHostMemory()
+  override def flushHostWrites(): Either[Fault, Unit] = backing.flushHostWrites()
+  override def invalidateHostReads(): Unit            = backing.invalidateHostReads()
+  override def defersHostReads: Boolean               = backing.defersHostReads
+  override def flushHostReads(): Either[Fault, Unit]  = backing.flushHostReads()
+  override def readStamp: Long                        = backing.readStamp
 
   override def read(region: AllocationId, offset: Long >= 0, size: Int >= 0): Either[Fault, Vec[Byte]] = {
     within(AccessKind.Read, region, offset, size)

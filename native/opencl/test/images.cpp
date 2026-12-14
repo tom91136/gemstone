@@ -348,11 +348,6 @@ TEST_CASE("OpenCL image and sampler kernel arguments pass bounded descriptor rec
          && std::cmp_equal(record->range->value,
                            descriptor::Layout::LevelTable + descriptor::Layout::LevelBytes + descriptor::Layout::PitchBytes)));
   CHECK((state->range && state->range->value == static_cast<int64_t>(descriptor::SamplerWord::Count) * 4));
-  CHECK((launch.pointerRelocations ^ exists([&](const auto &relocation) {
-           const auto *source = std::get_if<gemstone::execution::RelocationSourceMemory>(&relocation.source);
-           return source && source->region.value == record->region.value
-                  && relocation.sourceOffset.value == static_cast<int64_t>(descriptor::Layout::Texels);
-         })));
   clReleaseSampler(sampler);
   clReleaseMemObject(image);
   clReleaseKernel(kernel);

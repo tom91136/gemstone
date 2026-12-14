@@ -601,12 +601,10 @@ class SampledImageSuite extends Suite {
     val descriptors                     = memory.allocate((combinedAt + CombinedBytes).toLong.refine[Long > 0].value)
     def binding(offset: Int, size: Int) =
       buffer(descriptors, offset.toLong.refine[Long >= 0].value, Some(size.toLong.refine[Long > 0].value))
-    val out         = memory.allocate(16L)
-    val relocations = Vec.from(
-      Seq(writeImage(memory, descriptors, viewAt, view, texels)) ++
-        Option.when(sample.alias)(writeImage(memory, descriptors, storageAt, storage, texels)) ++
-        Option.when(combined)(writeCombined(memory, descriptors, combinedAt, viewAt -> view, sampler))
-    )
+    val out = memory.allocate(16L)
+    writeImage(memory, descriptors, viewAt, view, texels)
+    if (sample.alias) writeImage(memory, descriptors, storageAt, storage, texels)
+    if (combined) writeCombined(memory, descriptors, combinedAt, viewAt -> view, sampler)
     if (!combined) writeSampler(memory, descriptors, samplerAt, sampler)
     val arguments = Vec.from(
       (if (combined) Seq(binding(combinedAt, CombinedBytes))
@@ -760,7 +758,7 @@ class SampledImageSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
-    assertEquals(run(module, "main", memory, arguments, relocations = relocations), Right(()))
+    assertEquals(run(module, "main", memory, arguments), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 4), Vec.from(sample.expected.map(single)))
     assertEquals(memory.bytes(descriptors), before)
     val written =

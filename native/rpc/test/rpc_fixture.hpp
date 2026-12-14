@@ -960,10 +960,6 @@ private:
         const auto begin = std::min(static_cast<size_t>(request.offset.value), dirty.size());
         const auto end = std::min(begin + MaximumElements, dirty.size());
         encodePayload(result, std::vector<DirtyRange>(dirty.data() + begin, dirty.data() + end));
-      } else if (operationTag == operation::CompletionPointerRelocations) {
-        decodePayload<CompletionPointerRelocations>(payload);
-        GEMSTONE_RPC_REQUIRE(completed);
-        encodePayload(result, std::vector<PointerRelocation>{});
       } else if (operationTag == operation::ReadGraphicsStatistics) {
         const auto request = decodePayload<ReadGraphicsStatistics>(payload);
         GEMSTONE_RPC_REQUIRE(completed && active && std::cmp_equal(request.completion.value, completionId));
@@ -1125,7 +1121,6 @@ private:
     }
     if (allocationArguments) {
       GEMSTONE_RPC_REQUIRE(arguments.size() == allocationArguments->size());
-      GEMSTONE_RPC_REQUIRE(request.pointerRelocations.empty());
       std::map<size_t, uint64_t> aliases;
       std::vector<std::pair<uint64_t, uint64_t>> actual;
       for (size_t index = 0; index < arguments.size(); ++index) {

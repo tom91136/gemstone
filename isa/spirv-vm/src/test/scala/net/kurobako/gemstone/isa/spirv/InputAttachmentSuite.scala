@@ -191,13 +191,13 @@ class InputAttachmentSuite extends Suite {
     )
     val size       = view.size.toLong.refine[Long > 0].value
     val descriptor = memory.allocate(size)
-    val relocation = writeImage(memory, descriptor, 0, view, texels)
-    val out        = memory.allocate(40L)
-    val fragCoord  = memory.allocate(Vec.from(
+    writeImage(memory, descriptor, 0, view, texels)
+    val out       = memory.allocate(40L)
+    val fragCoord = memory.allocate(Vec.from(
       Seq(x + .5f, y + .5f, .5f, 1f).flatMap(value => LittleEndian.toVec(single(value), 4))
     ))
     val arguments = Vec(buffer(descriptor, range = Some(size)), buffer(out), buffer(fragCoord))
-    assertEquals(run(module, "main", memory, arguments, relocations = Vec(relocation)), Right(()))
+    assertEquals(run(module, "main", memory, arguments), Right(()))
     val valid = x >= 0 && x < 3 && y >= 0 && y < 2 && sample >= 0 && sample < samples &&
       layer.forall(value => value >= 0 && value < slices)
     val base     = layer.getOrElse(0) * 96 + (y * 3 + x) * 16 + sample * 4 + 1

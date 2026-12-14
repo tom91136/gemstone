@@ -35,15 +35,14 @@ class GraphicsRuntime(
       bindings: Vec[DescriptorBinding],
       memory: AddressSpace,
       control: TaskControl
-  )(execute: (AddressSpace, Vec[GraphicsRange], Vec[KernelTask.PointerRelocation]) => Either[Fault, A])
-      : Either[Fault, A] =
+  )(execute: (AddressSpace, Vec[GraphicsRange]) => Either[Fault, A]): Either[Fault, A] =
     GraphicsAccess.scoped(memory, control) { access =>
       access.prepare(
         bindings.view.flatMap(_.descriptor.image).filter(_.format.compression != GraphicsCompression.None).map(_.memory)
       )
       val images      = ShaderDescriptors(access)
       val descriptors = bindings.map(images.prepare(_))
-      execute(access, descriptors, images.relocations)
+      execute(access, descriptors)
     }
   override def execute(submission: GraphicsSubmission, context: TaskContext): Either[Fault, GraphicsStatistics] =
     GraphicsAccess.scoped(context.memory, context.control) { access =>

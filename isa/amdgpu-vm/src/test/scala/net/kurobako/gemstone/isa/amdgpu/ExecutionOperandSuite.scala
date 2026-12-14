@@ -2315,7 +2315,7 @@ class ExecutionOperandSuite extends Suite {
     assertEquals(atomic(minimum, 0x7fc00000L, floatBits(1.0f).toLong), floatBits(1.0f))
   }
 
-  test("argument pointer relocations patch packed kernel arguments") {
+  test("packed kernel arguments carry native pointer halves") {
     val memory     = RegionMemory()
     val allocation = AllocationId(1L)
     memory.allocate(allocation, 16)
@@ -2326,13 +2326,12 @@ class ExecutionOperandSuite extends Suite {
       Instruction.Store(2, MemoryAddress.Global(0, Some(4), 0), 4, false),
       Instruction.End
     )
-    val task = KernelTask.validated(
+    val pointer = memory.address(allocation, 4L).toOption.get.raw
+    val task    = KernelTask.validated(
       "kernel",
       Dimensions.One,
       Dimensions.One,
-      Vec(KernelTask.Argument.Scalar(Vec.fill[Byte](16)(0).unsafe)),
-      pointerRelocations =
-        Vec(KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(0), 8L, allocation, 4L))
+      Vec(KernelTask.Argument.Scalar((Vec.fill[Byte](8)(0) ++ LittleEndian.toVec(pointer, 8)).unsafe))
     ).value
     assertEquals(runIR(operations, memory, codeKernel(kernargSize = 16, kernelCodeProperties = 0x8), task), Right(()))
     assertEquals(memory.getInt(allocation, 4), 0x5a5a5a5a)

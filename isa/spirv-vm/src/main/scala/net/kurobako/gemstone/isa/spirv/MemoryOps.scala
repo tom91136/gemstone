@@ -531,7 +531,6 @@ private object MemoryOps {
       byValue: Boolean,
       argument: KernelTask.Argument,
       bytes: Array[Byte],
-      relocatedAtZero: Boolean,
       local: Option[Long],
       privateImage: Layout
   ): Either[Fault, VMValue] = program.runtimeType(parameterType) match {
@@ -545,13 +544,6 @@ private object MemoryOps {
               case _                                                                                 => false
             } =>
           Right(pointer(0L))
-        // A ByVal aggregate can contain a pointer in opaque byte-array storage at offset zero.
-        // That relocation belongs inside the private copy, not to the parameter pointer itself.
-        case KernelTask.Argument.Scalar(original)
-            if !byValue && relocatedAtZero &&
-              (program.pointerLeafOffsets(pointee, 0L).toOption.exists(_.isEmpty) ||
-                program.typeSize(pointee) > original.size) =>
-          Right(pointer(LittleEndian.decode(bytes, 0, 8)))
         case KernelTask.Argument.Scalar(original)
             if !byValue && original.size == 8 &&
               (storageClass == StorageClass.CrossWorkgroup || storageClass == StorageClass.Generic) =>

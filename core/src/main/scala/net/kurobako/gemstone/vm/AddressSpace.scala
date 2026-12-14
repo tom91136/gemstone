@@ -159,10 +159,6 @@ trait AddressSpace derives CanEqual {
   def readValueInto(region: AllocationId, offset: Long >= 0, size: Int in 1 ~ 8, into: LongRef): Fault | Null =
     AddressSpace.store(into, readValue(region, offset, size))
 
-  /** Pointer bytes use canonical addresses shared by all dispatches. Relocation metadata must not cache or replay them.
-    */
-  def hasNativePointers(region: AllocationId): Boolean = false
-
   /** A full fence; remote backing owners acknowledge publication before returning. */
   def fenceHostMemory(): Either[Fault, Unit] = flushHostWrites().map(_ => invalidateHostReads())
   def flushHostWrites(): Either[Fault, Unit] = Right(())

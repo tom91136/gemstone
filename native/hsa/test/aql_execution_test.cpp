@@ -259,12 +259,6 @@ TEST_CASE("AQL execution queues dispatch and complete", "[hsa][aql]") {
   REQUIRE(launch.arguments.empty());
   REQUIRE((launch.argumentBuffer && std::cmp_equal(launch.argumentBuffer->region.value, kernargId)
            && launch.argumentBuffer->offset.value == 0));
-  REQUIRE(launch.pointerRelocations.size() == 1);
-  const auto &relocation = launch.pointerRelocations.front();
-  REQUIRE(std::cmp_equal(std::get<gemstone::execution::RelocationSourceMemory>(relocation.source).region.value, kernargId));
-  REQUIRE(relocation.sourceOffset.value == 0);
-  REQUIRE((std::cmp_equal(relocation.target.value, allocationId) && std::cmp_equal(relocation.targetOffset.value, allocation.size())));
-
   const auto dirty = harness.runtime->takeDirtyRanges();
   REQUIRE(dirty.size() == 1);
   REQUIRE((std::cmp_equal(dirty[0].allocation.value, allocationId) && dirty[0].offset.value == 8 && dirty[0].size.value == 4));
@@ -372,16 +366,12 @@ TEST_CASE("AQL kernel layouts come from the service manifest", "[hsa][aql]") {
   std::array<uint8_t, 8> kernarg{};
   const uint64_t pointer = reinterpret_cast<uint64_t>(allocation.data());
   std::memcpy(kernarg.data(), &pointer, sizeof(pointer));
-  const auto allocationId = harness.allocate(allocation.data(), allocation.size());
+  harness.allocate(allocation.data(), allocation.size());
   harness.allocate(kernarg.data(), kernarg.size());
   RocrSignal completion;
   const auto packet = kernelPacket(41, reinterpret_cast<uint64_t>(kernarg.data()), completion.handle());
   REQUIRE(harness.runtime->consume(packet.data()) == PacketResult::Accepted);
   REQUIRE(completion.load() == 0);
-  const auto relocations = harness.fixture.lastLaunch().pointerRelocations;
-  REQUIRE(relocations.size() == 1);
-  REQUIRE((std::cmp_equal(relocations[0].target.value, allocationId) && relocations[0].targetOffset.value == 0));
-
   harness.fixture.kernelMetadata(8, 1, {{.width = 8, .offset = 0, .kind = 3, .containsPointers = 0}});
   const std::array<KernelSymbol, 1> local{{{.object = 43, .name = "local_kernel"}}};
   REQUIRE(!harness.runtime->installCodeObject(Image, local));
@@ -444,7 +434,6 @@ TEST_CASE("AQL OpenMP sentinel preserves ABI without pointer resolution", "[hsa]
   REQUIRE(harness.runtime->consume(packet.data()) == PacketResult::Accepted);
   REQUIRE(completion.load() == 0);
   const auto launch = harness.fixture.lastLaunch();
-  REQUIRE(launch.pointerRelocations.empty());
   REQUIRE((launch.argumentBuffer && std::cmp_equal(launch.argumentBuffer->region.value, kernargId)));
 }
 
@@ -468,7 +457,6 @@ TEST_CASE("AQL pointer kernargs pass device code addresses and unresolved pointe
     REQUIRE(completion.load() == 0);
     REQUIRE(harness.fixture.launches.load() == ++launches);
     const auto launch = harness.fixture.lastLaunch();
-    REQUIRE(launch.pointerRelocations.empty());
     REQUIRE((launch.argumentBuffer && std::cmp_equal(launch.argumentBuffer->region.value, kernargId)));
   }
 }

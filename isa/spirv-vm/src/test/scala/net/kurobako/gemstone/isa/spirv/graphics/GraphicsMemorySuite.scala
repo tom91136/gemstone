@@ -128,7 +128,7 @@ class GraphicsMemorySuite extends Suite {
     val bindings =
       Vec(standalone, DescriptorBinding(1, GraphicsDescriptor.Combined(compressedImage, IdentityComponents, sampler)))
     val result = GraphicsRuntime().withDescriptorBindings(bindings, Backing(80), TaskControl()) {
-      (memory, descriptors, relocations) =>
+      (memory, descriptors) =>
         val plain    = memory.read(descriptors(0).allocation, 0L, descriptors(0).size.toInt.unsafe).value
         val combined = memory.read(
           descriptors(1).allocation,
@@ -151,14 +151,13 @@ class GraphicsMemorySuite extends Suite {
         assertEquals(java.lang.Float.intBitsToFloat(word(SamplerWord.MipLodBias).toInt), -0.75f)
         assertEquals(java.lang.Float.intBitsToFloat(word(SamplerWord.MinLod).toInt), 1.25f)
         assertEquals(java.lang.Float.intBitsToFloat(word(SamplerWord.MaxLod).toInt), 4.5f)
-        assert(!relocations.exists(_.source == KernelTask.RelocationSource.Memory(descriptors(0).allocation)))
         Right((memory, descriptors))
     }.value
     result._2.foreach(range => assert(result._1.read(range.allocation, 0L, 1).isLeft))
     val cancelled = TaskControl()
     cancelled.cancel()
     assertEquals(
-      GraphicsRuntime().withDescriptorBindings(Vec(standalone), Backing(80), cancelled) { (_, _, _) =>
+      GraphicsRuntime().withDescriptorBindings(Vec(standalone), Backing(80), cancelled) { (_, _) =>
         fail("cancelled sampler preparation reached execution")
       },
       Left(Fault.Cancelled)
@@ -211,16 +210,15 @@ class GraphicsMemorySuite extends Suite {
       Right(Set(allocation))
     )
     val result =
-      GraphicsRuntime().withDescriptorBindings(bindings, backing, TaskControl()) { (memory, descriptors, relocations) =>
+      GraphicsRuntime().withDescriptorBindings(bindings, backing, TaskControl()) { (memory, descriptors) =>
         def read(range: GraphicsRange, offset: Long, width: Int in 1 ~ 8): Long =
           memory.readValue(range.allocation, (range.offset.raw + offset).unsafe, width).value
-        def target(range: GraphicsRange, offset: Long): GraphicsRange = {
-          val relocation = relocations.find(r =>
-            r.source == KernelTask.RelocationSource.Memory(range.allocation) &&
-              r.sourceOffset.raw == offset
-          ).get
-          GraphicsRange(relocation.target, relocation.targetOffset, 1L)
-        }
+        def target(range: GraphicsRange, offset: Long): GraphicsRange =
+          memory.locate(GuestAddress(read(range, offset, 8)), 0) match {
+            case Right(AddressSpace.Location.Within(allocation, targetOffset)) =>
+              GraphicsRange(allocation, targetOffset, 1L)
+            case other => fail(s"descriptor $offset does not hold an allocation address: $other")
+          }
         val descriptor = descriptors.head
         assertEquals(target(descriptors(1), 0L).allocation, descriptor.allocation)
         assertEquals(read(descriptors(1), 8L, 8), descriptor.size.raw)
@@ -281,13 +279,13 @@ class GraphicsMemorySuite extends Suite {
     val binding   = compressedBinding
     val cancelled = TaskControl()
     cancelled.cancel()
-    val result = GraphicsRuntime().withDescriptorBindings(Vec(binding), Backing(80), cancelled) { (_, _, _) =>
+    val result = GraphicsRuntime().withDescriptorBindings(Vec(binding), Backing(80), cancelled) { (_, _) =>
       fail("cancelled preparation reached the shader")
     }
     assertEquals(result, Left(Fault.Cancelled))
     val captured = mutable.ArrayBuffer.empty[(AddressSpace, GraphicsRange)]
     val failed   =
-      GraphicsRuntime().withDescriptorBindings(Vec(binding), Backing(80), TaskControl()) { (memory, descriptors, _) =>
+      GraphicsRuntime().withDescriptorBindings(Vec(binding), Backing(80), TaskControl()) { (memory, descriptors) =>
         captured += memory -> descriptors.head
         Left(Fault.Unsupported("test consumer failure"))
       }
@@ -322,26 +320,27 @@ class GraphicsMemorySuite extends Suite {
     val bindings = Vec(image, texels)
     assertEquals(GraphicsRuntime().validateDescriptorBindings(bindings, 2, _ => Some(128)), Right(Set(allocation)))
     val result =
-      GraphicsRuntime().withDescriptorBindings(bindings, backing, TaskControl()) { (memory, descriptors, relocations) =>
+      GraphicsRuntime().withDescriptorBindings(bindings, backing, TaskControl()) { (memory, descriptors) =>
         def readDescriptor(index: Int, offset: Int, width: Int in 1 ~ 8): Long =
           memory.readValue(descriptors(index).allocation, offset.toLong.unsafe, width).value
-        def target(index: Int): KernelTask.PointerRelocation = relocations.find(r =>
-          r.source == KernelTask.RelocationSource.Memory(descriptors(index).allocation) &&
-            r.sourceOffset.raw == ImageDescriptor.Layout.Texels
-        ).get
+        def target(index: Int): GraphicsRange =
+          memory.locate(GuestAddress(readDescriptor(index, ImageDescriptor.Layout.Texels, 8)), 0) match {
+            case Right(AddressSpace.Location.Within(id, offset)) => GraphicsRange(id, offset, 1L)
+            case other => fail(s"descriptor $index does not hold an allocation address: $other")
+          }
         assertEquals(readDescriptor(0, ImageDescriptor.Layout.Samples, 4), 4L)
         assertEquals(readDescriptor(1, ImageDescriptor.Layout.Samples, 4), 0L)
         assertEquals(readDescriptor(0, ImageDescriptor.Layout.TexelBytes, 8), 96L)
         assertEquals(readDescriptor(1, ImageDescriptor.Layout.TexelBytes, 8), 8L)
-        assertEquals(target(0).target, allocation)
-        assertEquals(target(1).target, allocation)
-        assertEquals(target(0).targetOffset.raw, 16L)
-        assertEquals(target(1).targetOffset.raw, 56L)
+        assertEquals(target(0).allocation, allocation)
+        assertEquals(target(1).allocation, allocation)
+        assertEquals(target(0).offset.raw, 16L)
+        assertEquals(target(1).offset.raw, 56L)
         val mip         = readDescriptor(0, ImageDescriptor.Layout.LevelTable + ImageDescriptor.Layout.LevelOffset, 8)
-        val secondLayer = (target(0).targetOffset.raw + mip + 32L).unsafe[Long >= 0]
-        assertEquals(memory.writeValue(target(0).target, secondLayer, 0x12345678L, 4), Right(()))
-        assertEquals(memory.readValue(target(1).target, target(1).targetOffset, 4), Right(0x12345678L))
-        assertEquals(memory.writeValue(target(1).target, 60L, 0x11223344L, 4), Right(()))
+        val secondLayer = (target(0).offset.raw + mip + 32L).unsafe[Long >= 0]
+        assertEquals(memory.writeValue(target(0).allocation, secondLayer, 0x12345678L, 4), Right(()))
+        assertEquals(memory.readValue(target(1).allocation, target(1).offset, 4), Right(0x12345678L))
+        assertEquals(memory.writeValue(target(1).allocation, 60L, 0x11223344L, 4), Right(()))
         Right((memory, descriptors))
       }.value
     result._2.foreach(range => assert(result._1.read(range.allocation, 0L, 1).isLeft))
@@ -391,7 +390,7 @@ class GraphicsMemorySuite extends Suite {
     val bindings = Vec(imageBinding(0, depth), imageBinding(1, stencil))
     assertEquals(GraphicsRuntime().validateDescriptorBindings(bindings, 2, _ => Some(16)), Right(Set(allocation)))
     val result =
-      GraphicsRuntime().withDescriptorBindings(bindings, backing, TaskControl()) { (memory, descriptors, relocations) =>
+      GraphicsRuntime().withDescriptorBindings(bindings, backing, TaskControl()) { (memory, descriptors) =>
         val codes = descriptors.map(range =>
           memory.readValue(range.allocation, ImageDescriptor.Layout.Format.toLong.unsafe, 4).value &
             ImageDescriptor.Flags.FormatMask
@@ -400,8 +399,17 @@ class GraphicsMemorySuite extends Suite {
           codes,
           Vec(ImageDescriptor.Format.D32SfloatS8Depth.toLong, ImageDescriptor.Format.D32SfloatS8Stencil.toLong)
         )
-        assertEquals(relocations.map(_.target), Vec(allocation, allocation))
-        assertEquals(relocations.map(_.targetOffset.raw), Vec(0L, 0L))
+        descriptors.foreach { range =>
+          memory.locate(
+            GuestAddress(memory.readValue(range.allocation, ImageDescriptor.Layout.Texels.toLong.unsafe, 8).value),
+            0
+          ) match {
+            case Right(AddressSpace.Location.Within(id, offset)) =>
+              assertEquals(id, allocation)
+              assertEquals(offset.raw, 0L)
+            case other => fail(s"texel descriptor does not hold an allocation address: $other")
+          }
+        }
         Right(())
       }
     assertEquals(result, Right(()))

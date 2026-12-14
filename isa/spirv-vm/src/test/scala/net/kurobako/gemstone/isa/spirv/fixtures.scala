@@ -36,7 +36,6 @@ private object fixtures extends munit.Assertions {
       arguments: Vec[KernelTask.Argument] = Vec.empty,
       local: Dimensions = Dimensions.One,
       groups: Dimensions = Dimensions.One,
-      relocations: Vec[KernelTask.PointerRelocation] = Vec.empty,
       globalSize: Option[LaunchGeometry.GlobalDimensions] = None,
       globalOffset: LaunchGeometry.Coordinates = LaunchGeometry.Coordinates.origin
   )(using Location): KernelTask = KernelTask.validated(
@@ -45,7 +44,6 @@ private object fixtures extends munit.Assertions {
     groups,
     arguments,
     globalSize = globalSize,
-    pointerRelocations = relocations,
     globalOffset = globalOffset
   ).value
 
@@ -64,10 +62,9 @@ private object fixtures extends munit.Assertions {
       memory: AddressSpace,
       arguments: Vec[KernelTask.Argument] = Vec.empty,
       local: Dimensions = Dimensions.One,
-      groups: Dimensions = Dimensions.One,
-      relocations: Vec[KernelTask.PointerRelocation] = Vec.empty
+      groups: Dimensions = Dimensions.One
   )(using Location): Either[Fault, Unit] =
-    load(module).flatMap(execute(_, task(entry, arguments, local, groups, relocations), memory))
+    load(module).flatMap(execute(_, task(entry, arguments, local, groups), memory))
 
   def buffer(region: AllocationId, offset: Long >= 0 = 0L, range: Option[Long > 0] = None): KernelTask.Argument =
     KernelTask.Argument.Memory(region, offset, range)
@@ -177,7 +174,7 @@ private object fixtures extends munit.Assertions {
       rowPitch.fold(0)(_ => ImageDescriptor.Layout.PitchBytes)
   }
 
-  /** Writes `view` and returns the relocation that points its texel pointer at `texels`. */
+  /** Writes `view` and points its texel pointer at `texels`. */
   def writeImage(
       memory: RegionMemory,
       region: AllocationId,
@@ -185,7 +182,7 @@ private object fixtures extends munit.Assertions {
       view: ImageView,
       texels: AllocationId,
       texelOffset: Long >= 0 = 0L
-  ): KernelTask.PointerRelocation = {
+  ): Unit = {
     import ImageDescriptor.*
     val bytes                                                    = memory.array(region)
     def put(at: Int, value: Long, width: Int in 0 ~ 8 = 4): Unit = LittleEndian.write(value, bytes, offset + at, width)
@@ -197,6 +194,7 @@ private object fixtures extends munit.Assertions {
       view.format.toLong | Flags.LevelTable | (if (view.volume) Flags.Volume else 0L) |
         (if (view.swizzle.nonEmpty) Flags.Swizzle else 0L) | (if (view.rowPitch.nonEmpty) Flags.Pitched else 0L)
     )
+    put(Layout.Texels, memory.address(texels, texelOffset).toOption.get.raw, 8)
     put(Layout.TexelBytes, view.texelBytes, 8)
     put(Layout.Levels, view.levels.size.toLong)
     put(Layout.Samples, if (view.samples == 1) 0L else view.samples.toLong)
@@ -209,15 +207,9 @@ private object fixtures extends munit.Assertions {
     val table = Layout.LevelTable + view.levels.size * Layout.LevelBytes
     view.swizzle.foreach(_.zipWithIndex.foreach((component, lane) => put(table + lane * 4, component.toLong)))
     view.rowPitch.foreach(put(table + view.swizzle.fold(0)(_ => Layout.SwizzleBytes), _, 8))
-    KernelTask.PointerRelocation(
-      KernelTask.RelocationSource.Memory(region),
-      (offset + Layout.Texels).toLong.refine[Long >= 0].value,
-      texels,
-      texelOffset
-    )
   }
 
-  /** Writes the descriptor of a tensor with `shape` and byte `strides`, and returns the relocation of its base address.
+  /** Writes the descriptor of a tensor with `shape` and byte `strides`, and its base address.
     */
   def writeTensor(
       memory: RegionMemory,
@@ -227,16 +219,11 @@ private object fixtures extends munit.Assertions {
       strides: Seq[Long],
       data: AllocationId,
       dataOffset: Long >= 0 = 0L
-  ): KernelTask.PointerRelocation = {
+  ): Unit = {
     val bytes = memory.array(region)
+    LittleEndian.write(memory.address(data, dataOffset).toOption.get.raw, bytes, offset, 8)
     (shape ++ strides).zipWithIndex.foreach((value, index) =>
       LittleEndian.write(value, bytes, offset + 8 + index * 8, 8)
-    )
-    KernelTask.PointerRelocation(
-      KernelTask.RelocationSource.Memory(region),
-      offset.toLong.refine[Long >= 0].value,
-      data,
-      dataOffset
     )
   }
 
@@ -279,21 +266,21 @@ private object fixtures extends munit.Assertions {
 
   val CombinedBytes: Int = ImageDescriptor.Layout.InlineHeaderBytes + SamplerBytes
 
-  /** Combined image sampler: a relocated pointer to the image view and its size, then the sampler packet. */
+  /** Combined image sampler: a pointer to the image view and its size, then the sampler packet. */
   def writeCombined(
       memory: RegionMemory,
       region: AllocationId,
       offset: Int,
       view: (Int, ImageView),
       sampler: Sampler
-  ): KernelTask.PointerRelocation = {
+  ): Unit = {
+    LittleEndian.write(
+      memory.address(region, view._1.toLong.refine[Long >= 0].value).toOption.get.raw,
+      memory.array(region),
+      offset,
+      8
+    )
     LittleEndian.write(view._2.size.toLong, memory.array(region), offset + 8, 8)
     writeSampler(memory, region, offset + ImageDescriptor.Layout.InlineHeaderBytes, sampler)
-    KernelTask.PointerRelocation(
-      KernelTask.RelocationSource.Memory(region),
-      offset.toLong.refine[Long >= 0].value,
-      region,
-      view._1.toLong.refine[Long >= 0].value
-    )
   }
 }

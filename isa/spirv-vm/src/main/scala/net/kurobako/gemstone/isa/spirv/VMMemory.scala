@@ -6,7 +6,6 @@ import java.util.concurrent.locks.ReentrantLock
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
-import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.concurrent.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
@@ -173,7 +172,6 @@ private object VMMemory {
   /** Storage and relocation state shared by every workgroup of one dispatch. */
   class Storage(
       val memory: AddressSpace,
-      relocations: Vec[KernelTask.PointerRelocation],
       declaredGlobals: Array[Byte],
       val handler: Event => Either[Fault, Unit],
       payloadCapacity: Int = 0
@@ -200,17 +198,6 @@ private object VMMemory {
     val globals: Array[Byte] = java.util.Arrays.copyOf(declaredGlobals, declaredGlobals.length + payloadCapacity)
 
     val payloads: WorkGraph.Runtime = WorkGraph.Runtime(declaredGlobals.length)
-
-    // Client pointers stored in allocations without native pointer bytes; a pointer store replaces its entry.
-    val pointers: ConcurrentHashMap[(AllocationId, Long), (AllocationId, Long)] = {
-      val table = ConcurrentHashMap[(AllocationId, Long), (AllocationId, Long)]()
-      relocations.foreach {
-        case KernelTask.PointerRelocation(KernelTask.RelocationSource.Memory(source), offset, target, targetOffset) =>
-          val _ = table.put(source -> offset, target -> targetOffset)
-        case _ => ()
-      }
-      table
-    }
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
@@ -492,15 +479,6 @@ private object VMMemory {
     private def outsideBounds(pointer: Pointer, size: Long): Boolean =
       outsideBounds(pointer.address, pointer.bounds, size)
 
-    private def relocation(id: AllocationId, offset: Long): Option[(AllocationId, Long)] =
-      if (shared.pointers.isEmpty || memory.hasNativePointers(id)) None
-      else Option(shared.pointers.get(id -> offset))
-
-    private def addressOf(target: (AllocationId, Long)): Either[Fault, Long] =
-      target._2.refine[Long >= 0]
-        .left.map(_ => Fault.InvalidRequest(s"negative SPIR-V pointer relocation offset ${target._2}"))
-        .flatMap(memory.address(target._1, _)).map(_.raw)
-
     /** Whether `size` bytes at `pointer` lie inside dispatch-owned storage, or the pointer names guest memory. */
     def contains(pointer: Pointer, size: Long): Boolean = {
       val bytes = storage(pointer.address)
@@ -568,8 +546,7 @@ private object VMMemory {
       val address = base.address + offset
       val plain   =
         observer == null && races == null && global == null && init == null && globalInit == null &&
-          invocation.init == null && since == AddressSpace.Now && !memory.defersHostReads &&
-          (size != 8 || shared.pointers.isEmpty)
+          invocation.init == null && since == AddressSpace.Now && !memory.defersHostReads
       plain && {
         if (outsideBounds(address, base.bounds, size.raw)) { registers(slot) = 0L; true }
         else {
@@ -598,10 +575,7 @@ private object VMMemory {
         guest(address, size.widen[Int >= 0], "read through") match {
           case Left(fault)                                     => Left(fault)
           case Right(AddressSpace.Location.Within(id, offset)) =>
-            (if (size == 8) relocation(id, offset) else None) match {
-              case Some(target) => addressOf(target)
-              case None         => memory.readValueDeferred(id, offset, size, since)
-            }
+            memory.readValueDeferred(id, offset, size, since)
           case Right(AddressSpace.Location.Absolute(target)) =>
             memory.readDeferred(
               target,
@@ -628,17 +602,14 @@ private object VMMemory {
       }
     }
 
-    // Image and sampler records are immutable facade metadata, even when their bytes use host backing. Their declared
-    // relocations remain authoritative; ordinary shader pointer loads continue to read live native pointer bits.
+    // Descriptor records hold the addresses of their target memory as ordinary 64-bit words. Image and sampler
+    // records are immutable facade metadata, so a read never needs a relocation table to interpret them.
     def descriptorPointer(record: Pointer, pointee: Int, storageClass: Int): Either[Fault, Option[Pointer]] =
       guest(record.address, 8, "read through").flatMap {
-        case AddressSpace.Location.Within(id, offset) =>
-          if (shared.pointers.isEmpty) Right(None)
-          else
-            Option(shared.pointers.get(id -> offset)) match {
-              case Some(target) => addressOf(target).map(address => Some(Pointer(address, pointee, storageClass)))
-              case None         => Right(None)
-            }
+        case AddressSpace.Location.Within(_, _) =>
+          memory.awaitRead(_ => load(record.address, 8)).map(value =>
+            Option.when(value != 0L)(Pointer(value, pointee, storageClass))
+          )
         case AddressSpace.Location.Absolute(_) => Right(None)
       }
 
@@ -652,7 +623,6 @@ private object VMMemory {
           else if (pointer.address == 0L) Left(nullWrite(pointer))
           else {
             val data = Vec.from(bytes)
-            forgetRelocations(pointer.address, data.nonNegativeSize)
             memory.write(GuestAddress(pointer.address), data)
           }
         }
@@ -677,10 +647,7 @@ private object VMMemory {
           if (at < 0) Left(outOfRange(target, address, size))
           else { LittleEndian.write(value, target, at, size.widen[Int in 0 ~ 8]); AddressSpace.Ready }
         } else if (address == 0L) Left(nullWrite(base))
-        else {
-          forgetRelocations(address, size.widen)
-          memory.writeValue(GuestAddress(address), value, size)
-        }
+        else memory.writeValue(GuestAddress(address), value, size)
       }
     }
 
@@ -693,8 +660,8 @@ private object VMMemory {
       s"cannot write through a null SPIR-V pointer (pointee=%${pointer.pointee}, storage=${pointer.storageClass})"
     )
 
-    /** Stores `source` at `target` and reports the stored pointer when the target allocation has no native pointers.
-      * Private storage also keeps the descriptor metadata that the address bits cannot carry.
+    /** Stores the pointer's address and keeps the descriptor metadata of private copies, which the address bits cannot
+      * carry.
       */
     def writePointer(target: Pointer, source: Pointer): Either[Fault, Unit] =
       writeScalar(target, source.address, 8).flatMap(_ => track(target, source))
@@ -711,20 +678,7 @@ private object VMMemory {
           invocation.pointers -= target.address
         else invocation.pointers.update(target.address, source)
         Right(())
-      } else if (storage(target.address) != null) Right(())
-      else
-        guest(target.address, 8, "write through").flatMap {
-          case AddressSpace.Location.Within(destination, offset) if !memory.hasNativePointers(destination) =>
-            val located =
-              if (storage(source.address) != null || source.address == 0L) None
-              else memory.locate(GuestAddress(source.address), 0).toOption
-            located match {
-              case Some(AddressSpace.Location.Within(allocation, targetOffset)) =>
-                shared.handler(Event.PointerRelocation(destination, offset, allocation, targetOffset))
-              case _ => Right(())
-            }
-          case _ => Right(())
-        }
+      } else Right(())
 
     def readPointer(source: Pointer, pointee: Int, storageClass: Int): AddressSpace.ReadResult[Pointer] =
       readScalar(source, 8).map { address =>
@@ -734,9 +688,7 @@ private object VMMemory {
         described.fold(Pointer(address, pointee, storageClass))(_.copy(pointee = pointee, storageClass = storageClass))
       }
 
-    /** Copies `size` bytes. Pointers keep their private descriptor metadata, and client pointers in allocations without
-      * native pointers arrive relocated.
-      */
+    /** Copies `size` bytes, moving the private descriptor metadata of any pointers the copy covers. */
     def copy(destination: Pointer, origin: Pointer, size: Int >= 0): AddressSpace.ReadResult[Unit] =
       read(origin, size).flatMap(write(destination, _)).flatMap { _ =>
         val span = size.toLong - 8L
@@ -756,40 +708,8 @@ private object VMMemory {
               key >= origin.address && key - origin.address <= span && load(key, 8).contains(pointer.address)
             }.toVector
             described.traverse_ { case (key, pointer) => relocate(moved(key - origin.address), pointer) }
-          } else if (storage(origin.address) != null || origin.address == 0L || shared.pointers.isEmpty) Right(())
-          else
-            memory.locate(GuestAddress(origin.address), size) match {
-              case Right(AddressSpace.Location.Within(id, offset)) if !memory.hasNativePointers(id) =>
-                relocations(id, offset, span).traverse_ { case (at, target) =>
-                  addressOf(target).flatMap(address =>
-                    relocate(moved(at), Pointer(address, 0, StorageClass.CrossWorkgroup))
-                  )
-                }
-              case _ => Right(())
-            }
+          } else Right(())
         }
-      }
-
-    /** Client relocations no longer describe a pointer slot that a plain write overlaps, even in part. */
-    private def forgetRelocations(address: Long, size: Int >= 0): Unit =
-      if (!shared.pointers.isEmpty && size > 0)
-        memory.locate(GuestAddress(address), size) match {
-          case Right(AddressSpace.Location.Within(id, offset)) if !memory.hasNativePointers(id) =>
-            val first = offset.raw - 7L
-            relocations(id, first, size.raw + 6L).foreach { case (at, _) => shared.pointers.remove(id -> (first + at)) }
-          case _ => ()
-        }
-
-    /** Relocated client pointers whose 8 bytes start within `span` bytes of `offset`, keyed by distance from it. */
-    private def relocations(id: AllocationId, offset: Long, span: Long): Vector[(Long, (AllocationId, Long))] =
-      if (span < shared.pointers.size.toLong)
-        Vector.range(0L, span + 1L).flatMap(at => Option(shared.pointers.get(id -> (offset + at))).map(at -> _))
-      else {
-        val found = Vector.newBuilder[(Long, (AllocationId, Long))]
-        shared.pointers.forEach { case ((source, at), target) =>
-          if (source == id && at >= offset && at - offset <= span) found += (at - offset) -> target
-        }
-        found.result()
       }
 
     def atomicReadScalar(pointer: Pointer, size: Int in 1 ~ 8): Either[Fault, Long] = {
@@ -853,7 +773,6 @@ private object VMMemory {
           if (aperture(pointer.address) == GlobalAperture) shared.lock.withLock(modify()) else modify()
         } else
           guest(pointer.address, size.widen[Int >= 0], "atomically access").flatMap { _ =>
-            forgetRelocations(pointer.address, size.widen)
             if (dispatchLocal) memory.atomicModifyLocalValue(GuestAddress(pointer.address), size)(update)
             else memory.atomicModifyValue(GuestAddress(pointer.address), size)(update)
           }

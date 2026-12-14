@@ -139,7 +139,7 @@ inline std::optional<std::string> targetArch() {
 
 /** The first malformed setting shared by every shim; each shim adds the settings only it reads. */
 inline std::optional<std::string> invalid() {
-  for (const char *name : {OpenclScanBufferPointersOn, SystemPagingOn, VulkanValidateAllocatorsOn})
+  for (const char *name : {SystemPagingOn, VulkanValidateAllocatorsOn})
     if (const auto raw = value(name); raw && !boolean(*raw)) return rejected(name, *raw, "one of 1 true on y yes 0 false off n no");
   const std::pair<const char *, uint64_t> integers[] = {{RpcClientId, std::numeric_limits<int64_t>::max()},
                                                         {RpcTimeoutSeconds, TimeoutSecondsMaximum},

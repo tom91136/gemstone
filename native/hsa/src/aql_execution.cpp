@@ -18,7 +18,6 @@
 
 #include "gemstone/environment.hpp"
 #include "gemstone_execution_rpc.hpp"
-#include <gemstone/bytes.hpp>
 #include <gemstone/platform.hpp>
 #include <gemstone/trace.hpp>
 
@@ -287,44 +286,16 @@ std::optional<AqlRuntime::Resolved> AqlRuntime::resolve(uint64_t pointer) {
   return endpoint;
 }
 
-bool AqlRuntime::relocations(const Kernel &kernel, uint64_t kernarg, std::optional<ArgumentBuffer> &buffer,
-                             std::vector<PointerRelocation> &relocations) {
+bool AqlRuntime::kernargBuffer(const Kernel &kernel, uint64_t kernarg, std::optional<ArgumentBuffer> &buffer) {
   if (kernarg == 0) return kernel.layout.kernargSize == 0;
-  {
-    std::scoped_lock const guard(lock);
-    for (const auto &[base, allocation] : allocations)
-      if (kernarg >= base && kernarg - base < allocation.size && kernel.layout.kernargSize <= allocation.size - (kernarg - base)) {
-        buffer =
-            ArgumentBuffer{.region = AllocationId{static_cast<int64_t>(allocation.id)}, .offset = {static_cast<int64_t>(kernarg - base)}};
-        break;
-      }
-  }
-  if (!buffer) return false;
-  const auto *bytes = reinterpret_cast<const uint8_t *>(static_cast<uintptr_t>(kernarg));
-  const auto relocate = [&](uint32_t offset, const Resolved &target) {
-    relocations.push_back({.source = RelocationSourceMemory{buffer->region},
-                           .sourceOffset = {buffer->offset.value + offset},
-                           .target = AllocationId{static_cast<int64_t>(target.id)},
-                           .targetOffset = {static_cast<int64_t>(target.offset)}});
-  };
-  for (const auto &field : kernel.layout.fields) {
-    if (field.kind == ParameterKind::Scalar && field.containsPointers) {
-      // AMDGPU metadata exposes C++ functors as opaque by-value fields.
-      // Naturally aligned words resolving to registered allocations are relocated.
-      for (uint32_t cursor = 0; cursor + sizeof(uint64_t) <= field.size;) {
-        const uint32_t offset = field.offset + cursor;
-        if (offset % alignof(uint64_t) != 0) {
-          ++cursor;
-          continue;
-        }
-        if (const auto target = resolve(readNative<uint64_t>(bytes, offset))) relocate(offset, *target);
-        cursor += sizeof(uint64_t);
-      }
-    } else if (field.kind == ParameterKind::Allocation) {
-      if (const auto target = resolve(readNative<uint64_t>(bytes, field.offset))) relocate(field.offset, *target);
+  std::scoped_lock const guard(lock);
+  for (const auto &[base, allocation] : allocations)
+    if (kernarg >= base && kernarg - base < allocation.size && kernel.layout.kernargSize <= allocation.size - (kernarg - base)) {
+      buffer =
+          ArgumentBuffer{.region = AllocationId{static_cast<int64_t>(allocation.id)}, .offset = {static_cast<int64_t>(kernarg - base)}};
+      break;
     }
-  }
-  return true;
+  return buffer.has_value();
 }
 
 PacketResult AqlRuntime::failPacket(uint64_t completionSignal, PacketFailure failure, std::string message) {
@@ -377,8 +348,7 @@ PacketResult AqlRuntime::dispatch(const AqlPacket &packet, bool cooperative, uin
   const auto found = kernel(work.kernelObject);
   if (!found) return failPacket(packet.completionSignal, PacketFailure::KernelNotInstalled, "kernel object is not installed");
   std::optional<ArgumentBuffer> buffer;
-  std::vector<PointerRelocation> pointerRelocations;
-  if (!relocations(*found, work.kernargAddress, buffer, pointerRelocations))
+  if (!kernargBuffer(*found, work.kernargAddress, buffer))
     return failPacket(packet.completionSignal, PacketFailure::InvalidMemoryReference, "kernarg buffer or allocation pointer is invalid");
   const auto failed = [&](const std::string &detail, PacketFailure failure = PacketFailure::ExecutionFailed) {
     return failPacket(packet.completionSignal, failure, found->name + ": " + detail);
@@ -387,8 +357,8 @@ PacketResult AqlRuntime::dispatch(const AqlPacket &packet, bool cooperative, uin
   const auto &group = work.workgroupSize;
   const auto &grid = work.gridSize;
   if (trace)
-    std::fprintf(stderr, "Gemstone launching AQL kernel=%s grid=%ux%ux%u group=%ux%ux%u relocations=%zu\n", found->name.c_str(), grid[0],
-                 grid[1], grid[2], group[0], group[1], group[2], pointerRelocations.size());
+    std::fprintf(stderr, "Gemstone launching AQL kernel=%s grid=%ux%ux%u group=%ux%ux%u\n", found->name.c_str(), grid[0], grid[1], grid[2],
+                 group[0], group[1], group[2]);
   auto *connection = launchClient();
   if (!connection) return failed("Gemstone execution RPC client is not configured");
   if (systemPaging.load(std::memory_order_relaxed)) {
@@ -420,8 +390,6 @@ PacketResult AqlRuntime::dispatch(const AqlPacket &packet, bool cooperative, uin
       .privateSegmentBytes = {static_cast<int32_t>(work.privateSegmentSize)},
       .groupSegmentBytes = {static_cast<int32_t>(work.groupSegmentSize)},
       .arguments = {},
-      .pointerRelocations = std::move(pointerRelocations),
-      .discoverArgumentRelocations = false,
       .descriptorBindings = {},
       .argumentBuffer = buffer,
       .clusterSize = std::nullopt,

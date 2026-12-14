@@ -244,14 +244,14 @@ class CubeMapSuite extends Suite {
       compareOp = Option.when(sample.compare)(CompareOp.Less),
       maxLod = 1
     )
-    val size        = view.size.toLong.refine[Long > 0].value
-    val image       = memory.allocate(size)
-    val relocation  = writeImage(memory, image, 0, view, texels)
+    val size  = view.size.toLong.refine[Long > 0].value
+    val image = memory.allocate(size)
+    writeImage(memory, image, 0, view, texels)
     val samplerData = memory.allocate(SamplerBytes.toLong.refine[Long > 0].value)
     writeSampler(memory, samplerData, 0, sampler)
     val out       = memory.allocate(36L)
     val arguments = Vec(buffer(image, range = Some(size)), buffer(samplerData), buffer(out))
-    assertEquals(run(module, "main", memory, arguments, relocations = Vec(relocation)), Right(()))
+    assertEquals(run(module, "main", memory, arguments), Right(()))
     val shift    = if (layer.exists(_ >= 1)) 2f else 0f
     val expected = sample.variant match {
       case Variant.Gather(values) => values.map(_ + shift)

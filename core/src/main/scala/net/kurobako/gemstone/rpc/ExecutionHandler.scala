@@ -119,8 +119,6 @@ object ExecutionHandler {
           privateSegmentBytes,
           groupSegmentBytes,
           arguments,
-          pointerRelocations,
-          discoverArgumentRelocations,
           descriptorBindings,
           argumentBuffer,
           clusterSize,
@@ -136,10 +134,8 @@ object ExecutionHandler {
         globalSize = Some(globalSize),
         privateSegmentBytes = privateSegmentBytes,
         groupSegmentBytes = groupSegmentBytes,
-        pointerRelocations = pointerRelocations,
         workDim = workDim,
         globalOffset = globalOffset,
-        discoverArgumentRelocations = discoverArgumentRelocations,
         argumentBuffer = argumentBuffer,
         cluster = clusterSize,
         cooperative = cooperative,
@@ -156,11 +152,6 @@ object ExecutionHandler {
       encode(
         request,
         session.completionDirtyRanges(id = completion, offset = offset, limit = ExecutionRPC.PageElements)
-      )
-    case request @ Operation.CompletionPointerRelocations(completion, offset) =>
-      encode(
-        request,
-        session.completionPointerRelocations(id = completion, offset = offset, limit = ExecutionRPC.PageElements)
       )
     case request @ Operation.CompletionPrints(completion) =>
       encode(request, session.completionPrints(completion).map(PrintText(_)))

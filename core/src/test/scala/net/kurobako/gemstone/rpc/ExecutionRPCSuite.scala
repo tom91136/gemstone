@@ -5,7 +5,6 @@ import net.kurobako.gemstone.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
-import net.kurobako.gemstone.constraint.auto.implication
 import net.kurobako.gemstone.graphics.GraphicsProtocol.*
 import net.kurobako.gemstone.graphics.ShaderMetadata.*
 import net.kurobako.gemstone.graphics.VulkanDevice
@@ -185,13 +184,7 @@ class ExecutionRPCSuite extends Suite {
       arguments = Vec(
         KernelTask.Argument.Memory(region, 0L),
         KernelTask.Argument.Scalar(Vec[Byte](9).unsafe)
-      ),
-      pointerRelocations = Vec(KernelTask.PointerRelocation(
-        source = KernelTask.RelocationSource.Memory(region),
-        sourceOffset = 0L,
-        target = region,
-        targetOffset = 8L
-      ))
+      )
     ),
     Operation.Launch(
       program = program,
@@ -204,13 +197,10 @@ class ExecutionRPCSuite extends Suite {
       privateSegmentBytes = 0,
       groupSegmentBytes = 0,
       arguments = Vec.empty,
-      pointerRelocations = Vec.empty,
       device = 15
     ),
     Operation.QueryCompletion(completion),
     Operation.CompletionDirtyRanges(completion, 0),
-    Operation.CompletionPointerRelocations(completion, 0),
-    Operation.CompletionPointerRelocations(completion, ExecutionRPC.PageElements),
     Operation.CompletionPrints(completion),
     Operation.CompletionErrorPrints(completion),
     Operation.ReleaseCompletion(completion)
@@ -226,15 +216,8 @@ class ExecutionRPCSuite extends Suite {
     }
   }
 
-  test("a launch carries the pointer relocations of a multi-megabyte pointer array") {
-    val relocations = Vec.from((0 until 262144).map { index =>
-      KernelTask.PointerRelocation(
-        source = KernelTask.RelocationSource.Memory(region),
-        sourceOffset = (index.toLong * 8).unsafe[Long >= 0],
-        target = region,
-        targetOffset = (index.toLong * 8 + 160).unsafe[Long >= 0]
-      )
-    })
+  test("a launch carries a multi-megabyte scalar argument") {
+    val bytes                = Vec.fill(2 * 1024 * 1024)(7.toByte)
     val launch: Operation[?] = Operation.Launch(
       program = program,
       kernelName = "kernel",
@@ -245,8 +228,7 @@ class ExecutionRPCSuite extends Suite {
       globalOffset = LaunchGeometry.Coordinates(0, 0, 0),
       privateSegmentBytes = 0,
       groupSegmentBytes = 0,
-      arguments = Vec.empty,
-      pointerRelocations = relocations,
+      arguments = Vec(KernelTask.Argument.Scalar(bytes.unsafe)),
       device = 0
     )
     val (id, payload) =

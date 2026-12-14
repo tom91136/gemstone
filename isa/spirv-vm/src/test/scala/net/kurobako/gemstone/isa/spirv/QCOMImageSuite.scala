@@ -25,13 +25,12 @@ class QCOMImageSuite extends Suite {
       entry: NonEmpty[String],
       memory: AddressSpace,
       arguments: Vec[KernelTask.Argument],
-      relocations: Vec[KernelTask.PointerRelocation],
       strict: Boolean
   ): Outcome = {
     val events = Vector.newBuilder[String]
     val result = execute(
       load(module).value,
-      task(entry, arguments, relocations = relocations),
+      task(entry, arguments),
       memory,
       TaskControl(strict = Option.when(strict)(StrictMonitor(_ => Right(())))),
       handler = {
@@ -44,16 +43,19 @@ class QCOMImageSuite extends Suite {
     Outcome(result, events.result())
   }
 
-  private def image(memory: RegionMemory, format: Int, width: Int, height: Int, contents: Vec[Byte])
-      : (KernelTask.Argument, KernelTask.PointerRelocation) = {
+  private def image(
+      memory: RegionMemory,
+      format: Int,
+      width: Int,
+      height: Int,
+      contents: Vec[Byte]
+  ): KernelTask.Argument = {
     val texels = memory.allocate((width * height * 4).toLong.unsafe[Long > 0])
     contents.zipWithIndex.foreach((value, index) => memory.array(texels)(index) = value)
     val view   = ImageView(format, Vec(ImageLevel(width, height)), (width * height * 4).toLong)
     val record = memory.allocate(view.size.toLong.unsafe[Long > 0])
-    (
-      buffer(record, range = Some(view.size.toLong.unsafe[Long > 0])),
-      writeImage(memory, record, 0, view, texels)
-    )
+    writeImage(memory, record, 0, view, texels)
+    buffer(record, range = Some(view.size.toLong.unsafe[Long > 0]))
   }
 
   test("a box filter averages the texels its box covers") {
@@ -86,10 +88,10 @@ class QCOMImageSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
-    val memory                   = RegionMemory()
-    val texels                   = (0 until 4).map(row => (0 until 4).map(column => row * 10L + column)).flatten
-    val (descriptor, relocation) = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(texels, 32))
-    val state                    = memory.allocate(SamplerBytes.toLong.unsafe[Long > 0])
+    val memory     = RegionMemory()
+    val texels     = (0 until 4).map(row => (0 until 4).map(column => row * 10L + column)).flatten
+    val descriptor = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(texels, 32))
+    val state      = memory.allocate(SamplerBytes.toLong.unsafe[Long > 0])
     writeSampler(memory, state, 0, Sampler(unnormalized = true))
     val out = memory.allocate(16L)
     assertEquals(
@@ -97,8 +99,7 @@ class QCOMImageSuite extends Suite {
         module,
         "box",
         memory,
-        Vec(descriptor, buffer(state, range = Some(SamplerBytes.toLong.unsafe[Long > 0])), buffer(out)),
-        relocations = Vec(relocation)
+        Vec(descriptor, buffer(state, range = Some(SamplerBytes.toLong.unsafe[Long > 0])), buffer(out))
       ),
       Right(())
     )
@@ -141,20 +142,18 @@ class QCOMImageSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
-    val memory                           = RegionMemory()
-    val values                           = (0 until 4).map(row => (0 until 4).map(column => row * 10L + column)).flatten
-    val (target, targetRelocation)       = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values, 32))
-    val (reference, referenceRelocation) =
-      image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values.map(_ + 2), 32))
-    val sadOut = memory.allocate(16L)
-    val ssdOut = memory.allocate(16L)
+    val memory    = RegionMemory()
+    val values    = (0 until 4).map(row => (0 until 4).map(column => row * 10L + column)).flatten
+    val target    = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values, 32))
+    val reference = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values.map(_ + 2), 32))
+    val sadOut    = memory.allocate(16L)
+    val ssdOut    = memory.allocate(16L)
     assertEquals(
       run(
         module,
         "match",
         memory,
-        Vec(target, reference, buffer(sadOut), buffer(ssdOut)),
-        relocations = Vec(targetRelocation, referenceRelocation)
+        Vec(target, reference, buffer(sadOut), buffer(ssdOut))
       ),
       Right(())
     )
@@ -195,17 +194,16 @@ class QCOMImageSuite extends Suite {
       OpReturn
       OpFunctionEnd
     """
-    val memory                           = RegionMemory()
-    val values                           = (0 until 4).map(row => (0 until 4).map(column => row * 10L + column)).flatten
-    val (target, targetRelocation)       = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values, 32))
-    val (reference, referenceRelocation) = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values, 32))
-    val out                              = memory.allocate(16L)
-    def checked(strict: Boolean)         = launch(
+    val memory                   = RegionMemory()
+    val values                   = (0 until 4).map(row => (0 until 4).map(column => row * 10L + column)).flatten
+    val target                   = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values, 32))
+    val reference                = image(memory, ImageFormat.R32ui, 4, 4, littleEndian(values, 32))
+    val out                      = memory.allocate(16L)
+    def checked(strict: Boolean) = launch(
       module,
       "outside",
       memory,
       Vec(target, reference, buffer(out)),
-      Vec(targetRelocation, referenceRelocation),
       strict
     )
     val compatible = checked(strict = false)

@@ -24,7 +24,6 @@
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <unistd.h>
@@ -54,7 +53,6 @@
 #include "client.hpp"
 #include "completion.hpp"
 #include "objects.hpp"
-#include "relocations.hpp"
 #include "spirv_resources.hpp"
 #include "transfer.hpp"
 
@@ -151,11 +149,6 @@ struct SchedulerShutdown {
   }
 } schedulerShutdown;
 
-struct LaunchPerformance {
-  uint64_t relocationScanBytes = 0;
-  uint64_t relocationCount = 0;
-};
-
 // Launches run on their own connections, so the shared client's error can be stale.
 std::mutex lastRemoteErrorMutex;
 std::string lastRemoteError;
@@ -191,13 +184,6 @@ constexpr uint32_t MaxImageArgs = 128;
 constexpr size_t ImageRecordBytes = descriptor::Layout::LevelTable + descriptor::Layout::LevelBytes + descriptor::Layout::PitchBytes;
 constexpr size_t SamplerRecordBytes = static_cast<size_t>(descriptor::SamplerWord::Count) * 4;
 
-AllocationRef findAllocationById(uint64_t id) {
-  std::scoped_lock const lock(allocationsMutex);
-  for (const auto &[_, allocation] : allocations)
-    if (allocation->id == id) return allocation;
-  return {};
-}
-
 bool classifyPointerValueLocked(uintptr_t pointer, uint64_t &allocationId, uint64_t &offset) {
   for (const auto &[base, allocation] : allocations) {
     const auto start = reinterpret_cast<uintptr_t>(base);
@@ -218,61 +204,15 @@ bool classifyPointerValueLocked(uintptr_t pointer, uint64_t &allocationId, uint6
   return false;
 }
 
-AllocationExtents allocationExtentsLocked() {
-  std::vector<AllocationExtents::Extent> extents;
-  extents.reserve(allocations.size());
-  for (const auto &[base, allocation] : allocations) {
-    if (!allocation->id) continue;
-    const auto start = reinterpret_cast<uintptr_t>(base);
-    extents.push_back({.base = start, .end = start + allocation->size, .id = *allocation->id});
-  }
-  return AllocationExtents(std::move(extents));
-}
-
-std::vector<PointerRelocation> collectPointerRelocations(const KernelLaunch &kernel, LaunchPerformance &performance) {
-  std::vector<PointerRelocation> result;
-  if (kernel.indirect) {
-    std::scoped_lock const lock(allocationsMutex);
-    const auto extents = allocationExtentsLocked();
-    if (!extents.empty()) {
-      for (const auto &[base, source] : allocations) {
-        if (source->type != ZE_MEMORY_TYPE_DEVICE || !source->id || source->size < sizeof(uintptr_t)) continue;
-        performance.relocationScanBytes += source->size;
-        scanPointers(base, source->size, [&](size_t offset, uint64_t pointer) {
-          if (pointer < extents.low() || pointer > extents.high()) return;
-          uint64_t targetId = 0;
-          uint64_t targetOffset = 0;
-          if (extents.classify(pointer, targetId, targetOffset))
-            result.push_back({.source = RelocationSourceMemory{AllocationId{static_cast<int64_t>(*source->id)}},
-                              .sourceOffset = LongPositive0{static_cast<int64_t>(offset)},
-                              .target = AllocationId{static_cast<int64_t>(targetId)},
-                              .targetOffset = LongPositive0{static_cast<int64_t>(targetOffset)}});
-        });
-      }
-    }
-  }
-  {
-    std::scoped_lock const lock(allocationsMutex);
-    const auto extents = allocationExtentsLocked();
-    for (size_t argument = 0; argument < kernel.arguments.size(); ++argument) {
-      const auto &input = kernel.arguments[argument];
-      if (input.local || input.bytes.size() < sizeof(uintptr_t)) continue;
-      if (argument < kernel.parameters.size() && !kernel.parameters[argument].containsPointer) continue;
-      performance.relocationScanBytes += input.bytes.size();
-      scanPointers(input.bytes.data(), input.bytes.size(), [&](size_t offset, uint64_t pointer) {
-        if (extents.empty() || pointer < extents.low() || pointer > extents.high()) return;
-        uint64_t targetId = 0;
-        uint64_t targetOffset = 0;
-        if (extents.classify(pointer, targetId, targetOffset))
-          result.push_back({.source = RelocationSourceArgument{IntPositive0{static_cast<int32_t>(argument)}},
-                            .sourceOffset = LongPositive0{static_cast<int64_t>(offset)},
-                            .target = AllocationId{static_cast<int64_t>(targetId)},
-                            .targetOffset = LongPositive0{static_cast<int64_t>(targetOffset)}});
-      });
-    }
-  }
-  performance.relocationCount = result.size();
-  return result;
+std::optional<std::pair<uint64_t, uint64_t>> classifyArgumentPointer(const std::vector<uint8_t> &bytes) {
+  if (bytes.size() != sizeof(uintptr_t)) return std::nullopt;
+  uint64_t pointer = 0;
+  std::memcpy(&pointer, bytes.data(), sizeof(pointer));
+  std::scoped_lock const lock(allocationsMutex);
+  uint64_t targetId = 0;
+  uint64_t targetOffset = 0;
+  if (!classifyPointerValueLocked(pointer, targetId, targetOffset)) return std::nullopt;
+  return std::pair{targetId, targetOffset};
 }
 
 AllocationRef retainAllocation(const void *pointer, size_t size) {
@@ -286,29 +226,12 @@ AllocationRef retainAllocation(const void *pointer, size_t size) {
   return {};
 }
 
-std::vector<AllocationRef> retainKernelAllocations(const Kernel &kernel) {
+std::vector<AllocationRef> retainKernelAllocations() {
   std::scoped_lock const lock(allocationsMutex);
   std::vector<AllocationRef> retained;
-  if (kernel.indirect != 0) {
-    retained.reserve(allocations.size());
-    for (const auto &[_, allocation] : allocations)
-      retained.push_back(allocation);
-    return retained;
-  }
-  std::unordered_set<uint64_t> seen;
-  for (size_t index = 0; index < kernel.arguments.size(); ++index) {
-    const auto &argument = kernel.arguments[index];
-    if (argument.local || argument.bytes.size() < sizeof(uintptr_t)
-        || (index < kernel.parameters.size() && !kernel.parameters[index].containsPointer))
-      continue;
-    scanPointers(argument.bytes.data(), argument.bytes.size(), [&](size_t, uint64_t pointer) {
-      uint64_t allocationId = 0;
-      uint64_t allocationOffset = 0;
-      if (!classifyPointerValueLocked(pointer, allocationId, allocationOffset) || !seen.insert(allocationId).second) return;
-      if (const auto found = allocations ^ find([&](void *, const AllocationRef &entry) { return entry->id == allocationId; }))
-        retained.push_back(found->second);
-    });
-  }
+  retained.reserve(allocations.size());
+  for (const auto &[_, allocation] : allocations)
+    retained.push_back(allocation);
   return retained;
 }
 
@@ -1556,17 +1479,12 @@ ze_result_t ZE_APICALL listResetEvent(ze_command_list_handle_t handle, ze_event_
   });
 }
 
-bool uploadAllocations(Client &client, const KernelLaunch &kernel, const std::vector<PointerRelocation> &relocations,
-                       const std::vector<uint64_t> &moduleGlobals, Error *failure) {
-  std::unordered_set<uint64_t> reachable;
-  if (!kernel.indirect)
-    for (const auto &relocation : relocations)
-      reachable.insert(static_cast<uint64_t>(relocation.target.value));
-  reachable.insert(moduleGlobals.begin(), moduleGlobals.end());
+bool uploadAllocations(Client &client, const KernelLaunch &kernel, const std::vector<uint64_t> &reachable, Error *failure) {
+  std::unordered_set<uint64_t> const named(reachable.begin(), reachable.end());
   std::scoped_lock const lock(allocationsMutex);
   for (const auto &[base, allocation] : allocations) {
     if (allocation->type != ZE_MEMORY_TYPE_DEVICE || !allocation->id) continue;
-    if (!kernel.indirect && !reachable.contains(*allocation->id)) continue;
+    if (!kernel.indirect && !named.contains(*allocation->id)) continue;
     if (!uploadAllocation(client, AllocationId{static_cast<int64_t>(*allocation->id)}, 0, base, allocation->size, MirrorChunkSize, failure))
       return false;
   }
@@ -1615,21 +1533,7 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
   if (const auto enabled = remote.client()->call(EnableHostMemory{}); !enabled)
     return lostStatus(kernel.device, "host memory enable failed: " + enabled.error().detail);
   const auto started = std::chrono::steady_clock::now();
-  LaunchPerformance performance;
-  const auto relocations = collectPointerRelocations(kernel, performance);
-  std::vector<uint64_t> opaqueAllocations;
-  for (const auto &input : kernel.arguments) {
-    if (input.opaque == Kernel::Argument::Opaque::None) continue;
-    if (input.recordId == 0) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-    opaqueAllocations.push_back(input.recordId);
-    if (input.texelsId != 0) opaqueAllocations.push_back(input.texelsId);
-  }
-  gemstone::execution::Error transferFailure;
-  if (!uploadAllocations(*remote.client(), kernel, relocations, opaqueAllocations, &transferFailure)) {
-    recordRemoteError(transferFailure.detail);
-    return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
-  }
-
+  std::vector<uint64_t> reachable;
   std::vector<gemstone::execution::Argument> arguments;
   arguments.reserve(kernel.arguments.size());
   for (size_t index = 0; index < kernel.arguments.size(); ++index) {
@@ -1639,23 +1543,28 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
       continue;
     }
     if (input.opaque != Kernel::Argument::Opaque::None) {
+      if (input.recordId == 0) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
+      reachable.push_back(input.recordId);
+      if (input.texelsId != 0) reachable.push_back(input.texelsId);
       arguments.emplace_back(ArgumentMemory{.region = AllocationId{static_cast<int64_t>(input.recordId)},
                                             .offset = {0},
                                             .range = std::optional<LongPositive>{static_cast<int64_t>(input.recordBytes)}});
       continue;
     }
     const bool pointerAggregate = index < kernel.parameters.size() && kernel.parameters[index].pointerAggregate;
-    const auto directPointer = !pointerAggregate && input.bytes.size() == sizeof(uintptr_t)
-                                   ? relocations ^ find([index](const PointerRelocation &relocation) {
-                                       const auto *source = std::get_if<RelocationSourceArgument>(&relocation.source);
-                                       return source && std::cmp_equal(source->index.value, index) && relocation.sourceOffset.value == 0;
-                                     })
-                                   : std::optional<PointerRelocation>{};
+    const auto directPointer = pointerAggregate ? std::nullopt : classifyArgumentPointer(input.bytes);
     if (directPointer) {
-      arguments.emplace_back(ArgumentMemory{.region = directPointer->target, .offset = directPointer->targetOffset});
+      reachable.push_back(directPointer->first);
+      arguments.emplace_back(ArgumentMemory{.region = AllocationId{static_cast<int64_t>(directPointer->first)},
+                                            .offset = {static_cast<int64_t>(directPointer->second)}});
     } else {
       arguments.emplace_back(ArgumentScalar{input.bytes});
     }
+  }
+  gemstone::execution::Error transferFailure;
+  if (!uploadAllocations(*remote.client(), kernel, reachable, &transferFailure)) {
+    recordRemoteError(transferFailure.detail);
+    return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
   }
 
   const Dimensions groupSize{
@@ -1672,21 +1581,6 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
     return ZE_RESULT_ERROR_INVALID_GROUP_SIZE_DIMENSION;
   const GlobalDimensions globalSize{
       .x = {static_cast<int64_t>(globalX)}, .y = {static_cast<int64_t>(globalY)}, .z = {static_cast<int64_t>(globalZ)}};
-  auto launchRelocations = relocations ^ filter([&](const PointerRelocation &relocation) {
-                             const auto *source = std::get_if<RelocationSourceArgument>(&relocation.source);
-                             const bool directPointer = source && relocation.sourceOffset.value == 0
-                                                        && static_cast<size_t>(source->index.value) < kernel.arguments.size()
-                                                        && (static_cast<size_t>(source->index.value) >= kernel.parameters.size()
-                                                            || !kernel.parameters[source->index.value].pointerAggregate)
-                                                        && kernel.arguments[source->index.value].bytes.size() == sizeof(uintptr_t);
-                             return !directPointer;
-                           });
-  for (const auto &input : kernel.arguments)
-    if (input.opaque == Kernel::Argument::Opaque::Image)
-      launchRelocations.push_back({.source = RelocationSourceMemory{AllocationId{static_cast<int64_t>(input.recordId)}},
-                                   .sourceOffset = LongPositive0{static_cast<int64_t>(descriptor::Layout::Texels)},
-                                   .target = AllocationId{static_cast<int64_t>(input.texelsId)},
-                                   .targetOffset = LongPositive0{0}});
   const Coordinates offset{.x = {static_cast<int32_t>(kernel.offsetX)},
                            .y = {static_cast<int32_t>(kernel.offsetY)},
                            .z = {static_cast<int32_t>(kernel.offsetZ)}};
@@ -1705,7 +1599,6 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
                                                                       .privateSegmentBytes = {0},
                                                                       .groupSegmentBytes = {0},
                                                                       .arguments = std::move(arguments),
-                                                                      .pointerRelocations = std::move(launchRelocations),
                                                                       .device = {static_cast<int32_t>(deviceOrdinal(kernel.device))}},
                                                                result, completionError, [&] { rpcLock.unlock(); });
   if (!rpcLock.owns_lock()) rpcLock.lock();
@@ -1713,29 +1606,13 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
     recordRemoteError(completionError);
     return reportStatus(kernel.device, launchStatus(result.failure));
   }
-  {
-    std::string relocationError;
-    const bool applied = applyPointerRelocations(
-        result.pointerRelocations,
-        [](uint64_t id) -> RelocationTarget {
-          const auto allocation = findAllocationById(id);
-          return allocation ? RelocationTarget{.base = allocation->base, .size = allocation->size} : RelocationTarget{};
-        },
-        [](uint64_t, uint64_t, uint64_t, uint64_t) {}, relocationError);
-    if (!applied) {
-      recordRemoteError(relocationError);
-      return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
-    }
-  }
   if (!copyBackDirtyRanges(*remote.client(), result.dirtyRanges, &transferFailure)) {
     recordRemoteError(transferFailure.detail);
     return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
   }
   if (gemstone::traceEnabled("perf")) {
     const auto elapsed = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count();
-    std::fprintf(stderr, "Gemstone Level Zero perf: kernel=%s scan=%llu relocations=%llu elapsed_us=%lld\n", kernel.name.c_str(),
-                 static_cast<unsigned long long>(performance.relocationScanBytes),
-                 static_cast<unsigned long long>(performance.relocationCount), static_cast<long long>(elapsed));
+    std::fprintf(stderr, "Gemstone Level Zero perf: kernel=%s elapsed_us=%lld\n", kernel.name.c_str(), static_cast<long long>(elapsed));
   }
   return ZE_RESULT_SUCCESS;
 }
@@ -1783,7 +1660,7 @@ KernelLaunch snapshotLaunch(Kernel *kernel) {
                              .indirect = kernel->indirect != 0,
                              .arguments = kernel->arguments,
                              .parameters = kernel->parameters,
-                             .allocations = retainKernelAllocations(*kernel)};
+                             .allocations = retainKernelAllocations()};
   resolveOpaqueArguments(launch);
   return launch;
 }

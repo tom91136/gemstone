@@ -49,8 +49,7 @@ TEST_CASE("Completion collection retrieves every bounded metadata page", "[rpc]"
                             .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
                             .privateSegmentBytes = {0},
                             .groupSegmentBytes = {0},
-                            .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}},
-                            .pointerRelocations = {}});
+                            .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}}});
     REQUIRE(completion);
     CompletionResult result;
     std::string error;
@@ -77,7 +76,6 @@ TEST_CASE("Completion collection retrieves every bounded metadata page", "[rpc]"
       REQUIRE(range.offset.value == static_cast<int64_t>(index) * 4);
       REQUIRE(range.size.value == 4);
     }
-    REQUIRE(result.pointerRelocations.empty());
     REQUIRE(client->call(ReleaseAllocation{allocation.value()}));
     REQUIRE(client->call(UnloadProgram{program.value()}));
     fixture.check();
@@ -105,8 +103,7 @@ TEST_CASE("Completion prints reach the process stdout descriptor before collecti
                           .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
                           .privateSegmentBytes = {0},
                           .groupSegmentBytes = {0},
-                          .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}},
-                          .pointerRelocations = {}});
+                          .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}}});
   REQUIRE(completion);
 
   gemstone_test::StandardOutputCapture capture;
@@ -153,8 +150,7 @@ TEST_CASE("Failures carry the kind the service reported", "[rpc]") {
                           .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
                           .privateSegmentBytes = {0},
                           .groupSegmentBytes = {0},
-                          .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}},
-                          .pointerRelocations = {}});
+                          .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}}});
   REQUIRE(completion);
   fixture.failNextCompletion(kind);
   CompletionResult result;
@@ -188,8 +184,7 @@ TEST_CASE("Launches keep one connection per thread and process and replace a bro
                .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
                .privateSegmentBytes = {0},
                .groupSegmentBytes = {0},
-               .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}},
-               .pointerRelocations = {}},
+               .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}}},
         result, error);
   };
   const unsigned before = fixture.accepted;

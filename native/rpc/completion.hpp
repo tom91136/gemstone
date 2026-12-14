@@ -11,7 +11,6 @@ namespace gemstone::execution {
 
 struct CompletionResult {
   std::vector<DirtyRange> dirtyRanges;
-  std::vector<PointerRelocation> pointerRelocations;
   /** What the service reported for a failed dispatch; `Transport` when the failure did not come from it. */
   FailureKind failure = FailureKind::Transport;
 };

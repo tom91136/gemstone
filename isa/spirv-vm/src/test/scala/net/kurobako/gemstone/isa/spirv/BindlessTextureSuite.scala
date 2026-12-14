@@ -20,8 +20,7 @@ class BindlessTextureSuite extends Suite {
   private case class Image(
       record: AllocationId,
       texels: AllocationId,
-      view: ImageView,
-      relocation: KernelTask.PointerRelocation
+      view: ImageView
   ) {
     def argument: KernelTask.Argument = buffer(record, range = Some(view.size.toLong.unsafe[Long > 0]))
   }
@@ -38,7 +37,8 @@ class BindlessTextureSuite extends Suite {
     contents.zipWithIndex.foreach((value, index) => memory.array(texels)(index) = value)
     val view   = ImageView(format, Vec(ImageLevel(width, height)), (width * height * texelBytes).toLong)
     val record = memory.allocate(view.size.toLong.unsafe[Long > 0])
-    Image(record, texels, view, writeImage(memory, record, 0, view, texels))
+    writeImage(memory, record, 0, view, texels)
+    Image(record, texels, view)
   }
 
   private val headerTypes =
@@ -97,8 +97,7 @@ class BindlessTextureSuite extends Suite {
           buffer(state, range = Some(SamplerBytes.toLong.unsafe[Long > 0])),
           buffer(out),
           buffer(handles)
-        ),
-        relocations = Vec(source.relocation)
+        )
       ),
       Right(())
     )
@@ -140,10 +139,10 @@ class BindlessTextureSuite extends Suite {
     val combinedAt  = 256
     val descriptors =
       memory.allocate((combinedAt + CombinedBytes).toLong.unsafe[Long > 0])
-    val view     = writeImage(memory, descriptors, viewAt, source.view, source.texels)
-    val combined = writeCombined(memory, descriptors, combinedAt, viewAt -> source.view, Sampler())
-    val out      = memory.allocate(16L)
-    val handles  = memory.allocate(8L)
+    writeImage(memory, descriptors, viewAt, source.view, source.texels)
+    writeCombined(memory, descriptors, combinedAt, viewAt -> source.view, Sampler())
+    val out     = memory.allocate(16L)
+    val handles = memory.allocate(8L)
     assertEquals(
       run(
         module,
@@ -157,8 +156,7 @@ class BindlessTextureSuite extends Suite {
           ),
           buffer(out),
           buffer(handles)
-        ),
-        relocations = Vec(view, combined)
+        )
       ),
       Right(())
     )
@@ -232,8 +230,7 @@ class BindlessTextureSuite extends Suite {
         module,
         "split",
         memory,
-        Vec(source.argument, buffer(out), buffer(handles)),
-        relocations = Vec(source.relocation)
+        Vec(source.argument, buffer(out), buffer(handles))
       ),
       Right(())
     )

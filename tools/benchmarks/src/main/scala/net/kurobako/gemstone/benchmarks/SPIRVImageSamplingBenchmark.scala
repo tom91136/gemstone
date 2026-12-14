@@ -41,8 +41,8 @@ object SPIRVImageSamplingBenchmark {
       memory.putInt(colour, index * 4, java.lang.Float.floatToRawIntBits(value))
       memory.putInt(depth, index * 4, java.lang.Float.floatToRawIntBits(value))
     }
-    val colourView = writeView(memory, descriptors, ColourView, colour)
-    val depthView  = writeView(memory, descriptors, DepthView, depth)
+    writeView(memory, descriptors, ColourView, colour)
+    writeView(memory, descriptors, DepthView, depth)
     writeSampler(memory, descriptors, ColourSampler, ImageDescriptor.Filter.Linear, None)
     writeSampler(
       memory,
@@ -63,8 +63,7 @@ object SPIRVImageSamplingBenchmark {
         binding(DepthView, ViewBytes),
         binding(DepthSampler, SamplerBytes),
         KernelTask.Argument.Memory(output, 0L)
-      ),
-      pointerRelocations = Vec(colourView, depthView)
+      )
     ).fold(error => throw IllegalArgumentException(error), identity)
     val program =
       ISA.encode(module(options.rounds)).left.map(error => Fault.InvalidRequest(error.message))
@@ -93,7 +92,7 @@ object SPIRVImageSamplingBenchmark {
       region: AllocationId,
       offset: Int,
       texels: AllocationId
-  ): KernelTask.PointerRelocation = {
+  ): Unit = {
     import ImageDescriptor.*
     def put(at: Int, value: Int): Unit = memory.putInt(region, offset + at, value)
     put(Layout.Width, Extent)
@@ -101,15 +100,10 @@ object SPIRVImageSamplingBenchmark {
     put(Layout.Slices, 1)
     put(Layout.Format, (ImageFormat.R32f | Flags.LevelTable).toInt)
     memory.putLong(region, offset + Layout.TexelBytes, TexelBytes.toLong)
+    memory.putLong(region, offset + Layout.Texels, memory.base(texels).raw)
     put(Layout.Levels, 1)
     put(Layout.LevelTable + Layout.LevelWidth, Extent)
     put(Layout.LevelTable + Layout.LevelHeight, Extent)
-    KernelTask.PointerRelocation(
-      KernelTask.RelocationSource.Memory(region),
-      (offset + Layout.Texels).toLong.unsafe[Long >= 0],
-      texels,
-      0L
-    )
   }
 
   private def writeSampler(

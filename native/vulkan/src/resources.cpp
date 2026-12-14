@@ -348,8 +348,6 @@ bool apply(const Execution &execution, const recorded::Dispatch &dispatch) {
                                           .privateSegmentBytes = {0},
                                           .groupSegmentBytes = {0},
                                           .arguments = std::move(arguments),
-                                          .pointerRelocations = {},
-                                          .discoverArgumentRelocations = false,
                                           .descriptorBindings = std::move(bound->descriptorBindings),
                                           .device = {static_cast<int32_t>(submission.device())}});
   if (!launched) {

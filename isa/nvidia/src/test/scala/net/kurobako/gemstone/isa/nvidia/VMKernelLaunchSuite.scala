@@ -21,16 +21,12 @@ class VMKernelLaunchSuite extends Suite {
       "SASS"
     )
 
-  private def task(
-      arguments: Vec[KernelTask.Argument],
-      relocations: Vec[KernelTask.PointerRelocation]
-  ): KernelTask =
+  private def task(arguments: Vec[KernelTask.Argument]): KernelTask =
     KernelTask.validated(
       "launch_test",
       LaunchGeometry.Dimensions.One,
       LaunchGeometry.Dimensions.One,
-      arguments,
-      pointerRelocations = relocations
+      arguments
     ).fold(message => fail(message.raw), identity)
 
   private def load(destination: Int, offset: Long, width: ScalarBitWidth): Instruction =
@@ -48,13 +44,12 @@ class VMKernelLaunchSuite extends Suite {
   private def run(
       executable: Kernel,
       arguments: Vec[KernelTask.Argument],
-      relocations: Vec[KernelTask.PointerRelocation],
       memory: RegionMemory
   ): Either[Fault, Unit] =
     VMKernelLaunch.execute(
       executable,
       KernelLaunch(
-        task(arguments, relocations),
+        task(arguments),
         TaskContext(memory, TaskControl(), _ => Right(())),
         Workgroups.Sequential
       )
@@ -73,12 +68,12 @@ class VMKernelLaunchSuite extends Suite {
     val memory = RegionMemory()
     val output = memory.allocate(4L)
     val scalar = KernelTask.Argument.Scalar(LittleEndian.toVec(0x12345678L, 4).unsafe)
-    val result = run(program, Vec(scalar, KernelTask.Argument.Memory(output, 0L)), Vec.empty, memory)
+    val result = run(program, Vec(scalar, KernelTask.Argument.Memory(output, 0L)), memory)
     assertEquals(result, Right(()))
     assertEquals(memory.getInt(output, 0), 0x12345678)
   }
 
-  test("shared launch applies valid argument relocation and rejects a relocation past the scalar") {
+  test("shared launch binds pointer arguments") {
     val program = kernel(
       Vec(
         KernelParameter("pointer", 0, 8, pointer = true),
@@ -94,28 +89,17 @@ class VMKernelLaunchSuite extends Suite {
         Instruction.Return
       )
     )
-    val memory          = RegionMemory()
-    val target          = memory.allocate(8L)
-    val output          = memory.allocate(8L)
-    val pointer         = KernelTask.Argument.Scalar(LittleEndian.toVec(0L, 8).unsafe)
-    val value           = KernelTask.Argument.Scalar(LittleEndian.toVec(0x76543210L, 4).unsafe)
-    val out             = KernelTask.Argument.Memory(output, 0L)
-    val validRelocation = Vec(KernelTask.PointerRelocation(
-      KernelTask.RelocationSource.Argument(0),
-      0L,
-      target,
-      4L
-    ))
-    assertEquals(run(program, Vec(pointer, value, out), validRelocation, memory), Right(()))
+    val memory  = RegionMemory()
+    val target  = memory.allocate(8L)
+    val output  = memory.allocate(8L)
+    val pointer = KernelTask.Argument.Scalar(
+      LittleEndian.toVec(memory.address(target, 4L).toOption.get.raw, 8).unsafe
+    )
+    val value = KernelTask.Argument.Scalar(LittleEndian.toVec(0x76543210L, 4).unsafe)
+    val out   = KernelTask.Argument.Memory(output, 0L)
+    assertEquals(run(program, Vec(pointer, value, out), memory), Right(()))
     assertEquals(Vec(memory.getInt(target, 0), memory.getInt(target, 4)), Vec(0, 0x76543210))
     assertEquals(memory.readValue(output, 0L, 8: Int in 1 ~ 8), memory.address(target, 4L).map(_.raw))
-
-    val invalidRelocation = validRelocation.map(_.copy(sourceOffset = 4L))
-    val failure           = run(program, Vec(pointer, value, out), invalidRelocation, memory)
-    assert(failure.left.exists {
-      case Fault.InvalidRequest(message) => message.raw.contains("pointer relocation exceeds kernel argument 0")
-      case _                             => false
-    })
   }
 
   test("a cooperative launch may also name a cluster shape") {
@@ -146,19 +130,19 @@ class VMKernelLaunchSuite extends Suite {
     val region = memory.allocate(8L)
     val scalar = KernelTask.Argument.Scalar(LittleEndian.toVec(0L, 8).unsafe)
 
-    val missing = run(scalarProgram, Vec.empty, Vec.empty, memory)
+    val missing = run(scalarProgram, Vec.empty, memory)
     assert(missing.left.exists {
       case Fault.InvalidRequest(message) => message.raw.contains("expects 1 arguments, found 0")
       case _                             => false
     })
 
-    val wrongScalarWidth = run(scalarProgram, Vec(scalar), Vec.empty, memory)
+    val wrongScalarWidth = run(scalarProgram, Vec(scalar), memory)
     assert(wrongScalarWidth.left.exists {
       case Fault.InvalidRequest(message) => message.raw.contains("expects 4 bytes, found 8")
       case _                             => false
     })
 
-    val wrongMemoryWidth = run(scalarProgram, Vec(KernelTask.Argument.Memory(region, 0L)), Vec.empty, memory)
+    val wrongMemoryWidth = run(scalarProgram, Vec(KernelTask.Argument.Memory(region, 0L)), memory)
     assert(wrongMemoryWidth.left.exists {
       case Fault.InvalidRequest(message) => message.raw.contains("requires an eight-byte SASS parameter")
       case _                             => false
@@ -167,7 +151,6 @@ class VMKernelLaunchSuite extends Suite {
     val unsupportedLocal = run(
       localProgram,
       Vec(KernelTask.Argument.Local(8L)),
-      Vec.empty,
       memory
     )
     assert(unsupportedLocal.left.exists {

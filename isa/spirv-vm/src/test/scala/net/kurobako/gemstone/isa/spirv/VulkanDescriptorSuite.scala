@@ -346,9 +346,9 @@ class VulkanDescriptorSuite extends Suite {
       val size       = view.size.toLong.refine[Long > 0].value
       val descriptor = memory.allocate(size)
       val texels     = memory.allocate(8L)
-      val relocation = writeImage(memory, descriptor, 0, view, texels)
-      val result     =
-        run(module, "main", memory, Vec(buffer(descriptor, range = Some(size))), relocations = Vec(relocation))
+      writeImage(memory, descriptor, 0, view, texels)
+      val result =
+        run(module, "main", memory, Vec(buffer(descriptor, range = Some(size))))
       assert(result.leftValue.message.contains("has no texel"), result)
       assert(memory.bytes(texels).forall(_ == 0))
     }
@@ -443,9 +443,9 @@ class VulkanDescriptorSuite extends Suite {
     val descriptor = memory.allocate(size)
     val texels     = memory.allocate(view.texelBytes.max(8L).refine[Long > 0].value)
     val out        = memory.allocate(16L)
-    val relocation = writeImage(memory, descriptor, 0, view, texels)
-    val arguments  = Vec(buffer(descriptor, range = Some(size)), buffer(descriptor, range = Some(size)), buffer(out))
-    (run(aliasedStorageImages, "main", memory, arguments, relocations = Vec(relocation)), memory, texels, out)
+    writeImage(memory, descriptor, 0, view, texels)
+    val arguments = Vec(buffer(descriptor, range = Some(size)), buffer(descriptor, range = Some(size)), buffer(out))
+    (run(aliasedStorageImages, "main", memory, arguments), memory, texels, out)
   }
 
   test("storage image descriptors aliasing one image observe each other's writes and atomics") {

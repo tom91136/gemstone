@@ -203,14 +203,14 @@ class DataLayoutSuite extends Suite {
     ) {
       val memory = RegionMemory(needle -> 4, output -> 16)
       memory.putInt(needle, 0, 7)
-      val aggregate = (LittleEndian.toVec(0x12345678L, 8) ++ LittleEndian.toVec(99L, 8)).refine[NonEmpty[Vec[Byte]]]
+      val aggregate = (LittleEndian.toVec(memory.address(needle, 0L).toOption.get.raw, 8) ++ LittleEndian.toVec(99L, 8))
+        .refine[NonEmpty[Vec[Byte]]]
       assertEquals(
         run(
           module,
           "byval_bytes",
           memory,
-          Vec(KernelTask.Argument.Scalar(aggregate.value), buffer(output)),
-          relocations = Vec(KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(0), 0L, needle, 0L))
+          Vec(KernelTask.Argument.Scalar(aggregate.value), buffer(output))
         ),
         Right(())
       )
@@ -219,7 +219,7 @@ class DataLayoutSuite extends Suite {
     }
   }
 
-  test("pointer-sized relocated arguments bind externally when their aggregate pointee is larger") {
+  test("pointer-sized arguments bind externally when their aggregate pointee is larger") {
     val module = spv"""
       OpCapability Shader
       OpCapability GenericPointer
@@ -248,8 +248,7 @@ class DataLayoutSuite extends Suite {
         module,
         "external_aggregate",
         memory,
-        Vec(scalar(0L, 8)),
-        relocations = Vec(KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(0), 0L, region, 0L))
+        Vec(scalar(memory.address(region, 0L).toOption.get.raw, 8))
       ),
       Right(())
     )

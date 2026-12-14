@@ -15,9 +15,8 @@ object KernelArguments {
   def resolve(task: KernelTask, addresses: AddressSpace): Either[Fault, Vec[Resolved]] =
     resolve(task, (region, offset) => addresses.address(region, offset))
 
-  /** Each argument as little-endian bytes: memory arguments become eight-byte addresses and argument pointer
-    * relocations are written over their source bytes. `address` resolves every allocation offset, so an ISA can
-    * redirect bound program globals.
+  /** Each argument as little-endian bytes: memory arguments become eight-byte addresses. `address` resolves every
+    * allocation offset, so an ISA can redirect bound program globals.
     */
   def resolve(
       task: KernelTask,
@@ -41,52 +40,15 @@ object KernelArguments {
       task: KernelTask,
       index: Int,
       address: (AllocationId, Long >= 0) => Either[Fault, GuestAddress]
-  ): Either[Fault, Resolved] = {
-    val argument    = task.arguments(index)
-    val relocations = task.pointerRelocations.filter {
-      case KernelTask.PointerRelocation(KernelTask.RelocationSource.Argument(source), _, _, _) =>
-        source.raw == index
-      case _ => false
-    }
-    val bytes = argument match {
-      case KernelTask.Argument.Scalar(bytes)             => Right(Vec.toArray(bytes))
+  ): Either[Fault, Resolved] =
+    task.arguments(index) match {
+      case KernelTask.Argument.Scalar(bytes)             => Right(Resolved.Bytes(bytes))
       case KernelTask.Argument.Memory(region, offset, _) =>
-        address(region, offset).map(target => LittleEndian.toArray(target.raw, 8))
-      case KernelTask.Argument.Local(_) =>
-        Either.cond(
-          relocations.isEmpty,
-          Array.emptyByteArray,
-          Fault.InvalidRequest(s"pointer relocation targets local kernel argument $index")
+        address(region, offset).map(target =>
+          Resolved.Bytes(Vec.unsafeWrapArray(LittleEndian.toArray(target.raw, 8)).unsafe[NonEmpty[Vec[Byte]]])
         )
-      case KernelTask.Argument.Descriptor =>
+      case KernelTask.Argument.Local(size) => Right(Resolved.Local(size))
+      case KernelTask.Argument.Descriptor  =>
         Left(Fault.InvalidRequest(s"kernel argument $index has no descriptor binding"))
-    }
-    bytes.flatMap(relocate(index, _, relocations, address)).map { relocated =>
-      argument match {
-        case KernelTask.Argument.Local(size) => Resolved.Local(size)
-        case _ => Resolved.Bytes(Vec.unsafeWrapArray(relocated).unsafe[NonEmpty[Vec[Byte]]])
-      }
-    }
-  }
-
-  private def relocate(
-      index: Int,
-      bytes: Array[Byte],
-      relocations: Vec[KernelTask.PointerRelocation],
-      address: (AllocationId, Long >= 0) => Either[Fault, GuestAddress]
-  ): Either[Fault, Array[Byte]] =
-    relocations.foldLeft[Either[Fault, Array[Byte]]](Right(bytes)) { (result, relocation) =>
-      for {
-        relocated <- result
-        _         <- Either.cond(
-          relocation.sourceOffset <= relocated.length - 8L,
-          (),
-          Fault.InvalidRequest(s"pointer relocation exceeds kernel argument $index")
-        )
-        target <- address(relocation.target, relocation.targetOffset)
-      } yield {
-        LittleEndian.write(target.raw, relocated, relocation.sourceOffset.toInt, 8)
-        relocated
-      }
     }
 }

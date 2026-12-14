@@ -2,7 +2,6 @@ package net.kurobako.gemstone.vm
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
-import net.kurobako.gemstone.memory.*
 
 object Event {
   enum PrintStream derives CanEqual {
@@ -19,10 +18,4 @@ object Event {
 
 enum Event {
   case Print(format: String, arguments: Vec[Event.PrintArgument], stream: Event.PrintStream = Event.PrintStream.Stdout)
-  case PointerRelocation(
-      source: AllocationId,
-      sourceOffset: Long >= 0,
-      target: AllocationId,
-      targetOffset: Long >= 0
-  )
 }

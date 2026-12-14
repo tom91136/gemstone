@@ -24,7 +24,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include <aspartame/array.hpp>
@@ -51,7 +50,6 @@
 #include "compiler.hpp"
 #include "completion.hpp"
 #include "objects.hpp"
-#include "relocations.hpp"
 #include "transfer.hpp"
 #include <environment_keys.hpp>
 
@@ -102,7 +100,6 @@ ClientManager remote;
 std::mutex remoteMutex;
 bool hostMemoryEnabled = false; // Guarded by remoteMutex.
 std::mutex kernelSubmissionMutex;
-std::mutex pointerRelocationsMutex;
 std::mutex allocationsMutex;
 std::mutex eventsMutex;
 std::condition_variable eventsCondition;
@@ -291,8 +288,6 @@ bool readRemote(Client &client, uint64_t id, uint64_t offset, void *bytes, size_
   return downloadAllocation(client, AllocationId{static_cast<int64_t>(id)}, offset, bytes, size, MaximumPayload / 2);
 }
 
-bool scanBufferPointerRelocations() { return gemstone::environment::enabled(gemstone::environment::OpenclScanBufferPointersOn); }
-
 // Keep the advertised limit below the remote service's practical per-allocation envelope.
 constexpr cl_ulong MaxMemAllocSize = cl_ulong{1} << 28;
 constexpr cl_ulong LocalMemSize = cl_ulong{1} << 16;
@@ -446,32 +441,6 @@ cl_int immutableFlags(cl_mem_flags flags) {
   return (flags & (CL_MEM_USE_HOST_PTR | CL_MEM_COPY_HOST_PTR)) && !(flags & writable) ? CL_SUCCESS : CL_INVALID_VALUE;
 }
 
-void invalidatePointerRelocations(const std::shared_ptr<Allocation> &allocation, size_t offset, size_t size) {
-  if (!allocation || size == 0) return;
-  std::scoped_lock const relocationsLock(pointerRelocationsMutex);
-  const size_t end = offset > std::numeric_limits<size_t>::max() - size ? std::numeric_limits<size_t>::max() : offset + size;
-  for (auto it = allocation->pointerRelocations.begin(); it != allocation->pointerRelocations.end();) {
-    const size_t pointerEnd = it->first > std::numeric_limits<size_t>::max() - sizeof(uint64_t) ? std::numeric_limits<size_t>::max()
-                                                                                                : it->first + sizeof(uint64_t);
-    if (it->first < end && pointerEnd > offset) it = allocation->pointerRelocations.erase(it);
-    else ++it;
-  }
-}
-
-void copyPointerRelocations(const std::shared_ptr<Allocation> &source, size_t sourceOffset, const std::shared_ptr<Allocation> &target,
-                            size_t targetOffset, size_t size) {
-  if (!source || !target || size < sizeof(uint64_t)) return;
-  std::scoped_lock const relocationsLock(pointerRelocationsMutex);
-  const size_t sourceEnd =
-      sourceOffset > std::numeric_limits<size_t>::max() - size ? std::numeric_limits<size_t>::max() : sourceOffset + size;
-  for (const auto &[offset, relocation] : source->pointerRelocations) {
-    if (offset >= sourceOffset && offset <= sourceEnd - sizeof(uint64_t)) {
-      const size_t targetOffsetForPointer = targetOffset + offset - sourceOffset;
-      if (targetOffsetForPointer >= targetOffset) target->pointerRelocations[targetOffsetForPointer] = relocation;
-    }
-  }
-}
-
 size_t allocationOffset(const _cl_mem *mem, size_t offset) { return mem->origin + offset; }
 
 std::shared_ptr<Allocation> allocate(size_t size, cl_int *error, size_t requestedAlignment = 128, bool hostBacked = false,
@@ -553,7 +522,6 @@ cl_int releaseAllocation(const std::shared_ptr<Allocation> &allocation, bool rel
 
 cl_int writeAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, const void *bytes, size_t size) {
   if (!validRange(allocation, offset, size) || (size != 0 && !bytes)) return CL_INVALID_VALUE;
-  invalidatePointerRelocations(allocation, offset, size);
   auto &state = remote;
   const bool uploaded = state.ready() && size != 0 && !allocation->hostBacked;
   std::unique_lock lock(remoteMutex, std::defer_lock);
@@ -561,20 +529,6 @@ cl_int writeAllocation(const std::shared_ptr<Allocation> &allocation, size_t off
   if (size != 0) std::memcpy(static_cast<uint8_t *>(allocation->data()) + offset, bytes, size);
   if (uploaded && !writeRemote(*state.client(), allocation->id, offset, bytes, size)) return CL_OUT_OF_RESOURCES;
   return CL_SUCCESS;
-}
-
-// The execution service stores device addresses in linked structures. Kernel
-// completion translates them for the host, but a later map reads the raw
-// remote bytes again. Reapply the known translations to the mapped range.
-void reapplyPointerRelocations(const std::shared_ptr<Allocation> &allocation, size_t offset, void *bytes, size_t size) {
-  std::scoped_lock const relocationsLock(pointerRelocationsMutex);
-  for (const auto &[pointerOffset, target] : allocation->pointerRelocations) {
-    if (pointerOffset < offset || pointerOffset - offset > size || sizeof(uintptr_t) > size - (pointerOffset - offset)) continue;
-    if (!target.first || target.first->released.load(std::memory_order_acquire) || target.second > target.first->size) continue;
-    const uintptr_t address = reinterpret_cast<uintptr_t>(target.first->data()) + target.second;
-    std::memcpy(static_cast<uint8_t *>(allocation->data()) + pointerOffset, &address, sizeof(address));
-    std::memcpy(static_cast<uint8_t *>(bytes) + pointerOffset - offset, &address, sizeof(address));
-  }
 }
 
 cl_int readAllocation(const std::shared_ptr<Allocation> &allocation, size_t offset, void *bytes, size_t size) {
@@ -587,7 +541,6 @@ cl_int readAllocation(const std::shared_ptr<Allocation> &allocation, size_t offs
   } else if (size != 0) {
     std::memcpy(bytes, static_cast<uint8_t *>(allocation->data()) + offset, size);
   }
-  reapplyPointerRelocations(allocation, offset, bytes, size);
   return CL_SUCCESS;
 }
 
@@ -613,7 +566,6 @@ cl_int writeAllocationRectangle(const std::shared_ptr<Allocation> &allocation, c
   std::unique_lock lock(remoteMutex, std::defer_lock);
   if (uploaded) lock.lock();
   forEachRectangleRow(rectangle, [&](uint64_t offset, size_t slice, size_t row) {
-    invalidatePointerRelocations(allocation, offset, rectangle.rowBytes);
     std::memcpy(static_cast<uint8_t *>(allocation->data()) + offset, source + (slice * hostSlicePitch) + (row * hostRowPitch),
                 rectangle.rowBytes);
     return true;
@@ -643,7 +595,6 @@ cl_int readAllocationRectangle(const std::shared_ptr<Allocation> &allocation, co
     auto *hostRow = target + (slice * hostSlicePitch) + (row * hostRowPitch);
     if (fetched) std::memcpy(mirror + offset, hostRow, rectangle.rowBytes);
     else std::memcpy(hostRow, mirror + offset, rectangle.rowBytes);
-    reapplyPointerRelocations(allocation, offset, hostRow, rectangle.rowBytes);
     return true;
   });
   return CL_SUCCESS;
@@ -1050,66 +1001,6 @@ cl_int completeEvent(_cl_command_queue *queue, cl_command_type command, cl_uint 
   return submitCommand(queue, command, false, count, waits, [] { return CL_SUCCESS; }, output, {}, {}, sync);
 }
 
-std::vector<PointerRelocation> collectRelocations(uint64_t &scannedBytes) {
-  std::scoped_lock const relocationsLock(pointerRelocationsMutex);
-  std::vector<PointerRelocation> result;
-  std::vector<std::shared_ptr<Allocation>> snapshot;
-  {
-    std::scoped_lock const lock(allocationsMutex);
-    for (const auto &[_, allocation] : allocations)
-      if (!allocation->hostBacked && scanBufferPointerRelocations()) snapshot.push_back(allocation);
-  }
-  for (const auto &source : snapshot) {
-    scannedBytes += source->size;
-    const auto *bytes = static_cast<const uint8_t *>(source->data());
-    for (auto it = source->pointerRelocations.begin(); it != source->pointerRelocations.end();) {
-      const auto &target = it->second;
-      // Typed relocation metadata must not keep a freed target registered on
-      // the next launch. Leave its raw dangling pointer bytes untouched.
-      if (!target.first || target.first->released.load(std::memory_order_acquire)) {
-        it = source->pointerRelocations.erase(it);
-        continue;
-      }
-      const auto targetAddress = reinterpret_cast<uintptr_t>(target.first->data()) + target.second;
-      uint64_t value = 0;
-      const bool inRange = it->first <= source->size && sizeof(value) <= source->size - it->first;
-      if (!inRange) {
-        it = source->pointerRelocations.erase(it);
-        continue;
-      }
-      std::memcpy(&value, bytes + it->first, sizeof(value));
-      if (value != static_cast<uint64_t>(targetAddress)) it = source->pointerRelocations.erase(it);
-      else ++it;
-    }
-    scanPointers(bytes, source->size, [&](size_t offset, uint64_t value) {
-      size_t targetOffset = 0;
-      const auto target = findPointer(reinterpret_cast<const void *>(static_cast<uintptr_t>(value)), &targetOffset);
-      if (!target || targetOffset >= target->size) return;
-      source->pointerRelocations[offset] = {target, targetOffset};
-      result.push_back({.source = RelocationSourceMemory{AllocationId{static_cast<int64_t>(source->id)}},
-                        .sourceOffset = LongPositive0{static_cast<int64_t>(offset)},
-                        .target = AllocationId{static_cast<int64_t>(target->id)},
-                        .targetOffset = LongPositive0{static_cast<int64_t>(targetOffset)}});
-    });
-  }
-  std::set<std::pair<uint64_t, uint64_t>> emitted;
-  for (const auto &relocation : result) {
-    const auto *sourceId = std::get_if<RelocationSourceMemory>(&relocation.source);
-    if (sourceId) emitted.emplace(static_cast<uint64_t>(sourceId->region.value), static_cast<uint64_t>(relocation.sourceOffset.value));
-  }
-  for (const auto &source : snapshot) {
-    for (const auto &[offset, target] : source->pointerRelocations) {
-      if (emitted.contains({source->id, offset}) || !target.first || target.second >= target.first->size) continue;
-      result.push_back({.source = RelocationSourceMemory{AllocationId{static_cast<int64_t>(source->id)}},
-                        .sourceOffset = LongPositive0{static_cast<int64_t>(offset)},
-                        .target = AllocationId{static_cast<int64_t>(target.first->id)},
-                        .targetOffset = LongPositive0{static_cast<int64_t>(target.second)}});
-      emitted.emplace(source->id, offset);
-    }
-  }
-  return result;
-}
-
 // The work-group size a launch without an explicit local size uses in one dimension.
 size_t implicitGroup(const _cl_kernel &kernel, const ProgramBuild &build, size_t index, size_t global) {
   if (kernel.requiredWorkGroupSize != std::array<size_t, 3>{0, 0, 0}) return kernel.requiredWorkGroupSize[index];
@@ -1158,7 +1049,6 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
                     const size_t *local) {
   std::unique_lock submissionLock(kernelSubmissionMutex);
   const uint64_t started = nowNanos();
-  uint64_t scannedBytes = 0;
   uint64_t downloadedBytes = 0;
   auto &state = remote;
   const auto *target = findBuild(kernel->program, queue->device);
@@ -1188,7 +1078,6 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
   std::vector<gemstone::execution::Argument> arguments;
   arguments.reserve(kernel->arguments.size());
   std::vector<std::vector<uint8_t>> scalarStorage(kernel->arguments.size());
-  std::vector<PointerRelocation> relocations;
   for (size_t index = 0; index < kernel->arguments.size(); ++index) {
     const auto &argument = kernel->arguments[index];
     if (argument.kind == ::KernelArgument::Kind::Local) {
@@ -1198,11 +1087,6 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
           ArgumentMemory{.region = AllocationId{static_cast<int64_t>(argument.allocation->id)},
                          .offset = {static_cast<int64_t>(argument.offset)},
                          .range = argument.range ? std::optional<LongPositive>{static_cast<int64_t>(*argument.range)} : std::nullopt});
-      if (argument.texels)
-        relocations.push_back({.source = RelocationSourceMemory{AllocationId{static_cast<int64_t>(argument.allocation->id)}},
-                               .sourceOffset = LongPositive0{static_cast<int64_t>(descriptor::Layout::Texels)},
-                               .target = AllocationId{static_cast<int64_t>(argument.texels->id)},
-                               .targetOffset = LongPositive0{static_cast<int64_t>(argument.texelOffset)}});
     } else if (argument.kind == ::KernelArgument::Kind::SVM) {
       arguments.emplace_back(ArgumentMemory{.region = AllocationId{static_cast<int64_t>(argument.allocation->id)},
                                             .offset = {static_cast<int64_t>(argument.offset)}});
@@ -1211,8 +1095,6 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
       arguments.emplace_back(ArgumentScalar{scalarStorage[index]});
     }
   }
-  auto memoryRelocations = collectRelocations(scannedBytes);
-  relocations.insert(relocations.end(), memoryRelocations.begin(), memoryRelocations.end());
   const Dimensions groupSize{
       .x = {static_cast<int32_t>(group[0])}, .y = {static_cast<int32_t>(group[1])}, .z = {static_cast<int32_t>(group[2])}};
   const Dimensions groupCount{
@@ -1222,7 +1104,6 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
   const Coordinates globalOffset{
       .x = {static_cast<int32_t>(origin[0])}, .y = {static_cast<int32_t>(origin[1])}, .z = {static_cast<int32_t>(origin[2])}};
   std::string failureMessage;
-  const auto relocationCount = relocations.size();
   std::unique_lock lock(remoteMutex);
   const bool system = kernel->indirectSystem || kernel->indirectTypes.contains(CL_KERNEL_EXEC_INFO_SVM_FINE_GRAIN_SYSTEM)
                       || (kernel->arguments ^ exists([](const auto &argument) { return argument.systemPointer; }));
@@ -1242,8 +1123,6 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
                                                                .privateSegmentBytes = {0},
                                                                .groupSegmentBytes = {0},
                                                                .arguments = std::move(arguments),
-                                                               .pointerRelocations = std::move(relocations),
-                                                               .discoverArgumentRelocations = true,
                                                                .device = {static_cast<int32_t>(deviceOrdinal(queue->device))}},
                                                         result, failureMessage, [&] {
                                                           lock.unlock();
@@ -1256,26 +1135,11 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
         const auto rangeOffset = static_cast<size_t>(range.offset.value);
         const auto rangeSize = static_cast<size_t>(range.size.value);
         if (!validRange(allocation, rangeOffset, rangeSize)) return false;
-        invalidatePointerRelocations(allocation, rangeOffset, rangeSize);
         std::memcpy(static_cast<uint8_t *>(allocation->data()) + rangeOffset, bytes, rangeSize);
         downloadedBytes += rangeSize;
         return true;
       }))
     launched = false;
-  if (launched)
-    launched = applyPointerRelocations(
-        result.pointerRelocations,
-        [](uint64_t id) -> RelocationTarget {
-          const auto allocation = findAllocation(id);
-          return allocation ? RelocationTarget{.base = allocation->data(), .size = allocation->size} : RelocationTarget{};
-        },
-        [](uint64_t sourceId, uint64_t targetId, uint64_t sourceOffset, uint64_t targetOffset) {
-          const auto source = findAllocation(sourceId);
-          const auto target = findAllocation(targetId);
-          std::scoped_lock const relocationsLock(pointerRelocationsMutex);
-          source->pointerRelocations[sourceOffset] = {target, targetOffset};
-        },
-        failureMessage);
   lock.unlock();
   if (!launched) {
     const auto message = failureMessage.empty() ? remote.error() : failureMessage;
@@ -1284,9 +1148,8 @@ cl_int finishRemote(cl_command_queue queue, _cl_kernel *kernel, size_t workDimen
     return launchStatus(result.failure);
   }
   if (gemstone::traceEnabled("perf"))
-    std::fprintf(stderr, "Gemstone OpenCL perf: kernel=%s download=%llu scan=%llu relocations=%llu elapsed_us=%llu\n", kernel->name.c_str(),
-                 static_cast<unsigned long long>(downloadedBytes), static_cast<unsigned long long>(scannedBytes),
-                 static_cast<unsigned long long>(relocationCount), static_cast<unsigned long long>((nowNanos() - started) / 1000));
+    std::fprintf(stderr, "Gemstone OpenCL perf: kernel=%s download=%llu elapsed_us=%llu\n", kernel->name.c_str(),
+                 static_cast<unsigned long long>(downloadedBytes), static_cast<unsigned long long>((nowNanos() - started) / 1000));
   return CL_SUCCESS;
 }
 
@@ -3915,11 +3778,6 @@ cl_int enqueueCopyBufferRect(_cl_command_queue *queue, _cl_mem *source, _cl_mem 
     if (result != CL_SUCCESS) return result;
     result = writeAllocationRectangle(target->allocation, to, packed.data(), region[0], region[0] * region[1]);
     if (result != CL_SUCCESS) return result;
-    forEachRectangleRow(from, [&](uint64_t sourceOffset, size_t slice, size_t row) {
-      copyPointerRelocations(source->allocation, sourceOffset, target->allocation, to.offset + (slice * targetSlice) + (row * targetRow),
-                             region[0]);
-      return true;
-    });
     return CL_SUCCESS;
   };
   return submitCommand(queue, type, false, count, waits, std::move(execute), event);
@@ -4333,11 +4191,8 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueCopyBuffer(cl_command_queue queueValue,
       [=] {
         std::memmove(static_cast<uint8_t *>(target->allocation->data()) + allocationTargetOffset,
                      static_cast<uint8_t *>(source->allocation->data()) + allocationSourceOffset, size);
-        const auto result = writeAllocation(target->allocation, allocationTargetOffset,
-                                            static_cast<uint8_t *>(target->allocation->data()) + allocationTargetOffset, size);
-        if (result == CL_SUCCESS)
-          copyPointerRelocations(source->allocation, allocationSourceOffset, target->allocation, allocationTargetOffset, size);
-        return result;
+        return writeAllocation(target->allocation, allocationTargetOffset,
+                               static_cast<uint8_t *>(target->allocation->data()) + allocationTargetOffset, size);
       },
       event);
 }

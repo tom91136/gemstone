@@ -82,30 +82,16 @@ private class Completion(
 ) {
   private var currentGraphicsStatistics: Option[GraphicsStatistics] = None
   private var currentStatus: CompletionStatus                       = CompletionStatus.Pending
-  private val relocations                                           =
-    mutable.LinkedHashMap.empty[(KernelTask.RelocationSource, Long >= 0), KernelTask.PointerRelocation]
-  private val output = mutable.ArrayBuffer.empty[Event.Print]
-  // Read only after successful completion, like the dirty-range snapshot.
-  private lazy val allPointerRelocations = Vec.from(relocations.values)
+  private val output                                                = mutable.ArrayBuffer.empty[Event.Print]
 
   def graphicsStatistics: Option[GraphicsStatistics] = currentGraphicsStatistics
   def status: CompletionStatus                       = currentStatus
   def isPending: Boolean                             = currentStatus == CompletionStatus.Pending
   def prints: Vec[Event.Print]                       = Vec.from(output)
 
-  def pointerRelocations(offset: Int >= 0, limit: Int > 0): Vec[KernelTask.PointerRelocation] =
-    Completion.page(allPointerRelocations, offset, limit)
-
   def finish(result: CompletionStatus, statistics: Option[GraphicsStatistics] = None): Unit = {
     require(result != CompletionStatus.Pending, "completion cannot finish as pending")
     if (isPending) { currentGraphicsStatistics = statistics; currentStatus = result }
-  }
-
-  def record(relocation: KernelTask.PointerRelocation): Unit = {
-    val key = (relocation.source, relocation.sourceOffset)
-    // Replacing a pointer keeps the order of its final store.
-    val _ = relocations.remove(key)
-    relocations.update(key, relocation)
   }
 
   def record(event: Event.Print): Either[ExecutionFailure, Unit] =

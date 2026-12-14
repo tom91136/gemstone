@@ -72,7 +72,6 @@ class TensorArmSuite extends Suite {
       body: String,
       memory: RegionMemory,
       descriptor: AllocationId,
-      relocation: KernelTask.PointerRelocation,
       out: AllocationId
   ): Either[Fault, Unit] = {
     val size = (8 * (1 + 2 * rank)).toLong.refine[Long > 0].value
@@ -80,8 +79,7 @@ class TensorArmSuite extends Suite {
       module(rank, body),
       "main",
       memory,
-      Vec(buffer(descriptor, range = Some(size)), buffer(out, range = Some(32L))),
-      relocations = Vec(relocation)
+      Vec(buffer(descriptor, range = Some(size)), buffer(out, range = Some(32L)))
     )
   }
 
@@ -91,8 +89,8 @@ class TensorArmSuite extends Suite {
     val descriptor = memory.allocate(24L)
     val out        = memory.allocate(32L)
     writeWords(memory, data, 0, 10L, 11L, 12L, 13L, 14L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(5L), Seq(4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(5L), Seq(4L), data)
+    val body = Seq(
       "%c1 = OpCompositeConstruct %coords %u1",
       "%run = OpTensorReadARM %results3 %t %c1",
       "%c4 = OpCompositeConstruct %coords %u4",
@@ -100,7 +98,7 @@ class TensorArmSuite extends Suite {
       elements("run", 3),
       stores("%run_0", "%run_1", "%run_2", "%one")
     ).mkString("\n")
-    assertEquals(execute(1, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(1, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(11L, 12L, 13L, 14L))
   }
 
@@ -110,8 +108,8 @@ class TensorArmSuite extends Suite {
     val descriptor = memory.allocate(40L)
     val out        = memory.allocate(32L)
     writeWords(memory, data, 0, 100L, 101L, 102L, 999L, 103L, 104L, 105L, 999L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(2L, 3L), Seq(16L, 4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(2L, 3L), Seq(16L, 4L), data)
+    val body = Seq(
       "%c1 = OpCompositeConstruct %coords %u1 %u0",
       "%run = OpTensorReadARM %results3 %t %c1",
       "%c2 = OpCompositeConstruct %coords %u0 %u2",
@@ -119,7 +117,7 @@ class TensorArmSuite extends Suite {
       elements("run", 3),
       stores("%run_0", "%run_1", "%run_2", "%one")
     ).mkString("\n")
-    assertEquals(execute(2, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(2, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(103L, 104L, 105L, 102L))
   }
 
@@ -138,8 +136,8 @@ class TensorArmSuite extends Suite {
         column <- 0 until 4
       } yield if (column < 3) 100L * plane + 10L * row + column else 999L)*
     )
-    val relocation = writeTensor(memory, descriptor, 0, Seq(2L, 2L, 3L), Seq(32L, 16L, 4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(2L, 2L, 3L), Seq(32L, 16L, 4L), data)
+    val body = Seq(
       "%c1 = OpCompositeConstruct %coords %u1 %u1 %u0",
       "%run = OpTensorReadARM %results2 %t %c1",
       "%c2 = OpCompositeConstruct %coords %u0 %u1 %u2",
@@ -147,7 +145,7 @@ class TensorArmSuite extends Suite {
       elements("run", 2),
       stores("%run_0", "%run_1", "%one")
     ).mkString("\n")
-    assertEquals(execute(3, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(3, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 3), Vec(110L, 111L, 12L))
   }
 
@@ -156,15 +154,15 @@ class TensorArmSuite extends Suite {
     val data       = memory.allocate(32L)
     val descriptor = memory.allocate(40L)
     val out        = memory.allocate(32L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(2L, 3L), Seq(16L, 4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(2L, 3L), Seq(16L, 4L), data)
+    val body = Seq(
       "%c1 = OpCompositeConstruct %coords %u0 %u0",
       "OpTensorWriteARM %t %c1 %u9",
       "%c2 = OpCompositeConstruct %coords %u1 %u1",
       "%obj = OpCompositeConstruct %results2 %u7 %u8",
       "OpTensorWriteARM %t %c2 %obj"
     ).mkString("\n")
-    assertEquals(execute(2, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(2, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, data, offset = 0, count = 8), Vec(9L, 0L, 0L, 0L, 0L, 7L, 8L, 0L))
   }
 
@@ -174,14 +172,14 @@ class TensorArmSuite extends Suite {
     val descriptor = memory.allocate(24L)
     val out        = memory.allocate(32L)
     writeWords(memory, data, 0, 10L, 11L, 12L, 13L, 14L, 15L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
+    val body = Seq(
       "%c = OpCompositeConstruct %coords %u2",
       "%run = OpTensorReadARM %results4 %t %c OutOfBoundsValueARM %u77",
       elements("run", 4),
       stores("%run_0", "%run_1", "%run_2", "%run_3")
     ).mkString("\n")
-    assertEquals(execute(1, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(1, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(12L, 13L, 77L, 77L))
   }
 
@@ -191,14 +189,14 @@ class TensorArmSuite extends Suite {
     val descriptor = memory.allocate(24L)
     val out        = memory.allocate(32L)
     writeWords(memory, data, 0, 10L, 11L, 12L, 13L, 14L, 15L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
+    val body = Seq(
       "%c = OpCompositeConstruct %coords %u2",
       "%run = OpTensorReadARM %results4 %t %c",
       elements("run", 4),
       stores("%run_0", "%run_1", "%run_2", "%run_3")
     ).mkString("\n")
-    assertEquals(execute(1, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(1, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(12L, 13L, 0L, 0L))
   }
 
@@ -208,8 +206,8 @@ class TensorArmSuite extends Suite {
     val descriptor = memory.allocate(40L)
     val out        = memory.allocate(32L)
     writeWords(memory, data, 0, 100L, 101L, 102L, 999L, 103L, 104L, 105L, 999L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(2L, 3L), Seq(16L, 4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(2L, 3L), Seq(16L, 4L), data)
+    val body = Seq(
       "%c1 = OpCompositeConstruct %coords %u0 %u2",
       "%run = OpTensorReadARM %results3 %t %c1 OutOfBoundsValueARM %u77",
       "%c2 = OpCompositeConstruct %coords %u2 %u0",
@@ -219,7 +217,7 @@ class TensorArmSuite extends Suite {
       elements("run", 3),
       stores("%run_0", "%run_1", "%run_2", "%row", "%negative")
     ).mkString("\n")
-    assertEquals(execute(2, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(2, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 5), Vec(102L, 77L, 77L, 77L, 77L))
   }
 
@@ -229,13 +227,13 @@ class TensorArmSuite extends Suite {
     val descriptor = memory.allocate(24L)
     val out        = memory.allocate(32L)
     writeWords(memory, data, 0, 10L, 11L, 12L, 13L, 14L, 15L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
+    val body = Seq(
       "%c = OpCompositeConstruct %coords %u2",
       "%obj = OpCompositeConstruct %results3 %u7 %u8 %u9",
       "OpTensorWriteARM %t %c %obj"
     ).mkString("\n")
-    assertEquals(execute(1, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(1, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, data, offset = 0, count = 6), Vec(10L, 11L, 7L, 8L, 14L, 15L))
   }
 
@@ -244,14 +242,14 @@ class TensorArmSuite extends Suite {
     val data       = memory.allocate(4L)
     val descriptor = memory.allocate(56L)
     val out        = memory.allocate(32L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(2L, 3L, 4L), Seq(48L, 16L, 4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(2L, 3L, 4L), Seq(48L, 16L, 4L), data)
+    val body = Seq(
       "%size0 = OpTensorQuerySizeARM %uint %t %u0",
       "%size1 = OpTensorQuerySizeARM %uint %t %u1",
       "%size2 = OpTensorQuerySizeARM %uint %t %u2",
       stores("%size0", "%size1", "%size2")
     ).mkString("\n")
-    assertEquals(execute(3, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(3, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 3), Vec(2L, 3L, 4L))
   }
 
@@ -260,12 +258,12 @@ class TensorArmSuite extends Suite {
     val data       = memory.allocate(16L)
     val descriptor = memory.allocate(24L)
     val out        = memory.allocate(32L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
+    val body = Seq(
       "%c = OpCompositeConstruct %coords %u1",
       "%run = OpTensorReadARM %uint %t %c NonPrivateElementARM|MakeElementVisibleARM %int_1"
     ).mkString("\n")
-    execute(1, body, memory, descriptor, relocation, out) match {
+    execute(1, body, memory, descriptor, out) match {
       case Left(Fault.Unsupported(message)) => assert(message.contains("MakeElement"))
       case other                            => fail(s"unexpected $other")
     }
@@ -276,12 +274,12 @@ class TensorArmSuite extends Suite {
     val data       = memory.allocate(16L)
     val descriptor = memory.allocate(24L)
     val out        = memory.allocate(32L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
+    val body = Seq(
       "%c = OpCompositeConstruct %coords %u1",
       "OpTensorWriteARM %t %c %u9 NonPrivateElementARM|MakeElementAvailableARM %int_1"
     ).mkString("\n")
-    execute(1, body, memory, descriptor, relocation, out) match {
+    execute(1, body, memory, descriptor, out) match {
       case Left(Fault.Unsupported(message)) => assert(message.contains("MakeElement"))
       case other                            => fail(s"unexpected $other")
     }
@@ -293,14 +291,14 @@ class TensorArmSuite extends Suite {
     val descriptor = memory.allocate(24L)
     val out        = memory.allocate(32L)
     writeWords(memory, data, 0, 10L, 11L, 12L, 13L)
-    val relocation = writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
-    val body       = Seq(
+    writeTensor(memory, descriptor, 0, Seq(4L), Seq(4L), data)
+    val body = Seq(
       "%c = OpCompositeConstruct %coords %u3",
       "OpTensorWriteARM %t %c %u9 NontemporalARM",
       "%run = OpTensorReadARM %uint %t %c NonPrivateElementARM",
       stores("%run")
     ).mkString("\n")
-    assertEquals(execute(1, body, memory, descriptor, relocation, out), Right(()))
+    assertEquals(execute(1, body, memory, descriptor, out), Right(()))
     assertEquals(words(memory, out, offset = 0, count = 1), Vec(9L))
     assertEquals(words(memory, data, offset = 0, count = 4), Vec(10L, 11L, 12L, 9L))
   }

@@ -27,8 +27,7 @@ class OpenCLImageSuite extends Suite {
   private case class Image(
       record: AllocationId,
       texels: AllocationId,
-      view: ImageView,
-      relocation: KernelTask.PointerRelocation
+      view: ImageView
   ) {
     def argument: KernelTask.Argument = buffer(record, range = Some(view.size.toLong.unsafe[Long > 0]))
   }
@@ -48,7 +47,8 @@ class OpenCLImageSuite extends Suite {
     contents.zipWithIndex.foreach((value, index) => memory.array(texels)(index) = value)
     val view   = ImageView(format, Vec(ImageLevel(width, height)), bytes.toLong, slices, volume)
     val record = memory.allocate(view.size.toLong.unsafe[Long > 0])
-    Image(record, texels, view, writeImage(memory, record, 0, view, texels))
+    writeImage(memory, record, 0, view, texels)
+    Image(record, texels, view)
   }
 
   private def bytes(values: Int*): Vec[Byte] = Vec.from(values.map(_.toByte))
@@ -150,8 +150,7 @@ class OpenCLImageSuite extends Suite {
           module,
           "copy",
           memory,
-          Vec(source.argument, destination.argument, buffer(out)),
-          relocations = Vec(source.relocation, destination.relocation)
+          Vec(source.argument, destination.argument, buffer(out))
         ),
         Right(())
       )
@@ -209,7 +208,7 @@ class OpenCLImageSuite extends Suite {
     val source = image(memory, query.code, texelBytes = 16, width = 3, height = 2)
     val out    = memory.allocate(16L)
     assertEquals(
-      run(module, "query", memory, Vec(source.argument, buffer(out)), relocations = Vec(source.relocation)),
+      run(module, "query", memory, Vec(source.argument, buffer(out))),
       Right(())
     )
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(3L, 2L, query.order, query.dataType))
@@ -243,7 +242,7 @@ class OpenCLImageSuite extends Suite {
     val source = image(memory, ImageFormat.Rgba8, texelBytes = 16, width = 3, height = 2)
     val out    = memory.allocate(4L)
     assertEquals(
-      run(module, "order", memory, Vec(source.argument, buffer(out)), relocations = Vec(source.relocation)),
+      run(module, "order", memory, Vec(source.argument, buffer(out))),
       Right(())
     )
     assertEquals(words(memory, out, offset = 0, count = 1), Vec(0x10b5L))
@@ -298,8 +297,7 @@ class OpenCLImageSuite extends Suite {
         module,
         "extents",
         memory,
-        Vec(volume.argument, layers.argument, texels.argument, buffer(out), buffer(width)),
-        relocations = Vec(volume.relocation, layers.relocation, texels.relocation)
+        Vec(volume.argument, layers.argument, texels.argument, buffer(out), buffer(width))
       ),
       Right(())
     )
@@ -367,8 +365,7 @@ class OpenCLImageSuite extends Suite {
         module,
         "sample",
         memory,
-        Vec(source.argument, buffer(state, range = Some(SamplerBytes.toLong.unsafe[Long > 0])), buffer(out)),
-        relocations = Vec(source.relocation)
+        Vec(source.argument, buffer(state, range = Some(SamplerBytes.toLong.unsafe[Long > 0])), buffer(out))
       ),
       Right(())
     )
@@ -470,23 +467,23 @@ class OpenCLImageSuite extends Suite {
     val memory = RegionMemory()
     val texels = memory.allocate(32L)
     writeWords(memory, texels, 0, float(1f), float(2f), 0x5aL, 0x5aL, float(3f), float(4f), 0x5aL, 0x5aL)
-    val view = ImageView(ImageFormat.R32f, Vec(ImageLevel(2, 2)), 32L, rowPitch = Some(16L))
-    def record(): (KernelTask.Argument, KernelTask.PointerRelocation) = {
+    val view                          = ImageView(ImageFormat.R32f, Vec(ImageLevel(2, 2)), 32L, rowPitch = Some(16L))
+    def record(): KernelTask.Argument = {
       val region = memory.allocate(view.size.toLong.unsafe[Long > 0])
-      buffer(region, range = Some(view.size.toLong.unsafe[Long > 0])) -> writeImage(memory, region, 0, view, texels)
+      writeImage(memory, region, 0, view, texels)
+      buffer(region, range = Some(view.size.toLong.unsafe[Long > 0]))
     }
-    val (image, imageRelocation)     = record()
-    val (sampled, sampledRelocation) = record()
-    val read                         = memory.allocate(16L)
-    val sample                       = memory.allocate(16L)
-    val size                         = memory.allocate(8L)
+    val image   = record()
+    val sampled = record()
+    val read    = memory.allocate(16L)
+    val sample  = memory.allocate(16L)
+    val size    = memory.allocate(8L)
     assertEquals(
       run(
         module,
         "pitched",
         memory,
-        Vec(image, sampled, buffer(read), buffer(sample), buffer(size)),
-        relocations = Vec(imageRelocation, sampledRelocation)
+        Vec(image, sampled, buffer(read), buffer(sample), buffer(size))
       ),
       Right(())
     )
@@ -547,8 +544,7 @@ class OpenCLImageSuite extends Suite {
           module,
           "depth",
           memory,
-          Vec(source.argument, destination.argument, buffer(out), buffer(channels)),
-          relocations = Vec(source.relocation, destination.relocation)
+          Vec(source.argument, destination.argument, buffer(out), buffer(channels))
         ),
         Right(())
       )
@@ -605,8 +601,7 @@ class OpenCLImageSuite extends Suite {
         "block",
         memory,
         Vec(source.argument, destination.argument, buffer(out)),
-        local = testDimensions(8),
-        relocations = Vec(source.relocation, destination.relocation)
+        local = testDimensions(8)
       ),
       Right(())
     )
@@ -664,8 +659,7 @@ class OpenCLImageSuite extends Suite {
         "media",
         memory,
         Vec(source.argument, destination.argument, buffer(out)),
-        local = testDimensions(8),
-        relocations = Vec(source.relocation, destination.relocation)
+        local = testDimensions(8)
       ),
       Right(())
     )
@@ -717,8 +711,7 @@ class OpenCLImageSuite extends Suite {
         module,
         "bindless",
         memory,
-        Vec(source.argument, buffer(out)),
-        relocations = Vec(source.relocation)
+        Vec(source.argument, buffer(out))
       ),
       Right(())
     )
@@ -756,7 +749,7 @@ class OpenCLImageSuite extends Suite {
     memory.array(volume.texels).indices.foreach(index => memory.array(volume.texels)(index) = index.toByte)
     val out = memory.allocate(16L)
     assertEquals(
-      run(module, "update", memory, Vec(volume.argument, buffer(out)), relocations = Vec(volume.relocation)),
+      run(module, "update", memory, Vec(volume.argument, buffer(out))),
       Right(())
     )
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(13L, 14L, 15L, 16L))
@@ -790,7 +783,7 @@ class OpenCLImageSuite extends Suite {
     val source = image(memory, ImageFormat.R32f, 4, 1, contents = littleEndian(Seq(float(1.5f)), 32))
     val out    = memory.allocate(8L)
     assertEquals(
-      run(module, "half", memory, Vec(source.argument, buffer(out)), relocations = Vec(source.relocation)),
+      run(module, "half", memory, Vec(source.argument, buffer(out))),
       Right(())
     )
     assertEquals(memory.bytes(out), littleEndian(Seq(0x3e00L, 0L, 0L, 0x3c00L), 16))
@@ -831,7 +824,7 @@ class OpenCLImageSuite extends Suite {
       val source = image(memory, ImageFormat.Rgba8ui, 4, 2, contents = bytes(0, 0, 0, 0, 7, 8, 250, 255))
       val out    = memory.allocate(16L)
       assertEquals(
-        run(module, "sample", memory, Vec(source.argument, buffer(out)), relocations = Vec(source.relocation)),
+        run(module, "sample", memory, Vec(source.argument, buffer(out))),
         Right(())
       )
       assertEquals(words(memory, out, offset = 0, count = 4), Vec(7L, 8L, 250L, 255L))

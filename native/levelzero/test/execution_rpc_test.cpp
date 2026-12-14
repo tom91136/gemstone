@@ -206,12 +206,6 @@ private:
         respond(connection);
       } else if (operationTag == operation::CompletionDirtyRanges) {
         dirtyRanges(connection, payload);
-      } else if (operationTag == operation::CompletionPointerRelocations) {
-        const auto request = gemstone_test::decodePayload<CompletionPointerRelocations>(payload);
-        REQUIRE((std::cmp_equal(request.completion.value, TestCompletionId)));
-        std::vector<uint8_t> response;
-        gemstone_test::encodePayload(response, std::vector<PointerRelocation>{});
-        respond(connection, response);
       } else if (operationTag == operation::CompletionPrints) {
         const auto request = gemstone_test::decodePayload<CompletionPrints>(payload);
         REQUIRE((std::cmp_equal(request.completion.value, TestCompletionId)));
@@ -343,8 +337,6 @@ private:
     REQUIRE((local != nullptr && local->size.value == 64));
     const auto *tail = std::get_if<ArgumentScalar>(&request.arguments[3]);
     REQUIRE((tail != nullptr && tail->bytes.value.size() == sizeof(uint32_t)));
-    REQUIRE((request.pointerRelocations.empty()));
-    REQUIRE((!request.discoverArgumentRelocations));
     lastLaunchByte8 = allocation[8];
     std::memcpy(allocation.data() + 4, seed->bytes.value.data(), sizeof(uint32_t));
     std::vector<uint8_t> response;
