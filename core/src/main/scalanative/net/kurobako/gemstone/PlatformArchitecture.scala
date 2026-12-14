@@ -1,5 +1,6 @@
 package net.kurobako.gemstone
 
+import net.kurobako.gemstone.string.*
 import scala.scalanative.posix.sys.utsname
 import scala.scalanative.posix.sys.utsnameOps.*
 import scala.scalanative.unsafe.*
@@ -17,5 +18,8 @@ private[gemstone] object PlatformArchitecture {
   }
   val darwin: Boolean = host.exists {
     case (system, _) => system == "Darwin"
+  }
+  val windows: Boolean = host.exists {
+    case (system, _) => system.toLowerCaseRoot.contains("windows")
   }
 }

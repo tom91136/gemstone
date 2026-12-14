@@ -4,4 +4,5 @@ package net.kurobako.gemstone
 private[gemstone] object PlatformArchitecture {
   val aarch64: Boolean = false
   val darwin: Boolean  = false
+  val windows: Boolean = false
 }

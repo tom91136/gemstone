@@ -8,6 +8,9 @@ namespace gemstone::address {
 #if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))
 // arm64 macOS, whose user address space is 47 bits
 inline constexpr uint64_t ReservedBase = 0x200000000000ull;
+#elif defined(_WIN32)
+// x86-64 Windows, whose user address space is 47 bits
+inline constexpr uint64_t ReservedBase = 0x180000000000ull;
 #elif defined(__aarch64__) || defined(_M_ARM64)
 // aarch64 on Linux with a 48-bit address space, whose PIE floor is 2/3 of 2^48
 inline constexpr uint64_t ReservedBase = 0x210000000000ull;

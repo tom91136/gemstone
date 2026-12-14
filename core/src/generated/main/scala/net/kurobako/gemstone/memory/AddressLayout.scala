@@ -134,12 +134,16 @@ object AddressLayout {
   /** arm64 macOS, whose user address space is 47 bits. */
   val DarwinArm64: ReservedLayout = ReservedLayout(0x200000000000L)
 
+  /** x86-64 Windows, whose user address space is 47 bits. */
+  val WindowsX86_64: ReservedLayout = ReservedLayout(0x180000000000L)
+
   val Host: ReservedLayout =
-    if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
+    if (PlatformArchitecture.windows) WindowsX86_64
+    else if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
     else if (PlatformArchitecture.aarch64) Aarch64Linux48
     else X86_64
 
-  val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64)
+  val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64)
 
   def of(base: Long): Option[ReservedLayout] = all.find(_.base == base)
 

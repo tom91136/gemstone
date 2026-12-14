@@ -26,6 +26,20 @@ class GenerateAddressLayoutSuite extends Suite {
     assert(darwin.base + GenerateAddressLayout.ReservedSize <= DarwinTaskSize, darwin.name)
   }
 
+  test("the Windows x86-64 reserved range stays inside the 47-bit address space and its 64 KiB granularity") {
+    val WindowsTaskSize: Long = 1L << 47
+    val reserved              = GenerateAddressLayout.WindowsX86_64
+    assert(reserved.base + GenerateAddressLayout.ReservedSize <= WindowsTaskSize, reserved.name)
+    assertEquals(reserved.base % 0x10000L, 0L)
+  }
+
+  test("every reserved range has a distinct base") {
+    assertEquals(
+      GenerateAddressLayout.ReservedLayouts.map(_.base).distinct.size,
+      GenerateAddressLayout.ReservedLayouts.size
+    )
+  }
+
   test("the Linux aarch64 reserved range stays below the aarch64 PIE floor") {
     val reserved = GenerateAddressLayout.Aarch64Linux48
     assert(reserved.base + GenerateAddressLayout.ReservedSize <= Aarch64PieFloor, reserved.name)
@@ -46,7 +60,7 @@ class GenerateAddressLayoutSuite extends Suite {
       assert(Files.readString(scala).contains("val Host: ReservedLayout"))
       assert(Files.readString(
         scala
-      ).contains("val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64)"))
+      ).contains("val all: Vector[ReservedLayout] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64)"))
       assert(Files.readString(scala).contains("def of(base: Long): Option[ReservedLayout] = all.find(_.base == base)"))
       assert(Files.readString(scala).contains("val Windows: List[(String, Long, Long)] = Host.windows"))
       assert(

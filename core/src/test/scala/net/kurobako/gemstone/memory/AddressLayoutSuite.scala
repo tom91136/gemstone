@@ -38,9 +38,16 @@ class AddressLayoutSuite extends Suite {
     assert(AddressLayout.DarwinArm64.reservedLimit <= DarwinTaskSize)
   }
 
+  test("the Windows x86-64 reserved layout stays inside the 47-bit address space and its granularity") {
+    val WindowsTaskSize: Long = 1L << 47
+    assert(AddressLayout.WindowsX86_64.reservedLimit <= WindowsTaskSize)
+    assertEquals(AddressLayout.WindowsX86_64.base % 0x10000L, 0L)
+  }
+
   test("the host selects the layout of its architecture") {
     val expected =
-      if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) AddressLayout.DarwinArm64
+      if (PlatformArchitecture.windows) AddressLayout.WindowsX86_64
+      else if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) AddressLayout.DarwinArm64
       else if (PlatformArchitecture.aarch64) AddressLayout.Aarch64Linux48
       else AddressLayout.X86_64
     assertEquals(AddressLayout.Host, expected)
@@ -51,7 +58,7 @@ class AddressLayoutSuite extends Suite {
   test("every generated layout is listed and identified by its base") {
     assertEquals(
       AddressLayout.all,
-      Vector(AddressLayout.X86_64, AddressLayout.Aarch64Linux48, AddressLayout.DarwinArm64)
+      Vector(AddressLayout.X86_64, AddressLayout.Aarch64Linux48, AddressLayout.DarwinArm64, AddressLayout.WindowsX86_64)
     )
     for (layout <- AddressLayout.all) assertEquals(AddressLayout.of(layout.base), Some(layout))
     assertEquals(AddressLayout.of(AddressLayout.X86_64.base ^ 0x1000L), None)

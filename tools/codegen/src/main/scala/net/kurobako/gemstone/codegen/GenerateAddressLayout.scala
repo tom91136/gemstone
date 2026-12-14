@@ -43,8 +43,11 @@ object GenerateAddressLayout {
   val DarwinArm64: Reserved =
     Reserved("DarwinArm64", 0x200000000000L, "arm64 macOS, whose user address space is 47 bits")
 
+  val WindowsX86_64: Reserved =
+    Reserved("WindowsX86_64", 0x180000000000L, "x86-64 Windows, whose user address space is 47 bits")
+
   /** The reserved range of each host architecture. */
-  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64Linux48, DarwinArm64)
+  val ReservedLayouts: Vector[Reserved] = Vector(X86_64, Aarch64Linux48, DarwinArm64, WindowsX86_64)
 
   /** Constants inside a reserved range, as name, offset from its base and doc. */
   val reservedConstants: Vector[(String, Long, String)] = {
@@ -184,7 +187,8 @@ object GenerateAddressLayout {
          |$layouts
          |
          |  val Host: ReservedLayout =
-         |    if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
+         |    if (PlatformArchitecture.windows) WindowsX86_64
+         |    else if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) DarwinArm64
          |    else if (PlatformArchitecture.aarch64) Aarch64Linux48
          |    else X86_64
          |
@@ -222,6 +226,9 @@ object GenerateAddressLayout {
          |#if defined(__APPLE__) && (defined(__aarch64__) || defined(__arm64__) || defined(_M_ARM64))
          |// ${DarwinArm64.doc}
          |inline constexpr uint64_t ReservedBase = ${hex(DarwinArm64.base)}ull;
+         |#elif defined(_WIN32)
+         |// ${WindowsX86_64.doc}
+         |inline constexpr uint64_t ReservedBase = ${hex(WindowsX86_64.base)}ull;
          |#elif defined(__aarch64__) || defined(_M_ARM64)
          |// ${Aarch64Linux48.doc}
          |inline constexpr uint64_t ReservedBase = ${hex(Aarch64Linux48.base)}ull;

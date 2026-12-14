@@ -6,5 +6,6 @@ private[gemstone] object PlatformArchitecture {
     case "aarch64" | "arm64" => true
     case _                   => false
   }
-  val darwin: Boolean = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("mac")
+  val darwin: Boolean  = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("mac")
+  val windows: Boolean = System.getProperty("os.name").toLowerCase(java.util.Locale.ROOT).contains("windows")
 }
