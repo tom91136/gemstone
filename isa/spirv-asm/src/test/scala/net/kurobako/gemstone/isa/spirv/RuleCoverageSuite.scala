@@ -1400,6 +1400,42 @@ class RuleCoverageSuite extends Suite {
       Witness(bf16Head, "OpConvertFToBF16INTEL", Vector("%short", "%r", "%fval"), functionTail),
     "OpConvertBF16ToFINTEL" ->
       Witness(bf16Head, "OpConvertBF16ToFINTEL", Vector("%float", "%r", "%shortVal"), functionTail),
+    "OpSubgroupShuffleINTEL" ->
+      Witness(functionHead, "OpSubgroupShuffleINTEL", Vector("%int", "%r", "%one", "%one"), functionTail),
+    "OpSubgroupShuffleDownINTEL" ->
+      Witness(
+        functionHead,
+        "OpSubgroupShuffleDownINTEL",
+        Vector("%int", "%r", "%one", "%one", "%one"),
+        functionTail
+      ),
+    "OpSubgroupShuffleUpINTEL" ->
+      Witness(
+        functionHead,
+        "OpSubgroupShuffleUpINTEL",
+        Vector("%int", "%r", "%one", "%one", "%one"),
+        functionTail
+      ),
+    "OpSubgroupShuffleXorINTEL" ->
+      Witness(functionHead, "OpSubgroupShuffleXorINTEL", Vector("%int", "%r", "%one", "%one"), functionTail),
+    "OpSubgroupBlockReadINTEL" ->
+      Witness(memoryHead, "OpSubgroupBlockReadINTEL", Vector("%int", "%r", "%var"), functionTail),
+    "OpSubgroupBlockWriteINTEL" ->
+      Witness(memoryHead, "OpSubgroupBlockWriteINTEL", Vector("%var", "%one"), functionTail),
+    "OpSubgroupImageBlockReadINTEL" ->
+      Witness(
+        imageFunctionHead,
+        "OpSubgroupImageBlockReadINTEL",
+        Vector("%int", "%r", "%imgStorageVal", "%v2intVal"),
+        functionTail
+      ),
+    "OpSubgroupImageBlockWriteINTEL" ->
+      Witness(
+        imageFunctionHead,
+        "OpSubgroupImageBlockWriteINTEL",
+        Vector("%imgStorageVal", "%v2intVal", "%one"),
+        functionTail
+      ),
     "OpGroupIMulKHR" ->
       Witness(functionHead, "OpGroupIMulKHR", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
     "OpGroupFMulKHR" ->
@@ -2879,7 +2915,7 @@ class RuleCoverageSuite extends Suite {
       environment: Validation.Environment = Validation.Environment.OpenCLLibrary
   )
 
-  private lazy val extensionCases: Vector[Case] = uniformGroupCases ++ maskedGatherScatterCases
+  private lazy val extensionCases: Vector[Case] = uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases
 
   private val uniformGroupCases: Vector[Case] =
     Vector(
@@ -2975,6 +3011,61 @@ class RuleCoverageSuite extends Suite {
       Vector(1 -> "%fval"),
       Vector("OpSubgroupImageBlockWriteINTEL.Coordinate")
     )
+  )
+
+  private val subgroupCases: Vector[Case] = Vector(
+      Case(
+        "OpSubgroupShuffleINTEL",
+        Vector(0 -> "%struct"),
+        Vector("OpSubgroupShuffleINTEL.IdResultType", "OpSubgroupShuffleINTEL.Data")
+      ),
+      Case("OpSubgroupShuffleINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleINTEL.Data")),
+      Case("OpSubgroupShuffleINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleINTEL.InvocationId")),
+      Case(
+        "OpSubgroupShuffleDownINTEL",
+        Vector(0 -> "%struct"),
+        Vector("OpSubgroupShuffleDownINTEL.IdResultType", "OpSubgroupShuffleDownINTEL.Current", "OpSubgroupShuffleDownINTEL.Next")
+      ),
+      Case("OpSubgroupShuffleDownINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleDownINTEL.Current")),
+      Case("OpSubgroupShuffleDownINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleDownINTEL.Next")),
+      Case("OpSubgroupShuffleDownINTEL", Vector(4 -> "%fval"), Vector("OpSubgroupShuffleDownINTEL.Delta")),
+      Case(
+        "OpSubgroupShuffleUpINTEL",
+        Vector(0 -> "%struct"),
+        Vector("OpSubgroupShuffleUpINTEL.IdResultType", "OpSubgroupShuffleUpINTEL.Previous", "OpSubgroupShuffleUpINTEL.Current")
+      ),
+      Case("OpSubgroupShuffleUpINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleUpINTEL.Previous")),
+      Case("OpSubgroupShuffleUpINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleUpINTEL.Current")),
+      Case("OpSubgroupShuffleUpINTEL", Vector(4 -> "%fval"), Vector("OpSubgroupShuffleUpINTEL.Delta")),
+      Case(
+        "OpSubgroupShuffleXorINTEL",
+        Vector(0 -> "%struct"),
+        Vector("OpSubgroupShuffleXorINTEL.IdResultType", "OpSubgroupShuffleXorINTEL.Data")
+      ),
+      Case("OpSubgroupShuffleXorINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleXorINTEL.Data")),
+      Case("OpSubgroupShuffleXorINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleXorINTEL.Value")),
+      Case("OpSubgroupBlockReadINTEL", Vector(0 -> "%struct"), Vector("OpSubgroupBlockReadINTEL.IdResultType")),
+      Case(
+        "OpSubgroupBlockReadINTEL",
+        Vector(2 -> "%fvar"),
+        Vector("OpSubgroupBlockReadINTEL.IdResultType.Component")
+      ),
+      Case("OpSubgroupBlockReadINTEL", Vector(2 -> "%one"), Vector("OpSubgroupBlockReadINTEL.Ptr")),
+      Case("OpSubgroupBlockWriteINTEL", Vector(0 -> "%one"), Vector("OpSubgroupBlockWriteINTEL.Ptr")),
+      Case("OpSubgroupBlockWriteINTEL", Vector(1 -> "%fval"), Vector("OpSubgroupBlockWriteINTEL.Data")),
+      Case("OpSubgroupImageBlockReadINTEL", Vector(0 -> "%struct"), Vector("OpSubgroupImageBlockReadINTEL.IdResultType")),
+      Case("OpSubgroupImageBlockReadINTEL", Vector(2 -> "%imgVal"), Vector("OpSubgroupImageBlockReadINTEL.Image")),
+      Case(
+        "OpSubgroupImageBlockReadINTEL",
+        Vector(3 -> "%fval"),
+        Vector("OpSubgroupImageBlockReadINTEL.Coordinate")
+      ),
+      Case("OpSubgroupImageBlockWriteINTEL", Vector(0 -> "%imgVal"), Vector("OpSubgroupImageBlockWriteINTEL.Image")),
+      Case(
+        "OpSubgroupImageBlockWriteINTEL",
+        Vector(1 -> "%fval"),
+        Vector("OpSubgroupImageBlockWriteINTEL.Coordinate")
+      )
   )
 
   private val decorationTypes =

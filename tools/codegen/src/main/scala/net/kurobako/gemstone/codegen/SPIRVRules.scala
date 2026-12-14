@@ -193,7 +193,7 @@ object SPIRVRules {
       case ExpectAssume      => "SPV_KHR_expect_assume rev 1"
       case BFloat16Conversion => "SPV_INTEL_bfloat16_conversion rev 1"
       HalfFloatFetch, ShaderBallot, SubgroupVote, ExpectAssume, BFloat16Conversion, AtomicFloatAdd, AtomicFloatMinMax,
-      MaskedGatherScatter, UniformGroupInstructions
+      IntelSubgroups, MaskedGatherScatter, UniformGroupInstructions
 
     def title: String = this match {
       case SPIRV             => "SPIR-V 1.6 rev 8"
@@ -211,6 +211,7 @@ object SPIRVRules {
       case BFloat16Conversion => "SPV_INTEL_bfloat16_conversion rev 1"
       case AtomicFloatAdd     => "SPV_EXT_shader_atomic_float_add rev 2"
       case AtomicFloatMinMax  => "SPV_EXT_shader_atomic_float_min_max rev 2"
+      case IntelSubgroups     => "SPV_INTEL_subgroups rev 2"
       case MaskedGatherScatter => "SPV_INTEL_masked_gather_scatter rev 1"
       case UniformGroupInstructions => "SPV_KHR_uniform_group_instructions rev 1"
     }
@@ -247,6 +248,8 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/EXT/SPV_EXT_shader_atomic_float_add.asciidoc"
       case AtomicFloatMinMax =>
         "khronos/spirv-registry/extensions/EXT/SPV_EXT_shader_atomic_float_min_max.asciidoc"
+      case IntelSubgroups =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_subgroups.asciidoc"
       case MaskedGatherScatter =>
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_masked_gather_scatter.asciidoc"
       case UniformGroupInstructions =>
@@ -560,7 +563,7 @@ object SPIRVRules {
     SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
     SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
     Vector("amdxShaderEnqueue" -> SPIRVRulesAMDXShaderEnqueue.rules) ++
-    SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++ SPIRVRulesExtSubgroupVote.families ++ SPIRVRulesExtExpectAssume.families ++ SPIRVRulesExtBFloat16Conversion.families ++ SPIRVRulesExtAtomicFloat.families ++ SPIRVRulesExtMaskedGatherScatter.families ++ SPIRVRulesExtUniformGroupInstructions.families
+    SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++ SPIRVRulesExtSubgroupVote.families ++ SPIRVRulesExtExpectAssume.families ++ SPIRVRulesExtBFloat16Conversion.families ++ SPIRVRulesExtAtomicFloat.families ++ SPIRVRulesExtMaskedGatherScatter.families ++ SPIRVRulesExtUniformGroupInstructions.families ++ SPIRVRulesExtIntelSubgroups.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended
