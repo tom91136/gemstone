@@ -10,6 +10,7 @@ set_target_properties(gemstone_amd_smi PROPERTIES
   SOVERSION 26
   C_VISIBILITY_PRESET default
   CXX_VISIBILITY_PRESET default)
+gemstone_shim_output_name(gemstone_amd_smi amd_smi)
 target_include_directories(gemstone_amd_smi SYSTEM PRIVATE "${AMD_SMI_INCLUDE_DIR}")
 target_include_directories(gemstone_amd_smi PRIVATE ../generated/amdgpu)
 gemstone_project_target(gemstone_amd_smi)
