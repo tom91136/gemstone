@@ -82,7 +82,6 @@ SASS	sm_89	CCTL	(cctl__IVALL_WBALL_C_noSrc|cctl__IVALL_WBALL_I_noSrc|cctl__sImmO
 SASS	sm_89	CCTL	(cctl__sUROffset_rml2|cctl__uImmOffset|cctl__uImmOffset_pf2|cctl__uImmOffset_pf2_q|cctl__uImmOffset_rml2|cctl__uUROffset|cctl__uUROffset_pf2|cctl__uUROffset_pf2_q|cctl__uUROffset_rml2)	NotModelled	it only hints at caching, scheduling or profiling, which a kernel cannot observe
 SASS	.*	(CCTLL|CCTLS|CCTLT|PMTRIG|UBLKPF)	.*	NotModelled	it only hints at caching, scheduling or profiling, which a kernel cannot observe
 SASS	.*	NANOSLEEP	nanosleep__CX	NotModelled	it reads or addresses a constant bank selected by a uniform register, a bindless constant buffer of the graphics pipeline that compute toolchains do not emit
-SASS	.*	NANOSLEEP	nanosleep_clear_	NotImplemented	the VM lowers NANOSLEEP without modifiers, with .WARP or with .SYNCS, and rejects .CLEAR
 SASS	(sm_80|sm_86|sm_87|sm_88|sm_89|sm_90)	CLMAD	(clmad__RCxR_RCxR|clmad__RRCx_RRCx)	NotModelled	it reads or addresses a constant bank selected by a uniform register, a bindless constant buffer of the graphics pipeline that compute toolchains do not emit
 SASS	.*	(CSMTEST|VILD)	.*	NotModelled	it belongs to the graphics pipeline's vertex, pixel or coverage state
 SASS	(sm_75|sm_80|sm_86|sm_87|sm_88|sm_89|sm_90)	DADD	dadd__RRCx_RCx	NotModelled	it reads or addresses a constant bank selected by a uniform register, a bindless constant buffer of the graphics pipeline that compute toolchains do not emit

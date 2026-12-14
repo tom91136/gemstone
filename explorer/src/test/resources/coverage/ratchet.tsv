@@ -1,7 +1,7 @@
 isa	class	count
 PTX	NotImplemented	0
 PTX	NotInstantiated	0
-SASS	NotImplemented	275
+SASS	NotImplemented	263
 SASS	NotInstantiated	0
 AMDGPU	NotImplemented	1059
 AMDGPU	NotInstantiated	0
