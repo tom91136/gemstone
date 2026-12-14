@@ -191,10 +191,8 @@ class RuleCoverageSuite extends Suite {
        |%mat3val = OpUndef %mat3
        |""".stripMargin
 
-  private val imageCapabilities =
-    """OpCapability StorageImageReadWithoutFormat
-      |OpCapability StorageImageWriteWithoutFormat
-      |""".stripMargin
+  private val bf16Head =
+    s"$functionHead%short = OpTypeInt 16 0\n%shortVal = OpUndef %short\n%vec2fVal = OpUndef %vec2f\n%vivec2Val = OpUndef %vivec2\n"
 
   private val imageBase =
     s"""$imageCapabilities$base%v2int = OpTypeVector %int 2
@@ -1382,7 +1380,11 @@ class RuleCoverageSuite extends Suite {
     "OpAssumeTrueKHR" ->
       Witness(functionHead, "OpAssumeTrueKHR", Vector("%yes"), functionTail),
     "OpExpectKHR" ->
-      Witness(functionHead, "OpExpectKHR", Vector("%int", "%r", "%one", "%one"), functionTail)
+      Witness(functionHead, "OpExpectKHR", Vector("%int", "%r", "%one", "%one"), functionTail),
+    "OpConvertFToBF16INTEL" ->
+      Witness(bf16Head, "OpConvertFToBF16INTEL", Vector("%short", "%r", "%fval"), functionTail),
+    "OpConvertBF16ToFINTEL" ->
+      Witness(bf16Head, "OpConvertBF16ToFINTEL", Vector("%float", "%r", "%shortVal"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -2757,7 +2759,13 @@ class RuleCoverageSuite extends Suite {
         Vector("OpExpectKHR.IdResultType", "OpExpectKHR.Value", "OpExpectKHR.ExpectedValue")
       ),
       Case("OpExpectKHR", Vector(2 -> "%fval"), Vector("OpExpectKHR.Value")),
-      Case("OpExpectKHR", Vector(3 -> "%fval"), Vector("OpExpectKHR.ExpectedValue"))
+      Case("OpExpectKHR", Vector(3 -> "%fval"), Vector("OpExpectKHR.ExpectedValue")),
+      Case("OpConvertFToBF16INTEL", Vector(0 -> "%int"), Vector("OpConvertFToBF16INTEL.IdResultType")),
+      Case("OpConvertFToBF16INTEL", Vector(2 -> "%one"), Vector("OpConvertFToBF16INTEL.FloatValue")),
+      Case("OpConvertFToBF16INTEL", Vector(2 -> "%vec2fVal"), Vector("OpConvertFToBF16INTEL.FloatValue")),
+      Case("OpConvertBF16ToFINTEL", Vector(0 -> "%short"), Vector("OpConvertBF16ToFINTEL.IdResultType")),
+      Case("OpConvertBF16ToFINTEL", Vector(2 -> "%fval"), Vector("OpConvertBF16ToFINTEL.BFloat16Value")),
+      Case("OpConvertBF16ToFINTEL", Vector(2 -> "%vivec2Val"), Vector("OpConvertBF16ToFINTEL.BFloat16Value"))
     )
   }
 

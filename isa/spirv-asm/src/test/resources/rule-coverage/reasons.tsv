@@ -29,7 +29,6 @@ extension:SPV_EXT_shader_tile_image	*	a graphics-stage instruction, outside the 
 extension:SPV_INTEL_2d_block_io	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_arbitrary_precision_fixed_point	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_arbitrary_precision_floating_point	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_bfloat16_conversion	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_bindless_images	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_blocking_pipes	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_device_side_avc_motion_estimation	*	the VM does not execute video motion estimation instructions
