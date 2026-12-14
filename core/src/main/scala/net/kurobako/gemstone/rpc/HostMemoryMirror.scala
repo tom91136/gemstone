@@ -1187,13 +1187,13 @@ private class HostMemoryMirror(
           var at  = from
           while (at < end && !full && remaining > 0) {
             val address = base + at.toLong
-            if (size == 0 || start + size != address || size >= 65536) {
+            if (size == 0 || start + size != address) {
               close()
               full = chunks.size >= maxBatchRanges
               start = address
             }
             if (!full) {
-              val take = math.min(math.min(end - at, remaining), 65536 - size)
+              val take = math.min(end - at, remaining)
               size += take
               at += take
               remaining -= take

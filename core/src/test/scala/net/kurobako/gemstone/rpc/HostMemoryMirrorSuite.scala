@@ -260,6 +260,25 @@ class HostMemoryMirrorSuite extends Suite {
     assertEquals(mirror.requests(), Vec.empty[HostMemoryRange])
   }
 
+  test("a hole in the middle of a run longer than 64 KiB leaves the hole unreadable and serves both sides") {
+    val mirror = fourK()
+    val pages  = 64
+    for (index <- 0 until pages) assertEquals(mirror.read(StampedRead(at(0x1000L + index * 4096L), 1), None), None)
+    val requested = mirror.requests()
+    assertEquals(requested.size, 1)
+    assert(requested.head.address.raw == 0x1000L && requested.head.size.raw > 65536L, s"$requested")
+    val hole     = 32
+    val supplied = Vec(
+      HostMemoryRange(at(0x1000L), 131072L),
+      HostMemoryRange(at(0x1000L + (hole + 1) * 4096L), 4096L)
+    )
+    assert(mirror.supply(reply(supplied)).isRight)
+    assert(!mirror.hasPending)
+    assertEquals(mirror.read(StampedRead(at(0x1000L), 1), None), Some(Vec[Byte](1)))
+    assert(mirror.isUnreadable(StampedRead(at(0x1000L + hole * 4096L), 1)))
+    assertEquals(mirror.read(StampedRead(at(0x1000L + (hole + 1) * 4096L), 1), None), Some(Vec[Byte](1)))
+  }
+
   test("a request that was never sent does not make later reads of its bytes unreadable") {
     val mirror = fourK()
     assertEquals(mirror.read(StampedRead(at(0x1020), 4), None), None)
