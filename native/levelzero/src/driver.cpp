@@ -316,6 +316,11 @@ template <class T, class H> T *cast(H handle) {
   return liveHandles.contains(value, T::HandleKind) && !value->destroyRequested.load(std::memory_order_acquire) ? value : nullptr;
 }
 
+template <class T, class H> T *castRetired(H handle) {
+  auto *value = reinterpret_cast<T *>(handle);
+  return liveHandles.contains(value, T::HandleKind) ? value : nullptr;
+}
+
 uint32_t deviceOrdinal(const Device *device) { return device ? static_cast<uint32_t>(device - globalDevices.data()) : 0; }
 
 uint32_t contextDevices(const Context *context) { return gemstone::deviceMask(context->devices, deviceOrdinal); }
@@ -909,6 +914,7 @@ ze_result_t ZE_APICALL contextCreateEx(ze_driver_handle_t driver, const ze_conte
 }
 bool deferredFreeInUse(const Context *context);
 void reapDeferredFrees(const Context *context = nullptr);
+ze_result_t releaseAllocation(const AllocationRef &allocation);
 ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
   auto *context = cast<Context>(handle);
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
@@ -916,6 +922,47 @@ ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
   HandleUse<Context> const lifetime(context);
   if (deferredFreeInUse(context)) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
   reapDeferredFrees(context);
+  {
+    std::scoped_lock const lock(allocationsMutex);
+    for (const auto &[_, allocation] : allocations)
+      if (allocation->context.get() == context && !allocation->handleOwned && allocation.use_count() != 1)
+        return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+  }
+  const auto owner = reinterpret_cast<uintptr_t>(context);
+  std::set<uintptr_t> releasedReservations;
+  {
+    std::scoped_lock const lock(virtualMemoryMutex);
+    for (auto entry = virtualMemory.reservations.begin(); entry != virtualMemory.reservations.end();) {
+      if (entry->second.owner != owner) {
+        ++entry;
+        continue;
+      }
+      (void)::munmap(reinterpret_cast<void *>(entry->first), entry->second.size);
+      releasedReservations.insert(entry->first);
+      entry = virtualMemory.reservations.erase(entry);
+    }
+    for (auto entry = virtualMemory.physicals.begin(); entry != virtualMemory.physicals.end();) {
+      if (entry->second->owner != owner) {
+        ++entry;
+        continue;
+      }
+      entry = virtualMemory.physicals.erase(entry);
+    }
+  }
+  std::vector<AllocationRef> released;
+  {
+    std::scoped_lock const lock(allocationsMutex);
+    for (auto entry = allocations.begin(); entry != allocations.end();) {
+      if (entry->second->context.get() != context || entry->second->handleOwned) {
+        ++entry;
+        continue;
+      }
+      if (!releasedReservations.contains(reinterpret_cast<uintptr_t>(entry->first))) released.push_back(std::move(entry->second));
+      entry = allocations.erase(entry);
+    }
+  }
+  for (const auto &allocation : released)
+    (void)releaseAllocation(allocation);
   context->destroyRequested.store(true, std::memory_order_release);
   return ZE_RESULT_SUCCESS;
 }
@@ -1900,7 +1947,8 @@ void reapDeferredFrees(const Context *context) {
     (void)releaseAllocation(allocation);
 }
 
-ze_result_t allocate(Context *context, Device *device, size_t size, size_t alignment, ze_memory_type_t type, void **result) {
+ze_result_t allocate(Context *context, Device *device, size_t size, size_t alignment, ze_memory_type_t type, void **result,
+                     bool handleOwned = false) {
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   reapDeferredFrees();
   if (!result) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
@@ -1930,10 +1978,13 @@ ze_result_t allocate(Context *context, Device *device, size_t size, size_t align
   }
   const auto ordinal = deviceOrdinal(device);
   std::scoped_lock const lock(allocationsMutex);
-  allocations.emplace(
-      *result,
-      std::make_shared<Allocation>(Allocation{
-          .context = HandleUse<Context>(context), .base = *result, .size = size, .type = type, .id = allocationId, .device = ordinal}));
+  allocations.emplace(*result, std::make_shared<Allocation>(Allocation{.context = HandleUse<Context>(context),
+                                                                       .base = *result,
+                                                                       .size = size,
+                                                                       .type = type,
+                                                                       .id = allocationId,
+                                                                       .device = ordinal,
+                                                                       .handleOwned = handleOwned}));
   return ZE_RESULT_SUCCESS;
 }
 
@@ -2144,8 +2195,8 @@ ze_result_t ZE_APICALL imageCreate(ze_context_handle_t contextHandle, ze_device_
   image->rowBytes = static_cast<size_t>(geometry.width) * geometry.format.pixelBytes;
   image->sliceBytes = image->rowBytes * geometry.height;
   const size_t bytes = image->sliceBytes * geometry.slices;
-  auto status = allocate(context, device, bytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->texels);
-  if (status == ZE_RESULT_SUCCESS) status = allocate(context, device, ImageRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->record);
+  auto status = allocate(context, device, bytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->texels, true);
+  if (status == ZE_RESULT_SUCCESS) status = allocate(context, device, ImageRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &image->record, true);
   if (status != ZE_RESULT_SUCCESS) {
     releaseDriverAllocation(image->texels);
     delete image;
@@ -2203,7 +2254,7 @@ ze_result_t ZE_APICALL samplerCreate(ze_context_handle_t contextHandle, ze_devic
     return ZE_RESULT_ERROR_INVALID_ENUMERATION;
   auto *sampler = createHandle<Sampler>(context, device);
   if (!sampler) return ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY;
-  if (const auto status = allocate(context, device, SamplerRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &sampler->record);
+  if (const auto status = allocate(context, device, SamplerRecordBytes, 0, ZE_MEMORY_TYPE_DEVICE, &sampler->record, true);
       status != ZE_RESULT_SUCCESS) {
     delete sampler;
     return status;
@@ -2526,6 +2577,7 @@ ze_result_t ZE_APICALL physicalCreate(ze_context_handle_t contextHandle, ze_devi
 
 ze_result_t ZE_APICALL physicalDestroy(ze_context_handle_t contextHandle, ze_physical_mem_handle_t handle) {
   auto *context = cast<Context>(contextHandle);
+  if (!context) context = castRetired<Context>(contextHandle);
   auto *physical = cast<PhysicalMemory>(handle);
   if (!context || !physical) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (physical->context.get() != context) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
@@ -3264,7 +3316,7 @@ ze_result_t bindModuleGlobal(Module *module, const char *name, size_t *size, voi
   }
   const auto bytes = static_cast<size_t>(described.value().size.value);
   void *base = nullptr;
-  const auto result = allocate(module->context.get(), module->device, bytes, 0, ZE_MEMORY_TYPE_SHARED, &base);
+  const auto result = allocate(module->context.get(), module->device, bytes, 0, ZE_MEMORY_TYPE_SHARED, &base, true);
   if (result != ZE_RESULT_SUCCESS) return result;
   const auto discard = [&] {
     std::optional<uint64_t> id;

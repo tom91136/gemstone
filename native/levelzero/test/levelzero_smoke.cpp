@@ -2,6 +2,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
@@ -88,6 +89,24 @@ std::vector<uint32_t> pixelRamp(size_t count) {
     pixels[index] = static_cast<uint32_t>(index + 1);
   return pixels;
 }
+
+size_t processStatusBytes(const char *key) {
+  std::FILE *const file = std::fopen("/proc/self/status", "r");
+  if (!file) return 0;
+  size_t bytes = 0;
+  char line[256];
+  const size_t length = std::strlen(key);
+  while (std::fgets(line, sizeof(line), file))
+    if (std::strncmp(line, key, length) == 0) {
+      bytes = std::strtoull(line + length, nullptr, 10) * 1024;
+      break;
+    }
+  std::fclose(file);
+  return bytes;
+}
+
+size_t residentBytes() { return processStatusBytes("VmRSS:"); }
+size_t virtualBytes() { return processStatusBytes("VmSize:"); }
 } // namespace
 
 TEST_CASE("Level Zero devices advertise image and sampler limits", "[level-zero][image]") {
@@ -2280,6 +2299,147 @@ TEST_CASE("Level Zero freeing a virtual range unmaps its mappings", "[level-zero
   REQUIRE(zeVirtualMemMap(handles.context, reservation, size, physical, 0, ZE_MEMORY_ACCESS_ATTRIBUTE_READWRITE) == ZE_RESULT_SUCCESS);
   CHECK(zeVirtualMemFree(handles.context, reservation, size) == ZE_RESULT_SUCCESS);
   CHECK(zePhysicalMemDestroy(handles.context, physical) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero context destroy releases the memory registry entries of its context", "[level-zero][memory]") {
+  auto handles = createContext();
+  ze_host_mem_alloc_desc_t hostDesc{};
+  hostDesc.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  REQUIRE(zeMemAllocHost(handles.context, &hostDesc, 4096, 1, &memory) == ZE_RESULT_SUCCESS);
+  void *reservation = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, nullptr, 65536, &reservation) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+  ze_context_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+  REQUIRE(zeContextCreate(handles.driver, &desc, &handles.context) == ZE_RESULT_SUCCESS);
+  for (void *const pointer : {memory, reservation}) {
+    ze_memory_allocation_properties_t properties{};
+    properties.stype = ZE_STRUCTURE_TYPE_MEMORY_ALLOCATION_PROPERTIES;
+    REQUIRE(zeMemGetAllocProperties(handles.context, pointer, &properties, nullptr) == ZE_RESULT_SUCCESS);
+    CHECK(properties.type == ZE_MEMORY_TYPE_UNKNOWN);
+  }
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero context destroy unmaps the virtual reservations of its context", "[level-zero][memory][virtual]") {
+  auto handles = createContext();
+  constexpr size_t size = size_t{64} * 1024;
+  void *reservation = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, nullptr, size, &reservation) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+  ze_context_desc_t desc{};
+  desc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+  REQUIRE(zeContextCreate(handles.driver, &desc, &handles.context) == ZE_RESULT_SUCCESS);
+  void *again = nullptr;
+  REQUIRE(zeVirtualMemReserve(handles.context, reservation, size, &again) == ZE_RESULT_SUCCESS);
+  CHECK(again == reservation);
+  REQUIRE(zeVirtualMemFree(handles.context, again, size) == ZE_RESULT_SUCCESS);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero child objects stay destroyable after their context is destroyed", "[level-zero]") {
+  auto handles = createContext();
+  ze_event_pool_desc_t poolDesc{};
+  poolDesc.stype = ZE_STRUCTURE_TYPE_EVENT_POOL_DESC;
+  poolDesc.flags = ZE_EVENT_POOL_FLAG_HOST_VISIBLE;
+  poolDesc.count = 1;
+  ze_event_pool_handle_t pool = nullptr;
+  REQUIRE(zeEventPoolCreate(handles.context, &poolDesc, 0, nullptr, &pool) == ZE_RESULT_SUCCESS);
+  ze_event_desc_t eventDesc{};
+  eventDesc.stype = ZE_STRUCTURE_TYPE_EVENT_DESC;
+  eventDesc.signal = ZE_EVENT_SCOPE_FLAG_HOST;
+  eventDesc.wait = ZE_EVENT_SCOPE_FLAG_HOST;
+  ze_event_handle_t event = nullptr;
+  REQUIRE(zeEventCreate(pool, &eventDesc, &event) == ZE_RESULT_SUCCESS);
+  ze_image_desc_t imageDesc = imageDescription(ZE_IMAGE_TYPE_2D, 4, 4, 1, 0);
+  ze_image_handle_t image = nullptr;
+  REQUIRE(zeImageCreate(handles.context, handles.device, &imageDesc, &image) == ZE_RESULT_SUCCESS);
+  ze_sampler_desc_t samplerDesc{};
+  samplerDesc.stype = ZE_STRUCTURE_TYPE_SAMPLER_DESC;
+  samplerDesc.addressMode = ZE_SAMPLER_ADDRESS_MODE_NONE;
+  samplerDesc.filterMode = ZE_SAMPLER_FILTER_MODE_LINEAR;
+  samplerDesc.isNormalized = true;
+  ze_sampler_handle_t sampler = nullptr;
+  REQUIRE(zeSamplerCreate(handles.context, handles.device, &samplerDesc, &sampler) == ZE_RESULT_SUCCESS);
+  ze_command_queue_desc_t queueDesc{};
+  queueDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC;
+  ze_command_queue_handle_t queue = nullptr;
+  REQUIRE(zeCommandQueueCreate(handles.context, handles.device, &queueDesc, &queue) == ZE_RESULT_SUCCESS);
+  ze_command_list_desc_t listDesc{};
+  listDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_LIST_DESC;
+  ze_command_list_handle_t list = nullptr;
+  REQUIRE(zeCommandListCreate(handles.context, handles.device, &listDesc, &list) == ZE_RESULT_SUCCESS);
+  ze_fence_desc_t fenceDesc{};
+  fenceDesc.stype = ZE_STRUCTURE_TYPE_FENCE_DESC;
+  ze_fence_handle_t fence = nullptr;
+  REQUIRE(zeFenceCreate(queue, &fenceDesc, &fence) == ZE_RESULT_SUCCESS);
+  ze_event_pool_desc_t ipcDesc{};
+  ipcDesc.stype = ZE_STRUCTURE_TYPE_EVENT_POOL_DESC;
+  ipcDesc.flags = ZE_EVENT_POOL_FLAG_IPC;
+  ipcDesc.count = 1;
+  ze_event_pool_handle_t ipcPool = nullptr;
+  REQUIRE(zeEventPoolCreate(handles.context, &ipcDesc, 0, nullptr, &ipcPool) == ZE_RESULT_SUCCESS);
+  ze_physical_mem_desc_t physicalDesc{};
+  physicalDesc.stype = ZE_STRUCTURE_TYPE_PHYSICAL_MEM_DESC;
+  physicalDesc.size = 65536;
+  ze_physical_mem_handle_t physical = nullptr;
+  REQUIRE(zePhysicalMemCreate(handles.context, handles.device, &physicalDesc, &physical) == ZE_RESULT_SUCCESS);
+
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+  CHECK(zeContextDestroy(handles.context) == ZE_RESULT_ERROR_INVALID_NULL_HANDLE);
+  CHECK(zePhysicalMemDestroy(handles.context, physical) == ZE_RESULT_SUCCESS);
+  CHECK(zeEventHostSignal(event) == ZE_RESULT_SUCCESS);
+  CHECK(zeEventDestroy(event) == ZE_RESULT_SUCCESS);
+  CHECK(zeEventPoolDestroy(pool) == ZE_RESULT_SUCCESS);
+  CHECK(zeEventPoolDestroy(ipcPool) == ZE_RESULT_SUCCESS);
+  CHECK(zeImageDestroy(image) == ZE_RESULT_SUCCESS);
+  CHECK(zeSamplerDestroy(sampler) == ZE_RESULT_SUCCESS);
+  CHECK(zeFenceDestroy(fence) == ZE_RESULT_SUCCESS);
+  CHECK(zeCommandListDestroy(list) == ZE_RESULT_SUCCESS);
+  CHECK(zeCommandQueueDestroy(queue) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero repeated context creation and destruction keeps host memory flat", "[level-zero][memory]") {
+  auto handles = createContext();
+  ze_host_mem_alloc_desc_t hostDesc{};
+  hostDesc.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  constexpr size_t size = size_t{1} << 20;
+  constexpr int rounds = 1000;
+  const auto before = residentBytes();
+  for (int round = 0; round < rounds; ++round) {
+    void *memory = nullptr;
+    REQUIRE(zeMemAllocHost(handles.context, &hostDesc, size, 1, &memory) == ZE_RESULT_SUCCESS);
+    REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+    ze_context_desc_t desc{};
+    desc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+    REQUIRE(zeContextCreate(handles.driver, &desc, &handles.context) == ZE_RESULT_SUCCESS);
+  }
+  CHECK(residentBytes() <= before + (size_t{64} << 20));
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero repeated virtual reservation and context destruction stays flat", "[level-zero][memory][virtual]") {
+  auto handles = createContext();
+  constexpr size_t size = size_t{1} << 20;
+  constexpr int rounds = 1000;
+  const auto before = virtualBytes();
+  for (int round = 0; round < rounds; ++round) {
+    void *reservation = nullptr;
+    REQUIRE(zeVirtualMemReserve(handles.context, nullptr, size, &reservation) == ZE_RESULT_SUCCESS);
+    ze_physical_mem_desc_t desc{};
+    desc.stype = ZE_STRUCTURE_TYPE_PHYSICAL_MEM_DESC;
+    desc.size = size;
+    ze_physical_mem_handle_t physical = nullptr;
+    REQUIRE(zePhysicalMemCreate(handles.context, handles.device, &desc, &physical) == ZE_RESULT_SUCCESS);
+    REQUIRE(zeVirtualMemMap(handles.context, reservation, size, physical, 0, ZE_MEMORY_ACCESS_ATTRIBUTE_READWRITE) == ZE_RESULT_SUCCESS);
+    REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+    ze_context_desc_t contextDesc{};
+    contextDesc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+    REQUIRE(zeContextCreate(handles.driver, &contextDesc, &handles.context) == ZE_RESULT_SUCCESS);
+  }
+  CHECK(virtualBytes() <= before + (size_t{128} << 20));
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 

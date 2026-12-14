@@ -709,6 +709,7 @@ struct Allocation {
   ze_memory_type_t type;
   std::optional<uint64_t> id;
   uint32_t device;
+  bool handleOwned = false;
 };
 
 } // namespace gemstone::levelzero

@@ -95,6 +95,7 @@ struct MockServer {
   std::vector<uint8_t> allocation;
   uint64_t allocationId = 0;
   std::atomic<uint32_t> writeRequests{0};
+  std::atomic<uint32_t> released{0};
   std::atomic<bool> failNextCompletion{false};
   std::atomic<bool> failHostMemory{false};
   std::atomic<FailureKind> completionFailure{FailureKind::Failed};
@@ -244,6 +245,7 @@ private:
     const auto request = gemstone_test::decodePayload<ReleaseAllocation>(payload);
     const auto id = static_cast<uint64_t>(request.allocation.value);
     REQUIRE((id == allocationId || id == unrelatedAllocationId));
+    released.fetch_add(1, std::memory_order_relaxed);
     ++releasedAllocations;
   }
 
@@ -1167,6 +1169,28 @@ TEST_CASE("Level Zero device lost is sticky", "[level-zero][rpc]") {
     CHECK((outcome.signal == 0));
     CHECK((outcome.exitCode == 0));
   }
+}
+
+TEST_CASE("Level Zero context destroy releases the server allocations of its context", "[level-zero][rpc]") {
+  MockServer server;
+  const auto port = "tcp://127.0.0.1:" + std::to_string(server.port);
+  const gemstone_test::RpcEnvironment environment(port);
+  REQUIRE((zeInit(ZE_INIT_FLAG_GPU_ONLY) == ZE_RESULT_SUCCESS));
+  ze_driver_handle_t driver = nullptr;
+  auto *const device = gemstoneDevice(&driver);
+  REQUIRE((device && driver));
+  ze_context_desc_t contextDesc{};
+  contextDesc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+  ze_context_handle_t context = nullptr;
+  REQUIRE((zeContextCreate(driver, &contextDesc, &context) == ZE_RESULT_SUCCESS));
+  ze_device_mem_alloc_desc_t allocationDesc{};
+  allocationDesc.stype = ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  REQUIRE((zeMemAllocDevice(context, &allocationDesc, 16, 8, device, &memory) == ZE_RESULT_SUCCESS));
+  void *unrelatedMemory = nullptr;
+  REQUIRE((zeMemAllocDevice(context, &allocationDesc, 16, 8, device, &unrelatedMemory) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeContextDestroy(context) == ZE_RESULT_SUCCESS));
+  CHECK((server.released.load() == 2));
 }
 
 TEST_CASE("Level Zero launch records why host memory could not be enabled", "[level-zero][rpc]") {
