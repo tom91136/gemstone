@@ -626,7 +626,7 @@ TEST_CASE("Vulkan instance creation is self contained") {
 
   std::vector<std::string> vulkanLibraries;
   for (const auto &image : gemstone::platform::loadedImages())
-    if (image.contains("libvulkan")) vulkanLibraries.push_back(image);
+    if (image.contains(GEMSTONE_VULKAN_LIBRARY_NAME)) vulkanLibraries.push_back(image);
   for (const auto &library : vulkanLibraries)
     INFO(library);
   REQUIRE(vulkanLibraries.size() == 1);
