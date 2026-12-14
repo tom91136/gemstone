@@ -15,7 +15,6 @@ extension:SPV_ARM_graph	*	operand type rules are not transcribed yet
 extension:SPV_ARM_tensors	*	operand type rules are not transcribed yet
 extension:SPV_EXT_arithmetic_fence	*	operand type rules are not transcribed yet
 extension:SPV_EXT_descriptor_heap	*	operand type rules are not transcribed yet
-extension:SPV_EXT_long_vector	*	operand type rules are not transcribed yet
 extension:SPV_EXT_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models
 extension:SPV_EXT_ocp_microscaling_types	*	operand type rules are not transcribed yet
 extension:SPV_EXT_physical_storage_buffer	*	operand type rules are not transcribed yet
@@ -105,7 +104,6 @@ opcode:OpTypeTensorARM	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, 
 opcode:OpTypeTensorLayoutNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorLayoutNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeTensorViewNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorViewNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeUntypedPointerKHR	StorageClass	SPV_KHR_untyped_pointers rev 4, OpTypeUntypedPointerKHR: "Storage Class is the Storage Class of the memory holding object pointed to. Refer to the client API for allowed storage classes." - the client API selects the allowed storage classes, which the environment rules cover
-opcode:OpTypeVectorIdEXT	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeVectorIdEXT: "Reserved." - the specification states no operand rules for it
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
 category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule
