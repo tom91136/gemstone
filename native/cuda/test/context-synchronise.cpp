@@ -1,3 +1,4 @@
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <future>
@@ -77,6 +78,8 @@ void holdGate(void *data) {
   gate->entered.set_value();
   gate->release.wait();
 }
+
+void setFlag(void *data) { static_cast<std::atomic<bool> *>(data)->store(true); }
 
 } // namespace
 
@@ -188,6 +191,33 @@ TEST_CASE("a context event covers work on the calling thread's per-thread stream
   launchHeld(function, CU_STREAM_PER_THREAD, output);
   checkHeldWorkEvent(context);
   REQUIRE(cuMemFree_v2(output) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a per-thread stream of an ended thread does not order a later thread's work", "[cuda][synchronise]") {
+  auto *const context = createContext();
+  std::promise<void> release;
+  Gate gate;
+  gate.release = release.get_future().share();
+  bool firstReady = false;
+  std::thread first([&] {
+    firstReady = cuCtxSetCurrent(context) == CUDA_SUCCESS && cuLaunchHostFunc(CU_STREAM_PER_THREAD, holdGate, &gate) == CUDA_SUCCESS;
+  });
+  first.join();
+  REQUIRE(firstReady);
+  REQUIRE(gate.entered.get_future().wait_for(std::chrono::seconds(10)) == std::future_status::ready);
+
+  std::atomic<bool> ran{false};
+  bool secondReady = false;
+  std::thread second([&] {
+    secondReady = cuCtxSetCurrent(context) == CUDA_SUCCESS && cuLaunchHostFunc(CU_STREAM_PER_THREAD, setFlag, &ran) == CUDA_SUCCESS;
+  });
+  second.join();
+  REQUIRE(secondReady);
+  const bool ordered = gemstone_test::waitUntil([&] { return ran.load(); }, std::chrono::seconds(10));
+  release.set_value();
+  CHECK(ordered);
+  REQUIRE(cuCtxSynchronize() == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 

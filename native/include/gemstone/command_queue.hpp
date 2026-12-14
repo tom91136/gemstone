@@ -350,8 +350,8 @@ private:
     std::function<int32_t()> work;
   };
   static const unsigned char &perThreadStream() {
-    static thread_local const unsigned char perThread = 0;
-    return perThread;
+    static thread_local const unsigned char *const perThread = new unsigned char{0};
+    return *perThread;
   }
   static const void *streamKey(const void *stream) {
     if (stream == reinterpret_cast<const void *>(uintptr_t{1})) return nullptr;

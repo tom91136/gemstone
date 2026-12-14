@@ -5,6 +5,8 @@
 #include <future>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <set>
 #include <stdexcept>
 #include <thread>
 
@@ -211,6 +213,24 @@ TEST_CASE("Destroyed streams keep their pending work visible to synchronisation"
   release.set_value();
   CHECK(queue.wait(all) == 7);
   CHECK(pending);
+}
+
+TEST_CASE("Per-thread stream identities are never reused", "[queue]") {
+  gemstone::CommandQueue queue(999);
+  std::set<const void *> keys;
+  std::set<uint64_t> ids;
+  for (int attempt = 0; attempt < 8; ++attempt) {
+    const void *key = nullptr;
+    std::optional<uint64_t> id;
+    std::thread thread([&] {
+      key = gemstone::CommandQueue::perThreadStreamKey();
+      id = queue.streamId(reinterpret_cast<const void *>(uintptr_t{2}));
+    });
+    thread.join();
+    CHECK(keys.insert(key).second);
+    CHECK(id.has_value());
+    if (id) CHECK(ids.insert(*id).second);
+  }
 }
 
 #ifdef __linux__
