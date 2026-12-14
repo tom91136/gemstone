@@ -428,10 +428,10 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
   REQUIRE((hsa_agent_get_info(gpu, static_cast<hsa_agent_info_t>(HSA_AMD_AGENT_INFO_BDFID), &bdfid) == HSA_STATUS_SUCCESS));
   REQUIRE((bdfid == gemstone::devicePciAddress(0).bdfid()));
   const auto imageScalar = [&](hsa_agent_info_t attribute, uint32_t expected) {
-    std::array<uint8_t, 16> storage;
+    std::array<uint8_t, 16> storage{};
     storage.fill(0xff);
     REQUIRE((hsa_agent_get_info(gpu, attribute, storage.data()) == HSA_STATUS_SUCCESS));
-    std::array<uint8_t, 16> wanted;
+    std::array<uint8_t, 16> wanted{};
     wanted.fill(0xff);
     std::memcpy(wanted.data(), &expected, sizeof(expected));
     REQUIRE((storage == wanted));
@@ -444,10 +444,10 @@ TEST_CASE("HSA runtime facade", "[hsa]") {
   imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_MAX_IMAGE_RORW_HANDLES), 64);
   imageScalar(static_cast<hsa_agent_info_t>(HSA_EXT_AGENT_INFO_MAX_SAMPLER_HANDLERS), 16);
   const auto imageExtent = [&](hsa_agent_info_t attribute, std::array<uint32_t, 3> expected, size_t count) {
-    std::array<uint8_t, 16> storage;
+    std::array<uint8_t, 16> storage{};
     storage.fill(0xff);
     REQUIRE((hsa_agent_get_info(gpu, attribute, storage.data()) == HSA_STATUS_SUCCESS));
-    std::array<uint8_t, 16> wanted;
+    std::array<uint8_t, 16> wanted{};
     wanted.fill(0xff);
     std::memcpy(wanted.data(), expected.data(), count * sizeof(uint32_t));
     REQUIRE((storage == wanted));
