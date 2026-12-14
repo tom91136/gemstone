@@ -95,11 +95,12 @@ std::string hexAddress(uintptr_t address) {
 bool covered(const std::vector<gemstone::platform::MemoryRange> &ranges, uintptr_t address, size_t size) {
   const auto end = address + std::min(size, UINTPTR_MAX - address);
   uintptr_t at = address;
-  for (const auto &range : ranges) {
-    if (range.end <= at) continue;
-    if (range.begin > at) break;
-    at = std::max(at, range.end);
-    if (at >= end) break;
+  auto entry = std::upper_bound(ranges.begin(), ranges.end(), at,
+                                [](uintptr_t value, const gemstone::platform::MemoryRange &range) { return value < range.begin; });
+  if (entry != ranges.begin()) --entry;
+  while (at < end && entry != ranges.end() && entry->begin <= at) {
+    at = std::max(at, entry->end);
+    ++entry;
   }
   return at >= end;
 }
@@ -128,21 +129,23 @@ std::vector<uint8_t> copyHostBytes(uintptr_t address, size_t size) {
 
 bool awaitCompletion(Client &client, CompletionId completion, std::string &error, FailureKind *kind,
                      const std::function<void()> &synchronised) {
+  std::vector<gemstone::platform::MemoryRange> writable;
+  bool writableLoaded = false;
+  const auto writableAt = [&](uintptr_t address, size_t size) {
+    if (!writableLoaded) {
+      writable = gemstone::platform::writableRanges();
+      writableLoaded = true;
+    }
+    if (covered(writable, address, size)) return true;
+    writable = gemstone::platform::writableRanges();
+    return covered(writable, address, size);
+  };
   for (;;) {
     const auto polled = client.call(PollHostMemory{completion});
     if (!polled) return reject(polled.error(), error, kind);
     const auto &batch = polled.value();
     // Only the ranges the server requests are touched, and only as far as they are readable; the server forgets the rest.
     std::vector<HostMemoryBytes> replies;
-    std::vector<gemstone::platform::MemoryRange> writable;
-    bool writableLoaded = false;
-    const auto writableAt = [&](uintptr_t address, size_t size) {
-      if (!writableLoaded) {
-        writable = gemstone::platform::writableRanges();
-        writableLoaded = true;
-      }
-      return covered(writable, address, size);
-    };
     for (const auto &range : batch.reads) {
       const auto address = static_cast<uintptr_t>(range.address.value);
       const auto size = static_cast<size_t>(range.size.value);
