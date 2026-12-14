@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <exception>
+#include <filesystem>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -19,19 +20,15 @@
 #include <vector>
 
 #include <stdint.h>
-#include <unistd.h>
 
 #include <aspartame/map.hpp>
 
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include "../../generated/rpc/gemstone_execution_rpc.hpp"
 #include "wire.hpp"
-#include <arpa/inet.h>
 #include <environment_keys.hpp>
-#include <netinet/tcp.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 
 #define GEMSTONE_RPC_REQUIRE(condition)                                                                                                    \
   do {                                                                                                                                     \
@@ -123,43 +120,53 @@ public:
   std::atomic<unsigned> launches{0}, reads{0}, rectangleReads{0}, rectangleWrites{0}, programLoads{0}, programUnloads{0}, kernelBuilds{0};
   std::atomic_bool completionEntered{false};
 
-  explicit RpcFixture(bool unixSocket = false) {
+  static bool supportsIpv6Loopback() {
+    const auto family = gemstone::platform::internetAddresses("::1", "0");
+    if (family.empty()) return false;
+    const auto socket = gemstone::platform::createStreamSocket(family.front().family);
+    if (socket == gemstone::platform::InvalidSocket) return false;
+    const bool bound = gemstone::platform::bindSocket(socket, family.front());
+    gemstone::platform::closeSocket(socket);
+    return bound;
+  }
+
+  explicit RpcFixture(bool unixSocket = false, std::string host = "127.0.0.1") : host(std::move(host)) {
     if (unixSocket) {
-      char directory[] = "/tmp/gemstone-rpc-XXXXXX";
-      GEMSTONE_RPC_REQUIRE(mkdtemp(directory) != nullptr);
-      socketDirectory = directory;
-      socketPath = socketDirectory + "/socket with space";
-      sockaddr_un address{};
-      address.sun_family = AF_UNIX;
-      GEMSTONE_RPC_REQUIRE(socketPath.size() < sizeof(address.sun_path));
-      std::memcpy(address.sun_path, socketPath.c_str(), socketPath.size() + 1);
-      listener = socket(AF_UNIX, SOCK_STREAM, 0);
-      GEMSTONE_RPC_REQUIRE(listener >= 0);
-      GEMSTONE_RPC_REQUIRE(bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
+      socketDirectory = gemstone::platform::createTemporaryDirectory("gsr-XXXXXX");
+      GEMSTONE_RPC_REQUIRE(!socketDirectory.empty());
+      socketPath = socketDirectory + "/s s";
+      const auto address = gemstone::platform::unixAddress(socketPath);
+      if (address.size == 0)
+        throw std::runtime_error("Unix socket path is " + std::to_string(socketPath.size())
+                                 + " bytes, past the platform limit: " + socketPath);
+      listener = gemstone::platform::createStreamSocket(gemstone::platform::SocketFamily::Unix);
+      GEMSTONE_RPC_REQUIRE(listener != gemstone::platform::InvalidSocket);
+      GEMSTONE_RPC_REQUIRE(gemstone::platform::setSocketBlocking(listener, true));
+      GEMSTONE_RPC_REQUIRE(gemstone::platform::bindSocket(listener, address));
     } else {
-      listener = socket(AF_INET, SOCK_STREAM, 0);
-      GEMSTONE_RPC_REQUIRE(listener >= 0);
-      sockaddr_in address{};
-      address.sin_family = AF_INET;
-      address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-      GEMSTONE_RPC_REQUIRE(bind(listener, reinterpret_cast<sockaddr *>(&address), sizeof(address)) == 0);
-      socklen_t length = sizeof(address);
-      GEMSTONE_RPC_REQUIRE(getsockname(listener, reinterpret_cast<sockaddr *>(&address), &length) == 0);
-      port = ntohs(address.sin_port);
+      const auto addresses = gemstone::platform::internetAddresses(this->host, "0");
+      GEMSTONE_RPC_REQUIRE(!addresses.empty());
+      listener = gemstone::platform::createStreamSocket(addresses.front().family);
+      GEMSTONE_RPC_REQUIRE(listener != gemstone::platform::InvalidSocket);
+      GEMSTONE_RPC_REQUIRE(gemstone::platform::setSocketBlocking(listener, true));
+      GEMSTONE_RPC_REQUIRE(gemstone::platform::bindSocket(listener, addresses.front()));
+      const auto bound = gemstone::platform::localAddress(listener);
+      GEMSTONE_RPC_REQUIRE(bound.has_value());
+      port = bound->port;
     }
-    GEMSTONE_RPC_REQUIRE(listen(listener, 8) == 0);
+    GEMSTONE_RPC_REQUIRE(gemstone::platform::listenSocket(listener, 8));
     acceptor = std::thread([this] {
       try {
         while (!stopped.load()) {
-          const int connection = accept(listener, nullptr, nullptr);
-          if (connection < 0) {
+          if (!gemstone::platform::waitSocket(listener, gemstone::platform::SocketEvent::Read, 100)) continue;
+          const auto connection = gemstone::platform::acceptSocket(listener);
+          if (connection == gemstone::platform::InvalidSocket) {
             GEMSTONE_RPC_REQUIRE(stopped.load());
             break;
           }
           ++accepted;
           gemstone::platform::configureSocket(connection);
-          const int enabled = 1;
-          if (socketPath.empty()) GEMSTONE_RPC_REQUIRE(setsockopt(connection, IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled)) == 0);
+          if (socketPath.empty()) GEMSTONE_RPC_REQUIRE(gemstone::platform::setSocketNoDelay(connection));
           std::scoped_lock const lock(connectionsMutex);
           connections.push_back(connection);
           workers.emplace_back([this, connection] {
@@ -168,9 +175,11 @@ public:
             } catch (...) {
               recordFailure(std::current_exception());
             }
-            std::scoped_lock const guard(connectionsMutex);
-            std::erase(connections, connection);
-            close(connection);
+            {
+              std::scoped_lock const guard(connectionsMutex);
+              std::erase(connections, connection);
+            }
+            gemstone::platform::closeSocket(connection);
           });
         }
       } catch (...) {
@@ -180,24 +189,29 @@ public:
   }
   ~RpcFixture() {
     stopped.store(true);
-    shutdown(listener, SHUT_RDWR);
-    close(listener);
+    gemstone::platform::shutdownSocket(listener);
+    gemstone::platform::closeSocket(listener);
     acceptor.join();
     {
       std::scoped_lock const lock(connectionsMutex);
-      for (int const connection : connections)
-        shutdown(connection, SHUT_RDWR);
+      for (const auto connection : connections)
+        gemstone::platform::shutdownSocket(connection);
     }
     for (auto &worker : workers)
       worker.join();
     if (!socketPath.empty()) {
-      unlink(socketPath.c_str());
-      rmdir(socketDirectory.c_str());
+      std::error_code error;
+      std::filesystem::remove(socketPath, error);
+      std::filesystem::remove(socketDirectory, error);
     }
   }
   std::string endpoint() const {
-    if (socketPath.empty()) return "tcp://127.0.0.1:" + std::to_string(port);
+    if (socketPath.empty()) {
+      const bool bracketed = host.contains(':');
+      return "tcp://" + (bracketed ? "[" + host + "]" : host) + ":" + std::to_string(port);
+    }
     std::string encoded = "unix://";
+    if (socketPath.front() != '/') encoded += '/';
     for (char const ch : socketPath)
       encoded += ch == ' ' ? "%20" : std::string(1, ch);
     return encoded;
@@ -538,10 +552,14 @@ private:
     if (kernelMaxThreads) metadata.maxThreadsPerWorkGroup = IntPositive{static_cast<int32_t>(*kernelMaxThreads)};
     encodePayload(result, metadata);
   }
-  bool receive(int socket, void *output, size_t size) {
+  bool receive(gemstone::platform::Socket socket, void *output, size_t size) {
     auto *bytes = static_cast<uint8_t *>(output);
     while (size) {
-      const auto count = recv(socket, bytes, size, 0);
+      if (!gemstone::platform::waitSocket(socket, gemstone::platform::SocketEvent::Read, 100)) {
+        if (stopped.load()) return false;
+        continue;
+      }
+      const auto count = gemstone::platform::receiveSocket(socket, bytes, size);
       if (count == 0 || stopped.load()) return false;
       GEMSTONE_RPC_REQUIRE(count > 0);
       bytes += count;
@@ -549,7 +567,7 @@ private:
     }
     return true;
   }
-  static void send(int socket, const std::vector<uint8_t> &bytes) {
+  static void send(gemstone::platform::Socket socket, const std::vector<uint8_t> &bytes) {
     size_t offset = 0;
     while (offset < bytes.size()) {
       const auto count = gemstone::platform::sendNoSignal(socket, bytes.data() + offset, bytes.size() - offset);
@@ -557,7 +575,7 @@ private:
       offset += count;
     }
   }
-  void serve(int socket) {
+  void serve(gemstone::platform::Socket socket) {
     std::array<uint8_t, 4> magic{};
     if (!receive(socket, magic.data(), magic.size())) return;
     GEMSTONE_RPC_REQUIRE(wire::readBigEndian<uint32_t>(magic.data()) == HelloMagic);
@@ -963,7 +981,7 @@ private:
     }
   }
 
-  bool stallIfRequested(int socket, const std::string &operationTag) {
+  bool stallIfRequested(gemstone::platform::Socket socket, const std::string &operationTag) {
     std::optional<Stall> pending;
     {
       std::scoped_lock const lock(stateMutex);
@@ -1186,15 +1204,15 @@ private:
   std::optional<Stall> stall;
   std::optional<std::string> rejectHello;
   std::atomic<uint64_t> helloBase{0};
-  std::string socketPath, socketDirectory;
-  int listener = -1;
+  std::string socketPath, socketDirectory, host;
+  gemstone::platform::Socket listener = gemstone::platform::InvalidSocket;
   uint16_t port = 0;
   std::atomic<bool> stopped{false};
   std::thread acceptor;
   mutable std::mutex failureMutex;
   std::exception_ptr firstFailure;
   std::mutex connectionsMutex, stateMutex;
-  std::vector<int> connections;
+  std::vector<gemstone::platform::Socket> connections;
   std::vector<std::thread> workers;
   Expected expectation{};
   std::optional<std::vector<uint8_t>> trailingArguments;

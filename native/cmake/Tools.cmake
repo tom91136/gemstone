@@ -44,7 +44,7 @@ function(gemstone_fetch_deb name url sha256)
 endfunction()
 
 if(BUILD_TESTING)
-  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
+  if(CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64" AND NOT CMAKE_SYSTEM_NAME STREQUAL "Windows")
     set(GEMSTONE_VENDOR_TOOLS_SUPPORTED 1)
   else()
     set(GEMSTONE_VENDOR_TOOLS_SUPPORTED 0)
@@ -98,6 +98,7 @@ if(BUILD_TESTING)
     endforeach()
   endif()
 
+  if(NOT WIN32)
   file(MAKE_DIRECTORY "${GEMSTONE_TOOL_DIRECTORY}/lib")
   execute_process(COMMAND "${CMAKE_COMMAND}" -E create_symlink
     "${CMAKE_BINARY_DIR}/libOpenCL_gemstone.so.1" "${GEMSTONE_TOOL_DIRECTORY}/lib/libOpenCL.so.1")
@@ -157,4 +158,5 @@ if(BUILD_TESTING)
 
   set(GEMSTONE_OPENCL_LIBRARY "${CMAKE_BINARY_DIR}/libOpenCL_gemstone.so.1")
   set(GEMSTONE_LEVEL_ZERO_LIBRARY "${CMAKE_BINARY_DIR}/libze_gemstone.so.1")
+  endif()
 endif()

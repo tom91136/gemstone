@@ -22,7 +22,6 @@
 #include "process_identity.hpp"
 #include <sys/mman.h>
 #include <sys/resource.h>
-#include <sys/socket.h>
 #include <sys/uio.h>
 
 namespace gemstone::platform {
@@ -60,12 +59,9 @@ bool limitedByAddressSpace(uint64_t page) {
 
 } // namespace
 
-size_t pageSize() {
-  static const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-  return page;
-}
-
 ReserveResult reserveRange(uint64_t base, uint64_t size) {
+  if (base % allocationGranularity() != 0 || size % allocationGranularity() != 0)
+    return {.outcome = ReserveOutcome::Failed, .error = "the range is not at the allocation granularity"};
   void *const found = mmap(reinterpret_cast<void *>(base), size, PROT_NONE, ReserveFlags, -1, 0);
   if (found != MAP_FAILED) {
     if (reinterpret_cast<uint64_t>(found) == base) return {};
@@ -86,15 +82,40 @@ ReserveResult reserveRange(uint64_t base, uint64_t size) {
   return {.outcome = ReserveOutcome::Failed, .error = std::strerror(code)};
 }
 
-bool mapRange(uint64_t base, uint64_t size, int protection) {
-  void *const found = mmap(reinterpret_cast<void *>(base), size, protection, ReserveFlags, -1, 0);
+bool mapRange(uint64_t base, uint64_t size, Protection protection) {
+  if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
+  int native = PROT_NONE;
+  switch (protection) {
+    case Protection::None: native = PROT_NONE; break;
+    case Protection::Read: native = PROT_READ; break;
+    case Protection::Write: native = PROT_WRITE; break;
+    case Protection::ReadWrite: native = PROT_READ | PROT_WRITE; break;
+    case Protection::Execute: native = PROT_EXEC; break;
+  }
+  void *const found = mmap(reinterpret_cast<void *>(base), size, native, ReserveFlags, -1, 0);
   if (found == MAP_FAILED) return false;
   if (reinterpret_cast<uint64_t>(found) == base) return true;
   munmap(found, size);
   return false;
 }
 
-void unmapRange(uint64_t base, uint64_t size) { munmap(reinterpret_cast<void *>(base), size); }
+bool commitRange(uint64_t base, uint64_t size, Protection protection) {
+  int native = PROT_NONE;
+  switch (protection) {
+    case Protection::None: native = PROT_NONE; break;
+    case Protection::Read: native = PROT_READ; break;
+    case Protection::Write: native = PROT_WRITE; break;
+    case Protection::ReadWrite: native = PROT_READ | PROT_WRITE; break;
+    case Protection::Execute: native = PROT_EXEC; break;
+  }
+  return mprotect(reinterpret_cast<void *>(base), size, native) == 0;
+}
+
+void unmapRange(uint64_t base, uint64_t size) {
+  if (size == 0 || base % allocationGranularity() != 0) return;
+  const auto rounded = (size + allocationGranularity() - 1) / allocationGranularity() * allocationGranularity();
+  munmap(reinterpret_cast<void *>(base), rounded);
+}
 
 bool rangeMapped(uint64_t base, uint64_t size) {
   std::ifstream maps("/proc/self/maps");
@@ -172,12 +193,6 @@ size_t readableExtent(uintptr_t address, size_t size) {
   }
   return size;
 }
-
-int createStreamSocket(int family) { return socket(family, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0); }
-
-void configureSocket(int) {}
-
-ptrdiff_t sendNoSignal(int socket, const void *data, size_t size) { return ::send(socket, data, size, MSG_NOSIGNAL); }
 
 size_t threadCount() {
   struct CloseDirectory {

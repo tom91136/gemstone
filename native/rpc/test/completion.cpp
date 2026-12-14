@@ -8,16 +8,20 @@
 #include <thread>
 #include <vector>
 
-#include <unistd.h>
-
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 
 #include "gemstone_execution_rpc.hpp"
+#include <gemstone/platform.hpp>
+#include <gemstone/test_support.hpp>
 
 #include "rpc_fixture.hpp"
-#include <sys/mman.h>
-#include <sys/wait.h>
+
+#ifndef _WIN32
+  #include <unistd.h>
+
+  #include <sys/wait.h>
+#endif
 
 using namespace gemstone::execution;
 
@@ -105,25 +109,12 @@ TEST_CASE("Completion prints reach the process stdout descriptor before collecti
                           .pointerRelocations = {}});
   REQUIRE(completion);
 
-  char path[] = "/tmp/gemstone-print-XXXXXX";
-  const int capture = ::mkstemp(path);
-  REQUIRE(capture >= 0);
-  std::fflush(stdout);
-  const int saved = ::dup(STDOUT_FILENO);
-  REQUIRE(saved >= 0);
-  REQUIRE(::dup2(capture, STDOUT_FILENO) >= 0);
+  gemstone_test::StandardOutputCapture capture;
   CompletionResult result;
   std::string error;
   const bool collected = collectCompletion(*client, completion.value(), result, error);
-  std::string captured(64, '\0');
-  const auto count = ::pread(capture, captured.data(), captured.size(), 0);
-  ::dup2(saved, STDOUT_FILENO);
-  ::close(saved);
-  ::close(capture);
-  ::unlink(path);
+  const std::string captured = capture.restore();
   REQUIRE(collected);
-  REQUIRE(count >= 0);
-  captured.resize(static_cast<size_t>(count));
   CHECK(captured == "device print");
   REQUIRE(client->call(ReleaseAllocation{allocation.value()}));
   REQUIRE(client->call(UnloadProgram{program.value()}));
@@ -211,12 +202,16 @@ TEST_CASE("Launches keep one connection per thread and process and replace a bro
   REQUIRE(launch());
   CHECK(fixture.accepted - before == 2);
 
+#ifdef _WIN32
+  CHECK(gemstone_test::runChildProcess({"launch-client"}).status == 0);
+#else
   const auto child = fork();
   REQUIRE(child >= 0);
   if (child == 0) _exit(launchClient() && launchClient()->call(Ping{}) ? 0 : 1);
   int status = 0;
   REQUIRE(waitpid(child, &status, 0) == child);
   CHECK((WIFEXITED(status) && WEXITSTATUS(status) == 0));
+#endif
   CHECK(fixture.accepted - before == 3);
   fixture.check();
 }
@@ -263,13 +258,14 @@ TEST_CASE("Host byte copies never tear an aligned word", "[completion][host-memo
 }
 
 TEST_CASE("Readable extents stop at the first page the process cannot read", "[completion][host-memory]") {
-  const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const auto page = gemstone::platform::pageSize();
   constexpr size_t pages = 6;
-  auto *region = static_cast<uint8_t *>(mmap(nullptr, pages * page, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  REQUIRE(region != MAP_FAILED);
-  REQUIRE(munmap(region + (2 * page), page) == 0);
-  REQUIRE(mprotect(region + (4 * page), page, PROT_NONE) == 0);
-  const auto address = reinterpret_cast<uintptr_t>(region);
+  const auto reserved = gemstone::platform::reserveAny(pages * page);
+  REQUIRE(reserved != 0);
+  REQUIRE(gemstone::platform::commitRange(reserved, 2 * page, gemstone::platform::Protection::ReadWrite));
+  REQUIRE(gemstone::platform::commitRange(reserved + (3 * page), page, gemstone::platform::Protection::ReadWrite));
+  REQUIRE(gemstone::platform::commitRange(reserved + (5 * page), page, gemstone::platform::Protection::ReadWrite));
+  const auto address = static_cast<uintptr_t>(reserved);
   CHECK(readableExtent(address, 2 * page) == 2 * page);
   CHECK(readableExtent(address + 16, page) == page);
   CHECK(readableExtent(address, 3 * page) == 2 * page);
@@ -282,6 +278,5 @@ TEST_CASE("Readable extents stop at the first page the process cannot read", "[c
   CHECK(readableExtent(address + (6 * page) - 4, 4) == 4);
   CHECK(readableExtent(address + page - 8, 0) == 0);
   CHECK(copyHostBytes(address, readableExtent(address, 3 * page)).size() == 2 * page);
-  munmap(region, 2 * page);
-  munmap(region + (3 * page), 3 * page);
+  gemstone::platform::unmapRange(reserved, pages * page);
 }

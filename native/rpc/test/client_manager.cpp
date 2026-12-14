@@ -62,9 +62,13 @@ TEST_CASE("test environment restores absent and empty values after unwinding") {
   const Environment absent(key, nullptr);
   {
     const Environment empty(key, "");
+#ifdef _WIN32
+    CHECK(std::getenv(key) == nullptr);
+#else
     const char *value = std::getenv(key);
     if (!value) FAIL("empty value is unset");
     REQUIRE(std::string(value).empty());
+#endif
     CHECK_THROWS_AS(([&] {
                       const Environment configured(key, "tcp://127.0.0.1:1");
                       const char *configuredValue = std::getenv(key);
@@ -73,9 +77,13 @@ TEST_CASE("test environment restores absent and empty values after unwinding") {
                       throw std::runtime_error("test scope unwinding");
                     }()),
                     std::runtime_error);
+#ifdef _WIN32
+    CHECK(std::getenv(key) == nullptr);
+#else
     const char *restored = std::getenv(key);
     if (!restored) FAIL("empty value is not restored");
     CHECK(std::string(restored).empty());
+#endif
   }
   CHECK(std::getenv(key) == nullptr);
 }

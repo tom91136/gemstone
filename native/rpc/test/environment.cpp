@@ -60,7 +60,7 @@ TEST_CASE("booleans take CMake truth values and reject anything else", "[rpc]") 
   CHECK_FALSE(invalid());
   for (const auto *raw : {"2", "enabled", " true", "false "}) {
     paging.set(raw);
-    CHECK_FALSE(boolean(raw).has_value());
+    CHECK_FALSE(gemstone::environment::boolean(raw).has_value());
     CHECK(invalid().value_or("").starts_with(SystemPagingOn));
   }
 }

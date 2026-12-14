@@ -441,7 +441,6 @@ object GenerateExecutionRPC {
        |#include "connection.hpp"
        |#include <mutex>
        |#include <string_view>
-       |#include <unistd.h>
        |
        |namespace gemstone::execution {
        |namespace {
@@ -494,7 +493,7 @@ object GenerateExecutionRPC {
        |  const auto client = environment::unsignedValue(environment::RpcClientId, 0, std::numeric_limits<int64_t>::max());
        |  if (client == 0) return nullptr;
        |  const auto incarnation = processIncarnation(); if (incarnation == 0) return nullptr;
-       |  return std::unique_ptr<Client>(new Client(std::make_unique<Impl>(client, static_cast<uint32_t>(::getpid()), incarnation)));
+       |  return std::unique_ptr<Client>(new Client(std::make_unique<Impl>(client, platform::processId(), incarnation)));
        |}
        |Client::Client(std::unique_ptr<Impl> implementation) : implementation(std::move(implementation)) {}
        |Client::~Client() = default;

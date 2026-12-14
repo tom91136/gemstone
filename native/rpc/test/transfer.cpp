@@ -126,12 +126,12 @@ TEST_CASE("rectangle transfers gather and scatter rows in bounded requests") {
   const auto allocation = client->call(RegisterAllocation{{static_cast<int64_t>(size)}});
   REQUIRE(allocation);
   REQUIRE(client->call(WriteAllocation{allocation.value(), 0, std::vector<uint8_t>(size, 7)}));
-  const Rectangle rectangle{.offset = offset,
-                            .rowBytes = rowBytes,
-                            .rowCount = rowCount,
-                            .sliceCount = sliceCount,
-                            .rowPitch = rowPitch,
-                            .slicePitch = slicePitch};
+  const gemstone::execution::Rectangle rectangle{.offset = offset,
+                                                 .rowBytes = rowBytes,
+                                                 .rowCount = rowCount,
+                                                 .sliceCount = sliceCount,
+                                                 .rowPitch = rowPitch,
+                                                 .slicePitch = slicePitch};
 
   constexpr size_t hostRowPitch = 6;
   constexpr size_t hostSlicePitch = 30;
@@ -182,7 +182,7 @@ TEST_CASE("rectangle transfers gather and scatter rows in bounded requests") {
 
   // pitches beyond the wire limit cannot be allocated in a test, so the block split is checked directly
   using Block = std::array<size_t, 4>;
-  const auto blocksOf = [](const Rectangle &shape, size_t limit) {
+  const auto blocksOf = [](const gemstone::execution::Rectangle &shape, size_t limit) {
     std::vector<Block> blocks;
     REQUIRE(detail::forEachRectangleBlock(shape, limit, [&](size_t slice, size_t row, size_t slices, size_t rows) {
       blocks.push_back({slice, row, slices, rows});

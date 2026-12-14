@@ -3,8 +3,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -12,6 +16,13 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
+
+#include <fcntl.h>
+#ifndef _WIN32
+  #include <unistd.h>
+#endif
 
 #include <dirent.h>
 #include <stddef.h>
@@ -39,23 +50,20 @@ class Environment {
   std::string name;
   std::optional<std::string> previous;
 
-  static int assign(const char *name, const char *value) {
+  static bool assign(const char *name, const char *value) {
     std::scoped_lock const guard(gemstone::environment::detail::environmentLock);
-    // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    if (value) return ::setenv(name, value, 1);
-    // NOLINTNEXTLINE(concurrency-mt-unsafe)
-    return ::unsetenv(name);
+    return value ? gemstone::platform::setEnvironment(name, value) : gemstone::platform::unsetEnvironment(name);
   }
 
 public:
   Environment(const char *name, const char *value) : name(name) {
     previous = gemstone::environment::text(name);
-    if (assign(name, value) != 0) throw std::runtime_error("cannot configure test environment: " + this->name);
+    if (!assign(name, value)) throw std::runtime_error("cannot configure test environment: " + this->name);
   }
   Environment(const Environment &) = delete;
   Environment &operator=(const Environment &) = delete;
   ~Environment() {
-    if (assign(name.c_str(), previous ? previous->c_str() : nullptr) != 0) std::terminate();
+    if (!assign(name.c_str(), previous ? previous->c_str() : nullptr)) std::terminate();
   }
 };
 
@@ -109,5 +117,81 @@ template <typename Predicate, typename Rep, typename Period>
 }
 
 inline size_t processThreadCount() { return gemstone::platform::threadCount(); }
+
+inline gemstone::platform::ProcessResult runChildProcess(std::vector<std::string> arguments) {
+  const std::filesystem::path self(gemstone::platform::executablePath());
+  std::vector<std::string> command{(self.parent_path() / ("gemstone_rpc_child" + self.extension().string())).string()};
+  command.insert(command.end(), std::make_move_iterator(arguments.begin()), std::make_move_iterator(arguments.end()));
+  return gemstone::platform::runProcess(std::move(command));
+}
+
+class StandardOutputCapture {
+public:
+  StandardOutputCapture()
+      : path(std::filesystem::temp_directory_path() / ("gemstone-output-" + std::to_string(gemstone::platform::processId()) + ".txt")),
+        saved(duplicate(1)) {
+    std::fflush(stdout);
+    const int capture = openFile(path.string().c_str());
+    replace(capture, 1);
+    closeFile(capture);
+  }
+
+  StandardOutputCapture(const StandardOutputCapture &) = delete;
+  StandardOutputCapture &operator=(const StandardOutputCapture &) = delete;
+
+  ~StandardOutputCapture() {
+    try {
+      restore();
+    } catch (...) {
+      std::terminate();
+    }
+  }
+
+  std::string restore() {
+    if (saved < 0) return {};
+    std::fflush(stdout);
+    replace(saved, 1);
+    closeFile(saved);
+    saved = -1;
+    std::ifstream file(path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+    std::error_code error;
+    std::filesystem::remove(path, error);
+    return text;
+  }
+
+private:
+  static int duplicate(int descriptor) {
+#ifdef _WIN32
+    return _dup(descriptor);
+#else
+    return ::dup(descriptor);
+#endif
+  }
+  static int openFile(const char *name) {
+#ifdef _WIN32
+    return _open(name, _O_CREAT | _O_TRUNC | _O_WRONLY, _S_IREAD | _S_IWRITE);
+#else
+    return ::open(name, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+#endif
+  }
+  static void replace(int from, int to) {
+#ifdef _WIN32
+    if (_dup2(from, to) < 0) throw std::runtime_error("cannot redirect standard output");
+#else
+    if (::dup2(from, to) < 0) throw std::runtime_error("cannot redirect standard output");
+#endif
+  }
+  static void closeFile(int descriptor) {
+#ifdef _WIN32
+    _close(descriptor);
+#else
+    ::close(descriptor);
+#endif
+  }
+
+  std::filesystem::path path;
+  int saved = -1;
+};
 
 } // namespace gemstone_test

@@ -198,7 +198,11 @@ if(BUILD_TESTING)
 
   function(gemstone_discover_tests target)
     gemstone_scale_timeouts(arguments ${ARGN})
-    catch_discover_tests("${target}" ${arguments})
+    if(CMAKE_CROSSCOMPILING)
+      catch_discover_tests("${target}" ${arguments} DISCOVERY_MODE PRE_TEST)
+    else()
+      catch_discover_tests("${target}" ${arguments})
+    endif()
   endfunction()
 
   function(gemstone_set_tests_properties)

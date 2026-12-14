@@ -2,7 +2,6 @@
 
 #include <array>
 #include <atomic>
-#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cstdint>
@@ -17,10 +16,6 @@
 #include <system_error>
 #include <vector>
 
-#include <netdb.h>
-#include <poll.h>
-#include <unistd.h>
-
 #include "gemstone/environment.hpp"
 #include "gemstone/file_descriptor.hpp"
 #include "gemstone/platform.hpp"
@@ -30,13 +25,6 @@
 #include "guest_window.hpp"
 #include <address_layout.hpp>
 #include <environment_keys.hpp>
-#include <netinet/tcp.h>
-#include <sys/poll.h>
-#include <sys/socket.h>
-#include <sys/un.h>
-#ifdef __linux__
-  #include <asm-generic/socket.h>
-#endif
 
 namespace gemstone::execution {
 namespace {
@@ -76,41 +64,17 @@ private:
   std::map<std::string, OperationTiming> operations;
 };
 
-bool ready(int fd, short events, int timeout) {
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout);
-  for (;;) {
-    const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now()).count();
-    if (remaining <= 0) return false;
-    pollfd item{.fd = fd, .events = events, .revents = 0};
-    const int result = ::poll(&item, 1, static_cast<int>(remaining));
-    if (result < 0 && errno == EINTR) continue;
-    return result > 0 && (item.revents & POLLNVAL) == 0;
-  }
-}
+bool ready(platform::Socket socket, platform::SocketEvent event, int timeout) { return platform::waitSocket(socket, event, timeout); }
 int socketTimeoutMillis() { return environment::rpcTimeoutSeconds() * 1000; }
 
-int openSocket(int family, const sockaddr *address, socklen_t size, int timeout) {
-  FileDescriptor fd(platform::createStreamSocket(family));
-  if (fd.get() < 0) return -1;
-  if (::connect(fd.get(), address, size) < 0) {
-    if (errno != EINPROGRESS || !ready(fd.get(), POLLOUT, timeout)) {
-      return -1;
-    }
-    int error = 0;
-    socklen_t length = sizeof(error);
-    if (::getsockopt(fd.get(), SOL_SOCKET, SO_ERROR, &error, &length) < 0 || error != 0) {
-      return -1;
-    }
-  }
-  if (family != AF_UNIX) {
-    const int enabled = 1;
-    if (::setsockopt(fd.get(), IPPROTO_TCP, TCP_NODELAY, &enabled, sizeof(enabled)) < 0) {
-      return -1;
-    }
-  }
-  return fd.release();
+platform::Socket openSocket(const platform::SocketAddress &address, int timeout) {
+  SocketDescriptor socket(platform::createStreamSocket(address.family));
+  if (socket.get() == platform::InvalidSocket) return platform::InvalidSocket;
+  if (!platform::connectSocket(socket.get(), address, timeout)) return platform::InvalidSocket;
+  if (address.family != platform::SocketFamily::Unix && !platform::setSocketNoDelay(socket.get())) return platform::InvalidSocket;
+  return socket.release();
 }
-int openEndpoint(std::string_view endpoint, int timeout, std::string &error) {
+platform::Socket openEndpoint(std::string_view endpoint, int timeout, std::string &error) {
   if (endpoint.starts_with("unix:///")) {
     std::string path;
     const auto encoded = endpoint.substr(7);
@@ -118,40 +82,38 @@ int openEndpoint(std::string_view endpoint, int timeout, std::string &error) {
       char byte = encoded[index];
       if (byte == '?' || byte == '#') {
         error = "Unix endpoint must not contain a query or fragment";
-        return -1;
+        return platform::InvalidSocket;
       }
       if (byte == '%') {
         unsigned value = 0;
         if (index + 2 >= encoded.size()) {
           error = "invalid escaped Unix endpoint";
-          return -1;
+          return platform::InvalidSocket;
         }
         const char *first = encoded.data() + index + 1;
         const auto parsed = std::from_chars(first, first + 2, value, 16);
         if (parsed.ec != std::errc{} || parsed.ptr != first + 2 || value == 0) {
           error = "invalid escaped Unix endpoint";
-          return -1;
+          return platform::InvalidSocket;
         }
         byte = static_cast<char>(value);
         index += 2;
       }
       path.push_back(byte);
     }
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    if (path.size() >= sizeof(address.sun_path)) {
+    const auto address = platform::unixAddress(platform::unixSocketPath(path));
+    if (address.size == 0) {
       error = "Unix endpoint path is too long";
-      return -1;
+      return platform::InvalidSocket;
     }
-    std::memcpy(address.sun_path, path.c_str(), path.size() + 1);
-    return openSocket(AF_UNIX, reinterpret_cast<const sockaddr *>(&address), sizeof(address), timeout);
+    return openSocket(address, timeout);
   }
   if (endpoint.starts_with("tcp://")) {
     const auto authority = endpoint.substr(6);
     const auto colon = authority.rfind(':');
     if (colon == std::string_view::npos || authority.find_first_of("/@?#%") != std::string_view::npos) {
       error = "TCP endpoint requires a host and port";
-      return -1;
+      return platform::InvalidSocket;
     }
     auto host = authority.substr(0, colon);
     if (host.starts_with('[') && host.ends_with(']')) host = host.substr(1, host.size() - 2);
@@ -160,27 +122,21 @@ int openEndpoint(std::string_view endpoint, int timeout, std::string &error) {
     const auto parsed = std::from_chars(service.data(), service.data() + service.size(), port);
     if (host.empty() || parsed.ec != std::errc{} || parsed.ptr != service.data() + service.size() || port == 0 || port > 65535) {
       error = "invalid TCP endpoint";
-      return -1;
+      return platform::InvalidSocket;
     }
-    addrinfo hints{};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    hints.ai_flags = AI_NUMERICSERV;
-    addrinfo *addresses = nullptr;
-    if (::getaddrinfo(std::string(host).c_str(), std::string(service).c_str(), &hints, &addresses) != 0) {
+    const auto addresses = platform::internetAddresses(host, service);
+    if (addresses.empty()) {
       error = "cannot resolve Gemstone endpoint";
-      return -1;
+      return platform::InvalidSocket;
     }
-    int fd = -1;
-    for (auto *address = addresses; address; address = address->ai_next) {
-      fd = openSocket(address->ai_family, address->ai_addr, address->ai_addrlen, timeout);
-      if (fd >= 0) break;
+    for (const auto &address : addresses) {
+      const auto socket = openSocket(address, timeout);
+      if (socket != platform::InvalidSocket) return socket;
     }
-    ::freeaddrinfo(addresses);
-    return fd;
+    return platform::InvalidSocket;
   }
   error = std::string(environment::RpcEndpoint) + " scheme must be tcp or unix";
-  return -1;
+  return platform::InvalidSocket;
 }
 void appendU32(std::vector<uint8_t> &out, uint32_t value) {
   for (int const shift : {24, 16, 8, 0})
@@ -200,7 +156,7 @@ std::chrono::steady_clock::time_point lastHeartbeat() {
 }
 
 void Connection::poison() {
-  fd = FileDescriptor();
+  socket = SocketDescriptor();
   if (established) poisoned = true;
 }
 bool Connection::connect() {
@@ -210,7 +166,7 @@ bool Connection::connect() {
     error = std::string(environment::RpcEndpoint) + " is not set";
     return false;
   }
-  if (fd.get() >= 0 && sessionEndpoint == endpoint) return true;
+  if (socket.get() != platform::InvalidSocket && sessionEndpoint == endpoint) return true;
   if (poisoned && sessionEndpoint == endpoint) {
     error = "execution session was lost; create a fresh client and rebuild its state";
     return false;
@@ -220,8 +176,8 @@ bool Connection::connect() {
     return false;
   }
   timeoutMillis = socketTimeoutMillis();
-  fd = FileDescriptor(openEndpoint(endpoint, timeoutMillis, error));
-  if (fd.get() < 0) {
+  socket = SocketDescriptor(openEndpoint(endpoint, timeoutMillis, error));
+  if (socket.get() == platform::InvalidSocket) {
     if (error.empty()) error = "cannot connect to the Gemstone RPC endpoint";
     return false;
   }
@@ -268,10 +224,11 @@ bool Connection::connect() {
 }
 bool Connection::send(std::span<const uint8_t> bytes) {
   while (!bytes.empty()) {
-    const auto count = platform::sendNoSignal(fd.get(), bytes.data(), bytes.size());
-    if (count < 0 && errno == EINTR) continue;
-    if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-      if (ready(fd.get(), POLLOUT, timeoutMillis)) continue;
+    const auto count = platform::sendNoSignal(socket.get(), bytes.data(), bytes.size());
+    const int error = platform::lastSocketError();
+    if (count < 0 && platform::socketInterrupted(error)) continue;
+    if (count < 0 && platform::socketWouldBlock(error)) {
+      if (ready(socket.get(), platform::SocketEvent::Write, timeoutMillis)) continue;
       return false;
     }
     if (count <= 0) return false;
@@ -281,10 +238,11 @@ bool Connection::send(std::span<const uint8_t> bytes) {
 }
 bool Connection::receive(std::span<uint8_t> bytes) {
   while (!bytes.empty()) {
-    const auto count = ::recv(fd.get(), bytes.data(), bytes.size(), 0);
-    if (count < 0 && errno == EINTR) continue;
-    if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
-      if (ready(fd.get(), POLLIN, timeoutMillis)) continue;
+    const auto count = platform::receiveSocket(socket.get(), bytes.data(), bytes.size());
+    const int error = platform::lastSocketError();
+    if (count < 0 && platform::socketInterrupted(error)) continue;
+    if (count < 0 && platform::socketWouldBlock(error)) {
+      if (ready(socket.get(), platform::SocketEvent::Read, timeoutMillis)) continue;
       return false;
     }
     if (count <= 0) return false;

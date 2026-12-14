@@ -13,8 +13,6 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
-
 #include "gemstone/environment.hpp"
 #include "gemstone/platform.hpp"
 #include "gemstone_execution_rpc.hpp"
@@ -233,7 +231,7 @@ namespace {
 
 // a forked child must not speak on its parent's session
 struct LaunchConnection {
-  decltype(::getpid()) process = 0;
+  uint32_t process = 0;
   std::string endpoint;
   std::string id;
   std::unique_ptr<Client> client;
@@ -256,7 +254,7 @@ Client *launchClient() {
     if (!lateConnection) lateConnection = Client::fromEnvironment().release();
     return lateConnection;
   }
-  const auto process = ::getpid();
+  const auto process = platform::processId();
   const auto endpoint = configured(environment::RpcEndpoint);
   const auto id = configured(environment::RpcClientId);
   auto &connection = launchConnection;

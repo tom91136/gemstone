@@ -1,9 +1,11 @@
 find_package(Threads REQUIRED)
 
 if(APPLE)
-  set(gemstone_platform_source platform_darwin.cpp)
+  set(gemstone_platform_sources platform_darwin.cpp platform_posix.cpp)
+elseif(WIN32)
+  set(gemstone_platform_sources platform_windows.cpp)
 else()
-  set(gemstone_platform_source platform_linux.cpp)
+  set(gemstone_platform_sources platform_linux.cpp platform_posix.cpp)
 endif()
 
 add_library(gemstone_execution_client STATIC
@@ -11,7 +13,7 @@ add_library(gemstone_execution_client STATIC
   completion.cpp
   connection.cpp
   guest_window.cpp
-  ${gemstone_platform_source})
+  ${gemstone_platform_sources})
 set_target_properties(gemstone_execution_client PROPERTIES
   POSITION_INDEPENDENT_CODE ON
   CXX_VISIBILITY_PRESET hidden
@@ -22,9 +24,15 @@ target_include_directories(gemstone_execution_client PUBLIC
   "${CMAKE_CURRENT_SOURCE_DIR}/../generated/rpc"
   "${CMAKE_CURRENT_SOURCE_DIR}/../generated")
 target_link_libraries(gemstone_execution_client PUBLIC Threads::Threads glaze::glaze)
+if(WIN32)
+  target_link_libraries(gemstone_execution_client PUBLIC ws2_32 psapi)
+endif()
 gemstone_project_target(gemstone_execution_client)
 
 if(BUILD_TESTING)
+  add_executable(gemstone_rpc_child test/platform_child.cpp)
+  target_link_libraries(gemstone_rpc_child PRIVATE gemstone_execution_client)
+  gemstone_project_target(gemstone_rpc_child)
   foreach(test_name IN ITEMS execution_rpc_smoke execution_rpc_session_loss guest_window heartbeat hello request_bounds process_identity memory_ranges command_queue client_manager transfer environment completion relocations)
     if(test_name MATCHES "^execution_rpc_")
       set(test_target "gemstone_${test_name}_client")

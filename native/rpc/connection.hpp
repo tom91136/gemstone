@@ -28,7 +28,7 @@ private:
   bool connect();
   bool send(std::span<const uint8_t> bytes);
   bool receive(std::span<uint8_t> bytes);
-  FileDescriptor fd;
+  SocketDescriptor socket;
   int timeoutMillis = 300000;
   bool established = false;
   bool poisoned = false;

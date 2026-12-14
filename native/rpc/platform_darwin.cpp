@@ -46,12 +46,9 @@ template <class Visit> void forEachRegion(uint64_t from, Visit visit) {
 
 } // namespace
 
-size_t pageSize() {
-  static const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
-  return page;
-}
-
 ReserveResult reserveRange(uint64_t base, uint64_t size) {
+  if (base % allocationGranularity() != 0 || size % allocationGranularity() != 0)
+    return {.outcome = ReserveOutcome::Failed, .error = "the range is not at the allocation granularity"};
   rlimit limit{};
   if (getrlimit(RLIMIT_AS, &limit) == 0 && limit.rlim_cur != RLIM_INFINITY) {
     const auto used = virtualBytes();
@@ -69,14 +66,39 @@ ReserveResult reserveRange(uint64_t base, uint64_t size) {
   }
 }
 
-bool mapRange(uint64_t base, uint64_t size, int protection) {
+bool mapRange(uint64_t base, uint64_t size, Protection protection) {
+  if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
+  vm_prot_t native = VM_PROT_NONE;
+  switch (protection) {
+    case Protection::None: native = VM_PROT_NONE; break;
+    case Protection::Read: native = VM_PROT_READ; break;
+    case Protection::Write: native = VM_PROT_WRITE; break;
+    case Protection::ReadWrite: native = VM_PROT_READ | VM_PROT_WRITE; break;
+    case Protection::Execute: native = VM_PROT_EXECUTE; break;
+  }
   mach_vm_address_t at = base;
-  const kern_return_t result = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE,
-                                           static_cast<vm_prot_t>(protection), static_cast<vm_prot_t>(protection), VM_INHERIT_NONE);
+  const kern_return_t result =
+      mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE, native, native, VM_INHERIT_NONE);
   return result == KERN_SUCCESS && at == base;
 }
 
-void unmapRange(uint64_t base, uint64_t size) { mach_vm_deallocate(mach_task_self(), base, size); }
+bool commitRange(uint64_t base, uint64_t size, Protection protection) {
+  vm_prot_t native = VM_PROT_NONE;
+  switch (protection) {
+    case Protection::None: native = VM_PROT_NONE; break;
+    case Protection::Read: native = VM_PROT_READ; break;
+    case Protection::Write: native = VM_PROT_WRITE; break;
+    case Protection::ReadWrite: native = VM_PROT_READ | VM_PROT_WRITE; break;
+    case Protection::Execute: native = VM_PROT_EXECUTE; break;
+  }
+  return mach_vm_protect(mach_task_self(), base, size, FALSE, native) == KERN_SUCCESS;
+}
+
+void unmapRange(uint64_t base, uint64_t size) {
+  if (size == 0 || base % allocationGranularity() != 0) return;
+  const auto rounded = (size + allocationGranularity() - 1) / allocationGranularity() * allocationGranularity();
+  mach_vm_deallocate(mach_task_self(), base, rounded);
+}
 
 bool rangeMapped(uint64_t base, uint64_t size) {
   const auto end = base + size;
@@ -152,23 +174,6 @@ size_t readableExtent(uintptr_t address, size_t size) {
   }
   return size;
 }
-
-int createStreamSocket(int family) {
-  const int socket = ::socket(family, SOCK_STREAM, 0);
-  if (socket < 0) return socket;
-  (void)fcntl(socket, F_SETFD, FD_CLOEXEC);
-  const int flags = fcntl(socket, F_GETFL, 0);
-  if (flags >= 0) (void)fcntl(socket, F_SETFL, flags | O_NONBLOCK);
-  configureSocket(socket);
-  return socket;
-}
-
-void configureSocket(int socket) {
-  const int enabled = 1;
-  (void)setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &enabled, sizeof(enabled));
-}
-
-ptrdiff_t sendNoSignal(int socket, const void *data, size_t size) { return ::send(socket, data, size, 0); }
 
 size_t threadCount() {
   thread_act_array_t threads = nullptr;

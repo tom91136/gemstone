@@ -8,7 +8,6 @@
 #include <gemstone/platform.hpp>
 
 #include <address_layout.hpp>
-#include <sys/resource.h>
 
 namespace gemstone::guest_window {
 namespace {
@@ -20,12 +19,6 @@ std::string hex(uint64_t value) {
 }
 
 std::string describe(uint64_t base, uint64_t size) { return "guest address range [" + hex(base) + ", " + hex(base + size) + ")"; }
-
-std::string addressSpaceLimit() {
-  rlimit limit{};
-  if (getrlimit(RLIMIT_AS, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) return "RLIMIT_AS is unlimited";
-  return "RLIMIT_AS is " + std::to_string(limit.rlim_cur) + " bytes";
-}
 
 Reservation failure(std::string message) { return {.outcome = Outcome::Reserved, .error = std::move(message)}; }
 
@@ -43,7 +36,7 @@ Reservation reserve(uint64_t base, uint64_t size) {
     case platform::ReserveOutcome::Unreachable: return {.outcome = Outcome::Unreachable, .error = {}};
     case platform::ReserveOutcome::Limited:
     case platform::ReserveOutcome::Failed:
-      return failure(describe(base, size) + " cannot be reserved: " + result.error + " (" + addressSpaceLimit() + ")");
+      return failure(describe(base, size) + " cannot be reserved: " + result.error + " (" + platform::addressSpaceLimit() + ")");
   }
   return failure(describe(base, size) + " cannot be reserved");
 }
