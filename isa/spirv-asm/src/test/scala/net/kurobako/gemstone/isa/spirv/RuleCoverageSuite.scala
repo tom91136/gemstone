@@ -1372,7 +1372,13 @@ class RuleCoverageSuite extends Suite {
     "OpSubgroupFirstInvocationKHR" ->
       Witness(l2Head, "OpSubgroupFirstInvocationKHR", Vector("%int", "%r", "%one"), functionTail),
     "OpSubgroupReadInvocationKHR" ->
-      Witness(l2Head, "OpSubgroupReadInvocationKHR", Vector("%int", "%r", "%one", "%one"), functionTail)
+      Witness(l2Head, "OpSubgroupReadInvocationKHR", Vector("%int", "%r", "%one", "%one"), functionTail),
+    "OpSubgroupAllKHR" ->
+      Witness(l2Head, "OpSubgroupAllKHR", Vector("%bool", "%r", "%yes"), functionTail),
+    "OpSubgroupAnyKHR" ->
+      Witness(l2Head, "OpSubgroupAnyKHR", Vector("%bool", "%r", "%yes"), functionTail),
+    "OpSubgroupAllEqualKHR" ->
+      Witness(l2Head, "OpSubgroupAllEqualKHR", Vector("%bool", "%r", "%yes"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -2733,7 +2739,13 @@ class RuleCoverageSuite extends Suite {
         Vector(0 -> "%long"),
         Vector("OpSubgroupReadInvocationKHR.IdResultType", "OpSubgroupReadInvocationKHR.Value")
       ),
-      Case("OpSubgroupReadInvocationKHR", Vector(2 -> "%fval"), Vector("OpSubgroupReadInvocationKHR.Value"))
+      Case("OpSubgroupReadInvocationKHR", Vector(2 -> "%fval"), Vector("OpSubgroupReadInvocationKHR.Value")),
+      Case("OpSubgroupAllKHR", Vector(0 -> "%int"), Vector("OpSubgroupAllKHR.IdResultType")),
+      Case("OpSubgroupAllKHR", Vector(2 -> "%one"), Vector("OpSubgroupAllKHR.Predicate")),
+      Case("OpSubgroupAnyKHR", Vector(0 -> "%int"), Vector("OpSubgroupAnyKHR.IdResultType")),
+      Case("OpSubgroupAnyKHR", Vector(2 -> "%one"), Vector("OpSubgroupAnyKHR.Predicate")),
+      Case("OpSubgroupAllEqualKHR", Vector(0 -> "%int"), Vector("OpSubgroupAllEqualKHR.IdResultType")),
+      Case("OpSubgroupAllEqualKHR", Vector(2 -> "%one"), Vector("OpSubgroupAllEqualKHR.Predicate"))
     )
   }
 
