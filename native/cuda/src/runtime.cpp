@@ -6714,12 +6714,33 @@ CUresult cuModuleGetFunction(CUfunction *function, CUmodule module, const char *
   }
 }
 
+namespace {
+
+void rollbackGlobal(Module *owner, size_t regionIndex, size_t regionOffset, CUdeviceptr address, void *mirror) {
+  if (mirror) {
+    (void)freeMirror(reinterpret_cast<uintptr_t>(mirror));
+    return;
+  }
+  if (address == 0 || !owner) return;
+  auto &region = owner->globalRegions[regionIndex];
+  region.used = regionOffset;
+  if (region.used != 0) return;
+  (void)releaseAllocation(region.allocation);
+  owner->globalRegions.erase(owner->globalRegions.begin() + static_cast<ptrdiff_t>(regionIndex));
+}
+
+} // namespace
+
 CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, const char *name,
                       const std::vector<PendingManagedGlobal> *managedGlobals) {
   CUdeviceptr address = 0;
+  Module *owner = nullptr;
+  void *managedHost = nullptr;
+  size_t regionOffset = 0;
+  size_t regionIndex = 0;
   try {
     if ((!pointer && !bytes) || !name) return CUDA_ERROR_INVALID_VALUE;
-    Module *owner = findModule(module);
+    owner = findModule(module);
     if (!owner) return CUDA_ERROR_INVALID_CONTEXT;
     if (const auto status = materialiseModule(module, *owner); status != CUDA_SUCCESS) return status;
 
@@ -6768,16 +6789,13 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
     if (managedGlobals)
       if (const auto found = *managedGlobals | find_cref([name](const auto &entry) { return std::strcmp(entry.name, name) == 0; }))
         managed = &found->get();
-    void *managedHost = nullptr;
-    size_t offset = 0;
-    size_t regionIndex = 0;
     auto status = CUDA_SUCCESS;
     if (managed) {
       if (managed->size > size) status = CUDA_ERROR_INVALID_VALUE;
       else status = mirroredAllocate(&managedHost, static_cast<size_t>(size), false);
       address = reinterpret_cast<CUdeviceptr>(managedHost);
     } else {
-      status = allocateGlobal(*owner, static_cast<size_t>(size), &address, &offset, &regionIndex);
+      status = allocateGlobal(*owner, static_cast<size_t>(size), &address, &regionOffset, &regionIndex);
     }
     if (status == CUDA_SUCCESS && !initial.empty()) status = cuMemcpyHtoD_v2(address, initial.data(), initial.size());
 
@@ -6786,30 +6804,22 @@ CUresult moduleGlobal(CUdeviceptr *pointer, size_t *bytes, CUmodule module, cons
                        && client->call(BindProgramGlobal{.program = ProgramId{static_cast<int64_t>(owner->program)},
                                                          .name = {name},
                                                          .allocation = AllocationId{static_cast<int64_t>(binding->allocation)},
-                                                         .offset = {static_cast<int64_t>(offset)}});
+                                                         .offset = {static_cast<int64_t>(regionOffset)}});
     if (binding) invalidateBuilds(*owner);
     if (!bound) {
-      if (managedHost) {
-        (void)freeMirror(reinterpret_cast<uintptr_t>(managedHost));
-      } else if (address != 0) {
-        auto &region = owner->globalRegions[regionIndex];
-        region.used = offset;
-        if (region.used == 0) {
-          (void)releaseAllocation(region.allocation);
-          owner->globalRegions.erase(owner->globalRegions.begin() + static_cast<ptrdiff_t>(regionIndex));
-        }
-      }
+      rollbackGlobal(owner, regionIndex, regionOffset, address, managedHost);
       return status == CUDA_SUCCESS ? CUDA_ERROR_UNKNOWN : status;
     }
-    if (managed) *managed->hostPointerAddress = managedHost;
 
     global->address = address;
     global->size = static_cast<size_t>(size);
     owner->globals.push_back(std::move(global));
+    if (managed) *managed->hostPointerAddress = managedHost;
     if (pointer) *pointer = address;
     if (bytes) *bytes = static_cast<size_t>(size);
     return CUDA_SUCCESS;
   } catch (...) {
+    rollbackGlobal(owner, regionIndex, regionOffset, address, managedHost);
     return CUDA_ERROR_UNKNOWN;
   }
 }
