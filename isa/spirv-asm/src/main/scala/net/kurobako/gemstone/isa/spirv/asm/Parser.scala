@@ -13,7 +13,16 @@ import scala.util.control.NoStackTrace
 object Parser {
   private val Digits = "[0-9]+".r
 
-  private val Identifier = "%[0-9]+".r
+  private def numericIdentifier(text: String): Boolean =
+    text.startsWith("%") && text.length > 1 && text.drop(1).forall(char => char >= '0' && char <= '9')
+
+  private def namedIdentifier(text: String): Boolean =
+    text.startsWith("%") && text.length > 1 && text.drop(1).forall(char =>
+      char == '_' || char >= '0' && char <= '9' || char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z'
+    )
+
+  private def opcode(text: String): Boolean =
+    text.startsWith("Op") && text.length > 2 && text.charAt(2) >= 'A' && text.charAt(2) <= 'Z'
 
   def parse(source: String): Either[SourceError, Module] =
     try {
@@ -41,7 +50,7 @@ object Parser {
       token
     }
     private def id(token: Token): Word = {
-      if (token.quoted || !token.text.matches("%[A-Za-z0-9_]+")) fail(token, "expected an ID")
+      if (token.quoted || !namedIdentifier(token.text)) fail(token, "expected an ID")
       ids.getOrElseUpdate(
         token.text, {
           while (usedIds.contains(nextId.toInt)) nextId += 1
@@ -55,7 +64,7 @@ object Parser {
     }
     private def boundary: Boolean = position == tokens.size ||
       (!tokens(position).quoted &&
-        (tokens(position).text.matches("Op[A-Z].*") ||
+        (opcode(tokens(position).text) ||
           (position + 1 < tokens.size && tokens(position + 1).text == "=")))
     private def raw(): Vec[Word] = {
       val token = take()
@@ -143,12 +152,14 @@ object Parser {
       }
     }
     def read(): Module = {
-      tokens.filter(token => !token.quoted && Identifier.matches(token.text)).foreach { token =>
-        val numeric = token.copy(text = token.text.drop(1))
-        val value   = integer(numeric)
-        if (value <= 0 || value >= 0xffffffffL) fail(token, "ID must be between 1 and 4294967294")
-        ids(token.text) = Word(value.toInt)
-        usedIds += value.toInt
+      tokens.foreach { token =>
+        if (!token.quoted && numericIdentifier(token.text)) {
+          val numeric = token.copy(text = token.text.drop(1))
+          val value   = integer(numeric)
+          if (value <= 0 || value >= 0xffffffffL) fail(token, "ID must be between 1 and 4294967294")
+          ids(token.text) = Word(value.toInt)
+          usedIds += value.toInt
+        }
       }
       val instructions = mutable.ArrayBuffer.empty[Instruction]
       val starts       = mutable.ArrayBuffer.empty[Token]
