@@ -91,6 +91,7 @@ private object VMCollectives {
     case MatrixRows
     case Barrier
     case PipeReservation
+    case PipeWait
   }
 
   enum Payload {
@@ -112,6 +113,7 @@ private object VMCollectives {
     )
     case Barrier(memoryScope: Int, semantics: Long)
     case PipeReservation(resultType: Int, destination: Int, pipe: VMMemory.Pointer, packets: Long, end: PipeEnd)
+    case PipeTransfer(pipe: VMMemory.Pointer, packet: VMMemory.Pointer, end: PipeEnd)
   }
 
   case class Request(

@@ -17,7 +17,9 @@ private object PipeSemantics {
     "OpIsValidReserveId",
     "OpGetNumPipePackets",
     "OpGetMaxPipePackets",
-    "OpCreatePipeFromPipeStorage"
+    "OpCreatePipeFromPipeStorage",
+    "OpReadPipeBlockingALTERA",
+    "OpWritePipeBlockingALTERA"
   )
 
   /** Whether `instruction` reads, writes, reserves in or queries a pipe. */

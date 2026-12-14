@@ -370,7 +370,9 @@ object SPIRVModel extends Model {
     "OpTypeNodePayloadArrayAMDX" ->
       "a payload array type the loader reads, whose element size and decorations its accesses and allocations use.",
     "OpConstantStringAMDX"     -> "a node name constant the loader reads for the decorations that name nodes.",
-    "OpSpecConstantStringAMDX" -> "a node name constant the loader reads for the decorations that name nodes."
+    "OpSpecConstantStringAMDX" -> "a node name constant the loader reads for the decorations that name nodes.",
+    "OpTypeTaskSequenceALTERA" ->
+      "a task sequence type the loader reads, whose values are the handles of the sequences they name."
   )
 
   /** Grammar classes of module-level declarations, which the VM reads as it loads a module rather than runs. */

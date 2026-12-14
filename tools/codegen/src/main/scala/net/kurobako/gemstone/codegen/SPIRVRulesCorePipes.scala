@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
+import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
@@ -113,7 +114,30 @@ object SPIRVRulesCorePipes {
     "OpGroupCommitWritePipe"
   )
 
-  val families: Vector[(String, Vector[Rule])] = Vector(
+  private def blockingRule(opcode: String, operand: String, predicate: Predicate, quote: String): Rule =
+    Rule(opcode, operand, predicate, Citation.quoted(Document.BlockingPipes, "", "", quote))
+
+  private val blockingPointerQuote =
+    "Pointer must have a type of OpTypePointer with the same data type as Pipe and a Generic Storage Class."
+
+  private val blockingPacketAlignmentQuote =
+    "Packet Alignment must be a 32-bit integer type scalar that presents the alignment in bytes of each packet in the pipe."
+
+  private val blockingFamilies: Vector[(String, Vector[Rule])] = Vector(
+    "blockingPipes" ->
+      (Vector(
+        blockingRule("OpReadPipeBlockingALTERA", "Pipe", pipeType, readOnlyPipeQuote),
+        blockingRule("OpWritePipeBlockingALTERA", "Pipe", pipeType, writeOnlyPipeQuote),
+        blockingRule("OpReadPipeBlockingALTERA", "Pointer", genericPointer, blockingPointerQuote),
+        blockingRule("OpWritePipeBlockingALTERA", "Pointer", genericPointer, blockingPointerQuote),
+        blockingRule("OpReadPipeBlockingALTERA", "Packet Size", integerScalar32, packetSizeQuote),
+        blockingRule("OpWritePipeBlockingALTERA", "Packet Size", integerScalar32, packetSizeQuote),
+        blockingRule("OpReadPipeBlockingALTERA", "Packet Alignment", integerScalar32, blockingPacketAlignmentQuote),
+        blockingRule("OpWritePipeBlockingALTERA", "Packet Alignment", integerScalar32, blockingPacketAlignmentQuote)
+      ))
+  )
+
+  val families: Vector[(String, Vector[Rule])] = blockingFamilies ++ Vector(
     "corePipes" ->
       (integerResultOpcodes.map(opcode => rule(opcode, "IdResultType", integerScalar32, integerResultQuote)) ++
         unsignedIntegerResultOpcodes.map(opcode =>

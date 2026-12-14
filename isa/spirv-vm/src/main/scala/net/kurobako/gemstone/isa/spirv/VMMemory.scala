@@ -169,14 +169,20 @@ private object VMMemory {
         bytes = java.util.Arrays.copyOf(bytes, math.max(size, math.min(Int.MaxValue - Alignment, bytes.length * 2)))
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   class Storage(
       val memory: AddressSpace,
       declaredGlobals: Array[Byte],
       val handler: Event => Either[Fault, Unit],
       payloadCapacity: Int = 0
   ) {
-    val lock: ReentrantLock      = ReentrantLock()
-    val deviceQueue: DeviceQueue = DeviceQueue()
+    val lock: ReentrantLock              = ReentrantLock()
+    val deviceQueue: DeviceQueue         = DeviceQueue()
+    val taskSequences: TaskSequenceState = TaskSequenceState()
+
+    var taskRunner: TaskSequenceOps.Runner | Null   = null
+    def capture: Option[TaskCapture]                = TaskSequenceOps.capture
+    def capture_=(value: Option[TaskCapture]): Unit = TaskSequenceOps.capture = value
 
     private val reported: ConcurrentHashMap[Long, java.lang.Boolean] = ConcurrentHashMap()
 
@@ -268,12 +274,15 @@ private object VMMemory {
       descriptors: DescriptorCache,
       val observer: LaunchObserver | Null
   ) {
-    private val memory                        = shared.memory
-    def handler: Event => Either[Fault, Unit] = shared.handler
-    def deviceQueue: DeviceQueue              = shared.deviceQueue
-    def payloads: WorkGraph.Runtime           = shared.payloads
-    def flushHostReads(): Either[Fault, Unit] = memory.flushHostReads()
-    def readStamp: Long                       = memory.readStamp
+    private val memory                            = shared.memory
+    def handler: Event => Either[Fault, Unit]     = shared.handler
+    def deviceQueue: DeviceQueue                  = shared.deviceQueue
+    def payloads: WorkGraph.Runtime               = shared.payloads
+    def taskSequences: TaskSequenceState          = shared.taskSequences
+    def taskRunner: TaskSequenceOps.Runner | Null = shared.taskRunner
+    def capture: Option[TaskCapture]              = shared.capture
+    def flushHostReads(): Either[Fault, Unit]     = memory.flushHostReads()
+    def readStamp: Long                           = memory.readStamp
     // the stamp of the executing invocation's pending read
     var since: Long                               = AddressSpace.Now
     def fence(): Either[Fault, Unit]              = memory.fenceHostMemory()

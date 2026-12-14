@@ -4,7 +4,6 @@
 # operand: * or an operand kind name; * for kind reasons
 extension:SPV_ALTERA_arbitrary_precision_fixed_point	*	operand type rules are not transcribed yet
 extension:SPV_ALTERA_arbitrary_precision_floating_point	*	operand type rules are not transcribed yet
-extension:SPV_ALTERA_blocking_pipes	*	operand type rules are not transcribed yet
 extension:SPV_ALTERA_fpga_reg	*	operand type rules are not transcribed yet
 extension:SPV_ALTERA_task_sequence	*	operand type rules are not transcribed yet
 extension:SPV_ALTERA_usm_storage_classes	*	operand type rules are not transcribed yet
@@ -22,7 +21,6 @@ extension:SPV_INTEL_2d_block_io	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_arbitrary_precision_fixed_point	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_arbitrary_precision_floating_point	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_bindless_images	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_blocking_pipes	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_device_side_avc_motion_estimation	*	the VM does not execute video motion estimation instructions
 extension:SPV_INTEL_fpga_reg	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_function_pointers	*	operand type rules are not transcribed yet

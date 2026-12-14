@@ -249,6 +249,124 @@ class PipeSuite extends Suite {
     assertEquals(word(memory, target.region, PipeLayout.WriteIndex), 8L)
   }
 
+  test("blocking_read_waits_for_a_packet_from_another_invocation") {
+    val module = spv"""
+      OpCapability BlockingPipesALTERA
+      $header
+      OpEntryPoint Kernel %main "transfer" %global_ids
+      OpDecorate %global_ids BuiltIn GlobalInvocationId
+      $types
+      %fn = OpTypeFunction %void %reader %writer %uint_ptr
+      %uint_7 = OpConstant %uint 7
+      %main = OpFunction %void None %fn
+      %in = OpFunctionParameter %reader
+      %out = OpFunctionParameter %writer
+      %results = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      %packet = OpVariable %private_ptr Function
+      %ids = OpLoad %v3ulong %global_ids
+      %id = OpCompositeExtract %ulong %ids 0
+      %id32 = OpUConvert %uint %id
+      %is_reader = OpIEqual %bool %id32 %uint_0
+      OpSelectionMerge %done None
+      OpBranchConditional %is_reader %read %write
+      %read = OpLabel
+      %generic = OpPtrCastToGeneric %generic_ptr %packet
+      OpReadPipeBlockingALTERA %in %generic %uint_4 %uint_4
+      %value = OpLoad %uint %packet
+      OpStore %results %value
+      OpBranch %done
+      %write = OpLabel
+      OpStore %packet %uint_7
+      %generic2 = OpPtrCastToGeneric %generic_ptr %packet
+      OpWritePipeBlockingALTERA %out %generic2 %uint_4 %uint_4
+      OpBranch %done
+      %done = OpLabel
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory  = RegionMemory()
+    val target  = pipe(memory, 2)
+    val results = memory.allocate(4L)
+    assertEquals(
+      launch(module, "transfer", memory, Vec(argument(target), argument(target), buffer(results)), 2, 1),
+      Right(())
+    )
+    assertEquals(word(memory, results, 0), 7L)
+  }
+
+  test("blocking_write_waits_for_capacity_freed_by_another_invocation") {
+    val module = spv"""
+      OpCapability BlockingPipesALTERA
+      $header
+      OpEntryPoint Kernel %main "transfer" %global_ids
+      OpDecorate %global_ids BuiltIn GlobalInvocationId
+      $types
+      %fn = OpTypeFunction %void %reader %writer %uint_ptr
+      %uint_9 = OpConstant %uint 9
+      %main = OpFunction %void None %fn
+      %in = OpFunctionParameter %reader
+      %out = OpFunctionParameter %writer
+      %results = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      %packet = OpVariable %private_ptr Function
+      %ids = OpLoad %v3ulong %global_ids
+      %id = OpCompositeExtract %ulong %ids 0
+      %id32 = OpUConvert %uint %id
+      %is_writer = OpIEqual %bool %id32 %uint_0
+      OpSelectionMerge %done None
+      OpBranchConditional %is_writer %write %read
+      %write = OpLabel
+      OpStore %packet %uint_9
+      %generic = OpPtrCastToGeneric %generic_ptr %packet
+      OpWritePipeBlockingALTERA %out %generic %uint_4 %uint_4
+      OpBranch %done
+      %read = OpLabel
+      %read_packet = OpVariable %private_ptr Function
+      %generic2 = OpPtrCastToGeneric %generic_ptr %read_packet
+      %status = OpReadPipe %uint %in %generic2 %uint_4 %uint_4
+      OpStore %results %status
+      OpBranch %done
+      %done = OpLabel
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val target = pipe(memory, 2, read = 0L, write = 2L)
+    writeWords(memory, target.region, PipeLayout.Packets, 5L, 6L)
+    val results = memory.allocate(4L)
+    assertEquals(
+      launch(module, "transfer", memory, Vec(argument(target), argument(target), buffer(results)), 2, 1),
+      Right(())
+    )
+    assertEquals(word(memory, target.region, PipeLayout.Packets), 9L)
+    assertEquals(word(memory, target.region, PipeLayout.ReadIndex), 1L)
+    assertEquals(word(memory, target.region, PipeLayout.WriteIndex), 3L)
+  }
+
+  test("a blocking_read_of_an_empty_pipe_with_no_writer_reports_a_deadlock") {
+    val module = spv"""
+      OpCapability BlockingPipesALTERA
+      $header
+      OpEntryPoint Kernel %main "reader_only"
+      $types
+      %fn = OpTypeFunction %void %reader
+      %main = OpFunction %void None %fn
+      %in = OpFunctionParameter %reader
+      %entry = OpLabel
+      %packet = OpVariable %private_ptr Function
+      %generic = OpPtrCastToGeneric %generic_ptr %packet
+      OpReadPipeBlockingALTERA %in %generic %uint_4 %uint_4
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory  = RegionMemory()
+    val target  = pipe(memory, 2)
+    val outcome = launch(module, "reader_only", memory, Vec(argument(target)), 1, 1)
+    assert(outcome.left.exists(_.description.contains("deadlocked")), outcome.toString)
+    assert(outcome.left.exists(_.description.contains("OpReadPipeBlockingALTERA")), outcome.toString)
+  }
+
   test("packets wider than a machine word round-trip through the ring") {
     val module = spv"""
       $header

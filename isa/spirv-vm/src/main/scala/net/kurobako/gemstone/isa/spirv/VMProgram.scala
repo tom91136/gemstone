@@ -41,6 +41,7 @@ private object VMProgram {
     case ReserveId
     case DeviceEvent
     case Queue
+    case TaskSequence
     case StorageImage(
         sampledType: Int,
         format: Int,
@@ -185,7 +186,7 @@ private object VMProgram {
             Some(RuntimeType.Float8(_)) |
             Some(RuntimeType.Event) | Some(RuntimeType.NamedBarrier) | Some(RuntimeType.ReserveId) |
             Some(RuntimeType.DeviceEvent) |
-            Some(RuntimeType.Queue) | Some(RuntimeType.Pointer(_, _)) => Right(1)
+            Some(RuntimeType.Queue) | Some(RuntimeType.TaskSequence) | Some(RuntimeType.Pointer(_, _)) => Right(1)
         case Some(RuntimeType.WideInteger(words, _))        => Right(words.widen[Int >= 0])
         case Some(RuntimeType.VectorType(component, count)) =>
           nested(component).flatMap(value => leafProduct(typeId, value, count.widen[Long >= 0]))
@@ -522,6 +523,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
       case Some(RuntimeType.MultisampledTexture(_) | RuntimeType.InputAttachment(_, _) | RuntimeType.Event |
           RuntimeType.NamedBarrier |
           RuntimeType.ReserveId | RuntimeType.DeviceEvent | RuntimeType.Queue | RuntimeType.Pipe |
+          RuntimeType.TaskSequence |
           RuntimeType.StorageImage(_, _, _, _, _, _) | RuntimeType.Texture(_, _, _) |
           RuntimeType.CubeTexture(_) | RuntimeType.Sampler | RuntimeType.SampledImage(_) |
           RuntimeType.Pointer(_, _) | RuntimeType.Tensor(_, _)) => 8

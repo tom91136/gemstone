@@ -356,7 +356,6 @@ SPIRV	.*	(OpRayQueryGetIntersectionSphereRadiusNV|OpRayQueryIsSphereHitNV)	.*	No
 SPIRV	.*	OpRayQueryGetIntersectionTriangleVertexPositionsKHR	.*	NotModelled	requires RayQueryPositionFetchKHR: ray tracing
 SPIRV	.*	(OpRayQueryGetIntersectionTypeKHR|OpRayQueryGetIntersectionWorldToObjectKHR|OpRayQueryGetRayFlagsKHR|OpRayQueryGetRayTMinKHR|OpRayQueryGetWorldRayDirectionKHR)	.*	NotModelled	requires RayQueryKHR: ray tracing
 SPIRV	.*	(OpRayQueryGetWorldRayOriginKHR|OpRayQueryInitializeKHR|OpRayQueryProceedKHR|OpRayQueryTerminateKHR|OpTypeRayQueryKHR)	.*	NotModelled	requires RayQueryKHR: ray tracing
-SPIRV	.*	(OpReadPipeBlockingALTERA|OpWritePipeBlockingALTERA)	.*	NotModelled	requires BlockingPipesALTERA: FPGA
 SPIRV	.*	OpReportIntersectionKHR	.*	NotModelled	requires RayTracingNV or RayTracingKHR: ray tracing
 SPIRV	.*	OpStencilAttachmentReadEXT	.*	NotModelled	requires TileImageStencilReadAccessEXT: graphics stages
 SPIRV	.*	(OpSubgroupAvcBmeInitializeINTEL|OpSubgroupAvcFmeInitializeINTEL|OpSubgroupAvcImeAdjustRefOffsetINTEL|OpSubgroupAvcImeConvertToMcePayloadINTEL)	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL: video motion estimation
@@ -397,7 +396,6 @@ SPIRV	.*	(OpSubgroupAvcSicGetPackedIpeLumaModesINTEL|OpSubgroupAvcSicGetPackedSk
 SPIRV	.*	(OpSubgroupAvcSicSetBlockBasedRawSkipSadINTEL|OpSubgroupAvcSicSetIntraLumaShapePenaltyINTEL|OpSubgroupAvcSicSetSkcForwardTransformEnableINTEL)	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL: video motion estimation
 SPIRV	.*	OpSubgroupAvcSicSetIntraChromaModeCostFunctionINTEL	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL or SubgroupAvcMotionEstimationChromaINTEL: video motion estimation
 SPIRV	.*	OpSubgroupAvcSicSetIntraLumaModeCostFunctionINTEL	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL or SubgroupAvcMotionEstimationIntraINTEL: video motion estimation
-SPIRV	.*	(OpTaskSequenceAsyncALTERA|OpTaskSequenceCreateALTERA|OpTaskSequenceGetALTERA|OpTaskSequenceReleaseALTERA|OpTypeTaskSequenceALTERA)	.*	NotModelled	requires TaskSequenceALTERA: FPGA
 SPIRV	.*	(OpTraceMotionNV|OpTraceRayMotionNV)	.*	NotModelled	requires RayTracingMotionBlurNV: ray tracing
 SPIRV	.*	OpTypeAccelerationStructureKHR	.*	NotModelled	requires RayTracingNV or RayTracingKHR or RayQueryKHR or DisplacementMicromapNV: ray tracing
 SPIRV	.*	(OpTypeAvcImeDualReferenceStreaminINTEL|OpTypeAvcImePayloadINTEL|OpTypeAvcImeResultDualReferenceStreamoutINTEL|OpTypeAvcImeResultINTEL)	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL: video motion estimation

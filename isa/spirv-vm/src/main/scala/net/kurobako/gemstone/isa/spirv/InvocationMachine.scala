@@ -262,6 +262,15 @@ private object InvocationMachine {
       }
     }
 
+  private def captured(execution: InvocationState, returned: VMValue): Flow[Unit] =
+    execution.memory.capture match {
+      case None          => Left(Fault.InvalidRequest("SPIR-V entry point returned a value"))
+      case Some(capture) =>
+        capture.value = Some(returned)
+        execution.complete()
+        Done
+    }
+
   def returnValue(execution: InvocationState, value: Int): Flow[Unit] =
     if (pauseReturn(execution)) Done
     else {
@@ -270,7 +279,7 @@ private object InvocationMachine {
       if (values.program.scalarSlot(value)) {
         val returned = values.scalars(value)
         execution.calls.removeLastOption() match {
-          case None        => Left(Fault.InvalidRequest("SPIR-V entry point returned a value"))
+          case None        => captured(execution, VMValue.Bits(values.program.valueType(value), Array(returned)))
           case Some(frame) =>
             resume(execution, frame)
             values.updateScalar(frame.destination, frame.resultType, returned)
@@ -280,7 +289,7 @@ private object InvocationMachine {
         case None           => Left(undefined(value))
         case Some(returned) =>
           execution.calls.removeLastOption() match {
-            case None        => Left(Fault.InvalidRequest("SPIR-V entry point returned a value"))
+            case None        => captured(execution, returned)
             case Some(frame) =>
               resume(execution, frame)
               execution.values.update(frame.destination, retag(returned, frame.resultType))
@@ -2833,6 +2842,8 @@ private class InvocationMachine(val execution: InvocationState) extends AnyVal
   inline def deviceEnqueue(instruction: Instruction): Flow[Unit] = DeviceEnqueueOps.execute(execution, instruction)
 
   inline def workGraph(instruction: Instruction): Flow[Unit] = WorkGraphOps.execute(execution, instruction)
+
+  inline def taskSequence(instruction: Instruction): Flow[Unit] = TaskSequenceOps.execute(execution, instruction)
 
   inline def tensorAddressing(instruction: Instruction): Flow[Unit] =
     TensorAddressingOps.execute(execution, instruction)

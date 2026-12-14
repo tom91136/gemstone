@@ -173,6 +173,7 @@ private object VMInterpreter {
           payloadVariables.zip(dispatch.arguments.drop(descriptors.size))
         )
       launcher = Launcher(program, ops, launch, globalValues, storage)
+      _        = storage.taskRunner = launcher.taskRunner
       rootNode = program.workGraph.nodes.get(dispatch.kernelName)
       _ <- rootNode.filterNot(_.apiEntry).fold[Either[Fault, Unit]](Right(()))(_ =>
         Left(Fault.InvalidRequest(s"SPIR-V node ${dispatch.kernelName} cannot be dispatched from the API"))
@@ -235,6 +236,39 @@ private object VMInterpreter {
         )
       } yield ()
     }
+
+    val taskRunner: TaskSequenceOps.Runner = runTask
+
+    private def runTask(functionId: Int, arguments: Array[VMValue]): Either[Fault, Option[VMValue]] =
+      program.functions.get(functionId) match {
+        case None           => Left(Fault.InvalidRequest(s"task sequence function %$functionId has no body"))
+        case Some(function) =>
+          if (arguments.length != function.parameters.size)
+            Left(Fault.InvalidRequest(
+              s"task sequence function %$functionId takes ${function.parameters.size} arguments, ${arguments.length} given"
+            ))
+          else
+            KernelTask.validated(
+              "task sequence thread".unsafe[NonEmpty[String]],
+              Dimensions.One,
+              Dimensions.One,
+              Vec.empty,
+              globalSize = Some(GlobalDimensions(1L, 1L, 1L)),
+              workDim = 1
+            ).left.map(detail => Fault.InvalidRequest(detail)).flatMap { task =>
+              val capture = TaskCapture()
+              val outer   = storage.capture
+              storage.capture = Some(capture)
+              try
+                launch(function, task, shader = false) { (_, _) =>
+                  Right(function.parameters.toVector.zip(arguments.toVector).map {
+                    case ((parameter, parameterType), value) =>
+                      parameter -> Op.retag(value, parameterType)
+                  }.toMap)
+                }.map(_ => capture.value)
+              finally storage.capture = outer
+            }
+      }
 
     /** Runs enqueued commands as their wait lists complete, until none remain. */
     @tailrec final def drain(): Either[Fault, Unit] = {
@@ -1121,6 +1155,28 @@ private object VMInterpreter {
     !execution.completed && execution.suspended.isEmpty && execution.quadRequest.isEmpty &&
       execution.reconvergenceJoin.isEmpty
 
+  private def waiting(program: VMProgram, executions: mutable.ArrayBuffer[InvocationState]): String =
+    executions.view
+      .filter(!_.completed)
+      .map { execution =>
+        val local = execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")
+        execution.suspended match {
+          case Some(request) =>
+            s"local=$local:${program.module.instructions(request.pc).opcode}@%${request.function}:${request.pc}" +
+              s"/scope=${request.scope}"
+          case None => s"local=$local:running"
+        }
+      }
+      .take(8)
+      .mkString(", ")
+
+  private def noProgress(program: VMProgram, executions: mutable.ArrayBuffer[InvocationState]): Fault = {
+    val operations = waiting(program, executions)
+    if (executions.exists(_.suspended.exists(_.kind == VMCollectives.Kind.PipeWait)))
+      Fault.Hang(s"SPIR-V workgroup deadlocked, waiting on: $operations")
+    else Fault.InvalidRequest(s"SPIR-V collective participation diverged within a workgroup: $operations")
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private final class Stepping {
     var starts: Array[Int]    = Array.emptyIntArray
@@ -1315,25 +1371,10 @@ private object VMInterpreter {
     if (!hadPendingMemory)
       (if (collectivePending) CollectiveOps.resolve(program, executions, memory) else Right(0)) match {
         case Left(error) => return Left(error)
-        case Right(0) if !hadPendingMemory && executions.exists(!_.completed) && !executions.exists(_.preempted) =>
-          val waiting = executions.view
-            .filter(!_.completed)
-            .map(execution =>
-              execution.suspended match {
-                case Some(request) =>
-                  s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:" +
-                    s"${request.kind}@%${request.function}:${request.pc}/scope=${request.scope}"
-                case None =>
-                  s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:running"
-              }
-            )
-            .take(8)
-            .mkString(", ")
-          return Left(
-            Fault.InvalidRequest(
-              s"SPIR-V collective participation diverged within a workgroup: $waiting"
-            )
-          )
+        case Right(0)
+            if !hadPendingMemory && executions.exists(!_.completed) && !executions.exists(_.preempted) &&
+              !(schedule.seeded && executions.exists(_.suspended.exists(_.kind == VMCollectives.Kind.PipeWait))) =>
+          return Left(noProgress(program, executions))
         case Right(resolved) => if (resolved > 0) progressed = true
       }
     Right(progressed)
@@ -1410,24 +1451,7 @@ private object VMInterpreter {
       if (!hadPendingMemory) CollectiveOps.resolve(program, executions, memory) match {
         case Left(error) => return Left(error)
         case Right(0) if !hadPendingMemory && executions.exists(!_.completed) && !executions.exists(_.preempted) =>
-          val waiting = executions.view
-            .filter(!_.completed)
-            .map(execution =>
-              execution.suspended match {
-                case Some(request) =>
-                  s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:" +
-                    s"${request.kind}@%${request.function}:${request.pc}/scope=${request.scope}"
-                case None =>
-                  s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:running"
-              }
-            )
-            .take(8)
-            .mkString(", ")
-          return Left(
-            Fault.InvalidRequest(
-              s"SPIR-V collective participation diverged within a workgroup: $waiting"
-            )
-          )
+          return Left(noProgress(program, executions))
         case Right(_) => ()
       }
     }

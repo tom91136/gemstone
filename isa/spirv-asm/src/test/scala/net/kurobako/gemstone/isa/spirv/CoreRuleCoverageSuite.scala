@@ -118,6 +118,14 @@ object CoreRuleCases {
       breaks("EventsList", 2, "%one", "OpGroupWaitEvents") ++
       breaks("Targets", 1, "%int", "OpGroupMemberDecorate") ++
       breaks("Pipe", 2, "%one", "OpReadPipe", "OpWritePipe", "OpReservedReadPipe", "OpReservedWritePipe") ++
+      breaks("Pipe", 0, "%one", "OpReadPipeBlockingALTERA", "OpWritePipeBlockingALTERA") ++
+      breaks("Pointer", 1, "%wgval", "OpReadPipeBlockingALTERA", "OpWritePipeBlockingALTERA") ++
+      breaks("PacketSize", 2, "%fval", "OpReadPipeBlockingALTERA", "OpWritePipeBlockingALTERA") ++
+      breaks("PacketAlignment", 3, "%fval", "OpReadPipeBlockingALTERA", "OpWritePipeBlockingALTERA") ++
+      breaks("IdResultType", 0, "%int", "OpTaskSequenceCreateALTERA") ++
+      breaks("Function", 2, "%one", "OpTaskSequenceCreateALTERA") ++
+      breaks("Sequence", 0, "%one", "OpTaskSequenceAsyncALTERA", "OpTaskSequenceReleaseALTERA") ++
+      breaks("Sequence", 2, "%one", "OpTaskSequenceGetALTERA") ++
       breaks(
         "Pipe",
         2,
@@ -358,6 +366,16 @@ class CoreRuleCoverageSuite extends Suite {
         |%wgval = OpUndef %wgptr
         |""".stripMargin
 
+  private val taskBase =
+    base +
+      """%seq_t = OpTypeTaskSequenceALTERA
+        |%seqval = OpUndef %seq_t
+        |%taskmain = OpFunction %void None %fn
+        |%taskentry = OpLabel
+        |OpReturn
+        |OpFunctionEnd
+        |""".stripMargin
+
   private val deviceBase =
     base +
       """%v2i = OpTypeVector %int 2
@@ -512,6 +530,27 @@ class CoreRuleCoverageSuite extends Suite {
       ),
     "OpFinishWritingNodePayloadAMDX" ->
       Witness(workGraphBase, "OpFinishWritingNodePayloadAMDX", Vector("%bool", "%r", "%pavar"), workGraphTail),
+    "OpLifetimeStart"          -> Witness(kernelBase, "OpLifetimeStart", Vector("%var", "0"), kernelTail),
+    "OpLifetimeStop"           -> Witness(kernelBase, "OpLifetimeStop", Vector("%var", "0"), kernelTail),
+    "OpPtrDiff"                -> Witness(addressBase, "OpPtrDiff", Vector("%int", "%d", "%p1", "%p2"), ""),
+    "OpSizeOf"                 -> Witness(addressBase, "OpSizeOf", Vector("%int", "%s", "%p1"), ""),
+    "OpReadPipeBlockingALTERA" ->
+      Witness(pipeBase, "OpReadPipeBlockingALTERA", Vector("%pipe", "%genval", "%one", "%one"), ""),
+    "OpWritePipeBlockingALTERA" ->
+      Witness(pipeBase, "OpWritePipeBlockingALTERA", Vector("%wpipe", "%genval", "%one", "%one"), ""),
+    "OpTaskSequenceCreateALTERA" ->
+      Witness(
+        taskBase,
+        "OpTaskSequenceCreateALTERA",
+        Vector("%seq_t", "%s", "%taskmain", "0", "0", "1", "1"),
+        ""
+      ),
+    "OpTaskSequenceAsyncALTERA" ->
+      Witness(taskBase, "OpTaskSequenceAsyncALTERA", Vector("%seqval", "%one"), ""),
+    "OpTaskSequenceGetALTERA" ->
+      Witness(taskBase, "OpTaskSequenceGetALTERA", Vector("%int", "%g", "%seqval"), ""),
+    "OpTaskSequenceReleaseALTERA" ->
+      Witness(taskBase, "OpTaskSequenceReleaseALTERA", Vector("%seqval"), ""),
     "OpReadPipe" ->
       Witness(pipeBase, "OpReadPipe", Vector("%int", "%r", "%pipe", "%genval", "%one", "%one"), ""),
     "OpWritePipe" ->

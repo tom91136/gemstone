@@ -23,25 +23,26 @@ object RuleTable {
     imageFetchGather_1 ++ imageSparse_0 ++ imageSparse_1 ++ imageSparse_2 ++ imageSparse_3 ++ imageSampledType ++
     coreTypeDeclarations ++ coreAnnotation ++ coreModeSetting ++ coreDerivative ++ coreGeometryStreams ++
     coreNamedBarrier ++ coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++
-    corePipes_0 ++ corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++
-    coreDeviceEnqueue_1 ++ coreDeviceEnqueue_2 ++ coreDeviceEnqueue_3 ++ coreSubgroupDispatch ++ coreArrayLength ++
-    coreShaderDerivative ++ amdxShaderEnqueue ++ explicitLayout ++ bindlessTexture ++ descriptorHeap ++
-    extShaderBallot ++ extSubgroupVote ++ extExpectAssume ++ extBFloat16Conversion ++ extAtomicFloatAdd ++
-    extAtomicFloatMinMax ++ extAtomicFloatExchange ++ extMaskedGatherScatter ++ extUniformGroupInstructions_0 ++
-    extUniformGroupInstructions_1 ++ extIntelSubgroups_0 ++ extIntelSubgroups_1 ++ extCooperativeMatrix_0 ++
-    extCooperativeMatrix_1 ++ extCooperativeMatrixNV_0 ++ extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++
-    extCooperativeMatrix2_1 ++ extCooperativeVector ++ extTensorARM ++ extMediaBlockIO ++ extFma ++
-    extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++ extensionUnique_0 ++ extensionUnique_1 ++
-    extensionUnique_2 ++ extensionUnique_3 ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
-    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
-    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
-    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
-    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
-    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
-    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
-    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
-    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
-    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
+    blockingPipes ++ corePipes_0 ++ corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++
+    coreDeviceEnqueue_0 ++ coreDeviceEnqueue_1 ++ coreDeviceEnqueue_2 ++ coreDeviceEnqueue_3 ++ coreSubgroupDispatch ++
+    coreArrayLength ++ coreShaderDerivative ++ amdxShaderEnqueue ++ taskSequences ++ explicitLayout ++
+    bindlessTexture ++ descriptorHeap ++ extShaderBallot ++ extSubgroupVote ++ extExpectAssume ++
+    extBFloat16Conversion ++ extAtomicFloatAdd ++ extAtomicFloatMinMax ++ extAtomicFloatExchange ++
+    extMaskedGatherScatter ++ extUniformGroupInstructions_0 ++ extUniformGroupInstructions_1 ++ extIntelSubgroups_0 ++
+    extIntelSubgroups_1 ++ extCooperativeMatrix_0 ++ extCooperativeMatrix_1 ++ extCooperativeMatrixNV_0 ++
+    extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++ extCooperativeMatrix2_1 ++ extCooperativeVector ++
+    extTensorARM ++ extMediaBlockIO ++ extFma ++ extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++
+    extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++ l2Composite ++ l2Memory ++
+    l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
+    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
+    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
+    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
+    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
+    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
+    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
+    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
+    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
+    extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -7427,6 +7428,65 @@ object RuleTable {
     )
   )
 
+  private def blockingPipes: Vec[Rule] = Vec(
+    Rule(
+      "OpReadPipeBlockingALTERA.Pipe",
+      Rule.Target.Operand("OpReadPipeBlockingALTERA", 0, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Pipe must have a type of OpTypePipe with ReadOnly access qualifier.\""
+    ),
+    Rule(
+      "OpWritePipeBlockingALTERA.Pipe",
+      Rule.Target.Operand("OpWritePipeBlockingALTERA", 0, "Pipe", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypePipe"))),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Pipe must have a type of OpTypePipe with WriteOnly access qualifier.\""
+    ),
+    Rule(
+      "OpReadPipeBlockingALTERA.Pointer",
+      Rule.Target.Operand("OpReadPipeBlockingALTERA", 1, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(8L), Vec.empty),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Pointer must have a type of OpTypePointer with the same data type as Pipe and a Generic Storage Class.\""
+    ),
+    Rule(
+      "OpWritePipeBlockingALTERA.Pointer",
+      Rule.Target.Operand("OpWritePipeBlockingALTERA", 1, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(8L), Vec.empty),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Pointer must have a type of OpTypePointer with the same data type as Pipe and a Generic Storage Class.\""
+    ),
+    Rule(
+      "OpReadPipeBlockingALTERA.PacketSize",
+      Rule.Target.Operand("OpReadPipeBlockingALTERA", 2, "Packet Size", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Packet Size must be a 32-bit integer type scalar that represents the size in bytes of each packet in the pipe.\""
+    ),
+    Rule(
+      "OpWritePipeBlockingALTERA.PacketSize",
+      Rule.Target.Operand("OpWritePipeBlockingALTERA", 2, "Packet Size", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Packet Size must be a 32-bit integer type scalar that represents the size in bytes of each packet in the pipe.\""
+    ),
+    Rule(
+      "OpReadPipeBlockingALTERA.PacketAlignment",
+      Rule.Target.Operand("OpReadPipeBlockingALTERA", 3, "Packet Alignment", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Packet Alignment must be a 32-bit integer type scalar that presents the alignment in bytes of each packet in the pipe.\""
+    ),
+    Rule(
+      "OpWritePipeBlockingALTERA.PacketAlignment",
+      Rule.Target.Operand("OpWritePipeBlockingALTERA", 3, "Packet Alignment", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_ALTERA_blocking_pipes: \"Packet Alignment must be a 32-bit integer type scalar that presents the alignment in bytes of each packet in the pipe.\""
+    )
+  )
+
   private def corePipes_0: Vec[Rule] = Vec(
     Rule(
       "OpReadPipe.IdResultType",
@@ -8593,6 +8653,44 @@ object RuleTable {
       Predicate.Pointer(Vec(5068L), Vec.empty),
       Environments.All,
       "SPV_AMDX_shader_enqueue rev 2, OpFinishWritingNodePayloadAMDX: \"Payload must be the result of an OpVariable in the NodePayloadAMDX storage class.\""
+    )
+  )
+
+  private def taskSequences: Vec[Rule] = Vec(
+    Rule(
+      "OpTaskSequenceCreateALTERA.IdResultType",
+      Rule.Target.Operand("OpTaskSequenceCreateALTERA", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeTaskSequenceALTERA"))),
+      Environments.All,
+      "SPV_ALTERA_task_sequence: \"Result Type must be OpTypeTaskSequenceALTERA.\""
+    ),
+    Rule(
+      "OpTaskSequenceCreateALTERA.Function",
+      Rule.Target.Operand("OpTaskSequenceCreateALTERA", 2, "Function", OperandQuantifier.One),
+      Predicate.PairDeclares(Vec("OpFunction")),
+      Environments.All,
+      "SPV_ALTERA_task_sequence: \"Function is an OpFunction.\""
+    ),
+    Rule(
+      "OpTaskSequenceAsyncALTERA.Sequence",
+      Rule.Target.Operand("OpTaskSequenceAsyncALTERA", 0, "Sequence", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTaskSequenceALTERA"))),
+      Environments.All,
+      "SPV_ALTERA_task_sequence: \"Sequence must have type OpTypeTaskSequenceALTERA.\""
+    ),
+    Rule(
+      "OpTaskSequenceGetALTERA.Sequence",
+      Rule.Target.Operand("OpTaskSequenceGetALTERA", 2, "Sequence", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTaskSequenceALTERA"))),
+      Environments.All,
+      "SPV_ALTERA_task_sequence: \"Sequence must have type OpTypeTaskSequenceALTERA.\""
+    ),
+    Rule(
+      "OpTaskSequenceReleaseALTERA.Sequence",
+      Rule.Target.Operand("OpTaskSequenceReleaseALTERA", 0, "Sequence", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTaskSequenceALTERA"))),
+      Environments.All,
+      "SPV_ALTERA_task_sequence: \"Sequence must have type OpTypeTaskSequenceALTERA.\""
     )
   )
 

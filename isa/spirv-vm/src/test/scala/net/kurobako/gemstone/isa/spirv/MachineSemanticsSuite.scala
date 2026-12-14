@@ -1404,12 +1404,46 @@ class MachineSemanticsSuite extends Suite {
     )
   }
 
+  test("a blocking pipe transfer renders as a call on the pipe") {
+    assertEquals(
+      shown("OpReadPipeBlockingALTERA"),
+      """def OpReadPipeBlockingALTERA(pipe: UInt[64], packet: UInt[64])(using pipes: Pipes): Unit = {
+        |  pipes.readBlocking(pipe, packet)
+        |  ()
+        |}""".stripMargin
+    )
+  }
+
   test("a group pipe reservation renders as a call on the pipe under its scope") {
     assertEquals(
       shown("OpGroupReserveWritePipePackets"),
       """def OpGroupReserveWritePipePackets(scope: UInt[32], pipe: UInt[64], count: UInt[32])(using pipes: Pipes): (result: UInt[64]) = {
         |  val v0 = pipes.groupReserveWrite(scope, pipe, count)
         |  (result = v0)
+        |}""".stripMargin
+    )
+  }
+
+  test("a task sequence operation renders as a call on the sequence") {
+    assertEquals(
+      shown("OpTaskSequenceCreateALTERA"),
+      """def OpTaskSequenceCreateALTERA(function: UInt[64])(using taskSequences: TaskSequences): (result: UInt[64]) = {
+        |  val v0 = taskSequences.create(function, 4, 5, 6, 7)
+        |  (result = v0)
+        |}""".stripMargin
+    )
+    assertEquals(
+      shown("OpTaskSequenceGetALTERA"),
+      """def OpTaskSequenceGetALTERA(sequence: UInt[64])(using taskSequences: TaskSequences): (result: UInt[32]) = {
+        |  val v0 = taskSequences.get(sequence)
+        |  (result = v0)
+        |}""".stripMargin
+    )
+    assertEquals(
+      shown("OpTaskSequenceAsyncALTERA"),
+      """def OpTaskSequenceAsyncALTERA(sequence: UInt[64], argument0: UInt[32], argument1: UInt[32])(using taskSequences: TaskSequences): Unit = {
+        |  taskSequences.async(sequence, argument0, argument1)
+        |  ()
         |}""".stripMargin
     )
   }

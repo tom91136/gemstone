@@ -335,10 +335,11 @@ private object VMLoader {
                 Fault.InvalidRequest(s"SPIR-V vector component count %${id(count)} is not a positive constant")
               )
           }
-        case Instruction.TypeNamedBarrier(dest) => types.update(id(dest), RuntimeType.NamedBarrier)
-        case Instruction.TypeReserveId(dest)    => types.update(id(dest), RuntimeType.ReserveId)
-        case Instruction.TypeDeviceEvent(dest)  => types.update(id(dest), RuntimeType.DeviceEvent)
-        case Instruction.TypeQueue(dest)        => types.update(id(dest), RuntimeType.Queue)
+        case Instruction.TypeNamedBarrier(dest)       => types.update(id(dest), RuntimeType.NamedBarrier)
+        case Instruction.TypeReserveId(dest)          => types.update(id(dest), RuntimeType.ReserveId)
+        case Instruction.TypeDeviceEvent(dest)        => types.update(id(dest), RuntimeType.DeviceEvent)
+        case Instruction.TypeQueue(dest)              => types.update(id(dest), RuntimeType.Queue)
+        case Instruction.TypeTaskSequenceALTERA(dest) => types.update(id(dest), RuntimeType.TaskSequence)
         // a cooperative matrix constant has one constituent, which fills it
         case CompositeConstant(resultType, dest, Vec(constituent)) if cooperativeMatrices.contains(id(resultType)) =>
           val shape = cooperativeMatrices(id(resultType))
@@ -1140,7 +1141,8 @@ private object VMLoader {
           _
         ) | Instruction.SubgroupMatrixMultiplyAccumulateINTEL(_, _, _, _, _, _, _) |
         Instruction.GroupReserveReadPipePackets(_, _, _, _, _, _, _) |
-        Instruction.GroupReserveWritePipePackets(_, _, _, _, _, _, _) => true
+        Instruction.GroupReserveWritePipePackets(_, _, _, _, _, _, _) |
+        Instruction.ReadPipeBlockingALTERA(_, _, _, _) | Instruction.WritePipeBlockingALTERA(_, _, _, _) => true
     case Instruction.FunctionCall(function = called) => names.get(id(called)).exists(OpenCLBuiltins.collective)
     case _                                           => false
   }
@@ -1341,7 +1343,9 @@ private object VMLoader {
     Capability.SubgroupImageMediaBlockIOINTEL,
     Capability.BFloat16ConversionINTEL,
     Capability.SplitBarrierEXT,
-    Capability.SubgroupMatrixMultiplyAccumulateINTEL
+    Capability.SubgroupMatrixMultiplyAccumulateINTEL,
+    Capability.TaskSequenceALTERA,
+    Capability.BlockingPipesALTERA
   )
 
   /** The cooperative matrix types of SPV_KHR_cooperative_matrix and SPV_NV_cooperative_matrix, whose matrices are

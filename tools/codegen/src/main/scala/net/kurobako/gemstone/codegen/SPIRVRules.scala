@@ -178,7 +178,7 @@ object SPIRVRules {
       AtomicFloatMinMax, IntelSubgroups, MaskedGatherScatter, UniformGroupInstructions, NVAtomicFloat16Vector,
       CooperativeMatrix, CooperativeMatrixNV, CooperativeMatrix2, CooperativeVector, TensorARM, IntelMediaBlockIO,
       Fma, PoisonFreeze, TensorFloat32, ArithmeticFence, Abort, ReplicatedComposites, OcpMicroscalingTypes,
-      SubgroupPartitioned, IntelTernaryBitwise, IntelShaderIntegerFunctions2
+      SubgroupPartitioned, IntelTernaryBitwise, IntelShaderIntegerFunctions2, TaskSequence, BlockingPipes
 
     def title: String = this match {
       case SPIRV                        => "SPIR-V 1.6 rev 8"
@@ -219,6 +219,8 @@ object SPIRVRules {
       case SubgroupPartitioned          => "SPV_EXT_shader_subgroup_partitioned rev 1"
       case IntelTernaryBitwise          => "SPV_INTEL_ternary_bitwise_function rev 1"
       case IntelShaderIntegerFunctions2 => "SPV_INTEL_shader_integer_functions2 rev 2"
+      case TaskSequence                 => "SPV_ALTERA_task_sequence"
+      case BlockingPipes                => "SPV_ALTERA_blocking_pipes"
     }
 
     def path: String = this match {
@@ -293,6 +295,10 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_ternary_bitwise_function.asciidoc"
       case IntelShaderIntegerFunctions2 =>
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_shader_integer_functions2.asciidoc"
+      case TaskSequence =>
+        "khronos/spirv-registry/extensions/ALTERA/SPV_ALTERA_task_sequence.asciidoc"
+      case BlockingPipes =>
+        "khronos/spirv-registry/extensions/ALTERA/SPV_ALTERA_blocking_pipes.asciidoc"
     }
   }
 
@@ -602,6 +608,7 @@ object SPIRVRules {
     SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
     SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
     Vector("amdxShaderEnqueue" -> SPIRVRulesAMDXShaderEnqueue.rules) ++
+    SPIRVRulesTaskSequence.families ++
     SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++
     SPIRVRulesExtSubgroupVote.families ++ SPIRVRulesExtExpectAssume.families ++
     SPIRVRulesExtBFloat16Conversion.families ++ SPIRVRulesExtAtomicFloat.families ++

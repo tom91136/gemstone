@@ -344,6 +344,8 @@ private trait SPIRVMachine[V, D, F[_]] extends Any with MachineAlgebra[V, Int, I
 
   inline def workGraph(instruction: Instruction): F[Unit]
 
+  inline def taskSequence(instruction: Instruction): F[Unit]
+
   /** The invocation performs the tensor layout, view or tensor transfer `instruction` names, writes its result, then
     * continues after it; it faults unless the operands name a valid layout, view and matrix.
     */

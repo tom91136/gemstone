@@ -17,4 +17,6 @@ private[isa] trait Pipes {
   def numPackets[T](pipe: Any): T
   def maxPackets[T](pipe: Any): T
   def fromStorage[T](storage: Any): T
+  def readBlocking(pipe: Any, packet: Any): Unit
+  def writeBlocking(pipe: Any, packet: Any): Unit
 }

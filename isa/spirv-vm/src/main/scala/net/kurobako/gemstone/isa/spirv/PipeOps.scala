@@ -25,6 +25,10 @@ private object PipeOps {
   def execute(execution: InvocationState, instruction: Instruction): Flow[Unit] = instruction match {
     case Instruction.WritePipe(t, d, pipe, pointer, _, _) => write(execution, ResultIds(t, d), id(pipe), id(pointer))
     case Instruction.ReadPipe(t, d, pipe, pointer, _, _)  => read(execution, ResultIds(t, d), id(pipe), id(pointer))
+    case Instruction.WritePipeBlockingALTERA(pipe, pointer, _, _) =>
+      blocking(execution, id(pipe), id(pointer), end = PipeEnd.Write)
+    case Instruction.ReadPipeBlockingALTERA(pipe, pointer, _, _) =>
+      blocking(execution, id(pipe), id(pointer), end = PipeEnd.Read)
     case Instruction.ReservedWritePipe(t, d, pipe, reserved, index, pointer, _, _) =>
       reservedTransfer(execution, ResultIds(t, d), id(pipe), id(reserved), id(index), id(pointer), end = PipeEnd.Write)
     case Instruction.ReservedReadPipe(t, d, pipe, reserved, index, pointer, _, _) =>
@@ -144,30 +148,84 @@ private object PipeOps {
     }
 
   // Reads the oldest packet, then claims exactly that index; a lost race reads the next one.
+  private def readAt(
+      memory: MemoryState,
+      source: Pointer,
+      target: Pointer,
+      size: Int,
+      capacity: Long
+  ): AddressSpace.ReadResult[Boolean] =
+    indices(memory, source).flatMap { (oldest, newest) =>
+      if (newest == oldest) Right(false)
+      else readBytes(memory, slot(source, capacity, size, oldest), size).flatMap { packet =>
+        memory.atomicModifyScalar(at(source, PipeLayout.ReadIndex), 8)(word =>
+          if ((word & Index) == oldest) (word & ~Index) | ((oldest + 1L) & Index) else word
+        ).flatMap(word =>
+          if ((word & Index) == oldest) writeBytes(memory, target, packet).map(_ => true)
+          else readAt(memory, source, target, size, capacity)
+        )
+      }
+    }
+
   private def read(execution: InvocationState, ids: ResultIds, pipe: Int, pointer: Int): Flow[Unit] =
     advancing(execution) {
       val memory = execution.memory
       val values = execution.values
-      def attempt(source: Pointer, target: Pointer, size: Int, capacity: Long): AddressSpace.ReadResult[Boolean] =
-        indices(memory, source).flatMap { (oldest, newest) =>
-          if (newest == oldest) Right(false)
-          else readBytes(memory, slot(source, capacity, size, oldest), size).flatMap { packet =>
-            memory.atomicModifyScalar(at(source, PipeLayout.ReadIndex), 8)(word =>
-              if ((word & Index) == oldest) (word & ~Index) | ((oldest + 1L) & Index) else word
-            ).flatMap(word =>
-              if ((word & Index) == oldest) writeBytes(memory, target, packet).map(_ => true)
-              else attempt(source, target, size, capacity)
-            )
-          }
-        }
       for {
         source   <- address(values, pipe)
         target   <- address(values, pointer)
         size     <- packetBytes(memory, source)
         capacity <- header(memory, source, PipeLayout.Capacity)
-        read     <- attempt(source, target, size, capacity)
+        read     <- readAt(memory, source, target, size, capacity)
       } yield values.updateScalar(ids.dest, ids.resultType, if (read) 0L else Failed)
     }
+
+  def transferPacket(
+      memory: MemoryState,
+      pipe: Pointer,
+      packet: Pointer,
+      end: PipeEnd
+  ): AddressSpace.ReadResult[Boolean] =
+    for {
+      size     <- packetBytes(memory, pipe)
+      capacity <- header(memory, pipe, PipeLayout.Capacity)
+      moved    <- end match {
+        case PipeEnd.Write =>
+          readBytes(memory, packet, size).flatMap(bytes =>
+            claim(memory, pipe, 1L, PipeEnd.Write).flatMap {
+              case None        => Right(false)
+              case Some(index) =>
+                writeBytes(memory, slot(pipe, capacity, size, index), bytes).map(_ => true)
+            }
+          )
+        case PipeEnd.Read => readAt(memory, pipe, packet, size, capacity)
+      }
+    } yield moved
+
+  private def blocking(execution: InvocationState, pipe: Int, pointer: Int, end: PipeEnd): Flow[Unit] = {
+    val memory = execution.memory
+    val values = execution.values
+    (address(values, pipe), address(values, pointer)) match {
+      case (Right(handle), Right(packet)) =>
+        transferPacket(memory, handle, packet, end) match {
+          case Left(error)  => Left(error)
+          case Right(true)  => execution.pc += 1; Done
+          case Right(false) =>
+            suspend(
+              execution,
+              CollectiveRequest(
+                CollectiveKind.PipeWait,
+                _,
+                _,
+                Scope.Invocation,
+                CollectivePayload.PipeTransfer(handle, packet, end)
+              )
+            )
+        }
+      case (Left(error), _) => Left(error)
+      case (_, Left(error)) => Left(error)
+    }
+  }
 
   private def reservedTransfer(
       execution: InvocationState,

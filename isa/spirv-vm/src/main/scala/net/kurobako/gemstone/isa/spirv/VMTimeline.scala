@@ -25,6 +25,7 @@ private object VMTimeline {
     case CollectiveKind.Any             => "vote"
     case CollectiveKind.All             => "vote"
     case CollectiveKind.PipeReservation => "pipe reservation"
+    case CollectiveKind.PipeWait        => "pipe transfer"
     case CollectiveKind.MatrixMultiply  => "matrix multiply"
     case CollectiveKind.MatrixRows      => "matrix rows"
     // The group operations reduce or scan the lanes that meet at them.

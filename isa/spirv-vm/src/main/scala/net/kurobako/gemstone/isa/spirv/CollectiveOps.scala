@@ -231,6 +231,30 @@ private object CollectiveOps {
       case Left(error)  => return Left(error)
       case Right(count) => count
     }
+    var waiting = 0
+    while (waiting < executions.size) {
+      val execution = executions(waiting)
+      execution.suspended match {
+        case Some(request) if request.kind == CollectiveKind.PipeWait =>
+          request.payload match {
+            case CollectivePayload.PipeTransfer(pipe, packet, end) =>
+              memory.lane = execution.ordinal
+              memory.invocation = execution.storage
+              PipeOps.transferPacket(memory, pipe, packet, end) match {
+                case Left(error: Fault) => return Left(error)
+                case Left(_)            => execution.awaitMemory(memory.readStamp)
+                case Right(true)        =>
+                  execution.resume()
+                  execution.pc = request.pc + 1
+                  resolved += 1
+                case Right(false) => ()
+              }
+            case _ => ()
+          }
+        case _ => ()
+      }
+      waiting += 1
+    }
     val subgroups =
       if (
         executions.exists(execution =>
@@ -493,6 +517,7 @@ private object CollectiveOps {
           case CollectivePayload.Barrier(_, _)                                                       => ()
           case CollectivePayload.PipeReservation(resultType = resultType, destination = destination) =>
             place(resultType, destination)
+          case CollectivePayload.PipeTransfer(_, _, _) => ()
         }
       }
       // The invocation resumes at the rendezvous it waited at, which the timeline records before it moves past it.
@@ -937,6 +962,8 @@ private object CollectiveOps {
         PipeOps.reserveOnce(memory, pipe, packets, end).map(reserved =>
           Vec.fill(participants.size)(Some(VMValue.Bits(resultType, Array(reserved))))
         )
+      case CollectivePayload.PipeTransfer(_, _, _) =>
+        Left(Fault.InvalidRequest("a pipe transfer is not a collective rendezvous"))
       case CollectivePayload.Barrier(memoryScope, semantics) =>
         orderSharedMemory(memory, participants, expected.scope, semantics)
         // Broader scopes publish to and refresh host memory. Fence once at the rendezvous, before lanes resume.

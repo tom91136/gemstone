@@ -831,15 +831,34 @@ object MachineSemantics {
       form("OpIsValidReserveId", Vec(1, 2, 3))(2 -> bool, 3 -> u64)(2 -> "result", 3 -> "reservation"),
       query("OpGetNumPipePackets"),
       query("OpGetMaxPipePackets"),
-      form("OpCreatePipeFromPipeStorage", Vec(1, 2, 3))(2 -> u64, 3 -> u64)(2 -> "result", 3 -> "storage")
+      form("OpCreatePipeFromPipeStorage", Vec(1, 2, 3))(2 -> u64, 3 -> u64)(2 -> "result", 3 -> "storage"),
+      form("OpReadPipeBlockingALTERA", Vec(1, 2, 3, 4))(1 -> u64, 2 -> u64, 3 -> u32, 4 -> u32)(
+        1 -> "pipe",
+        2 -> "packet"
+      ),
+      form("OpWritePipeBlockingALTERA", Vec(1, 2, 3, 4))(1 -> u64, 2 -> u64, 3 -> u32, 4 -> u32)(
+        1 -> "pipe",
+        2 -> "packet"
+      )
     )
   }
 
   private lazy val forms: Vec[Form] = controlForms ++ memoryForms ++ compositeForms ++ pointerForms ++ barrierForms ++
     reductionForms ++ voteForms ++ shuffleForms ++ ballotForms ++ clockForms ++ matrixForms ++ lineForms ++
     variableForms ++ extendedForms ++ imageForms ++ cooperativeForms ++ cooperativeCallForms ++ pipeForms ++
-    deviceForms ++ workGraphForms ++ tensorForms ++ tensorArmForms ++ vendorForms ++ untypedForms ++
-    intelBlockForms
+    taskSequenceForms ++ deviceForms ++ workGraphForms ++ tensorForms ++ tensorArmForms ++ vendorForms ++
+    untypedForms ++ intelBlockForms
+
+  private lazy val taskSequenceForms: Vec[Form] = Vec(
+    form("OpTaskSequenceCreateALTERA", Vec.from(1 to 7))(2 -> u64, 3 -> u64)(2 -> "result", 3 -> "function"),
+    form("OpTaskSequenceAsyncALTERA", Vec(1, 2, 3))(1 -> u64, 2 -> u32, 3 -> u32)(
+      1 -> "sequence",
+      2 -> "argument0",
+      3 -> "argument1"
+    ),
+    form("OpTaskSequenceGetALTERA", Vec(1, 2, 3))(2 -> u32, 3 -> u64)(2 -> "result", 3 -> "sequence"),
+    form("OpTaskSequenceReleaseALTERA", Vec(1))(1 -> u64)(1             -> "sequence")
+  )
 
   private lazy val deviceForms: Vec[Form] = {
     val ndrange: Shape = Shape.Structure(Vec(u32, u64x3, u64x3, u64x3))
@@ -1279,6 +1298,7 @@ object MachineSemantics {
           .orElse(BarrierSemantics.render(decoded, machine))
           .orElse(ImageSemantics.render(decoded, machine))
           .orElse(PipeSemantics.render(decoded, machine))
+          .orElse(TaskSequenceSemantics.render(decoded, machine))
           .orElse(DeviceEnqueueSemantics.render(decoded, machine))
           .orElse(WorkGraphSemantics.render(decoded, machine))
           .orElse(TensorAddressingSemantics.render(decoded, machine))

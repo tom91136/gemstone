@@ -21,6 +21,7 @@ private object SPIRVMachineRender {
   val Images: (contextType: String, context: String)   = ("net.kurobako.gemstone.isa.spirv.Images", "images")
   val Fragment: (contextType: String, context: String) = ("net.kurobako.gemstone.isa.spirv.Fragments", "fragments")
   val Pipe: (contextType: String, context: String)     = ("net.kurobako.gemstone.isa.spirv.Pipes", "pipes")
+  val Task: (contextType: String, context: String) = ("net.kurobako.gemstone.isa.spirv.TaskSequences", "taskSequences")
   val Enqueue: (contextType: String, context: String) = ("net.kurobako.gemstone.isa.spirv.DeviceQueues", "deviceQueues")
   val WorkGraphs: (contextType: String, context: String) =
     ("net.kurobako.gemstone.isa.spirv.WorkGraphs", "workGraphs")
@@ -1227,11 +1228,36 @@ private class SPIRVMachineRender(scope: Scope[Int])
       case Instruction.GroupReserveReadPipePackets(dest = d, execution = group, pipe = pipe, numPackets = count) =>
         valued(Pipe, "groupReserveRead", d, operands(group, pipe, count))
       case Instruction.IsValidReserveId(_, d, reserved) => valued(Pipe, "isValidReserveId", d, operands(reserved))
-      case Instruction.GetNumPipePackets(dest = d, pipe = pipe) => valued(Pipe, "numPackets", d, operands(pipe))
-      case Instruction.GetMaxPipePackets(dest = d, pipe = pipe) => valued(Pipe, "maxPackets", d, operands(pipe))
-      case Instruction.CreatePipeFromPipeStorage(_, d, storage) => valued(Pipe, "fromStorage", d, operands(storage))
-      case _                                                    => Term.Steps.empty
+      case Instruction.GetNumPipePackets(dest = d, pipe = pipe)   => valued(Pipe, "numPackets", d, operands(pipe))
+      case Instruction.GetMaxPipePackets(dest = d, pipe = pipe)   => valued(Pipe, "maxPackets", d, operands(pipe))
+      case Instruction.CreatePipeFromPipeStorage(_, d, storage)   => valued(Pipe, "fromStorage", d, operands(storage))
+      case Instruction.ReadPipeBlockingALTERA(pipe, packet, _, _) =>
+        effect(Pipe, "readBlocking", operands(pipe, packet))
+      case Instruction.WritePipeBlockingALTERA(pipe, packet, _, _) =>
+        effect(Pipe, "writeBlocking", operands(pipe, packet))
+      case _ => Term.Steps.empty
     }
+
+  inline def taskSequence(instruction: Instruction): Term.Steps = {
+    import Operand.*
+    def literal(operand: Operand): Term = Term.Literal(unsigned(operand).toLong)
+    instruction match {
+      case Instruction.TaskSequenceCreateALTERA(_, d, function, pipelined, stall, getCapacity, asyncCapacity) =>
+        valued(
+          Task,
+          "create",
+          d,
+          operands(function) ++ Vec(literal(pipelined), literal(stall), literal(getCapacity), literal(asyncCapacity))
+        )
+      case Instruction.TaskSequenceAsyncALTERA(sequence, arguments) =>
+        effect(Task, "async", operands(sequence) ++ arguments.flatMap(operands(_)))
+      case Instruction.TaskSequenceGetALTERA(_, d, sequence) =>
+        valued(Task, "get", d, operands(sequence))
+      case Instruction.TaskSequenceReleaseALTERA(sequence) =>
+        effect(Task, "release", operands(sequence))
+      case _ => Term.Steps.empty
+    }
+  }
 
   inline def deviceEnqueue(instruction: Instruction): Term.Steps =
     instruction match {
