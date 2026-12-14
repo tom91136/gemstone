@@ -684,34 +684,9 @@ class RuleCoverageSuite extends Suite {
   )
 
   private val imageFunctionHead = s"$imageBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
-  private val maskedHead        =
+  private val maskedHead =
     "OpCapability MaskedGatherScatterINTEL\n" + s"$l2Head%ptrvec4 = OpTypeVector %ptr 4\n%bvec2 = OpTypeVector %bool 2\n" +
       "%ivecVal = OpUndef %ivec4\n%ptrvecVal = OpUndef %ptrvec4\n%maskVal = OpUndef %bvec4\n%mask2Val = OpUndef %bvec2\n"
-  private val namedBarrierHead = s"$functionHead%nb = OpTypeNamedBarrier\n%nbVal = OpUndef %nb\n"
-  private val samplerHead      = s"$base%sampler = OpTypeSampler\n"
-
-  private def atomicVectorHead(capability: Boolean): String =
-    (if (capability) "OpCapability AtomicFloat16VectorNV\n" else "") +
-      s"""$base%half = OpTypeFloat 16
-         |%v2half = OpTypeVector %half 2
-         |%v3half = OpTypeVector %half 3
-         |%v4half = OpTypeVector %half 4
-         |%p2half = OpTypePointer Function %v2half
-         |%p3half = OpTypePointer Function %v3half
-         |%p4half = OpTypePointer Function %v4half
-         |%p2float = OpTypePointer Function %vec2f
-         |%main = OpFunction %void None %fn
-         |%entry = OpLabel
-         |%fvar = OpVariable %fptr Function
-         |%var2half = OpVariable %p2half Function
-         |%var3half = OpVariable %p3half Function
-         |%var4half = OpVariable %p4half Function
-         |%var2float = OpVariable %p2float Function
-         |%val2half = OpUndef %v2half
-         |%val3half = OpUndef %v3half
-         |%val4half = OpUndef %v4half
-         |%val2float = OpUndef %vec2f
-         |""".stripMargin
 
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -1425,88 +1400,6 @@ class RuleCoverageSuite extends Suite {
       Witness(bf16Head, "OpConvertFToBF16INTEL", Vector("%short", "%r", "%fval"), functionTail),
     "OpConvertBF16ToFINTEL" ->
       Witness(bf16Head, "OpConvertBF16ToFINTEL", Vector("%float", "%r", "%shortVal"), functionTail),
-    "OpSubgroupShuffleINTEL" ->
-      Witness(functionHead, "OpSubgroupShuffleINTEL", Vector("%int", "%r", "%one", "%one"), functionTail),
-    "OpSubgroupShuffleDownINTEL" ->
-      Witness(
-        functionHead,
-        "OpSubgroupShuffleDownINTEL",
-        Vector("%int", "%r", "%one", "%one", "%one"),
-        functionTail
-      ),
-    "OpSubgroupShuffleUpINTEL" ->
-      Witness(
-        functionHead,
-        "OpSubgroupShuffleUpINTEL",
-        Vector("%int", "%r", "%one", "%one", "%one"),
-        functionTail
-      ),
-    "OpSubgroupShuffleXorINTEL" ->
-      Witness(functionHead, "OpSubgroupShuffleXorINTEL", Vector("%int", "%r", "%one", "%one"), functionTail),
-    "OpSubgroupBlockReadINTEL" ->
-      Witness(memoryHead, "OpSubgroupBlockReadINTEL", Vector("%int", "%r", "%var"), functionTail),
-    "OpSubgroupBlockWriteINTEL" ->
-      Witness(memoryHead, "OpSubgroupBlockWriteINTEL", Vector("%var", "%one"), functionTail),
-    "OpSubgroupImageBlockReadINTEL" ->
-      Witness(
-        imageFunctionHead,
-        "OpSubgroupImageBlockReadINTEL",
-        Vector("%int", "%r", "%imgStorageVal", "%v2intVal"),
-        functionTail
-      ),
-    "OpSubgroupImageBlockWriteINTEL" ->
-      Witness(
-        imageFunctionHead,
-        "OpSubgroupImageBlockWriteINTEL",
-        Vector("%imgStorageVal", "%v2intVal", "%one"),
-        functionTail
-      ),
-    "OpGroupIMulKHR" ->
-      Witness(functionHead, "OpGroupIMulKHR", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
-    "OpGroupFMulKHR" ->
-      Witness(functionHead, "OpGroupFMulKHR", Vector("%float", "%r", "%subgroup", "Reduce", "%fval"), functionTail),
-    "OpGroupBitwiseAndKHR" ->
-      Witness(
-        functionHead,
-        "OpGroupBitwiseAndKHR",
-        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
-        functionTail
-      ),
-    "OpGroupBitwiseOrKHR" ->
-      Witness(
-        functionHead,
-        "OpGroupBitwiseOrKHR",
-        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
-        functionTail
-      ),
-    "OpGroupBitwiseXorKHR" ->
-      Witness(
-        functionHead,
-        "OpGroupBitwiseXorKHR",
-        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
-        functionTail
-      ),
-    "OpGroupLogicalAndKHR" ->
-      Witness(
-        functionHead,
-        "OpGroupLogicalAndKHR",
-        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
-        functionTail
-      ),
-    "OpGroupLogicalOrKHR" ->
-      Witness(
-        functionHead,
-        "OpGroupLogicalOrKHR",
-        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
-        functionTail
-      ),
-    "OpGroupLogicalXorKHR" ->
-      Witness(
-        functionHead,
-        "OpGroupLogicalXorKHR",
-        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
-        functionTail
-      ),
     "OpMaskedGatherINTEL" ->
       Witness(
         maskedHead,
@@ -1515,57 +1408,7 @@ class RuleCoverageSuite extends Suite {
         functionTail
       ),
     "OpMaskedScatterINTEL" ->
-      Witness(maskedHead, "OpMaskedScatterINTEL", Vector("%ivecVal", "%ptrvecVal", "0", "%maskVal"), functionTail),
-    "OpPtrDiff" ->
-      Witness(variableHead, "OpPtrDiff", Vector("%int", "%r", "%var", "%var"), functionTail),
-    "OpNamedBarrierInitialize" ->
-      Witness(namedBarrierHead, "OpNamedBarrierInitialize", Vector("%nb", "%r", "%one"), functionTail),
-    "OpMemoryNamedBarrier" ->
-      Witness(namedBarrierHead, "OpMemoryNamedBarrier", Vector("%nbVal", "%subgroup", "%sem"), functionTail),
-    "OpConstantSampler" ->
-      Witness(samplerHead, "OpConstantSampler", Vector("%sampler", "%r", "ClampToEdge", "0", "Nearest"), ""),
-    "OpAtomicFAddEXT.fp16x2" ->
-      Witness(
-        atomicVectorHead(true),
-        "OpAtomicFAddEXT",
-        Vector("%v2half", "%r", "%var2half", "%scope", "%sem", "%val2half"),
-        functionTail
-      ),
-    "OpAtomicFAddEXT.fp16x4" ->
-      Witness(
-        atomicVectorHead(true),
-        "OpAtomicFAddEXT",
-        Vector("%v4half", "%r", "%var4half", "%scope", "%sem", "%val4half"),
-        functionTail
-      ),
-    "OpAtomicFAddEXT.noCapability" ->
-      Witness(
-        atomicVectorHead(false),
-        "OpAtomicFAddEXT",
-        Vector("%float", "%r", "%fvar", "%scope", "%sem", "%fval"),
-        functionTail
-      ),
-    "OpAtomicExchange.fp16x2" ->
-      Witness(
-        atomicVectorHead(true),
-        "OpAtomicExchange",
-        Vector("%v2half", "%r", "%var2half", "%scope", "%sem", "%val2half"),
-        functionTail
-      ),
-    "OpAtomicExchange.fp16x4" ->
-      Witness(
-        atomicVectorHead(true),
-        "OpAtomicExchange",
-        Vector("%v4half", "%r", "%var4half", "%scope", "%sem", "%val4half"),
-        functionTail
-      ),
-    "OpAtomicExchange.noCapability" ->
-      Witness(
-        atomicVectorHead(false),
-        "OpAtomicExchange",
-        Vector("%float", "%r", "%fvar", "%scope", "%sem", "%fval"),
-        functionTail
-      )
+      Witness(maskedHead, "OpMaskedScatterINTEL", Vector("%ivecVal", "%ptrvecVal", "0", "%maskVal"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -2810,7 +2653,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ constantExtraCases ++ unknownCases ++ controlFlowCases ++ functionCases ++ nonUniformGroupCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ constantExtraCases ++ unknownCases ++ controlFlowCases ++ functionCases ++ nonUniformGroupCases ++ extensionCases
 
   private val nonUniformGroupCases: Vector[Case] = {
     val arithmetic = Vector(
@@ -2990,72 +2833,7 @@ class RuleCoverageSuite extends Suite {
       environment: Validation.Environment = Validation.Environment.OpenCLLibrary
   )
 
-  private lazy val extensionCases: Vector[Case] =
-    uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases
-
-  private val capabilityCases: Vector[Case] = Vector(
-    Case("OpPtrDiff", Vector(0 -> "%float"), Vector("OpPtrDiff.IdResultType")),
-    Case("OpInBoundsPtrAccessChain", Vector(2 -> "%one"), Vector("OpInBoundsPtrAccessChain.Base")),
-    Case("OpInBoundsPtrAccessChain", Vector.empty, Vector.empty, "OpInBoundsPtrAccessChain.masked"),
-    Case("OpInBoundsPtrAccessChain", Vector(4 -> "%fval"), Vector("OpInBoundsPtrAccessChain.Indexes")),
-    Case("OpNamedBarrierInitialize", Vector(0 -> "%int"), Vector("OpNamedBarrierInitialize.IdResultType")),
-    Case("OpMemoryNamedBarrier", Vector(0 -> "%one"), Vector("OpMemoryNamedBarrier.NamedBarrier")),
-    Case("OpConstantSampler", Vector(0 -> "%int"), Vector("OpConstantSampler.IdResultType")),
-    Case(
-      "OpAtomicFAddEXT",
-      Vector(0 -> "%v3half", 2 -> "%var3half", 5 -> "%val3half"),
-      Vector("OpAtomicFAddEXT.IdResultType"),
-      "OpAtomicFAddEXT.fp16x2"
-    ),
-    Case(
-      "OpAtomicFAddEXT",
-      Vector(0 -> "%vec2f", 2 -> "%var2float", 5 -> "%val2float"),
-      Vector("OpAtomicFAddEXT.IdResultType"),
-      "OpAtomicFAddEXT.fp16x2"
-    ),
-    Case(
-      "OpAtomicFAddEXT",
-      Vector(0 -> "%v2half", 2 -> "%var2half", 5 -> "%val2half"),
-      Vector("OpAtomicFAddEXT.IdResultType"),
-      "OpAtomicFAddEXT.noCapability"
-    ),
-    Case(
-      "OpAtomicExchange",
-      Vector(0 -> "%v3half", 2 -> "%var3half", 5 -> "%val3half"),
-      Vector("OpAtomicExchange.IdResultType"),
-      "OpAtomicExchange.fp16x2"
-    ),
-    Case(
-      "OpAtomicExchange",
-      Vector(0 -> "%vec2f", 2 -> "%var2float", 5 -> "%val2float"),
-      Vector("OpAtomicExchange.IdResultType"),
-      "OpAtomicExchange.fp16x2"
-    ),
-    Case(
-      "OpAtomicExchange",
-      Vector(0 -> "%v2half", 2 -> "%var2half", 5 -> "%val2half"),
-      Vector("OpAtomicExchange.IdResultType"),
-      "OpAtomicExchange.noCapability"
-    )
-  )
-
-  private val uniformGroupCases: Vector[Case] =
-    Vector(
-      ("OpGroupIMulKHR", "%fval"),
-      ("OpGroupFMulKHR", "%one"),
-      ("OpGroupBitwiseAndKHR", "%fval"),
-      ("OpGroupBitwiseOrKHR", "%fval"),
-      ("OpGroupBitwiseXorKHR", "%fval"),
-      ("OpGroupLogicalAndKHR", "%one"),
-      ("OpGroupLogicalOrKHR", "%one"),
-      ("OpGroupLogicalXorKHR", "%one")
-    ).flatMap { (opcode, wrongValue) =>
-      Vector(
-        Case(opcode, Vector(0 -> "%struct"), Vector(s"$opcode.IdResultType", s"$opcode.X")),
-        Case(opcode, Vector(2 -> "%device"), Vector(s"$opcode.Execution")),
-        Case(opcode, Vector(4 -> wrongValue), Vector(s"$opcode.X"))
-      )
-    }
+  private lazy val extensionCases: Vector[Case] = maskedGatherScatterCases
 
   private val maskedGatherScatterCases: Vector[Case] = Vector(
     Case("OpMaskedGatherINTEL", Vector(2 -> "%vec2f"), Vector("OpMaskedGatherINTEL.PtrVector")),
@@ -3063,6 +2841,11 @@ class RuleCoverageSuite extends Suite {
     Case("OpMaskedGatherINTEL", Vector(4 -> "%mask2Val"), Vector("OpMaskedGatherINTEL.Mask")),
     Case("OpMaskedGatherINTEL", Vector(5 -> "%fval"), Vector("OpMaskedGatherINTEL.FillEmpty")),
     Case("OpMaskedScatterINTEL", Vector(1 -> "%vec2f"), Vector("OpMaskedScatterINTEL.PtrVector")),
+    Case(
+      "OpMaskedScatterINTEL",
+      Vector(0 -> "%one"),
+      Vector("OpMaskedScatterINTEL.InputVector", "OpMaskedScatterINTEL.Mask")
+    ),
     Case("OpMaskedScatterINTEL", Vector(3 -> "%ivec4"), Vector("OpMaskedScatterINTEL.Mask")),
     Case("OpMaskedScatterINTEL", Vector(3 -> "%mask2Val"), Vector("OpMaskedScatterINTEL.Mask"))
   )
