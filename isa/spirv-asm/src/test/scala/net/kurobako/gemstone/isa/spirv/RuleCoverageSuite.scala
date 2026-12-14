@@ -1755,7 +1755,21 @@ class RuleCoverageSuite extends Suite {
     "OpTensorWriteARM" ->
       Witness(armHead, "OpTensorWriteARM", Vector("%tensorVal", "%coordVal", "%one"), functionTail),
     "OpTensorQuerySizeARM" ->
-      Witness(armHead, "OpTensorQuerySizeARM", Vector("%int", "%r", "%tensorVal", "%one"), functionTail)
+      Witness(armHead, "OpTensorQuerySizeARM", Vector("%int", "%r", "%tensorVal", "%one"), functionTail),
+    "OpSubgroupImageMediaBlockReadINTEL" ->
+      Witness(
+        imageFunctionHead,
+        "OpSubgroupImageMediaBlockReadINTEL",
+        Vector("%int", "%r", "%imgStorageVal", "%v2intVal", "%one", "%one"),
+        functionTail
+      ),
+    "OpSubgroupImageMediaBlockWriteINTEL" ->
+      Witness(
+        imageFunctionHead,
+        "OpSubgroupImageMediaBlockWriteINTEL",
+        Vector("%imgStorageVal", "%v2intVal", "%one", "%one", "%one"),
+        functionTail
+      )
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -3224,11 +3238,39 @@ class RuleCoverageSuite extends Suite {
     Case("OpTensorQuerySizeARM", Vector(3 -> "%nonconst"), Vector("OpTensorQuerySizeARM.Dimension"))
   )
 
+  private val mediaBlockIOCases: Vector[Case] = Vector(
+    Case(
+      "OpSubgroupImageMediaBlockReadINTEL",
+      Vector(0 -> "%struct"),
+      Vector("OpSubgroupImageMediaBlockReadINTEL.IdResultType")
+    ),
+    Case(
+      "OpSubgroupImageMediaBlockReadINTEL",
+      Vector(2 -> "%imgVal"),
+      Vector("OpSubgroupImageMediaBlockReadINTEL.Image")
+    ),
+    Case(
+      "OpSubgroupImageMediaBlockReadINTEL",
+      Vector(3 -> "%one"),
+      Vector("OpSubgroupImageMediaBlockReadINTEL.Coordinate")
+    ),
+    Case(
+      "OpSubgroupImageMediaBlockWriteINTEL",
+      Vector(0 -> "%imgVal"),
+      Vector("OpSubgroupImageMediaBlockWriteINTEL.Image")
+    ),
+    Case(
+      "OpSubgroupImageMediaBlockWriteINTEL",
+      Vector(1 -> "%one"),
+      Vector("OpSubgroupImageMediaBlockWriteINTEL.Coordinate")
+    )
+  )
+
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
-      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases
+      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases
 
   private val cooperativeMatrix2Cases: Vector[Case] = Vector(
     Case("OpCooperativeMatrixConvertNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixConvertNV.IdResultType")),

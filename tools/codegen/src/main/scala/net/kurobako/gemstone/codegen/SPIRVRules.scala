@@ -194,7 +194,7 @@ object SPIRVRules {
       case BFloat16Conversion => "SPV_INTEL_bfloat16_conversion rev 1"
       HalfFloatFetch, ShaderBallot, SubgroupVote, ExpectAssume, BFloat16Conversion, AtomicFloatAdd, AtomicFloatMinMax,
       IntelSubgroups, MaskedGatherScatter, UniformGroupInstructions, NVAtomicFloat16Vector, CooperativeMatrix,
-      CooperativeMatrixNV, CooperativeMatrix2, CooperativeVector, TensorARM
+      CooperativeMatrixNV, CooperativeMatrix2, CooperativeVector, TensorARM, IntelMediaBlockIO
 
     def title: String = this match {
       case SPIRV                    => "SPIR-V 1.6 rev 8"
@@ -221,6 +221,7 @@ object SPIRVRules {
       case CooperativeMatrix2       => "SPV_NV_cooperative_matrix2 rev 2"
       case CooperativeVector        => "SPV_NV_cooperative_vector rev 2"
       case TensorARM                => "SPV_ARM_tensors rev 2"
+      case IntelMediaBlockIO        => "SPV_INTEL_media_block_io rev 1"
     }
 
     def path: String = this match {
@@ -273,6 +274,8 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/NV/SPV_NV_cooperative_vector.asciidoc"
       case TensorARM =>
         "khronos/spirv-registry/extensions/ARM/SPV_ARM_tensors.asciidoc"
+      case IntelMediaBlockIO =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_media_block_io.asciidoc"
     }
   }
 
@@ -582,7 +585,7 @@ object SPIRVRules {
     SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
     SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
     Vector("amdxShaderEnqueue" -> SPIRVRulesAMDXShaderEnqueue.rules) ++
-    SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++ SPIRVRulesExtSubgroupVote.families ++ SPIRVRulesExtExpectAssume.families ++ SPIRVRulesExtBFloat16Conversion.families ++ SPIRVRulesExtAtomicFloat.families ++ SPIRVRulesExtMaskedGatherScatter.families ++ SPIRVRulesExtUniformGroupInstructions.families ++ SPIRVRulesExtIntelSubgroups.families ++ SPIRVRulesExtCooperativeMatrix.families ++ SPIRVRulesExtCooperativeMatrixNV.families ++ SPIRVRulesExtCooperativeMatrix2.families ++ SPIRVRulesExtCooperativeVector.families ++ SPIRVRulesExtTensorARM.families
+    SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++ SPIRVRulesExtSubgroupVote.families ++ SPIRVRulesExtExpectAssume.families ++ SPIRVRulesExtBFloat16Conversion.families ++ SPIRVRulesExtAtomicFloat.families ++ SPIRVRulesExtMaskedGatherScatter.families ++ SPIRVRulesExtUniformGroupInstructions.families ++ SPIRVRulesExtIntelSubgroups.families ++ SPIRVRulesExtCooperativeMatrix.families ++ SPIRVRulesExtCooperativeMatrixNV.families ++ SPIRVRulesExtCooperativeMatrix2.families ++ SPIRVRulesExtCooperativeVector.families ++ SPIRVRulesExtTensorARM.families ++ SPIRVRulesExtMediaBlockIO.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

@@ -33,7 +33,7 @@ extension:SPV_INTEL_function_pointers	*	operand type rules are not transcribed y
 extension:SPV_INTEL_function_variants	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_inline_assembly	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_long_composites	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_media_block_io	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_media_block_io	*	SPV_INTEL_media_block_io rev 1: the Width, Height and Data operands have no operand type rule in the extension text
 extension:SPV_INTEL_memory_access_aliasing	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_predicated_io	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_shader_integer_functions2	*	operand type rules are not transcribed yet
