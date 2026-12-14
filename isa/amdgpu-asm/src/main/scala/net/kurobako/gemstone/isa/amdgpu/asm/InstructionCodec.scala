@@ -479,6 +479,7 @@ private[amdgpu] object InstructionCodec {
                 else EncodingField.WAIT_VDST) -> BigInt(15))
          else Map.empty[EncodingField, BigInt]) ++
         unusedSources(value, layout, merged.keySet).map(field => field -> unused.getOrElse(field, BigInt(128))).toMap ++
+        unused ++
         (if (
            (PartialFunction.cond(layout.format) {
              case EncodingFormat.FLAT | EncodingFormat.VFLAT | EncodingFormat.VGLOBAL | EncodingFormat.VSCRATCH => true
@@ -503,11 +504,11 @@ private[amdgpu] object InstructionCodec {
         else Map.empty[EncodingField, BigInt]
       word <- layout.assemble(packed ++ defaults ++ addressFields)
       if (word & layout.fixedMask) == layout.fixedPrefix
-      if layout.accepts(
-        InstructionWord.from(word),
+      literalBytes =
         if (layout.byName.contains(EncodingField.LITERAL) || layout.byName.contains(EncodingField.LITERAL64)) 0
         else literals.headOption.fold(0)(_.bytes.size)
-      )
+      if (if (unused.isEmpty) layout.accepts(InstructionWord.from(word), literalBytes)
+          else layout.accepts(InstructionWord.from(word), literalBytes, unused.contains))
     } yield Vec.from((0 until layout.bits / 8).map(index => ((word >> (8 * index)) & 255).toByte)) ++
       (if (layout.byName.contains(EncodingField.LITERAL) || layout.byName.contains(EncodingField.LITERAL64))
          Vec.empty[Byte]
@@ -966,9 +967,15 @@ private[amdgpu] object InstructionCodec {
       info.field.contains(EncodingField.LITERAL) && !selectsLiteral &&
         (info.kind.isSource || info.kind.isScalarSource || info.kind.isVector)
     )
-    val unused = unusedSources(value, layout, operands.flatMap(_.field).toSet).map(field =>
-      field -> BigInt(layout.get(word, field))
-    ).toMap
+    val unusedFields = unusedSources(value, layout, operands.flatMap(_.field).toSet)
+    val unused       =
+      if (!layout.markerAt(word)) unusedFields.map(field => field -> BigInt(layout.get(word, field))).toMap
+      else
+        (unusedFields ++ SourceFields.filter { field =>
+          val code = layout.get(word, field).toInt
+          layout.byName.contains(field) && !operands.exists(_.field.contains(field)) &&
+          (code == Source.LITERAL_CONST || code == Source.LITERAL64_CONST)
+        }).map(field => field -> BigInt(layout.get(word, field))).toMap
     val literal = decoded.literal.flatMap(bits =>
       decoded.literalBytes.refine[Int in (4, 8)].toOption.map(OperandCodec.Literal(bits, _))
     )

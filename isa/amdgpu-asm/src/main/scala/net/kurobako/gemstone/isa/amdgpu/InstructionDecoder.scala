@@ -55,17 +55,6 @@ private object InstructionDecoder {
   private val DualFormats     = Set(EncodingFormat.VOPDXY, EncodingFormat.VOPD3XY)
   private val DualFormatOrder = DualFormats.toVec
 
-  private val SourceFields = Set(
-    EncodingField.SRC0,
-    EncodingField.SRC1,
-    EncodingField.SRC2,
-    EncodingField.SSRC0,
-    EncodingField.SSRC1,
-    EncodingField.SCALE_SRC0,
-    EncodingField.SCALE_SRC1,
-    EncodingField.SCALE_SRC2
-  )
-
   private val Variants =
     Vec("_INST_LITERAL64", "_INST_LITERAL", "_VOP_DPP16", "_VOP_DPP8", "_VOP_DPP", "_VOP_SDWA_SDST_ENC", "_VOP_SDWA")
 
@@ -275,7 +264,7 @@ private object InstructionDecoder {
         if (!info.implicitOperand && info.kind != OperandKind.EXEC) {
           info.field match {
             case Some(field) =>
-              if (!embedded && SourceFields.contains(field)) {
+              if (!embedded && InstructionLayout.SourceFields.contains(field)) {
                 val code = layout.get(word, field).toInt
                 if (code == Source.LITERAL_CONST || code == Source.LITERAL64_CONST) {
                   val lit = SourceOperand.literalSize(code, layout.isa).fold(0)(_.raw)
@@ -297,7 +286,16 @@ private object InstructionDecoder {
         else 0
       val trailing = math.max(source, instruction)
       val rawSize  = layout.bits / 8 + trailing
-      if (rawSize > 0 && bytes.length - offset >= rawSize && layout.accepts(word, source)) {
+      if (
+        rawSize > 0 && bytes.length - offset >= rawSize &&
+        (if (layout.markerAt(word))
+           layout.accepts(
+             word,
+             source,
+             field => InstructionLayout.SourceFields(field) && !encoding.operands.exists(_.field.contains(field))
+           )
+         else layout.accepts(word, source))
+      ) {
         val size            = rawSize.unsafe[Int > 0]
         val embeddedLiteral = layout.literalField.map(_.get(word))
         val literal         = embeddedLiteral match {

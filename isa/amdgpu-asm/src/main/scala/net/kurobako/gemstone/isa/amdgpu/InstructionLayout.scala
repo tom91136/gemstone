@@ -7,6 +7,17 @@ import net.kurobako.gemstone.isa.catalogue.*
 import upickle.default.*
 
 private object InstructionLayout {
+  private[amdgpu] val SourceFields = Set(
+    EncodingField.SRC0,
+    EncodingField.SRC1,
+    EncodingField.SRC2,
+    EncodingField.SSRC0,
+    EncodingField.SSRC1,
+    EncodingField.SCALE_SRC0,
+    EncodingField.SCALE_SRC1,
+    EncodingField.SCALE_SRC2
+  )
+
   case class Field(name: EncodingField, ranges: Vector[BitRange]) derives ReadWriter {
     val width: Int   = ranges.map(range => range.bits + range.padding).sum
     val mask: BigInt =
@@ -39,11 +50,11 @@ private object InstructionLayout {
   }
   case class Condition(field: EncodingField, values: Vector[Int], included: Boolean) derives ReadWriter
 
-  // a condition on a field the layout lacks never holds
   private class CompiledCondition(field: Option[InstructionLayout.Field], values: Array[Int], included: Boolean) {
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-    def holds(word: InstructionWord): Boolean = field match {
-      case Some(present) =>
+    def holds(word: InstructionWord, unused: EncodingField => Boolean): Boolean = field match {
+      case Some(present) if unused(present.name) => !included
+      case Some(present)                         =>
         val actual = present.get(word)
         var found  = false
         var i      = 0
@@ -83,6 +94,14 @@ private case class InstructionLayout(
   val embedded: Boolean = byName.contains(EncodingField.LITERAL) || byName.contains(EncodingField.LITERAL64)
   val literalField: Option[InstructionLayout.Field] = byName.get(EncodingField.LITERAL)
 
+  private lazy val markerFields: Vec[InstructionLayout.Field] =
+    fields.toVec.filter(field => InstructionLayout.SourceFields(field.name))
+
+  def markerAt(word: InstructionWord): Boolean = markerFields.exists { field =>
+    val code = field.get(word).toInt
+    code == EncodingConstants.Source.LITERAL_CONST || code == EncodingConstants.Source.LITERAL64_CONST
+  }
+
   private def compileConditions(clauses: Vector[Vector[InstructionLayout.Condition]])
       : Array[Array[InstructionLayout.CompiledCondition]] =
     clauses.map(_.map(condition =>
@@ -98,8 +117,11 @@ private case class InstructionLayout(
   private lazy val compiled8 = compiledLiteral(8)
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private def conditionsHold(clauses: Array[Array[InstructionLayout.CompiledCondition]], word: InstructionWord)
-      : Boolean = {
+  private def conditionsHold(
+      clauses: Array[Array[InstructionLayout.CompiledCondition]],
+      word: InstructionWord,
+      unused: EncodingField => Boolean
+  ): Boolean = {
     var held = clauses.isEmpty
     var i    = 0
     while (!held && i < clauses.length) {
@@ -107,7 +129,7 @@ private case class InstructionLayout(
       var all    = true
       var j      = 0
       while (all && j < clause.length) {
-        all = clause(j).holds(word)
+        all = clause(j).holds(word, unused)
         j += 1
       }
       held = all
@@ -137,8 +159,10 @@ private case class InstructionLayout(
     format == EncodingFormat.SMEM && bits == 32 && isa == ISA.GFX7 && get(word, EncodingField.IMM) == 0 &&
       get(word, EncodingField.OFFSET) == EncodingConstants.Source.LITERAL_CONST
 
-  /** Whether the encoding conditions hold; a trailing source literal selects the conditions of the literal variant. */
-  def accepts(word: InstructionWord, literalBytes: Int): Boolean = {
+  /** Whether the encoding conditions hold; a trailing source literal selects the conditions of the literal variant.
+    * `unused` names the source fields this encoding does not read, whose values no condition can depend on.
+    */
+  def accepts(word: InstructionWord, literalBytes: Int, unused: EncodingField => Boolean = _ => false): Boolean = {
     val compiled = literalBytes match {
       case 0     => compiled0
       case 4     => compiled4
@@ -146,7 +170,7 @@ private case class InstructionLayout(
       case bytes => compiledLiteral(bytes)
     }
     compiled match {
-      case Some(clauses) => conditionsHold(clauses, word)
+      case Some(clauses) => conditionsHold(clauses, word, unused)
       case None          => false
     }
   }

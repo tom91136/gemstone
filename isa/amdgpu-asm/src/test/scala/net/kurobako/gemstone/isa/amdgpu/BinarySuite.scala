@@ -146,6 +146,29 @@ class BinarySuite extends Suite {
     }
   }
 
+  test("an unused VOP3 source field does not select a literal") {
+    def src2(bytes: Vec[Byte], code: Long): Vec[Byte] = {
+      val word = (0 until bytes.size).foldLeft(0L)((value, index) =>
+        value | ((bytes(index).toLong & 0xffL) << (8 * index))
+      )
+      val patched = (word & ~(0x1ffL << 50)) | (code << 50)
+      Vec.from((0 until bytes.size).map(index => ((patched >>> (8 * index)) & 0xffL).toByte))
+    }
+    Vec("gfx906", "gfx1030").foreach { name =>
+      val target = Target(name.unsafe[NonEmpty[String]])
+      val source = "v_add_f64 v[0:1], v[2:3], v[4:5]"
+      val base   = encoded(parse(source), target)
+      val next   = encoded(parse("s_nop 0"), target)
+      assertEquals(base.size, 8, name)
+      val stream  = src2(base, 255) ++ next
+      val decoded = Binary.decodeStatementAt(stream, 0, TargetMode(target)).value
+      assertEquals(decoded.size.raw, 8, name)
+      assertEquals(Printer.render(Program(Vec(decoded.statement))), s"$source e64", name)
+      val following = Binary.decodeStatementAt(stream, decoded.size.raw.unsafe[Int >= 0], TargetMode(target)).value
+      assertEquals(Printer.render(Program(Vec(following.statement))), "s_nop 0", name)
+    }
+  }
+
   test("vector and memory codecs reject invalid register classes, widths, alignment, offsets and literals") {
     val target  = Target("gfx1030")
     val invalid = Vec(
