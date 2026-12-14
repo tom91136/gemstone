@@ -237,7 +237,23 @@ object NvidiaLatency {
   )
 
   def measured(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
-    if (sm == 89) measured89.get(producer) else if (sm == 120) measured120.get(producer) else None
+    if (sm == 89) measured89.get(producer)
+    else if (sm == 120) measured120.get(producer)
+    else if (sm == 70) measured70.get(producer)
+    else None
+
+  private val probed70 = Architecture.Source.Probed(
+    "clock64 dependent chain in one warp, min of five launches: fmaf and fma on doubles, whose SASS is one FFMA" +
+      " or DFMA between dependent operations",
+    "Tesla V100-SXM2-16GB, sm_70, 80 SMs, sora-ac922",
+    "NVIDIA 550.54.15",
+    "CUDA 12.4"
+  )
+
+  private val measured70: Map[Producer, Architecture.Sourced[Double]] = Map(
+    Ffma32 -> Architecture.Sourced(4.08, probed70),
+    Fma64  -> Architecture.Sourced(8.09, probed70)
+  )
 
   private val probed120 = Architecture.Source.Probed(
     "clock64 dependent chain, 16 unrolled operations per back-edge, min of five launches of 1024 and 2048 " +
