@@ -54,7 +54,6 @@ extension:SPV_INTEL_variable_length_array	*	operand type rules are not transcrib
 extension:SPV_INTEL_vector_compute	*	operand type rules are not transcribed yet
 extension:SPV_KHR_abort	*	operand type rules are not transcribed yet
 extension:SPV_KHR_cooperative_matrix	*	operand type rules are not transcribed yet
-extension:SPV_KHR_expect_assume	*	operand type rules are not transcribed yet
 extension:SPV_KHR_fma	*	operand type rules are not transcribed yet
 extension:SPV_KHR_integer_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
 extension:SPV_KHR_physical_storage_buffer	*	operand type rules are not transcribed yet
