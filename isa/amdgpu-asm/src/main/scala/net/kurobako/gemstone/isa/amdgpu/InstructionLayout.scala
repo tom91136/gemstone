@@ -18,6 +18,17 @@ private object InstructionLayout {
     EncodingField.SCALE_SRC2
   )
 
+  final class FieldTable(fields: Vector[Field]) {
+    private val values: Array[Option[Field]] = {
+      val table = Array.fill[Option[Field]](EncodingField.values.length)(None)
+      fields.foreach(field => table(field.name.ordinal) = Some(field))
+      table
+    }
+    def get(name: EncodingField): Option[Field] = values(name.ordinal)
+    def contains(name: EncodingField): Boolean  = get(name).nonEmpty
+    def apply(name: EncodingField): Field       = get(name).get
+  }
+
   case class Field(name: EncodingField, ranges: Vector[BitRange]) derives ReadWriter {
     val width: Int   = ranges.map(range => range.bits + range.padding).sum
     val mask: BigInt =
@@ -86,11 +97,11 @@ private case class InstructionLayout(
     fields: Vector[InstructionLayout.Field],
     conditions: Vector[Vector[InstructionLayout.Condition]] = Vector(Vector.empty)
 ) derives ReadWriter {
-  val byName: Map[EncodingField, InstructionLayout.Field] = fields.map(field => field.name -> field).toMap
-  val fixedMask: BigInt                                   = BigInt(mask, 16)
-  val fixedPrefix: BigInt                                 = BigInt(prefix, 16)
-  val wordMask: InstructionWord                           = InstructionWord.from(fixedMask)
-  val wordPrefix: InstructionWord                         = InstructionWord.from(fixedPrefix)
+  val byName: InstructionLayout.FieldTable = InstructionLayout.FieldTable(fields)
+  val fixedMask: BigInt                    = BigInt(mask, 16)
+  val fixedPrefix: BigInt                  = BigInt(prefix, 16)
+  val wordMask: InstructionWord            = InstructionWord.from(fixedMask)
+  val wordPrefix: InstructionWord          = InstructionWord.from(fixedPrefix)
   val embedded: Boolean = byName.contains(EncodingField.LITERAL) || byName.contains(EncodingField.LITERAL64)
   val literalField: Option[InstructionLayout.Field] = byName.get(EncodingField.LITERAL)
 

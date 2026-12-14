@@ -48,9 +48,9 @@ private object ImageOperands {
               (if (prefix == "TH_ATOMIC_") AtomicHints else TemporalHints).get(value)
             )
         }
-        number.orElse(text.raw.toIntOption).filter(value => layout.byName(name).put(BigInt(value)).nonEmpty).map(
-          value => Map(name -> BigInt(value))
-        )
+        number.orElse(text.raw.toIntOption).filter(value =>
+          layout.byName.get(name).get.put(BigInt(value)).nonEmpty
+        ).map(value => Map(name -> BigInt(value)))
       }
     }
 

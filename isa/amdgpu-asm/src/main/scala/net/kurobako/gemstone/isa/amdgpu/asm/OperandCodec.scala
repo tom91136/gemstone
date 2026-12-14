@@ -16,9 +16,20 @@ private object OperandCodec {
   private val ForcedWideLiteral = "lit64\\((0[xX][0-9a-fA-F]+|[+-]?[0-9]+)\\)".r
   private val ForcedLiteral     = "lit\\((0[xX][0-9a-fA-F]+|[+-]?[0-9]+)\\)".r
 
-  private def source(target: Target): DomainTable =
-    DomainCatalogue.table(target.isa, "src")
-      .getOrElse(throw IllegalStateException(s"missing generated source domain for ${target.isa}"))
+  private val sources = new Array[DomainTable](ISA.values.length)
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def source(target: Target): DomainTable = {
+    val index = target.isa.ordinal
+    val found = sources(index)
+    if (found != null) found
+    else {
+      val table = DomainCatalogue.table(target.isa, "src")
+        .getOrElse(throw IllegalStateException(s"missing generated source domain for ${target.isa}"))
+      sources(index) = table
+      table
+    }
+  }
 
   /** Whether `bits` wide registers may start at `first` in `file`. */
   def aligned(target: Target, file: RegisterFile, first: Int, bits: Int): Boolean =
