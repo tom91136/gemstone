@@ -834,13 +834,11 @@ ze_result_t ZE_APICALL deviceMemory(ze_device_handle_t, uint32_t *count, ze_devi
 
 ze_result_t ZE_APICALL deviceMemoryAccess(ze_device_handle_t, ze_device_memory_access_properties_t *properties) {
   if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  properties->hostAllocCapabilities = ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT
-                                      | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC;
+  properties->hostAllocCapabilities = ZE_MEMORY_ACCESS_CAP_FLAG_RW;
   properties->deviceAllocCapabilities = ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC;
-  properties->sharedSingleDeviceAllocCapabilities =
-      properties->hostAllocCapabilities | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC;
-  properties->sharedCrossDeviceAllocCapabilities = ZE_MEMORY_ACCESS_CAP_FLAG_RW;
-  properties->sharedSystemAllocCapabilities = ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC;
+  properties->sharedSingleDeviceAllocCapabilities = ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC;
+  properties->sharedCrossDeviceAllocCapabilities = 0;
+  properties->sharedSystemAllocCapabilities = 0;
   return ZE_RESULT_SUCCESS;
 }
 

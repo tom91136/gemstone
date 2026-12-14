@@ -1555,9 +1555,9 @@ TEST_CASE("Level Zero atomic access attributes follow the advertised capabilitie
   CHECK(zeMemGetAtomicAccessAttributeExp(handles.context, handles.device, shared, 256, &attributes) == ZE_RESULT_SUCCESS);
   CHECK(attributes == ZE_MEMORY_ATOMIC_ATTR_EXP_FLAG_NO_ATOMICS);
   CHECK(zeMemSetAtomicAccessAttributeExp(handles.context, handles.device, shared, 256, ZE_MEMORY_ATOMIC_ATTR_EXP_FLAG_SYSTEM_ATOMICS)
-        == ZE_RESULT_SUCCESS);
+        == ZE_RESULT_ERROR_INVALID_ARGUMENT);
   CHECK(zeMemGetAtomicAccessAttributeExp(handles.context, handles.device, shared, 256, &attributes) == ZE_RESULT_SUCCESS);
-  CHECK(attributes == ZE_MEMORY_ATOMIC_ATTR_EXP_FLAG_SYSTEM_ATOMICS);
+  CHECK(attributes == ZE_MEMORY_ATOMIC_ATTR_EXP_FLAG_NO_ATOMICS);
   CHECK(zeMemSetAtomicAccessAttributeExp(handles.context, handles.device, shared, 256,
                                          ZE_MEMORY_ATOMIC_ATTR_EXP_FLAG_NO_ATOMICS | ZE_MEMORY_ATOMIC_ATTR_EXP_FLAG_HOST_ATOMICS)
         == ZE_RESULT_ERROR_INVALID_ARGUMENT);
@@ -1591,6 +1591,19 @@ TEST_CASE("Level Zero reports float atomics and external memory handle types thr
   CHECK(external.memoryAllocationExportTypes == 0);
   CHECK(external.imageImportTypes == 0);
   CHECK(external.imageExportTypes == 0);
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
+TEST_CASE("Level Zero memory access capabilities match the Arc A750", "[level-zero][device]") {
+  const auto handles = createContext();
+  ze_device_memory_access_properties_t properties{};
+  properties.stype = ZE_STRUCTURE_TYPE_DEVICE_MEMORY_ACCESS_PROPERTIES;
+  REQUIRE(zeDeviceGetMemoryAccessProperties(handles.device, &properties) == ZE_RESULT_SUCCESS);
+  CHECK(properties.hostAllocCapabilities == ZE_MEMORY_ACCESS_CAP_FLAG_RW);
+  CHECK(properties.deviceAllocCapabilities == (ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC));
+  CHECK(properties.sharedSingleDeviceAllocCapabilities == (ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC));
+  CHECK(properties.sharedCrossDeviceAllocCapabilities == 0);
+  CHECK(properties.sharedSystemAllocCapabilities == 0);
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 

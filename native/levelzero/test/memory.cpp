@@ -152,17 +152,14 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
     ze_device_memory_access_properties_t properties{};
     properties.stype = ZE_STRUCTURE_TYPE_DEVICE_MEMORY_ACCESS_PROPERTIES;
     check(zeDeviceGetMemoryAccessProperties(device, &properties));
-    const auto shared = ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT
-                        | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC;
-    require(properties.sharedSingleDeviceAllocCapabilities == shared, "L0 shared allocation concurrency unavailable");
-    require(properties.hostAllocCapabilities == shared, "L0 host allocation concurrency unavailable");
-    for (const auto flags :
-         {properties.deviceAllocCapabilities, properties.sharedCrossDeviceAllocCapabilities, properties.sharedSystemAllocCapabilities}) {
-      require(flags & ZE_MEMORY_ACCESS_CAP_FLAG_RW, "L0 memory access unavailable");
-      require(!(flags & (ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT | ZE_MEMORY_ACCESS_CAP_FLAG_CONCURRENT_ATOMIC)),
-              "L0 concurrency unexpectedly advertised");
-    }
-    return true; // This client uses zeMemAllocShared on the single device.
+    require(properties.hostAllocCapabilities == ZE_MEMORY_ACCESS_CAP_FLAG_RW, "L0 host allocation access differs from the Arc A750");
+    require(properties.deviceAllocCapabilities == (ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC),
+            "L0 device allocation access differs from the Arc A750");
+    require(properties.sharedSingleDeviceAllocCapabilities == (ZE_MEMORY_ACCESS_CAP_FLAG_RW | ZE_MEMORY_ACCESS_CAP_FLAG_ATOMIC),
+            "L0 shared single-device allocation access differs from the Arc A750");
+    require(properties.sharedCrossDeviceAllocCapabilities == 0, "L0 shared cross-device allocation access differs from the Arc A750");
+    require(properties.sharedSystemAllocCapabilities == 0, "L0 shared system allocation access differs from the Arc A750");
+    return true;
   }
 };
 }} // namespace memory_patterns
