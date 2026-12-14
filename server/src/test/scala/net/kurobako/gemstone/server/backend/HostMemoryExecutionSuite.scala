@@ -463,7 +463,7 @@ class HostMemoryExecutionSuite extends Suite {
     val limit = base + extent
     assert(reads.forall(range => range.address.raw >= base && range.address.raw + range.size <= limit), s"$reads")
     assert(
-      reads.map(_.size.raw).sum < 64L * 1024L,
+      reads.map(_.size.raw).sum <= 16L * pageSize,
       s"requested ${reads.map(_.size.raw).sum} bytes of a $extent byte extent"
     )
     assert(budget.used < (4L << 20), s"touched pages took ${budget.used} bytes of the budget")
