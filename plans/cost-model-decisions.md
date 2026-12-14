@@ -34,9 +34,7 @@ On 2026-11-06 `<module>/Test/scalafix --check` passes for `core`, `coreJS`, `cor
 
 ## ncu version in `ProfileGoldenSuite`
 
-`ProfileGoldenSuite.scala:15` names ncu 2026.2.1. The step 2 source-counter probes ran under ncu 2026.1.0.0 on this host, so that header was not confirmed.
-
-Recommendation: confirm the version that recorded the original golden rows, from the probe kit `NOTES.txt`, and correct the header if it differs.
+`ProfileGoldenSuite.scala:15` names ncu 2026.2.1. The probe kit's `profile-soraws-uk-sm_89.tar.gz` carries a `versions.txt` recording ncu 2026.2.1.0 (build 38283040) beside the memory-counter CSV, so that header stands. The step 2 source-counter probes are a different set, run under ncu 2026.1.0.0, as `ProfileSourceGoldenSuite.scala:14` and the source tarball's `NOTES.txt` record; both headers name the ncu that produced their rows.
 
 ## AMDGPU issue cycles: LLVM's throughput rule and LDS key
 
