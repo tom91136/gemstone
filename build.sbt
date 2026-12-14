@@ -180,6 +180,14 @@ lazy val commonSettings = Seq(
     "-language:noAutoTupling",
     "-language:strictEquality"
   ),
+  Compile / semanticdbTargetRoot := {
+    val root = (LocalRootProject / baseDirectory).value.toPath
+    root.relativize((Compile / semanticdbTargetRoot).value.toPath).toFile
+  },
+  Test / semanticdbTargetRoot := {
+    val root = (LocalRootProject / baseDirectory).value.toPath
+    root.relativize((Test / semanticdbTargetRoot).value.toPath).toFile
+  },
   libraryDependencies += "org.scalameta" %% "munit" % munitVersion % Test,
   Test / testOptions += Tests.Argument(TestFrameworks.MUnit, "--log=warn", "--logger=sbt"),
   Test / testListeners += new SuiteProgress(streams.value.log, (Test / definedTests).value.map(_.name)),
