@@ -15,7 +15,7 @@ using gemstone_opencl_test::gpu;
 
 namespace {
 struct Freed {
-  void operator()(void *pointer) const { std::free(pointer); }
+  void operator()(void *pointer) const { ::operator delete(pointer, std::align_val_t{64}); }
 };
 
 struct Session {
@@ -73,7 +73,7 @@ TEST_CASE("OpenCL advertises fine-grained system SVM and Intel shared system mem
 
 TEST_CASE("OpenCL kernels write through ordinary heap and stack pointers", "[opencl][svm]") {
   Session session;
-  std::unique_ptr<uint32_t, Freed> const heap(static_cast<uint32_t *>(std::aligned_alloc(64, 64)));
+  std::unique_ptr<uint32_t, Freed> const heap(static_cast<uint32_t *>(::operator new(64, std::align_val_t{64})));
   std::memset(heap.get(), 0, 64);
   REQUIRE((clSetKernelArgSVMPointer(session.kernel, 0, heap.get() + 2) == CL_SUCCESS));
   session.launch(11);

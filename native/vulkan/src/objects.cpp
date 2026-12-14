@@ -10,11 +10,10 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
-
 #include "gemstone/environment.hpp"
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_vulkan_adapter.hpp"
+#include <gemstone/platform.hpp>
 #include <gemstone/trace.hpp>
 
 #include "environment_keys.hpp"
@@ -308,7 +307,8 @@ VkResult implVkCreateComputePipelines(VkDevice, VkPipelineCache, uint32_t count,
     if (const auto directory = gemstone::environment::value(gemstone::environment::VulkanDumpDir)) {
       static std::atomic<unsigned> serial{0};
       char filename[1024];
-      std::snprintf(filename, sizeof(filename), "%s/gemstone-%ld-%u.spv", directory->c_str(), static_cast<long>(getpid()), serial++);
+      std::snprintf(filename, sizeof(filename), "%s/gemstone-%ld-%u.spv", directory->c_str(),
+                    static_cast<long>(gemstone::platform::processId()), serial++);
       if (auto *file = std::fopen(filename, "wb")) {
         (void)std::fwrite(prepared->image.data(), 1, prepared->image.size(), file);
         std::fclose(file);

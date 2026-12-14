@@ -59,6 +59,7 @@ namespace {
 
 using namespace aspartame;
 using namespace gemstone::execution;
+using gemstone::execution::Rectangle;
 
 using namespace gemstone::opencl;
 namespace descriptor = gemstone::spirv::ImageDescriptor;
@@ -4200,13 +4201,13 @@ CL_API_ENTRY cl_int CL_API_CALL clEnqueueFillImage(cl_command_queue queueValue, 
       queue, CL_COMMAND_FILL_IMAGE, false, count, waits,
       [=] {
         const auto &image = *retained->image;
-        const Rectangle rectangle{.offset = retained->origin + (box.origin[2] * image.slicePitch) + (box.origin[1] * image.rowPitch)
-                                            + (box.origin[0] * image.elementSize),
-                                  .rowBytes = row.size(),
-                                  .rowCount = box.region[1],
-                                  .sliceCount = box.region[2],
-                                  .rowPitch = image.rowPitch,
-                                  .slicePitch = image.slicePitch};
+        const gemstone::execution::Rectangle rectangle{.offset = retained->origin + (box.origin[2] * image.slicePitch)
+                                                                 + (box.origin[1] * image.rowPitch) + (box.origin[0] * image.elementSize),
+                                                       .rowBytes = row.size(),
+                                                       .rowCount = box.region[1],
+                                                       .sliceCount = box.region[2],
+                                                       .rowPitch = image.rowPitch,
+                                                       .slicePitch = image.slicePitch};
         return writeAllocationRectangle(retained->allocation, rectangle, row.data(), 0, 0);
       },
       event);

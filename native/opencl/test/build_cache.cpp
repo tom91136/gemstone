@@ -16,12 +16,11 @@ struct CountedCompiler {
   std::filesystem::path directory;
   std::optional<gemstone_test::Environment> compiler;
   CountedCompiler() {
-    auto pattern = (std::filesystem::temp_directory_path() / "gemstone-build-cache-XXXXXX").string();
-    REQUIRE((mkdtemp(pattern.data()) != nullptr));
-    directory = pattern;
+    directory = gemstone::platform::createTemporaryDirectory("gemstone-build-cache-XXXXXX");
+    REQUIRE((!directory.empty()));
     std::ofstream(directory / "cc") << "#!/bin/sh\necho x >> '" << (directory / "calls").string() << "'\nexec clang \"$@\"\n";
     std::filesystem::permissions(directory / "cc", std::filesystem::perms::owner_all);
-    compiler.emplace("GEMSTONE_OPENCL_COMPILER_EXE", (directory / "cc").c_str());
+    compiler.emplace("GEMSTONE_OPENCL_COMPILER_EXE", (directory / "cc").string().c_str());
   }
   CountedCompiler(const CountedCompiler &) = delete;
   CountedCompiler &operator=(const CountedCompiler &) = delete;

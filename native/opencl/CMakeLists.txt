@@ -14,7 +14,7 @@ target_include_directories(gemstone_opencl PRIVATE
 target_compile_definitions(gemstone_opencl PRIVATE CL_TARGET_OPENCL_VERSION=300)
 gemstone_project_target(gemstone_opencl)
 target_link_libraries(gemstone_opencl PRIVATE gemstone_execution_client)
-if(NOT APPLE)
+if(UNIX AND NOT APPLE)
   target_link_options(gemstone_opencl PRIVATE -Wl,-Bsymbolic)
 endif()
 gemstone_require_abi_implementations(
@@ -41,7 +41,11 @@ endif()
 
 set(gemstone_opencl_vendors "${CMAKE_BINARY_DIR}/opencl/vendors")
 file(MAKE_DIRECTORY "${gemstone_opencl_vendors}")
-file(GENERATE OUTPUT "${gemstone_opencl_vendors}/gemstone.icd" CONTENT "$<TARGET_SONAME_FILE_NAME:gemstone_opencl>\n")
+if(WIN32)
+  file(GENERATE OUTPUT "${gemstone_opencl_vendors}/gemstone.icd" CONTENT "$<TARGET_FILE_NAME:gemstone_opencl>\n")
+else()
+  file(GENERATE OUTPUT "${gemstone_opencl_vendors}/gemstone.icd" CONTENT "$<TARGET_SONAME_FILE_NAME:gemstone_opencl>\n")
+endif()
 
 if(BUILD_TESTING)
   gemstone_boundary_test(PLATFORM opencl CASES openclCases INCLUDE_DIRECTORIES "${OPENCL_INCLUDE_DIR}"

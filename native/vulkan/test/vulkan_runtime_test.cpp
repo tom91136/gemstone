@@ -4281,6 +4281,7 @@ struct AllocationAudit {
   struct Entry {
     size_t size;
     VkSystemAllocationScope scope;
+    std::align_val_t alignment;
   };
   std::map<void *, Entry> live;
   size_t calls = 0, frees = 0, failAt = SIZE_MAX;
@@ -4293,19 +4294,24 @@ struct AllocationAudit {
       if (audit.throwOther) throw std::runtime_error("injected");
       return nullptr;
     }
-    void *p = nullptr;
-    if (posix_memalign(&p, std::max(alignment, sizeof(void *)), size) != 0) return nullptr;
+    const auto requested = std::max(alignment, sizeof(void *));
+    void *p = ::operator new(size, std::align_val_t{requested});
     audit.wrongAlignment |= (reinterpret_cast<uintptr_t>(p) % alignment) != 0;
-    audit.live.emplace(p, Entry{.size = size, .scope = scope});
+    audit.live.emplace(p, Entry{.size = size, .scope = scope, .alignment = std::align_val_t{requested}});
     return p;
   }
   static void VKAPI_CALL free(void *data, void *p) {
     if (!p) return;
     auto &audit = *static_cast<AllocationAudit *>(data);
     audit.wrongThread |= std::this_thread::get_id() != audit.thread;
-    if (audit.live.erase(p) != 1) audit.wrongFree = true;
+    const auto entry = audit.live.find(p);
+    if (entry == audit.live.end()) {
+      audit.wrongFree = true;
+    } else {
+      ::operator delete(p, entry->second.alignment);
+      audit.live.erase(entry);
+    }
     ++audit.frees;
-    std::free(p);
   }
   static void *VKAPI_CALL reallocate(void *data, void *p, size_t size, size_t alignment, VkSystemAllocationScope scope) {
     auto &audit = *static_cast<AllocationAudit *>(data);
