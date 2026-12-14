@@ -187,6 +187,50 @@ class AMDGPUBlockCostSuite extends Suite {
     }
   }
 
+  test("deleting the instruction that hides a hazard costs the s_nop the rewrite now needs") {
+    val kernel = WindowFixtures.streaming
+    val image  = WindowFixtures.assembled(
+      """s_load_dwordx4 s[0:3], s[4:5], 0x0
+        |s_load_dword s8, s[4:5], 0x10
+        |v_mov_b32 v0, 0
+        |s_waitcnt lgkmcnt(0)
+        |loop:
+        |v_mov_b32 v0, s0
+        |v_mov_b32 v1, s1
+        |global_atomic_fmin v[0:1], v2, off
+        |v_mov_b32 v3, 0
+        |s_denorm_mode 0
+        |s_add_i32 s8, s8, -1
+        |s_cmp_lg_u32 s8, 0
+        |s_cbranch_scc1 loop
+        |s_endpgm
+        |""".stripMargin,
+      kernel
+    )
+    val arguments        = LaunchFixtures.arguments("buffer:4096,buffer:4096,i32:5")
+    val stream           = launched(image, kernel.raw, arguments)
+    val (graph, _, code) = AMDGPUModel.staticCode(image, kernel.raw).fold(fail(_), identity)
+    val at               = code.indexWhere(_.startsWith("v_mov_b32 v3"))
+    val block            = graph.blocks.indexWhere(home => home.first <= at && at <= home.last)
+    assert(at >= 0 && block >= 0, code)
+    val window = Window(block, at, at, Set.empty, Set.empty)
+    val cost   = AMDGPUBlockCost.of(image, kernel, target, recorded(stream)).fold(fail(_), identity)
+    val kept   = cost.cost(window, Vec(code(at))).fold(fail(_), identity)
+    val gone   = cost.cost(window, Vec.empty).fold(fail(_), identity)
+    val atomic = "global_atomic_fmin v[0:1], v2, off"
+    val moved  = "v_mov_b32 v3, 0"
+    val mode   = "s_denorm_mode 0"
+    assertEquals(
+      AMDGPUBlockCost.hazardWaitStates(Vec(atomic, moved, mode), Vec(atomic, mode), Target("gfx1036")),
+      Right(3)
+    )
+    assertEquals(
+      AMDGPUBlockCost.hazardWaitStates(Vec(atomic, moved, mode), Vec(atomic, moved, mode), Target("gfx1036")),
+      Right(0)
+    )
+    assert(gone.cycles - kept.cycles >= 2, s"$gone against $kept")
+  }
+
   test("a rewrite whose memory instructions the recorded launch does not cover is refused with the reason") {
     val image          = WindowFixtures.stream
     val kernel         = WindowFixtures.streaming.raw

@@ -33,13 +33,87 @@ import scala.annotation.tailrec
 // the semantics-check harness reads hazards to check regenerated control words
 @SuppressWarnings(Array("bonsai:test-only-member"))
 object ControlWords {
-  private enum Kind derives CanEqual { case Other, Valu, Trans, Salu }
+  private[amdgpu] enum Kind derives CanEqual { case Other, Valu, Trans, Salu }
 
   private[amdgpu] enum Hazard derives CanEqual { case Setreg, VmemSgpr, WideStore, FPAtomicToDenormMode }
 
-  private case class Def(unit: String, index: Int)
+  private[amdgpu] case class Rule(
+      hazard: Hazard,
+      first: (Step, Step) => Boolean,
+      second: Step => Boolean,
+      waitStates: Target => Int,
+      holds: ISA => Boolean,
+      expires: Step => Boolean,
+      witnessTarget: String,
+      witness: String,
+      source: String
+  )
 
-  private case class Step(
+  private def isSetReg(step: Step): Boolean =
+    step.mnemonic.startsWith("s_setreg") || step.mnemonic.startsWith("s_getreg")
+
+  private def readsSameHwreg(first: Step, second: Step): Boolean =
+    first.hwreg.nonEmpty && first.hwreg == second.hwreg &&
+      first.mnemonic.startsWith(if (second.mnemonic.startsWith("s_setreg")) "s_setreg" else "s_getreg")
+
+  private def vmemReadsValu(previous: Step, current: Step): Boolean =
+    current.allReads.filterNot(vectorRegister).exists(unit =>
+      previous.kind == Kind.Valu && previous.defs.exists(_.unit == unit)
+    )
+
+  private def valuOverwritesStore(previous: Step, current: Step): Boolean =
+    previous.wideStore.exists(values => current.defs.exists(definition => values.contains(definition.unit)))
+
+  private[amdgpu] val Rules: Vector[Rule] = Vector(
+    Rule(
+      Hazard.Setreg,
+      readsSameHwreg,
+      step => step.hwreg.nonEmpty && isSetReg(step),
+      target => if (target.isa.isPreGFX9) 1 else 2,
+      isa => !isa.hasNoDataDepHazard,
+      _ => false,
+      "gfx906",
+      "s_setreg_b32 hwreg(HW_REG_MODE, 4, 4), s0\ns_setreg_b32 hwreg(HW_REG_MODE, 4, 4), s1",
+      "GCNHazardRecognizer.cpp:913 checkGetRegHazards, :926 checkSetRegHazards; GCNSubtarget.h:296 getSetRegWaitStates; RDNA 2 ISA 5.8 Access Instructions S_SETREG_B32"
+    ),
+    Rule(
+      Hazard.VmemSgpr,
+      vmemReadsValu,
+      _.isVmem,
+      _ => 5,
+      isa => !isa.hasNoDataDepHazard && isa != ISA.GFX6 && isa != ISA.GFX7,
+      _ => false,
+      "gfx906",
+      "v_readfirstlane_b32 s4, v0\nglobal_load_dword v1, v0, s[4:5]",
+      "GCNHazardRecognizer.cpp:843 checkVMEMHazards; GCNSubtarget.h:289 hasVMEMReadSGPRVALUDefHazard"
+    ),
+    Rule(
+      Hazard.WideStore,
+      valuOverwritesStore,
+      _.isValu,
+      _ => 1,
+      isa => !isa.hasNoDataDepHazard,
+      _ => false,
+      "gfx906",
+      "global_store_dwordx4 v0, v[2:5], s[0:1]\nv_mov_b32 v2, v6",
+      "GCNHazardRecognizer.cpp:938 createsVALUHazard, :1136 checkVALUHazards; GCNSubtarget.h:549 has12DWordStoreHazard"
+    ),
+    Rule(
+      Hazard.FPAtomicToDenormMode,
+      (first, _) => first.isVmem && first.fpAtomic,
+      _.mnemonic == "s_denorm_mode",
+      _ => 3,
+      _.isGFX10,
+      step => step.isValu || Waitcnts(step.mnemonic),
+      "gfx1036",
+      "global_atomic_fmin v[0:1], v2, off\ns_denorm_mode 0",
+      "GCNHazardRecognizer.cpp:2544 checkFPAtomicToDenormModeHazard; GCNSubtarget.h:597 hasFPAtomicToDenormModeHazard; RDNA 2 ISA 12.5 SOPP S_DENORM_MODE"
+    )
+  )
+
+  private[amdgpu] case class Def(unit: String, index: Int)
+
+  private[amdgpu] case class Step(
       mnemonic: String,
       statement: Program.Statement,
       kind: Kind,
@@ -390,44 +464,14 @@ object ControlWords {
         else waitStatesSince(emitted.dropRight(1), isHazard, limit, expired, next)
     }
 
-  private def clearsFpAtomic(step: Step): Boolean = step.isValu || Waitcnts(step.mnemonic)
-
-  private def nopsBefore(state: State, step: Step, target: Target): Map[Hazard, Int] = {
-    val byDenormMode =
-      if (target.isa.isGFX10 && step.mnemonic == "s_denorm_mode") {
-        val owed   = 3
-        val atomic = (previous: Step) => previous.isVmem && previous.fpAtomic
-        math.max(0, owed - waitStatesSince(state.hazard, atomic, owed, clearsFpAtomic))
-      } else 0
-    if (target.isa.hasNoDataDepHazard) Map(Hazard.FPAtomicToDenormMode -> byDenormMode)
-    else {
-      val setreg = if (target.isa.isPreGFX9) 1 else 2
-      val byReg  = step.hwreg match {
-        case Some(hwreg) if step.mnemonic.startsWith("s_setreg") || step.mnemonic.startsWith("s_getreg") =>
-          val name = if (step.mnemonic.startsWith("s_setreg")) "s_setreg" else "s_getreg"
-          val same = (previous: Step) => previous.mnemonic.startsWith(name) && previous.hwreg.contains(hwreg)
-          math.max(0, setreg - waitStatesSince(state.hazard, same, setreg))
-        case _ => 0
-      }
-      val byStore = if (step.isValu) {
-        state.hazard.lastOption.flatMap(_.wideStore).filter(values =>
-          step.defs.exists(def_ => values.contains(def_.unit))
-        ).fold(0)(_ => 1)
-      } else 0
-      val byVmem = if (target.isa != ISA.GFX6 && target.isa != ISA.GFX7 && step.isVmem) {
-        step.allReads.filterNot(vectorRegister).map { unit =>
-          val isValu = (previous: Step) => previous.kind == Kind.Valu && previous.defs.exists(_.unit == unit)
-          5 - waitStatesSince(state.hazard, isValu, 5)
-        }.maxOption.getOrElse(0)
-      } else 0
-      Map(
-        Hazard.Setreg               -> byReg,
-        Hazard.VmemSgpr             -> byVmem,
-        Hazard.WideStore            -> byStore,
-        Hazard.FPAtomicToDenormMode -> byDenormMode
+  private def nopsBefore(state: State, step: Step, target: Target): Map[Hazard, Int] =
+    Rules.filter(rule => rule.holds(target.isa) && rule.second(step)).map { rule =>
+      val owed = rule.waitStates(target)
+      rule.hazard -> math.max(
+        0,
+        owed - waitStatesSince(state.hazard, previous => rule.first(previous, step), owed, rule.expires)
       )
-    }
-  }
+    }.toMap
 
   private def advanceState(state: State, step: Step, cycles: Int): Map[String, Delay] =
     state.delays.flatMap((unit, delay) => delay.advanced(step.kind, cycles).map(unit -> _))

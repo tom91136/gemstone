@@ -163,7 +163,15 @@ class ControlWordsSuite extends Suite {
     }
   }
 
-  test("an FP atomic before s_denorm_mode owes three wait states on GFX10") {
+  ControlWords.Rules.foreach { rule =>
+    test(s"the ${rule.hazard} rule fires with its wait states: ${rule.source}") {
+      val target = Target.all.find(_.raw == rule.witnessTarget).getOrElse(fail(s"no target ${rule.witnessTarget}"))
+      assert(rule.holds(target.isa), s"${rule.hazard} does not hold for ${rule.witnessTarget}")
+      assertEquals(ControlWords.nopWaitStates(program(rule.witness), target), Right(rule.waitStates(target)))
+    }
+  }
+
+  test("an FP atomic's wait states fall with each instruction between it and s_denorm_mode") {
     val gfx1036 = Target("gfx1036")
     val atomic  = "global_atomic_fmin v[0:1], v2, off"
     Vector(
