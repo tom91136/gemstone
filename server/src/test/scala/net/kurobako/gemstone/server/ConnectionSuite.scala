@@ -9,6 +9,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
@@ -74,10 +75,24 @@ class ConnectionSuite extends Suite {
       }
     }
 
-  private def serveWithSlowFactory(delayMillis: Long): DataInputStream = {
-    val output = ByteArrayOutputStream()
+  private class HeartbeatOutput extends ByteArrayOutputStream {
+    private val observed = CountDownLatch(2)
+
+    override def write(value: Int): Unit = synchronized {
+      super.write(value)
+      if (count >= 4 && ByteBuffer.wrap(buf, count - 4, 4).getInt == ExecutionRPC.HeartbeatMagic) observed.countDown()
+    }
+
+    override def write(bytes: Array[Byte], offset: Int, length: Int): Unit = synchronized {
+      for (index <- offset until offset + length) write(bytes(index))
+    }
+
+    def awaitHeartbeats(): Unit = observed.await()
+  }
+
+  private def serveWithSlowFactory(output: ByteArrayOutputStream)(before: => Unit): DataInputStream = {
     Using.resource(Clients { _ =>
-      Thread.sleep(delayMillis)
+      before
       ExecutionSession(Nil, layout = AddressLayout.Host)
     }) { clients =>
       Connection.serve(StreamsChannel(ByteArrayInputStream(frame), output), clients, 1000, None, () => ())
@@ -90,13 +105,14 @@ class ConnectionSuite extends Suite {
   }
 
   test("a request executing past the heartbeat interval is preceded by heartbeats") {
-    val input      = serveWithSlowFactory(ExecutionRPC.HeartbeatMillis.raw * 4L)
+    val output     = HeartbeatOutput()
+    val input      = serveWithSlowFactory(output)(output.awaitHeartbeats())
     val heartbeats = Iterator.continually(input.readInt()).takeWhile(_ == ExecutionRPC.HeartbeatMagic).size
     assert(heartbeats >= 2, s"heartbeats=$heartbeats")
   }
 
   test("a request answered within the heartbeat interval is not preceded by heartbeats") {
-    val input = serveWithSlowFactory(0L)
+    val input = serveWithSlowFactory(ByteArrayOutputStream())(())
     assertEquals(input.readInt(), ExecutionRPC.ResponseMagic)
     assertEquals(input.readInt(), 0)
   }
