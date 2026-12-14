@@ -294,14 +294,14 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
     }
 
   def controlFlow(name: NonEmpty[String]): Either[Fault, (ControlFlowGraph, Vec[Int])] =
-    compile(name).map { case (_, _, kernel) => (AMDGPUControlFlowGraph.of(kernel), kernel.instructionOffsets) }
+    compile(name).map { case (_, _, kernel) => (kernel.controlFlow, kernel.instructionOffsets) }
 
   /** The kernel's control flow, the registers and state each instruction reads and writes, and its assembly. */
   def staticCode(
       name: NonEmpty[String]
   ): Either[Fault, (ControlFlowGraph, Vec[RegisterUse], Vec[Either[NonEmpty[String], String]])] =
     compile(name).map { case (_, _, kernel) =>
-      (AMDGPUControlFlowGraph.of(kernel), kernel.uses, Vec.tabulate(kernel.instructions.size)(kernel.assembly))
+      (kernel.controlFlow, kernel.uses, Vec.tabulate(kernel.instructions.size)(kernel.assembly))
     }
 
   /** The byte offset, pipe and planned issue cycles of each instruction, as a launch of the kernel profiles them. */

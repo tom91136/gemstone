@@ -3,6 +3,7 @@ package net.kurobako.gemstone.isa.amdgpu
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
+import net.kurobako.gemstone.flow.*
 import net.kurobako.gemstone.isa.amdgpu.domain.*
 import net.kurobako.gemstone.vm.*
 import scala.annotation.targetName
@@ -1690,6 +1691,8 @@ private object VMIR {
         )
       )
     }
+
+    lazy val controlFlow: ControlFlowGraph = AMDGPUControlFlowGraph.of(this)
     // one shared step result per branch target, so taken and fall-through branches allocate nothing
     lazy val jumpTable: Array[Either[Fault, Int]] = Array.tabulate(instructions.size + 1)(Right(_))
 
