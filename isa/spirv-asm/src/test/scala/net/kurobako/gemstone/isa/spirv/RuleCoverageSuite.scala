@@ -690,6 +690,47 @@ class RuleCoverageSuite extends Suite {
   private val namedBarrierHead = s"$functionHead%nb = OpTypeNamedBarrier\n%nbVal = OpUndef %nb\n"
   private val samplerHead      = s"$base%sampler = OpTypeSampler\n"
 
+  private def atomicVectorHead(capability: Boolean): String =
+    (if (capability) "OpCapability AtomicFloat16VectorNV\n" else "") +
+      s"""$base%half = OpTypeFloat 16
+         |%v2half = OpTypeVector %half 2
+         |%v3half = OpTypeVector %half 3
+         |%v4half = OpTypeVector %half 4
+         |%p2half = OpTypePointer Function %v2half
+         |%p3half = OpTypePointer Function %v3half
+         |%p4half = OpTypePointer Function %v4half
+         |%p2float = OpTypePointer Function %vec2f
+         |%main = OpFunction %void None %fn
+         |%entry = OpLabel
+         |%fvar = OpVariable %fptr Function
+         |%var2half = OpVariable %p2half Function
+         |%var3half = OpVariable %p3half Function
+         |%var4half = OpVariable %p4half Function
+         |%var2float = OpVariable %p2float Function
+         |%val2half = OpUndef %v2half
+         |%val3half = OpUndef %v3half
+         |%val4half = OpUndef %v4half
+         |%val2float = OpUndef %vec2f
+         |""".stripMargin
+
+  private val coopTypes =
+    s"""$base%two = OpConstant %int 2
+       |%matA = OpTypeCooperativeMatrixKHR %float %subgroup %one %one %zero
+       |%matB = OpTypeCooperativeMatrixKHR %float %subgroup %one %one %one
+       |%matC = OpTypeCooperativeMatrixKHR %float %subgroup %one %one %two
+       |%layout = OpConstant %int 0
+       |%stride = OpConstant %int 1
+       |""".stripMargin
+  private val coopHead =
+    s"""$coopTypes%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%var = OpVariable %ptr Function
+       |%matAVal = OpUndef %matA
+       |%matBVal = OpUndef %matB
+       |%matCVal = OpUndef %matC
+       |%nonconst = OpIAdd %int %one %one
+       |""".stripMargin
+
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
     "OpTypeMatrix"   -> Witness(s"$base$vector", "OpTypeMatrix", Vector("%m", "%vec4", "3"), ""),
@@ -1500,7 +1541,79 @@ class RuleCoverageSuite extends Suite {
     "OpMemoryNamedBarrier" ->
       Witness(namedBarrierHead, "OpMemoryNamedBarrier", Vector("%nbVal", "%subgroup", "%sem"), functionTail),
     "OpConstantSampler" ->
-      Witness(samplerHead, "OpConstantSampler", Vector("%sampler", "%r", "ClampToEdge", "0", "Nearest"), "")
+      Witness(samplerHead, "OpConstantSampler", Vector("%sampler", "%r", "ClampToEdge", "0", "Nearest"), ""),
+    "OpAtomicFAddEXT.fp16x2" ->
+      Witness(
+        atomicVectorHead(true),
+        "OpAtomicFAddEXT",
+        Vector("%v2half", "%r", "%var2half", "%scope", "%sem", "%val2half"),
+        functionTail
+      ),
+    "OpAtomicFAddEXT.fp16x4" ->
+      Witness(
+        atomicVectorHead(true),
+        "OpAtomicFAddEXT",
+        Vector("%v4half", "%r", "%var4half", "%scope", "%sem", "%val4half"),
+        functionTail
+      ),
+    "OpAtomicFAddEXT.noCapability" ->
+      Witness(
+        atomicVectorHead(false),
+        "OpAtomicFAddEXT",
+        Vector("%float", "%r", "%fvar", "%scope", "%sem", "%fval"),
+        functionTail
+      ),
+    "OpAtomicExchange.fp16x2" ->
+      Witness(
+        atomicVectorHead(true),
+        "OpAtomicExchange",
+        Vector("%v2half", "%r", "%var2half", "%scope", "%sem", "%val2half"),
+        functionTail
+      ),
+    "OpAtomicExchange.fp16x4" ->
+      Witness(
+        atomicVectorHead(true),
+        "OpAtomicExchange",
+        Vector("%v4half", "%r", "%var4half", "%scope", "%sem", "%val4half"),
+        functionTail
+      ),
+    "OpAtomicExchange.noCapability" ->
+      Witness(
+        atomicVectorHead(false),
+        "OpAtomicExchange",
+        Vector("%float", "%r", "%fvar", "%scope", "%sem", "%fval"),
+        functionTail
+      ),
+    "OpTypeCooperativeMatrixKHR" ->
+      Witness(
+        coopHead,
+        "OpTypeCooperativeMatrixKHR",
+        Vector("%matD", "%float", "%subgroup", "%one", "%one", "%zero"),
+        ""
+      ),
+    "OpCooperativeMatrixLengthKHR" ->
+      Witness(coopHead, "OpCooperativeMatrixLengthKHR", Vector("%int", "%r", "%matC"), functionTail),
+    "OpCooperativeMatrixLoadKHR" ->
+      Witness(
+        coopHead,
+        "OpCooperativeMatrixLoadKHR",
+        Vector("%matC", "%r", "%var", "%layout", "%stride"),
+        functionTail
+      ),
+    "OpCooperativeMatrixStoreKHR" ->
+      Witness(
+        coopHead,
+        "OpCooperativeMatrixStoreKHR",
+        Vector("%var", "%matCVal", "%layout", "%stride"),
+        functionTail
+      ),
+    "OpCooperativeMatrixMulAddKHR" ->
+      Witness(
+        coopHead,
+        "OpCooperativeMatrixMulAddKHR",
+        Vector("%matC", "%r", "%matAVal", "%matBVal", "%matCVal"),
+        functionTail
+      )
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -2926,7 +3039,28 @@ class RuleCoverageSuite extends Suite {
   )
 
   private lazy val extensionCases: Vector[Case] =
-    uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases
+    uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases
+
+  private val cooperativeMatrixCases: Vector[Case] = Vector(
+    Case("OpTypeCooperativeMatrixKHR", Vector(1 -> "%struct"), Vector("OpTypeCooperativeMatrixKHR.ComponentType")),
+    Case("OpTypeCooperativeMatrixKHR", Vector(2 -> "%nonconst"), Vector("OpTypeCooperativeMatrixKHR.Scope")),
+    Case("OpTypeCooperativeMatrixKHR", Vector(3 -> "%nonconst"), Vector("OpTypeCooperativeMatrixKHR.Rows")),
+    Case("OpTypeCooperativeMatrixKHR", Vector(4 -> "%nonconst"), Vector("OpTypeCooperativeMatrixKHR.Columns")),
+    Case("OpTypeCooperativeMatrixKHR", Vector(5 -> "%five"), Vector("OpTypeCooperativeMatrixKHR.Use")),
+    Case("OpCooperativeMatrixLengthKHR", Vector(0 -> "%long"), Vector("OpCooperativeMatrixLengthKHR.IdResultType")),
+    Case("OpCooperativeMatrixLengthKHR", Vector(2 -> "%int"), Vector("OpCooperativeMatrixLengthKHR.Type")),
+    Case("OpCooperativeMatrixLoadKHR", Vector(2 -> "%matCVal"), Vector("OpCooperativeMatrixLoadKHR.Pointer")),
+    Case("OpCooperativeMatrixLoadKHR", Vector(3 -> "%nonconst"), Vector("OpCooperativeMatrixLoadKHR.MemoryLayout")),
+    Case("OpCooperativeMatrixLoadKHR", Vector(4 -> "%fval"), Vector("OpCooperativeMatrixLoadKHR.Stride")),
+    Case("OpCooperativeMatrixStoreKHR", Vector(0 -> "%matCVal"), Vector("OpCooperativeMatrixStoreKHR.Pointer")),
+    Case("OpCooperativeMatrixStoreKHR", Vector(1 -> "%one"), Vector("OpCooperativeMatrixStoreKHR.Object")),
+    Case("OpCooperativeMatrixStoreKHR", Vector(2 -> "%nonconst"), Vector("OpCooperativeMatrixStoreKHR.MemoryLayout")),
+    Case("OpCooperativeMatrixStoreKHR", Vector(3 -> "%fval"), Vector("OpCooperativeMatrixStoreKHR.Stride")),
+    Case("OpCooperativeMatrixMulAddKHR", Vector(0 -> "%float"), Vector("OpCooperativeMatrixMulAddKHR.IdResultType")),
+    Case("OpCooperativeMatrixMulAddKHR", Vector(2 -> "%one"), Vector("OpCooperativeMatrixMulAddKHR.A")),
+    Case("OpCooperativeMatrixMulAddKHR", Vector(3 -> "%one"), Vector("OpCooperativeMatrixMulAddKHR.B")),
+    Case("OpCooperativeMatrixMulAddKHR", Vector(4 -> "%one"), Vector("OpCooperativeMatrixMulAddKHR.C"))
+  )
 
   private val capabilityCases: Vector[Case] = Vector(
     Case("OpPtrDiff", Vector(0 -> "%float"), Vector("OpPtrDiff.IdResultType")),
