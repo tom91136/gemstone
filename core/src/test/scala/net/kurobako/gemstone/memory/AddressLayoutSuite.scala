@@ -44,11 +44,16 @@ class AddressLayoutSuite extends Suite {
     assertEquals(AddressLayout.WindowsX86_64.base % 0x10000L, 0L)
   }
 
+  test("the ppc64le reserved layout stays above the 128 TiB default map window") {
+    assert(AddressLayout.Ppc64leLinux.reservedBase >= (128L << 40))
+  }
+
   test("the host selects the layout of its architecture") {
     val expected =
       if (PlatformArchitecture.windows) AddressLayout.WindowsX86_64
       else if (PlatformArchitecture.darwin && PlatformArchitecture.aarch64) AddressLayout.DarwinArm64
       else if (PlatformArchitecture.aarch64) AddressLayout.Aarch64Linux48
+      else if (PlatformArchitecture.ppc64le) AddressLayout.Ppc64leLinux
       else AddressLayout.X86_64
     assertEquals(AddressLayout.Host, expected)
     assertEquals(AddressLayout.ReservedBase, expected.reservedBase)
@@ -58,7 +63,13 @@ class AddressLayoutSuite extends Suite {
   test("every generated layout is listed and identified by its base") {
     assertEquals(
       AddressLayout.all,
-      Vector(AddressLayout.X86_64, AddressLayout.Aarch64Linux48, AddressLayout.DarwinArm64, AddressLayout.WindowsX86_64)
+      Vector(
+        AddressLayout.X86_64,
+        AddressLayout.Aarch64Linux48,
+        AddressLayout.DarwinArm64,
+        AddressLayout.WindowsX86_64,
+        AddressLayout.Ppc64leLinux
+      )
     )
     for (layout <- AddressLayout.all) assertEquals(AddressLayout.of(layout.base), Some(layout))
     assertEquals(AddressLayout.of(AddressLayout.X86_64.base ^ 0x1000L), None)
