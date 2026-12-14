@@ -219,12 +219,12 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: .cache/coursier
-          key: coursier-${{ hashFiles('build.sbt', '**/*.sbt', 'project/**') }}
+          key: coursier-${{ hashFiles('build.sbt', '**/*.sbt', 'project/**', '.github/workflows/build.yml') }}
           restore-keys: |
             coursier-
       - name: Resolve dependencies
         if: ${{ steps.coursier.outputs.cache-hit != 'true' }}
-        run: sbt --server --batch update
+        run: sbt --server --batch update scalafmtSbt explorerJS/scalaJSLinkerImpl 'set scalafix/aggregate := false' 'scalafix --check'
       - name: Save coursier cache
         if: ${{ steps.coursier.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@v6
