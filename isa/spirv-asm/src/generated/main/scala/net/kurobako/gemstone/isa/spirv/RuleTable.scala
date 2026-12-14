@@ -6998,6 +6998,34 @@ object RuleTable {
       Predicate.Not(Predicate.Declares(Vec("OpDecorationGroup"))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.3 Annotation Instructions, OpDecorateString: \"It can potentially be any <id> that is a forward reference, except it must not be the <id> of an OpDecorationGroup.\""
+    ),
+    Rule(
+      "OpDecorate.Decoration.ExtraOperands",
+      Rule.Target.Operand("OpDecorate", 1, "Decoration", OperandQuantifier.One),
+      Predicate.EnumerantParameters(ids = false),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.3 Annotation Instructions, OpDecorate: \"This instruction is only valid if the Decoration operand is a decoration that takes no Extra Operands, or takes Extra Operands that are not <id> operands.\""
+    ),
+    Rule(
+      "OpDecorateId.Decoration.ExtraOperands",
+      Rule.Target.Operand("OpDecorateId", 1, "Decoration", OperandQuantifier.One),
+      Predicate.EnumerantParameters(ids = true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.3 Annotation Instructions, OpDecorateId: \"This instruction is only valid if the Decoration operand is a decoration that takes Extra Operands that are <id> operands.\""
+    ),
+    Rule(
+      "OpDecorateString.Decoration.Parameters",
+      Rule.Target.Operand("OpDecorateString", 1, "Decoration", OperandQuantifier.One),
+      Predicate.EnumerantParameterKinds(Vec("LiteralString"), nonEmpty = true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.3 Annotation Instructions, OpDecorateString: \"Decoration is a decoration that takes at least one Literal operand, and has only Literal string operands.\""
+    ),
+    Rule(
+      "OpMemberDecorateString.Decoration.Parameters",
+      Rule.Target.Operand("OpMemberDecorateString", 2, "Decoration", OperandQuantifier.One),
+      Predicate.EnumerantParameterKinds(Vec("LiteralString"), nonEmpty = true),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.3 Annotation Instructions, OpMemberDecorateString: \"Decoration is a decoration that takes at least one Literal operand, and has only Literal string operands.\""
     )
   )
 

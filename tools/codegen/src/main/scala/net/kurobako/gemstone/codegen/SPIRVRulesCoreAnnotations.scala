@@ -65,6 +65,46 @@ object SPIRVRulesCoreAnnotations {
           "OpDecorateString",
           "It can potentially be any <id> that is a forward reference, except it must not be the <id> of an OpDecorationGroup."
         )
+      ),
+      Rule(
+        "OpDecorate",
+        "Decoration",
+        Predicate.EnumerantParameters(ids = false),
+        cite(
+          "OpDecorate",
+          "This instruction is only valid if the Decoration operand is a decoration that takes no Extra Operands, or takes Extra Operands that are not <id> operands."
+        ),
+        name = "OpDecorate.Decoration.ExtraOperands"
+      ),
+      Rule(
+        "OpDecorateId",
+        "Decoration",
+        Predicate.EnumerantParameters(ids = true),
+        cite(
+          "OpDecorateId",
+          "This instruction is only valid if the Decoration operand is a decoration that takes Extra Operands that are <id> operands."
+        ),
+        name = "OpDecorateId.Decoration.ExtraOperands"
+      ),
+      Rule(
+        "OpDecorateString",
+        "Decoration",
+        Predicate.EnumerantParameterKinds(Vector("LiteralString"), nonEmpty = true),
+        cite(
+          "OpDecorateString",
+          "Decoration is a decoration that takes at least one Literal operand, and has only Literal string operands."
+        ),
+        name = "OpDecorateString.Decoration.Parameters"
+      ),
+      Rule(
+        "OpMemberDecorateString",
+        "Decoration",
+        Predicate.EnumerantParameterKinds(Vector("LiteralString"), nonEmpty = true),
+        cite(
+          "OpMemberDecorateString",
+          "Decoration is a decoration that takes at least one Literal operand, and has only Literal string operands."
+        ),
+        name = "OpMemberDecorateString.Decoration.Parameters"
       )
     )
   )

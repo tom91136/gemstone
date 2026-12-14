@@ -98,7 +98,12 @@ capability:SparseResidency	*	SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: "Res
 capability:SparseResidency	IdRef	an Image Operands parameter id is checked by the ImageOperands kind rules; it is not a separate operand
 capability:SubgroupDispatch	IdRef	SPIR-V 1.6 rev 8, OpGetKernelLocalSizeForSubgroupCount: "Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar." - the type algebra cannot relate a parameter to its function or test the pointee's 8-bit width
 capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it
-class:Annotation	*	SPIR-V 1.6 rev 8, section 3.2.19 Decoration: the types a decoration may apply to are checked by the Decoration kind rules of V5; a decoration's parameter operands take the kinds its grammar entry fixes and L1 checks their values; OpDecorate's Target may be any object
+opcode:OpCapability	Capability	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpCapability: "Capability is the capability declared by this instruction." - L1 checks the capability's own requirements, and the environment rules are V6a's and V6b's
+opcode:OpConditionalCapabilityINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalCapabilityINTEL: "Reserved." - the specification states no operand rules for it
+opcode:OpConditionalEntryPointINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalEntryPointINTEL: "Reserved." - the specification states no operand rules for it
+opcode:OpMemoryModel	AddressingModel	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpMemoryModel: "Addressing Model selects the module..." - the addressing model's environment rules are V6a's and V6b's
+opcode:OpDecorate	IdRef	SPIR-V 1.6 rev 8, 3.3.3 Annotation Instructions, OpDecorate: "Target is the <id> to decorate. It can potentially be any <id> that is a forward reference." - any object may be decorated; the decoration's applicability to it is checked by the Decoration kind rules of V5
+opcode:OpMemberDecorateIdEXT	*	SPIR-V 1.6 rev 8, 3.3.3 Annotation Instructions, OpMemberDecorateIdEXT: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeBufferEXT	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeBufferEXT: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeBufferSurfaceINTEL	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeBufferSurfaceINTEL: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeCooperativeMatrixKHR	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: "Reserved." - the specification states no operand rules for it
@@ -116,10 +121,6 @@ opcode:OpTypeTensorLayoutNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructi
 opcode:OpTypeTensorViewNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorViewNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeUntypedPointerKHR	StorageClass	SPV_KHR_untyped_pointers rev 4, OpTypeUntypedPointerKHR: "Storage Class is the Storage Class of the memory holding object pointed to. Refer to the client API for allowed storage classes." - the client API selects the allowed storage classes, which the environment rules cover
 opcode:OpTypeVectorIdEXT	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeVectorIdEXT: "Reserved." - the specification states no operand rules for it
-opcode:OpCapability	Capability	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpCapability: "Capability is the capability declared by this instruction." - L1 checks the capability's own requirements, and the environment rules are V6a's and V6b's
-opcode:OpConditionalCapabilityINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalCapabilityINTEL: "Reserved." - the specification states no operand rules for it
-opcode:OpConditionalEntryPointINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalEntryPointINTEL: "Reserved." - the specification states no operand rules for it
-opcode:OpMemoryModel	AddressingModel	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpMemoryModel: "Addressing Model selects the module..." - the addressing model's environment rules are V6a's and V6b's
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
 category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule

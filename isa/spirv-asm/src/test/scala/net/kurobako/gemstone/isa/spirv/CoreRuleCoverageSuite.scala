@@ -143,6 +143,10 @@ object CoreRuleCases {
     "OpMemberDecorateString.StructType",
     "OpDecorateId.Target",
     "OpDecorateString.Target",
+    "OpDecorate.Decoration.ExtraOperands",
+    "OpDecorateId.Decoration.ExtraOperands",
+    "OpDecorateString.Decoration.Parameters",
+    "OpMemberDecorateString.Decoration.Parameters",
     "OpEntryPoint.EntryPointFunction",
     "OpEntryPoint.InterfaceVariable",
     "OpExecutionMode.EntryPoint",
@@ -353,6 +357,7 @@ class CoreRuleCoverageSuite extends Suite {
     "OpGroupDecorate"        -> Witness(groupBase, "OpGroupDecorate", Vector("%group", "%int"), ""),
     "OpGroupMemberDecorate"  -> Witness(groupBase, "OpGroupMemberDecorate", Vector("%group", "%struct", "0"), ""),
     "OpMemberDecorate"       -> Witness(base, "OpMemberDecorate", Vector("%struct", "0", "RelaxedPrecision"), ""),
+    "OpDecorate"             -> Witness(base, "OpDecorate", Vector("%int", "SpecId", "1"), ""),
     "OpMemberDecorateString" ->
       Witness(base, "OpMemberDecorateString", Vector("%struct", "0", "UserSemantic", "\"x\""), ""),
     "OpDecorateId"     -> Witness(groupBase, "OpDecorateId", Vector("%int", "AlignmentId", "%one"), ""),
@@ -535,6 +540,26 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpMemberDecorateString.StructType", "OpMemberDecorateString", 0, "%int"),
     new Case("OpDecorateId.Target", "OpDecorateId", 0, "%group"),
     new Case("OpDecorateString.Target", "OpDecorateString", 0, "%group"),
+    Case(
+      "OpDecorate",
+      Vector(1 -> "AlignmentId", 2 -> "%one"),
+      Vector("OpDecorate.Decoration.ExtraOperands")
+    ),
+    Case(
+      "OpDecorateId",
+      Vector(1 -> "SpecId", 2 -> "1"),
+      Vector("OpDecorateId.Decoration.ExtraOperands")
+    ),
+    Case(
+      "OpDecorateString",
+      Vector(1 -> "SpecId", 2 -> "1"),
+      Vector("OpDecorateString.Decoration.Parameters")
+    ),
+    Case(
+      "OpMemberDecorateString",
+      Vector(2 -> "SpecId", 3 -> "1"),
+      Vector("OpMemberDecorateString.Decoration.Parameters")
+    ),
     new Case("OpEntryPoint.EntryPointFunction", "OpEntryPoint", 1, "%int"),
     new Case("OpEntryPoint.InterfaceVariable", "OpEntryPoint", 3, "%one"),
     new Case("OpEntryPoint.InterfaceVariable", "OpEntryPoint", 3, "%fvar"),

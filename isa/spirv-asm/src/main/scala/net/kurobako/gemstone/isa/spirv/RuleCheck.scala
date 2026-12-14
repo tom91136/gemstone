@@ -249,7 +249,9 @@ object RuleCheck {
         truth(width > 0L && width % 8L == 0L)
       case Predicate.OneOf(values) => truth(values.contains(Operand.unsigned(instruction.operands(position))))
       case Predicate.EnumerantParameters(ids) => enumerantParameters(ids, instruction.operands(position))
-      case Predicate.All(predicates)          =>
+      case Predicate.EnumerantParameterKinds(kinds, nonEmpty) =>
+        enumerantParameterKinds(kinds, nonEmpty, instruction.operands(position))
+      case Predicate.All(predicates) =>
         var index = 0
         var held  = Truth.True
         while (index < predicates.length && held != Truth.False) {
@@ -509,6 +511,17 @@ object RuleCheck {
         truth(
           if (ids) parameters.nonEmpty && parameters.forall(_.category == OperandKind.Category.Id)
           else parameters.forall(_.category != OperandKind.Category.Id)
+        )
+      }
+
+  private def enumerantParameterKinds(kinds: Vec[String], nonEmpty: Boolean, operand: Operand): Truth =
+    Instruction.operandKinds.get(operand.kind)
+      .flatMap(_.enumerants.find(_.value == Operand.unsigned(operand)))
+      .fold(Truth.Unknown) { enumerant =>
+        val parameters = enumerant.parameterKinds
+        truth(
+          (parameters.nonEmpty || !nonEmpty) &&
+            parameters.forall(parameter => kinds.contains(parameter.toString))
         )
       }
 

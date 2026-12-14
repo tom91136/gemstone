@@ -119,6 +119,7 @@ enum Predicate derives CanEqual {
   case WholeBytes
   case OneOf(values: Vec[Long])
   case EnumerantParameters(ids: Boolean)
+  case EnumerantParameterKinds(kinds: Vec[String], nonEmpty: Boolean)
   case All(predicates: Vec[Predicate])
   case AnyOf(predicates: Vec[Predicate])
   case HasCapability(capability: Long)
@@ -212,6 +213,9 @@ enum Predicate derives CanEqual {
     case EnumerantParameters(ids) =>
       if (ids) "an enumerant whose extra operands are <id> operands"
       else "an enumerant whose extra operands are not <id> operands"
+    case EnumerantParameterKinds(kinds, nonEmpty) =>
+      val count = if (nonEmpty) "at least one" else "only"
+      s"an enumerant whose extra operands are $count ${kinds.mkString(" or ")}"
     case All(predicates)                  => predicates.map(_.describe).mkString(" and ")
     case AnyOf(predicates)                => predicates.map(_.describe).mkString(" or ")
     case HasCapability(value)             => s"capability ${RequirementCheck.capabilityName(value.toInt)}"

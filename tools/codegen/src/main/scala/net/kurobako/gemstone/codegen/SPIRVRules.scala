@@ -97,6 +97,7 @@ object SPIRVRules {
     case NotOneOf(values: Vector[Long])
     case EnumerantNot(kind: String, names: Vector[String])
     case EnumerantParameters(ids: Boolean)
+    case EnumerantParameterKinds(kinds: Vector[String], nonEmpty: Boolean)
     case Relation(relation: TypeRelation)
     case Walk(walk: TypeWalk)
     case FixedSize
