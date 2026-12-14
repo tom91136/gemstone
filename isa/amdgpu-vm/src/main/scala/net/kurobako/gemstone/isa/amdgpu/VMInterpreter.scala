@@ -737,10 +737,10 @@ private object VMInterpreter {
     private var conditionMask    = 0L
     private var codeBase         = slice.base
     private var instructionIndex = program.entryInstruction
-    private var strongLoad       = false
-    private var storeOrdering    = StoreOrdering.Plain
+    private var accessOrder      = MemoryOrder.None
     private var unreleased       = false
     private var releasePending   = false
+    private var releaseScope     = MemoryScope.Workgroup
     private var releaseSerial    = -1L
     private var serial           = 0L
     private var located          = Location.Global
@@ -1630,11 +1630,11 @@ private object VMInterpreter {
 
     private def loadFrom(load: Instruction.Load, registers: VectorRegisters, lane: Lane, at: Long): Fault | Null = {
       val bytes = load.bytes
-      strongLoad = load.coherent
+      accessOrder = load.order
       seen(lane, LaunchObserver.AccessKind.Read, at, Math.min(bytes, inRange))
       val fault = loadedFrom(load, registers, lane, at)
-      if (load.coherent && located == Location.Global && barriers.global != null)
-        barriers.global.nn.observe(at, GlobalRaceShadow.Device, acquire = false)
+      if (MemoryOrder.isStrong(load.order) && located == Location.Global && barriers.global != null)
+        barriers.global.nn.observe(at, MemoryOrder.scope(load.order).reach, acquire = false)
       fault
     }
 
@@ -1676,7 +1676,7 @@ private object VMInterpreter {
           null
       }
       else {
-        val fault = readValue(at, lane, bytes.unsafe[Int in 1 ~ 8], load.coherent)
+        val fault = readValue(at, lane, bytes.unsafe[Int in 1 ~ 8], MemoryOrder.isStrong(load.order))
         if (fault == null) {
           val value = Execute.loaded(loaded.elem, (bytes * 8).unsafe[Int in 1 ~ 64], load.signed)
           load.placement match {
@@ -1784,7 +1784,7 @@ private object VMInterpreter {
 
     private def storeLane(store: Instruction.Store, registers: VectorRegisters, lane: Lane): Fault | Null = {
       val at = locate(store.address, lane, store.bytes)
-      storeOrdering = store.ordering
+      accessOrder = store.order
       seen(lane, LaunchObserver.AccessKind.Write, at, Math.min(store.bytes, inRange))
       if (located == Location.Private && inRange < store.bytes) {
         writePrivateBytes(lane, at, vectorBytes(registers, store.src, lane, inRange.unsafe[Int >= 0]))
@@ -1825,6 +1825,7 @@ private object VMInterpreter {
         lane: Lane,
         update: Long => Long,
         file: VectorRegisters,
+        order: Int,
         overwrites: Boolean = false
     ): Fault | Null = {
       val at    = locate(address, lane, bytes, bytes)
@@ -1832,6 +1833,7 @@ private object VMInterpreter {
         if ((at & (bytes - 1).toLong) != 0L && located != Location.Discarded && !texel(address))
           misalignedAtomic(lane, at, bytes)
         else {
+          accessOrder = order
           seen(lane, LaunchObserver.AccessKind.Atomic, at, bytes, overwrites)
           if (located == Location.Global) dispatchMemory.atomicModifyValue(at, bytes)(update) match {
             case Left(fault)     => fault
@@ -1899,7 +1901,7 @@ private object VMInterpreter {
     def stepMemory(instruction: Instruction): Either[Fault, Int] = instruction match {
       case load: Instruction.Load =>
         val registers = if (load.bank == RegisterBank.Accumulator) accumulator else vector
-        if (load.coherent) {
+        if (MemoryOrder.isStrong(load.order)) {
           pollDigest = 0L
           val result = foreachActiveUntilFault(loadLane(load, registers, _))
           trackPolls()
@@ -1939,8 +1941,8 @@ private object VMInterpreter {
           writeLDS(lds, secondAddress, vectorBytes(file, srcB, lane, bytes.widen))
           null
         }
-      case Instruction.CacheWritebackInvalidate =>
-        ordered(acquire = true, release = true)
+      case Instruction.CacheWritebackInvalidate(order) =>
+        ordered(acquire = true, release = true, MemoryOrder.scope(order))
         ScalarControl.writebackInvalidate(this)
       case other => Left(Fault.IllegalInstruction(s"unhandled AMDGPU instruction $other"))
     }
@@ -2625,23 +2627,23 @@ private object VMInterpreter {
         }
       case state @ (Instruction.SSetReg | _: Instruction.SSetMode | _: Instruction.SGetMode | _: Instruction.SGetPc |
           _: Instruction.SReadWaveId | _: Instruction.SReadClock | _: Instruction.Halt | Instruction.Hostcall |
-          Instruction.CacheInvalidate | Instruction.CacheInvalidateLocal) =>
+          _: Instruction.CacheInvalidate) =>
         stepState(state)
-      case Instruction.SSetPc(src)               => ScalarControl.setPc(this)(src)
-      case Instruction.SSwapPc(dest, src)        => ScalarControl.swapPc(Execute, this)(dest, src)
-      case load: Instruction.Load                => stepMemory(load)
-      case store: Instruction.Store              => stepMemory(store)
-      case atomic: Instruction.Atomic            => updatedAtomically(atomic)
-      case update: Instruction.LocalSource2      => updatedFromSource2(update)
-      case exchange: Instruction.CompareSwap     => AtomicStaged.compareSwap(Execute, exchange)(this)
-      case extended: Instruction.AtomicExtended  => AtomicStaged.extendedAtomic(Execute, extended)(this)
-      case counter: Instruction.LocalCounter     => counted(counter)
-      case moved: Instruction.SMoveRelative      => movedRelative(moved)
-      case sync: Instruction.GlobalWaveSync      => ScalarControl.globalWaveSync(this)(sync)
-      case pair: Instruction.LoadPair            => stepMemory(pair)
-      case pair: Instruction.StorePair           => stepMemory(pair)
-      case transposed: Instruction.LoadTranspose => transposedLoad(transposed)
-      case Instruction.CacheWritebackInvalidate  => stepMemory(Instruction.CacheWritebackInvalidate)
+      case Instruction.SSetPc(src)                     => ScalarControl.setPc(this)(src)
+      case Instruction.SSwapPc(dest, src)              => ScalarControl.swapPc(Execute, this)(dest, src)
+      case load: Instruction.Load                      => stepMemory(load)
+      case store: Instruction.Store                    => stepMemory(store)
+      case atomic: Instruction.Atomic                  => updatedAtomically(atomic)
+      case update: Instruction.LocalSource2            => updatedFromSource2(update)
+      case exchange: Instruction.CompareSwap           => AtomicStaged.compareSwap(Execute, exchange)(this)
+      case extended: Instruction.AtomicExtended        => AtomicStaged.extendedAtomic(Execute, extended)(this)
+      case counter: Instruction.LocalCounter           => counted(counter)
+      case moved: Instruction.SMoveRelative            => movedRelative(moved)
+      case sync: Instruction.GlobalWaveSync            => ScalarControl.globalWaveSync(this)(sync)
+      case pair: Instruction.LoadPair                  => stepMemory(pair)
+      case pair: Instruction.StorePair                 => stepMemory(pair)
+      case transposed: Instruction.LoadTranspose       => transposedLoad(transposed)
+      case order: Instruction.CacheWritebackInvalidate => stepMemory(order)
       case resource @ (_: Instruction.FormatLoad | _: Instruction.FormatStore | _: Instruction.LoadLocal |
           _: Instruction.StoreLocal | _: Instruction.SBufferLoad | _: Instruction.Image | _: Instruction.WithStatus) =>
         stepResource(resource)
@@ -2658,11 +2660,11 @@ private object VMInterpreter {
       case Instruction.SReadClock(dest, clock)      => ScalarControl.readClock(Execute, this)(dest, clock)
       case Instruction.Halt(reason)                 => ScalarControl.halt(this)(reason)
       case Instruction.Hostcall                     => ScalarControl.hostcall(this)
-      case Instruction.CacheInvalidate              =>
-        ordered(acquire = true, release = false)
+      case invalidate: Instruction.CacheInvalidate  =>
+        val scope = MemoryOrder.scope(invalidate.order)
+        if (scope.reach > GlobalRaceShadow.Workgroup) ordered(acquire = true, release = false, scope)
         ScalarControl.invalidate(this)
-      case Instruction.CacheInvalidateLocal => ScalarControl.invalidate(this)
-      case other                            =>
+      case other =>
         Left(Fault.IllegalInstruction(s"unhandled AMDGPU instruction $other"))
     }
 
@@ -4759,7 +4761,8 @@ private object VMInterpreter {
               lane,
               kernel(_, operand),
               file,
-              instruction.operation == AtomicOperation.Exchange
+              instruction.order,
+              overwrites = instruction.operation == AtomicOperation.Exchange
             )
           }
         }
@@ -4794,7 +4797,8 @@ private object VMInterpreter {
                 returnValue = false,
                 lane,
                 kernel(_, other),
-                vector
+                vector,
+                MemoryOrder.strong(MemoryScope.Workgroup)
               )
             }
           }
@@ -4822,7 +4826,8 @@ private object VMInterpreter {
             instruction.returnValue,
             lane,
             kernel(_, compare, swap),
-            file
+            file,
+            instruction.order
           )
         }
       }
@@ -5006,8 +5011,7 @@ private object VMInterpreter {
       if (barriers.global != null && located == Location.Global) racedGlobal(lane, kind, at, bytes)
       if (barriers.globalInit != null && !overwrites && located == Location.Global) globalRead(lane, kind, at, bytes)
       if (barriers.init != null && located == Location.Local) written(lane, kind, ldsOffset(at), bytes)
-      strongLoad = false
-      storeOrdering = StoreOrdering.Plain
+      accessOrder = MemoryOrder.None
       observed(lane, kind, at, bytes)
     }
 
@@ -5026,20 +5030,22 @@ private object VMInterpreter {
         releaseSerial = -1L
       }
       if (write) unreleased = true
-      val scoped  = write && !atomic && storeOrdering == StoreOrdering.Device
-      val relaxed = write && !atomic && !releasing && storeOrdering == StoreOrdering.Relaxed
+      val order   = accessOrder
+      val strong  = MemoryOrder.isStrong(order)
+      val relaxed = write && !atomic && !releasing && MemoryOrder.isRelaxed(order)
+      val scope   = if (releasing) releaseScope else MemoryOrder.scope(order)
       barriers.global.nn.access(
         workgroupLane(lane),
         instructionOffsets(instructionIndex).toLong,
         at,
         bytes,
         write = write,
-        strong = atomic || releasing || strongLoad || scoped,
-        scope = GlobalRaceShadow.Device,
-        acquire = false,
-        release = false,
+        strong = atomic || releasing || strong,
+        scope = scope.reach,
+        acquire = MemoryOrder.isAcquire(order),
+        release = MemoryOrder.isRelease(order),
         relaxed = relaxed,
-        deferred = strongLoad
+        deferred = strong && !write
       )
     }
 
@@ -5057,12 +5063,13 @@ private object VMInterpreter {
         barriers.global.nn.fence(acquire = false, release = true, sequential = false, GlobalRaceShadow.Device)
         unreleased = false
         releasePending = true
+        releaseScope = MemoryScope.Device
         releaseSerial = -1L
       }
 
-    private def ordered(acquire: Boolean, release: Boolean): Unit =
+    private def ordered(acquire: Boolean, release: Boolean, scope: MemoryScope): Unit =
       if (barriers.global != null)
-        barriers.global.nn.fence(acquire, release, sequential = false, GlobalRaceShadow.Device)
+        barriers.global.nn.fence(acquire, release, sequential = false, scope.reach)
 
     private def observed(lane: Lane, kind: LaunchObserver.AccessKind, at: Long, bytes: Int): Unit =
       observer.observed(watcher =>

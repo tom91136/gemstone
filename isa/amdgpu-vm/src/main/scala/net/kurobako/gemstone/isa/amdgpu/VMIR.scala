@@ -201,14 +201,6 @@ private object VMIR {
     case Full, Low, High, LowZeroingHigh, HighZeroingLow
   }
 
-  /** What a global store's encoding says about atomicity. A store of a target without scope bits is [[Relaxed]]: it is
-    * also the monotonic atomic store, so only an access that is not atomic can race with it. A store whose scope bits
-    * reach the device is [[Device]], and any other store is [[Plain]].
-    */
-  enum StoreOrdering derives CanEqual {
-    case Plain, Relaxed, Device
-  }
-
   /** How typed buffer and image components occupy registers: a dword each, two 16-bit halves to a register from the low
     * one, one half in the high half of the first register, or a half in the low bits of a register each.
     */
@@ -1356,11 +1348,8 @@ private object VMIR {
     )
     case VShiftRight64(dest: VectorRegisterIndex, amount: InstructionSource, src: InstructionSource)
     case VShiftRightArithmetic64(dest: VectorRegisterIndex, amount: InstructionSource, src: InstructionSource)
-    case CacheInvalidate
-
-    /** An invalidate of caches that a workgroup shares, which orders nothing for the other workgroups of the device. */
-    case CacheInvalidateLocal
-    case CacheWritebackInvalidate
+    case CacheInvalidate(order: Int)
+    case CacheWritebackInvalidate(order: Int)
     case Load(
         dest: VectorRegisterIndex,
         address: MemoryAddress,
@@ -1368,7 +1357,7 @@ private object VMIR {
         signed: Boolean,
         placement: LoadPlacement,
         bank: RegisterBank = RegisterBank.Vector,
-        coherent: Boolean = false
+        order: Int = MemoryOrder.None
     )
 
     /** Stores the low `bytes` of `src`, or of its high half when `high`. */
@@ -1378,7 +1367,7 @@ private object VMIR {
         bytes: Int in 1 ~ 16,
         high: Boolean,
         bank: RegisterBank = RegisterBank.Vector,
-        ordering: StoreOrdering = StoreOrdering.Plain
+        order: Int = MemoryOrder.None
     )
     case Atomic(
         operation: AtomicOperation,
@@ -1387,7 +1376,8 @@ private object VMIR {
         src: VectorRegisterIndex,
         bytes: Int in (4, 8),
         returnValue: Boolean,
-        bank: RegisterBank = RegisterBank.Vector
+        bank: RegisterBank = RegisterBank.Vector,
+        order: Int = MemoryOrder.strong(MemoryScope.Workgroup)
     )
 
     /** A DS source-2 update of the LDS `bytes` at ADDR from those `displacement` dwords on or, without one, the signed
@@ -1409,7 +1399,8 @@ private object VMIR {
         comparand: VectorRegisterIndex,
         bytes: Int in (4, 8),
         returnValue: Boolean,
-        bank: RegisterBank = RegisterBank.Vector
+        bank: RegisterBank = RegisterBank.Vector,
+        order: Int = MemoryOrder.strong(MemoryScope.Workgroup)
     )
 
     /** An [[ExtendedAtomicOperation]] at `access`'s address on its comparand, A, and data, B. */
@@ -1601,13 +1592,20 @@ private object VMIR {
         data: ScalarRegisterIndex,
         address: ScalarAddress,
         bytes: Int in (4, 8),
-        returnValue: Boolean
+        returnValue: Boolean,
+        order: Int = MemoryOrder.strong(MemoryScope.Workgroup)
     )
 
     /** S_ATOMIC_CMPSWAP and S_BUFFER_ATOMIC_CMPSWAP: the data in the SGPRs from `data` swapped in where memory equals
       * the comparand in those after it; the old value into the data SGPRs when `returnValue`.
       */
-    case SCompareSwap(data: ScalarRegisterIndex, address: ScalarAddress, bytes: Int in (4, 8), returnValue: Boolean)
+    case SCompareSwap(
+        data: ScalarRegisterIndex,
+        address: ScalarAddress,
+        bytes: Int in (4, 8),
+        returnValue: Boolean,
+        order: Int = MemoryOrder.strong(MemoryScope.Workgroup)
+    )
 
     /** S_CBRANCH_G_FORK: the lanes of EXEC in `mask` and those not, each run in turn, the fewer first, the others with
       * their address saved on the SGPR stack CSP indexes; all of EXEC branches to the address `target` holds or falls

@@ -11,7 +11,11 @@ class GlobalRaceSuite extends Suite {
 
   private val header = Vector(".version 8.0", ".target sm_80", ".address_size 64")
 
-  private def lastBlock(release: String, acquire: String): Vector[String] = header ++ Vector(
+  private def lastBlock(
+      release: String,
+      acquire: String,
+      counter: String = "atom.global.add.u32 %old,[%t],1;"
+  ): Vector[String] = header ++ Vector(
     ".visible .entry lastblock(.param .u64 partial, .param .u64 ticket, .param .u64 out) {",
     ".reg .u64 %p,%t,%o,%a;",
     ".reg .u32 %bid,%v,%old,%x,%y;",
@@ -25,7 +29,7 @@ class GlobalRaceSuite extends Suite {
     "add.u64 %a,%p,%a;",
     "st.global.u32 [%a],%v;",
     release,
-    "atom.global.add.u32 %old,[%t],1;",
+    counter,
     "setp.ne.u32 %notlast,%old,1;",
     "@%notlast bra DONE;",
     acquire,
@@ -291,6 +295,20 @@ class GlobalRaceSuite extends Suite {
     val checked = monitor()
     assertEquals(run(lastBlock("fence.acq_rel.cta;", "fence.acq_rel.cta;"), 2, Some(checked))._1, Right(()))
     assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("a workgroup-scope atomic counter does not order the data of another workgroup") {
+    val checked = monitor()
+    val counter = "atom.add.global.relaxed.cta.u32 %old,[%t],1;"
+    assertEquals(run(lastBlock(fence, fence, counter), 2, Some(checked))._1, Right(()))
+    assert(checked.detected > 0L, "no race was reported")
+  }
+
+  test("a device-scope atomic counter orders the data of another workgroup") {
+    val checked = monitor()
+    val counter = "atom.add.global.relaxed.gpu.u32 %old,[%t],1;"
+    assertEquals(run(lastBlock(fence, fence, counter), 2, Some(checked))._1, Right(()))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
   test("a flag released at workgroup scope and read from another workgroup reports a race on the data") {

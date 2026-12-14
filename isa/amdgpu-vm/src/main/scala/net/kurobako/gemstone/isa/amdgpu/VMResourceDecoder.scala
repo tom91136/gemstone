@@ -102,6 +102,7 @@ private object VMResourceDecoder {
         (),
         s"$opcode ADDR64 with an index or offset VGPR is not defined"
       )
+      scope        <- VMCompiler.memoryScope(machine, target, atomic = name.contains("atomic"))
       first        <- machine.vector(EncodingField.VADDR)
       data         <- machine.vector(EncodingField.VDATA)
       resource     <- machine.scalar(machine.resourceField)
@@ -125,6 +126,7 @@ private object VMResourceDecoder {
         if (machine.contains(EncodingField.DFMT)) machine(EncodingField.DFMT).toInt else 0,
         if (machine.contains(EncodingField.NFMT)) machine(EncodingField.NFMT).toInt else 0
       ))
+      atomicOrder = MemoryOrder.strong(scope)
       access <- name match {
         case _ if wide && (typed || name.contains("format") || machine.isSet(EncodingField.LDS)) =>
           Left[NonEmpty[String], Instruction](s"$opcode ADDR64 typed or LDS access is not implemented")
@@ -148,10 +150,19 @@ private object VMResourceDecoder {
             case Some(VectorMemoryAccess.Store(bytes, high)) =>
               Right(Instruction.Store(data, address, bytes, high, bank))
             case Some(VectorMemoryAccess.Atomic(operation, bytes)) =>
-              Right(Instruction.Atomic(operation, data, address, data, bytes, machine.returning, bank))
+              Right(Instruction.Atomic(
+                operation,
+                data,
+                address,
+                data,
+                bytes,
+                machine.returning,
+                bank,
+                atomicOrder
+              ))
             case Some(VectorMemoryAccess.CompareSwap(bytes)) =>
               offsetRegister(data, bytes / 4)
-                .map(Instruction.CompareSwap(data, address, data, _, bytes, machine.returning, bank))
+                .map(Instruction.CompareSwap(data, address, data, _, bytes, machine.returning, bank, atomicOrder))
             case Some(_) if bank == RegisterBank.Accumulator =>
               Left[NonEmpty[String], Instruction](s"$opcode accumulator register bank is not implemented")
 
@@ -161,7 +172,15 @@ private object VMResourceDecoder {
               offsetRegister(data, if (paired) bytes / 4 else 0).map(comparand =>
                 Instruction.AtomicExtended(
                   operation,
-                  Instruction.CompareSwap(data, address, data, comparand, bytes, machine.returning)
+                  Instruction.CompareSwap(
+                    data,
+                    address,
+                    data,
+                    comparand,
+                    bytes,
+                    machine.returning,
+                    order = atomicOrder
+                  )
                 )
               )
             case None => Left[NonEmpty[String], Instruction](s"$opcode ${machine.format} execution is not implemented")
@@ -275,6 +294,7 @@ private object VMResourceDecoder {
         .toRight[NonEmpty[String]](s"$opcode has no image metadata")
       data     <- machine.vector(EncodingField.VDATA)
       resource <- machine.scalar(machine.resourceField)
+      scope    <- VMCompiler.memoryScope(machine, target, atomic = true)
       count = dimension.fold(
         4 + (if (metadata.lodOrClampOrMip) 1 else 0) + (if (metadata.sampler) metadata.numExtraArgs + 6 else 0)
       )(dimension => metadata.addressWords(dimension, a16, packedGradients = false))
@@ -286,7 +306,15 @@ private object VMResourceDecoder {
       bank    = if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
       access <-
         if (name.startsWith("atomic_"))
-          imageAtomic(opcode, name.stripPrefix("atomic_"), data, address, bytes, machine).map(banked(_, bank))
+          imageAtomic(
+            opcode,
+            name.stripPrefix("atomic_"),
+            data,
+            address,
+            bytes,
+            machine,
+            MemoryOrder.strong(scope)
+          ).map(banked(_, bank))
         else if (metadata.sampler)
           sampler(machine).flatMap(sampled(machine, opcode, name, mask, _)).map { case (operation, enabled) =>
             Instruction.Image(operation, data, address, enabled, packing, bank)
@@ -355,22 +383,47 @@ private object VMResourceDecoder {
       data: VectorRegisterIndex,
       address: ImageAddress,
       bytes: Int in (4, 8),
-      machine: InstructionDecoder.Decoded
+      machine: InstructionDecoder.Decoded,
+      order: Int
   ): Result[Instruction] =
     if (name == "cmpswap")
       offsetRegister(data, bytes / 4)
-        .map(Instruction.CompareSwap(data, MemoryAddress.Texel(address), data, _, bytes, machine.returning))
+        .map(Instruction.CompareSwap(
+          data,
+          MemoryAddress.Texel(address),
+          data,
+          _,
+          bytes,
+          machine.returning,
+          order = order
+        ))
     else if (name == "fcmpswap")
       offsetRegister(data, bytes / 4).map(comparand =>
         Instruction.AtomicExtended(
           ExtendedAtomicOperation.FloatCompareSwap,
-          Instruction.CompareSwap(data, MemoryAddress.Texel(address), data, comparand, bytes, machine.returning)
+          Instruction.CompareSwap(
+            data,
+            MemoryAddress.Texel(address),
+            data,
+            comparand,
+            bytes,
+            machine.returning,
+            order = order
+          )
         )
       )
     else if (name == "rsub")
       Right(Instruction.AtomicExtended(
         ExtendedAtomicOperation.ReverseSubtract,
-        Instruction.CompareSwap(data, MemoryAddress.Texel(address), data, data, bytes, machine.returning)
+        Instruction.CompareSwap(
+          data,
+          MemoryAddress.Texel(address),
+          data,
+          data,
+          bytes,
+          machine.returning,
+          order = order
+        )
       ))
     else
       Atomics.get(name).toRight[NonEmpty[String]](s"$opcode execution is not implemented").map { operation =>
@@ -378,7 +431,15 @@ private object VMResourceDecoder {
           case AtomicOperation.PackedHalfAdd | AtomicOperation.PackedBFloat16Add => 4.unsafe[Int in (4, 8)]
           case _                                                                 => bytes
         }
-        Instruction.Atomic(operation, data, MemoryAddress.Texel(address), data, width, machine.returning)
+        Instruction.Atomic(
+          operation,
+          data,
+          MemoryAddress.Texel(address),
+          data,
+          width,
+          machine.returning,
+          order = order
+        )
       }
 
   /** The address of an atomic the LLVM dimension table names differently, as GFX12's `_uint` and `_int` forms. */

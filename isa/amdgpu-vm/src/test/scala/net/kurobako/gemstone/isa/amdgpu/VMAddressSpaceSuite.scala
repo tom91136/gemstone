@@ -125,12 +125,26 @@ class VMAddressSpaceSuite extends Suite {
       Instruction.VMove64(4, InstructionSource.Constant(512)),
       Instruction.Store(2, MemoryAddress.Flat(4, 0), 4, false),
       Instruction.VMove64(0, InstructionSource.Constant(VMAddressSpace.LocalBase + 256)),
-      Instruction.Load(2, MemoryAddress.Flat(0, 0), 4, false, LoadPlacement.Full, coherent = true),
+      Instruction.Load(
+        2,
+        MemoryAddress.Flat(0, 0),
+        4,
+        false,
+        LoadPlacement.Full,
+        order = MemoryOrder.strong(MemoryScope.Device)
+      ),
       Instruction.Store(2, MemoryAddress.Flat(4, 4), 4, false),
       Instruction.VMove64(0, InstructionSource.Constant(VMAddressSpace.PrivateBase + 256)),
       Instruction.Load(2, MemoryAddress.Flat(0, 0), 4, false, LoadPlacement.Full),
       Instruction.Store(2, MemoryAddress.Flat(4, 8), 4, false),
-      Instruction.Load(2, MemoryAddress.Flat(4, 0), 4, false, LoadPlacement.Full, coherent = true),
+      Instruction.Load(
+        2,
+        MemoryAddress.Flat(4, 0),
+        4,
+        false,
+        LoadPlacement.Full,
+        order = MemoryOrder.strong(MemoryScope.Device)
+      ),
       Instruction.Store(2, MemoryAddress.Flat(4, 12), 4, false)
     )
     assertEquals(execute(operations, globals), Right(()))

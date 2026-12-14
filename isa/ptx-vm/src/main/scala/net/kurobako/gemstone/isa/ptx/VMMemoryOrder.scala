@@ -1,7 +1,7 @@
 package net.kurobako.gemstone.isa.ptx
 
-import net.kurobako.gemstone.isa.nvidia.*
-import net.kurobako.gemstone.vm.GlobalRaceShadow
+import net.kurobako.gemstone.vm.MemoryOrder
+import net.kurobako.gemstone.vm.MemoryScope
 
 /** The [[MemoryOrder]] of a PTX instruction: the strength, order, and scope its qualifiers name. */
 private[ptx] object VMMemoryOrder {
@@ -9,9 +9,9 @@ private[ptx] object VMMemoryOrder {
   def of(instruction: Instruction): Int = {
     def has(modifier: Modifier): Boolean = instruction.mods.contains(modifier)
     val scope                            =
-      if (has(Modifier.Cta)) GlobalRaceShadow.Workgroup
-      else if (has(Modifier.Cluster)) GlobalRaceShadow.Cluster
-      else GlobalRaceShadow.Device
+      if (has(Modifier.Cta)) MemoryScope.Workgroup
+      else if (has(Modifier.Cluster)) MemoryScope.Cluster
+      else MemoryScope.Device
     val acquires = has(Modifier.Acquire) || has(Modifier.AcqRel)
     val releases = has(Modifier.Release) || has(Modifier.AcqRel)
     instruction.form match {

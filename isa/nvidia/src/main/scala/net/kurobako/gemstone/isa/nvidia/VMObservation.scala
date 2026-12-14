@@ -91,10 +91,10 @@ private object VMObservation {
         address,
         count(bytes).raw,
         write = kind != AccessKind.Read,
-        strong = atomic || (order & MemoryOrder.Strong) != 0,
-        scope = if (order == 0) GlobalRaceShadow.Device else MemoryOrder.scope(order),
-        acquire = (order & MemoryOrder.Acquire) != 0,
-        release = (order & MemoryOrder.Release) != 0
+        strong = atomic || MemoryOrder.isStrong(order),
+        scope = MemoryOrder.scope(order).reach,
+        acquire = MemoryOrder.isAcquire(order),
+        release = MemoryOrder.isRelease(order)
       )
   }
 
@@ -133,12 +133,12 @@ private object VMObservation {
     case null                              => ()
     case group: GlobalRaceShadow.GroupRace =>
       val order = context.frame.routine.program.order(context.pc)
-      if ((order & MemoryOrder.Fence) != 0)
+      if (MemoryOrder.isFence(order))
         group.fence(
-          acquire = (order & MemoryOrder.Acquire) != 0,
-          release = (order & MemoryOrder.Release) != 0,
-          sequential = (order & MemoryOrder.Sequential) != 0,
-          MemoryOrder.scope(order)
+          acquire = MemoryOrder.isAcquire(order),
+          release = MemoryOrder.isRelease(order),
+          sequential = MemoryOrder.isSequential(order),
+          MemoryOrder.scope(order).reach
         )
   }
 

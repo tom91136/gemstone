@@ -35,6 +35,37 @@ private object VMCompiler {
   private def absentScalarOffset(target: Target)(value: Long): Boolean =
     isAbsentScalarOffset(value) || (target.isa.isGFX11OrLater && value == 124L)
 
+  /** The scope of a memory access. GFX942 and GFX950 carry it in SC0 and SC1, GFX12 in SCOPE, and older targets name no
+    * scope, where an atomic is agent scoped.
+    */
+  private inline val Gfx12AtomicScopeBits = 42
+
+  private[amdgpu] def memoryScope(
+      machine: InstructionDecoder.Decoded,
+      target: Target,
+      atomic: Boolean
+  ): Either[NonEmpty[String], MemoryScope] =
+    if (target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4) {
+      val sc1 = machine.contains(EncodingField.SC1) && machine.isSet(EncodingField.SC1)
+      val sc0 = machine.contains(EncodingField.SC0) && machine.isSet(EncodingField.SC0)
+      Right(
+        if (sc1) { if (!atomic && sc0) MemoryScope.System else MemoryScope.Device }
+        else MemoryScope.Workgroup
+      )
+    } else {
+      val encoded =
+        if (atomic && target.isa == ISA.RDNA4) Some(machine.word.bits(Gfx12AtomicScopeBits, 2))
+        else if (machine.contains(EncodingField.SCOPE)) Some(machine(EncodingField.SCOPE))
+        else None
+      encoded match {
+        case None        => Right(MemoryScope.Device)
+        case Some(0 | 1) => Right(MemoryScope.Workgroup)
+        case Some(2)     => Right(MemoryScope.Device)
+        case Some(3)     => Right(MemoryScope.System)
+        case Some(other) => Left(s"unknown memory scope $other")
+      }
+    }
+
   /** GCN V_CMPX writes its mask to both EXEC and the VOPC destination; GFX10 onwards writes only EXEC. */
   private def comparisonDestination(
       comparison: VectorComparison,
@@ -1453,7 +1484,7 @@ private object VMCompiler {
           Instruction.ForkRelative | Instruction.Fork | Instruction.Join | Instruction.SetVectorSkip) => true
     case Instruction.SSetReg | Instruction.SGprIndexOff | Instruction.Barrier | Instruction.BarrierLeave |
         Instruction.Wait | Instruction.Sleep | Instruction.End | Instruction.Hostcall |
-        Instruction.CacheInvalidate | Instruction.CacheInvalidateLocal | Instruction.CacheWritebackInvalidate => true
+        _: (Instruction.CacheInvalidate | Instruction.CacheWritebackInvalidate) => true
     case Instruction.WaitCounts(_) => true
     case _                         => false
   }
@@ -1519,8 +1550,9 @@ private object VMCompiler {
     case SSetkill                                                          => Some(Instruction.End)
     case SSethalt | SSendmsghalt                                           =>
       Some(Instruction.Halt(s"${machine.definition} halts the wave"))
-    case SDcacheInv | SDcacheInvVol | SGl1Inv => Some(Instruction.CacheInvalidate)
-    case _                                    => None
+    case SDcacheInv | SDcacheInvVol | SGl1Inv =>
+      Some(Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Device)))
+    case _ => None
   }
 
   private def decodeMachine(machine: InstructionDecoder.Decoded, offset: Int, mode: TargetMode)
@@ -1738,7 +1770,7 @@ private object VMCompiler {
         else Right(None)
       if (opcode.mnemonic.raw.startsWith("s_buffer_load"))
         scalarOffset.flatMap(VMResourceDecoder.scalarBuffer(machine, offset, _))
-      else decodeScalarWrite(machine, offset, scalarOffset).getOrElse(
+      else decodeScalarWrite(machine, target, offset, scalarOffset).getOrElse(
         decodeScalarLoad(machine, opcode, offset, scalarOffset)
       )
     }
@@ -1764,6 +1796,7 @@ private object VMCompiler {
     */
   private def decodeScalarWrite(
       machine: InstructionDecoder.Decoded,
+      target: Target,
       offset: Long,
       scalarOffsets: Either[NonEmpty[String], Option[ScalarRegisterIndex]]
   ): Option[Either[NonEmpty[String], Instruction]] = {
@@ -1777,22 +1810,28 @@ private object VMCompiler {
       scalarOffset <- scalarOffsets
       base         <- machine.scalar(EncodingField.SBASE)
       data         <- machine.scalar(EncodingField.SDATA)
-    } yield (data, ScalarAddress(base, offset, scalarOffset, buffer))
+      scope        <- memoryScope(machine, target, atomic = access.startsWith("atomic_"))
+    } yield (data, ScalarAddress(base, offset, scalarOffset, buffer), scope)
     access match {
       case scratch if scratch.startsWith("scratch_") =>
         Some(Left(
           s"${machine.definition} addresses the wave's scratch linearly from FLAT_SCRATCH, which the per-lane private " +
             "memory does not lay out"
         ))
-      case "store_dword"                          => Some(address.map((data, at) => Instruction.SStore(data, 1, at)))
-      case "store_dwordx2"                        => Some(address.map((data, at) => Instruction.SStore(data, 2, at)))
-      case "store_dwordx4"                        => Some(address.map((data, at) => Instruction.SStore(data, 4, at)))
+      case "store_dword"                          => Some(address.map((data, at, _) => Instruction.SStore(data, 1, at)))
+      case "store_dwordx2"                        => Some(address.map((data, at, _) => Instruction.SStore(data, 2, at)))
+      case "store_dwordx4"                        => Some(address.map((data, at, _) => Instruction.SStore(data, 4, at)))
       case atomic if atomic.startsWith("atomic_") =>
         atomic.stripPrefix("atomic_").stripSuffix("_x2") match {
-          case "cmpswap" => Some(address.map((data, at) => Instruction.SCompareSwap(data, at, bytes, returned)))
+          case "cmpswap" =>
+            Some(address.map((data, at, scope) =>
+              Instruction.SCompareSwap(data, at, bytes, returned, MemoryOrder.strong(scope))
+            ))
           case operation =>
             ScalarAtomics.get(operation).map(found =>
-              address.map((data, at) => Instruction.SAtomic(found, data, at, bytes, returned))
+              address.map((data, at, scope) =>
+                Instruction.SAtomic(found, data, at, bytes, returned, MemoryOrder.strong(scope))
+              )
             )
         }
       case _ => None
@@ -4248,10 +4287,11 @@ private object VMCompiler {
   ): Either[NonEmpty[String], Instruction] = {
     val halves = !target.isa.isGFX9OrEarlier
 
-    val opcode   = machine.definition
-    val offsetA  = machine(EncodingField.OFFSET0).toInt
-    val offsetB  = machine(EncodingField.OFFSET1).toInt
-    val dsOffset = offsetA | (offsetB << 8)
+    val opcode     = machine.definition
+    val offsetA    = machine(EncodingField.OFFSET0).toInt
+    val offsetB    = machine(EncodingField.OFFSET1).toInt
+    val dsOffset   = offsetA | (offsetB << 8)
+    val localOrder = MemoryOrder.strong(MemoryScope.Workgroup)
     def extended(
         operation: ExtendedAtomicOperation,
         bytes: Int in (4, 8),
@@ -4262,7 +4302,15 @@ private object VMCompiler {
         address: VectorRegisterIndex
     ) = Instruction.AtomicExtended(
       operation,
-      Instruction.CompareSwap(dest, MemoryAddress.Local(address, dsOffset), b, a, bytes, dsAtomicReturnsValue(opcode))
+      Instruction.CompareSwap(
+        dest,
+        MemoryAddress.Local(address, dsOffset),
+        b,
+        a,
+        bytes,
+        dsAtomicReturnsValue(opcode),
+        order = localOrder
+      )
     )
     def exchanges(bytes: Int in (4, 8), scale: Int)(
         dest: VectorRegisterIndex,
@@ -4270,14 +4318,23 @@ private object VMCompiler {
         a: VectorRegisterIndex,
         b: VectorRegisterIndex
     ) = Instruction.ExchangePair(
-      Instruction.Atomic(AtomicOperation.Exchange, dest, MemoryAddress.Local(address, offsetA * scale), a, bytes, true),
+      Instruction.Atomic(
+        AtomicOperation.Exchange,
+        dest,
+        MemoryAddress.Local(address, offsetA * scale),
+        a,
+        bytes,
+        true,
+        order = localOrder
+      ),
       Instruction.Atomic(
         AtomicOperation.Exchange,
         dest.offsetBy(bytes.widen[Int >= 0] / 4),
         MemoryAddress.Local(address, offsetB * scale),
         b,
         bytes,
-        true
+        true,
+        order = localOrder
       )
     )
     for {
@@ -4352,18 +4409,26 @@ private object VMCompiler {
             ) =>
           dsAtomicOperation(atomic)
             .map((operation, bytes) =>
-              Instruction.Atomic(operation, dest, local, dataA, bytes, dsAtomicReturnsValue(atomic))
+              Instruction.Atomic(
+                operation,
+                dest,
+                local,
+                dataA,
+                bytes,
+                dsAtomicReturnsValue(atomic),
+                order = localOrder
+              )
             )
             .toRight[NonEmpty[String]](s"$atomic DS execution is not implemented")
         // GCN compares with DATA0 and stores DATA1; GFX11 swaps them
         case DsCmpstB32 | DsCmpstRtnB32 =>
-          Right(Instruction.CompareSwap(dest, local, dataB, dataA, 4, dsAtomicReturnsValue(opcode)))
+          Right(Instruction.CompareSwap(dest, local, dataB, dataA, 4, dsAtomicReturnsValue(opcode), order = localOrder))
         case DsCmpstB64 | DsCmpstRtnB64 =>
-          Right(Instruction.CompareSwap(dest, local, dataB, dataA, 8, dsAtomicReturnsValue(opcode)))
+          Right(Instruction.CompareSwap(dest, local, dataB, dataA, 8, dsAtomicReturnsValue(opcode), order = localOrder))
         case DsCmpstoreB32 | DsCmpstoreRtnB32 =>
-          Right(Instruction.CompareSwap(dest, local, dataA, dataB, 4, dsAtomicReturnsValue(opcode)))
+          Right(Instruction.CompareSwap(dest, local, dataA, dataB, 4, dsAtomicReturnsValue(opcode), order = localOrder))
         case DsCmpstoreB64 | DsCmpstoreRtnB64 =>
-          Right(Instruction.CompareSwap(dest, local, dataA, dataB, 8, dsAtomicReturnsValue(opcode)))
+          Right(Instruction.CompareSwap(dest, local, dataA, dataB, 8, dsAtomicReturnsValue(opcode), order = localOrder))
         case DsWriteB8 | DsStoreB8             => Right(Instruction.Store(dataA, local, 1, false))
         case DsWriteB16 | DsStoreB16           => Right(Instruction.Store(dataA, local, 2, false))
         case DsWriteB32 | DsStoreB32           => Right(Instruction.Store(dataA, local, 4, false))
@@ -4451,16 +4516,8 @@ private object VMCompiler {
     val returnValue =
       if (wide) (machine(EncodingField.TH) & 1L) != 0
       else machine.isSet(if (machine.contains(EncodingField.GLC)) EncodingField.GLC else EncodingField.SC0)
-    // GFX942 and GFX950 carry the scope in SC0 and SC1, whose agent and system scopes both set SC1
-    val coherent = target.isa match {
-      case ISA.CDNA3 | ISA.CDNA4 => machine.isSet(EncodingField.SC1)
-      case _                     => if (wide) machine(EncodingField.SCOPE) >= 2 else returnValue
-    }
-    // only GFX942 and later encode a scope in a store, so the others' monotonic atomic store is a plain store
-    val storeOrdering =
-      if (wide || target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4)
-        if (coherent) StoreOrdering.Device else StoreOrdering.Plain
-      else StoreOrdering.Relaxed
+    val sc0     = machine.contains(EncodingField.SC0) && machine.isSet(EncodingField.SC0)
+    val sc1     = machine.contains(EncodingField.SC1) && machine.isSet(EncodingField.SC1)
     val segment =
       if (machine.format == EncodingFormat.VSCRATCH || machine.format == EncodingFormat.FLAT_SCRATCH) 1L
       else if (machine.format == EncodingFormat.VGLOBAL) 2L
@@ -4470,6 +4527,7 @@ private object VMCompiler {
     val memoryOffset =
       if (segment == 0 && !wide) machine(EncodingField.OFFSET).toInt else machine.signed(EncodingField.OFFSET).toInt
     for {
+      scope         <- memoryScope(machine, target, atomic = machine.definition.mnemonic.raw.contains("atomic"))
       vectorAddress <- machine.vector(if (wide) EncodingField.VADDR else EncodingField.ADDR)
       dataRegister  <- machine.vector(if (wide) EncodingField.VSRC else EncodingField.DATA)
       scalarAddress <- machine.scalarOperand(EncodingField.SADDR, absentScalarOffset(target))
@@ -4494,15 +4552,27 @@ private object VMCompiler {
             NonEmpty[String],
             Nothing
           ](s"VMEM scalar address s[$scalarAddress:${scalarAddress + 1}] is not implemented")
+      scopeNamed = machine.contains(EncodingField.SCOPE) ||
+        ((target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4) && (sc0 || sc1))
+      coherent = returnValue || (scopeNamed && scope.reach > MemoryScope.Workgroup.reach)
       // Only global and flat loads honour the coherence of their cache policy.
-      ordered = coherent && segment != 1
-      bank    = if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
+      ordered    = coherent && segment != 1
+      storeOrder =
+        if (target.isa == ISA.CDNA3 || target.isa == ISA.CDNA4)
+          if (sc0 || sc1) MemoryOrder.strong(scope) else MemoryOrder.None
+        else if (wide)
+          if (machine(EncodingField.SCOPE) != 0 || returnValue) MemoryOrder.strong(scope) else MemoryOrder.None
+        else MemoryOrder.relaxed(MemoryScope.Device)
+      atomicOrder = MemoryOrder.strong(scope)
+      bank        = if (machine.isSet(EncodingField.ACC)) RegisterBank.Accumulator else RegisterBank.Vector
       operation <- machine.definition match {
         case GlobalInv =>
-          Right(if (machine(EncodingField.SCOPE) >= 2) Instruction.CacheInvalidate
-          else Instruction.CacheInvalidateLocal)
-        case GlobalWb                                    => Right(Instruction.Wait)
-        case GlobalWbinv                                 => Right(Instruction.CacheWritebackInvalidate)
+          Right(Instruction.CacheInvalidate(MemoryOrder.acquire(scope)))
+        case GlobalWb    => Right(Instruction.Wait)
+        case GlobalWbinv =>
+          Right(Instruction.CacheWritebackInvalidate(
+            MemoryOrder.fence(acquire = true, release = true, sequential = false, scope)
+          ))
         case GlobalLoadDwordAddtid | GlobalLoadAddtidB32 =>
           Right(Instruction.Load(
             destination,
@@ -4511,7 +4581,7 @@ private object VMCompiler {
             false,
             LoadPlacement.Full,
             bank,
-            ordered
+            if (ordered) MemoryOrder.strong(scope) else MemoryOrder.None
           ))
         case GlobalStoreDwordAddtid | GlobalStoreAddtidB32 =>
           Right(Instruction.Store(
@@ -4520,7 +4590,7 @@ private object VMCompiler {
             4,
             false,
             bank,
-            storeOrdering
+            storeOrder
           ))
         // LDS DMA: each lane's element lands from M0 plus the offset, at its index times the element's dwords
         case GlobalLoadLdsDword | ScratchLoadLdsDword => Right(Instruction.LoadLocal(address, 4, false, memoryOffset))
@@ -4542,17 +4612,36 @@ private object VMCompiler {
                 signed,
                 placement,
                 bank,
-                ordered && !signed && placement == LoadPlacement.Full
+                if (ordered && !signed && placement == LoadPlacement.Full) MemoryOrder.strong(scope)
+                else MemoryOrder.None
               ))
             case VectorMemoryAccess.Store(bytes, high) =>
-              Right(Instruction.Store(dataRegister, address, bytes, high, bank, storeOrdering))
+              Right(Instruction.Store(dataRegister, address, bytes, high, bank, storeOrder))
             case VectorMemoryAccess.Atomic(operation, bytes) =>
-              Right(Instruction.Atomic(operation, destination, address, dataRegister, bytes, returnValue, bank))
+              Right(Instruction.Atomic(
+                operation,
+                destination,
+                address,
+                dataRegister,
+                bytes,
+                returnValue,
+                bank,
+                atomicOrder
+              ))
             // the comparand follows the data
             case VectorMemoryAccess.CompareSwap(bytes) =>
               (dataRegister + bytes / 4).refine[VectorRegisterIndex]
                 .leftMap[NonEmpty[String]](_ => s"$other comparand exceeds the vector register bank")
-                .map(Instruction.CompareSwap(destination, address, dataRegister, _, bytes, returnValue, bank))
+                .map(Instruction.CompareSwap(
+                  destination,
+                  address,
+                  dataRegister,
+                  _,
+                  bytes,
+                  returnValue,
+                  bank,
+                  atomicOrder
+                ))
             case _ if bank == RegisterBank.Accumulator =>
               Left[
                 NonEmpty[String],
@@ -4567,7 +4656,15 @@ private object VMCompiler {
                 .map(comparand =>
                   Instruction.AtomicExtended(
                     operation,
-                    Instruction.CompareSwap(destination, address, dataRegister, comparand, bytes, returnValue)
+                    Instruction.CompareSwap(
+                      destination,
+                      address,
+                      dataRegister,
+                      comparand,
+                      bytes,
+                      returnValue,
+                      order = atomicOrder
+                    )
                   )
                 )
           }
@@ -4577,14 +4674,14 @@ private object VMCompiler {
 
   private def decodeBuffer(machine: InstructionDecoder.Decoded, target: Target): Either[NonEmpty[String], Instruction] =
     machine.definition match {
-      case BufferGl0Inv => Right(Instruction.CacheInvalidateLocal)
-      case BufferInv    =>
-        Right(
-          if (machine.contains(EncodingField.SC1) && machine.isSet(EncodingField.SC1)) Instruction.CacheInvalidate
-          else Instruction.CacheInvalidateLocal
-        )
+      case BufferGl0Inv =>
+        Right(Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Workgroup)))
+      case BufferInv =>
+        memoryScope(machine, target, atomic = false)
+          .map(scope => Instruction.CacheInvalidate(MemoryOrder.acquire(scope)))
       case BufferInvl2 | BufferWbinvl1 | BufferWbinvl1Vol | BufferWbinvl1Sc | BufferGl1Inv =>
-        Right(Instruction.CacheInvalidate)
+        memoryScope(machine, target, atomic = false)
+          .map(scope => Instruction.CacheInvalidate(MemoryOrder.acquire(scope)))
       // Wait already flushes staged host writes before execution continues.
       case BufferWbl2 => Right(Instruction.Wait)
       case _          => VMResourceDecoder.buffer(machine, target)

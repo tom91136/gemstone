@@ -44,8 +44,8 @@ private object Pipes {
           Instruction.VAddCarry | Instruction.VSubCarry | Instruction.VSubReverseCarry | Instruction.VShiftLeft64 |
           Instruction.VShiftLeftAdd64 | Instruction.VShiftRight64 | Instruction.VShiftRightArithmetic64) =>
       Some(Pipe.Alu)
-    case Instruction.SSetReg | Instruction.SGprIndexOff | Instruction.CacheInvalidate |
-        Instruction.CacheInvalidateLocal | Instruction.CacheWritebackInvalidate | Instruction.Hostcall | Instruction.Barrier |
+    case Instruction.SSetReg | Instruction.SGprIndexOff | _: Instruction.CacheInvalidate |
+        _: Instruction.CacheWritebackInvalidate | Instruction.Hostcall | Instruction.Barrier |
         Instruction.BarrierLeave | Instruction.Wait | Instruction.Sleep | Instruction.End |
         _: (Instruction.SLoad | Instruction.SMove | Instruction.SWriteExec | Instruction.SMoveRelative |
           Instruction.SMultiplyImmediate | Instruction.SMove64 | Instruction.SSetMode | Instruction.SGetMode |

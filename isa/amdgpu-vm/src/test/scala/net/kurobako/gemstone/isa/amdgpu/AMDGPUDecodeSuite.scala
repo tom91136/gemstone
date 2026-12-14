@@ -112,7 +112,11 @@ class AMDGPUDecodeSuite extends Suite {
       Target("gfx900")  -> Vec(0x00, 0x00, 0x88, 0xc0, 0x00, 0x00, 0x00, 0x00),
       Target("gfx1030") -> Vec(0x00, 0x00, 0x7c, 0xf4, 0x00, 0x00, 0x00, 0x00)
     ).foreach { case (target, bytes) =>
-      assertEquals(decoded(target, bytes*), Instruction.CacheInvalidate, clues(target, bytes))
+      assertEquals(
+        decoded(target, bytes*),
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Device)),
+        clues(target, bytes)
+      )
     }
     // LLVM gfx1030 and gfx1100: s_round_mode 0x1 writes MODE's FP_ROUND field.
     Vec(Target("gfx1030") -> Vec(0x01, 0x00, 0xa4, 0xbf), Target("gfx1100") -> Vec(0x01, 0x00, 0x91, 0xbf)).foreach {
@@ -130,19 +134,47 @@ class AMDGPUDecodeSuite extends Suite {
     val target = Target("gfx1036")
     assertEquals(
       decoded(target, 0x00, 0x80, 0xf0, 0xdc, 0x01, 0x02, 0x7d, 0x00),
-      Instruction.Atomic(AtomicOperation.IncrementWrap, 0, MemoryAddress.Global(1, None, 0), 2, 4, false)
+      Instruction.Atomic(
+        AtomicOperation.IncrementWrap,
+        0,
+        MemoryAddress.Global(1, None, 0),
+        2,
+        4,
+        false,
+        order = MemoryOrder.strong(MemoryScope.Device)
+      )
     )
     assertEquals(
       decoded(target, 0x00, 0x80, 0xf1, 0xdc, 0x02, 0x03, 0x7d, 0x01),
-      Instruction.Atomic(AtomicOperation.IncrementWrap, 1, MemoryAddress.Global(2, None, 0), 3, 4, true)
+      Instruction.Atomic(
+        AtomicOperation.IncrementWrap,
+        1,
+        MemoryAddress.Global(2, None, 0),
+        3,
+        4,
+        true,
+        order = MemoryOrder.strong(MemoryScope.Device)
+      )
     )
     assertEquals(
       decoded(target, 0x00, 0x80, 0x78, 0xdc, 0x17, 0x0d, 0x7d, 0x00),
-      Instruction.Store(13, MemoryAddress.Global(23, None, 0), 16, false, ordering = StoreOrdering.Relaxed)
+      Instruction.Store(
+        13,
+        MemoryAddress.Global(23, None, 0),
+        16,
+        false,
+        order = MemoryOrder.relaxed(MemoryScope.Device)
+      )
     )
     assertEquals(
       decoded(target, 0x00, 0x80, 0x70, 0xdc, 0x40, 0x09, 0x7d, 0x00),
-      Instruction.Store(9, MemoryAddress.Global(64, None, 0), 4, false, ordering = StoreOrdering.Relaxed)
+      Instruction.Store(
+        9,
+        MemoryAddress.Global(64, None, 0),
+        4,
+        false,
+        order = MemoryOrder.relaxed(MemoryScope.Device)
+      )
     )
   }
 

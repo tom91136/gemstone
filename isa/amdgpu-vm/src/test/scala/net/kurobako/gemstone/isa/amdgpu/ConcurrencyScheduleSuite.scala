@@ -224,8 +224,16 @@ class ConcurrencyScheduleSuite extends Suite {
     Instruction.VMove(4, InstructionSource.Constant(1L)),
     Instruction.Store(4, MemoryAddress.Global(2, None, 8), 4, false),
     Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Vm, 0, None))),
-    Instruction.Atomic(AtomicOperation.Add, 5, MemoryAddress.Global(2, None, 0), 4, 4, true),
-    Instruction.CacheInvalidate,
+    Instruction.Atomic(
+      AtomicOperation.Add,
+      5,
+      MemoryAddress.Global(2, None, 0),
+      4,
+      4,
+      true,
+      order = MemoryOrder.strong(MemoryScope.Device)
+    ),
+    Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Device)),
     Instruction.End
   )
 

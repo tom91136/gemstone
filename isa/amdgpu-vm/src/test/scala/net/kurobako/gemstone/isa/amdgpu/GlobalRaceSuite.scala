@@ -2,6 +2,7 @@ package net.kurobako.gemstone.isa.amdgpu
 
 import CodeKernels.*
 import VMIR.*
+import laneRuns.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.memory.*
@@ -12,8 +13,12 @@ import net.kurobako.gemstone.vm.LaunchGeometry.*
 
 class GlobalRaceSuite extends Suite {
 
-  private val data = 0x8000L
-  private val flag = 0x8100L
+  private val data         = 0x8000L
+  private val flag         = 0x8100L
+  private val globalOrder  = MemoryOrder.strong(MemoryScope.Device)
+  private val deviceFence  = MemoryOrder.acquire(MemoryScope.Device)
+  private val localFence   = MemoryOrder.acquire(MemoryScope.Workgroup)
+  private val deviceCommit = MemoryOrder.fence(acquire = true, release = true, sequential = false, MemoryScope.Device)
 
   private def waitStores: Vec[Instruction] = Vec(Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Vm, 0, None))))
 
@@ -23,7 +28,7 @@ class GlobalRaceSuite extends Suite {
 
   private def waitLds: Vec[Instruction] = Vec(Instruction.WaitCounts(Vec(WaitCount(WaitCounter.Lgkm, 0, None))))
 
-  private val invalidate: Vec[Instruction] = Vec(Instruction.CacheInvalidate)
+  private val invalidate: Vec[Instruction] = Vec(Instruction.CacheInvalidate(deviceFence))
 
   private def global(register: VectorRegisterIndex, offset: Int = 0) = MemoryAddress.Global(register, None, offset)
 
@@ -36,7 +41,7 @@ class GlobalRaceSuite extends Suite {
       Instruction.VMove64(0, InstructionSource.Constant(data)),
       Instruction.VMove64(2, InstructionSource.Constant(flag)),
       Instruction.VMove(4, InstructionSource.Constant(1L)),
-      Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+      Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true, order = globalOrder),
       Instruction.VBinary(
         VectorBinaryOperation.MultiplyLowU32,
         6,
@@ -53,7 +58,9 @@ class GlobalRaceSuite extends Suite {
       ),
       Instruction.VMove(7, InstructionSource.Constant(7L)),
       lastBlockStore
-    ) ++ release ++ Vec[Instruction](Instruction.Atomic(AtomicOperation.Add, 9, global(2, 4), 4, 4, true)) ++
+    ) ++ release ++ Vec[Instruction](
+      Instruction.Atomic(AtomicOperation.Add, 9, global(2, 4), 4, 4, true, order = globalOrder)
+    ) ++
       acquire ++ Vec[Instruction](
         Instruction.VMove64(10, InstructionSource.Constant(data)),
         lastBlockLoad,
@@ -67,23 +74,23 @@ class GlobalRaceSuite extends Suite {
   private def published(
       release: Vec[Instruction],
       acquire: Vec[Instruction],
-      flagStore: StoreOrdering = StoreOrdering.Plain
+      flagOrder: Int = MemoryOrder.None
   ): Vec[Instruction] =
     Vec[Instruction](
       Instruction.VMove64(0, InstructionSource.Constant(data)),
       Instruction.VMove64(2, InstructionSource.Constant(flag)),
       Instruction.VMove(4, InstructionSource.Constant(42L)),
-      Instruction.Load(5, global(2), 4, false, LoadPlacement.Full, coherent = true)
+      Instruction.Load(5, global(2), 4, false, LoadPlacement.Full, order = globalOrder)
     ) ++ acquire ++ Vec[Instruction](dataLoad, dataStore) ++ release ++ Vec[Instruction](
-      Instruction.Store(4, global(2), 4, false, ordering = flagStore),
+      Instruction.Store(4, global(2), 4, false, order = flagOrder),
       Instruction.End
     )
 
   private val counters: Vec[Instruction] = Vec(
     Instruction.VMove64(2, InstructionSource.Constant(flag)),
     Instruction.VMove(4, InstructionSource.Constant(1L)),
-    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
-    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, false),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true, order = globalOrder),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, false, order = globalOrder),
     Instruction.End
   )
 
@@ -94,10 +101,31 @@ class GlobalRaceSuite extends Suite {
     Instruction.End
   )
 
-  private def run(operations: Vec[Instruction], groups: Int, races: Option[RaceMonitor]): Either[Fault, Unit] = {
+  private def atomicOf(target: Target, code: Int*): Instruction.Atomic =
+    program(target, octets(code*)).collectFirst { case atomic: Instruction.Atomic => atomic }.get
+      .copy(address = MemoryAddress.Global(0, Some(2), 0))
+
+  private def publishedAtomic(counter: Instruction.Atomic): Vec[Instruction] = Vec[Instruction](
+    Instruction.VMove64(0, InstructionSource.Constant(0L)),
+    Instruction.SMove64(2, InstructionSource.Constant(flag)),
+    Instruction.VMove64(10, InstructionSource.Constant(data)),
+    Instruction.VMove(4, InstructionSource.Constant(1L)),
+    Instruction.VMove(12, InstructionSource.Constant(42L)),
+    Instruction.Load(5, MemoryAddress.Global(0, Some(2), 0), 4, false, LoadPlacement.Full, order = globalOrder),
+    Instruction.CacheInvalidate(deviceFence),
+    Instruction.Load(8, global(10), 4, false, LoadPlacement.Full),
+    Instruction.Store(12, global(10), 4, false)
+  ) ++ waitStores :+ counter :+ Instruction.End
+
+  private def run(
+      operations: Vec[Instruction],
+      groups: Int,
+      races: Option[RaceMonitor],
+      target: Target = Target("gfx900")
+  ): Either[Fault, Unit] = {
     val memory = RegionMemory()
     memory.allocate(AllocationId(1), 512, GuestAddress(data))
-    val kernel = irKernel(operations, codeKernel(groupSegmentSize = 64))
+    val kernel = irKernel(operations, codeKernel(target = target, groupSegmentSize = 64))
     val task   = KernelTask.validated(
       "race_kernel",
       Dimensions(1, 1, 1),
@@ -160,7 +188,7 @@ class GlobalRaceSuite extends Suite {
   }
 
   test("a flag acquired through an invalidate of caches the workgroup shares leaves the data racing") {
-    val operations = published(waitStores, Vec(Instruction.CacheInvalidateLocal))
+    val operations = published(waitStores, Vec(Instruction.CacheInvalidate(localFence)))
     val checked    = monitor()
     assertEquals(run(operations, 2, Some(checked)), Right(()))
     val store = operations.indexOf(dataStore) * 4L
@@ -181,7 +209,7 @@ class GlobalRaceSuite extends Suite {
   }
 
   test("an atomic and a plain access of one address from different workgroups report a race") {
-    val atomic     = Instruction.Atomic(AtomicOperation.Add, 5, global(0), 4, 4, true)
+    val atomic     = Instruction.Atomic(AtomicOperation.Add, 5, global(0), 4, 4, true, order = globalOrder)
     val plain      = Instruction.Store(4, global(0), 4, false)
     val operations = Vec[Instruction](
       Instruction.VMove64(0, InstructionSource.Constant(data)),
@@ -217,11 +245,11 @@ class GlobalRaceSuite extends Suite {
   }
 
   // global_store_dwordx4, s_waitcnt vmcnt(0), then a global_load_dwordx4 glc spin: rocPRIM's look-back on gfx906
-  private def lookback(ordering: StoreOrdering, coherent: Boolean): Vec[Instruction] = Vec[Instruction](
+  private def lookback(storeOrder: Int, coherent: Boolean): Vec[Instruction] = Vec[Instruction](
     Instruction.VMove64(0, InstructionSource.Constant(data)),
     Instruction.VMove64(2, InstructionSource.Constant(flag)),
     Instruction.VMove(4, InstructionSource.Constant(1L)),
-    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true, order = globalOrder),
     Instruction.VBinary(
       VectorBinaryOperation.MultiplyLowU32,
       6,
@@ -258,9 +286,16 @@ class GlobalRaceSuite extends Suite {
       InstructionSource.VectorRegister(8),
       false
     ),
-    Instruction.Store(4, global(0), 4, false, ordering = ordering)
+    Instruction.Store(4, global(0), 4, false, order = storeOrder)
   ) ++ waitStores ++ Vec[Instruction](
-    Instruction.Load(12, global(10), 4, false, LoadPlacement.Full, coherent = coherent),
+    Instruction.Load(
+      12,
+      global(10),
+      4,
+      false,
+      LoadPlacement.Full,
+      order = if (coherent) globalOrder else MemoryOrder.None
+    ),
     Instruction.End
   )
 
@@ -268,7 +303,7 @@ class GlobalRaceSuite extends Suite {
     Instruction.VMove64(0, InstructionSource.Constant(data)),
     Instruction.VMove64(2, InstructionSource.Constant(flag)),
     Instruction.VMove(4, InstructionSource.Constant(1L)),
-    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+    Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true, order = globalOrder),
     Instruction.VBinary(
       VectorBinaryOperation.MultiplyLowU32,
       6,
@@ -305,7 +340,7 @@ class GlobalRaceSuite extends Suite {
       InstructionSource.VectorRegister(8),
       false
     ),
-    Instruction.Store(4, global(0), 4, false, ordering = StoreOrdering.Relaxed)
+    Instruction.Store(4, global(0), 4, false, order = MemoryOrder.relaxed(MemoryScope.Device))
   ) ++ waitStores ++ barrier ++ Vec[Instruction](
     Instruction.Load(12, global(10), 4, false, LoadPlacement.Full),
     Instruction.End
@@ -328,31 +363,31 @@ class GlobalRaceSuite extends Suite {
 
   test("a store with no scope bits read by a glc load in another workgroup reports nothing") {
     val checked = monitor()
-    assertEquals(run(lookback(StoreOrdering.Relaxed, coherent = true), 2, Some(checked)), Right(()))
+    assertEquals(run(lookback(MemoryOrder.relaxed(MemoryScope.Device), coherent = true), 2, Some(checked)), Right(()))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
   test("a store with device scope bits read by a coherent load in another workgroup reports nothing") {
     val checked = monitor()
-    assertEquals(run(lookback(StoreOrdering.Device, coherent = true), 2, Some(checked)), Right(()))
+    assertEquals(run(lookback(globalOrder, coherent = true), 2, Some(checked)), Right(()))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
   test("a store with no scope bits read by a plain load in another workgroup reports a race") {
     val checked = monitor()
-    assertEquals(run(lookback(StoreOrdering.Relaxed, coherent = false), 2, Some(checked)), Right(()))
+    assertEquals(run(lookback(MemoryOrder.relaxed(MemoryScope.Device), coherent = false), 2, Some(checked)), Right(()))
     assert(checked.detected > 0L, "no race was reported")
   }
 
   test("a store with device scope bits read by a plain load in another workgroup reports a race") {
     val checked = monitor()
-    assertEquals(run(lookback(StoreOrdering.Device, coherent = false), 2, Some(checked)), Right(()))
+    assertEquals(run(lookback(globalOrder, coherent = false), 2, Some(checked)), Right(()))
     assert(checked.detected > 0L, "no race was reported")
   }
 
   test("a plain store read by a glc load in another workgroup reports a race where the target has scope bits") {
     val checked = monitor()
-    assertEquals(run(lookback(StoreOrdering.Plain, coherent = true), 2, Some(checked)), Right(()))
+    assertEquals(run(lookback(MemoryOrder.None, coherent = true), 2, Some(checked)), Right(()))
     assert(checked.detected > 0L, "no race was reported")
   }
 
@@ -361,7 +396,7 @@ class GlobalRaceSuite extends Suite {
     val stores  = Vec[Instruction](
       Instruction.VMove64(0, InstructionSource.Constant(data)),
       Instruction.VMove(4, InstructionSource.Constant(1L)),
-      Instruction.Store(4, global(0), 4, false, ordering = StoreOrdering.Relaxed),
+      Instruction.Store(4, global(0), 4, false, order = MemoryOrder.relaxed(MemoryScope.Device)),
       Instruction.End
     )
     assertEquals(run(stores, 2, Some(checked)), Right(()))
@@ -369,12 +404,43 @@ class GlobalRaceSuite extends Suite {
   }
 
   test("a flag stored with no scope bits and read by a glc load does not order the data behind it") {
-    val operations = published(waitLds, Vec.empty, StoreOrdering.Relaxed)
+    val operations = published(waitLds, Vec.empty, MemoryOrder.relaxed(MemoryScope.Device))
     val checked    = monitor()
     assertEquals(run(operations, 2, Some(checked)), Right(()))
     val store = operations.indexOf(dataStore) * 4L
     val load  = operations.indexOf(dataLoad) * 4L
     assert(names(checked, store, load), s"no report names $store and $load: ${checked.reports.map(_.describe)}")
+  }
+
+  for (
+    (target, workgroup, agent) <- Seq(
+      (
+        Target("gfx942"),
+        Vec(0x00, 0x80, 0x08, 0xdd, 0x05, 0x04, 0x02, 0x00),
+        Vec(0x00, 0x80, 0x08, 0xdf, 0x05, 0x04, 0x02, 0x00)
+      ),
+      (
+        Target("gfx1201"),
+        Vec(0x02, 0x40, 0x0d, 0xee, 0x00, 0x04, 0x00, 0x02, 0x05, 0x00, 0x00, 0x00),
+        Vec(0x02, 0x40, 0x0d, 0xee, 0x00, 0x08, 0x00, 0x02, 0x05, 0x00, 0x00, 0x00)
+      )
+    )
+  ) {
+    test(s"$target a workgroup-scope atomic does not order the data of another workgroup") {
+      val operations = publishedAtomic(atomicOf(target, workgroup*))
+      val checked    = monitor()
+      assertEquals(run(operations, 2, Some(checked), target), Right(()))
+      assert(checked.detected > 0L, checked.reports.map(_.describe).toString)
+    }
+
+    test(s"$target an agent-scope atomic orders the data of another workgroup") {
+      val counter    = atomicOf(target, agent*)
+      val operations = publishedAtomic(counter)
+      val checked    = monitor()
+      assertEquals(MemoryOrder.scope(counter.order), MemoryScope.Device)
+      assertEquals(run(operations, 2, Some(checked), target), Right(()))
+      assertEquals(checked.reports.map(_.describe), Vector.empty)
+    }
   }
 
   private def add(
@@ -410,7 +476,7 @@ class GlobalRaceSuite extends Suite {
       Instruction.VMove64(0, InstructionSource.Constant(data)),
       Instruction.VMove64(2, InstructionSource.Constant(flag)),
       Instruction.VMove(4, InstructionSource.Constant(1L)),
-      Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true),
+      Instruction.Atomic(AtomicOperation.Add, 5, global(2), 4, 4, true, order = globalOrder),
       scaled(6, 5, 64L),
       Instruction.VBinary(
         VectorBinaryOperation.Xor32,
@@ -432,9 +498,16 @@ class GlobalRaceSuite extends Suite {
       add(24, 24, 8),
       tileLoad
     ) ++ (if (writes) Vec[Instruction](ownStore) else Vec.empty[Instruction]) ++ Vec[Instruction](
-      Instruction.Store(4, global(10), 4, false, ordering = StoreOrdering.Relaxed)
+      Instruction.Store(4, global(10), 4, false, order = MemoryOrder.relaxed(MemoryScope.Device))
     ) ++ observe.fold(Vec.empty[Instruction])(coherent =>
-      Vec[Instruction](Instruction.Load(21, global(12), 4, false, LoadPlacement.Full, coherent = coherent))
+      Vec[Instruction](Instruction.Load(
+        21,
+        global(12),
+        4,
+        false,
+        LoadPlacement.Full,
+        order = if (coherent) globalOrder else MemoryOrder.None
+      ))
     ) ++ other.fold(Vec.empty[Instruction])(store => Vec[Instruction](if (store) otherStore else otherLoad)) ++
       Vec[Instruction](
         overwrite,
@@ -493,7 +566,10 @@ class GlobalRaceSuite extends Suite {
 
   test("a flag released after a store wait and acquired through a writeback invalidate orders the data") {
     val checked = monitor()
-    assertEquals(run(published(waitStores, Vec(Instruction.CacheWritebackInvalidate)), 2, Some(checked)), Right(()))
+    assertEquals(
+      run(published(waitStores, Vec(Instruction.CacheWritebackInvalidate(deviceCommit))), 2, Some(checked)),
+      Right(())
+    )
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
@@ -509,7 +585,7 @@ class GlobalRaceSuite extends Suite {
   test(
     "a relaxed flag released after a store wait and read by a coherent load with a wait but no invalidate reports a race"
   ) {
-    val operations = published(waitStores, waitStores, StoreOrdering.Relaxed)
+    val operations = published(waitStores, waitStores, MemoryOrder.relaxed(MemoryScope.Device))
     val checked    = monitor()
     assertEquals(run(operations, 2, Some(checked)), Right(()))
     val store = operations.indexOf(dataStore) * 4L

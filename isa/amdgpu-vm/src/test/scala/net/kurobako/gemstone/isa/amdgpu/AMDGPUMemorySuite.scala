@@ -25,7 +25,7 @@ class AMDGPUMemorySuite extends Suite {
         "cache invalidation with scope flags",
         Target("gfx942"),
         Vec(0, 0xc0, 0xa4, 0xe0, 0, 0, 0, 0),
-        Instruction.CacheInvalidate
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.System))
       ),
       ("cache writeback with scope flags", Target("gfx942"), Vec(0, 0xc0, 0xa0, 0xe0, 0, 0, 0, 0), Instruction.Wait),
       // llvm-mc buffer_inv sc1, buffer_inv sc0, buffer_gl0_inv, buffer_gl1_inv.
@@ -33,66 +33,97 @@ class AMDGPUMemorySuite extends Suite {
         "an invalidate with the device scope flag",
         Target("gfx942"),
         Vec(0, 0x80, 0xa4, 0xe0, 0, 0, 0, 0),
-        Instruction.CacheInvalidate
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Device))
       ),
       (
         "an invalidate with the workgroup scope flag",
         Target("gfx942"),
         Vec(0, 0x40, 0xa4, 0xe0, 0, 0, 0, 0),
-        Instruction.CacheInvalidateLocal
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Workgroup))
       ),
       (
         "a GL0 invalidate",
         Target("gfx1030"),
         Vec(0, 0, 0xc4, 0xe1, 0, 0, 0, 0),
-        Instruction.CacheInvalidateLocal
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Workgroup))
       ),
-      ("a GL1 invalidate", Target("gfx1030"), Vec(0, 0, 0xc8, 0xe1, 0, 0, 0, 0), Instruction.CacheInvalidate),
+      (
+        "a GL1 invalidate",
+        Target("gfx1030"),
+        Vec(0, 0, 0xc8, 0xe1, 0, 0, 0, 0),
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Device))
+      ),
       // llvm-mc global_inv scope:SCOPE_SE and global_inv scope:SCOPE_DEV.
       (
         "a global invalidate at shader engine scope",
         Target("gfx1200"),
         Vec(0x7c, 0xc0, 0x0a, 0xee, 0, 0, 0x04, 0, 0, 0, 0, 0),
-        Instruction.CacheInvalidateLocal
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Workgroup))
       ),
       (
         "a global invalidate at device scope",
         Target("gfx1200"),
         Vec(0x7c, 0xc0, 0x0a, 0xee, 0, 0, 0x08, 0, 0, 0, 0, 0),
-        Instruction.CacheInvalidate
+        Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.Device))
       ),
       // llvm-mc global_store_dword v[2:3], v1, off on gfx906, which has no scope bits in a store.
       (
         "a global store of a target with no scope bits",
         Target("gfx906"),
         Vec(0x00, 0x80, 0x70, 0xdc, 0x02, 0x01, 0x7f, 0x00),
-        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, ordering = StoreOrdering.Relaxed)
+        Instruction.Store(
+          1,
+          MemoryAddress.Global(2, None, 0),
+          4,
+          false,
+          order = MemoryOrder.relaxed(MemoryScope.Device)
+        )
       ),
       // llvm-mc global_store_dword v[2:3], v1, off sc1 and sc0 on gfx942.
       (
         "a global store with the device scope flag",
         Target("gfx942"),
         Vec(0x00, 0x80, 0x70, 0xde, 0x02, 0x01, 0x7f, 0x00),
-        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, ordering = StoreOrdering.Device)
+        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, order = MemoryOrder.strong(MemoryScope.Device))
       ),
       (
         "a global store with the workgroup scope flag",
         Target("gfx942"),
         Vec(0x00, 0x80, 0x71, 0xdc, 0x02, 0x01, 0x7f, 0x00),
-        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false)
+        Instruction.Store(
+          1,
+          MemoryAddress.Global(2, None, 0),
+          4,
+          false,
+          order = MemoryOrder.strong(MemoryScope.Workgroup)
+        )
       ),
       // llvm-mc global_load_dword v4, v[2:3], off sc1 and sc0 on gfx942.
       (
         "a global load with the device scope flag",
         Target("gfx942"),
         Vec(0x00, 0x80, 0x50, 0xde, 0x02, 0x00, 0x7f, 0x04),
-        Instruction.Load(4, MemoryAddress.Global(2, None, 0), 4, false, LoadPlacement.Full, coherent = true)
+        Instruction.Load(
+          4,
+          MemoryAddress.Global(2, None, 0),
+          4,
+          false,
+          LoadPlacement.Full,
+          order = MemoryOrder.strong(MemoryScope.Device)
+        )
       ),
       (
         "a global load with the workgroup scope flag",
         Target("gfx942"),
         Vec(0x00, 0x80, 0x51, 0xdc, 0x02, 0x00, 0x7f, 0x04),
-        Instruction.Load(4, MemoryAddress.Global(2, None, 0), 4, false, LoadPlacement.Full)
+        Instruction.Load(
+          4,
+          MemoryAddress.Global(2, None, 0),
+          4,
+          false,
+          LoadPlacement.Full,
+          order = MemoryOrder.strong(MemoryScope.Workgroup)
+        )
       ),
       // llvm-mc global_store_b32 v[2:3], v1, off and the same with scope:SCOPE_DEV on gfx1200.
       (
@@ -105,7 +136,7 @@ class AMDGPUMemorySuite extends Suite {
         "a global store with device scope at the wide encoding",
         Target("gfx1200"),
         Vec(0x7c, 0x80, 0x06, 0xee, 0x00, 0x00, 0x88, 0x00, 0x02, 0x00, 0x00, 0x00),
-        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, ordering = StoreOrdering.Device)
+        Instruction.Store(1, MemoryAddress.Global(2, None, 0), 4, false, order = MemoryOrder.strong(MemoryScope.Device))
       ),
       (
         "MUBUF byte store",
@@ -368,11 +399,25 @@ class AMDGPUMemorySuite extends Suite {
     }
     assertEquals(
       VMCompiler.decodeInstruction(Vec(0xff, 0x0f, 0x70, 0xdc, 0, 6, 0, 0).map(_.toByte), Target("gfx90a")),
-      Right(Instruction.Store(6, MemoryAddress.Flat(0, 4095), 4, false, ordering = StoreOrdering.Relaxed))
+      Right(Instruction.Store(
+        6,
+        MemoryAddress.Flat(0, 4095),
+        4,
+        false,
+        order = MemoryOrder.relaxed(MemoryScope.Device)
+      ))
     )
     assertEquals(
       VMCompiler.decodeInstruction(Vec(0xff, 0x0f, 0x09, 0xdd, 0, 6, 0, 2).map(_.toByte), Target("gfx90a")),
-      Right(Instruction.Atomic(AtomicOperation.Add, 2, MemoryAddress.Flat(0, 4095), 6, 4, true))
+      Right(Instruction.Atomic(
+        AtomicOperation.Add,
+        2,
+        MemoryAddress.Flat(0, 4095),
+        6,
+        4,
+        true,
+        order = MemoryOrder.strong(MemoryScope.Device)
+      ))
     )
   }
 
@@ -424,9 +469,11 @@ class AMDGPUMemorySuite extends Suite {
     val trailer = Vec[Byte](0, 0, 12, 0, 0, 0, 0, 0)
     for (
       (opcode, expected) <- Seq(
-        43 -> Instruction.CacheInvalidate,
+        43 -> Instruction.CacheInvalidate(MemoryOrder.acquire(MemoryScope.System)),
         44 -> Instruction.Wait,
-        79 -> Instruction.CacheWritebackInvalidate
+        79 -> Instruction.CacheWritebackInvalidate(
+          MemoryOrder.fence(acquire = true, release = true, sequential = false, MemoryScope.System)
+        )
       )
     ) {
       val word  = 0xee00007cL | (opcode.toLong << 14)
@@ -554,15 +601,28 @@ class AMDGPUMemorySuite extends Suite {
     }
     assertEquals(
       VMCompiler.decodeInstruction(Vec[Byte](0x10, 0x40, 0x52, 0xdc.toByte, 0, 0, 0x7c, 2), Target("gfx1100")),
-      Right(Instruction.Load(2, MemoryAddress.Global(0, None, 16), 4, false, LoadPlacement.Full, coherent = true))
+      Right(Instruction.Load(
+        2,
+        MemoryAddress.Global(0, None, 16),
+        4,
+        false,
+        LoadPlacement.Full,
+        order = MemoryOrder.strong(MemoryScope.Device)
+      ))
     )
     assertEquals(
       VMCompiler.decodeInstruction(Vec[Byte](0x10, 0, 0x6a, 0xdc.toByte, 0, 2, 0x7c, 0), Target("gfx1100")),
-      Right(Instruction.Store(2, MemoryAddress.Global(0, None, 16), 4, false, ordering = StoreOrdering.Relaxed))
+      Right(Instruction.Store(
+        2,
+        MemoryAddress.Global(0, None, 16),
+        4,
+        false,
+        order = MemoryOrder.relaxed(MemoryScope.Device)
+      ))
     )
     assertEquals(
       VMCompiler.decodeInstruction(Vec[Byte](0x10, 0, 0x68, 0xdc.toByte, 0, 2, 0x7c, 0), Target("gfx1100")),
-      Right(Instruction.Store(2, MemoryAddress.Flat(0, 16), 4, false, ordering = StoreOrdering.Relaxed))
+      Right(Instruction.Store(2, MemoryAddress.Flat(0, 16), 4, false, order = MemoryOrder.relaxed(MemoryScope.Device)))
     )
   }
 

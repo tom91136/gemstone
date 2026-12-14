@@ -963,9 +963,18 @@ class ExecutionOperandSuite extends Suite {
       )
     ) {
       val address = if (global) globalAddress else flatAddress
+      val scope   = if (target == Target("gfx1100")) MemoryScope.Device else MemoryScope.Workgroup
       assertEquals(
         VMCompiler.decodeInstruction(bytes.map(_.toByte), target),
-        Right(Instruction.Atomic(AtomicOperation.IncrementWrap, 4, address, 2, width, true))
+        Right(Instruction.Atomic(
+          AtomicOperation.IncrementWrap,
+          4,
+          address,
+          2,
+          width,
+          true,
+          order = MemoryOrder.strong(scope)
+        ))
       )
     }
   }

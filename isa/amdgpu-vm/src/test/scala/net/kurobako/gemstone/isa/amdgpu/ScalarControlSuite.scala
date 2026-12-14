@@ -103,7 +103,18 @@ class ScalarControlSuite extends Suite {
         super.invalidateHostReads()
       }
     }
-    assertEquals(runIR(Vec(Instruction.CacheWritebackInvalidate, Instruction.End), Recording()), Right(()))
+    assertEquals(
+      runIR(
+        Vec(
+          Instruction.CacheWritebackInvalidate(
+            MemoryOrder.fence(acquire = true, release = true, sequential = false, MemoryScope.Device)
+          ),
+          Instruction.End
+        ),
+        Recording()
+      ),
+      Right(())
+    )
     assertEquals(Vec.from(events), Vec("flush", "invalidate", "flush"))
   }
 }
