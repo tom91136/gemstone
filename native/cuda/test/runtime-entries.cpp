@@ -1,4 +1,3 @@
-// Native checks for the CUDA runtime entry points the shim implements on top of the driver.
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -272,6 +271,15 @@ TEST_CASE("array copies round trip through the channel descriptor") {
           == cudaSuccess);
   REQUIRE(read == host);
 
+  cudaArray_t oneDimensional = nullptr;
+  REQUIRE(cudaMallocArray(&oneDimensional, &desc, 4, 0) == cudaSuccess);
+  REQUIRE(oneDimensional != nullptr);
+  REQUIRE(cudaFreeArray(oneDimensional) == cudaSuccess);
+  cudaArray_t zero = nullptr;
+  REQUIRE(cudaMallocArray(&zero, &desc, 0, 4) == cudaErrorInvalidValue);
+  REQUIRE(zero == nullptr);
+  REQUIRE(cudaMalloc3DArray(&zero, &desc, make_cudaExtent(0, 4, 1)) == cudaErrorInvalidValue);
+
   std::fill(host.begin(), host.end(), 2.5F);
   REQUIRE(cudaMemcpyToArray(array, 0, 0, host.data(), width * sizeof(float), cudaMemcpyHostToDevice) == cudaSuccess);
   std::fill(read.begin(), read.end(), 0);
@@ -336,6 +344,7 @@ TEST_CASE("array to array copies keep the rows") {
       cudaMemcpy2DFromArray(read.data(), width * sizeof(float), destination, 0, 0, width * sizeof(float), height, cudaMemcpyDeviceToHost)
       == cudaSuccess);
   REQUIRE(read == host);
+  REQUIRE(cudaMemcpy2DFromArray(read.data(), 0, destination, 0, 0, width * sizeof(float), 1, cudaMemcpyDeviceToHost) == cudaSuccess);
   REQUIRE(cudaFreeArray(source) == cudaSuccess);
   REQUIRE(cudaFreeArray(destination) == cudaSuccess);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
@@ -359,5 +368,160 @@ TEST_CASE("prefetch reaches the managed range") {
   REQUIRE(cudaMemPrefetchAsync(plain, 4096, device, 0, nullptr) == cudaErrorInvalidValue);
   REQUIRE(cudaFree(plain) == cudaSuccess);
   REQUIRE(cudaFree(managed) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("3D copies scale array positions and extents by the element size") {
+  auto *const context = createContext();
+  constexpr size_t width = 8;
+  constexpr size_t height = 4;
+  for (const unsigned channels : {1U, 4U}) {
+    const cudaChannelFormatDesc desc =
+        channels == 1 ? cudaCreateChannelDesc<float>() : cudaCreateChannelDesc(32, 32, 32, 32, cudaChannelFormatKindFloat);
+    const size_t element = size_t{4} * channels;
+    cudaArray_t source = nullptr;
+    cudaArray_t destination = nullptr;
+    REQUIRE(cudaMallocArray(&source, &desc, width, height) == cudaSuccess);
+    REQUIRE(cudaMallocArray(&destination, &desc, width, height) == cudaSuccess);
+    std::vector<unsigned char> image(width * height * element);
+    for (size_t i = 0; i < image.size(); ++i)
+      image[i] = static_cast<unsigned char>(i + 1);
+    REQUIRE(cudaMemcpy2DToArray(source, 0, 0, image.data(), width * element, width * element, height, cudaMemcpyHostToDevice)
+            == cudaSuccess);
+
+    std::vector<unsigned char> host(width * height * element);
+    for (size_t i = 0; i < host.size(); ++i)
+      host[i] = static_cast<unsigned char>((i * 7) + 3);
+    cudaMemcpy3DParms copy{};
+    copy.extent = make_cudaExtent(3, 2, 1);
+    copy.kind = cudaMemcpyHostToDevice;
+    copy.srcPos = make_cudaPos(2, 0, 0);
+    copy.dstPos = make_cudaPos(2, 1, 0);
+    copy.srcPtr = make_cudaPitchedPtr(host.data(), width * element, width, height);
+    copy.dstArray = destination;
+    REQUIRE(cudaMemcpy3D(&copy) == cudaSuccess);
+    std::vector<unsigned char> read(width * height * element, 0);
+    REQUIRE(cudaMemcpy2DFromArray(read.data(), width * element, destination, 0, 0, width * element, height, cudaMemcpyDeviceToHost)
+            == cudaSuccess);
+    for (size_t row = 0; row < 2; ++row)
+      for (size_t column = 0; column < 3; ++column)
+        for (size_t byte = 0; byte < element; ++byte)
+          REQUIRE(read[((((1 + row) * width) + 2 + column) * element) + byte] == host[(((row * width) + 2 + column) * element) + byte]);
+    for (size_t byte = 0; byte < element; ++byte)
+      REQUIRE(read[(((1 * width) + 5) * element) + byte] == 0);
+
+    host.assign(width * height * element, 0);
+    copy = {};
+    copy.extent = make_cudaExtent(3, 2, 1);
+    copy.kind = cudaMemcpyDeviceToHost;
+    copy.srcArray = source;
+    copy.srcPos = make_cudaPos(1, 1, 0);
+    copy.dstPtr = make_cudaPitchedPtr(host.data(), width * element, width, height);
+    copy.dstPos = make_cudaPos(2, 0, 0);
+    REQUIRE(cudaMemcpy3D(&copy) == cudaSuccess);
+    for (size_t row = 0; row < 2; ++row)
+      for (size_t column = 0; column < 3; ++column)
+        for (size_t byte = 0; byte < element; ++byte)
+          REQUIRE(host[(((row * width) + 2 + column) * element) + byte] == image[((((1 + row) * width) + 1 + column) * element) + byte]);
+
+    read.assign(width * height * element, 0);
+    copy = {};
+    copy.extent = make_cudaExtent(3, 2, 1);
+    copy.kind = cudaMemcpyDeviceToDevice;
+    copy.srcArray = source;
+    copy.srcPos = make_cudaPos(1, 0, 0);
+    copy.dstArray = destination;
+    copy.dstPos = make_cudaPos(0, 2, 0);
+    REQUIRE(cudaMemcpy3D(&copy) == cudaSuccess);
+    REQUIRE(cudaMemcpy2DFromArray(read.data(), width * element, destination, 0, 0, width * element, height, cudaMemcpyDeviceToHost)
+            == cudaSuccess);
+    for (size_t row = 0; row < 2; ++row)
+      for (size_t column = 0; column < 3; ++column)
+        for (size_t byte = 0; byte < element; ++byte)
+          REQUIRE(read[((((2 + row) * width) + column) * element) + byte] == image[(((row * width) + 1 + column) * element) + byte]);
+    REQUIRE(cudaFreeArray(source) == cudaSuccess);
+    REQUIRE(cudaFreeArray(destination) == cudaSuccess);
+  }
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("cudaMemcpyToArray continues in the next row") {
+  auto *const context = createContext();
+  constexpr size_t width = 8;
+  constexpr size_t height = 3;
+  const cudaChannelFormatDesc desc = cudaCreateChannelDesc<float>();
+  cudaArray_t array = nullptr;
+  REQUIRE(cudaMallocArray(&array, &desc, width, height) == cudaSuccess);
+  std::vector<float> whole(width * height);
+  for (size_t i = 0; i < whole.size(); ++i)
+    whole[i] = static_cast<float>(i + 1);
+  REQUIRE(cudaMemcpyToArray(array, 0, 0, whole.data(), whole.size() * sizeof(float), cudaMemcpyHostToDevice) == cudaSuccess);
+  std::vector<float> read(width * height, -1.0F);
+  REQUIRE(cudaMemcpy2DFromArray(read.data(), width * sizeof(float), array, 0, 0, width * sizeof(float), height, cudaMemcpyDeviceToHost)
+          == cudaSuccess);
+  REQUIRE(read == whole);
+
+  std::vector<float> inside(width * height);
+  for (size_t i = 0; i < inside.size(); ++i)
+    inside[i] = static_cast<float>(100 + i);
+  REQUIRE(cudaMemcpyToArray(array, 2 * sizeof(float), 1, inside.data(), 10 * sizeof(float), cudaMemcpyHostToDevice) == cudaSuccess);
+  REQUIRE(cudaMemcpy2DFromArray(read.data(), width * sizeof(float), array, 0, 0, width * sizeof(float), height, cudaMemcpyDeviceToHost)
+          == cudaSuccess);
+  const std::vector<float> expected{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 21, 22, 23, 24};
+  REQUIRE(read == expected);
+  REQUIRE(cudaFreeArray(array) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("2D copies refuse a pitch below the width") {
+  auto *const context = createContext();
+  void *pitched = nullptr;
+  size_t pitch = 0;
+  REQUIRE(cudaMallocPitch(&pitched, &pitch, 64, 8) == cudaSuccess);
+  REQUIRE(cudaMemcpy2D(pitched, pitch - 1, pitched, pitch, pitch, 2, cudaMemcpyDeviceToDevice) == cudaErrorInvalidPitchValue);
+  REQUIRE(cudaMemcpy2D(pitched, pitch, pitched, pitch - 1, pitch, 2, cudaMemcpyDeviceToDevice) == cudaErrorInvalidPitchValue);
+  REQUIRE(cudaMemcpy2D(pitched, pitch, pitched, pitch, pitch, 2, cudaMemcpyDeviceToDevice) == cudaSuccess);
+  std::vector<float> host(size_t{64} * 8, 1.0F);
+  cudaArray_t array = nullptr;
+  const cudaChannelFormatDesc desc = cudaCreateChannelDesc<float>();
+  REQUIRE(cudaMallocArray(&array, &desc, 8, 4) == cudaSuccess);
+  REQUIRE(cudaMemcpy2DToArray(array, 0, 0, host.data(), 8, 16, 2, cudaMemcpyHostToDevice) == cudaErrorInvalidPitchValue);
+  REQUIRE(cudaMemcpy2DFromArray(host.data(), 8, array, 0, 0, 16, 2, cudaMemcpyDeviceToHost) == cudaErrorInvalidPitchValue);
+  REQUIRE(cudaFreeArray(array) == cudaSuccess);
+  REQUIRE(cudaFree(pitched) == cudaSuccess);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("cudaMemcpy3D wants exactly one of array and pointer on each side") {
+  auto *const context = createContext();
+  const cudaChannelFormatDesc desc = cudaCreateChannelDesc<float>();
+  cudaArray_t array = nullptr;
+  REQUIRE(cudaMallocArray(&array, &desc, 8, 4) == cudaSuccess);
+  void *buffer = nullptr;
+  REQUIRE(cudaMalloc(&buffer, 4096) == cudaSuccess);
+  std::vector<float> host(1024, 1.0F);
+  cudaMemcpy3DParms copy{};
+  copy.extent = make_cudaExtent(2, 2, 1);
+  copy.kind = cudaMemcpyHostToDevice;
+  copy.srcPtr = make_cudaPitchedPtr(host.data(), 32, 8, 4);
+  copy.dstArray = array;
+  REQUIRE(cudaMemcpy3D(&copy) == cudaSuccess);
+  copy.dstPtr = make_cudaPitchedPtr(buffer, 64, 8, 8);
+  REQUIRE(cudaMemcpy3D(&copy) == cudaErrorInvalidValue);
+  copy.dstArray = nullptr;
+  copy.dstPtr.ptr = nullptr;
+  REQUIRE(cudaMemcpy3D(&copy) == cudaErrorInvalidValue);
+  copy.dstPtr.ptr = buffer;
+  copy.srcPtr.ptr = nullptr;
+  REQUIRE(cudaMemcpy3D(&copy) == cudaErrorInvalidValue);
+  copy.srcArray = array;
+  REQUIRE(cudaMemcpy3D(&copy) == cudaSuccess);
+  copy.srcArray = nullptr;
+  copy.srcPtr = make_cudaPitchedPtr(host.data(), 32, 8, 4);
+  copy.dstArray = array;
+  copy.dstPtr.ptr = nullptr;
+  REQUIRE(cudaMemcpy3D(&copy) == cudaSuccess);
+  REQUIRE(cudaFreeArray(array) == cudaSuccess);
+  REQUIRE(cudaFree(buffer) == cudaSuccess);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

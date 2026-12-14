@@ -9114,18 +9114,34 @@ bool copyTo2D(cudaMemcpyKind kind, const void *source, void *destination, size_t
   return true;
 }
 
-bool copyTo3D(const cudaMemcpy3DParms &params, CUDA_MEMCPY3D *copy) {
-  CUmemorytype sourceType = params.srcArray ? CU_MEMORYTYPE_ARRAY : CU_MEMORYTYPE_HOST;
-  CUmemorytype destinationType = params.dstArray ? CU_MEMORYTYPE_ARRAY : CU_MEMORYTYPE_HOST;
-  if (!params.srcArray || !params.dstArray) {
+cudaError_t copyTo3D(const cudaMemcpy3DParms &params, CUDA_MEMCPY3D *copy) {
+  const bool sourceArray = params.srcArray != nullptr;
+  const bool destinationArray = params.dstArray != nullptr;
+  if (sourceArray == (params.srcPtr.ptr != nullptr) || destinationArray == (params.dstPtr.ptr != nullptr)) return cudaErrorInvalidValue;
+  size_t elementBytes = 1;
+  if (sourceArray) {
+    const auto *array = arrayOf(reinterpret_cast<CUarray>(params.srcArray));
+    if (!array) return cudaErrorInvalidValue;
+    elementBytes = formatBytes(array->format) * array->channels;
+  } else if (destinationArray) {
+    const auto *array = arrayOf(reinterpret_cast<CUarray>(params.dstArray));
+    if (!array) return cudaErrorInvalidValue;
+    elementBytes = formatBytes(array->format) * array->channels;
+  }
+  CUmemorytype sourceType = sourceArray ? CU_MEMORYTYPE_ARRAY : CU_MEMORYTYPE_HOST;
+  CUmemorytype destinationType = destinationArray ? CU_MEMORYTYPE_ARRAY : CU_MEMORYTYPE_HOST;
+  if (!sourceArray || !destinationArray) {
     CUmemorytype typedSource = CU_MEMORYTYPE_HOST;
     CUmemorytype typedDestination = CU_MEMORYTYPE_HOST;
-    if (!copyMemoryTypes(params.kind, params.srcPtr.ptr, params.dstPtr.ptr, &typedSource, &typedDestination)) return false;
-    if (!params.srcArray) sourceType = typedSource;
-    if (!params.dstArray) destinationType = typedDestination;
+    if (!copyMemoryTypes(params.kind, params.srcPtr.ptr, params.dstPtr.ptr, &typedSource, &typedDestination))
+      return cudaErrorInvalidMemcpyDirection;
+    if (!sourceArray) sourceType = typedSource;
+    if (!destinationArray) destinationType = typedDestination;
   }
   *copy = {};
-  copy->srcXInBytes = params.srcPos.x;
+  if (!sizeMul(params.srcPos.x, elementBytes, &copy->srcXInBytes) || !sizeMul(params.dstPos.x, elementBytes, &copy->dstXInBytes)
+      || !sizeMul(params.extent.width, elementBytes, &copy->WidthInBytes))
+    return cudaErrorInvalidValue;
   copy->srcY = params.srcPos.y;
   copy->srcZ = params.srcPos.z;
   copy->srcMemoryType = sourceType;
@@ -9134,7 +9150,6 @@ bool copyTo3D(const cudaMemcpy3DParms &params, CUDA_MEMCPY3D *copy) {
   copy->srcArray = reinterpret_cast<CUarray>(params.srcArray);
   copy->srcPitch = params.srcPtr.pitch;
   copy->srcHeight = params.srcPtr.ysize;
-  copy->dstXInBytes = params.dstPos.x;
   copy->dstY = params.dstPos.y;
   copy->dstZ = params.dstPos.z;
   copy->dstMemoryType = destinationType;
@@ -9143,10 +9158,9 @@ bool copyTo3D(const cudaMemcpy3DParms &params, CUDA_MEMCPY3D *copy) {
   copy->dstArray = reinterpret_cast<CUarray>(params.dstArray);
   copy->dstPitch = params.dstPtr.pitch;
   copy->dstHeight = params.dstPtr.ysize;
-  copy->WidthInBytes = params.extent.width;
   copy->Height = params.extent.height;
   copy->Depth = params.extent.depth;
-  return true;
+  return cudaSuccess;
 }
 
 cudaError_t driverKernelNodeParams(const cudaKernelNodeParams &params, CUDA_KERNEL_NODE_PARAMS &driver) {
@@ -9192,6 +9206,7 @@ cudaError_t cudaMemcpyAsync(void *destination, const void *source, size_t size, 
 
 cudaError_t cudaMemcpy2D(void *destination, size_t destinationPitch, const void *source, size_t sourcePitch, size_t width, size_t height,
                          cudaMemcpyKind kind) {
+  if (height > 1 && (sourcePitch < width || destinationPitch < width)) return cudaErrorInvalidPitchValue;
   CUDA_MEMCPY2D copy{};
   if (!copyTo2D(kind, source, destination, sourcePitch, destinationPitch, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
   return runtimeStatus(cuMemcpy2D_v2(&copy));
@@ -9199,6 +9214,7 @@ cudaError_t cudaMemcpy2D(void *destination, size_t destinationPitch, const void 
 
 cudaError_t cudaMemcpy2DAsync(void *destination, size_t destinationPitch, const void *source, size_t sourcePitch, size_t width,
                               size_t height, cudaMemcpyKind kind, cudaStream_t stream) {
+  if (height > 1 && (sourcePitch < width || destinationPitch < width)) return cudaErrorInvalidPitchValue;
   CUDA_MEMCPY2D copy{};
   if (!copyTo2D(kind, source, destination, sourcePitch, destinationPitch, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
   return runtimeStatus(cuMemcpy2DAsync_v2(&copy, stream));
@@ -9206,6 +9222,7 @@ cudaError_t cudaMemcpy2DAsync(void *destination, size_t destinationPitch, const 
 
 cudaError_t cudaMemcpy2DToArray(cudaArray_t destination, size_t widthOffset, size_t heightOffset, const void *source, size_t sourcePitch,
                                 size_t width, size_t height, cudaMemcpyKind kind) {
+  if (height > 1 && sourcePitch < width) return cudaErrorInvalidPitchValue;
   CUDA_MEMCPY2D copy{};
   if (!copyTo2D(kind, source, nullptr, sourcePitch, 0, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
   copy.dstMemoryType = CU_MEMORYTYPE_ARRAY;
@@ -9217,6 +9234,7 @@ cudaError_t cudaMemcpy2DToArray(cudaArray_t destination, size_t widthOffset, siz
 
 cudaError_t cudaMemcpy2DToArrayAsync(cudaArray_t destination, size_t widthOffset, size_t heightOffset, const void *source,
                                      size_t sourcePitch, size_t width, size_t height, cudaMemcpyKind kind, cudaStream_t stream) {
+  if (height > 1 && sourcePitch < width) return cudaErrorInvalidPitchValue;
   CUDA_MEMCPY2D copy{};
   if (!copyTo2D(kind, source, nullptr, sourcePitch, 0, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
   copy.dstMemoryType = CU_MEMORYTYPE_ARRAY;
@@ -9228,11 +9246,40 @@ cudaError_t cudaMemcpy2DToArrayAsync(cudaArray_t destination, size_t widthOffset
 
 cudaError_t cudaMemcpyToArray(cudaArray_t destination, size_t widthOffset, size_t heightOffset, const void *source, size_t count,
                               cudaMemcpyKind kind) {
-  return cudaMemcpy2DToArray(destination, widthOffset, heightOffset, source, count, count, 1, kind);
+  const auto *array = arrayOf(reinterpret_cast<CUarray>(destination));
+  if (!array || (!source && count != 0)) return cudaErrorInvalidValue;
+  if (count == 0) return cudaSuccess;
+  const size_t elementBytes = formatBytes(array->format) * array->channels;
+  if (elementBytes == 0 || array->width > std::numeric_limits<size_t>::max() / elementBytes) return cudaErrorInvalidValue;
+  const size_t rowBytes = array->width * elementBytes;
+  if (array->dimensions <= 1) return cudaMemcpy2DToArray(destination, widthOffset, 0, source, count, count, 1, kind);
+  if (widthOffset > rowBytes) return cudaErrorInvalidValue;
+  const auto *bytes = static_cast<const unsigned char *>(source);
+  size_t remaining = count;
+  size_t row = heightOffset;
+  if (widthOffset != 0) {
+    const size_t chunk = std::min(remaining, rowBytes - widthOffset);
+    if (const auto status = cudaMemcpy2DToArray(destination, widthOffset, row, bytes, chunk, chunk, 1, kind); status != cudaSuccess)
+      return status;
+    bytes += chunk;
+    remaining -= chunk;
+    ++row;
+  }
+  if (remaining >= rowBytes) {
+    const size_t rows = remaining / rowBytes;
+    if (const auto status = cudaMemcpy2DToArray(destination, 0, row, bytes, rowBytes, rowBytes, rows, kind); status != cudaSuccess)
+      return status;
+    bytes += rows * rowBytes;
+    remaining -= rows * rowBytes;
+    row += rows;
+  }
+  if (remaining != 0) return cudaMemcpy2DToArray(destination, 0, row, bytes, remaining, remaining, 1, kind);
+  return cudaSuccess;
 }
 
 cudaError_t cudaMemcpy2DFromArray(void *destination, size_t destinationPitch, cudaArray_const_t source, size_t widthOffset,
                                   size_t heightOffset, size_t width, size_t height, cudaMemcpyKind kind) {
+  if (height > 1 && destinationPitch < width) return cudaErrorInvalidPitchValue;
   CUDA_MEMCPY2D copy{};
   if (!copyTo2D(kind, nullptr, destination, 0, destinationPitch, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
   copy.srcMemoryType = CU_MEMORYTYPE_ARRAY;
@@ -9263,14 +9310,14 @@ cudaError_t cudaMemcpy2DArrayToArray(cudaArray_t destination, size_t widthOffset
 cudaError_t cudaMemcpy3D(const cudaMemcpy3DParms *params) {
   if (!params) return cudaErrorInvalidValue;
   CUDA_MEMCPY3D copy{};
-  if (!copyTo3D(*params, &copy)) return cudaErrorInvalidMemcpyDirection;
+  if (const auto status = copyTo3D(*params, &copy); status != cudaSuccess) return status;
   return runtimeStatus(cuMemcpy3D_v2(&copy));
 }
 
 cudaError_t cudaMemcpy3DAsync(const cudaMemcpy3DParms *params, cudaStream_t stream) {
   if (!params) return cudaErrorInvalidValue;
   CUDA_MEMCPY3D copy{};
-  if (!copyTo3D(*params, &copy)) return cudaErrorInvalidMemcpyDirection;
+  if (const auto status = copyTo3D(*params, &copy); status != cudaSuccess) return status;
   return runtimeStatus(cuMemcpy3DAsync_v2(&copy, stream));
 }
 
@@ -9507,7 +9554,7 @@ cudaError_t cudaGraphAddMemcpyNode(cudaGraphNode_t *node, cudaGraph_t graph, con
                                    const cudaMemcpy3DParms *params) {
   if (!params) return cudaErrorInvalidValue;
   CUDA_MEMCPY3D copy{};
-  if (!copyTo3D(*params, &copy)) return cudaErrorInvalidMemcpyDirection;
+  if (const auto status = copyTo3D(*params, &copy); status != cudaSuccess) return status;
   return runtimeStatus(cuGraphAddMemcpyNode(node, graph, dependencies, numDependencies, &copy, nullptr));
 }
 
