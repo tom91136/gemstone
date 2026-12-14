@@ -78,17 +78,25 @@ bool executable(const std::string &path) {
   return access(path.c_str(), X_OK) == 0;
 }
 
+#ifdef _WIN32
+constexpr char PathListSeparator = ';';
+#else
+constexpr char PathListSeparator = ':';
+#endif
+
 std::string findOnPath(const std::string &name) {
   const char *path = std::getenv("PATH");
   if (!path || path[0] == '\0') return {};
   std::string_view remaining(path);
   while (!remaining.empty()) {
-    const auto separator = remaining.find(':');
+    const auto separator = remaining.find(PathListSeparator);
     const auto directory = remaining.substr(0, separator);
     remaining = separator == std::string_view::npos ? std::string_view{} : remaining.substr(separator + 1);
     if (directory.empty()) continue;
-    const auto candidate = (std::filesystem::path(directory) / name).string();
-    if (executable(candidate)) return candidate;
+    for (const std::string &candidate : {name, name + ".exe"}) {
+      const auto found = (std::filesystem::path(directory) / candidate).string();
+      if (executable(found)) return found;
+    }
   }
   return {};
 }
