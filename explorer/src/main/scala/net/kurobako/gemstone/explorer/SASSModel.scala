@@ -1056,7 +1056,15 @@ object SASSModel extends Model {
   private val machined =
     ConcurrentHashMap[(View.Entry, View.Form), Vec[(instance: Instance, outcome: Either[Unrendered, Definition])]]()
 
-  override protected def clearOutcomes(): Unit = machined.clear()
+  private val instanced = ConcurrentHashMap[(View.Entry, View.Form), Either[String, Vec[Instance]]]()
+
+  override protected def clearOutcomes(): Unit = {
+    machined.clear()
+    instanced.clear()
+  }
+
+  private def instances(entry: View.Entry, form: View.Form): Either[String, Vec[Instance]] =
+    instanced.computeIfAbsent((entry, form), _ => instances(entry.target, entry.mnemonic, form.name))
 
   private val orderingOnly: OrderingOnly = OrderingOnly(
     ("PREEXIT", ".*", "dependent launches wait for kernel completion, so there is no early launch to release."),
@@ -1081,7 +1089,7 @@ object SASSModel extends Model {
     val outcomes = machined.computeIfAbsent(
       (entry, form),
       _ =>
-        instances(entry.target, entry.mnemonic, form.name).toOption.toVec.flatten.flatMap(instance =>
+        instances(entry, form).toOption.toVec.flatten.flatMap(instance =>
           machine(instance, entry.mnemonic, form.name).map((instance, _))
         )
     )
@@ -1093,7 +1101,7 @@ object SASSModel extends Model {
   }
 
   protected def render(entry: View.Entry, form: View.Form): Either[Unavailable, Vec[Described]] = {
-    val results = instances(entry.target, entry.mnemonic, form.name).map(
+    val results = instances(entry, form).map(
       _.map(instance => instance -> definition(instance, entry.mnemonic, form.name))
     )
     val defined = results.toOption.toVec.flatten.flatMap((instance, result) =>

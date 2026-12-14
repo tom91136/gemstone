@@ -1,5 +1,8 @@
 package net.kurobako.gemstone.explorer
 
+import java.util.concurrent.Callable
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.profile.AmdgpuGeneric
@@ -12,7 +15,7 @@ import scala.util.Using
 import scala.util.matching.Regex
 
 class CoverageSuite extends Suite {
-  // classifying every target of every ISA takes about six minutes on a 32-core host
+  // classifying every target of every ISA takes about two minutes on 8 CPUs
   override def baseTimeout: FiniteDuration = 15.minutes
   private val lanes                        = Set("Lane", "Machine", "Both", "LoadTime")
   private val exceptions                   = Set("NoOp", "NotModelled", "NotImplemented", "NotInstantiated")
@@ -69,18 +72,42 @@ class CoverageSuite extends Suite {
     }
   }
 
-  private def classifyTarget(language: Language, target: Option[String]): Vec[Classified] = {
-    val model = language.model
-    val forms = model.entries(target).flatMap(entry =>
-      named(entry.forms).map((name, form) =>
-        Classified(language.toString, target, entry.mnemonic, name, classOf(model.semanticsOf(entry, form)))
-      )
+  private def classifyEntry(model: Model, language: Language, target: Option[String], entry: View.Entry)
+      : Vec[Classified] =
+    named(entry.forms).map((name, form) =>
+      Classified(language.toString, target, entry.mnemonic, name, classOf(model.semanticsOf(entry, form)))
     )
-    forms
+
+  private def classifyTarget(language: Language, target: Option[String], pool: ExecutorService)
+      : Vec[Classified] = {
+    val model   = language.model
+    val entries = model.entries(target)
+    entries.headOption.foreach(entry =>
+      entry.forms.headOption.foreach(form => model.semantics(entry, form))
+    )
+    if (entries.size <= 1) entries.flatMap(classifyEntry(model, language, target, _))
+    else
+      entries
+        .map(entry =>
+          pool.submit(new Callable[Vec[Classified]] {
+            def call(): Vec[Classified] = classifyEntry(model, language, target, entry)
+          })
+        )
+        .flatMap(_.get())
   }
 
-  private lazy val classified: Vec[Classified] =
-    Language.values.toVec.flatMap(language => walk(language).flatMap(classifyTarget(language, _)))
+  private lazy val classified: Vec[Classified] = {
+    val pool = Executors.newFixedThreadPool(
+      math.max(1, Runtime.getRuntime.availableProcessors()),
+      (runnable: Runnable) => {
+        val thread = new Thread(runnable)
+        thread.setDaemon(true)
+        thread
+      }
+    )
+    try Language.values.toVec.flatMap(language => walk(language).flatMap(classifyTarget(language, _, pool)))
+    finally pool.shutdown()
+  }
 
   private lazy val rules: Vec[Rule] =
     table("policy.tsv").map(row =>
@@ -93,12 +120,27 @@ class CoverageSuite extends Suite {
 
   private val matchedRules = mutable.Map.empty[Classified, Option[Rule]]
 
+  private val rulesByTarget   = mutable.Map.empty[(String, Option[String]), Vector[Rule]]
+  private val rulesByMnemonic = mutable.Map.empty[(String, Option[String], String), Vector[Rule]]
+
+  private def targetRules(form: Classified): Vector[Rule] =
+    rulesByTarget.getOrElseUpdate(
+      (form.isa, form.target),
+      rulesByIsa.getOrElse(form.isa, Vector.empty).filter(rule => form.processors.exists(rule.target.matches(_)))
+    )
+
+  private def mnemonicRules(form: Classified): Vector[Rule] =
+    rulesByMnemonic.getOrElseUpdate(
+      (form.isa, form.target, form.mnemonic),
+      targetRules(form).filter(_.mnemonic.matches(form.mnemonic))
+    )
+
+  private def ruleFor(form: Classified): Option[Rule] =
+    matchedRules.getOrElseUpdate(form, mnemonicRules(form).find(_.form.matches(form.name)))
+
   private def covers(rule: Rule, form: Classified): Boolean =
     rule.isa == form.isa && form.processors.exists(rule.target.matches(_)) && rule.mnemonic.matches(form.mnemonic) &&
       rule.form.matches(form.name)
-
-  private def ruleFor(form: Classified): Option[Rule] =
-    matchedRules.getOrElseUpdate(form, rulesByIsa.getOrElse(form.isa, Vector.empty).find(covers(_, form)))
 
   test("policy rows expect an exception class and give a reason") {
     val invalid = rules.collect {
