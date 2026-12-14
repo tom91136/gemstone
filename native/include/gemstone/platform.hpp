@@ -22,6 +22,9 @@ enum class Protection { None, Read, Write, ReadWrite, Execute };
 using Socket = intptr_t;
 inline constexpr Socket InvalidSocket = -1;
 
+using Library = void *;
+inline constexpr Library InvalidLibrary = nullptr;
+
 enum class SocketFamily { Unix, Internet, Internet6 };
 enum class SocketEvent { Read, Write };
 
@@ -54,6 +57,7 @@ uint64_t processIncarnation();
 uint32_t processId();
 std::string executablePath();
 size_t readableExtent(uintptr_t address, size_t size);
+bool addressInLoadedImage(uintptr_t address);
 
 struct MemoryRange {
   uintptr_t begin;
@@ -88,6 +92,20 @@ ptrdiff_t sendNoSignal(Socket socket, const void *data, size_t size);
 ptrdiff_t receiveSocket(Socket socket, void *data, size_t size);
 
 void closeDescriptor(int descriptor);
+int abortStatus();
+
+bool executableFile(std::string_view path);
+bool copyFile(std::string_view from, std::string_view to);
+char pathListSeparator();
+void *alignedAllocate(size_t alignment, size_t size);
+void alignedFree(void *memory);
+
+Library openLibrary(std::string_view name);
+Library ownLibrary();
+void *librarySymbol(Library library, std::string_view name);
+std::string libraryPath(const void *symbol);
+std::string libraryError();
+void closeLibrary(Library library);
 
 bool setEnvironment(const char *name, const char *value);
 bool unsetEnvironment(const char *name);

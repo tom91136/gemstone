@@ -23,7 +23,7 @@ target_include_directories(gemstone_execution_client PUBLIC
   "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}"
   "${CMAKE_CURRENT_SOURCE_DIR}/../generated/rpc"
   "${CMAKE_CURRENT_SOURCE_DIR}/../generated")
-target_link_libraries(gemstone_execution_client PUBLIC Threads::Threads glaze::glaze)
+target_link_libraries(gemstone_execution_client PUBLIC Threads::Threads glaze::glaze ${CMAKE_DL_LIBS})
 if(WIN32)
   target_link_libraries(gemstone_execution_client PUBLIC ws2_32 psapi)
 endif()
@@ -33,7 +33,7 @@ if(BUILD_TESTING)
   add_executable(gemstone_rpc_child test/platform_child.cpp)
   target_link_libraries(gemstone_rpc_child PRIVATE gemstone_execution_client)
   gemstone_project_target(gemstone_rpc_child)
-  foreach(test_name IN ITEMS execution_rpc_smoke execution_rpc_session_loss guest_window heartbeat hello request_bounds process_identity memory_ranges command_queue client_manager transfer environment completion relocations)
+  foreach(test_name IN ITEMS execution_rpc_smoke execution_rpc_session_loss guest_window heartbeat hello request_bounds process_identity memory_ranges command_queue client_manager transfer environment completion relocations platform_library)
     if(test_name MATCHES "^execution_rpc_")
       set(test_target "gemstone_${test_name}_client")
     else()
@@ -45,4 +45,10 @@ if(BUILD_TESTING)
       gemstone_discover_tests("${test_target}" TEST_PREFIX "rpc/")
     endif()
   endforeach()
+
+  add_library(gemstone_platform_test_library SHARED test/platform_test_library.cpp)
+  gemstone_project_target(gemstone_platform_test_library)
+  add_dependencies(gemstone_platform_library_test gemstone_platform_test_library)
+  target_compile_definitions(gemstone_platform_library_test PRIVATE
+    GEMSTONE_PLATFORM_TEST_LIBRARY_NAME="$<TARGET_FILE_NAME:gemstone_platform_test_library>")
 endif()

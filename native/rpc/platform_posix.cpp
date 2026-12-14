@@ -2,6 +2,7 @@
 #include <array>
 #include <cerrno>
 #include <chrono>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -12,6 +13,7 @@
 #include <string_view>
 #include <vector>
 
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <poll.h>
@@ -77,6 +79,11 @@ size_t allocationGranularity() { return pageSize(); }
 uintptr_t reserveAny(size_t size) {
   void *const found = mmap(nullptr, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
   return found == MAP_FAILED ? 0 : reinterpret_cast<uintptr_t>(found);
+}
+
+bool addressInLoadedImage(uintptr_t address) {
+  Dl_info info{};
+  return address != 0 && dladdr(reinterpret_cast<const void *>(address), &info) != 0;
 }
 
 std::string addressSpaceLimit() {
@@ -218,6 +225,76 @@ ptrdiff_t sendNoSignal(Socket socket, const void *data, size_t size) {
 ptrdiff_t receiveSocket(Socket socket, void *data, size_t size) { return ::recv(nativeDescriptor(socket), data, size, 0); }
 
 void closeDescriptor(int descriptor) { (void)::close(descriptor); }
+
+int abortStatus() { return 128 + SIGABRT; }
+
+bool executableFile(std::string_view path) { return access(std::string(path).c_str(), X_OK) == 0; }
+
+bool copyFile(std::string_view from, std::string_view to) {
+  const int source = open(std::string(from).c_str(), O_RDONLY);
+  if (source < 0) return false;
+  const int destination = open(std::string(to).c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  if (destination < 0) {
+    (void)::close(source);
+    return false;
+  }
+  std::array<char, 65536> buffer{};
+  bool copied = true;
+  for (;;) {
+    const auto count = ::read(source, buffer.data(), buffer.size());
+    if (count == 0) break;
+    if (count < 0) {
+      copied = false;
+      break;
+    }
+    for (ssize_t written = 0; written < count;) {
+      const auto step = ::write(destination, buffer.data() + written, static_cast<size_t>(count - written));
+      if (step <= 0) {
+        copied = false;
+        break;
+      }
+      written += step;
+    }
+    if (!copied) break;
+  }
+  (void)::close(source);
+  if (::close(destination) != 0) copied = false;
+  return copied;
+}
+
+char pathListSeparator() { return ':'; }
+
+void *alignedAllocate(size_t alignment, size_t size) {
+  void *memory = nullptr;
+  return posix_memalign(&memory, alignment, size) == 0 ? memory : nullptr;
+}
+
+void alignedFree(void *memory) { std::free(memory); }
+
+Library openLibrary(std::string_view name) { return dlopen(std::string(name).c_str(), RTLD_NOW | RTLD_LOCAL); }
+
+Library ownLibrary() {
+  Dl_info info{};
+  if (!dladdr(reinterpret_cast<const void *>(&ownLibrary), &info) || !info.dli_fname) return InvalidLibrary;
+  void *library = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
+  return library ? library : dlopen(nullptr, RTLD_NOW);
+}
+
+void *librarySymbol(Library library, std::string_view name) { return library ? dlsym(library, std::string(name).c_str()) : nullptr; }
+
+std::string libraryPath(const void *symbol) {
+  Dl_info info{};
+  return symbol && dladdr(symbol, &info) && info.dli_fname ? std::string(info.dli_fname) : std::string();
+}
+
+std::string libraryError() {
+  const char *error = dlerror();
+  return error ? std::string(error) : std::string();
+}
+
+void closeLibrary(Library library) {
+  if (library) (void)dlclose(library);
+}
 
 bool setEnvironment(const char *name, const char *value) {
   // NOLINTNEXTLINE(concurrency-mt-unsafe)

@@ -524,6 +524,67 @@ ptrdiff_t receiveSocket(Socket socket, void *data, size_t size) {
 
 void closeDescriptor(int descriptor) { _close(descriptor); }
 
+int abortStatus() { return 3; }
+
+bool executableFile(std::string_view path) {
+  const std::wstring file = wide(path);
+  const DWORD attributes = GetFileAttributesW(file.c_str());
+  return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+bool copyFile(std::string_view from, std::string_view to) { return CopyFileW(wide(from).c_str(), wide(to).c_str(), FALSE) != 0; }
+
+char pathListSeparator() { return ';'; }
+
+void *alignedAllocate(size_t alignment, size_t size) { return _aligned_malloc(size, alignment); }
+
+void alignedFree(void *memory) { _aligned_free(memory); }
+
+Library openLibrary(std::string_view name) { return LoadLibraryW(wide(name).c_str()); }
+
+Library ownLibrary() {
+  HMODULE module = nullptr;
+  return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(&ownLibrary), &module)
+             ? module
+             : InvalidLibrary;
+}
+
+void *librarySymbol(Library library, std::string_view name) {
+  return library ? reinterpret_cast<void *>(GetProcAddress(static_cast<HMODULE>(library), std::string(name).c_str())) : nullptr;
+}
+
+std::string libraryPath(const void *symbol) {
+  HMODULE module = nullptr;
+  if (!symbol
+      || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             reinterpret_cast<LPCWSTR>(symbol), &module))
+    return {};
+  std::wstring path(MAX_PATH, L'\0');
+  for (;;) {
+    const DWORD length = GetModuleFileNameW(module, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0) return {};
+    if (length < path.size()) {
+      path.resize(length);
+      return narrow(path);
+    }
+    path.resize(path.size() * 2);
+  }
+}
+
+bool addressInLoadedImage(uintptr_t address) {
+  HMODULE module = nullptr;
+  return GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                            reinterpret_cast<LPCWSTR>(address), &module)
+         != 0;
+}
+
+std::string libraryError() { return win32Message(GetLastError()); }
+
+void closeLibrary(Library library) {
+  if (library) (void)FreeLibrary(static_cast<HMODULE>(library));
+}
+
 bool setEnvironment(const char *name, const char *value) {
   const bool crt = _putenv_s(name, value) == 0;
   const bool system = SetEnvironmentVariableW(wide(name).c_str(), *value ? wide(value).c_str() : nullptr) != 0;
