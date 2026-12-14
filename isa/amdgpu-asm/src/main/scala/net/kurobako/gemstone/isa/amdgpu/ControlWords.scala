@@ -69,7 +69,7 @@ object ControlWords {
       Hazard.Setreg,
       readsSameHwreg,
       step => step.hwreg.nonEmpty && isSetReg(step),
-      target => if (target.isa.isPreGFX9) 1 else 2,
+      target => if (target.isa == ISA.GFX6 || target.isa == ISA.GFX7) 1 else 2,
       isa => !isa.hasNoDataDepHazard,
       _ => false,
       "gfx906",

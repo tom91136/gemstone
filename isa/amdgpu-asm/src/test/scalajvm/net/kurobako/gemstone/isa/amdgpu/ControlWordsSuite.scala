@@ -171,6 +171,13 @@ class ControlWordsSuite extends Suite {
     }
   }
 
+  test("two s_setreg to one register owe one wait state through GFX7 and two on GFX8 and GFX9") {
+    val source = "s_setreg_b32 hwreg(HW_REG_MODE, 4, 4), s0\ns_setreg_b32 hwreg(HW_REG_MODE, 4, 4), s1"
+    Vector(Target("gfx704") -> 1, Target("gfx803") -> 2, Target("gfx906") -> 2).foreach { (target, expected) =>
+      assertEquals(ControlWords.nopWaitStates(program(source), target), Right(expected), target.raw)
+    }
+  }
+
   test("an FP atomic's wait states fall with each instruction between it and s_denorm_mode") {
     val gfx1036 = Target("gfx1036")
     val atomic  = "global_atomic_fmin v[0:1], v2, off"
