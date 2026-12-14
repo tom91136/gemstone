@@ -9,8 +9,6 @@ import net.kurobako.gemstone.testing.*
 
 class LaneMoveDecodeSuite extends Suite {
   test("GFX6 and GFX7 decode and re-encode the VOP2 lane moves") {
-    // llvm-mc -triple=amdgcn -mcpu=<target> -show-encoding gives the same encodings on every GFX6 and GFX7 target;
-    // v_writelane_b32 v2, s4, s3 reads two SGPRs and so breaks the constant bus.
     val cases = Vec(
       ("02 07 09 02", "v_readlane_b32 s4, v2, 3"),
       ("02 07 08 02", "v_readlane_b32 s4, v2, s3"),

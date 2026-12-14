@@ -170,9 +170,7 @@ private case class InstructionLayout(
     format == EncodingFormat.SMEM && bits == 32 && isa == ISA.GFX7 && get(word, EncodingField.IMM) == 0 &&
       get(word, EncodingField.OFFSET) == EncodingConstants.Source.LITERAL_CONST
 
-  /** Whether the encoding conditions hold; a trailing source literal selects the conditions of the literal variant.
-    * `unused` names the source fields this encoding does not read, whose values no condition can depend on.
-    */
+  /** Whether the encoding conditions hold; a trailing source literal selects the conditions of the literal variant. */
   def accepts(word: InstructionWord, literalBytes: Int, unused: EncodingField => Boolean = _ => false): Boolean = {
     val compiled = literalBytes match {
       case 0     => compiled0

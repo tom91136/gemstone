@@ -58,7 +58,6 @@ object NativeCodestyle {
     } finally pool.shutdown()
   }
 
-  // a translation unit peaks at about a GiB resident, so memory bounds parallelism before cores do
   private def tidyJobs: Int = {
     val cores = BuildEnvironment.threadCount
     ManagementFactory.getOperatingSystemMXBean match {

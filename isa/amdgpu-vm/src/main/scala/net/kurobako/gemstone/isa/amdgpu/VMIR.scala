@@ -1657,7 +1657,6 @@ private object VMIR {
     private lazy val textBytes: Array[Byte] = Vec.toArray(source.text)
     private val assemblies                  = Array.fill[Option[String]](instructions.size)(None)
 
-    /** The assembly of instruction `index`, or why its text does not decode as one. */
     def assembly(index: Int): Either[NonEmpty[String], String] =
       statements(index).map(statement => asm.Printer.render(asm.Program(Vec(statement))))
 

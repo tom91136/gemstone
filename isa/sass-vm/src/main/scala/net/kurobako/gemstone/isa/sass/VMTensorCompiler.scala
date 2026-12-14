@@ -129,9 +129,7 @@ private object VMTensorCompiler {
     }
   }
 
-  /** The fragment registers from `operand`'s base on, row and column selectors aside, or zeros for `RZ`. `format` names
-    * the element type of an operand the instruction can negate.
-    */
+  /** The fragment registers from `operand`'s base on, row and column selectors aside, or zeros for `RZ`. */
   private def registerSpan(
       operand: Operand,
       count: Int,

@@ -7,11 +7,7 @@
 #
 # conformance_memory_<program> is the resident memory in megabytes of one running case of a program, summed over its process
 # tree, as the CI memory samples of a cuda shard show it. The emulated run admits cases while their needs fit the memory the
-# server and the reserve leave; a program without an entry takes an even share. A Julia package test is a driver and a worker
-# process, and the CUDA.jl figure is the larger of two cases sampled together (2863 + 1927 MB); AMDGPU.jl runs
-# the same package test runner and takes it unmeasured, while oneAPI.jl's is the measured peak of the whole process
-# tree of a case (the test-running Julia process and its worker), 2413 MB on the emulated levelzero route, recorded
-# as 2688 MB with a margin.
+# server and the reserve leave; a program without an entry takes an even share.
 set(conformance_shard_jobs 2)
 set(conformance_shard_wall_seconds 14400)
 

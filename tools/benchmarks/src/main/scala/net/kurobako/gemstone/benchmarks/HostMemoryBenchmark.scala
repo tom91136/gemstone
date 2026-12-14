@@ -13,9 +13,6 @@ import net.kurobako.gemstone.vm.*
 import scala.jdk.CollectionConverters.*
 import scala.util.Using
 
-/** Host-backed bytes through a real session and the host memory mirror: the kernel reads and writes valid pages of a
-  * registered host allocation, so no client exchange is involved and the mirror's page and bitset work is measured.
-  */
 object HostMemoryBenchmark {
   private case class Options(iterations: Int > 0, pages: Int > 0, workers: Int > 0)
   val benchmark: Case = (
