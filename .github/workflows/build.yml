@@ -672,6 +672,7 @@ jobs:
       GEMSTONE_OFFLINE_ON: 1
       CONFORMANCE_CASE_SHARD: ${{ matrix.cases }}
       EMULATE_TIMEOUT_MINUTES: 315
+      GEMSTONE_NATIVE_DIR: ${{ github.workspace }}/target/native/build
     steps:
       - *free-disk
       - *checkout
@@ -680,9 +681,6 @@ jobs:
       - *coursier
       - *tools-cache
       - *tools
-      - *toolchain-image-key
-      - *toolchain-image
-      - *toolchain-image-load
       - *references
       - *dependencies
       - if: ${{ !env.ACT }}

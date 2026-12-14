@@ -1268,6 +1268,17 @@ lazy val conformance = project.in(file("conformance"))
           directory
         }
         else build.toTask((s" --profile $profile" +: artifacts).mkString(" "))
+      val driver =
+        if (arguments.flag("--prebuilt")) Def.taskDyn {
+          val unpacked = conformanceDirectory.value / "host/bin/conformance"
+          if (unpacked.toFile.canExecute) Def.task(unpacked)
+          else Def.task(conformanceHost.value / "bin/conformance")
+        }
+        else Def.task(conformanceHost.value / "bin/conformance")
+      val nativeDirectory = sys.env.get("GEMSTONE_NATIVE_DIR") match {
+        case Some(directory) => Def.task(directory)
+        case None            => Def.task(s"${(native / nativeArtifact).value}")
+      }
       RunMain.main(
         conformanceTool,
         s"$rootPackage.tools.conformance.CLI",
@@ -1278,7 +1289,7 @@ lazy val conformance = project.in(file("conformance"))
           Seq(
             "emulate",
             "--executable",
-            s"${conformanceHost.value / "bin/conformance"}",
+            s"${driver.value}",
             "--artifacts",
             s"${resolved.value}",
             "--output",
@@ -1292,7 +1303,7 @@ lazy val conformance = project.in(file("conformance"))
             "--server-java-option",
             "-Xms4g",
             "--native",
-            s"${(native / nativeArtifact).value}",
+            s"${nativeDirectory.value}",
             "--workloads",
             s"${baseDirectory.value / "workloads"}",
             "--routes",
