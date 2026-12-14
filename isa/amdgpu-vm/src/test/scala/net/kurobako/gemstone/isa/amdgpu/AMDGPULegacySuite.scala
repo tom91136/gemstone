@@ -356,6 +356,42 @@ class AMDGPULegacySuite extends Suite {
         Vec(100L, 7L, 100L, 100L)
       )
     }
+    test(s"$target v_readlane_b32 takes the lane select modulo 64") {
+      val code = octets(0xc0, 0x03, 0x81, 0xbe, 0x02, 0x03, 0x00, 0x02, 0x00, 0x02, 0x08, 0x7e)
+      assertEquals(
+        laneResults(target, Vec.tabulate(64)(lane => Vec(10L + lane)), program(target, code), 4, wave32 = false),
+        Vec.fill(64)(10L)
+      )
+    }
+    test(s"$target v_readlane_b32 ignores EXEC") {
+      val code = octets(0x86, 0x03, 0x81, 0xbe, 0x02, 0x03, 0x00, 0x02, 0x00, 0x02, 0x08, 0x7e)
+      assertEquals(
+        laneResults(
+          target,
+          Vec.tabulate(64)(lane => Vec(10L + lane)),
+          program(target, code),
+          4,
+          exec = 1L,
+          wave32 = false
+        )
+          .head,
+        16L
+      )
+    }
+    test(s"$target v_writelane_b32 takes the lane select modulo 64") {
+      val code = octets(0xc0, 0x03, 0x81, 0xbe, 0x87, 0x02, 0x08, 0x04)
+      assertEquals(
+        laneResults(target, Vec.fill(64)(Vec(0L, 0L, 100L)), program(target, code), 4, wave32 = false),
+        Vec.tabulate(64)(lane => if (lane == 0) 7L else 100L)
+      )
+    }
+    test(s"$target v_writelane_b32 ignores EXEC") {
+      val code = octets(0x86, 0x03, 0x81, 0xbe, 0x87, 0x02, 0x08, 0x04)
+      assertEquals(
+        laneResults(target, Vec.fill(64)(Vec(0L, 0L, 100L)), program(target, code), 4, exec = 1L, wave32 = false),
+        Vec.tabulate(64)(lane => if (lane == 6) 7L else 100L)
+      )
+    }
   }
 
   // legacy.cl, from clang -x cl -cl-std=CL1.2 -target amdgcn-amd-amdhsa -mcpu=<target> -nogpulib -O2 -S -emit-llvm
