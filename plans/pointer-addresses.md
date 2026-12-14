@@ -36,6 +36,17 @@ allocations, and the VM does not consult a relocation table on the way to memory
   same rule as on hardware without a shared UVA. A pointer is never rewritten for another process.
 - Data that only looks like a pointer is never changed, because nothing scans memory.
 
+## Uploads and retention
+
+The client still scans its own argument bytes locally, never transmitted and never
+rewriting them, to decide which allocations a launch can reach: for a direct kernel the
+targets of pointer-bearing parameters, for an indirect kernel every allocation of its own
+context. That set is uploaded before the launch and kept alive until it completes, as before.
+A host-backed allocation needs no upload for correctness: each completion owns a fresh host
+mirror, which fetches bytes from the client on demand, so a host write made before the launch
+is what the kernel reads. The upload stays for allocations without host backing, such as
+virtual-memory reservations, whose contents only exist in the client until uploaded.
+
 ## Cost
 
 The SPIR-V VM no longer probes a relocation map on 8-byte loads, stores, copies or descriptor reads, and the

@@ -282,6 +282,34 @@ class ExecutionPointerSuite extends Suite {
     )
   }
 
+  test("an address passed as a 64-bit integer converts back to a pointer") {
+    val module = spv"""
+      $openCL
+      OpCapability GenericPointer
+      OpEntryPoint Kernel %main "address"
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %ulong = OpTypeInt 64 0
+      %generic_ptr = OpTypePointer Generic %uint
+      %fn = OpTypeFunction %void %ulong
+      %value = OpConstant %uint 97
+      %main = OpFunction %void None %fn
+      %address = OpFunctionParameter %ulong
+      %entry = OpLabel
+      %pointer = OpConvertUToPtr %generic_ptr %address
+      OpStore %pointer %value
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(4L)
+    assertEquals(
+      run(module, "address", memory, Vec(scalar(memory.address(out, 0L).toOption.get.raw, 8))),
+      Right(())
+    )
+    assertEquals(word(memory, out, 0), 97L)
+  }
+
   test("typed null pointers survive generic casts and integer conversion") {
     def module(nullType: String) = spv"""
       OpCapability GenericPointer

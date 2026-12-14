@@ -102,6 +102,7 @@ struct MockServer {
   std::atomic<bool> pauseCompletion{false};
   std::atomic<bool> completionEntered{false};
   std::atomic<uint8_t> lastLaunchByte8{0};
+  std::atomic<uint64_t> expectedScalarAddress{0};
   std::atomic<bool> stopping{false};
 
 private:
@@ -297,10 +298,10 @@ private:
       return;
     }
     KernelMetadata metadata{};
-    metadata.argumentBlockSize = IntPositive0{28};
+    metadata.argumentBlockSize = IntPositive0{32};
     metadata.explicitParameterCount = IntPositive0{4};
     for (const std::array<int32_t, 4> parameter : {std::array<int32_t, 4>{8, 0, 2, 0}, std::array<int32_t, 4>{4, 8, 1, 0},
-                                                   std::array<int32_t, 4>{8, 16, 3, 0}, std::array<int32_t, 4>{4, 24, 1, 0}}) {
+                                                   std::array<int32_t, 4>{8, 16, 3, 0}, std::array<int32_t, 4>{8, 24, 1, 0}}) {
       Parameter entry{};
       entry.width = IntPositive{parameter[0]};
       entry.offset = IntPositive0{parameter[1]};
@@ -336,7 +337,13 @@ private:
     const auto *local = std::get_if<ArgumentLocal>(&request.arguments[2]);
     REQUIRE((local != nullptr && local->size.value == 64));
     const auto *tail = std::get_if<ArgumentScalar>(&request.arguments[3]);
-    REQUIRE((tail != nullptr && tail->bytes.value.size() == sizeof(uint32_t)));
+    REQUIRE((tail != nullptr));
+    if (const auto expectedAddress = expectedScalarAddress.load(); expectedAddress != 0) {
+      REQUIRE((tail->bytes.value.size() == sizeof(uint64_t)));
+      uint64_t tailValue = 0;
+      std::memcpy(&tailValue, tail->bytes.value.data(), sizeof(tailValue));
+      REQUIRE((std::cmp_equal(tailValue, expectedAddress)));
+    }
     lastLaunchByte8 = allocation[8];
     std::memcpy(allocation.data() + 4, seed->bytes.value.data(), sizeof(uint32_t));
     std::vector<uint8_t> response;
@@ -695,7 +702,9 @@ TEST_CASE("Level Zero execution RPC", "[level-zero][rpc]") {
   REQUIRE((zeKernelSetArgumentValue(kernel, 0, sizeof(interior), &interior) == ZE_RESULT_SUCCESS));
   REQUIRE((zeKernelSetArgumentValue(kernel, 1, sizeof(expected), &expected) == ZE_RESULT_SUCCESS));
   REQUIRE((zeKernelSetArgumentValue(kernel, 2, 64, nullptr) == ZE_RESULT_SUCCESS));
-  REQUIRE((zeKernelSetArgumentValue(kernel, 3, sizeof(uint32_t), nullptr) == ZE_RESULT_SUCCESS));
+  const uint64_t scalarAddress = reinterpret_cast<uint64_t>(static_cast<uint8_t *>(memory) + 8);
+  server.expectedScalarAddress = scalarAddress;
+  REQUIRE((zeKernelSetArgumentValue(kernel, 3, sizeof(scalarAddress), &scalarAddress) == ZE_RESULT_SUCCESS));
 
   ze_command_queue_desc_t queueDesc{};
   queueDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC;

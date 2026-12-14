@@ -169,7 +169,6 @@ private object VMMemory {
         bytes = java.util.Arrays.copyOf(bytes, math.max(size, math.min(Int.MaxValue - Alignment, bytes.length * 2)))
   }
 
-  /** Storage and relocation state shared by every workgroup of one dispatch. */
   class Storage(
       val memory: AddressSpace,
       declaredGlobals: Array[Byte],
@@ -602,8 +601,6 @@ private object VMMemory {
       }
     }
 
-    // Descriptor records hold the addresses of their target memory as ordinary 64-bit words. Image and sampler
-    // records are immutable facade metadata, so a read never needs a relocation table to interpret them.
     def descriptorPointer(record: Pointer, pointee: Int, storageClass: Int): Either[Fault, Option[Pointer]] =
       guest(record.address, 8, "read through").flatMap {
         case AddressSpace.Location.Within(_, _) =>
@@ -660,9 +657,6 @@ private object VMMemory {
       s"cannot write through a null SPIR-V pointer (pointee=%${pointer.pointee}, storage=${pointer.storageClass})"
     )
 
-    /** Stores the pointer's address and keeps the descriptor metadata of private copies, which the address bits cannot
-      * carry.
-      */
     def writePointer(target: Pointer, source: Pointer): Either[Fault, Unit] =
       writeScalar(target, source.address, 8).flatMap(_ => track(target, source))
 
@@ -688,7 +682,6 @@ private object VMMemory {
         described.fold(Pointer(address, pointee, storageClass))(_.copy(pointee = pointee, storageClass = storageClass))
       }
 
-    /** Copies `size` bytes, moving the private descriptor metadata of any pointers the copy covers. */
     def copy(destination: Pointer, origin: Pointer, size: Int >= 0): AddressSpace.ReadResult[Unit] =
       read(origin, size).flatMap(write(destination, _)).flatMap { _ =>
         val span = size.toLong - 8L

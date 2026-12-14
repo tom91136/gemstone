@@ -15,9 +15,6 @@ object KernelArguments {
   def resolve(task: KernelTask, addresses: AddressSpace): Either[Fault, Vec[Resolved]] =
     resolve(task, (region, offset) => addresses.address(region, offset))
 
-  /** Each argument as little-endian bytes: memory arguments become eight-byte addresses. `address` resolves every
-    * allocation offset, so an ISA can redirect bound program globals.
-    */
   def resolve(
       task: KernelTask,
       address: (AllocationId, Long >= 0) => Either[Fault, GuestAddress]

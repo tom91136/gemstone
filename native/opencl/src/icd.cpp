@@ -3319,7 +3319,8 @@ CL_API_ENTRY cl_int CL_API_CALL clSetKernelArg(cl_kernel value, cl_uint index, s
       return CL_SUCCESS;
     }
   }
-  if (size == sizeof(uintptr_t) && !pointerAggregate) {
+  const bool pointerParameter = index >= kernel->parameterMetadata.size() || kernel->parameterMetadata[index].containsPointer;
+  if (size == sizeof(uintptr_t) && !pointerAggregate && pointerParameter) {
     uintptr_t pointer = 0;
     std::memcpy(&pointer, argument, sizeof(pointer));
     size_t pointerOffset = 0;

@@ -277,8 +277,7 @@ TEST_CASE("A host write range the process cannot map fails the launch and names 
                                         .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
                                         .privateSegmentBytes = {0},
                                         .groupSegmentBytes = {0},
-                                        .arguments = {ArgumentScalar{pointer}, ArgumentScalar{{{0, 0, 0, 0}}}},
-                                        .pointerRelocations = {}});
+                                        .arguments = {ArgumentScalar{pointer}, ArgumentScalar{{{0, 0, 0, 0}}}}});
   REQUIRE(completion);
   CompletionResult result;
   std::string error;

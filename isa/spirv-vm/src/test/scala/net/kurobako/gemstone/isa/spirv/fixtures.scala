@@ -174,7 +174,6 @@ private object fixtures extends munit.Assertions {
       rowPitch.fold(0)(_ => ImageDescriptor.Layout.PitchBytes)
   }
 
-  /** Writes `view` and points its texel pointer at `texels`. */
   def writeImage(
       memory: RegionMemory,
       region: AllocationId,
@@ -209,8 +208,6 @@ private object fixtures extends munit.Assertions {
     view.rowPitch.foreach(put(table + view.swizzle.fold(0)(_ => Layout.SwizzleBytes), _, 8))
   }
 
-  /** Writes the descriptor of a tensor with `shape` and byte `strides`, and its base address.
-    */
   def writeTensor(
       memory: RegionMemory,
       region: AllocationId,
@@ -266,7 +263,6 @@ private object fixtures extends munit.Assertions {
 
   val CombinedBytes: Int = ImageDescriptor.Layout.InlineHeaderBytes + SamplerBytes
 
-  /** Combined image sampler: a pointer to the image view and its size, then the sampler packet. */
   def writeCombined(
       memory: RegionMemory,
       region: AllocationId,

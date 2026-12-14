@@ -877,6 +877,35 @@ class HostMemoryExecutionSuite extends Suite {
       assertEquals(writes, bytes(address = 0x4008, value = 97, 4))
     }
 
+  test("SPIR-V reads host-backed bytes from the client, not the server's stale copy") {
+    val image = spirvAssembly.image(s"""
+      ${spirvAssembly.openCL}
+      OpEntryPoint Kernel %main "probe"
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %fn = OpTypeFunction %void %uint_ptr %uint_ptr
+      %main = OpFunction %void None %fn
+      %input = OpFunctionParameter %uint_ptr
+      %output = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      %value = OpLoad %uint %input
+      OpStore %output %value
+      OpReturn
+      OpFunctionEnd
+    """)
+    val (_, writes, _) = runImage(
+      ProgramEncoding.SPIRVOpenCLCompute,
+      image,
+      1,
+      Vec(KernelTask.Argument.Memory(AllocationId(1), 0L), KernelTask.Argument.Memory(AllocationId(2), 0L)),
+      bytes(0x1000, 7, 4) ++ bytes(0x2000, 0, 4),
+      List(0x1000L -> Vec.fill(4)(0.toByte), 0x2000L -> Vec.fill(4)(0.toByte)),
+      hostBacked = true
+    )
+    assertEquals(writes, bytes(address = 0x2000, value = 7, 4))
+  }
+
   for {
     structure <- Booleans
     offset    <- PointerOffsets

@@ -226,12 +226,28 @@ AllocationRef retainAllocation(const void *pointer, size_t size) {
   return {};
 }
 
-std::vector<AllocationRef> retainKernelAllocations() {
+std::vector<AllocationRef> retainKernelAllocations(const Kernel &kernel) {
   std::scoped_lock const lock(allocationsMutex);
   std::vector<AllocationRef> retained;
-  retained.reserve(allocations.size());
-  for (const auto &[_, allocation] : allocations)
-    retained.push_back(allocation);
+  if (kernel.indirect != 0) {
+    retained.reserve(allocations.size());
+    for (const auto &[_, allocation] : allocations)
+      if (allocation->context.get() == kernel.module->context.get()) retained.push_back(allocation);
+    return retained;
+  }
+  for (size_t index = 0; index < kernel.arguments.size(); ++index) {
+    const auto &argument = kernel.arguments[index];
+    if (argument.local || argument.bytes.size() != sizeof(uintptr_t)) continue;
+    if (index < kernel.parameters.size() && !kernel.parameters[index].containsPointer) continue;
+    uint64_t pointer = 0;
+    std::memcpy(&pointer, argument.bytes.data(), sizeof(pointer));
+    uint64_t allocationId = 0;
+    uint64_t allocationOffset = 0;
+    if (!classifyPointerValueLocked(pointer, allocationId, allocationOffset)) continue;
+    if (retained ^ exists([&](const AllocationRef &entry) { return entry->id == allocationId; })) continue;
+    if (const auto found = allocations ^ find([&](void *, const AllocationRef &entry) { return entry->id == allocationId; }))
+      retained.push_back(found->second);
+  }
   return retained;
 }
 
@@ -1479,13 +1495,11 @@ ze_result_t ZE_APICALL listResetEvent(ze_command_list_handle_t handle, ze_event_
   });
 }
 
-bool uploadAllocations(Client &client, const KernelLaunch &kernel, const std::vector<uint64_t> &reachable, Error *failure) {
-  std::unordered_set<uint64_t> const named(reachable.begin(), reachable.end());
-  std::scoped_lock const lock(allocationsMutex);
-  for (const auto &[base, allocation] : allocations) {
+bool uploadAllocations(Client &client, const std::vector<AllocationRef> &retained, Error *failure) {
+  for (const auto &allocation : retained) {
     if (allocation->type != ZE_MEMORY_TYPE_DEVICE || !allocation->id) continue;
-    if (!kernel.indirect && !named.contains(*allocation->id)) continue;
-    if (!uploadAllocation(client, AllocationId{static_cast<int64_t>(*allocation->id)}, 0, base, allocation->size, MirrorChunkSize, failure))
+    if (!uploadAllocation(client, AllocationId{static_cast<int64_t>(*allocation->id)}, 0, allocation->base, allocation->size,
+                          MirrorChunkSize, failure))
       return false;
   }
   return true;
@@ -1533,7 +1547,6 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
   if (const auto enabled = remote.client()->call(EnableHostMemory{}); !enabled)
     return lostStatus(kernel.device, "host memory enable failed: " + enabled.error().detail);
   const auto started = std::chrono::steady_clock::now();
-  std::vector<uint64_t> reachable;
   std::vector<gemstone::execution::Argument> arguments;
   arguments.reserve(kernel.arguments.size());
   for (size_t index = 0; index < kernel.arguments.size(); ++index) {
@@ -1544,17 +1557,15 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
     }
     if (input.opaque != Kernel::Argument::Opaque::None) {
       if (input.recordId == 0) return ZE_RESULT_ERROR_INVALID_ARGUMENT;
-      reachable.push_back(input.recordId);
-      if (input.texelsId != 0) reachable.push_back(input.texelsId);
       arguments.emplace_back(ArgumentMemory{.region = AllocationId{static_cast<int64_t>(input.recordId)},
                                             .offset = {0},
                                             .range = std::optional<LongPositive>{static_cast<int64_t>(input.recordBytes)}});
       continue;
     }
     const bool pointerAggregate = index < kernel.parameters.size() && kernel.parameters[index].pointerAggregate;
-    const auto directPointer = pointerAggregate ? std::nullopt : classifyArgumentPointer(input.bytes);
+    const bool pointerParameter = index >= kernel.parameters.size() || kernel.parameters[index].containsPointer;
+    const auto directPointer = !pointerAggregate && pointerParameter ? classifyArgumentPointer(input.bytes) : std::nullopt;
     if (directPointer) {
-      reachable.push_back(directPointer->first);
       arguments.emplace_back(ArgumentMemory{.region = AllocationId{static_cast<int64_t>(directPointer->first)},
                                             .offset = {static_cast<int64_t>(directPointer->second)}});
     } else {
@@ -1562,7 +1573,7 @@ ze_result_t launchRpc(const KernelLaunch &kernel, const ze_group_count_t &groups
     }
   }
   gemstone::execution::Error transferFailure;
-  if (!uploadAllocations(*remote.client(), kernel, reachable, &transferFailure)) {
+  if (!uploadAllocations(*remote.client(), kernel.allocations, &transferFailure)) {
     recordRemoteError(transferFailure.detail);
     return reportStatus(kernel.device, ZE_RESULT_ERROR_DEVICE_LOST);
   }
@@ -1660,7 +1671,7 @@ KernelLaunch snapshotLaunch(Kernel *kernel) {
                              .indirect = kernel->indirect != 0,
                              .arguments = kernel->arguments,
                              .parameters = kernel->parameters,
-                             .allocations = retainKernelAllocations()};
+                             .allocations = retainKernelAllocations(*kernel)};
   resolveOpaqueArguments(launch);
   return launch;
 }
@@ -1682,7 +1693,7 @@ ze_result_t recordLaunch(ze_command_list_handle_t handle, ze_kernel_handle_t ker
   if (retained != ZE_RESULT_SUCCESS) return retained;
   KernelLaunch launch = snapshotLaunch(kernel);
   const auto kernelLifetime = launch.lifetime;
-  const auto allocationLifetime = std::make_shared<std::vector<AllocationRef>>(std::move(launch.allocations));
+  const auto allocationLifetime = std::make_shared<std::vector<AllocationRef>>(launch.allocations);
   if (indirectGroups) {
     if (auto allocation = retainAllocation(groups, sizeof(*groups))) allocationLifetime->push_back(std::move(allocation));
   }
