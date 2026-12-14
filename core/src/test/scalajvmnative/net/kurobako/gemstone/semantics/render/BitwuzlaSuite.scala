@@ -1,8 +1,10 @@
 package net.kurobako.gemstone.semantics.render
 
+import java.nio.file.Files
 import java.nio.file.Path
 import net.kurobako.gemstone.testing.*
 import scala.concurrent.duration.*
+import scala.jdk.CollectionConverters.*
 
 class BitwuzlaSuite extends Suite {
   private val unparsable = "(set-logic QF_BV)\n(assert (bogus))\n(check-sat)\n"
@@ -27,6 +29,14 @@ class BitwuzlaSuite extends Suite {
     Bitwuzla.executable.get
   }
 
+  private def stub(directory: Path, lines: String*): Path = {
+    assume(java.io.File.separatorChar == '/', "the solver stub is a shell script")
+    val solver = directory.resolve("solver")
+    Files.writeString(solver, (Seq("#!/bin/sh") ++ lines).mkString("\n") + "\n")
+    assert(solver.toFile.setExecutable(true), solver.toString)
+    solver
+  }
+
   test("a query the solver rejects reports its reason instead of waiting out the limit") {
     val verdict = Bitwuzla.solve(installed(), unparsable, 5.seconds)
     verdict match {
@@ -36,6 +46,20 @@ class BitwuzlaSuite extends Suite {
   }
 
   test("a check that reaches the solver's limit is reported as unknown, not as a missing verdict") {
-    assertEquals(Bitwuzla.solve(installed(), hard, 3.seconds), Verdict.Undecided("solver returned unknown"))
+    files.temporary { directory =>
+      val arguments = directory.resolve("arguments")
+      val solver    = stub(directory, s"""printf '%s\\n' "$$@" > '$arguments'""", "echo unknown")
+      assertEquals(Bitwuzla.solve(solver, hard, 3.seconds), Verdict.Undecided("solver returned unknown"))
+      val recorded = Files.readAllLines(arguments).asScala.toSeq
+      assertEquals(recorded.take(3), Seq("-m", "-T", "1500"))
+      assert(recorded.lift(3).exists(_.endsWith("query.smt2")), recorded)
+    }
+  }
+
+  test("a check the solver outlives is reported as no verdict within the limit") {
+    files.temporary { directory =>
+      val solver = stub(directory, "exec sleep 60")
+      assertEquals(Bitwuzla.solve(solver, hard, 1.second), Verdict.Undecided("no verdict within 1 second"))
+    }
   }
 }
