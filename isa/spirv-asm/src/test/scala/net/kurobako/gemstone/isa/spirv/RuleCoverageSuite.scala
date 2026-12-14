@@ -1400,6 +1400,52 @@ class RuleCoverageSuite extends Suite {
       Witness(bf16Head, "OpConvertFToBF16INTEL", Vector("%short", "%r", "%fval"), functionTail),
     "OpConvertBF16ToFINTEL" ->
       Witness(bf16Head, "OpConvertBF16ToFINTEL", Vector("%float", "%r", "%shortVal"), functionTail),
+    "OpGroupIMulKHR" ->
+      Witness(functionHead, "OpGroupIMulKHR", Vector("%int", "%r", "%subgroup", "Reduce", "%one"), functionTail),
+    "OpGroupFMulKHR" ->
+      Witness(functionHead, "OpGroupFMulKHR", Vector("%float", "%r", "%subgroup", "Reduce", "%fval"), functionTail),
+    "OpGroupBitwiseAndKHR" ->
+      Witness(
+        functionHead,
+        "OpGroupBitwiseAndKHR",
+        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
+        functionTail
+      ),
+    "OpGroupBitwiseOrKHR" ->
+      Witness(
+        functionHead,
+        "OpGroupBitwiseOrKHR",
+        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
+        functionTail
+      ),
+    "OpGroupBitwiseXorKHR" ->
+      Witness(
+        functionHead,
+        "OpGroupBitwiseXorKHR",
+        Vector("%int", "%r", "%subgroup", "Reduce", "%one"),
+        functionTail
+      ),
+    "OpGroupLogicalAndKHR" ->
+      Witness(
+        functionHead,
+        "OpGroupLogicalAndKHR",
+        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
+        functionTail
+      ),
+    "OpGroupLogicalOrKHR" ->
+      Witness(
+        functionHead,
+        "OpGroupLogicalOrKHR",
+        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
+        functionTail
+      ),
+    "OpGroupLogicalXorKHR" ->
+      Witness(
+        functionHead,
+        "OpGroupLogicalXorKHR",
+        Vector("%bool", "%r", "%subgroup", "Reduce", "%yes"),
+        functionTail
+      ),
     "OpMaskedGatherINTEL" ->
       Witness(
         maskedHead,
@@ -2833,7 +2879,25 @@ class RuleCoverageSuite extends Suite {
       environment: Validation.Environment = Validation.Environment.OpenCLLibrary
   )
 
-  private lazy val extensionCases: Vector[Case] = maskedGatherScatterCases
+  private lazy val extensionCases: Vector[Case] = uniformGroupCases ++ maskedGatherScatterCases
+
+  private val uniformGroupCases: Vector[Case] =
+    Vector(
+      ("OpGroupIMulKHR", "%fval"),
+      ("OpGroupFMulKHR", "%one"),
+      ("OpGroupBitwiseAndKHR", "%fval"),
+      ("OpGroupBitwiseOrKHR", "%fval"),
+      ("OpGroupBitwiseXorKHR", "%fval"),
+      ("OpGroupLogicalAndKHR", "%one"),
+      ("OpGroupLogicalOrKHR", "%one"),
+      ("OpGroupLogicalXorKHR", "%one")
+    ).flatMap { (opcode, wrongValue) =>
+      Vector(
+        Case(opcode, Vector(0 -> "%struct"), Vector(s"$opcode.IdResultType", s"$opcode.X")),
+        Case(opcode, Vector(2 -> "%device"), Vector(s"$opcode.Execution")),
+        Case(opcode, Vector(4 -> wrongValue), Vector(s"$opcode.X"))
+      )
+    }
 
   private val maskedGatherScatterCases: Vector[Case] = Vector(
     Case("OpMaskedGatherINTEL", Vector(2 -> "%vec2f"), Vector("OpMaskedGatherINTEL.PtrVector")),
