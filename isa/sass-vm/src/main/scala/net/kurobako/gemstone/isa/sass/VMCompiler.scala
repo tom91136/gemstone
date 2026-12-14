@@ -234,7 +234,7 @@ private object VMCompiler {
     // BMOV may restore the token into another barrier register, so the BSYNC need not sit next to the target
     val synchronisations = instructions.collect { case i if is[Form.Bsync](i) => i.address.raw }.toSet
     val branchSources    = instructions.collect {
-      case i if i.guard.isEmpty && is[Form.Bra](i) && i.operands.nonEmpty =>
+      case i if is[Form.Bra](i) && i.operands.nonEmpty =>
         OperandQueries.integer(i.operands.last).map(_ -> i.address.raw)
     }.flatten.groupMap(_._1)(_._2)
     instructions.filter(is[Form.Bssy]).foreach { setup =>
@@ -245,7 +245,9 @@ private object VMCompiler {
       if (
         target <= setup.address ||
         !(synchronisations(target - 16) ||
-          branchSources.get(BigInt(target)).exists(_.exists(source => synchronisations(source - 16))))
+          branchSources.get(BigInt(target)).exists(_.exists(source =>
+            synchronisations(source - 16) || synchronisations(source + 16)
+          )))
       ) fail("convergence barrier target must be forward and reached from its BSYNC")
     }
     val legacyControl   = Option.when(generation != Generation.Modern)(LegacyControlFlow(instructions))

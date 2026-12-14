@@ -110,6 +110,21 @@ class MBarrierStorageSuite extends Suite {
     }
   }
 
+  test("a stored initialiser keeps the phase parity of its top bit") {
+    val stored  = 0xfffc0000001fff00L
+    val barrier = MBarrier.fromStoredInitialState(stored).toOption.get
+    assertEquals(barrier.expectedArrivals, 128L)
+    assertEquals(barrier.arrive(128L, 0), Right(stored))
+  }
+
+  test("stored descriptors accept the phase parity bit the hardware sets") {
+    val q       = MBarrier.MaximumCount + 1L - 2L
+    val bits    = (1L << 63) | ((q << 11) << 32) | (q << 1)
+    val barrier = MBarrier.fromStoredInitialState(bits).toOption.get
+    assertEquals(barrier.expectedArrivals, 2L)
+    assertEquals(barrier.arrive(2L, 0L).map(_ => barrier.complete(1L)), Right(true))
+  }
+
   test("all barrier entrypoints reject non-shared, unaligned and unsupported cluster addresses") {
     for (
       invalid <- Vec(

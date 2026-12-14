@@ -721,8 +721,10 @@ private[isa] object MachineSemantics {
       coordinates: Vec[V],
       copy: Instruction.AsyncTensor
   )(inline next: => F[Unit]): F[Unit] = {
-    val rank   = machine.tensorField(map, TensorMapping.Field.Rank, 0)
-    val mode   = machine.tensorField(map, TensorMapping.Field.Mode, 0)
+    val rank = machine.tensorField(map, TensorMapping.Field.Rank, 0)
+    val mode =
+      if (copy.im2col) machine.tensorField(map, TensorMapping.Field.Mode, 0)
+      else algebra.literal(TensorMap.Mode.Tile.ordinal.toLong)
     val code   = machine.tensorField(map, TensorMapping.Field.Element, 0)
     val tf32   = machine.tensorField(map, TensorMapping.Field.Tf32, 0)
     val values = algebra.primitive(code, tf32)((c: UInt[64], t: UInt[64]) => TensorLayout.elementValues(c, t))
@@ -742,7 +744,8 @@ private[isa] object MachineSemantics {
     val dimension = machine.tensorField(map, TensorMapping.Field.Dimension, 0)
     val traversal = machine.tensorField(map, TensorMapping.Field.Traversal, 0)
     val box       = machine.tensorField(map, TensorMapping.Field.Box, 0)
-    val channels  = machine.tensorField(map, TensorMapping.Field.Channels, 0)
+    val channels  =
+      if (copy.im2col) machine.tensorField(map, TensorMapping.Field.Channels, 0) else algebra.literal(0L)
     machine.require(TensorMap.valid(algebra, rank, mode, values), "tensor map")(
       Fault.Backend("invalid tensor map")
     ) {

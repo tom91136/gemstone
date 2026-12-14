@@ -13,18 +13,19 @@ private object MBarrier {
 
   /** Initial TRANS64 words emitted by ptxas: q = 2^20 - count, low = q<<1, high = q<<11. */
   def fromStoredInitialState(bits: Long): Either[Fault, MBarrier] = {
-    val low  = bits & 0xffffffffL
-    val high = bits >>> 32
-    val q    = low >>> 1
+    val low   = bits & 0xffffffffL
+    val high  = (bits >>> 32) & 0x7fffffffL
+    val phase = bits >>> 63
+    val q     = low >>> 1
     if ((low & 1L) != 0 || q == 0 || q > MaximumCount || high != (q << 11))
       Left(Fault.Backend("invalid stored TRANS64 mbarrier initialiser"))
-    else create(MaximumCount + 1L - q)
+    else create(MaximumCount + 1L - q, phase)
   }
 
-  def create(arrivals: Long): Either[Fault, MBarrier] =
+  def create(arrivals: Long, phase: Long = 0L): Either[Fault, MBarrier] =
     arrivals.refine[Long in 1L ~ 1048575L]
       .left.map(_ => Fault.Backend(s"mbarrier arrival count is out of range: $arrivals"))
-      .map(MBarrier(_))
+      .map(MBarrier(_, phase))
 
   def transactionBytes(value: Long): Either[Fault, Count] =
     count(value, s"invalid mbarrier transaction size: $value")
@@ -38,10 +39,10 @@ private object MBarrier {
   * 43, each as 2^20 minus the count, and the phase parity in bit 63.
   */
 @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
-private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L) {
+private class MBarrier private (initialArrivals: Long in 1L ~ 1048575L, initialPhase: Long = 0L) {
   import MBarrier.*
 
-  private var phase           = 0L
+  private var phase           = initialPhase & 1L
   private var expected        = initialArrivals.raw
   private var pendingArrivals = expected
   private var pendingBytes    = 0L

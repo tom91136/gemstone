@@ -428,6 +428,24 @@ class ControlFlowSuite extends Suite {
     assert(result.left.exists(_.contains("convergence barrier target must be forward")))
   }
 
+  test("a BSSY target may be a loop head whose branch is followed by the BSYNC") {
+    check(
+      100,
+      """S2R R0, SR_TID.X
+        |MOV R4, RZ
+        |BSSY B0, 0x30
+        |IADD3 R4, R4, 1, RZ
+        |ISETP.LT.AND P0, PT, R4, 4, PT
+        |@P0 BRA.U 0x30
+        |BSYNC B0
+        |LDC.64 R2, c[0x0][0x160]
+        |IMAD.WIDE.U32 R2, R0, 4, R2
+        |STG.E [R2.64], R4
+        |EXIT""".stripMargin,
+      Vec.fill(32)(4)
+    )
+  }
+
   test("BRA.ANY branches every active lane when one lane satisfies the guard") {
     check(
       86,
@@ -1160,5 +1178,23 @@ class ControlFlowSuite extends Suite {
       Vec(2, 2),
       shared = 4
     )
+  }
+
+  test("BRA.ALL.NOT_TID0 leaves only the warp holding thread 0 in") {
+    val kernel = program(
+      103,
+      """S2R R0, SR_TID.X
+        |LDC.64 R6, c[0x0][0x380]
+        |MOV R4, 0
+        |BRA.U.ALL.NOT_TID0 `(skip)
+        |MOV R4, 1
+        |skip: IMAD.WIDE.U32 R6, R0, 4, R6
+        |STG.E [R6.64], R4
+        |EXIT""".stripMargin,
+      base = 0x380
+    )
+    val words = kernel.launch(64)(Arg.zeros(64 * 4)).words(0)
+    assertEquals(words.take(32), Vec.fill(32)(1L))
+    assertEquals(words.drop(32), Vec.fill(32)(0L))
   }
 }

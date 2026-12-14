@@ -25,8 +25,8 @@ private object VMWarpgroupCompiler {
     (operation.form: @unchecked) match {
       case _: Form.Warpgroup =>
         modifiers.map(_.spelling.raw).headOption match {
-          case Some("ARRIVE") | Some("DEPBAR") => emit(NoOp)
-          case _                               => unsupported(s"unsupported WARPGROUP.${modifiers.mkString(".")}")
+          case Some("ARRIVE") | Some("WAIT") | Some("DEPBAR") => emit(NoOp)
+          case _ => unsupported(s"unsupported WARPGROUP.${modifiers.mkString(".")}")
         }
         true
       // ptxas issues a product into RZ where it needs one whose result nothing reads

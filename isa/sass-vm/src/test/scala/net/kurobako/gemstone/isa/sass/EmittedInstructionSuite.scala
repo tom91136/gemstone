@@ -119,6 +119,23 @@ class EmittedInstructionSuite extends Suite {
       same(sm, f"LDC R4, c[0x0][0x$offset%x]", 4)
     }
 
+  test("sm_100 PMTRIG triggers the performance monitor without an architectural effect") {
+    check(100, "PMTRIG 0x4000; LDC.64 R2, c[0x0][0x160]; MOV R4, 7; STG.E [R2.64], R4; EXIT", Vec(7))
+  }
+
+  test("sm_120 NANOSLEEP.RAND.WARP.SYNCS yields like the deterministic warp sleep") {
+    check(120, "NANOSLEEP.RAND.WARP.SYNCS 0x7530; LDC.64 R2, c[0x0][0x160]; MOV R4, 7; STG.E [R2.64], R4; EXIT", Vec(7))
+  }
+
+  test("sm_120 NANOSLEEP.CLEAR clears its predicate") {
+    check(
+      120,
+      "ISETP.EQ.AND P1, PT, RZ, RZ, PT; NANOSLEEP.CLEAR P1; @P1 MOV R4, 1; @!P1 MOV R4, 2; " +
+        "LDC.64 R2, c[0x0][0x160]; STG.E [R2.64], R4; EXIT",
+      Vec(2)
+    )
+  }
+
   test("sm_90 SR_VIRTCFG holds the warps per multiprocessor") {
     same(90, "S2R R7, SR_VIRTCFG\nSHF.R.U32.HI R7, RZ, 0x8, R7\nSGXT.U32 R4, R7, 0x8", 48)
   }

@@ -164,7 +164,7 @@ private[isa] object TensorLayout {
       coordinates: Vec[Long],
       offsets: Vec[Long],
       copy: VMIR.Instruction.AsyncTensor
-  ): Array[Byte] = TensorMap.decode(map) match {
+  ): Array[Byte] = TensorMap.decode(map, im2col = copy.im2col) match {
     case Left(_)           => encode(Map.empty, Array.emptyLongArray, 0)
     case Right(descriptor) => described(descriptor, coordinates, offsets, copy)
   }

@@ -830,6 +830,19 @@ object Cubin {
     section <- CodeSection.decode(Vec.toArray(module.sections(kernel.section).bytes), target)
   } yield DecodedFunction(kernel.name.raw, section.instructions)
 
+  private def metadataSymbol(parsed: Image, sections: Vec[Section], symbol: Int, count: Int): Option[elf.Symbol] = {
+    val matching = parsed.symbolTables.flatMap((_, entries) =>
+      Option.when(symbol > 0 && symbol < entries.size)(entries(symbol)).filter { entry =>
+        entry.kind.raw == SymbolKind.Function && entry.section > 0 && entry.section < count &&
+        entry.name.exists(name => sections(entry.section).name == s".text.$name") && {
+          val text = sections(entry.section)
+          (text.info & 0x00ffffff) == 0 || (text.info & 0x00ffffff) == symbol
+        }
+      }
+    )
+    Option.when(matching.size == 1)(matching.head)
+  }
+
   def decode(image: Vec[Byte]): Either[NonEmpty[String], Module] = for {
     _      <- check(image.size <= MaximumImageSize, "cubin image exceeds 64 MiB")
     parsed <- elf.Image.parse(image)
@@ -862,31 +875,18 @@ object Cubin {
             _ <- check(value.size == 8, "invalid cubin register count record")
             symbol = LittleEndian.decodeInt32(value, 0)
             registers <- LittleEndian.decodeInt32(value, 4).refine[Int >= 0]
-            // Some cuBLAS images retain a stale symbol-table link in both metadata and text.
-            // Resolve it only when the table and matching function are unambiguous.
-            entries <- parsed.symbolTables.get(section.link).orElse {
-              Option.when(section.link > 0 && parsed.symbolTables.size == 1)(parsed.symbolTables.head._2)
-            }.toRight[NonEmpty[String]]("invalid cubin metadata symbol table")
-            _ <- check(symbol > 0 && symbol < entries.size, "invalid cubin register count")
-            entry = entries(symbol)
-            _ <- check(
-              entry.kind.raw == SymbolKind.Function && entry.section > 0 && entry.section < count,
-              "invalid cubin kernel symbol"
-            )
-            text = sections(entry.section)
-            _ <- check(
-              entry.name.exists(name => text.name == s".text.$name") && text.link == section.link &&
-                (text.info & 0x00ffffff) == symbol,
-              "cubin register count does not match its kernel"
-            )
-          } yield (section.link.raw -> symbol) -> registers
+            entry     <- metadataSymbol(parsed, sections, symbol, count)
+              .toRight("invalid cubin metadata symbol table": NonEmpty[String])
+          } yield sections(entry.section).index.raw -> registers
       }.sequence)
     }.map(_.toMap)
     localSizes <- sections.filter(_.name == ".nv.info").flatTraverse { section =>
       attributes(section.bytes).map(_.flatMap {
         case (0x12, value) if value.size == 8 =>
-          LittleEndian.decodeInt32(value, 4).refine[Int >= 0].toOption
-            .map(bytes => (section.link.raw -> LittleEndian.decodeInt32(value, 0)) -> bytes)
+          for {
+            size  <- LittleEndian.decodeInt32(value, 4).refine[Int >= 0].toOption
+            entry <- metadataSymbol(parsed, sections, LittleEndian.decodeInt32(value, 0), count)
+          } yield sections(entry.section).index.raw -> size
         case _ => None
       })
     }.map(_.toMap)
@@ -989,8 +989,8 @@ object Cubin {
   private def kernel(
       section: Section,
       sections: Vec[Section],
-      registerCounts: Map[(Int, Int), Int >= 0],
-      localSizes: Map[(Int, Int), Int >= 0],
+      registerCounts: Map[Int, Int >= 0],
+      localSizes: Map[Int, Int >= 0],
       reservedShared: Int
   ): Either[NonEmpty[String], Kernel] = {
     val name                                                          = section.name.stripPrefix(".text.")
@@ -1036,9 +1036,9 @@ object Cubin {
           product <- (xy * z.raw).toInt.refine[Int > 0]
         } yield product
       }.sequence
-      registers <- registerCounts.get(section.link.raw -> (section.info & 0x00ffffff))
+      registers <- registerCounts.get(section.index.raw)
         .fold((section.info >>> 24).refine[Int >= 0])(Right(_))
-      localSize  = localSizes.getOrElse(section.link.raw -> (section.info & 0x00ffffff), 0: Int >= 0)
+      localSize  = localSizes.getOrElse(section.index.raw, 0: Int >= 0)
       declared   = sections.find(_.name == s".nv.shared.$name").fold(0: Int >= 0)(_.size)
       sharedSize = (declared.raw - reservedShared).refine[Int >= 0].toOption.getOrElse(0: Int >= 0)
       kernelName <- name.refine[NonEmpty[String]]

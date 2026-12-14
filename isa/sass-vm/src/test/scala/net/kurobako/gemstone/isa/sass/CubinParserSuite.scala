@@ -221,6 +221,29 @@ import net.kurobako.gemstone.constraint.*
     )
   }
 
+  test("a metadata record with no symbol-table link resolves through the image's only table") {
+    val (names, base) = elfImage.symbols(Seq(elfImage.Symbol("probe", 2, 1, 0L, 0L)))
+    val table         = Vec.toArray(base)
+    table(24 + 5) = 0x10 // STO_CUDA_ENTRY marks the kernel entry point
+    val image = metadataElf(
+      8,
+      90,
+      Seq(
+        elfImage.Section(".text.probe", 1, link = 5, info = 0x2a000000),
+        elfImage.Section(
+          ".nv.info",
+          0x70000000,
+          Vec.unsafeWrapArray(bytes.words(0x00082f04, 1, 17) ++ bytes.words(0x00081204, 1, 1024))
+        ),
+        elfImage.Section(".nv.info.probe", 0x70000000),
+        elfImage.Section(".strtab", 3, names),
+        elfImage.Section(".symtab", 2, Vec.unsafeWrapArray(table), link = 4, entrySize = 24)
+      )
+    )
+    val kernel = Cubin.decode(Vec.unsafeWrapArray(image)).value.kernels.head
+    assertEquals((kernel.registerCount.raw, kernel.localSizeBytes.raw), (17, 1024))
+  }
+
   test("a zero-filled cubin global keeps its extent without materialising its bytes") {
     val extent                     = 8 << 20
     val (symbolNames, symbolTable) = elfImage.symbols(Seq(elfImage.Symbol("large", 1, 3, 0L, extent.toLong)))

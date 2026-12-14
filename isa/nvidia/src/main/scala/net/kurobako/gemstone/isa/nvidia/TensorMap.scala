@@ -273,10 +273,10 @@ private[isa] object TensorMap {
   private def read(bytes: Array[Byte], kind: Read, axis: Int = 0): Long =
     field(Execute, (offset, width) => LittleEndian.decode(bytes, offset, width.unsafe[Int in 0 ~ 8]), kind, axis)
 
-  def decode(bytes: Array[Byte]): Either[Fault, Descriptor] = {
+  def decode(bytes: Array[Byte], im2col: Boolean = true): Either[Fault, Descriptor] = {
     val decoded = Element.decode(read(bytes, Read.Element).toInt, read(bytes, Read.Tf32) != 0L)
-    val valid   =
-      TensorMap.valid(Execute, read(bytes, Read.Rank), read(bytes, Read.Mode), decoded.fold(0L)(_.values.toLong))
+    val mode    = if (im2col) read(bytes, Read.Mode) else Mode.Tile.ordinal.toLong
+    val valid   = TensorMap.valid(Execute, read(bytes, Read.Rank), mode, decoded.fold(0L)(_.values.toLong))
     decoded match {
       case Some(element) if valid != 0L =>
         val rank = read(bytes, Read.Rank).toInt.unsafe[Int in 1 ~ 5]
@@ -292,11 +292,11 @@ private[isa] object TensorMap {
           Vec.tabulate(rank - 1)(axis => read(bytes, Read.Stride, axis + 1)),
           Vec.tabulate(rank)(axis => read(bytes, Read.Box, axis).toInt),
           Vec.tabulate(rank)(axis => read(bytes, Read.Traversal, axis).toInt),
-          Mode.values(read(bytes, Read.Mode).toInt),
-          read(bytes, Read.Channels).toInt,
-          read(bytes, Read.Pixels).toInt,
-          Vec.tabulate(3)(axis => read(bytes, Read.Lower, axis).toInt),
-          Vec.tabulate(3)(axis => read(bytes, Read.Upper, axis).toInt)
+          Mode.values(mode.toInt),
+          if (im2col) read(bytes, Read.Channels).toInt else 0,
+          if (im2col) read(bytes, Read.Pixels).toInt else 0,
+          Vec.tabulate(3)(axis => if (im2col) read(bytes, Read.Lower, axis).toInt else 0),
+          Vec.tabulate(3)(axis => if (im2col) read(bytes, Read.Upper, axis).toInt else 0)
         ))
       case _ => Left(Fault.Backend("invalid tensor map"))
     }

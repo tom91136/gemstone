@@ -8,6 +8,7 @@ import net.kurobako.gemstone.isa.nvidia.VMIR.*
 import net.kurobako.gemstone.isa.nvidia.VMIR.Instruction.*
 import net.kurobako.gemstone.isa.sass.Instruction.*
 import net.kurobako.gemstone.isa.sass.Instruction as SASSInstruction
+import net.kurobako.gemstone.vm.*
 
 /** Branches, calls, convergence and block barriers, cluster synchronisation, and warp-collective operations. */
 private object VMControlCompiler {
@@ -48,21 +49,23 @@ private object VMControlCompiler {
     }
     (operation.form: @unchecked) match {
       case _: Form.Nanosleep if modifiers == Vec(Modifier.WARP) =>
-        def duration(value: Operand): Boolean = value match {
-          case Operand.ConstantBank(bank, offset) => bank == 0 && OperandQueries.integer(offset).exists(_ >= 0)
-          case _                                  => OperandQueries.isRegister(value, allowZero = true) ||
-            OperandQueries.integer(value).exists(v => v >= 0 && v <= 0xffffffffL)
-        }
-        if (legacy || operands.size != 1 || !duration(operands.head) || instruction.guard.nonEmpty)
-          unsupported("unsupported NANOSLEEP.WARP form")
-        emit(Yield)
+        warpSleep()
         true
       // mbarrier.try_wait's suspend hint sleeps until the phase may have completed; copies complete as they issue.
-      case _: Form.Nanosleep if modifiers == Vec(Modifier.SYNCS) => true
-      case _: Form.Nanosleep if modifiers.isEmpty                =>
+      case _: Form.Nanosleep if modifiers.contains(Modifier.SYNCS) =>
+        requireModifiers(Set(Modifier.RAND, Modifier.WARP, Modifier.SYNCS))
+        if (modifiers.contains(Modifier.WARP)) emit(Yield)
+        true
+      case _: Form.Nanosleep if modifiers == Vec(Modifier.CLEAR) =>
+        sleepClear()
+        true
+      case _: Form.Nanosleep if modifiers.isEmpty =>
         instruction.guard.fold(emit(Yield))(guard => guarded(Yield, predicateSource(guard.predicate)))
         true
       case _: Form.Nop | _: Form.Nanosleep =>
+        requireModifiers(Set.empty)
+        true
+      case _: Form.Pmtrig =>
         requireModifiers(Set.empty)
         true
       case _: Form.Yield =>
@@ -209,13 +212,11 @@ private object VMControlCompiler {
           if !legacy && (modifiers == Vec(Modifier.DIV) || modifiers == Vec(Modifier.CONV)) =>
         convergenceBranch()
         true
+      case _: Form.Bra | _: Form.Jmp if modifiers.contains(Modifier.NOT_TID0) =>
+        threadZeroBranch()
+        true
       case _: Form.Bra | _: Form.Jmp if modifiers.contains(Modifier.ANY) =>
-        requireModifiers(Set(Modifier.U, Modifier.ANY))
-        requireOperands(1, "warp branch requires a target")
-        val input = predicateSource(instruction.guard.fold(OperandQueries.True)(_.predicate))
-        val taken = predicateTemp()
-        emit(VotePredicate(taken.slot, input.slot, Value.ActiveMask, VoteOperation.Any))
-        branch(codeAddress(operands.head), Some(ExecutionPredicate(taken.slot, negated = false)))
+        warpBranch()
         true
       case _: Form.Bra | _: Form.Jmp =>
         requireModifiers(BranchModifiers)
@@ -346,6 +347,44 @@ private object VMControlCompiler {
     }
   }
 
+  private def warpBranch()(using context: VMCompilationContext): Unit = {
+    import context.*
+    requireModifiers(Set(Modifier.U, Modifier.ANY))
+    requireOperands(1, "warp branch requires a target")
+    val input = predicateSource(instruction.guard.fold(OperandQueries.True)(_.predicate))
+    val taken = predicateTemp()
+    emit(VotePredicate(taken.slot, input.slot, Value.ActiveMask, VoteOperation.Any))
+    branch(codeAddress(operands.head), Some(ExecutionPredicate(taken.slot, negated = false)))
+  }
+
+  private def warpSleep()(using context: VMCompilationContext): Unit = {
+    import context.*
+    def duration(value: Operand): Boolean = value match {
+      case Operand.ConstantBank(bank, offset) => bank == 0 && OperandQueries.integer(offset).exists(_ >= 0)
+      case _                                  => OperandQueries.isRegister(value, allowZero = true) ||
+        OperandQueries.integer(value).exists(v => v >= 0 && v <= 0xffffffffL)
+    }
+    if (legacy || operands.size != 1 || !duration(operands.head) || instruction.guard.nonEmpty)
+      unsupported("unsupported NANOSLEEP.WARP form")
+    emit(Yield)
+  }
+
+  private def sleepClear()(using context: VMCompilationContext): Unit = {
+    import context.*
+    requireOperands(1, "sleep clear operands")
+    operands.head match {
+      case predicate: Operand.Predicate =>
+        emit(SetPredicate(
+          predicateSource(predicate).slot,
+          Comparison.NotEqual,
+          NumericFormat.Unsigned(32),
+          Value.Immediate(0L),
+          Value.Immediate(0L)
+        ))
+      case _ => unsupported("sleep clear requires a predicate")
+    }
+  }
+
   /** BAR.SYNC, BAR.ARV and BAR.RED. A reduction leaves its result both as the barrier predicate and, as a count or 0 or
     * 1, in the register B2R reads.
     */
@@ -418,6 +457,23 @@ private object VMControlCompiler {
     val active = binary(IntegerOperation.BitwiseAnd, mask, executing)
     val all    = compare(Comparison.Equal, NumericFormat.Unsigned(32), live, active)
     branch(codeAddress(operands.last), Some(ExecutionPredicate(all.slot, modifiers.head == Modifier.DIV)))
+  }
+
+  private def threadZeroBranch()(using context: VMCompilationContext): Unit = {
+    import context.*
+    requireModifiers(Set(Modifier.U, Modifier.ALL, Modifier.NOT_TID0))
+    requireOperands(1, "thread branch requires a target")
+    val zero                                               = Value.Immediate(0L)
+    def isZero(axis: LaunchGeometry.Axis): Value.Predicate =
+      compare(Comparison.Equal, NumericFormat.Unsigned(32), Value.ThreadId(axis), zero)
+    val threadZero = combine(
+      PredicateOperation.And,
+      combine(PredicateOperation.And, isZero(LaunchGeometry.Axis.X), isZero(LaunchGeometry.Axis.Y)),
+      isZero(LaunchGeometry.Axis.Z)
+    )
+    val present = predicateTemp()
+    emit(VotePredicate(present.slot, threadZero.slot, Value.ActiveMask, VoteOperation.Any))
+    branch(codeAddress(operands.head), Some(ExecutionPredicate(present.slot, negated = true)))
   }
 
   /** A legacy call pushes the address after it; PRET pushes its operand, the return address of the indirect call that

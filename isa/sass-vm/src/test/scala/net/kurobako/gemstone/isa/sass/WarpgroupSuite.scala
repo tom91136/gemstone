@@ -45,9 +45,12 @@ class WarpgroupSuite extends Suite {
     assertEquals(discarded.instructions().diff(plain.instructions()), Vec(VMInstruction.NoOp))
   }
 
-  test("WARPGROUP.ARRIVE and WARPGROUP.DEPBAR leave nothing to wait on") {
-    val fenced = program(90, "WARPGROUP.ARRIVE; WARPGROUP.DEPBAR.LE gsb0, 0x0; EXIT", base = 0x210)
+  test("WARPGROUP.ARRIVE, WARPGROUP.WAIT and WARPGROUP.DEPBAR leave nothing to wait on") {
+    val fenced = program(90, "WARPGROUP.ARRIVE; WARPGROUP.WAIT; WARPGROUP.DEPBAR.LE gsb0, 0x0; EXIT", base = 0x210)
     val plain  = program(90, "EXIT", base = 0x210)
-    assertEquals(fenced.instructions().diff(plain.instructions()), Vec(VMInstruction.NoOp, VMInstruction.NoOp))
+    assertEquals(
+      fenced.instructions().diff(plain.instructions()),
+      Vec(VMInstruction.NoOp, VMInstruction.NoOp, VMInstruction.NoOp)
+    )
   }
 }
