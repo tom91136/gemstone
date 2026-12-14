@@ -42,7 +42,19 @@ object Sm89RateBuild {
         )
       case "iadd3_cross" =>
         Seq(n => if (n % 2 == 0) s"IADD3 R${n % 16}, R${n % 16}, R31, RZ" else s"IADD3 R${n % 16}, R${n % 16}, R30, RZ")
-      case other => sys.error(s"unknown mode $other")
+      case "sd_m2_even"   => Seq((_: Int) => "FFMA R0, R2, R6, R10")
+      case "sd_m2_odd"    => Seq((_: Int) => "FFMA R0, R3, R7, R11")
+      case "sd_m2_mix"    => Seq((_: Int) => "FFMA R0, R2, R6, R7")
+      case "sd_m4_0"      => Seq((_: Int) => "FFMA R0, R4, R8, R12")
+      case "sd_m4_1"      => Seq((_: Int) => "FFMA R0, R5, R9, R13")
+      case "sd_m8_012"    => Seq((_: Int) => "FFMA R0, R8, R9, R10")
+      case "sd_same3"     => Seq((_: Int) => "FFMA R0, R8, R8, R8")
+      case "sd_dst_src"   => Seq((_: Int) => "FFMA R0, R0, R8, R12")
+      case "sd_perm_a"    => Seq((_: Int) => "FFMA R0, R2, R6, R10")
+      case "sd_perm_b"    => Seq((_: Int) => "FFMA R0, R10, R6, R2")
+      case "iadd_reuse"   => Seq((_: Int) => "IADD3 R16, R16, R30.reuse, RZ")
+      case "iadd_noreuse" => Seq((_: Int) => "IADD3 R16, R16, R30, RZ")
+      case other          => sys.error(s"unknown mode $other")
     }
     Vector.tabulate(128)(n => group(n % group.size)(n))
   }
@@ -92,7 +104,17 @@ object Sm89RateBuild {
         "ffma_cb2",
         "fadd_cross",
         "shf_cross",
-        "iadd3_cross"
+        "iadd3_cross",
+        "sd_m2_even",
+        "sd_m2_odd",
+        "sd_m2_mix",
+        "sd_m4_0",
+        "sd_m4_1",
+        "sd_m8_012",
+        "sd_same3",
+        "sd_dst_src",
+        "sd_perm_a",
+        "sd_perm_b"
       )
     ) {
       val source   = program(mode)

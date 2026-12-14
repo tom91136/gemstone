@@ -67,6 +67,24 @@ class Sm89ProbeSuite extends Suite {
     assert(partitionInterval("shf_cross", 32) >= 2.0)
   }
 
+  test("two banks predict the single-destination rows") {
+    def near(mode: String, expected: Double): Unit = {
+      val got = partitionInterval(mode, 32)
+      assert(math.abs(got - expected) <= expected * 0.1, s"$mode: $got against $expected")
+    }
+    near("sd_m2_even", 3.0)
+    near("sd_m2_odd", 3.0)
+    near("sd_m2_mix", 2.0)
+    near("sd_same3", 1.0)
+    val a = partitionInterval("sd_perm_a", 32)
+    val b = partitionInterval("sd_perm_b", 32)
+    assert(math.abs(a - b) <= a * 0.05, s"slot permutations differ: $a against $b")
+  }
+
+  test("four and eight banks do not fit the single-destination rows") {
+    assert(partitionInterval("sd_m8_012", 32) > 1.5, "the mixed mod-8 triple took the one-bank time")
+  }
+
   private val queue = table("sm89-queue.tsv")
 
   private def stamps(row: Map[String, String], column: String): Vec[Long] =
