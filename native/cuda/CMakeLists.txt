@@ -30,6 +30,9 @@ add_dependencies(gemstone_cuda gemstone_cuda_error_texts)
 target_include_directories(gemstone_cuda SYSTEM PRIVATE "${CUDA_INCLUDE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}")
 target_include_directories(gemstone_cuda PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../generated/texture")
 gemstone_project_target(gemstone_cuda)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(gemstone_cuda PRIVATE -Wno-maybe-uninitialized)
+endif()
 target_link_libraries(gemstone_cuda PRIVATE
   gemstone_zstd
   gemstone_lz4
