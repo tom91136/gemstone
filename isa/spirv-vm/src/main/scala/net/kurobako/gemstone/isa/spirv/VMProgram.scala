@@ -813,6 +813,15 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
     }
   )
 
+  private val leafWidths: Array[Int] = {
+    val table = new Array[Int](idBound)
+    types.keys.foreach(id =>
+      table(id) = try leafBytesOf(id).raw
+      catch { case NonFatal(_) => 0 }
+    )
+    table
+  }
+
   /** The static result type of a value id, or -1. */
   def valueType(id: Int): Int = if (id >= 0 && id < idBound) valueTypeTable(id) else -1
 
@@ -1106,9 +1115,14 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
       throw IllegalArgumentException(s"SPIR-V value of type %$typeId has ${lanes.length} scalar leaves, expected $used")
   }
 
-  private def leafBytes(scalar: Int): Int in 1 ~ 8 = runtimeType(scalar) match {
+  private def leafBytesOf(scalar: Int): Int in 1 ~ 8 = runtimeType(scalar) match {
     case Some(RuntimeType.Pointer(_, _))     => 8
     case Some(RuntimeType.WideInteger(_, _)) => 8
     case _                                   => scalarWidth(scalar).toScalarByteWidth
+  }
+
+  private def leafBytes(scalar: Int): Int in 1 ~ 8 = {
+    val width = if (scalar >= 0 && scalar < idBound) leafWidths(scalar) else 0
+    if (width != 0) width.unsafe[Int in 1 ~ 8] else leafBytesOf(scalar)
   }
 }

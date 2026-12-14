@@ -455,7 +455,8 @@ private object VMMemory {
       case None               => false
     }
 
-    private def outsideBounds(pointer: Pointer, size: Long): Boolean = outsideBounds(pointer.address, pointer.bounds, size)
+    private def outsideBounds(pointer: Pointer, size: Long): Boolean =
+      outsideBounds(pointer.address, pointer.bounds, size)
 
     private def relocation(id: AllocationId, offset: Long): Option[(AllocationId, Long)] =
       if (shared.pointers.isEmpty || memory.hasNativePointers(id)) None
