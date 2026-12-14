@@ -128,6 +128,26 @@ private[spirv] object ControlFlowCheck {
           "L3.switch.target-order",
           "SPIR-V 1.6 specification 2.11.3: \"for any label T, all targets with label T must appear consecutively in the list of OpSwitch Target operands\""
         )
+    case switchCaseFallThrough extends ControlFlowRule(
+          "L3.switch.case-fall-through",
+          "SPIR-V 1.6 specification 2.11.3: \"if T1 and T2 appear as labels of targets in the OpSwitch instruction and the case construct defined by T1 branches to the case construct defined by T2 then the last target with label T1 must immediately precede the first target with label T2 in the list of OpSwitch Target operands\""
+        )
+    case switchCaseFallThroughDefault extends ControlFlowRule(
+          "L3.switch.case-fall-through-default",
+          "SPIR-V 1.6 specification 2.11.3: \"if T1 and T2 appear as labels of targets in the OpSwitch instruction and the case construct defined by T1 branches to the Default case construct of the OpSwitch which in turn branches to the case construct defined by T2, then either: the block that defines the Default case construct must appear as a target label in the OpSwitch instruction, or the last target with label T1 must immediately precede the first target with label T2 in the list of OpSwitch Target operands\""
+        )
+    case switchCaseSingleEntry extends ControlFlowRule(
+          "L3.switch.case-single-entry",
+          "SPIR-V 1.6 specification 2.11.3: \"each case construct associated with S must not be branched to by more than one other case construct associated with S\""
+        )
+    case switchCaseSingleExit extends ControlFlowRule(
+          "L3.switch.case-single-exit",
+          "SPIR-V 1.6 specification 2.11.3: \"each case construct associated with S must not branch to more than one other case construct associated with S\""
+        )
+    case switchCaseExit extends ControlFlowRule(
+          "L3.switch.case-exit",
+          "SPIR-V 1.6 specification 2.11.3: \"if a branch edge from block A to block B exits the structured control-flow construct S, then the exit must correspond to one of the following\" (a case construct may only be left for another case target or Default block, the switch merge, a loop merge or continue target, or a back edge)"
+        )
     case selectionStructured extends ControlFlowRule(
           "L3.structure.selection",
           "SPIR-V 1.6 specification 2.16.2: \"Selections must be structured. That is, an OpSelectionMerge instruction is required to precede: an OpSwitch instruction; an OpBranchConditional instruction that has different True Label and False Label operands where neither are declared merge blocks or Continue Targets.\""
@@ -1086,10 +1106,204 @@ private[spirv] object ControlFlowCheck {
                 )
               target += 1
             }
+            if (mergeLocal >= 0) caseConstructs(flow, function, block, terminator, default, targets, mergeLocal, result)
           case _ =>
         }
       }
       local += 1
+    }
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def caseConstructs(
+      flow: ControlFlowFacts,
+      function: FunctionFlow,
+      header: Int,
+      terminator: Int,
+      default: Operand,
+      targets: Vec[Operand],
+      mergeLocal: Int,
+      result: mutable.Builder[RuleViolation, Vec[RuleViolation]]
+  ): Unit = {
+    val base  = function.firstBlock
+    val count = function.blockCount
+
+    val slotOf    = Array.fill(count)(-1)
+    val slotBlock = new Array[Int](targets.length + 1)
+    val firstPos  = Array.fill(targets.length + 1)(-1)
+    val lastPos   = Array.fill(targets.length + 1)(-1)
+    var slots     = 0
+
+    def slot(id: Int, position: Int): Int = {
+      val block = flow.blockOfLabel(id)
+      val local = if (block >= 0 && flow.blockFunction(block) == flow.blockFunction(header)) block - base else -1
+      if (local < 0 || local >= count || local == mergeLocal) -1
+      else {
+        var found = slotOf(local)
+        if (found < 0) {
+          found = slots
+          slots += 1
+          slotOf(local) = found
+          slotBlock(found) = local
+        }
+        if (position >= 0) {
+          if (firstPos(found) < 0) firstPos(found) = position
+          lastPos(found) = position
+        }
+        found
+      }
+    }
+
+    val defaultSlot = slot(Operand.id(default), -1)
+    var position    = 0
+    while (position < targets.length) {
+      val _ = slot(targets(position).words.last.raw, position)
+      position += 1
+    }
+
+    if (slots > 0) {
+      val mergeDominated = Array.fill(count)(-1)
+      val owner          = Array.fill(count)(-2)
+      val path           = new Array[Int](count)
+
+      var at = 0
+      while (at < count) {
+        if (mergeDominated(at) < 0) {
+          var current = at
+          var top     = 0
+          var value   = -1
+          while (value < 0)
+            if (current == mergeLocal) value = 1
+            else if (mergeDominated(current) >= 0) value = mergeDominated(current)
+            else {
+              path(top) = current
+              top += 1
+              val parent = function.structuralParent(current)
+              if (parent < 0 || parent >= count || parent == current) value = 0
+              else current = parent
+            }
+          var index = 0
+          while (index < top) {
+            mergeDominated(path(index)) = value
+            index += 1
+          }
+          if (mergeDominated(current) < 0) mergeDominated(current) = value
+        }
+        at += 1
+      }
+
+      at = 0
+      while (at < count) {
+        if (owner(at) == -2) {
+          var current = at
+          var top     = 0
+          var found   = -2
+          while (found == -2)
+            if (mergeDominated(current) == 1) found = -1
+            else if (owner(current) != -2) found = owner(current)
+            else if (slotOf(current) >= 0) found = slotOf(current)
+            else {
+              path(top) = current
+              top += 1
+              val parent = function.structuralParent(current)
+              if (parent < 0 || parent >= count || parent == current) found = -1
+              else current = parent
+            }
+          var index = 0
+          while (index < top) {
+            owner(path(index)) = found
+            index += 1
+          }
+          if (owner(current) == -2) owner(current) = found
+        }
+        at += 1
+      }
+
+      val exitTarget    = Array.fill(slots)(-1)
+      val entrySource   = Array.fill(slots)(-1)
+      val exitReported  = Array.fill(slots)(false)
+      val entryReported = Array.fill(slots)(false)
+      var exitCase      = false
+      at = 0
+      while (at < count) {
+        val source = owner(at)
+        if (source >= 0) {
+          var edge = 0
+          while (edge < flow.successorCount(base + at)) {
+            val to      = flow.successor(base + at, edge) - base
+            val toOwner = if (to >= 0 && to < count) owner(to) else -1
+            val toSlot  = if (to >= 0 && to < count) slotOf(to) else -1
+            val inside  =
+              toOwner >= 0 &&
+                (toOwner == source || function.structurallyDominates(slotBlock(source), slotBlock(toOwner)))
+            if (!inside) {
+              if (toSlot >= 0) {
+                if (exitTarget(source) < 0) exitTarget(source) = toSlot
+                else if (exitTarget(source) != toSlot && !exitReported(source)) {
+                  exitReported(source) = true
+                  report(
+                    result,
+                    terminator,
+                    ControlFlowRule.switchCaseSingleExit,
+                    s"the case construct that targets ${flow.blockId(slotBlock(source))} branches to more than one other case construct"
+                  )
+                }
+                if (entrySource(toSlot) < 0) entrySource(toSlot) = source
+                else if (entrySource(toSlot) != source && !entryReported(toSlot)) {
+                  entryReported(toSlot) = true
+                  report(
+                    result,
+                    terminator,
+                    ControlFlowRule.switchCaseSingleEntry,
+                    s"the case construct that targets ${flow.blockId(slotBlock(toSlot))} is branched to by more than one other case construct"
+                  )
+                }
+              } else if (
+                to != mergeLocal && !exitCase &&
+                function.structurallyDominates(header - base, to) &&
+                !function.structurallyDominates(mergeLocal, to) &&
+                !structuredExit(flow, function, mergeLocal, -1, loop = false, at, to)
+              ) {
+                exitCase = true
+                report(
+                  result,
+                  terminator,
+                  ControlFlowRule.switchCaseExit,
+                  s"the case construct that targets ${flow.blockId(slotBlock(source))} branches to ${flow.blockId(base + to)}, which is not a case target, the switch merge, or a structured exit"
+                )
+              }
+            }
+            edge += 1
+          }
+        }
+        at += 1
+      }
+
+      var source = 0
+      while (source < slots) {
+        val target = exitTarget(source)
+        if (target >= 0 && lastPos(source) >= 0) {
+          if (lastPos(target) >= 0) {
+            if (lastPos(source) + 1 != firstPos(target))
+              report(
+                result,
+                terminator,
+                ControlFlowRule.switchCaseFallThrough,
+                s"the case construct that targets ${flow.blockId(slotBlock(source))} does not immediately precede its fall-through target ${flow.blockId(slotBlock(target))} in the OpSwitch target list"
+              )
+          } else if (defaultSlot >= 0) {
+            val afterDefault = exitTarget(defaultSlot)
+            if (afterDefault >= 0 && lastPos(afterDefault) >= 0 && lastPos(source) + 1 != firstPos(afterDefault))
+              report(
+                result,
+                terminator,
+                ControlFlowRule.switchCaseFallThroughDefault,
+                s"the case construct that targets ${flow.blockId(slotBlock(source))} does not immediately precede the case construct ${flow.blockId(slotBlock(afterDefault))} reached through the Default case construct in the OpSwitch target list"
+              )
+          }
+        }
+        source += 1
+      }
     }
   }
 

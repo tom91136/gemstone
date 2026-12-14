@@ -491,6 +491,121 @@ class ControlFlowSuite extends Suite {
            |%merge = OpLabel
            |OpReturn""".stripMargin)
     ),
+    "L3.switch.case-fall-through" -> Witness(
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %merge 1 %a 2 %b
+           |%a = OpLabel
+           |OpBranch %b
+           |%b = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin),
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %merge 2 %b 1 %a
+           |%a = OpLabel
+           |OpBranch %b
+           |%b = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin)
+    ),
+    "L3.switch.case-fall-through-default" -> Witness(
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %d 1 %a 2 %b
+           |%a = OpLabel
+           |OpBranch %d
+           |%d = OpLabel
+           |OpBranch %b
+           |%b = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin),
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %d 2 %b 1 %a
+           |%a = OpLabel
+           |OpBranch %d
+           |%d = OpLabel
+           |OpBranch %b
+           |%b = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin)
+    ),
+    "L3.switch.case-single-entry" -> Witness(
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %d 1 %a 2 %c
+           |%d = OpLabel
+           |OpBranch %merge
+           |%a = OpLabel
+           |OpBranch %c
+           |%c = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin),
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %d 1 %a 2 %c
+           |%d = OpLabel
+           |OpBranch %c
+           |%a = OpLabel
+           |OpBranch %c
+           |%c = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin)
+    ),
+    "L3.switch.case-single-exit" -> Witness(
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %d 1 %a 2 %b
+           |%d = OpLabel
+           |OpBranch %a
+           |%a = OpLabel
+           |OpBranch %merge
+           |%b = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin),
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %d 1 %a 2 %b
+           |%d = OpLabel
+           |OpBranchConditional %true %a %b
+           |%a = OpLabel
+           |OpBranch %merge
+           |%b = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin),
+      expected = Vector("L3.switch.case-single-exit", "L3.structure.selection")
+    ),
+    "L3.switch.case-exit" -> Witness(
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %merge 1 %a 2 %b
+           |%a = OpLabel
+           |OpBranch %b
+           |%b = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin),
+      fn("""%entry = OpLabel
+           |OpSelectionMerge %merge None
+           |OpSwitch %one %merge 1 %a 2 %b
+           |%a = OpLabel
+           |OpBranch %sidetrack
+           |%b = OpLabel
+           |OpBranch %sidetrack
+           |%sidetrack = OpLabel
+           |OpBranch %merge
+           |%merge = OpLabel
+           |OpReturn""".stripMargin)
+    ),
     "L3.structure.selection" -> Witness(
       fn(selection),
       fn("""%entry = OpLabel
