@@ -44,37 +44,22 @@ object SPIRVRulesCoreAddresses {
         Citation.core(miscellaneous, "OpSizeOf", "Pointer must point to a concrete type.")
       ),
       Rule(
-        "OpInBoundsPtrAccessChain",
-        "Base",
-        Predicate.AnyOf(
-          Vector(
-            pointer,
-            Predicate.All(
-              Vector(
-                Predicate.HasCapability("MaskedGatherScatterINTEL"),
-                Predicate.ValueOf(Vector(TypeClass.VectorOf(TypeClass.Pointer)))
-              )
-            )
-          )
-        ),
-        Citation.WithException(
-          cite("OpAccessChain", "Base must be a pointer."),
-          Citation.quoted(
-            Document.MaskedGatherScatter,
-            "",
-            "",
-            "Allow vector of physical pointer type to be used by OpVariable, OpAccessChain, OpInBoundsAccessChain, OpPtrAccessChain, OpInBoundsPtrAccessChain, OpPtrEqual, OpPtrNotEqual and OpPtrDiff instructions."
-          )
-        )
+        "OpPtrDiff",
+        "IdResultType",
+        Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector.empty[Long], -1L),
+        cite("OpPtrDiff", "Result Type must be an integer type scalar.")
       ),
       Rule(
         "OpInBoundsPtrAccessChain",
-        "Element",
+        "Base",
+        pointer,
+        cite("OpAccessChain", "Base must be a pointer.")
+      ),
+      Rule(
+        "OpInBoundsPtrAccessChain",
+        "Indexes",
         Predicate.ValueOf(Vector(TypeClass.Integer)),
-        cite(
-          "OpPtrAccessChain",
-          "Element is treated as a signed count of elements E, relative to the original Base element B"
-        )
+        cite("OpAccessChain", "Each index in Indexes must have a scalar integer type")
       )
     )
   )

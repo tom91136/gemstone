@@ -14,7 +14,7 @@ object SPIRVRulesExtBFloat16Conversion {
     val anchor = opcode match {
       case "OpConvertFToBF16INTEL" => "OpConvertFToBF16"
       case "OpConvertBF16ToFINTEL" => "OpConvertBF16ToF"
-      case other                    => other
+      case other                   => other
     }
     Citation.quoted(Document.BFloat16Conversion, "", anchor, quote)
   }

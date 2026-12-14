@@ -10,7 +10,6 @@ import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesExtIntelSubgroups {
 
-
   private def cite(opcode: String, quote: String): Citation =
     Citation.quoted(Document.IntelSubgroups, "", opcode, quote)
 
@@ -33,9 +32,9 @@ object SPIRVRulesExtIntelSubgroups {
   private val resultTypeQuote      = "Result Type may be a scalar or vector type."
   private val resultTypeBlockQuote =
     "Result Type may be a scalar or vector type, and its component type must be equal to the type pointed to by Ptr."
-  private val pointerQuote         = "The type of Ptr must be a pointer type, and must point to a scalar type."
-  private val imageQuote           = "Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2."
-  private val coordinateQuote      = "Coordinate is an integer scalar or vector."
+  private val pointerQuote    = "The type of Ptr must be a pointer type, and must point to a scalar type."
+  private val imageQuote      = "Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2."
+  private val coordinateQuote = "Coordinate is an integer scalar or vector."
 
   private def shuffle(
       opcode: String,

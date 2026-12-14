@@ -10,7 +10,6 @@ import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesExtMaskedGatherScatter {
 
-
   private def cite(opcode: String, quote: String): Citation =
     Citation.quoted(Document.MaskedGatherScatter, "", opcode, quote)
 

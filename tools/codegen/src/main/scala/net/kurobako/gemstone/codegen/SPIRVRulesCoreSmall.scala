@@ -65,14 +65,20 @@ object SPIRVRulesCoreSmall {
         )
       ),
       Rule(
+        "OpNamedBarrierInitialize",
+        "IdResultType",
+        Predicate.TypeOf(Vector(TypeClass.Opaque("OpTypeNamedBarrier"))),
+        cite(
+          barrierInstructions,
+          "OpNamedBarrierInitialize",
+          "Result Type must be the type OpTypeNamedBarrier."
+        )
+      ),
+      Rule(
         "OpMemoryNamedBarrier",
         "Named Barrier",
         Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypeNamedBarrier"))),
-        cite(
-          barrierInstructions,
-          "OpMemoryNamedBarrier",
-          "Named Barrier must be the type OpTypeNamedBarrier."
-        )
+        cite(barrierInstructions, "OpMemoryNamedBarrier", "Named Barrier must be the type OpTypeNamedBarrier.")
       )
     ),
     "coreLiteralSampler" -> Vector(
@@ -85,6 +91,12 @@ object SPIRVRulesCoreSmall {
           "OpConstantSampler",
           "Param is a 32-bit integer and is one of: 0: Non Normalized 1: Normalized"
         )
+      ),
+      Rule(
+        "OpConstantSampler",
+        "IdResultType",
+        Predicate.TypeOf(Vector(TypeClass.Sampler)),
+        cite(constantInstructions, "OpConstantSampler", "Result Type must be OpTypeSampler.")
       )
     ),
     "coreMatrix" -> Vector(

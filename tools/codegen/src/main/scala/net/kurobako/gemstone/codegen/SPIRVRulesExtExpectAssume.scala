@@ -14,6 +14,7 @@ object SPIRVRulesExtExpectAssume {
   private def rule(opcode: String, operand: String, predicate: Predicate, quote: String): Rule =
     Rule(opcode, operand, predicate, cite(opcode, quote))
 
+  private val boolType  = Predicate.TypeOf(Vector(TypeClass.Bool))
   private val boolValue = Predicate.ValueOf(Vector(TypeClass.Bool))
 
   private val integerOrBoolean = Predicate.Shape(

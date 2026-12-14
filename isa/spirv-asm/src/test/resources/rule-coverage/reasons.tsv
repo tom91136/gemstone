@@ -80,9 +80,9 @@ extension:SPV_QCOM_image_processing	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing2	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing3	*	operand type rules are not transcribed yet
 extension:SPV_VALVE_mixed_float_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
-capability:Addresses	*	operand type rules are not transcribed yet
+capability:Addresses	*	SPIR-V 1.6 rev 8, OpTypeForwardPointer: "Storage Class is the Storage Class of the memory holding the object pointed to." - it names the storage class and states no operand rule
 capability:DeviceEnqueue	*	operand type rules are not transcribed yet
-capability:LiteralSampler	*	operand type rules are not transcribed yet
+capability:LiteralSampler	*	SPIR-V 1.6 rev 8, OpConstantSampler: "Sampler Addressing Mode is the addressing mode; a literal from Sampler Addressing Mode." and "Sampler Filter Mode is the filter mode; a literal from Sampler Filter Mode." - the enumerant values are checked by L1, and the normalized-coordinate conditions apply to the coordinates of the sampling instruction
 capability:SparseResidency	*	SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: "Resident Code is a value from an OpImageSparse... instruction that results in a resident code" - the type algebra does not follow the first member of a sparse result structure back to its producer; the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved in SPIR-V 1.6 rev 8, so the specification states no operand rules for them
 capability:SparseResidency	IdRef	an Image Operands parameter id is checked by the ImageOperands kind rules; it is not a separate operand
 capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it

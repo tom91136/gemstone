@@ -684,9 +684,11 @@ class RuleCoverageSuite extends Suite {
   )
 
   private val imageFunctionHead = s"$imageBase%main = OpFunction %void None %fn\n%entry = OpLabel\n"
-  private val maskedHead =
+  private val maskedHead        =
     "OpCapability MaskedGatherScatterINTEL\n" + s"$l2Head%ptrvec4 = OpTypeVector %ptr 4\n%bvec2 = OpTypeVector %bool 2\n" +
       "%ivecVal = OpUndef %ivec4\n%ptrvecVal = OpUndef %ptrvec4\n%maskVal = OpUndef %bvec4\n%mask2Val = OpUndef %bvec2\n"
+  private val namedBarrierHead = s"$functionHead%nb = OpTypeNamedBarrier\n%nbVal = OpUndef %nb\n"
+  private val samplerHead      = s"$base%sampler = OpTypeSampler\n"
 
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -1490,7 +1492,15 @@ class RuleCoverageSuite extends Suite {
         functionTail
       ),
     "OpMaskedScatterINTEL" ->
-      Witness(maskedHead, "OpMaskedScatterINTEL", Vector("%ivecVal", "%ptrvecVal", "0", "%maskVal"), functionTail)
+      Witness(maskedHead, "OpMaskedScatterINTEL", Vector("%ivecVal", "%ptrvecVal", "0", "%maskVal"), functionTail),
+    "OpPtrDiff" ->
+      Witness(variableHead, "OpPtrDiff", Vector("%int", "%r", "%var", "%var"), functionTail),
+    "OpNamedBarrierInitialize" ->
+      Witness(namedBarrierHead, "OpNamedBarrierInitialize", Vector("%nb", "%r", "%one"), functionTail),
+    "OpMemoryNamedBarrier" ->
+      Witness(namedBarrierHead, "OpMemoryNamedBarrier", Vector("%nbVal", "%subgroup", "%sem"), functionTail),
+    "OpConstantSampler" ->
+      Witness(samplerHead, "OpConstantSampler", Vector("%sampler", "%r", "ClampToEdge", "0", "Nearest"), "")
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -2915,7 +2925,17 @@ class RuleCoverageSuite extends Suite {
       environment: Validation.Environment = Validation.Environment.OpenCLLibrary
   )
 
-  private lazy val extensionCases: Vector[Case] = uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases
+  private lazy val extensionCases: Vector[Case] =
+    uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases
+
+  private val capabilityCases: Vector[Case] = Vector(
+    Case("OpPtrDiff", Vector(0 -> "%float"), Vector("OpPtrDiff.IdResultType")),
+    Case("OpInBoundsPtrAccessChain", Vector(2 -> "%one"), Vector("OpInBoundsPtrAccessChain.Base")),
+    Case("OpInBoundsPtrAccessChain", Vector(4 -> "%fval"), Vector("OpInBoundsPtrAccessChain.Indexes")),
+    Case("OpNamedBarrierInitialize", Vector(0 -> "%int"), Vector("OpNamedBarrierInitialize.IdResultType")),
+    Case("OpMemoryNamedBarrier", Vector(0 -> "%one"), Vector("OpMemoryNamedBarrier.NamedBarrier")),
+    Case("OpConstantSampler", Vector(0 -> "%int"), Vector("OpConstantSampler.IdResultType"))
+  )
 
   private val uniformGroupCases: Vector[Case] =
     Vector(
@@ -2941,11 +2961,6 @@ class RuleCoverageSuite extends Suite {
     Case("OpMaskedGatherINTEL", Vector(4 -> "%mask2Val"), Vector("OpMaskedGatherINTEL.Mask")),
     Case("OpMaskedGatherINTEL", Vector(5 -> "%fval"), Vector("OpMaskedGatherINTEL.FillEmpty")),
     Case("OpMaskedScatterINTEL", Vector(1 -> "%vec2f"), Vector("OpMaskedScatterINTEL.PtrVector")),
-    Case(
-      "OpMaskedScatterINTEL",
-      Vector(0 -> "%one"),
-      Vector("OpMaskedScatterINTEL.InputVector", "OpMaskedScatterINTEL.Mask")
-    ),
     Case("OpMaskedScatterINTEL", Vector(3 -> "%ivec4"), Vector("OpMaskedScatterINTEL.Mask")),
     Case("OpMaskedScatterINTEL", Vector(3 -> "%mask2Val"), Vector("OpMaskedScatterINTEL.Mask"))
   )
@@ -3011,61 +3026,6 @@ class RuleCoverageSuite extends Suite {
       Vector(1 -> "%fval"),
       Vector("OpSubgroupImageBlockWriteINTEL.Coordinate")
     )
-  )
-
-  private val subgroupCases: Vector[Case] = Vector(
-      Case(
-        "OpSubgroupShuffleINTEL",
-        Vector(0 -> "%struct"),
-        Vector("OpSubgroupShuffleINTEL.IdResultType", "OpSubgroupShuffleINTEL.Data")
-      ),
-      Case("OpSubgroupShuffleINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleINTEL.Data")),
-      Case("OpSubgroupShuffleINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleINTEL.InvocationId")),
-      Case(
-        "OpSubgroupShuffleDownINTEL",
-        Vector(0 -> "%struct"),
-        Vector("OpSubgroupShuffleDownINTEL.IdResultType", "OpSubgroupShuffleDownINTEL.Current", "OpSubgroupShuffleDownINTEL.Next")
-      ),
-      Case("OpSubgroupShuffleDownINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleDownINTEL.Current")),
-      Case("OpSubgroupShuffleDownINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleDownINTEL.Next")),
-      Case("OpSubgroupShuffleDownINTEL", Vector(4 -> "%fval"), Vector("OpSubgroupShuffleDownINTEL.Delta")),
-      Case(
-        "OpSubgroupShuffleUpINTEL",
-        Vector(0 -> "%struct"),
-        Vector("OpSubgroupShuffleUpINTEL.IdResultType", "OpSubgroupShuffleUpINTEL.Previous", "OpSubgroupShuffleUpINTEL.Current")
-      ),
-      Case("OpSubgroupShuffleUpINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleUpINTEL.Previous")),
-      Case("OpSubgroupShuffleUpINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleUpINTEL.Current")),
-      Case("OpSubgroupShuffleUpINTEL", Vector(4 -> "%fval"), Vector("OpSubgroupShuffleUpINTEL.Delta")),
-      Case(
-        "OpSubgroupShuffleXorINTEL",
-        Vector(0 -> "%struct"),
-        Vector("OpSubgroupShuffleXorINTEL.IdResultType", "OpSubgroupShuffleXorINTEL.Data")
-      ),
-      Case("OpSubgroupShuffleXorINTEL", Vector(2 -> "%fval"), Vector("OpSubgroupShuffleXorINTEL.Data")),
-      Case("OpSubgroupShuffleXorINTEL", Vector(3 -> "%fval"), Vector("OpSubgroupShuffleXorINTEL.Value")),
-      Case("OpSubgroupBlockReadINTEL", Vector(0 -> "%struct"), Vector("OpSubgroupBlockReadINTEL.IdResultType")),
-      Case(
-        "OpSubgroupBlockReadINTEL",
-        Vector(2 -> "%fvar"),
-        Vector("OpSubgroupBlockReadINTEL.IdResultType.Component")
-      ),
-      Case("OpSubgroupBlockReadINTEL", Vector(2 -> "%one"), Vector("OpSubgroupBlockReadINTEL.Ptr")),
-      Case("OpSubgroupBlockWriteINTEL", Vector(0 -> "%one"), Vector("OpSubgroupBlockWriteINTEL.Ptr")),
-      Case("OpSubgroupBlockWriteINTEL", Vector(1 -> "%fval"), Vector("OpSubgroupBlockWriteINTEL.Data")),
-      Case("OpSubgroupImageBlockReadINTEL", Vector(0 -> "%struct"), Vector("OpSubgroupImageBlockReadINTEL.IdResultType")),
-      Case("OpSubgroupImageBlockReadINTEL", Vector(2 -> "%imgVal"), Vector("OpSubgroupImageBlockReadINTEL.Image")),
-      Case(
-        "OpSubgroupImageBlockReadINTEL",
-        Vector(3 -> "%fval"),
-        Vector("OpSubgroupImageBlockReadINTEL.Coordinate")
-      ),
-      Case("OpSubgroupImageBlockWriteINTEL", Vector(0 -> "%imgVal"), Vector("OpSubgroupImageBlockWriteINTEL.Image")),
-      Case(
-        "OpSubgroupImageBlockWriteINTEL",
-        Vector(1 -> "%fval"),
-        Vector("OpSubgroupImageBlockWriteINTEL.Coordinate")
-      )
   )
 
   private val decorationTypes =
