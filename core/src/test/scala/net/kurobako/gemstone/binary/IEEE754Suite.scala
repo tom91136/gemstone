@@ -72,6 +72,22 @@ class IEEE754Suite extends Suite {
     assertEquals(IEEE754.fromDouble(1.0e300, 32, IEEE754.Rounding.Down), 0x7f7fffffL)
   }
 
+  test("binary32ToDouble keeps a NaN's bits, quieting a signaling one") {
+    assertEquals(
+      java.lang.Double.doubleToRawLongBits(IEEE754.binary32ToDouble(Binary32.low(0x7fa468a0L))),
+      0x7ffc8d1400000000L
+    )
+    assertEquals(
+      java.lang.Double.doubleToRawLongBits(IEEE754.binary32ToDouble(Binary32.low(0xffa468a0L))),
+      0xfffc8d1400000000L
+    )
+    assertEquals(
+      java.lang.Double.doubleToRawLongBits(IEEE754.binary32ToDouble(Binary32.low(0x7fe468a0L))),
+      0x7ffc8d1400000000L
+    )
+    assertEquals(IEEE754.binary32ToDouble(Binary32.low(0x3f800000L)), 1.0)
+  }
+
   test("bfloat16 keeps NaN payloads as quiet NaNs instead of rounding them to infinity") {
     val signalling = java.lang.Float.intBitsToFloat(0x7f800001)
     assertEquals(IEEE754.doubleToBfloat16(signalling.toDouble).toLong, 0x7fc0L)

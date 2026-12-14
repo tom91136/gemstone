@@ -253,6 +253,16 @@ object IEEE754 {
 
   inline def binary32ToFloat(bits: Binary32): Float = java.lang.Float.intBitsToFloat(bits.toInt)
 
+  def binary32ToDouble(bits: Binary32): Double = {
+    val raw   = bits.toInt
+    val value = java.lang.Float.intBitsToFloat(raw)
+    if (!java.lang.Float.isNaN(value)) value.toDouble
+    else
+      java.lang.Double.longBitsToDouble(
+        ((raw >>> 31).toLong << 63) | (0x7ffL << 52) | ((raw & 0x7fffff).toLong << 29) | (1L << 51)
+      )
+  }
+
   inline def floatToBinary32(value: Float): Binary32 = Bits.unsigned32(java.lang.Float.floatToRawIntBits(value))
 
   inline def binary64ToDouble(bits: Long): Double = java.lang.Double.longBitsToDouble(bits)
@@ -302,7 +312,7 @@ object IEEE754 {
 
   def toDouble(bits: Long, width: Int in (16, 32, 64)): Double = width.raw match {
     case 16 => binary16ToFloat(Binary16.low(bits)).toDouble
-    case 32 => binary32ToFloat(Bits.low32(bits)).toDouble
+    case 32 => binary32ToDouble(Bits.low32(bits))
     case _  => binary64ToDouble(bits)
   }
 
