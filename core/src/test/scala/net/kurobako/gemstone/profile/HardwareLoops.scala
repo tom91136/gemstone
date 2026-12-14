@@ -732,6 +732,70 @@ object HardwareLoops {
     )
   )
 
+  val sm120: Map[String, Vec[Row]] = Map(
+    "loop_f1_p0" -> Vec(
+      row(0xe0L, "UIADD3 UR4, UPT, UPT, UR4, 0x1, URZ;", "alu", "UR4", "UR4", enc(1, false)),
+      row(0xf0L, "FFMA R15, R0, R15, 0.5;", "fma", "R0 R15", "R15", enc(3, false)),
+      row(0x100L, "UISETP.NE.U32.AND UP0, UPT, UR4, URZ, UPT;", "alu", "UR4", "UP0", enc(9, false)),
+      row(0x110L, "BRA.U UP0, 0xe0;", "-", "UP0", "", enc(5, false))
+    ),
+    "loop_f12_p0" -> Vec(
+      row(0x240L, "UIADD3 UR4, UPT, UPT, UR4, 0x1, URZ;", "alu", "UR4", "UR4", enc(1, false)),
+      row(0x250L, "FFMA R15, R6.reuse, R15, 0.5;", "fma", "R6 R15", "R15", enc(1, false)),
+      row(0x260L, "FFMA R16, R6.reuse, R16, 0.5;", "fma", "R6 R16", "R16", enc(1, false)),
+      row(0x270L, "FFMA R17, R6.reuse, R17, 0.5;", "fma", "R6 R17", "R17", enc(1, false)),
+      row(0x280L, "UISETP.NE.U32.AND UP0, UPT, UR4, URZ, UPT;", "alu", "UR4", "UP0", enc(1, false)),
+      row(0x290L, "FFMA R19, R6.reuse, R19, 0.5;", "fma", "R6 R19", "R19", enc(1, false)),
+      row(0x2a0L, "FFMA R7, R6.reuse, R7, 0.5;", "fma", "R6 R7", "R7", enc(1, false)),
+      row(0x2b0L, "FFMA R21, R6.reuse, R21, 0.5;", "fma", "R6 R21", "R21", enc(1, false)),
+      row(0x2c0L, "FFMA R9, R6.reuse, R9, 0.5;", "fma", "R6 R9", "R9", enc(1, false)),
+      row(0x2d0L, "FFMA R23, R6.reuse, R23, 0.5;", "fma", "R6 R23", "R23", enc(1, false)),
+      row(0x2e0L, "FFMA R11, R6.reuse, R11, 0.5;", "fma", "R6 R11", "R11", enc(1, false)),
+      row(0x2f0L, "FFMA R25, R6.reuse, R25, 0.5;", "fma", "R6 R25", "R25", enc(1, false)),
+      row(0x300L, "FFMA R13, R6.reuse, R13, 0.5;", "fma", "R6 R13", "R13", enc(1, false)),
+      row(0x310L, "FFMA R27, R6, R27, 0.5;", "fma", "R6 R27", "R27", enc(1, false)),
+      row(0x320L, "BRA.U UP0, 0x240;", "-", "UP0", "", enc(6, false))
+    ),
+    "loop_f12_p2" -> Vec(
+      row(0x260L, "UIADD3 UR4, UPT, UPT, UR4, 0x1, URZ;", "alu", "UR4", "UR4", enc(1, false)),
+      row(0x270L, "FFMA R15, R6.reuse, R15, 0.5;", "fma", "R6 R15", "R15", enc(1, false)),
+      row(0x280L, "FFMA R16, R6.reuse, R16, 0.5;", "fma", "R6 R16", "R16", enc(1, false)),
+      row(0x290L, "FFMA R17, R6.reuse, R17, 0.5;", "fma", "R6 R17", "R17", enc(1, false)),
+      row(0x2a0L, "UISETP.NE.U32.AND UP0, UPT, UR4, URZ, UPT;", "alu", "UR4", "UP0", enc(1, false)),
+      row(0x2b0L, "FFMA R19, R6.reuse, R19, 0.5;", "fma", "R6 R19", "R19", enc(1, false)),
+      row(0x2c0L, "FFMA R7, R6.reuse, R7, 0.5;", "fma", "R6 R7", "R7", enc(1, false)),
+      row(0x2d0L, "FFMA R21, R6.reuse, R21, 0.5;", "fma", "R6 R21", "R21", enc(1, false)),
+      row(0x2e0L, "FFMA R9, R6.reuse, R9, 0.5;", "fma", "R6 R9", "R9", enc(1, false)),
+      row(0x2f0L, "FFMA R23, R6.reuse, R23, 0.5;", "fma", "R6 R23", "R23", enc(1, false)),
+      row(0x300L, "FFMA R11, R6.reuse, R11, 0.5;", "fma", "R6 R11", "R11", enc(1, false)),
+      row(0x310L, "FFMA R25, R6.reuse, R25, 0.5;", "fma", "R6 R25", "R25", enc(1, false)),
+      row(0x320L, "FFMA R13, R6.reuse, R13, 0.5;", "fma", "R6 R13", "R13", enc(1, false)),
+      row(0x330L, "FFMA R27, R6, R27, 0.5;", "fma", "R6 R27", "R27", enc(1, false)),
+      row(0x340L, "BRA.U UP0, 0x260;", "-", "UP0", "", enc(6, false))
+    ),
+    "chain_f16" -> Vec(
+      row(0xc0L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(1, false)),
+      row(0xd0L, "UIADD3 UR4, UPT, UPT, UR4, 0x1, URZ;", "alu", "UR4", "UR4", enc(3, false)),
+      row(0xe0L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(1, false)),
+      row(0xf0L, "UISETP.NE.U32.AND UP0, UPT, UR4, URZ, UPT;", "alu", "UR4", "UP0", enc(3, false)),
+      row(0x100L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x110L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x120L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x130L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x140L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x150L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x160L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x170L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x180L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x190L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x1a0L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x1b0L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x1c0L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(4, false)),
+      row(0x1d0L, "FFMA R0, R0, R7, 0.5;", "fma", "R0 R7", "R0", enc(1, false)),
+      row(0x1e0L, "BRA.U UP0, 0xc0;", "-", "UP0", "", enc(6, false))
+    )
+  )
+
   val gfx1036: Map[String, Vec[Row]] = Map(
     "chain_ffma" -> Vec(
       row("v_fma_f32 v1, v3, s1, s2 e64", "fma", "v3 s1 s2", "v1", est(1)),

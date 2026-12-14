@@ -126,7 +126,7 @@ class RewriteSearchSuite extends Suite {
         "sm_89"   -> true,
         "gfx1036" -> true,
         "gfx1150" -> false,
-        "sm_120"  -> false,
+        "sm_120"  -> true,
         "gfx906"  -> false,
         "gfx1012" -> false
       )

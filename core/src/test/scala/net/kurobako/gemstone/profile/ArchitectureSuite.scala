@@ -395,6 +395,20 @@ class ArchitectureSuite extends Suite {
     assertEquals(Architecture.sm120.throughput.fp64.source.kind, "documented")
   }
 
+  test("sm_120 front end is the RTX 5070 Laptop probe") {
+    val front = Architecture.sm120
+    assertEquals(front.branchRedirect.map(_.value), Some(10))
+    assertEquals(front.branchRedirect.map(_.source.kind), Some("probed"))
+    assertEquals(front.issueOrder.map(_.value), Some(Architecture.IssueOrder.RoundRobin))
+    assertEquals(front.issueOrder.map(_.source.kind), Some("probed"))
+    assert(front.branchRedirect.exists(_.source.detail.contains("RTX 5070 Laptop")))
+  }
+
+  test("sm_121 inherits the sm_120 front end") {
+    assertEquals(Architecture.sm121.branchRedirect.map(_.source.kind), Some("inherited"))
+    assertEquals(Architecture.sm121.issueOrder.map(_.source.kind), Some("inherited"))
+  }
+
   test("sm_121 l2 and dram latency are estimates naming the RTX 5080") {
     val latency = Architecture.sm121.latency
     assertEquals(latency.shared.source.kind, "inherited")

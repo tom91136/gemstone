@@ -884,6 +884,24 @@ object Architecture {
     Latency(Sourced(34.0, probed), Some(Sourced(43.97, probed)), Some(cited(358)), cited(876.7))
   }
 
+  private val consumerBlackwellRedirect = Source.Probed(
+    "FFMA loop sweep timed with clock64, one warp, 4096 trips, min of 21 launches: 12-FMA, 16-FMA and 32-FMA " +
+      "loops take the sum of ptxas's encoded stalls before the branch plus 10 cycles, and a 1-FMA loop the same, " +
+      "so the taken back-edge costs 10 after its issue whatever the branch's own stall (2026-12-14)",
+    "RTX 5070 Laptop GPU, sm_120, sora-framework16",
+    "NVIDIA 620.73.04",
+    "CUDA 13.2, nvcc"
+  )
+
+  private val consumerBlackwellIssueOrder = Source.Probed(
+    "two warps made to share one SMSP (warps 0 and 4 of a block, confirmed by the 5-warp run where only those two " +
+      "halve their rate): equal per-warp spans for an FFMA pair and a MUFU pair, and the same equality with " +
+      "warp 4 starting 2 us late, so no warp has priority and the partition serves them round robin (2026-12-14)",
+    "RTX 5070 Laptop GPU, sm_120, sora-framework16",
+    "NVIDIA 620.73.04",
+    "CUDA 13.2, nvcc"
+  )
+
   val sm120: Architecture = Architecture(
     "sm_120",
     Global(Sourced(32, sectors), Sourced(128, sectors)),
@@ -910,7 +928,11 @@ object Architecture {
     ),
     consumerBlackwellLatency
   ).on(Card("GeForce RTX 5080", 256, 65536L, Some(960.0), Some(84), Some(2617)))
-    .copy(identity = Some(chip("GB203", 0x1b0, 0x3)))
+    .copy(
+      identity = Some(chip("GB203", 0x1b0, 0x3)),
+      branchRedirect = Some(Sourced(10, consumerBlackwellRedirect)),
+      issueOrder = Some(Sourced(IssueOrder.RoundRobin, consumerBlackwellIssueOrder))
+    )
 
   val sm121: Architecture = sm120
     .derived("sm_121", "sm_121 is the same SM as sm_120 in a different package")

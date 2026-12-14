@@ -71,6 +71,7 @@ class HardwareValidationSuite extends Suite {
       placement: Option[At] = None
   )
 
+  private val oneSmsp   = At("one SMSP", Vec(1, 0, 0, 0))
   private val split2    = At("different SMSPs", Vec(1, 1, 0, 0))
   private val same2     = At("same SMSP", Vec(2, 0, 0, 0))
   private val same4     = At("same SMSP", Vec(4, 0, 0, 0))
@@ -87,6 +88,7 @@ class HardwareValidationSuite extends Suite {
   private val eachSimd8 = At("eight per SIMD", Vec(8, 8, 8, 8))
 
   private val sm89Shared: Long    = 101376L
+  private val sm120Shared: Long   = 0L
   private val gfx1036Shared: Long = 65536L
 
   private val sm89Cases = Vec(
@@ -165,6 +167,13 @@ class HardwareValidationSuite extends Suite {
     Measured("chain_ffma_8", 8, 11.08, Some(Binding.Issue), Some(same8)),
     Measured("stream_ffma_8_wide", 4, 12.91, Some(Binding.Path), Some(same4)),
     Measured("stream_ffma_8_wide", 8, 11.54, Some(Binding.Issue), Some(same8))
+  )
+
+  private val sm120Cases = Vec(
+    Measured("loop_f1_p0", 1, 23.03, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f12_p0", 1, 24.04, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f12_p2", 1, 25.04, Some(Binding.Path), Some(oneSmsp)),
+    Measured("chain_f16", 1, 71.03, Some(Binding.Path), Some(oneSmsp))
   )
 
   private val gfx1036Cases = Vec(
@@ -254,7 +263,8 @@ class HardwareValidationSuite extends Suite {
     Measured("layout_m8_tail_a40", 1, 62.00, None, Some(oneSimd))
   )
 
-  private def branchBytes(architecture: Architecture): Long = if architecture == Architecture.sm89 then 16L else 4L
+  private def branchBytes(architecture: Architecture): Long =
+    if architecture == Architecture.sm89 || architecture == Architecture.sm120 then 16L else 4L
 
   private def analysed(
       architecture: Architecture,
@@ -397,6 +407,7 @@ class HardwareValidationSuite extends Suite {
     }
 
   register(Architecture.sm89, HardwareLoops.sm89, sm89Cases, sm89Shared)
+  register(Architecture.sm120, HardwareLoops.sm120, sm120Cases, sm120Shared)
   register(Architecture.gfx1036, HardwareLoops.gfx1036, gfx1036Cases, gfx1036Shared)
   expectationsFollowRule(Architecture.sm89, sm89Cases)
   expectationsFollowRule(Architecture.gfx1036, gfx1036Cases)
