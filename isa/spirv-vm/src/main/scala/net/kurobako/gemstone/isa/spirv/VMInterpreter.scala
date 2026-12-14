@@ -953,7 +953,8 @@ private object VMInterpreter {
         index += 1
       }
     } else {
-      var picks = 0
+      var picks   = 0
+      var stepped = 0L
       while (picks < executions.size && budget > 0)
         if (stepping ne null) {
           val state    = stepping.nn
@@ -977,7 +978,11 @@ private object VMInterpreter {
                       case Left(error) => return Left(located(error, timeline, execution))
                       case Right(())   => ()
                     }
-                    budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
+                    stepped += execution.issued - before
+                    if (stepped >= ChargeInterval) {
+                      budget -= (stepped / ChargeInterval).toInt
+                      stepped %= ChargeInterval
+                    }
                     picks += 1
                     if (runnable(execution)) {
                       if (next < 0) next = execution.pc
@@ -1005,7 +1010,11 @@ private object VMInterpreter {
                     case Left(error) => return Left(located(error, timeline, execution))
                     case Right(())   => ()
                   }
-                  budget -= ((execution.issued - before + ChargeInterval - 1) / ChargeInterval).toInt
+                  stepped += execution.issued - before
+                  if (stepped >= ChargeInterval) {
+                    budget -= (stepped / ChargeInterval).toInt
+                    stepped %= ChargeInterval
+                  }
                   picks += 1
                 }
                 index += 1
@@ -1025,7 +1034,8 @@ private object VMInterpreter {
             }
             subgroup += 1
           }
-          if (advanced) progressed = true else picks = executions.size
+          if (advanced) { progressed = true; picks = 0 }
+          else picks = executions.size
         } else {
           val ordering = order.nn
           var count    = 0
@@ -1068,29 +1078,34 @@ private object VMInterpreter {
     }
     // A deferred read is a transport suspension, not subgroup divergence.
     // Resume those lanes before choosing the active set at a collective.
-    if (!hadPendingMemory) CollectiveOps.resolve(program, executions, memory) match {
-      case Left(error) => return Left(error)
-      case Right(0) if !hadPendingMemory && executions.exists(!_.completed) && !executions.exists(_.preempted) =>
-        val waiting = executions.view
-          .filter(!_.completed)
-          .map(execution =>
-            execution.suspended match {
-              case Some(request) =>
-                s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:" +
-                  s"${request.kind}@%${request.function}:${request.pc}/scope=${request.scope}"
-              case None =>
-                s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:running"
-            }
+    val collectivePending =
+      executions.exists(execution =>
+        execution.suspended.nonEmpty || execution.quadRequest.nonEmpty || execution.reconvergenceJoin.nonEmpty
+      )
+    if (!hadPendingMemory)
+      (if (collectivePending) CollectiveOps.resolve(program, executions, memory) else Right(0)) match {
+        case Left(error) => return Left(error)
+        case Right(0) if !hadPendingMemory && executions.exists(!_.completed) && !executions.exists(_.preempted) =>
+          val waiting = executions.view
+            .filter(!_.completed)
+            .map(execution =>
+              execution.suspended match {
+                case Some(request) =>
+                  s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:" +
+                    s"${request.kind}@%${request.function}:${request.pc}/scope=${request.scope}"
+                case None =>
+                  s"local=${execution.invocation.vector(execution.invocation.local(_)).mkString("(", ",", ")")}:running"
+              }
+            )
+            .take(8)
+            .mkString(", ")
+          return Left(
+            Fault.InvalidRequest(
+              s"SPIR-V collective participation diverged within a workgroup: $waiting"
+            )
           )
-          .take(8)
-          .mkString(", ")
-        return Left(
-          Fault.InvalidRequest(
-            s"SPIR-V collective participation diverged within a workgroup: $waiting"
-          )
-        )
-      case Right(resolved) => if (resolved > 0) progressed = true
-    }
+        case Right(resolved) => if (resolved > 0) progressed = true
+      }
     Right(progressed)
   }
 
