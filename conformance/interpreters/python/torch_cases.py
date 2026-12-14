@@ -157,6 +157,11 @@ def preload_runtime():
         path = os.path.join(directory, name)
         if os.path.exists(path):
             ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
+    support = os.environ.get("CONFORMANCE_SUPPORT_DIR")
+    if support:
+        path = os.path.join(support, "lib", "librocblas.so.5")
+        if os.path.exists(path):
+            ctypes.CDLL(path, mode=ctypes.RTLD_GLOBAL)
 
 
 def inventory():
