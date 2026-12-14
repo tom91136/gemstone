@@ -48,7 +48,7 @@ object HostPlatform {
     "libhsakmt.so.1"          -> "hsakmt.dll",
     "libOpenCL_gemstone.so.1" -> "OpenCL.dll",
     "vulkan/libvulkan.so.1"   -> "vulkan/vulkan-1.dll",
-    "libze_gemstone.so.1"     -> "ze_loader.dll",
+    "libze_gemstone.so.1"     -> "ze_gemstone.dll",
     "libnvidia-ml.so.1"       -> "nvml.dll",
     "librocm_smi64.so.1"      -> "rocm_smi64.dll",
     "libamd_smi.so.26"        -> "amd_smi.dll"

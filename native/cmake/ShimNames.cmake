@@ -9,7 +9,7 @@ function(gemstone_shim_output_name target platform)
     hsakmt:hsakmt
     opencl:OpenCL
     vulkan:vulkan-1
-    levelzero:ze_loader
+    levelzero:ze_gemstone
     nvml:nvml
     rocm_smi:rocm_smi64
     amd_smi:amd_smi)
