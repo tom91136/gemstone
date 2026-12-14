@@ -100,14 +100,14 @@ jobs:
             echo "$sha256  $RUNNER_TEMP/llvm.tar.xz" | sha256sum --check --strict
             mkdir -p "$llvm"
             set -- "$archive/lib/clang/${release%%.*}/include"
-            for tool in clang clang++ "clang-${release%%.*}" llvm-link; do
+            for tool in clang clang++ "clang-${release%%.*}" llvm-link lld ld.lld; do
               set -- "$@" "$archive/bin/$tool"
             done
             tar -xJf "$RUNNER_TEMP/llvm.tar.xz" --strip-components=1 -C "$llvm" "$@"
             rm "$RUNNER_TEMP/llvm.tar.xz"
           fi
           mkdir -p "$tools/bin"
-          for tool in clang clang++ llvm-link; do
+          for tool in clang clang++ llvm-link lld ld.lld; do
             ln -sf "$llvm/bin/$tool" "$tools/bin/$tool"
           done
           echo "$tools/bin" >> "$GITHUB_PATH"
@@ -155,7 +155,7 @@ jobs:
           [ "$before" = "$(state)" ] || { git status --short; exit 1; }
       - name: Compile
         if: ${{ !cancelled() }}
-        run: sbt --server --batch Test/compile explorerJS/fullLinkJS native/build conformance/conformanceHost
+        run: sbt --server --batch Test/compile explorerJS/fullLinkJS native/build native/gccBuild conformance/conformanceHost
       - &toolchain-image-export
         name: Export native toolchain image
         if: ${{ !cancelled() && runner.os == 'Linux' && steps.toolchain-image.outputs.cache-hit != 'true' }}

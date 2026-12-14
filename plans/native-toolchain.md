@@ -124,7 +124,7 @@ Closed for the ten DSOs by T300. Every exported function is now a generated boun
 
 Closed for the native DSOs. Every native job builds in the toolchain image with Clang 23.1.5, the sysroot, and the hermetic libc++ (`/opt/libcxx`), so the sources build and the tests pass without libstdc++: 634 `ctest` cases pass in the `sanitize` job of run 47236340975, and `ctest` passed in runs 46243162857 and 46040782286. Nothing in `native/` or `conformance/` tests `__GLIBCXX__` or `_LIBCPP_*`.
 
-Two things still build against libstdc++, both on purpose. The conformance host driver and its unit tests (`conformanceHost`) build with the host compiler, which is GCC 13.3.0 on `ubuntu-24.04`. The conformance programs link libstdc++ dynamically, as the design requires. Polyregion keeps `-static-libstdc++`. The GCC 13 floor in `native/CMakeLists.txt` is untested for the native DSOs, because no job builds them with GCC; it records the language floor and nothing checks it.
+Two things still build against libstdc++, both on purpose. The conformance host driver and its unit tests (`conformanceHost`) build with the host compiler, which is GCC 13.3.0 on `ubuntu-24.04`. The conformance programs link libstdc++ dynamically, as the design requires. Polyregion keeps `-static-libstdc++`. The GCC 13 floor in `native/CMakeLists.txt` is checked by `native/gccBuild` in the `build` job, which builds the DSOs with the runner's GCC 13 in about three minutes at four CPUs. It links with lld, because `gemstone_cuda` combines its named `cuda.map` with the generated anonymous version script, which GNU ld rejects.
 
 ### Cost of the image build
 

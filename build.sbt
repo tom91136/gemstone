@@ -132,6 +132,7 @@ lazy val conformanceOffload    = taskKey[Unit]("Build the exported llvm-offload 
 lazy val conformanceHost       = taskKey[Path]("Built host conformance driver and its tests.")
 lazy val emulate               = inputKey[Unit]("Run conformance through Gemstone.")
 lazy val nativeArtifact        = taskKey[Path]("Built native runtime directory.")
+lazy val gccBuild              = taskKey[Path]("Built native runtime directory with the host GCC.")
 lazy val sanitize              = taskKey[Unit]("Build and test native with ASan and UBSan.")
 lazy val nativeCompileDatabase = taskKey[Path]("Configured CMake build directory with compile_commands.json.")
 lazy val nativeToolchain       =
@@ -858,20 +859,9 @@ lazy val conformanceTool = module(project.in(file("tools/conformance")))
     libraryDependencies += "com.monovore" %% "decline" % declineVersion
   )
 
-def nativeBuildArguments(
-    root: Path,
-    toolchain: ToolchainContainer,
-    toolchainFile: Path,
-    openClCompiler: Option[Path]
-): Seq[String] = {
+def nativeReferenceArguments(root: Path): Seq[String] = {
   val references = root / "target/references"
   Seq(
-    s"-DCMAKE_TOOLCHAIN_FILE=$toolchainFile",
-    "-DBUILD_TESTING=ON",
-    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
-    s"-DGEMSTONE_PREBUILT_MEMORY_FIXTURES=${toolchain.fixtures}",
-    s"-DGEMSTONE_TOOLCHAIN_IMAGE=${toolchain.image}",
-    s"-DCMAKE_BUILD_TYPE=${BuildEnvironment.buildType}",
     s"-DCUDA_INCLUDE_DIR=${references / "api-native/nvidia/cuda/include"}",
     s"-DNVML_INCLUDE_DIR=${references / "api-native/nvidia/nvml/include"}",
     s"-DHIP_INCLUDE_DIR=${references / "api-native/amd/hip/include"}",
@@ -883,8 +873,24 @@ def nativeBuildArguments(
     s"-DOPENCL_INCLUDE_DIR=${references / "api-native/khronos/opencl"}",
     s"-DVULKAN_INCLUDE_DIR=${references / "api-native/khronos/vulkan/include"}",
     s"-DLEVEL_ZERO_SOURCE_DIR=${references / "level-zero"}"
-  ) ++ openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=${directory / "bin/compiler"}")
+  )
 }
+
+def nativeBuildArguments(
+    root: Path,
+    toolchain: ToolchainContainer,
+    toolchainFile: Path,
+    openClCompiler: Option[Path]
+): Seq[String] =
+  Seq(
+    s"-DCMAKE_TOOLCHAIN_FILE=$toolchainFile",
+    "-DBUILD_TESTING=ON",
+    "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
+    s"-DGEMSTONE_PREBUILT_MEMORY_FIXTURES=${toolchain.fixtures}",
+    s"-DGEMSTONE_TOOLCHAIN_IMAGE=${toolchain.image}",
+    s"-DCMAKE_BUILD_TYPE=${BuildEnvironment.buildType}"
+  ) ++ nativeReferenceArguments(root) ++
+    openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=${directory / "bin/compiler"}")
 
 def darwinNativeBuildArguments(root: Path, openClCompiler: Option[Path]): Seq[String] = {
   val references = root / "target/references"
@@ -986,6 +992,30 @@ lazy val native = project.in(file("native"))
       )
     },
     build    := nativeArtifact.value,
+    gccBuild := Def.uncached {
+      val root = (LocalRootProject / baseDirectory).value.toPath
+      RunMain.main(
+        codegenProject,
+        s"$rootPackage.codegen.Codegen",
+        Def.task(Seq("prepare", "--root", s"${(LocalRootProject / baseDirectory).value}", "api-native", "level-zero"))
+      ).value
+      CMake.build(
+        source = baseDirectory.value.toPath,
+        directory = root / "target/native/gcc",
+        arguments = Seq(
+          "-DBUILD_TESTING=OFF",
+          s"-DCMAKE_BUILD_TYPE=${BuildEnvironment.buildType}",
+          "-DCMAKE_C_COMPILER=gcc",
+          "-DCMAKE_CXX_COMPILER=g++",
+          "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld",
+          "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=lld",
+          "-DCMAKE_MODULE_LINKER_FLAGS=-fuse-ld=lld"
+        ) ++ nativeReferenceArguments(root),
+        log = streams.value.log.info,
+        buildTargets = Seq.empty,
+        launcher = Seq.empty
+      )
+    },
     sanitize := Def.uncached {
       val root      = (LocalRootProject / baseDirectory).value.toPath
       val toolchain =
