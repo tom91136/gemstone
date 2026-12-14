@@ -87,6 +87,7 @@ std::array<Device, gemstone::MaximumDeviceCount> globalDevices;
 
 std::mutex allocationsMutex;
 std::map<void *, AllocationRef, std::less<>> allocations;
+std::map<void *, AllocationRef, std::less<>> deferredFrees;
 std::mutex rpcTransactionMutex;
 
 struct PhysicalMemory final : Handle {
@@ -915,6 +916,7 @@ ze_result_t ZE_APICALL contextCreateEx(ze_driver_handle_t driver, const ze_conte
 bool deferredFreeInUse(const Context *context);
 void reapDeferredFrees(const Context *context = nullptr);
 ze_result_t releaseAllocation(const AllocationRef &allocation);
+ze_result_t releaseRegistration(const AllocationRef &allocation);
 ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
   auto *context = cast<Context>(handle);
   if (!context) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
@@ -922,24 +924,50 @@ ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
   HandleUse<Context> const lifetime(context);
   if (deferredFreeInUse(context)) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
   reapDeferredFrees(context);
-  {
-    std::scoped_lock const lock(allocationsMutex);
-    for (const auto &[_, allocation] : allocations)
-      if (allocation->context.get() == context && !allocation->handleOwned && allocation.use_count() != 1)
-        return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
-  }
   const auto owner = reinterpret_cast<uintptr_t>(context);
-  std::set<uintptr_t> releasedReservations;
+  std::set<uintptr_t> reservations;
   {
     std::scoped_lock const lock(virtualMemoryMutex);
-    for (auto entry = virtualMemory.reservations.begin(); entry != virtualMemory.reservations.end();) {
-      if (entry->second.owner != owner) {
+    for (const auto &[base, reservation] : virtualMemory.reservations)
+      if (reservation.owner == owner) reservations.insert(base);
+  }
+  {
+    std::scoped_lock const lock(allocationsMutex);
+    for (const auto &[base, allocation] : allocations)
+      if (allocation->context.get() == context && !allocation->handleOwned && allocation.use_count() != 1
+          && reservations.contains(reinterpret_cast<uintptr_t>(base)))
+        return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+  }
+  std::vector<AllocationRef> released;
+  std::vector<AllocationRef> registrations;
+  {
+    std::scoped_lock const lock(allocationsMutex);
+    for (auto entry = allocations.begin(); entry != allocations.end();) {
+      if (entry->second->context.get() != context || entry->second->handleOwned) {
         ++entry;
         continue;
       }
-      (void)::munmap(reinterpret_cast<void *>(entry->first), entry->second.size);
-      releasedReservations.insert(entry->first);
-      entry = virtualMemory.reservations.erase(entry);
+      if (entry->second.use_count() != 1) {
+        deferredFrees.emplace(entry->first, std::move(entry->second));
+        entry = allocations.erase(entry);
+        continue;
+      }
+      if (reservations.contains(reinterpret_cast<uintptr_t>(entry->first))) registrations.push_back(std::move(entry->second));
+      else released.push_back(std::move(entry->second));
+      entry = allocations.erase(entry);
+    }
+  }
+  for (const auto &allocation : released)
+    (void)releaseAllocation(allocation);
+  for (const auto &allocation : registrations)
+    (void)releaseRegistration(allocation);
+  {
+    std::scoped_lock const lock(virtualMemoryMutex);
+    for (const auto base : reservations) {
+      const auto found = virtualMemory.reservations.find(base);
+      if (found == virtualMemory.reservations.end()) continue;
+      (void)::munmap(reinterpret_cast<void *>(base), found->second.size);
+      virtualMemory.reservations.erase(found);
     }
     for (auto entry = virtualMemory.physicals.begin(); entry != virtualMemory.physicals.end();) {
       if (entry->second->owner != owner) {
@@ -949,20 +977,6 @@ ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
       entry = virtualMemory.physicals.erase(entry);
     }
   }
-  std::vector<AllocationRef> released;
-  {
-    std::scoped_lock const lock(allocationsMutex);
-    for (auto entry = allocations.begin(); entry != allocations.end();) {
-      if (entry->second->context.get() != context || entry->second->handleOwned) {
-        ++entry;
-        continue;
-      }
-      if (!releasedReservations.contains(reinterpret_cast<uintptr_t>(entry->first))) released.push_back(std::move(entry->second));
-      entry = allocations.erase(entry);
-    }
-  }
-  for (const auto &allocation : released)
-    (void)releaseAllocation(allocation);
   context->destroyRequested.store(true, std::memory_order_release);
   return ZE_RESULT_SUCCESS;
 }
@@ -998,7 +1012,9 @@ ze_result_t ZE_APICALL queueDestroy(ze_command_queue_handle_t handle) {
   auto *queue = cast<Queue>(handle);
   if (!queue) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
   if (!queue->async.idle(1'000'000'000)) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
-  return destroyHandle(queue);
+  const auto status = destroyHandle(queue);
+  if (status == ZE_RESULT_SUCCESS) reapDeferredFrees();
+  return status;
 }
 ze_result_t ZE_APICALL queueExecute(ze_command_queue_handle_t queueHandle, uint32_t count, ze_command_list_handle_t *handles,
                                     ze_fence_handle_t fenceHandle) {
@@ -1192,7 +1208,10 @@ bool listUsesReleased(CommandList *list) {
 ze_result_t ZE_APICALL listDestroy(ze_command_list_handle_t handle) {
   auto *list = cast<CommandList>(handle);
   if (!list) return ZE_RESULT_ERROR_INVALID_NULL_HANDLE;
-  return listUsesReleased(list) ? destroyHandle(list) : ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+  if (!listUsesReleased(list)) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
+  const auto status = destroyHandle(list);
+  if (status == ZE_RESULT_SUCCESS) reapDeferredFrees();
+  return status;
 }
 ze_result_t ZE_APICALL listClose(ze_command_list_handle_t handle) {
   auto *list = cast<CommandList>(handle);
@@ -1206,6 +1225,7 @@ ze_result_t ZE_APICALL listReset(ze_command_list_handle_t handle) {
   if (!listUsesReleased(list)) return ZE_RESULT_ERROR_HANDLE_OBJECT_IN_USE;
   list->commands.clear();
   list->closed = false;
+  reapDeferredFrees();
   return ZE_RESULT_SUCCESS;
 }
 
@@ -1910,7 +1930,16 @@ size_t backingSize(size_t size, ze_memory_type_t type) {
   return size > std::numeric_limits<size_t>::max() - granule ? size : (size + granule - 1) / granule * granule;
 }
 
-std::map<void *, AllocationRef, std::less<>> deferredFrees;
+ze_result_t releaseRegistration(const AllocationRef &allocation) {
+  if (remote.mode() != ClientMode::Ready || !allocation->id) return ZE_RESULT_SUCCESS;
+  std::scoped_lock const rpcLock(rpcTransactionMutex);
+  const auto result = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}});
+  if (!result) {
+    recordRemoteError(result.error().detail);
+    return ZE_RESULT_ERROR_DEVICE_LOST;
+  }
+  return ZE_RESULT_SUCCESS;
+}
 
 ze_result_t releaseAllocation(const AllocationRef &allocation) {
   std::scoped_lock const rpcLock(rpcTransactionMutex);

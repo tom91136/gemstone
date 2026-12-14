@@ -70,7 +70,7 @@ void respond(int socket, const std::vector<uint8_t> &payload = {}, bool failed =
 }
 
 struct MockServer {
-  MockServer() : listener(socket(AF_INET, SOCK_STREAM, 0)) {
+  explicit MockServer(uint32_t releases = 2) : expectedReleases(releases), listener(socket(AF_INET, SOCK_STREAM, 0)) {
 
     REQUIRE((listener >= 0));
     sockaddr_in address{};
@@ -174,7 +174,7 @@ private:
       } else if (operationTag == operation::ReleaseAllocation) {
         releaseAllocation(payload);
         respond(connection);
-        running = releasedAllocations != 2;
+        running = releasedAllocations != expectedReleases;
       } else if (operationTag == operation::WriteAllocation) {
         writeAllocation(payload);
         respond(connection);
@@ -379,6 +379,7 @@ private:
     respond(connection, response);
   }
 
+  uint32_t expectedReleases = 2;
   int listener = -1;
   std::thread worker;
   uint64_t nextAllocationId = 1;
@@ -1191,6 +1192,58 @@ TEST_CASE("Level Zero context destroy releases the server allocations of its con
   REQUIRE((zeMemAllocDevice(context, &allocationDesc, 16, 8, device, &unrelatedMemory) == ZE_RESULT_SUCCESS));
   REQUIRE((zeContextDestroy(context) == ZE_RESULT_SUCCESS));
   CHECK((server.released.load() == 2));
+}
+
+TEST_CASE("Level Zero context destroy releases the server allocation of a virtual reservation", "[level-zero][rpc]") {
+  MockServer server(1);
+  const auto port = "tcp://127.0.0.1:" + std::to_string(server.port);
+  const gemstone_test::RpcEnvironment environment(port);
+  REQUIRE((zeInit(ZE_INIT_FLAG_GPU_ONLY) == ZE_RESULT_SUCCESS));
+  ze_driver_handle_t driver = nullptr;
+  auto *const device = gemstoneDevice(&driver);
+  REQUIRE((device && driver));
+  ze_context_desc_t contextDesc{};
+  contextDesc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+  ze_context_handle_t context = nullptr;
+  REQUIRE((zeContextCreate(driver, &contextDesc, &context) == ZE_RESULT_SUCCESS));
+  void *reservation = nullptr;
+  REQUIRE((zeVirtualMemReserve(context, nullptr, 65536, &reservation) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeContextDestroy(context) == ZE_RESULT_SUCCESS));
+  CHECK((server.released.load() == 1));
+}
+
+TEST_CASE("Level Zero context destroy releases an allocation held by a recorded list", "[level-zero][rpc]") {
+  MockServer server(1);
+  const auto port = "tcp://127.0.0.1:" + std::to_string(server.port);
+  const gemstone_test::RpcEnvironment environment(port);
+  REQUIRE((zeInit(ZE_INIT_FLAG_GPU_ONLY) == ZE_RESULT_SUCCESS));
+  ze_driver_handle_t driver = nullptr;
+  auto *const device = gemstoneDevice(&driver);
+  REQUIRE((device && driver));
+  ze_context_desc_t contextDesc{};
+  contextDesc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+  ze_context_handle_t context = nullptr;
+  REQUIRE((zeContextCreate(driver, &contextDesc, &context) == ZE_RESULT_SUCCESS));
+  ze_device_mem_alloc_desc_t allocationDesc{};
+  allocationDesc.stype = ZE_STRUCTURE_TYPE_DEVICE_MEM_ALLOC_DESC;
+  void *memory = nullptr;
+  REQUIRE((zeMemAllocDevice(context, &allocationDesc, 16, 8, device, &memory) == ZE_RESULT_SUCCESS));
+  ze_command_queue_desc_t queueDesc{};
+  queueDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC;
+  queueDesc.mode = ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS;
+  ze_command_queue_handle_t queue = nullptr;
+  REQUIRE((zeCommandQueueCreate(context, device, &queueDesc, &queue) == ZE_RESULT_SUCCESS));
+  ze_command_list_desc_t listDesc{};
+  listDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_LIST_DESC;
+  ze_command_list_handle_t list = nullptr;
+  REQUIRE((zeCommandListCreate(context, device, &listDesc, &list) == ZE_RESULT_SUCCESS));
+  const uint32_t pattern = 0x12345678;
+  REQUIRE((zeCommandListAppendMemoryFill(list, memory, &pattern, sizeof(pattern), 16, nullptr, 0, nullptr) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeCommandListClose(list) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeContextDestroy(context) == ZE_RESULT_SUCCESS));
+  REQUIRE((zeCommandListDestroy(list) == ZE_RESULT_SUCCESS));
+  CHECK((server.released.load() == 1));
+  REQUIRE((zeCommandQueueDestroy(queue) == ZE_RESULT_SUCCESS));
 }
 
 TEST_CASE("Level Zero launch records why host memory could not be enabled", "[level-zero][rpc]") {

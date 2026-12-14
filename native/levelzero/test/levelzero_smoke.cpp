@@ -2443,6 +2443,39 @@ TEST_CASE("Level Zero repeated virtual reservation and context destruction stays
   REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
 }
 
+TEST_CASE("Level Zero context destroy releases an allocation a recorded list holds", "[level-zero][memory]") {
+  auto handles = createContext();
+  ze_host_mem_alloc_desc_t hostDesc{};
+  hostDesc.stype = ZE_STRUCTURE_TYPE_HOST_MEM_ALLOC_DESC;
+  ze_command_queue_desc_t queueDesc{};
+  queueDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_QUEUE_DESC;
+  queueDesc.mode = ZE_COMMAND_QUEUE_MODE_ASYNCHRONOUS;
+  ze_command_list_desc_t listDesc{};
+  listDesc.stype = ZE_STRUCTURE_TYPE_COMMAND_LIST_DESC;
+  constexpr size_t size = size_t{1} << 20;
+  constexpr int rounds = 100;
+  const auto before = residentBytes();
+  for (int round = 0; round < rounds; ++round) {
+    void *memory = nullptr;
+    REQUIRE(zeMemAllocHost(handles.context, &hostDesc, size, 1, &memory) == ZE_RESULT_SUCCESS);
+    ze_command_queue_handle_t queue = nullptr;
+    REQUIRE(zeCommandQueueCreate(handles.context, handles.device, &queueDesc, &queue) == ZE_RESULT_SUCCESS);
+    ze_command_list_handle_t list = nullptr;
+    REQUIRE(zeCommandListCreate(handles.context, handles.device, &listDesc, &list) == ZE_RESULT_SUCCESS);
+    const uint32_t pattern = 0x12345678;
+    REQUIRE(zeCommandListAppendMemoryFill(list, memory, &pattern, sizeof(pattern), size, nullptr, 0, nullptr) == ZE_RESULT_SUCCESS);
+    REQUIRE(zeCommandListClose(list) == ZE_RESULT_SUCCESS);
+    REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+    REQUIRE(zeCommandListDestroy(list) == ZE_RESULT_SUCCESS);
+    REQUIRE(zeCommandQueueDestroy(queue) == ZE_RESULT_SUCCESS);
+    ze_context_desc_t desc{};
+    desc.stype = ZE_STRUCTURE_TYPE_CONTEXT_DESC;
+    REQUIRE(zeContextCreate(handles.driver, &desc, &handles.context) == ZE_RESULT_SUCCESS);
+  }
+  CHECK(residentBytes() <= before + (size_t{32} << 20));
+  REQUIRE(zeContextDestroy(handles.context) == ZE_RESULT_SUCCESS);
+}
+
 namespace {
 std::vector<uint8_t> spirvImage(uint8_t generator) {
   const auto *bytes = reinterpret_cast<const uint8_t *>(gemstone_test::RpcFixture::Spirv);
