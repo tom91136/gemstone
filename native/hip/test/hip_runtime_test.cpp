@@ -2225,3 +2225,75 @@ TEST_CASE("HIP zero-length memsets succeed without a destination", "[hip]") {
   REQUIRE((hipFree(info) == hipSuccess));
   REQUIRE((hipStreamDestroy(stream) == hipSuccess));
 }
+
+TEST_CASE("HIP pitched allocations copy rows", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *pointer = nullptr;
+  size_t pitch = 0;
+  REQUIRE((hipMallocPitch(&pointer, &pitch, 100, 4) == hipSuccess));
+  REQUIRE(pointer != nullptr);
+  REQUIRE(pitch >= 100);
+  std::vector<uint8_t> rows(pitch * 4);
+  for (size_t i = 0; i < rows.size(); ++i)
+    rows[i] = static_cast<uint8_t>((i * 3) + 1);
+  REQUIRE((hipMemcpy2D(pointer, pitch, rows.data(), pitch, 100, 4, hipMemcpyHostToDevice) == hipSuccess));
+  std::vector<uint8_t> read(pitch * 4, 0);
+  REQUIRE((hipMemcpy2D(read.data(), pitch, pointer, pitch, 100, 4, hipMemcpyDeviceToHost) == hipSuccess));
+  for (size_t y = 0; y < 4; ++y)
+    for (size_t x = 0; x < 100; ++x)
+      REQUIRE(read[(y * pitch) + x] == rows[(y * pitch) + x]);
+  REQUIRE((hipFree(pointer) == hipSuccess));
+}
+
+TEST_CASE("HIP 3D allocation reports a pitched pointer", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipPitchedPtr pitched{};
+  REQUIRE((hipMalloc3D(&pitched, hipExtent{.width = 64, .height = 4, .depth = 2}) == hipSuccess));
+  REQUIRE(pitched.ptr != nullptr);
+  REQUIRE(pitched.pitch >= 64);
+  REQUIRE(pitched.xsize == 64);
+  REQUIRE(pitched.ysize == 4);
+  std::vector<uint8_t> rows(pitched.pitch * 8);
+  for (size_t i = 0; i < rows.size(); ++i)
+    rows[i] = static_cast<uint8_t>((i * 5) + 2);
+  REQUIRE((hipMemcpy2D(pitched.ptr, pitched.pitch, rows.data(), pitched.pitch, 64, 8, hipMemcpyHostToDevice) == hipSuccess));
+  std::vector<uint8_t> read(pitched.pitch * 8, 0);
+  REQUIRE((hipMemcpy2D(read.data(), pitched.pitch, pitched.ptr, pitched.pitch, 64, 8, hipMemcpyDeviceToHost) == hipSuccess));
+  for (size_t y = 0; y < 8; ++y)
+    for (size_t x = 0; x < 64; ++x)
+      REQUIRE(read[(y * pitched.pitch) + x] == rows[(y * pitched.pitch) + x]);
+  REQUIRE((hipFree(pitched.ptr) == hipSuccess));
+}
+
+TEST_CASE("HIP legacy host allocation is mapped", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  void *pointer = nullptr;
+  REQUIRE((hipHostAlloc(&pointer, 4096, hipHostAllocMapped) == hipSuccess));
+  REQUIRE(pointer != nullptr);
+  std::memset(pointer, 0x3c, 4096);
+  void *device = nullptr;
+  REQUIRE((hipHostGetDevicePointer(&device, pointer, 0) == hipSuccess));
+  REQUIRE(device == pointer);
+  REQUIRE((hipHostFree(pointer) == hipSuccess));
+}
+
+TEST_CASE("HIP extended allocations serve every supported flag", "[hip]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  for (const unsigned int flags : std::array<unsigned int, 3>{hipDeviceMallocDefault, hipDeviceMallocFinegrained, hipMallocSignalMemory}) {
+    void *pointer = nullptr;
+    REQUIRE((hipExtMallocWithFlags(&pointer, 256, flags) == hipSuccess));
+    REQUIRE(pointer != nullptr);
+    const uint32_t input = flags + 7;
+    uint32_t output = 0;
+    REQUIRE((hipMemcpy(pointer, &input, sizeof(input), hipMemcpyHostToDevice) == hipSuccess));
+    REQUIRE((hipMemcpy(&output, pointer, sizeof(output), hipMemcpyDeviceToHost) == hipSuccess));
+    REQUIRE(output == input);
+    REQUIRE((hipFree(pointer) == hipSuccess));
+  }
+  void *invalid = nullptr;
+  CHECK((hipExtMallocWithFlags(&invalid, 256, 0xdead) == hipErrorInvalidValue));
+}

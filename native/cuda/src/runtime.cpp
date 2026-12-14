@@ -5452,6 +5452,12 @@ CUresult cuMemPrefetchAsync(CUdeviceptr devPtr, size_t, CUdevice device, CUstrea
   return enqueueCommand(stream, Kind::Empty, [] { return CUDA_SUCCESS; });
 }
 
+CUresult cuMemPrefetchAsync_v2(CUdeviceptr devPtr, size_t size, CUmemLocation location, unsigned flags, CUstream stream) {
+  if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  if (location.type != CU_MEM_LOCATION_TYPE_DEVICE && location.type != CU_MEM_LOCATION_TYPE_HOST) return CUDA_ERROR_INVALID_VALUE;
+  return cuMemPrefetchAsync(devPtr, size, location.type == CU_MEM_LOCATION_TYPE_HOST ? CU_DEVICE_CPU : location.id, stream);
+}
+
 CUresult cuMemAllocHost_v2(void **pointer, size_t size) {
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
   return mirroredAllocate(pointer, size, true);
@@ -6583,6 +6589,58 @@ cudaError_t cudaGetChannelDesc(cudaChannelFormatDesc *desc, cudaArray_const_t ar
   const auto *entry = reinterpret_cast<const CudaArray *>(array);
   *desc = texture_objects::channelDescOf(entry->format, entry->channels);
   return cudaSuccess;
+}
+
+cudaError_t cudaMallocArray(cudaArray_t *array, const cudaChannelFormatDesc *desc, size_t width, size_t height, unsigned flags) {
+  if (!array || !desc) return cudaErrorInvalidValue;
+  const auto format = texture_objects::driverFormatOf(*desc);
+  if (!format) return cudaErrorInvalidChannelDescriptor;
+  if (flags == 0) {
+    const CUDA_ARRAY_DESCRIPTOR driver{.Width = width, .Height = height, .Format = format->first, .NumChannels = format->second};
+    return runtimeStatus(cuArrayCreate_v2(reinterpret_cast<CUarray *>(array), &driver));
+  }
+  const CUDA_ARRAY3D_DESCRIPTOR driver{
+      .Width = width, .Height = height, .Depth = 0, .Format = format->first, .NumChannels = format->second, .Flags = flags};
+  return runtimeStatus(cuArray3DCreate_v2(reinterpret_cast<CUarray *>(array), &driver));
+}
+
+cudaError_t cudaFreeArray(cudaArray_t array) { return runtimeStatus(cuArrayDestroy(reinterpret_cast<CUarray>(array))); }
+
+cudaError_t cudaMalloc3DArray(cudaArray_t *array, const cudaChannelFormatDesc *desc, cudaExtent extent, unsigned int flags) {
+  if (!array || !desc) return cudaErrorInvalidValue;
+  const auto format = texture_objects::driverFormatOf(*desc);
+  if (!format) return cudaErrorInvalidChannelDescriptor;
+  const CUDA_ARRAY3D_DESCRIPTOR driver{.Width = extent.width,
+                                       .Height = extent.height,
+                                       .Depth = extent.depth,
+                                       .Format = format->first,
+                                       .NumChannels = format->second,
+                                       .Flags = flags};
+  return runtimeStatus(cuArray3DCreate_v2(reinterpret_cast<CUarray *>(array), &driver));
+}
+
+cudaError_t cudaMallocMipmappedArray(cudaMipmappedArray_t *mipmappedArray, const cudaChannelFormatDesc *desc, cudaExtent extent,
+                                     unsigned int numLevels, unsigned int flags) {
+  if (!mipmappedArray || !desc) return cudaErrorInvalidValue;
+  const auto format = texture_objects::driverFormatOf(*desc);
+  if (!format) return cudaErrorInvalidChannelDescriptor;
+  const CUDA_ARRAY3D_DESCRIPTOR driver{.Width = extent.width,
+                                       .Height = extent.height,
+                                       .Depth = extent.depth,
+                                       .Format = format->first,
+                                       .NumChannels = format->second,
+                                       .Flags = flags};
+  return runtimeStatus(cuMipmappedArrayCreate(reinterpret_cast<CUmipmappedArray *>(mipmappedArray), &driver, numLevels));
+}
+
+cudaError_t cudaGetMipmappedArrayLevel(cudaArray_t *levelArray, cudaMipmappedArray_const_t mipmappedArray, unsigned int level) {
+  if (!levelArray) return cudaErrorInvalidValue;
+  return runtimeStatus(cuMipmappedArrayGetLevel(reinterpret_cast<CUarray *>(levelArray),
+                                                reinterpret_cast<CUmipmappedArray>(gemstone::apiAddress(mipmappedArray)), level));
+}
+
+cudaError_t cudaFreeMipmappedArray(cudaMipmappedArray_t mipmappedArray) {
+  return runtimeStatus(cuMipmappedArrayDestroy(reinterpret_cast<CUmipmappedArray>(mipmappedArray)));
 }
 
 CUresult cuModuleLoad(CUmodule *module, const char *fname) {
@@ -8419,6 +8477,12 @@ cudaError_t cudaSetDevice(int device) {
   return runtimeStatus(cuCtxSetCurrent(context));
 }
 
+cudaError_t cudaSetDeviceFlags(unsigned flags) {
+  constexpr unsigned known = cudaDeviceScheduleMask | cudaDeviceMapHost | cudaDeviceLmemResizeToMax;
+  if (flags & ~known) return cudaErrorInvalidValue;
+  return runtimeStatus(cuDevicePrimaryCtxSetFlags_v2(activeDevice(), flags));
+}
+
 cudaError_t cudaDeviceCanAccessPeer(int *value, int device, int peer) { return runtimeStatus(cuDeviceCanAccessPeer(value, device, peer)); }
 
 cudaError_t cudaDeviceEnablePeerAccess(int peer, unsigned flags) {
@@ -8841,6 +8905,17 @@ cudaError_t cudaMalloc(void **pointer, size_t size) {
 
 cudaError_t cudaFree(void *pointer) { return runtimeStatus(cuMemFree_v2(reinterpret_cast<uintptr_t>(pointer))); }
 
+cudaError_t cudaMallocPitch(void **pointer, size_t *pitch, size_t width, size_t height) {
+  if (!pointer || !pitch) return cudaErrorInvalidValue;
+  if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
+  CUdeviceptr device = 0;
+  const auto status = cuMemAllocPitch_v2(&device, pitch, width, height, 0);
+  if (status == CUDA_SUCCESS) *pointer = reinterpret_cast<void *>(device);
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaMemGetInfo(size_t *freeBytes, size_t *totalBytes) { return runtimeStatus(cuMemGetInfo_v2(freeBytes, totalBytes)); }
+
 cudaError_t cudaMallocAsync(void **pointer, size_t size, cudaStream_t stream) {
   if (!pointer) return cudaErrorInvalidValue;
   if (const auto status = ensureRuntimeContext(); status != CUDA_SUCCESS) return runtimeStatus(status);
@@ -8899,6 +8974,18 @@ cudaError_t cudaMallocManaged(void **pointer, size_t size, unsigned) {
   return runtimeStatus(status == CUDA_SUCCESS ? mirroredAllocate(pointer, size, false) : status);
 }
 
+cudaError_t cudaMemAdvise(const void *pointer, size_t count, cudaMemoryAdvise advice, cudaMemLocation location) {
+  if (!pointer) return cudaErrorInvalidValue;
+  const CUmemLocation driver{.type = static_cast<CUmemLocationType>(location.type), .id = location.id};
+  return runtimeStatus(cuMemAdvise_v2(reinterpret_cast<uintptr_t>(pointer), count, static_cast<CUmem_advise>(advice), driver));
+}
+
+cudaError_t cudaMemPrefetchAsync(const void *pointer, size_t count, cudaMemLocation location, unsigned flags, cudaStream_t stream) {
+  if (!pointer) return cudaErrorInvalidValue;
+  const CUmemLocation driver{.type = static_cast<CUmemLocationType>(location.type), .id = location.id};
+  return runtimeStatus(cuMemPrefetchAsync_v2(reinterpret_cast<uintptr_t>(pointer), count, driver, flags, stream));
+}
+
 cudaError_t cudaHostRegister(void *pointer, size_t size, unsigned flags) {
   const auto status = ensureRuntimeContext();
   return runtimeStatus(status == CUDA_SUCCESS ? cuMemHostRegister_v2(pointer, size, flags) : status);
@@ -8915,6 +9002,28 @@ cudaError_t cudaHostGetDevicePointer(void **pointer, void *host, unsigned flags)
 }
 
 cudaError_t cudaHostGetFlags(unsigned *flags, void *host) { return runtimeStatus(cuMemHostGetFlags(flags, host)); }
+
+cudaError_t cudaIpcGetMemHandle(cudaIpcMemHandle_t *handle, void *devicePointer) {
+  if (!handle) return cudaErrorInvalidValue;
+  CUipcMemHandle driver{};
+  const auto status = cuIpcGetMemHandle(&driver, reinterpret_cast<uintptr_t>(devicePointer));
+  if (status == CUDA_SUCCESS) std::memcpy(handle, &driver, sizeof(*handle));
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaIpcOpenMemHandle(void **devicePointer, cudaIpcMemHandle_t handle, unsigned flags) {
+  if (!devicePointer) return cudaErrorInvalidValue;
+  CUipcMemHandle driver{};
+  std::memcpy(&driver, &handle, sizeof(handle));
+  CUdeviceptr pointer = 0;
+  const auto status = cuIpcOpenMemHandle_v2(&pointer, driver, flags);
+  if (status == CUDA_SUCCESS) *devicePointer = reinterpret_cast<void *>(pointer);
+  return runtimeStatus(status);
+}
+
+cudaError_t cudaIpcCloseMemHandle(void *devicePointer) {
+  return runtimeStatus(cuIpcCloseMemHandle(reinterpret_cast<uintptr_t>(devicePointer)));
+}
 
 // The symbol is unversioned: CUDA 11.8 callers allocate the 24-byte common
 // prefix, while 13.3 appends reserved fields. Only write the shared prefix.
@@ -8953,6 +9062,91 @@ CUresult copyMemory(void *destination, const void *source, size_t size, cudaMemc
     case cudaMemcpyDefault: return cuMemcpy(reinterpret_cast<uintptr_t>(destination), reinterpret_cast<uintptr_t>(source), size);
     default: return CUDA_ERROR_INVALID_VALUE;
   }
+}
+
+bool copyMemoryTypes(cudaMemcpyKind kind, const void *source, const void *destination, CUmemorytype *sourceType,
+                     CUmemorytype *destinationType) {
+  const auto type = [](const void *pointer) {
+    const auto metadata = pointerMetadata(reinterpret_cast<uintptr_t>(pointer));
+    return !metadata || metadata->host() ? CU_MEMORYTYPE_HOST : CU_MEMORYTYPE_DEVICE;
+  };
+  switch (kind) {
+    case cudaMemcpyHostToHost:
+      *sourceType = CU_MEMORYTYPE_HOST;
+      *destinationType = CU_MEMORYTYPE_HOST;
+      return true;
+    case cudaMemcpyHostToDevice:
+      *sourceType = CU_MEMORYTYPE_HOST;
+      *destinationType = CU_MEMORYTYPE_DEVICE;
+      return true;
+    case cudaMemcpyDeviceToHost:
+      *sourceType = CU_MEMORYTYPE_DEVICE;
+      *destinationType = CU_MEMORYTYPE_HOST;
+      return true;
+    case cudaMemcpyDeviceToDevice:
+      *sourceType = CU_MEMORYTYPE_DEVICE;
+      *destinationType = CU_MEMORYTYPE_DEVICE;
+      return true;
+    case cudaMemcpyDefault:
+      *sourceType = type(source);
+      *destinationType = type(destination);
+      return true;
+    default: return false;
+  }
+}
+
+bool copyTo2D(cudaMemcpyKind kind, const void *source, void *destination, size_t sourcePitch, size_t destinationPitch, size_t width,
+              size_t height, CUDA_MEMCPY2D *copy) {
+  CUmemorytype sourceType = CU_MEMORYTYPE_HOST;
+  CUmemorytype destinationType = CU_MEMORYTYPE_HOST;
+  if (!copyMemoryTypes(kind, source, destination, &sourceType, &destinationType)) return false;
+  *copy = {};
+  copy->srcMemoryType = sourceType;
+  copy->srcHost = source;
+  copy->srcDevice = reinterpret_cast<CUdeviceptr>(source);
+  copy->srcPitch = sourcePitch;
+  copy->dstMemoryType = destinationType;
+  copy->dstHost = destination;
+  copy->dstDevice = reinterpret_cast<CUdeviceptr>(destination);
+  copy->dstPitch = destinationPitch;
+  copy->WidthInBytes = width;
+  copy->Height = height;
+  return true;
+}
+
+bool copyTo3D(const cudaMemcpy3DParms &params, CUDA_MEMCPY3D *copy) {
+  CUmemorytype sourceType = params.srcArray ? CU_MEMORYTYPE_ARRAY : CU_MEMORYTYPE_HOST;
+  CUmemorytype destinationType = params.dstArray ? CU_MEMORYTYPE_ARRAY : CU_MEMORYTYPE_HOST;
+  if (!params.srcArray || !params.dstArray) {
+    CUmemorytype typedSource = CU_MEMORYTYPE_HOST;
+    CUmemorytype typedDestination = CU_MEMORYTYPE_HOST;
+    if (!copyMemoryTypes(params.kind, params.srcPtr.ptr, params.dstPtr.ptr, &typedSource, &typedDestination)) return false;
+    if (!params.srcArray) sourceType = typedSource;
+    if (!params.dstArray) destinationType = typedDestination;
+  }
+  *copy = {};
+  copy->srcXInBytes = params.srcPos.x;
+  copy->srcY = params.srcPos.y;
+  copy->srcZ = params.srcPos.z;
+  copy->srcMemoryType = sourceType;
+  copy->srcHost = params.srcPtr.ptr;
+  copy->srcDevice = reinterpret_cast<CUdeviceptr>(params.srcPtr.ptr);
+  copy->srcArray = reinterpret_cast<CUarray>(params.srcArray);
+  copy->srcPitch = params.srcPtr.pitch;
+  copy->srcHeight = params.srcPtr.ysize;
+  copy->dstXInBytes = params.dstPos.x;
+  copy->dstY = params.dstPos.y;
+  copy->dstZ = params.dstPos.z;
+  copy->dstMemoryType = destinationType;
+  copy->dstHost = params.dstPtr.ptr;
+  copy->dstDevice = reinterpret_cast<CUdeviceptr>(params.dstPtr.ptr);
+  copy->dstArray = reinterpret_cast<CUarray>(params.dstArray);
+  copy->dstPitch = params.dstPtr.pitch;
+  copy->dstHeight = params.dstPtr.ysize;
+  copy->WidthInBytes = params.extent.width;
+  copy->Height = params.extent.height;
+  copy->Depth = params.extent.depth;
+  return true;
 }
 
 cudaError_t driverKernelNodeParams(const cudaKernelNodeParams &params, CUDA_KERNEL_NODE_PARAMS &driver) {
@@ -8994,6 +9188,90 @@ cudaError_t cudaMemcpyAsync(void *destination, const void *source, size_t size, 
     }
     default: return runtimeStatus(enqueueCommand(stream, Kind::Memcpy, [=] { return cudaMemcpy(destination, source, size, kind); }));
   }
+}
+
+cudaError_t cudaMemcpy2D(void *destination, size_t destinationPitch, const void *source, size_t sourcePitch, size_t width, size_t height,
+                         cudaMemcpyKind kind) {
+  CUDA_MEMCPY2D copy{};
+  if (!copyTo2D(kind, source, destination, sourcePitch, destinationPitch, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
+  return runtimeStatus(cuMemcpy2D_v2(&copy));
+}
+
+cudaError_t cudaMemcpy2DAsync(void *destination, size_t destinationPitch, const void *source, size_t sourcePitch, size_t width,
+                              size_t height, cudaMemcpyKind kind, cudaStream_t stream) {
+  CUDA_MEMCPY2D copy{};
+  if (!copyTo2D(kind, source, destination, sourcePitch, destinationPitch, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
+  return runtimeStatus(cuMemcpy2DAsync_v2(&copy, stream));
+}
+
+cudaError_t cudaMemcpy2DToArray(cudaArray_t destination, size_t widthOffset, size_t heightOffset, const void *source, size_t sourcePitch,
+                                size_t width, size_t height, cudaMemcpyKind kind) {
+  CUDA_MEMCPY2D copy{};
+  if (!copyTo2D(kind, source, nullptr, sourcePitch, 0, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
+  copy.dstMemoryType = CU_MEMORYTYPE_ARRAY;
+  copy.dstArray = reinterpret_cast<CUarray>(destination);
+  copy.dstXInBytes = widthOffset;
+  copy.dstY = heightOffset;
+  return runtimeStatus(cuMemcpy2D_v2(&copy));
+}
+
+cudaError_t cudaMemcpy2DToArrayAsync(cudaArray_t destination, size_t widthOffset, size_t heightOffset, const void *source,
+                                     size_t sourcePitch, size_t width, size_t height, cudaMemcpyKind kind, cudaStream_t stream) {
+  CUDA_MEMCPY2D copy{};
+  if (!copyTo2D(kind, source, nullptr, sourcePitch, 0, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
+  copy.dstMemoryType = CU_MEMORYTYPE_ARRAY;
+  copy.dstArray = reinterpret_cast<CUarray>(destination);
+  copy.dstXInBytes = widthOffset;
+  copy.dstY = heightOffset;
+  return runtimeStatus(cuMemcpy2DAsync_v2(&copy, stream));
+}
+
+cudaError_t cudaMemcpyToArray(cudaArray_t destination, size_t widthOffset, size_t heightOffset, const void *source, size_t count,
+                              cudaMemcpyKind kind) {
+  return cudaMemcpy2DToArray(destination, widthOffset, heightOffset, source, count, count, 1, kind);
+}
+
+cudaError_t cudaMemcpy2DFromArray(void *destination, size_t destinationPitch, cudaArray_const_t source, size_t widthOffset,
+                                  size_t heightOffset, size_t width, size_t height, cudaMemcpyKind kind) {
+  CUDA_MEMCPY2D copy{};
+  if (!copyTo2D(kind, nullptr, destination, 0, destinationPitch, width, height, &copy)) return cudaErrorInvalidMemcpyDirection;
+  copy.srcMemoryType = CU_MEMORYTYPE_ARRAY;
+  copy.srcArray = reinterpret_cast<CUarray>(gemstone::apiAddress(source));
+  copy.srcXInBytes = widthOffset;
+  copy.srcY = heightOffset;
+  return runtimeStatus(cuMemcpy2D_v2(&copy));
+}
+
+cudaError_t cudaMemcpy2DArrayToArray(cudaArray_t destination, size_t widthOffsetDestination, size_t heightOffsetDestination,
+                                     cudaArray_const_t source, size_t widthOffsetSource, size_t heightOffsetSource, size_t width,
+                                     size_t height, cudaMemcpyKind kind) {
+  if (kind != cudaMemcpyDeviceToDevice && kind != cudaMemcpyDefault) return cudaErrorInvalidMemcpyDirection;
+  CUDA_MEMCPY2D copy{};
+  copy.srcMemoryType = CU_MEMORYTYPE_ARRAY;
+  copy.srcArray = reinterpret_cast<CUarray>(gemstone::apiAddress(source));
+  copy.srcXInBytes = widthOffsetSource;
+  copy.srcY = heightOffsetSource;
+  copy.dstMemoryType = CU_MEMORYTYPE_ARRAY;
+  copy.dstArray = reinterpret_cast<CUarray>(destination);
+  copy.dstXInBytes = widthOffsetDestination;
+  copy.dstY = heightOffsetDestination;
+  copy.WidthInBytes = width;
+  copy.Height = height;
+  return runtimeStatus(cuMemcpy2D_v2(&copy));
+}
+
+cudaError_t cudaMemcpy3D(const cudaMemcpy3DParms *params) {
+  if (!params) return cudaErrorInvalidValue;
+  CUDA_MEMCPY3D copy{};
+  if (!copyTo3D(*params, &copy)) return cudaErrorInvalidMemcpyDirection;
+  return runtimeStatus(cuMemcpy3D_v2(&copy));
+}
+
+cudaError_t cudaMemcpy3DAsync(const cudaMemcpy3DParms *params, cudaStream_t stream) {
+  if (!params) return cudaErrorInvalidValue;
+  CUDA_MEMCPY3D copy{};
+  if (!copyTo3D(*params, &copy)) return cudaErrorInvalidMemcpyDirection;
+  return runtimeStatus(cuMemcpy3DAsync_v2(&copy, stream));
 }
 
 cudaError_t cudaMemset(void *device, int value, size_t size) {
@@ -9136,6 +9414,18 @@ cudaError_t cudaStreamCreateWithFlags(cudaStream_t *stream, unsigned flags) {
   return (flags & ~cudaStreamNonBlocking) == 0 ? runtimeStatus(cuStreamCreate(stream, flags)) : cudaErrorInvalidValue;
 }
 
+cudaError_t cudaStreamGetFlags(cudaStream_t stream, unsigned *flags) { return runtimeStatus(cuStreamGetFlags(stream, flags)); }
+
+cudaError_t cudaStreamAddCallback(cudaStream_t stream, cudaStreamCallback_t callback, void *userData, unsigned flags) {
+  if (!callback || flags != 0) return cudaErrorInvalidValue;
+  return runtimeStatus(cuStreamAddCallback(stream, reinterpret_cast<CUstreamCallback>(callback), userData, flags));
+}
+
+cudaError_t cudaLaunchHostFunc(cudaStream_t stream, cudaHostFn_t function, void *userData) {
+  if (!function) return cudaErrorInvalidValue;
+  return runtimeStatus(cuLaunchHostFunc(stream, function, userData));
+}
+
 cudaError_t cudaStreamCreateWithPriority(cudaStream_t *stream, unsigned flags, int priority) {
   return (flags & ~cudaStreamNonBlocking) == 0 ? runtimeStatus(cuStreamCreateWithPriority(stream, flags, priority)) : cudaErrorInvalidValue;
 }
@@ -9213,6 +9503,14 @@ cudaError_t cudaGraphAddMemcpyNode1D(cudaGraphNode_t *node, cudaGraph_t graph, c
       addNode(graph, node, Kind::Memcpy, dependencies, numDependencies, [=] { return copyMemory(destination, source, size, kind); }));
 }
 
+cudaError_t cudaGraphAddMemcpyNode(cudaGraphNode_t *node, cudaGraph_t graph, const cudaGraphNode_t *dependencies, size_t numDependencies,
+                                   const cudaMemcpy3DParms *params) {
+  if (!params) return cudaErrorInvalidValue;
+  CUDA_MEMCPY3D copy{};
+  if (!copyTo3D(*params, &copy)) return cudaErrorInvalidMemcpyDirection;
+  return runtimeStatus(cuGraphAddMemcpyNode(node, graph, dependencies, numDependencies, &copy, nullptr));
+}
+
 cudaError_t cudaGraphAddMemsetNode(cudaGraphNode_t *node, cudaGraph_t graph, const cudaGraphNode_t *dependencies, size_t numDependencies,
                                    const cudaMemsetParams *params) {
   const CUDA_MEMSET_NODE_PARAMS driver{.dst = reinterpret_cast<uintptr_t>(params->dst),
@@ -9249,6 +9547,10 @@ cudaError_t cudaGraphGetRootNodes(cudaGraph_t graph, cudaGraphNode_t *rootNodes,
 
 cudaError_t cudaGraphInstantiateWithFlags(cudaGraphExec_t *exec, cudaGraph_t graph, unsigned long long flags) {
   return runtimeStatus(cuGraphInstantiateWithFlags(exec, graph, flags));
+}
+
+cudaError_t cudaGraphInstantiate(cudaGraphExec_t *exec, cudaGraph_t graph, unsigned long long flags) {
+  return cudaGraphInstantiateWithFlags(exec, graph, flags);
 }
 
 cudaError_t cudaGraphLaunch(cudaGraphExec_t exec, cudaStream_t stream) { return runtimeStatus(cuGraphLaunch(exec, stream)); }

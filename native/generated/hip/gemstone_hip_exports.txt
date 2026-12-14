@@ -102,7 +102,7 @@ hipExtGetLastError	boundary
 hipExtGetLinkTypeAndHopCount	stub
 hipExtLaunchKernel	stub
 hipExtLaunchMultiKernelMultiDevice	stub
-hipExtMallocWithFlags	stub
+hipExtMallocWithFlags	boundary
 hipExtModuleLaunchKernel	boundary
 hipExtStreamCreateWithCUMask	stub
 hipExtStreamGetCUMask	stub
@@ -231,7 +231,7 @@ hipGraphicsResourceGetMappedPointer	stub
 hipGraphicsSubResourceGetMappedArray	stub
 hipGraphicsUnmapResources	stub
 hipGraphicsUnregisterResource	stub
-hipHostAlloc	stub
+hipHostAlloc	boundary
 hipHostFree	boundary
 hipHostGetDevicePointer	boundary
 hipHostGetFlags	boundary
@@ -271,7 +271,7 @@ hipLinkComplete	stub
 hipLinkCreate	stub
 hipLinkDestroy	stub
 hipMalloc	boundary
-hipMalloc3D	stub
+hipMalloc3D	boundary
 hipMalloc3DArray	boundary
 hipMallocArray	boundary
 hipMallocAsync	boundary
@@ -279,7 +279,7 @@ hipMallocFromPoolAsync	boundary
 hipMallocHost	boundary
 hipMallocManaged	boundary
 hipMallocMipmappedArray	boundary
-hipMallocPitch	stub
+hipMallocPitch	boundary
 hipMemAddressFree	stub
 hipMemAddressReserve	stub
 hipMemAdvise	boundary

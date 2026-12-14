@@ -1805,6 +1805,38 @@ extern "C" hipError_t hipMalloc(void **pointer, size_t size) {
   return allocateDeviceMemory(pointer, size, currentDevice, nullptr);
 }
 
+extern "C" hipError_t hipMallocPitch(void **pointer, size_t *pitch, size_t width, size_t height) {
+  if (!pointer || !pitch) return remember(hipErrorInvalidValue);
+  constexpr size_t alignment = 256;
+  if (width > std::numeric_limits<size_t>::max() - (alignment - 1)) return remember(hipErrorInvalidValue);
+  const size_t aligned = (width + alignment - 1) / alignment * alignment;
+  if (height != 0 && aligned > std::numeric_limits<size_t>::max() / height) return remember(hipErrorInvalidValue);
+  if (const auto status = hipMalloc(pointer, aligned * height); status != hipSuccess) return status;
+  *pitch = aligned;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMalloc3D(hipPitchedPtr *pitchedDevPtr, hipExtent extent) {
+  if (!pitchedDevPtr) return remember(hipErrorInvalidValue);
+  if (extent.depth != 0 && extent.height > std::numeric_limits<size_t>::max() / extent.depth) return remember(hipErrorInvalidValue);
+  size_t pitch = 0;
+  if (const auto status = hipMallocPitch(&pitchedDevPtr->ptr, &pitch, extent.width, extent.height * extent.depth); status != hipSuccess)
+    return status;
+  pitchedDevPtr->pitch = pitch;
+  pitchedDevPtr->xsize = extent.width;
+  pitchedDevPtr->ysize = extent.height;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipExtMallocWithFlags(void **pointer, size_t sizeBytes, unsigned int flags) {
+  switch (flags) {
+    case hipDeviceMallocDefault:
+    case hipDeviceMallocFinegrained:
+    case hipMallocSignalMemory: return hipMalloc(pointer, sizeBytes);
+    default: return remember(hipErrorInvalidValue);
+  }
+}
+
 extern "C" hipError_t hipFree(void *pointer) {
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
   return releaseDeviceMemory(pointer);
@@ -2111,6 +2143,8 @@ extern "C" hipError_t hipMemAdvise(const void *pointer, size_t size, hipMemoryAd
 }
 extern "C" hipError_t hipMallocHost(void **pointer, size_t size) { return allocateHost(pointer, size); }
 extern "C" hipError_t hipHostMalloc(void **pointer, size_t size, unsigned int flags) { return allocateHost(pointer, size, flags); }
+
+extern "C" hipError_t hipHostAlloc(void **pointer, size_t size, unsigned int flags) { return hipHostMalloc(pointer, size, flags); }
 extern "C" hipError_t hipFreeHost(void *pointer) { return releaseHost(pointer); }
 extern "C" hipError_t hipHostFree(void *pointer) { return hipFreeHost(pointer); }
 

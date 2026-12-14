@@ -2758,6 +2758,14 @@ struct cuMemPrefetchAsync_params {
   CUstream hStream;
 };
 
+struct cuMemPrefetchAsync_v2_params {
+  CUdeviceptr devPtr;
+  size_t count;
+  CUmemLocation location;
+  unsigned int flags;
+  CUstream hStream;
+};
+
 struct cuMemSetMemPool_params {
   CUmemLocation *location;
   CUmemAllocationType type;
