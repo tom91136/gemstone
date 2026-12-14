@@ -5,6 +5,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import scala.scalanative.posix.unistd
+import scala.scalanative.runtime.GC
 
 /** Reproduces Scala Native defects, one per check: `ToolchainCheck <check> [--workarounds]` prints `passed` and exits
   * 0, or prints `stalled` and exits 1, or hangs. The allocating threads never stop, so every outcome leaves through
@@ -73,8 +74,9 @@ object ToolchainCheck {
   }
 
   /** Eight threads each keep 512 arrays of 64 short strings, so live data stays near 32 MiB, until they have built
-    * 100000 chunks between them. Immix and Commix outgrow a 128 MiB maximum first; counting work rather than time keeps
-    * that true on a loaded host.
+    * 100000 chunks between them. Immix and Commix grow the heap to nearly its whole maximum for that bounded live set,
+    * whatever the maximum, while Boehm stays near a third of it. A heap past three quarters of the maximum after the
+    * workload is the defect, so the check decides on heap use and not on whether an out-of-memory abort happens first.
     */
   private def heapGrowth(): Unit = {
     val progress = AtomicLong()
@@ -86,6 +88,9 @@ object ToolchainCheck {
       }
     }
     while (progress.get() < 100000) Thread.sleep(10)
+    val maximum = GC.getMaxHeapSize().toLong
+    val used    = GC.getUsedHeapSize().toLong
+    if (used >= maximum * 3 / 4) finish(s"heap grew to $used of $maximum bytes", 1)
     finish(s"passed with ${progress.get()} chunks", 0)
   }
 }
