@@ -113,9 +113,11 @@ Integer and float divide differ across ISAs in pipe classification. SPIR-V class
 
 ## sm_89 rates
 
-The `SHF` rate of 60.2 lanes conflicts with the 128 lanes that BPG 13 Table 5 gives for `add.s32`. The conflict stays unresolved because ptxas folds `add`.
+The `SHF` rate of 60.2 lanes is reproduced: on 2026-12-14 a one-warp stream of 128 independent `SHF.L.WRAP` took 233 cycles (about 2 cycles per warp-op, 16 lanes per partition), and the cost scales with resident warps (8 warps per partition: 1985 cycles, the same per-warp rate), so the unit is 64 lanes per SM. A stream of 128 `IADD3` took 137 cycles in the same probe, one warp-op per cycle, 128 lanes per SM, and `FADD`/`FFMA` took the same 137 to 139. So the 128 lanes that BPG 13 Table 5 gives belong to add and to the FP32 pipe, and `SHF` is a separate half-rate unit: the conflict is resolved as two units, not one rate. The rows are in `sm89-rate.tsv` and `Sm89ProbeSuite`.
 
-The FMA and FP64 shortfalls on sm_89 are open. The loop-overhead and SM-pair hypotheses were refuted.
+The FMA shortfall does not reproduce at one warp per partition: 128 independent `FFMA` take 139 cycles at 1 warp and the same 139 at 4 warps, one per partition, which is the documented 128 lanes per SM. With 8 warps per partition the slowest warp takes 1052 cycles, which is 124 lanes per SM, within the start skew of a full block. The loop-overhead and SM-pair hypotheses stay refuted.
+
+The FP64 shortfall is the pipe interval: saturated `DMUL`/`DADD`/`DFMA` take 19.25 to 19.5 cycles per warp-op (1.64 to 1.66 lanes per cycle) against the 16 that 2 lanes per cycle imply, flat from 2 to 32 warps, with the same interval for constant-bank and register operands (`dfma_const` and `dfma_reg`). One warp alone takes 23.2, a drain above the steady interval. The committed 19-cycle interval is thus confirmed and the 2-lane documented rate is not reached. The operand-form, warp-count and clock hypotheses are refuted by those rows; register bank and operand port conflicts are not separable from C-level code, since the allocator chooses the registers, so they stay open.
 
 Warp loads on sm_89 run at 0.5 per SM clock for up to 8 bytes per lane, and at 0.25 per SM clock for 16 bytes per lane.
 

@@ -1,0 +1,11 @@
+# sm_89 MUFU arbitration between two warps on one SMSP (8 warps in one block, warps 0 and 4
+# run the bursts). Per-op issue stamps from a clock64 read after every MUFU.RCP, in cycles
+# from the warp's first stamp. aN_bM: warp 0 runs N ops, warp 4 runs M. 30 launches, the
+# launch kept is the one with the smallest larger span among launches whose warp slots
+# agree mod 4 (same SMSP). A stamp list has one entry per op the warp ran.
+# Card: RTX 4060 Ti (sm_89, 34 SMs), driver 620.70.06, CUDA 13.4, 2026-12-14.
+case	spanA	spanB	warpA	warpB	stampsA	stampsB
+a8_b8_d0	93	101	0	4	0 7 15 22 29 45 61 77	0 13 29 45 61 77 85 93
+a8_b2_d0	78	27	0	4	0 7 15 22 37 53 62 70	0 10
+a2_b8_d0	15	61	1	5	0 7	0 7 14 21 29 37 45 53
+a4_b4_d0	29	37	2	6	0 7 14 21	0 7 23 30

@@ -1,0 +1,23 @@
+# The six 2026-11-10 sweep loops rebuilt and re-timed on the RTX 4060 Ti (sm_89) on 2026-12-14,
+# 4096 trips, 20 launches after 3 warm-ups, slowest resident warp's cycles per trip.
+# Source and kept binary: /var/tmp/gs/t503/probe/loops.cu and loops.cubin (nvcc 13.4, sm_89);
+# loop_top is the first instruction address in that cubin, rows the committed HardwareLoops row count.
+loop	warps	cyclesPerTrip	loopTop	rows
+chain_ffma	1	39.073	0xa0	12
+chain_ffma	4	39.073	0xa0	12
+chain_ffma	16	42.571	0xa0	12
+stream_ffma	1	20.324	0x270	20
+stream_ffma	4	20.324	0x270	20
+stream_ffma	16	72.335	0x270	20
+stream_mufu	1	67.073	0x170	11
+stream_mufu	4	67.073	0x170	11
+stream_mufu	16	256.111	0x170	11
+stream_dfma	1	183.072	0x170	13
+stream_dfma	4	608.089	0x170	13
+stream_dfma	16	2432.604	0x170	13
+mixed_ldg	1	60.559	0xd0	15
+mixed_ldg	4	66.139	0xd0	15
+mixed_ldg	16	256.160	0xd0	15
+reduce_tree	1	27.574	0x170	20
+reduce_tree	4	27.573	0x170	20
+reduce_tree	16	75.750	0x170	20
