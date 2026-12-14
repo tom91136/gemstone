@@ -19,7 +19,11 @@ class CoverageSuite extends Suite {
   private val ratchetPath                  = "explorer/src/test/resources/coverage/ratchet.tsv"
 
   private case class Classified(isa: String, target: Option[String], mnemonic: String, name: String, actual: String) {
-    def label: String = s"$isa ${target.getOrElse("-")} $mnemonic $name"
+    def label: String                = s"$isa ${target.getOrElse("-")} $mnemonic $name"
+    lazy val processors: Vec[String] = {
+      val name = target.getOrElse("")
+      AmdgpuGeneric.members.get(name).fold(Vec(name))(_.toVec)
+    }
   }
 
   private case class Rule(isa: String, target: Regex, mnemonic: Regex, form: Regex, expected: String, reason: String)
@@ -85,16 +89,16 @@ class CoverageSuite extends Suite {
 
   private lazy val ratchet: Vec[Ratchet] = table("ratchet.tsv").map(row => Ratchet(row(0), row(1), row(2).toInt))
 
-  private def processors(form: Classified): Vec[String] = {
-    val name = form.target.getOrElse("")
-    AmdgpuGeneric.members.get(name).fold(Vec(name))(_.toVec)
-  }
+  private lazy val rulesByIsa: Map[String, Vector[Rule]] = rules.toVector.groupBy(_.isa)
+
+  private val matchedRules = mutable.Map.empty[Classified, Option[Rule]]
 
   private def covers(rule: Rule, form: Classified): Boolean =
-    rule.isa == form.isa && processors(form).exists(rule.target.matches(_)) && rule.mnemonic.matches(form.mnemonic) &&
+    rule.isa == form.isa && form.processors.exists(rule.target.matches(_)) && rule.mnemonic.matches(form.mnemonic) &&
       rule.form.matches(form.name)
 
-  private def ruleFor(form: Classified): Option[Rule] = rules.find(covers(_, form))
+  private def ruleFor(form: Classified): Option[Rule] =
+    matchedRules.getOrElseUpdate(form, rulesByIsa.getOrElse(form.isa, Vector.empty).find(covers(_, form)))
 
   test("policy rows expect an exception class and give a reason") {
     val invalid = rules.collect {
@@ -120,7 +124,12 @@ class CoverageSuite extends Suite {
   }
 
   test("every policy row matches a form on some target") {
-    val stale = rules.filterNot(rule => classified.exists(covers(rule, _)))
+    val firstMatched = mutable.Set.empty[Rule]
+    classified.foreach(form => ruleFor(form).foreach(firstMatched += _))
+    val formsByIsa = classified.groupBy(_.isa)
+    val stale      = rules.filterNot(rule =>
+      firstMatched(rule) || formsByIsa.getOrElse(rule.isa, Seq.empty).exists(covers(rule, _))
+    )
     assert(stale.isEmpty, stale.map(rule => s"${rule.isa} ${rule.mnemonic} ${rule.form}").mkString("\n"))
   }
 

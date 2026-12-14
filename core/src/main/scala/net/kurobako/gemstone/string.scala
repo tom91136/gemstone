@@ -91,21 +91,25 @@ object string {
       octal: Boolean = false
   ): Option[BigInt] = {
     val negative                         = text.startsWith("-")
-    val unsigned                         = if (negative || text.startsWith("+")) text.drop(1) else text
-    val literal: (String, Int in 2 ~ 36) = unsigned match {
-      case s"0x$value"                           => (value, 16)
-      case s"0X$value"                           => (value, 16)
-      case s"0b$value" if binary                 => (value, 2)
-      case s"0B$value" if binary                 => (value, 2)
-      case s"0$value" if octal && value.nonEmpty => (value, 8)
-      case _                                     => (unsigned, 10)
-    }
+    val unsigned                         = if (negative || text.startsWith("+")) text.substring(1) else text
+    val literal: (String, Int in 2 ~ 36) =
+      if (unsigned.startsWith("0x") || unsigned.startsWith("0X")) (unsigned.substring(2), 16)
+      else if (binary && (unsigned.startsWith("0b") || unsigned.startsWith("0B"))) (unsigned.substring(2), 2)
+      else if (octal && unsigned.length > 1 && unsigned.startsWith("0")) (unsigned.substring(1), 8)
+      else (unsigned, 10)
     val (body, radix) = literal
     val digits        = if (separators) body.filterNot(_ == '_') else body
     Option.when(digits.nonEmpty && digits.forall(isDigit(_, radix))) {
-      val value = BigInt(digits, radix)
+      val value = bigInt(digits, radix.raw)
       if (negative) -value else value
     }
+  }
+
+  private def bigInt(digits: String, radix: Int): BigInt = {
+    val small =
+      try Some(java.lang.Long.parseLong(digits, radix))
+      catch { case _: NumberFormatException => None }
+    small.fold(BigInt(digits, radix))(BigInt(_))
   }
 
   // Java Formatter's Object varargs require boxed arguments at this boundary.
