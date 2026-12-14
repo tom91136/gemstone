@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
+import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
@@ -45,8 +46,26 @@ object SPIRVRulesCoreAddresses {
       Rule(
         "OpInBoundsPtrAccessChain",
         "Base",
-        Predicate.ValueOf(Vector(TypeClass.Pointer)),
-        cite("OpPtrAccessChain", "Base is treated as the address of an element in an array")
+        Predicate.AnyOf(
+          Vector(
+            pointer,
+            Predicate.All(
+              Vector(
+                Predicate.HasCapability("MaskedGatherScatterINTEL"),
+                Predicate.ValueOf(Vector(TypeClass.VectorOf(TypeClass.Pointer)))
+              )
+            )
+          )
+        ),
+        Citation.WithException(
+          cite("OpAccessChain", "Base must be a pointer."),
+          Citation.quoted(
+            Document.MaskedGatherScatter,
+            "",
+            "",
+            "Allow vector of physical pointer type to be used by OpVariable, OpAccessChain, OpInBoundsAccessChain, OpPtrAccessChain, OpInBoundsPtrAccessChain, OpPtrEqual, OpPtrNotEqual and OpPtrDiff instructions."
+          )
+        )
       ),
       Rule(
         "OpInBoundsPtrAccessChain",
