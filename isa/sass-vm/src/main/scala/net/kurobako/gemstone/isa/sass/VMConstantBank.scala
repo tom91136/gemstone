@@ -104,10 +104,47 @@ private object VMConstantBank {
       emit(Trap)
       Value.Immediate(0L)
     } else if (bank == 0 && sm >= 100 && offset.index.isEmpty && offset.displacement < kernel.parameterBase.raw) {
-      val field = clusterField(offset.displacement.toInt).getOrElse(unsupported("unknown dynamic driver constant"))
       val index = source(offset.base.getOrElse(unsupported("missing dynamic constant index")))
-      guarded(Trap, compare(Comparison.NotEqual, NumericFormat.Unsigned(32), index, Value.Immediate(ClusterTable)))
-      field
+      clusterField(offset.displacement.toInt) match {
+        case Some(field) =>
+          guarded(Trap, compare(Comparison.NotEqual, NumericFormat.Unsigned(32), index, Value.Immediate(ClusterTable)))
+          field
+        case None if kernel.parameterSize > 0 =>
+          val effective =
+            binary(IntegerOperation.Add, widen(index), Value.Immediate(offset.displacement.toLong), 64)
+          val below = compare(
+            Comparison.LessThan,
+            NumericFormat.Unsigned(64),
+            effective,
+            Value.Immediate(kernel.parameterBase.raw.toLong)
+          )
+          val above = compare(
+            Comparison.GreaterThanOrEqual,
+            NumericFormat.Unsigned(64),
+            effective,
+            Value.Immediate((kernel.parameterBase.raw + kernel.parameterExtent).toLong)
+          )
+          val inside = invert(combine(PredicateOperation.Or, below, above))
+          val result = temp()
+          guarded(
+            VMMemoryCompiler.loadOf(
+              Vec(result),
+              binary(
+                IntegerOperation.Add,
+                effective,
+                Value.Immediate(VMAddressSpace.ParameterBase - kernel.parameterBase.raw.toLong),
+                64
+              ),
+              bits,
+              false,
+              MemoryAccess.Parameter
+            ),
+            inside
+          )
+          guarded(Trap, invert(inside))
+          result
+        case None => unsupported("unknown dynamic driver constant")
+      }
     } else {
       val parameters   = bank == 0 && kernel.parameterSize > 0
       val displacement = offset.displacement - (if (parameters) kernel.parameterBase.raw else 0)
