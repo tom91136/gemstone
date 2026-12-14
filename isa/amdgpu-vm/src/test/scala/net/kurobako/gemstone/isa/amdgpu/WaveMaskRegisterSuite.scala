@@ -13,7 +13,7 @@ class WaveMaskRegisterSuite extends Suite {
   private def decoded(code: Vec[Int]): Vec[Instruction] =
     VMCompiler.decodeProgram(octets(code*), TargetMode(target, 32)).fold(error => fail(error.raw), _.operations)
 
-  private def after(code: Vec[Int]): Vec[Long] = {
+  private def after(code: Vec[Int], inputs: Vec[Vec[Long]] = Vec(Vec(1L, 2L))): Vec[Long] = {
     import InstructionSource.*
     val operations = Vec(Instruction.SMove(7.unsafe[ScalarRegisterIndex], Constant(sentinel))) ++ decoded(code) ++
       Vec(
@@ -22,7 +22,7 @@ class WaveMaskRegisterSuite extends Suite {
       )
     laneWords(
       target,
-      Vec(Vec(1L, 2L)),
+      inputs,
       operations,
       Vec(20.unsafe[VectorRegisterIndex], 21.unsafe[VectorRegisterIndex]),
       wave32 = true,
@@ -38,7 +38,8 @@ class WaveMaskRegisterSuite extends Suite {
   }
 
   test("a wave32 add carry writes one mask register and leaves the next alone") {
-    val words = after(Vec(0x00, 0x06, 0x20, 0xd5, 0x16, 0x2f, 0x1a, 0x00))
+    val words = after(Vec(0x00, 0x06, 0x20, 0xd5, 0x16, 0x2f, 0x1a, 0x00), Vec(Vec(0xffffffffL, 1L)))
+    assertEquals(words(0), 1L)
     assertEquals(words(1), sentinel)
   }
 }
