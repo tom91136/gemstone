@@ -102,7 +102,7 @@ class ValidateCommandSuite extends Suite {
       val path   = write(directory, "kernel.spv", image(validKernel))
       val result = run(path.toString)()
       assertEquals(result.status, 0, result.stderr)
-      assertEquals(result.stdout, s"$path: accepted\n")
+      assertEquals(result.stdout, s"$path: accepted${System.lineSeparator()}")
       assertEquals(result.stderr, "")
     }
   }
