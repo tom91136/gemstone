@@ -118,6 +118,7 @@ Argument changes and measured times:
 - `mdh`: not bounded; see above.
 - The time limits keep their shipped arguments in this pass. Shrinking them needs a per-program measured search; the current set is dominated by the large neural, BLAS, and stencil kernels.
 - The `cuda-ptx` artifact does not carry HeCBench because `BUILD_HECBENCH` is fatbin-only, so the PTX comparison compiled the same sources with `-gencode arch=compute_89,code=compute_89` and ran them through `GEMSTONE_CUDA_CODE_MODE=ptx`.
+- Runtime entry points: 29 CUDA and 4 HIP runtime entries that the corpora call, and that the shim had answered with "not supported", are implemented with a native test each. `segsort` failed on one of them (`cudaMemGetInfo`) and now passes; its wall time varies from 349 to 1062 s with the node and its load. At a 60 s limit `graphExecution`, `pitch` and `prefetch` do not finish, `local-ht` fails on its own input parsing, and `si` exits without output. `gerbil`, `hbc`, `logic-rewrite` and `moe-combine` do not build in this image (Boost, MPI, and a missing include in `robin_hood.h`). Still unsupported, with the number of program directories that call them: graphics interop (62), external memory and semaphores (14), virtual memory management (9), shareable memory pool handles and graph memory nodes.
 
 ### 3. Other models
 
