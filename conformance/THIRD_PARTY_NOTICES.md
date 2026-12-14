@@ -53,6 +53,7 @@ Ocelot licence text and is installed into CUDA and HIP artifacts.
 | `cts/levelzero/CMakeLists.txt` | level-zero-tests `de9791d`; CMake and test sources | MIT | No copyright line in the file |
 | `patches/libgomp-default-device.patch` | GCC 14.2.0, `libgomp/target.c`; two added lines | GPL-3.0-or-later with GCC Runtime Library Exception | Copyright (C) Free Software Foundation, Inc. |
 | `patches/hip-device-lib-decls.patch` | ROCm 7.1.1 HIP headers, `include/hip/amd_detail`; added after the audit | MIT | No copyright line in the file |
+| `patches/spirv-llvm-translator-enqueue-local-sizes.patch` | SPIRV-LLVM-Translator 23.1.4, `lib/SPIRV/OCLToSPIRV.cpp`; the local size array is read as an alloca or a GEP | University of Illinois Open Source License | Copyright (c) 2014 Advanced Micro Devices, Inc. |
 | `miniapps/decks/cloverleaf.in` | CloverLeaf `e9afc2b`, `InputDecks`; adapted grid, step, and tolerance values | GPL-3.0-or-later | No copyright line in the file |
 | `miniapps/decks/tealeaf.in` | TeaLeaf `883b811`, `Benchmarks/tea_bm_1.in`; adapted benchmark data | GPL-3.0-or-later | No copyright line in the file |
 | `unified/licences/gpuocelot.txt` | GPU Ocelot licence text, copied verbatim | BSD-3-Clause | Copyright (c) 2015, Computer Architecture and Systems Laboratory at Georgia Tech |

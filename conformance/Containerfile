@@ -792,7 +792,8 @@ ARG SPIRV_LLVM_TRANSLATOR_RELEASE
 ARG SPIRV_LLVM_TRANSLATOR_SHA256
 ARG SPIRV_HEADERS_COMMIT
 ARG SPIRV_HEADERS_SHA256
-RUN apt-install zlib1g-dev libzstd-dev \
+COPY patches/spirv-llvm-translator-enqueue-local-sizes.patch /tmp/translator-enqueue-local-sizes.patch
+RUN apt-install zlib1g-dev libzstd-dev patch \
     && curl -fsSL --retry 3 "https://github.com/KhronosGroup/SPIRV-LLVM-Translator/archive/refs/tags/v${SPIRV_LLVM_TRANSLATOR_RELEASE}.tar.gz" \
        -o /tmp/translator.tar.gz \
     && echo "${SPIRV_LLVM_TRANSLATOR_SHA256}  /tmp/translator.tar.gz" | sha256sum --check --strict \
@@ -801,6 +802,7 @@ RUN apt-install zlib1g-dev libzstd-dev \
     && echo "${SPIRV_HEADERS_SHA256}  /tmp/spirv-headers.tar.gz" | sha256sum --check --strict \
     && mkdir /tmp/translator /tmp/spirv-headers \
     && tar -xzf /tmp/translator.tar.gz --strip-components=1 -C /tmp/translator \
+    && patch --batch --fuzz=0 -d /tmp/translator -p1 < /tmp/translator-enqueue-local-sizes.patch \
     && tar -xzf /tmp/spirv-headers.tar.gz --strip-components=1 -C /tmp/spirv-headers \
     && cmake -S /tmp/translator -B /tmp/translator-build -G Ninja \
        -DCMAKE_BUILD_TYPE=Release \

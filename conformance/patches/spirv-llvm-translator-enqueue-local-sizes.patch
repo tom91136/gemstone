@@ -1,0 +1,31 @@
+--- a/lib/SPIRV/OCLToSPIRV.cpp
++++ b/lib/SPIRV/OCLToSPIRV.cpp
+@@ -1581,16 +1581,20 @@
+   // so we need to unpack them
+   if (DemangledName.find("_varargs") != StringRef::npos) {
+     const unsigned LocalSizeArrayIdx = HasEvents ? 9 : 6;
+-    auto *LocalSizeArray =
+-        cast<GetElementPtrInst>(CI->getArgOperand(LocalSizeArrayIdx));
+-    auto *LocalSizeArrayTy =
+-        cast<ArrayType>(LocalSizeArray->getSourceElementType());
+-    const uint64_t LocalSizeNum = LocalSizeArrayTy->getNumElements();
++    Value *LocalSizeArray = CI->getArgOperand(LocalSizeArrayIdx);
++    Value *LocalSizeBase = LocalSizeArray;
++    Type *LocalSizeArrayTy;
++    if (auto *GEP = dyn_cast<GetElementPtrInst>(LocalSizeArray)) {
++      LocalSizeBase = GEP->getPointerOperand();
++      LocalSizeArrayTy = GEP->getSourceElementType();
++    } else {
++      LocalSizeArrayTy = cast<AllocaInst>(LocalSizeArray)->getAllocatedType();
++    }
++    const uint64_t LocalSizeNum =
++        cast<ArrayType>(LocalSizeArrayTy)->getNumElements();
+     for (unsigned I = 0; I < LocalSizeNum; ++I)
+       Args.push_back(GetElementPtrInst::Create(
+-          LocalSizeArray->getSourceElementType(), // Pointee type
+-          LocalSizeArray->getPointerOperand(),    // Alloca
+-          {getInt32(M, 0), getInt32(M, I)},       // Indices
++          LocalSizeArrayTy, LocalSizeBase, {getInt32(M, 0), getInt32(M, I)},
+           "", CI->getIterator()));
+   }
+ 

@@ -4,6 +4,7 @@
 !patches/hip-device-lib-decls.patch
 !patches/libgomp-default-device.patch
 !patches/rocblas-gfx1013-processor.patch
+!patches/spirv-llvm-translator-enqueue-local-sizes.patch
 !patches/tensile-init-code-opt-wgm.patch
 !apt-install
 !cmake/
