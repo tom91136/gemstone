@@ -278,9 +278,12 @@ CUresult graphResult(Outcome outcome) {
   return CUDA_ERROR_UNKNOWN;
 }
 
+void registerPerThreadStream(CUstream stream);
+
 CUresult enqueueCommand(CUstream stream, Kind kind, std::function<int32_t()> work, std::any parameters = {}) {
   if (gemstone::graph::divert(work) || captures.record(stream, kind, work, std::move(parameters))) return CUDA_SUCCESS;
   if (const auto latched = stickyError.load(); latched != CUDA_SUCCESS) return latched;
+  registerPerThreadStream(stream);
   try {
     commands().submit(stream, std::move(work));
     return CUDA_SUCCESS;
@@ -4698,16 +4701,38 @@ bool poolOwns(CUdeviceptr pointer) {
 } // namespace
 
 namespace {
+struct StreamRegistration {
+  CUcontext context;
+  int priority;
+  bool destroyed = false;
+};
 std::mutex streamContextMutex;
-std::map<CUstream, CUcontext> streamContexts;
-std::map<CUstream, int> streamPriorities;
+std::map<CUstream, StreamRegistration> streamContexts;
 std::map<CUevent, CUcontext> eventContexts;
 std::map<CUcontext, std::vector<gemstone::CommandQueue::Ticket>> contextWaits;
+std::map<CUcontext, std::set<const void *>> contextPerThreadStreams;
+
+void registerPerThreadStream(CUstream stream) {
+  if (stream != CU_STREAM_PER_THREAD) return;
+  std::scoped_lock const lock{streamContextMutex};
+  contextPerThreadStreams[activeContext()].insert(gemstone::CommandQueue::perThreadStreamKey());
+}
 
 std::vector<CUstream> contextStreamsLocked(CUcontext context) {
   std::vector<CUstream> streams;
-  for (const auto &[stream, owner] : streamContexts)
-    if (owner == context) streams.push_back(stream);
+  for (auto entry = streamContexts.begin(); entry != streamContexts.end();) {
+    const auto &[stream, registration] = *entry;
+    if (registration.context != context) {
+      ++entry;
+      continue;
+    }
+    if (registration.destroyed && commands().ready(commands().snapshot(stream))) {
+      entry = streamContexts.erase(entry);
+      continue;
+    }
+    streams.push_back(stream);
+    ++entry;
+  }
   if (activeContext() == context) {
     streams.push_back(CU_STREAM_LEGACY);
     streams.push_back(CU_STREAM_PER_THREAD);
@@ -4725,8 +4750,7 @@ void registerStream(CUstream created, int priority) {
   std::vector<gemstone::CommandQueue::Ticket> waits;
   {
     std::scoped_lock const lock{streamContextMutex};
-    streamContexts.emplace(created, activeContext());
-    streamPriorities.emplace(created, priority);
+    streamContexts.try_emplace(created, StreamRegistration{.context = activeContext(), .priority = priority});
     waits = pendingWaitsLocked(activeContext());
   }
   if (!waits.empty()) commands().submit(created, [] { return 0; }, std::move(waits));
@@ -4736,7 +4760,7 @@ int streamDevice(CUstream stream) {
   CUcontext context = nullptr;
   {
     std::scoped_lock const lock{streamContextMutex};
-    if (const auto found = streamContexts.find(stream); found != streamContexts.end()) context = found->second;
+    if (const auto found = streamContexts.find(stream); found != streamContexts.end()) context = found->second.context;
   }
   return context ? std::max(contextDevice(context), 0) : std::max(activeDevice(), 0);
 }
@@ -4972,6 +4996,7 @@ CUresult cuCtxDestroy_v2(CUcontext context) {
   untrackContext(context);
   std::scoped_lock const lock{streamContextMutex};
   contextWaits.erase(context);
+  contextPerThreadStreams.erase(context);
   return CUDA_SUCCESS;
 }
 
@@ -4990,7 +5015,9 @@ CUresult cuCtxRecordEvent(CUcontext context, CUevent event) {
   if (owner == eventContexts.end() || owner->second != context) return CUDA_ERROR_INVALID_HANDLE;
   const auto streams = contextStreamsLocked(context);
   if (captures.invalidate(streams)) return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;
-  const std::vector<const void *> targets(streams.begin(), streams.end());
+  std::vector<const void *> targets(streams.begin(), streams.end());
+  for (const auto *perThread : contextPerThreadStreams[context])
+    targets.push_back(perThread);
   if (!commands().recordContextEvent(event, targets)) return CUDA_ERROR_INVALID_HANDLE;
   captures.forget(event);
   return CUDA_SUCCESS;
@@ -4999,6 +5026,7 @@ CUresult cuCtxRecordEvent(CUcontext context, CUevent event) {
 CUresult cuCtxWaitEvent(CUcontext context, CUevent event) {
   if (!contextIsLive(context)) return CUDA_ERROR_INVALID_CONTEXT;
   std::vector<CUstream> streams;
+  std::vector<const void *> perThread;
   {
     std::scoped_lock const lock{streamContextMutex};
     const auto ticket = commands().eventTicket(event);
@@ -5006,9 +5034,13 @@ CUresult cuCtxWaitEvent(CUcontext context, CUevent event) {
     streams = contextStreamsLocked(context);
     if (captures.invalidate(streams, event)) return CUDA_ERROR_STREAM_CAPTURE_UNSUPPORTED;
     pendingWaitsLocked(context).push_back(*ticket);
+    const auto &threads = contextPerThreadStreams[context];
+    perThread.assign(threads.begin(), threads.end());
   }
   for (auto *const stream : streams)
     commands().waitEvent(stream, event);
+  for (const auto *key : perThread)
+    commands().waitEvent(key, event);
   return CUDA_SUCCESS;
 }
 
@@ -7592,9 +7624,9 @@ CUresult cuStreamGetPriority(CUstream stream, int *priority) {
     return CUDA_SUCCESS;
   }
   std::scoped_lock const lock{streamContextMutex};
-  const auto found = streamPriorities.find(stream);
-  if (found == streamPriorities.end()) return CUDA_ERROR_INVALID_HANDLE;
-  *priority = found->second;
+  const auto found = streamContexts.find(stream);
+  if (found == streamContexts.end() || found->second.destroyed) return CUDA_ERROR_INVALID_HANDLE;
+  *priority = found->second.priority;
   return CUDA_SUCCESS;
 }
 
@@ -7606,8 +7638,10 @@ CUresult cuStreamDestroy_v2(CUstream stream) {
   const bool owned = commands().destroyStream(stream);
   const auto status = owned && unfinished ? CUDA_SUCCESS : queueStatus(commands().wait(work));
   std::scoped_lock const lock{streamContextMutex};
-  streamContexts.erase(stream);
-  streamPriorities.erase(stream);
+  const auto found = streamContexts.find(stream);
+  if (found == streamContexts.end()) return status;
+  if (unfinished) found->second.destroyed = true;
+  else streamContexts.erase(found);
   return status;
 }
 
@@ -8168,6 +8202,7 @@ CUresult cuGraphDebugDotPrint(CUgraph graph, const char *path, unsigned int) {
 
 CUresult cuStreamWaitEvent(CUstream stream, CUevent event, unsigned flags) {
   if (flags != 0) return CUDA_ERROR_INVALID_VALUE;
+  registerPerThreadStream(stream);
   if (const auto captured = captures.waitEvent(stream, event)) return graphResult(*captured);
   return commands().waitEvent(stream, event) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_HANDLE;
 }
@@ -8180,8 +8215,8 @@ CUresult cuStreamGetCtx(CUstream stream, CUcontext *context) {
   if (stream != nullptr && stream != CU_STREAM_LEGACY && stream != CU_STREAM_PER_THREAD) {
     std::scoped_lock const lock{streamContextMutex};
     const auto found = streamContexts.find(stream);
-    if (found == streamContexts.end()) return CUDA_ERROR_INVALID_HANDLE;
-    owner = found->second;
+    if (found == streamContexts.end() || found->second.destroyed) return CUDA_ERROR_INVALID_HANDLE;
+    owner = found->second.context;
   }
   if (!contextIsLive(owner)) return CUDA_ERROR_INVALID_CONTEXT;
   *context = owner;

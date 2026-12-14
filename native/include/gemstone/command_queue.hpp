@@ -165,6 +165,7 @@ public:
   }
   int32_t waitAll() { return onWorker() ? 0 : wait(snapshotAll()); }
   [[nodiscard]] bool onWorker() const { return activeQueue == this; }
+  static const void *perThreadStreamKey() { return &perThreadStream(); }
 
   /** A ticket completed by the host rather than by queued work. */
   static Ticket pending() { return std::make_shared<Completion>(); }
