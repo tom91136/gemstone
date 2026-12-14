@@ -86,6 +86,24 @@ FailureKind atomicFailure(uintptr_t address, int32_t width) {
   return validAtomicWidth(width) && address % width != 0 ? FailureKind::MisalignedAddress : FailureKind::Transport;
 }
 
+std::string hexAddress(uintptr_t address) {
+  char text[32];
+  std::snprintf(text, sizeof(text), "0x%llx", static_cast<unsigned long long>(address));
+  return text;
+}
+
+bool covered(const std::vector<gemstone::platform::MemoryRange> &ranges, uintptr_t address, size_t size) {
+  const auto end = address + std::min(size, UINTPTR_MAX - address);
+  uintptr_t at = address;
+  for (const auto &range : ranges) {
+    if (range.end <= at) continue;
+    if (range.begin > at) break;
+    at = std::max(at, range.end);
+    if (at >= end) break;
+  }
+  return at >= end;
+}
+
 } // namespace
 
 size_t readableExtent(uintptr_t address, size_t size) { return platform::readableExtent(address, size); }
@@ -116,6 +134,15 @@ bool awaitCompletion(Client &client, CompletionId completion, std::string &error
     const auto &batch = polled.value();
     // Only the ranges the server requests are touched, and only as far as they are readable; the server forgets the rest.
     std::vector<HostMemoryBytes> replies;
+    std::vector<gemstone::platform::MemoryRange> writable;
+    bool writableLoaded = false;
+    const auto writableAt = [&](uintptr_t address, size_t size) {
+      if (!writableLoaded) {
+        writable = gemstone::platform::writableRanges();
+        writableLoaded = true;
+      }
+      return covered(writable, address, size);
+    };
     for (const auto &range : batch.reads) {
       const auto address = static_cast<uintptr_t>(range.address.value);
       const auto size = static_cast<size_t>(range.size.value);
@@ -137,6 +164,8 @@ bool awaitCompletion(Client &client, CompletionId completion, std::string &error
       const auto address = static_cast<uintptr_t>(range.address.value);
       if (!address || range.bytes.size() > UINTPTR_MAX - address)
         return reject("invalid host write range", FailureKind::IllegalAddress, error, kind);
+      if (!writableAt(address, range.bytes.size()))
+        return reject("host write address " + hexAddress(address) + " is not mapped", FailureKind::IllegalAddress, error, kind);
       const auto width = range.atomicWidth.value;
       if (width != 0) {
         if (!validAtomicWidth(width) || address % width || range.bytes.size() % width)
@@ -163,6 +192,8 @@ bool awaitCompletion(Client &client, CompletionId completion, std::string &error
         const auto width = request.size.value;
         if (!address || !validAtomicWidth(width) || address % width != 0)
           return reject("invalid host atomic range", atomicFailure(address, width), error, kind);
+        if (!writableAt(address, static_cast<size_t>(width)))
+          return reject("host atomic address " + hexAddress(address) + " is not mapped", FailureKind::IllegalAddress, error, kind);
         observed = visitAtomicWidth(
             width, [&]<typename T> { return applyAtomicRequest<T>(address, request.operation, observed, request.desired); });
       }
@@ -171,6 +202,8 @@ bool awaitCompletion(Client &client, CompletionId completion, std::string &error
         const auto width = request.size.value;
         if (!address || !validAtomicWidth(width) || address % width != 0)
           return reject("invalid host atomic store range", atomicFailure(address, width), error, kind);
+        if (!writableAt(address, static_cast<size_t>(width)))
+          return reject("host atomic address " + hexAddress(address) + " is not mapped", FailureKind::IllegalAddress, error, kind);
         visitAtomicWidth(width, [&]<typename T> { atomicStore<T>(address, request.desired, std::memory_order_relaxed); });
       }
       if (!sync.relaxed && !sync.atomic && sync.publish.empty()) std::atomic_thread_fence(std::memory_order_seq_cst);

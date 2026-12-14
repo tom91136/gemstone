@@ -80,6 +80,17 @@ bool readableProtection(DWORD protection) {
   }
 }
 
+bool writableProtection(DWORD protection) {
+  if (protection & (PAGE_GUARD | PAGE_NOACCESS)) return false;
+  switch (protection & 0xff) {
+    case PAGE_READWRITE:
+    case PAGE_WRITECOPY:
+    case PAGE_EXECUTE_READWRITE:
+    case PAGE_EXECUTE_WRITECOPY: return true;
+    default: return false;
+  }
+}
+
 std::wstring quoteArgument(std::wstring_view argument) {
   if (!argument.empty() && argument.find_first_of(L" \t\n\v\"") == std::wstring_view::npos) return std::wstring(argument);
   std::wstring quoted = L"\"";
@@ -306,6 +317,24 @@ size_t readableExtent(uintptr_t address, size_t size) {
     extent = std::min(size, first + (pages * page) - address);
   }
   return size;
+}
+
+std::vector<MemoryRange> writableRanges() {
+  std::vector<MemoryRange> ranges;
+  uintptr_t at = 0;
+  for (;;) {
+    MEMORY_BASIC_INFORMATION info{};
+    if (VirtualQuery(reinterpret_cast<void *>(at), &info, sizeof(info)) == 0) break;
+    const auto begin = reinterpret_cast<uintptr_t>(info.BaseAddress);
+    const auto end = begin + info.RegionSize;
+    if (info.State == MEM_COMMIT && writableProtection(info.Protect)) {
+      if (!ranges.empty() && ranges.back().end == begin) ranges.back().end = end;
+      else ranges.push_back({.begin = begin, .end = end});
+    }
+    if (end <= at) break;
+    at = end;
+  }
+  return ranges;
 }
 
 size_t threadCount() {

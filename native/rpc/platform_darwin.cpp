@@ -175,6 +175,18 @@ size_t readableExtent(uintptr_t address, size_t size) {
   return size;
 }
 
+std::vector<MemoryRange> writableRanges() {
+  std::vector<MemoryRange> ranges;
+  forEachRegion(0, [&](uint64_t begin, uint64_t end, vm_prot_t protection, auto) {
+    if ((protection & VM_PROT_WRITE) != 0) {
+      if (!ranges.empty() && ranges.back().end == begin) ranges.back().end = end;
+      else ranges.push_back({.begin = static_cast<uintptr_t>(begin), .end = static_cast<uintptr_t>(end)});
+    }
+    return true;
+  });
+  return ranges;
+}
+
 size_t threadCount() {
   thread_act_array_t threads = nullptr;
   mach_msg_type_number_t count = 0;

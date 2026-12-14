@@ -34,6 +34,7 @@ struct Mapping {
   uint64_t end = 0;
   std::string line;
   bool none = false;
+  bool writable = false;
 };
 
 bool parse(const std::string &line, Mapping &mapping) {
@@ -46,6 +47,7 @@ bool parse(const std::string &line, Mapping &mapping) {
   const auto second = std::from_chars(start + dash + 1, start + space, mapping.end, 16);
   if (first.ec != std::errc{} || second.ec != std::errc{}) return false;
   mapping.none = text.substr(space + 1, 4) == "---p";
+  mapping.writable = text.substr(space + 1, 4).contains('w');
   mapping.line = line;
   return true;
 }
@@ -192,6 +194,19 @@ size_t readableExtent(uintptr_t address, size_t size) {
     extent = std::min(size, first + (pages * page) - address);
   }
   return size;
+}
+
+std::vector<MemoryRange> writableRanges() {
+  std::vector<MemoryRange> ranges;
+  std::ifstream maps("/proc/self/maps");
+  std::string line;
+  while (std::getline(maps, line)) {
+    Mapping mapping;
+    if (!parse(line, mapping) || !mapping.writable) continue;
+    if (!ranges.empty() && ranges.back().end == mapping.begin) ranges.back().end = mapping.end;
+    else ranges.push_back({.begin = mapping.begin, .end = mapping.end});
+  }
+  return ranges;
 }
 
 size_t threadCount() {

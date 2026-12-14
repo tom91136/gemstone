@@ -54,6 +54,13 @@ uint64_t processIncarnation();
 uint32_t processId();
 std::string executablePath();
 size_t readableExtent(uintptr_t address, size_t size);
+
+struct MemoryRange {
+  uintptr_t begin;
+  uintptr_t end;
+};
+std::vector<MemoryRange> writableRanges();
+
 size_t threadCount();
 std::vector<std::string> loadedImages();
 

@@ -257,6 +257,47 @@ TEST_CASE("Host byte copies never tear an aligned word", "[completion][host-memo
   CHECK_FALSE(torn);
 }
 
+TEST_CASE("A host write range the process cannot map fails the launch and names the address", "[completion][host-memory]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  auto client = Client::fromEnvironment();
+  REQUIRE(client);
+  REQUIRE(client->call(EnableHostMemory{}));
+  const auto page = gemstone::platform::pageSize();
+  const auto region = gemstone::platform::reserveAny(2 * page);
+  REQUIRE(region != 0);
+  REQUIRE(gemstone::platform::commitRange(region, page, gemstone::platform::Protection::ReadWrite));
+  const auto address = region + page - 8;
+  std::vector<uint8_t> pointer(sizeof(address));
+  std::memcpy(pointer.data(), &address, sizeof(address));
+  fixture.expect({.local = 4, .groups = 1, .global = 4, .offset = 0, .seed = 0});
+  auto program = client->call(LoadProgram{.encoding = ProgramEncoding::SPIRVOpenCLCompute, .image = {3, 2, 35, 7}});
+  REQUIRE(program);
+  auto completion = client->call(Launch{.program = program.value(),
+                                        .kernelName = {"write"},
+                                        .groupSize = {.x = {4}, .y = {1}, .z = {1}},
+                                        .groupCount = {.x = {1}, .y = {1}, .z = {1}},
+                                        .globalSize = {.x = {4}, .y = {1}, .z = {1}},
+                                        .workDim = {1},
+                                        .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
+                                        .privateSegmentBytes = {0},
+                                        .groupSegmentBytes = {0},
+                                        .arguments = {ArgumentScalar{pointer}, ArgumentScalar{{{0, 0, 0, 0}}}},
+                                        .pointerRelocations = {}});
+  REQUIRE(completion);
+  CompletionResult result;
+  std::string error;
+  REQUIRE_FALSE(collectCompletion(*client, completion.value(), result, error));
+  CHECK(result.failure == FailureKind::IllegalAddress);
+  CAPTURE(error);
+  char text[32];
+  std::snprintf(text, sizeof(text), "0x%llx", static_cast<unsigned long long>(address));
+  CHECK(error.contains(text));
+  REQUIRE(client->call(UnloadProgram{program.value()}));
+  fixture.check();
+  gemstone::platform::unmapRange(region, 2 * page);
+}
+
 TEST_CASE("Readable extents stop at the first page the process cannot read", "[completion][host-memory]") {
   const auto page = gemstone::platform::pageSize();
   constexpr size_t pages = 6;
