@@ -262,7 +262,7 @@ class ArchitectureSuite extends Suite {
     )
     assertEquals(
       front(Architecture.gfx906),
-      (Some(32), Some(22), Some(25), Some(16), Map.empty[Pipe, Int], Map.empty[Pipe, Int])
+      (Some(64), Some(22), Some(22), Some(11), Map(Pipe.Fma -> 3), Map.empty[Pipe, Int])
     )
     assertEquals(
       front(Architecture.gfx1012),
@@ -320,9 +320,16 @@ class ArchitectureSuite extends Suite {
   test("gfx1150 peak rates match the probe") {
     val gfx = Architecture.gfx1150
     assertMeasured(gfx.throughput.fma, 254.5)
-    assertMeasured(gfx.throughput.mufu, 65.2)
-    assertMeasured(gfx.throughput.fp64, 8.4)
+    assertMeasured(gfx.throughput.mufu, 32.6)
+    assertMeasured(gfx.throughput.fp64, 4.2)
     assertEquals(gfx.throughput.tensor.source.kind, "estimate")
+  }
+
+  test("gfx906 issues a wave64 instruction over 4 cycles") {
+    assertEquals(Architecture.gfx906.waveIssueCycles.map(_.value), Some(4.0))
+    assertEquals(Architecture.gfx906.waveIssueCycles.map(_.source.kind), Some("probed"))
+    assertEquals(Architecture.gfx1036.waveIssueCycles.map(_.value), Some(1.0))
+    assertEquals(Architecture.sm89.waveIssueCycles, None)
   }
 
   test("gfx90a latency is the MI210 measurement") {
@@ -556,7 +563,7 @@ class ArchitectureSuite extends Suite {
     )
   }
 
-  test("rdna3 family fp64 is eight multiply-adds per multiprocessor") {
+  test("rdna3 family fp64 is the gfx1150 probe") {
     assertEquals(
       Vec(
         Architecture.gfx1100,
@@ -585,12 +592,12 @@ class ArchitectureSuite extends Suite {
         "gfx1170",
         "gfx1171",
         "gfx1172"
-      ).map(_ -> 8.4)
+      ).map(_ -> 4.2)
     )
   }
 
   test("the gfx1150 fp64 rate is the probe that the rest of rdna3 inherits") {
-    assertMeasured(Architecture.gfx1150.throughput.fp64, 8.4)
+    assertMeasured(Architecture.gfx1150.throughput.fp64, 4.2)
     assertEquals(Architecture.gfx1100.throughput.fp64.source.kind, "inherited")
     assertEquals(
       Vec(Architecture.gfx1200, Architecture.gfx1250).map(a =>

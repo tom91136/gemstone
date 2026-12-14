@@ -403,8 +403,13 @@ object PipelineSimulator {
                   warp.wideUntil = math.max(warp.wideUntil, t + wide.value.toLong + skew)
                 }
                 warp.position += 1
-                val hold = math.max(1, op.stall.fold(1)(_.value))
-                warp.next = t + taken.fold(hold)(_.value).toLong
+                val issue = architecture.waveIssueCycles.filter(_.value > 1.0)
+                val hold  = math.max(
+                  math.max(1L, op.stall.fold(1L)(_.value.toLong)),
+                  issue.fold(1L)(cycles => math.ceil(cycles.value).toLong)
+                )
+                issue.foreach(cycles => sources += cycles.source)
+                warp.next = t + taken.fold(hold)(_.value.toLong)
                 if (op.backEdge) {
                   if (count == 1)
                     warp.restarts.foreachEntry { (binding, gate) =>

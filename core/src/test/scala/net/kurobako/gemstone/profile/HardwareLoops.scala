@@ -1883,6 +1883,7 @@ object HardwareLoops {
 
   val gfx906: Map[String, Vec[Row]]  = HardwareLoopsAmd.gfx906
   val gfx1012: Map[String, Vec[Row]] = HardwareLoopsAmd.gfx1012
+  val gfx1150: Map[String, Vec[Row]] = HardwareLoopsGfx1150.rows
 }
 
 /** Cycles of the straight-line clock bracket used by the sm_89 pipe-queue probe on the RTX 4060 Ti. Each row holds a

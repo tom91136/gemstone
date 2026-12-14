@@ -1085,8 +1085,9 @@ object Architecture {
   private val gfx906FrontEnd = Source.Probed(
     "front-end probe: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control ahead of, after " +
       "or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with clock64 on one wave " +
-      "(1024 trips, median of 101 launches); fitted to 35 loop rows: fetch line 32, line redirect 22, branch " +
-      "redirect 25 and condition latency 16 (mean 7.7 percent, worst 17.5 percent)",
+      "(1024 trips, median of 101 launches); fitted to 35 loop rows with the 4-cycle wave issue interval: fetch " +
+      "line 64, line redirect 22, branch redirect 22, condition latency 11 and a scalar op 3 cycles after a v_fma " +
+      "(mean 5.9 percent, worst 14.6 percent)",
     "AMD Radeon VII, gfx906",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1096,6 +1097,14 @@ object Architecture {
     "same-SIMD wave placements timed with clock64: with 8 and 16 waves of one workgroup the waves that report one " +
       "hw_id run successively 1.0, 1.7, 2.5 and 3.3 times the first group's time for a MUFU loop, and a FMA loop " +
       "steps the same way, so the oldest wave keeps its rate (median of 101 launches)",
+    "AMD Radeon VII, gfx906",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx906WaveIssue = Source.Probed(
+    "front-end probe: two extra independent s_add after a 16 v_fma_f32 body cost 8 cycles per trip and eight extra " +
+      "cost 32, 4 cycles per scalar op, the same as a v_fma on a 16-lane SIMD with a wave64",
     "AMD Radeon VII, gfx906",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1139,11 +1148,13 @@ object Architecture {
       Pipe.Fp64 -> Sourced(19, radeonViiChain),
       Pipe.Mufu -> Sourced(39, radeonViiChain)
     ),
-    branchRedirect = Some(Sourced(25, gfx906FrontEnd)),
+    branchRedirect = Some(Sourced(22, gfx906FrontEnd)),
     issueOrder = Some(Sourced(Architecture.IssueOrder.OldestFirst, gfx906IssueOrder)),
-    fetchLine = Some(Sourced(32, gfx906FrontEnd)),
+    waveIssueCycles = Some(Sourced(4.0, gfx906WaveIssue)),
+    fetchLine = Some(Sourced(64, gfx906FrontEnd)),
     lineRedirect = Some(Sourced(22, gfx906FrontEnd)),
-    conditionLatency = Some(Sourced(16, gfx906FrontEnd))
+    conditionLatency = Some(Sourced(11, gfx906FrontEnd)),
+    scalarAfter = Map(Pipe.Fma -> Sourced(3, gfx906FrontEnd))
   )
 
   private val gfx6Basis = "GFX6 keeps the GCN CU of four SIMD16s; only the LDS addressing and register file differ"
@@ -1764,8 +1775,28 @@ object Architecture {
   )
 
   private val gfx1150Rate = Source.Probed(
-    "pipe_probe.hip with eight independent chains per lane in 1024 threads on one CU, doubled for the WGP, median " +
-      "of 3 runs: 254.5 fma, 8.4 dfma and 65.2 mufu lane results per cycle",
+    "pipe_probe.hip with eight independent chains per lane in 1024 threads on one WGP (the device reports 8 " +
+      "multiprocessors, which are the chip's 8 WGPs), median of 3 runs: 127.25 fma, 4.2 dfma and 32.6 mufu lane " +
+      "results per cycle. The fma value is the single-issue limit of the probe's unpaired v_fma_f32 stream; the " +
+      "FP32 pipe is dual issue (two 32-lane ops per SIMD), so the table keeps its 254.5 width",
+    "AMD Radeon 890M (gfx1150) in the Ryzen AI 9 HX 370, sora-framework16, one WGP",
+    "Linux 7.3.8 amdgpu",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx1150FrontEnd = Source.Probed(
+    "front-end probe: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control ahead of, after or " +
+      "through the body and the loop top moved in 4-byte steps by s_nop padding, timed with clock64 on one wave " +
+      "(1024 trips, median of 101 launches); fitted to 40 loop rows: fetch line 32, line redirect 8, " +
+      "branch redirect 10 and condition latency 10 (mean 0.84 percent, worst 3.5 percent)",
+    "AMD Radeon 890M (gfx1150) in the Ryzen AI 9 HX 370, sora-framework16, one WGP",
+    "Linux 7.3.8 amdgpu",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx1150IssueOrder = Source.Probed(
+    "same-SIMD wave placements timed with clock64: waves that share a SIMD agree within 4 percent at 2, 4 and 16 " +
+      "waves for MUFU, FMA and FP64 loops, so the youngest keeps the oldest's rate (median of 101 launches)",
     "AMD Radeon 890M (gfx1150) in the Ryzen AI 9 HX 370, sora-framework16, one WGP",
     "Linux 7.3.8 amdgpu",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1778,8 +1809,8 @@ object Architecture {
       limits = rdna3Limits(registers = 32768, granule = 512, generation = "gfx11.5"),
       throughput = rdna2Base.throughput.copy(
         fma = Sourced(254.5, gfx1150Rate),
-        mufu = Sourced(65.2, gfx1150Rate),
-        fp64 = Sourced(8.4, gfx1150Rate),
+        mufu = Sourced(32.6, gfx1150Rate),
+        fp64 = Sourced(4.2, gfx1150Rate),
         tensor = Sourced(512.0, rdna3Tensor)
       ),
       latency = Latency(
@@ -1788,7 +1819,12 @@ object Architecture {
         Some(Sourced(228.0, gfx1150Timing)),
         Sourced(773.0, gfx1150Timing)
       ),
-      pipeLatency = Map(Pipe.Fma -> Sourced(5, gfx1150Chain), Pipe.Fp64 -> Sourced(38, gfx1150Chain))
+      pipeLatency = Map(Pipe.Fma -> Sourced(5, gfx1150Chain), Pipe.Fp64 -> Sourced(38, gfx1150Chain)),
+      branchRedirect = Some(Sourced(10, gfx1150FrontEnd)),
+      issueOrder = Some(Sourced(Architecture.IssueOrder.RoundRobin, gfx1150IssueOrder)),
+      fetchLine = Some(Sourced(32, gfx1150FrontEnd)),
+      lineRedirect = Some(Sourced(8, gfx1150FrontEnd)),
+      conditionLatency = Some(Sourced(10, gfx1150FrontEnd))
     )
 
   private def rdna3(name: String, registers: Int, granule: Int, generation: String): Architecture =

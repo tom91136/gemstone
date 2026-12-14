@@ -166,6 +166,25 @@ class PipelineSimulatorSuite extends Suite {
 
   private val lone = Placement(Vec(1, 0, 0, 0))
 
+  test("a gfx1150 wave occupies the FP64 pipe at the corrected rate") {
+    val fp64 = run(Architecture.gfx1150, Vec(op(pipe = Some(Pipe.Fp64))), warps = 1, lone)
+    assertEqualsDouble(fp64.cyclesPerIteration, 31.0, 1e-9)
+    assertEquals(fp64.binding, Binding.Arithmetic(Pipe.Fp64))
+    val mufu = run(Architecture.gfx1150, Vec(op(pipe = Some(Pipe.Mufu))), warps = 1, lone)
+    assertEqualsDouble(mufu.cyclesPerIteration, 4.0, 1e-9)
+  }
+
+  test("two waves on one gfx1150 partition queue on its FP64 pipe") {
+    val block  = run(Architecture.gfx1150, Vec(op(pipe = Some(Pipe.Fp64))), warps = 2, Placement(Vec(2, 0, 0, 0)))
+    val issues = block.entries.filter(_.iteration == 0L).map(_.issue)
+    assertEquals(issues, Vec(0L, 31L))
+  }
+
+  test("a gfx906 wave issues one instruction per 4 cycles, scalar ops included") {
+    val block = run(Architecture.gfx906, Vec.fill(4)(op()), warps = 1, lone)
+    assertEqualsDouble(block.cyclesPerIteration, 16.0, 1e-9)
+  }
+
   private def at(ops: Vec[Op], start: Long, bytes: Vec[Long]): Vec[Op] = {
     val starts = bytes.scanLeft(start)(_ + _)
     ops.zip(starts.zip(bytes)).map { case (op, (address, size)) =>

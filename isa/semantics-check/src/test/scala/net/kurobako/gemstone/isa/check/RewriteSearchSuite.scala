@@ -126,7 +126,7 @@ class RewriteSearchSuite extends Suite {
       Vec(
         "sm_89"   -> true,
         "gfx1036" -> true,
-        "gfx1150" -> false,
+        "gfx1150" -> true,
         "sm_120"  -> true,
         "gfx906"  -> true,
         "gfx1012" -> true,

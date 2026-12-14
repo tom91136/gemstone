@@ -418,6 +418,7 @@ class HardwareValidationSuite extends Suite {
   register(Architecture.gfx1036, HardwareLoops.gfx1036, gfx1036Cases, gfx1036Shared)
   register(Architecture.gfx906, HardwareLoops.gfx906, measured(HardwareLoopsAmd.gfx906Cases), 0L)
   register(Architecture.gfx1012, HardwareLoops.gfx1012, measured(HardwareLoopsAmd.gfx1012Cases), 0L)
+  register(Architecture.gfx1150, HardwareLoops.gfx1150, measured(HardwareLoopsGfx1150.cases), 0L)
   expectationsFollowRule(Architecture.sm89, sm89Cases)
   expectationsFollowRule(Architecture.gfx1036, gfx1036Cases)
 
