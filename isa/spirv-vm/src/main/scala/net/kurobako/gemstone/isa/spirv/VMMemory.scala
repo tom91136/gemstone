@@ -174,6 +174,22 @@ private object VMMemory {
     val lock: ReentrantLock      = ReentrantLock()
     val deviceQueue: DeviceQueue = DeviceQueue()
 
+    private val reported: ConcurrentHashMap[Long, java.lang.Boolean] = ConcurrentHashMap()
+
+    def undefined(pc: Int, kernel: String, detail: => String): Unit =
+      if (
+        !reported.containsKey(pc.toLong) &&
+        Option(reported.putIfAbsent(pc.toLong, java.lang.Boolean.TRUE)).isEmpty
+      ) {
+        val message =
+          s"SPIR-V undefined result warning: kernel '$kernel' instruction 0x${pc.toHexString}: $detail"
+        val _ = handler(Event.Print(
+          "%s\n",
+          Vec(Event.PrintArgument.Text(message)),
+          Event.PrintStream.Stderr
+        ))
+      }
+
     // Client pointers stored in allocations without native pointer bytes; a pointer store replaces its entry.
     val pointers: ConcurrentHashMap[(AllocationId, Long), (AllocationId, Long)] = {
       val table = ConcurrentHashMap[(AllocationId, Long), (AllocationId, Long)]()
@@ -220,7 +236,11 @@ private object VMMemory {
     var kernel: String                            = ""
     var group: LaunchGeometry.Coordinates         = LaunchGeometry.Coordinates.origin
 
-    def tracking: Boolean                             = global != null
+    def tracking: Boolean   = global != null
+    def strictMode: Boolean = strict != null
+
+    def undefinedAt(pc: Int, detail: => String): Unit = shared.undefined(pc, kernel, detail)
+
     private var orderScope                            = GlobalRaceShadow.Device
     private var orderAcquire                          = false
     private var orderRelease                          = false

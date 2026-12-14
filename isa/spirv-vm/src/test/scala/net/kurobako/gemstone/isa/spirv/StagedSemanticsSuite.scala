@@ -403,9 +403,13 @@ class StagedSemanticsSuite extends Suite {
             values,
             ConversionSemantics.toSigned(Execute, Closures, width, result, mode, saturate)(OperandIds.none).asUnary,
             { raw =>
-              val value = IEEE754.toDouble(raw, width)
+              val value    = IEEE754.toDouble(raw, width)
+              val integral = IEEE754.integral(value, mode)
+              val lowest   = (-1L << (result.raw - 1)).toDouble
               if (saturate) IEEE754.toIntegerSaturated(value, result, signed = true, mode)
-              else IEEE754.integral(value, mode).toLong & mask(result)
+              else if (integral >= lowest && integral < -lowest) integral.toLong & mask(result)
+              else if (result.raw > 32) 0L
+              else IEEE754.toIntegerSaturated(value, 32, signed = true, mode) & mask(result)
             }
           ),
           Vector.empty
@@ -454,6 +458,32 @@ class StagedSemanticsSuite extends Suite {
       ),
       Vector.empty
     )
+  }
+
+  test("an unrepresentable float-to-signed conversion resolves to the agreed fixed value") {
+    val cases = Seq(
+      (Double.PositiveInfinity, Seq(0xffL, 0xffffL, 0x7fffffffL, 0L)),
+      (Double.NegativeInfinity, Seq(0x00L, 0x0000L, 0x80000000L, 0L)),
+      (Double.NaN, Seq(0L, 0L, 0L, 0L)),
+      (1e300, Seq(0xffL, 0xffffL, 0x7fffffffL, 0L)),
+      (-1e300, Seq(0x00L, 0x0000L, 0x80000000L, 0L)),
+      (300.0, Seq(44L, 300L, 300L, 300L)),
+      (-300.0, Seq(0xd4L, 0xfed4L, 0xfffffed4L, 0xfffffffffffffed4L))
+    )
+    val source = 32.unsafe[Int in (16, 32, 64)]
+    for {
+      (value, expected) <- cases
+      (want, index)     <- expected.zipWithIndex
+    } {
+      val result = integerWidths(index)
+      assertEquals(
+        ConversionSemantics
+          .toSigned(Execute, Closures, source, result, IEEE754.Rounding.TowardZero, false)(OperandIds.none)
+          .asUnary(IEEE754.fromDouble(value, 32)),
+        want,
+        s"$value to $result bits"
+      )
+    }
   }
 
   // the integer dot product this replaces, summing exactly

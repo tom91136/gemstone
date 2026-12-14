@@ -368,6 +368,9 @@ class IdRenderer(instance: IdRenderer.Instance, declarations: Scope[Int])
   inline def unsignedConversion(ids: OperandIds)(inline representable: Term => Term, inline kernel: Term => Term)
       : Option[Term.Steps] = unary(ids)(kernel)
 
+  inline def signedConversion(ids: OperandIds)(inline representable: Term => Term, inline kernel: Term => Term)
+      : Option[Term.Steps] = unary(ids)(kernel)
+
   /** An atomic read-modify-write: the result is the value the pointer held, and the store is its update. */
   private def modify(ids: OperandIds, read: Seq[Int], update: Term): Option[Term.Steps] = {
     val pointer = Variable(name(ids(0)))

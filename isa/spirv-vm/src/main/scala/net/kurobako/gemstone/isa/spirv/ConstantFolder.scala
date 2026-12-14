@@ -80,6 +80,8 @@ private object ConstantFolder extends SPIRVSinks[Long, Kernel2] {
   ): Kernel2 = unsupported
   inline def unsignedConversion(ids: OperandIds)(inline representable: Long => Long, inline kernel: Long => Long)
       : Kernel2 = unsupported
+  inline def signedConversion(ids: OperandIds)(inline representable: Long => Long, inline kernel: Long => Long)
+      : Kernel2 = unsupported
   inline def atomic(ids: OperandIds, anyStorage: Boolean, @unused overwrites: Boolean)(
       inline kernel: (Long, Long) => Long
   ): Kernel2                                                                                        = unsupported

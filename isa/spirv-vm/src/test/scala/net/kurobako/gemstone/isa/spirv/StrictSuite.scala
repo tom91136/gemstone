@@ -260,48 +260,45 @@ class StrictSuite extends Suite {
     OpFunctionEnd
   """
 
-  private def runShuffle(module: Module, strict: Option[StrictMonitor]): Unit = {
+  private def runShuffle(module: Module, strict: Option[StrictMonitor]): Either[Fault, Unit] = {
     val memory = RegionMemory()
     val region = memory.allocate(32L)
-    assertEquals(
-      execute(
-        load(module, strict = strict.isDefined).value,
-        task("reduce", Vec(buffer(region, 0L, Some(32L))), local = testDimensions(8)),
-        memory,
-        TaskControl(strict = strict)
-      ),
-      Right(())
+    execute(
+      load(module, strict = strict.isDefined).value,
+      task("reduce", Vec(buffer(region, 0L, Some(32L))), local = testDimensions(8)),
+      memory,
+      TaskControl(strict = strict)
     )
   }
 
   // OpGroupNonUniformShuffle: "The resulting value is poison if Invocation Id is not part of the scope restricted
   // tangle, or is greater than or equal to the size of the scope."
-  test("a shuffle that reads an invocation which left the subgroup reports the inactive lane") {
+  test("a shuffle that reads an invocation which left the subgroup faults in strict mode") {
     val checked = monitor()
-    runShuffle(shuffle("%source = OpIAdd %uint %index %four"), Some(checked))
-    assert(checked.detected > 0L, "nothing was reported")
-    assert(
-      checked.reports.forall(_.kind == StrictMonitor.Kind.InactiveLane),
-      checked.reports.map(_.describe).toString
-    )
-    assert(checked.reports.head.detail.contains("not active"), checked.reports.head.describe)
+    runShuffle(shuffle("%source = OpIAdd %uint %index %four"), Some(checked)) match {
+      case Left(Fault.InvalidRequest(message)) =>
+        assert(message.contains("not active"), message)
+        assert(message.contains("kernel 'reduce'"), message)
+      case result => fail(s"expected an inactive-lane fault, found $result")
+    }
   }
 
-  test("a shuffle that reads an invocation beyond the size of the subgroup reports the source") {
+  test("a shuffle that reads an invocation beyond the size of the subgroup faults in strict mode") {
     val checked = monitor()
-    runShuffle(shuffle("%source = OpIAdd %uint %index %eight"), Some(checked))
-    assert(checked.detected > 0L, "nothing was reported")
-    assert(checked.reports.head.detail.contains("outside the subgroup"), checked.reports.head.describe)
+    runShuffle(shuffle("%source = OpIAdd %uint %index %eight"), Some(checked)) match {
+      case Left(Fault.InvalidRequest(message)) => assert(message.contains("outside the subgroup"), message)
+      case result                              => fail(s"expected an out-of-range fault, found $result")
+    }
   }
 
   test("a shuffle between invocations that all reach it reports nothing") {
     val checked = monitor()
-    runShuffle(shuffle("%source = OpBitwiseXor %uint %index %one"), Some(checked))
+    assertEquals(runShuffle(shuffle("%source = OpBitwiseXor %uint %index %one"), Some(checked)), Right(()))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
   }
 
   test("with strict off a shuffle of an inactive lane runs and reports nothing") {
-    runShuffle(shuffle("%source = OpIAdd %uint %index %four"), None)
+    assertEquals(runShuffle(shuffle("%source = OpIAdd %uint %index %four"), None), Right(()))
   }
 
   private def zeroed(initialiser: String): Module = spv"""

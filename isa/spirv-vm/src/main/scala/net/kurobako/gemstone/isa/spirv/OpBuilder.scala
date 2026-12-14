@@ -254,7 +254,7 @@ private class OpBuilder(site: Site, opcode: String) extends SPIRVSinks[Long, Op]
       inline kernel: (Long, Long, Long) => Long
   ): Op = {
     val field = ternary(ids)(kernel)
-    if (program.vulkan) field else StagedOps.FieldRange(program, ids(1), ids(2), field)(inRange)
+    if (program.vulkan) field else StagedOps.FieldRange(program, ids(1), ids(2), field, site.strict, site.pc)(inRange)
   }
 
   inline def bitFieldInsert(ids: OperandIds)(
@@ -262,25 +262,48 @@ private class OpBuilder(site: Site, opcode: String) extends SPIRVSinks[Long, Op]
       inline kernel: (Long, Long, Long, Long) => Long
   ): Op = {
     val field = quaternary(ids)(kernel)
-    if (program.vulkan) field else StagedOps.FieldRange(program, ids(2), ids(3), field)(inRange)
+    if (program.vulkan) field else StagedOps.FieldRange(program, ids(2), ids(3), field, site.strict, site.pc)(inRange)
   }
 
-  // saturated and Vulkan conversions clamp an unrepresentable value; others fault on it
   inline def unsignedConversion(ids: OperandIds)(
       inline representable: Long => Long,
       inline kernel: Long => Long
   ): Op =
     if (saturates(ids.result)) unary(ids)(kernel)
-    else
-      StagedOps.UnsignedUnary(
+    else {
+      val conversion = StagedOps.IntegerConversion(
         site,
+        opcode,
         ids.resultType,
         ids.result,
         ids(0),
         floatingWidth(typeOf(ids(0))),
         width(ids.resultType),
-        rounding(ids.result, IEEE754.Rounding.TowardZero)
-      )(representable, kernel)
+        rounding(ids.result, IEEE754.Rounding.TowardZero),
+        signed = false
+      )
+      conversion(representable, kernel, raw => conversion.fixed(raw))
+    }
+
+  inline def signedConversion(ids: OperandIds)(
+      inline representable: Long => Long,
+      inline kernel: Long => Long
+  ): Op =
+    if (saturates(ids.result)) unary(ids)(kernel)
+    else {
+      val conversion = StagedOps.IntegerConversion(
+        site,
+        opcode,
+        ids.resultType,
+        ids.result,
+        ids(0),
+        floatingWidth(typeOf(ids(0))),
+        width(ids.resultType),
+        rounding(ids.result, IEEE754.Rounding.TowardZero),
+        signed = true
+      )
+      conversion(representable, kernel, kernel)
+    }
 
   private def access(ids: OperandIds, anyStorage: Boolean): StagedOps.Target = {
     val width = this.width(ids.resultType)

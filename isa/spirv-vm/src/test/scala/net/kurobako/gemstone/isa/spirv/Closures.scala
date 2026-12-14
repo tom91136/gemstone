@@ -87,6 +87,8 @@ object Closures extends SPIRVSinks[Long, Seq[Long] => Seq[Long]] {
   ): Closure = in => Seq(kernel(in(0), in(1), in(2), in(3)), inRange(in(2), in(3)))
   inline def unsignedConversion(ids: OperandIds)(inline representable: Long => Long, inline kernel: Long => Long)
       : Closure = in => Seq(kernel(in.head), representable(in.head))
+  inline def signedConversion(ids: OperandIds)(inline representable: Long => Long, inline kernel: Long => Long)
+      : Closure = in => Seq(kernel(in.head), representable(in.head))
   inline def atomic(ids: OperandIds, anyStorage: Boolean, @unused overwrites: Boolean)(
       inline kernel: (Long, Long) => Long
   ): Closure =

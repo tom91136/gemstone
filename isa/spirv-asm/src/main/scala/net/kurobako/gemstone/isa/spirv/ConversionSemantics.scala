@@ -143,10 +143,21 @@ object ConversionSemantics {
       case _  => widenedUnary(algebra, sinks, 64)(floatToSignedSaturated(_, resultWidth, mode))(ids)
     }
     else width.raw match {
-      case 16 => widenedUnary(algebra, sinks, 16)(floatToSigned(_, resultWidth, mode))(ids)
-      case 32 => widenedUnary(algebra, sinks, 32)(floatToSigned(_, resultWidth, mode))(ids)
-      case _  => widenedUnary(algebra, sinks, 64)(floatToSigned(_, resultWidth, mode))(ids)
+      case 16 => signedAt(algebra, sinks, 16, resultWidth, mode)(ids)
+      case 32 => signedAt(algebra, sinks, 32, resultWidth, mode)(ids)
+      case _  => signedAt(algebra, sinks, 64, resultWidth, mode)(ids)
     }
+
+  private inline def signedAt[V, R](
+      inline algebra: Algebra[V],
+      inline sinks: SPIRVSinks[V, R],
+      inline bits: Int,
+      resultWidth: Int in 1 ~ 64,
+      mode: IEEE754.Rounding
+  )(ids: OperandIds): R = sinks.signedConversion(ids)(
+    a => algebra.primitive(widened(algebra, a, bits))((x: Float64) => signedRepresentable(x, resultWidth, mode)),
+    a => algebra.primitive(widened(algebra, a, bits))((x: Float64) => floatToSigned(x, resultWidth, mode))
+  )
 
   private inline def widenedUnary[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], inline bits: Int)(
       inline function: Float64 => UInt[64]
@@ -264,8 +275,11 @@ object ConversionSemantics {
   private inline def floatingBits[W <: Int](bits: Long, width: Int): FloatingPoint.Named[W] =
     fromRaw[FloatingPoint.Named[W]](bits & (-1L >>> (64 - width)))
 
-  /** `x` rounded to an integer in `mode` and wrapped to `width` bits after the JVM clamps it to 64. */
   def floatToSigned(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): UInt[64] =
+    if (signedRepresentable(x, width, mode)) wrappedSigned(x, width, mode)
+    else UInt[64](undefinedInteger(x.toDouble, width, signed = true, mode))
+
+  private def wrappedSigned(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): UInt[64] =
     UInt[64](Bits.truncate(integral(x.toDouble, mode).toLong, width))
 
   /** `x` rounded to an integer in `mode` and clamped to the signed `width`-bit range, NaN to 0, as `width` bits. */
@@ -280,6 +294,16 @@ object ConversionSemantics {
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def unsignedRepresentable(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): Bool =
     unrepresentable(integral(x.toDouble, mode), width) == null
+
+  def signedRepresentable(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): Bool = {
+    val value  = integral(x.toDouble, mode)
+    val lowest = (-1L << (width.raw - 1)).toDouble
+    value >= lowest && value < -lowest
+  }
+
+  def undefinedInteger(value: Double, width: Int in 1 ~ 64, signed: Boolean, mode: IEEE754.Rounding): Long =
+    if (width.raw > 32) 0L
+    else Bits.truncate(IEEE754.toIntegerSaturated(value, 32, signed, mode), width)
 
   /** A value at `width` as binary64, exactly; `width` must be a literal. */
   inline def widened[V](inline algebra: Algebra[V], value: V, inline width: Int): V =

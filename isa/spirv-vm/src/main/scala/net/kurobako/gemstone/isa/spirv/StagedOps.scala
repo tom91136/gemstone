@@ -377,19 +377,32 @@ private[isa] object StagedOps {
     }
   }
 
-  /** Faults before `field` runs when `inRange` of the scalar offset and count is 0. */
-  class FieldRange(program: VMProgram, offset: Int, count: Int, field: Op) {
+  /** Runs `field` when `inRange` of the scalar offset and count is non-zero; strict mode faults on a range outside the
+    * component width, and the compatible default warns once and lets the field semantics resolve it.
+    */
+  class FieldRange(program: VMProgram, offset: Int, count: Int, field: Op, strict: Boolean, position: Int) {
     inline def apply(inline inRange: (Long, Long) => Long): Op = {
       val at      = offset
       val bits    = count
       val inside  = field
+      val checked = strict
       val scalars = program.scalarSlot(offset) && program.scalarSlot(count)
       class RangeOp extends Op {
+        def outside(execution: InvocationState, memory: MemoryState, start: Long, length: Long)
+            : AddressSpace.ReadResult[Unit] =
+          if (checked) Left(Fault.InvalidRequest("bit-field range exceeds component width"))
+          else {
+            memory.undefinedAt(
+              position,
+              s"bit-field offset $start and count $length exceed the component width; using the defined fallback"
+            )
+            inside.run(execution, memory)
+          }
         def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
           if (scalars) {
             val registers = execution.values.scalars
             if (inRange(registers(at), registers(bits)) == 0L)
-              Left(Fault.InvalidRequest("bit-field range exceeds component width"))
+              outside(execution, memory, registers(at), registers(bits))
             else inside.run(execution, memory)
           } else
             scalar(execution.values, at) match {
@@ -398,8 +411,7 @@ private[isa] object StagedOps {
                 scalar(execution.values, bits) match {
                   case Left(error)   => Left(error)
                   case Right(length) =>
-                    if (inRange(start, length) == 0L)
-                      Left(Fault.InvalidRequest("bit-field range exceeds component width"))
+                    if (inRange(start, length) == 0L) outside(execution, memory, start, length)
                     else inside.run(execution, memory)
                 }
             }
@@ -408,36 +420,61 @@ private[isa] object StagedOps {
     }
   }
 
-  /** A float-to-unsigned conversion that faults on the first lane of operand `a` that `representable` maps to 0. */
-  class UnsignedUnary(
+  /** A float-to-integer conversion. A lane `representable` maps to 0 has no result the specification defines: strict
+    * mode faults on the first such lane, and the compatible default warns once and gives the value measured on real
+    * devices instead.
+    */
+  class IntegerConversion(
       site: Site,
+      opcode: String,
       resultType: Int,
       dest: Int,
       a: Int,
       width: Int in (16, 32, 64),
       resultWidth: Int in 1 ~ 64,
-      mode: IEEE754.Rounding
+      mode: IEEE754.Rounding,
+      signed: Boolean
   ) {
-    def failure(lane: Int, raw: Long): Fault = Fault.InvalidRequest(
-      s"OpConvertFToU source lane $lane cannot be represented as an unsigned $resultWidth-bit integer: " +
-        ConversionSemantics.unrepresentable(
-          ConversionSemantics.integral(IEEE754.toDouble(raw, width), mode),
-          resultWidth
-        )
-    )
+    def failure(lane: Int, raw: Long): Fault = {
+      val value  = ConversionSemantics.integral(IEEE754.toDouble(raw, width), mode)
+      val reason =
+        if (value.isNaN) "NaN is not an integer"
+        else if (!signed) ConversionSemantics.unrepresentable(value, resultWidth)
+        else s"$value is outside the signed $resultWidth-bit range"
+      Fault.InvalidRequest(
+        s"$opcode source lane $lane cannot be represented as ${if (signed) "a signed" else "an unsigned"} " +
+          s"$resultWidth-bit integer: $reason"
+      )
+    }
 
-    inline def apply(inline representable: Long => Long, inline kernel: Long => Long): Op = {
+    def fixed(raw: Long): Long =
+      ConversionSemantics.undefinedInteger(IEEE754.toDouble(raw, width), resultWidth, signed, mode)
+
+    inline def apply(
+        inline representable: Long => Long,
+        inline kernel: Long => Long,
+        inline fallback: Long => Long
+    ): Op = {
       val destination = dest
       val typeId      = resultType
       val source      = a
-      val fault       = this
+      val conversion  = this
+      val strict      = site.strict
+      val position    = site.pc
       if (site.program.scalarSlot(destination) && site.program.scalarSlot(source)) {
         class ScalarOp extends Op {
           def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] = {
             val registers = execution.values.scalars
             val raw       = registers(source)
-            if (representable(raw) == 0L) Left(fault.failure(0, raw))
-            else {
+            if (representable(raw) == 0L) {
+              if (strict) Left(conversion.failure(0, raw))
+              else {
+                memory.undefinedAt(position, s"${conversion.failure(0, raw).message}; using ${fallback(raw)}")
+                registers(destination) = fallback(raw)
+                execution.pc += 1
+                Done
+              }
+            } else {
               registers(destination) = kernel(raw)
               execution.pc += 1
               Done
@@ -453,14 +490,24 @@ private[isa] object StagedOps {
             val left   = values.lanes(source)
             if (left == null) Left(undefined(source))
             else {
-              val result = Array.ofDim[Long](left.length)
-              var lane   = 0
-              while (lane < result.length && representable(left(lane)) != 0L) {
-                result(lane) = kernel(left(lane))
+              val result   = Array.ofDim[Long](left.length)
+              var lane     = 0
+              var firstBad = -1
+              while (lane < result.length) {
+                if (representable(left(lane)) == 0L) {
+                  if (firstBad < 0) firstBad = lane
+                  result(lane) = fallback(left(lane))
+                } else result(lane) = kernel(left(lane))
                 lane += 1
               }
-              if (lane < result.length) Left(fault.failure(lane, left(lane)))
+              if (firstBad >= 0 && strict) Left(conversion.failure(firstBad, left(firstBad)))
               else {
+                if (firstBad >= 0)
+                  memory.undefinedAt(
+                    position,
+                    s"${conversion.failure(firstBad, left(firstBad)).message}; " +
+                      "lanes without a result use the value measured on real devices"
+                  )
                 values.write(destination, typeId, result)
                 execution.pc += 1
                 Done

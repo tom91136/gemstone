@@ -122,6 +122,8 @@ trait SPIRVSinks[V, R] {
   /** A float-to-unsigned conversion, which may fault on a lane `representable` maps to 0 rather than clamp it. */
   inline def unsignedConversion(ids: OperandIds)(inline representable: V => V, inline kernel: V => V): R
 
+  inline def signedConversion(ids: OperandIds)(inline representable: V => V, inline kernel: V => V): R
+
   /** An atomic read-modify-write over pointer, scope, semantics and an operand; the kernel maps the previous value and
     * the operand to the stored value. Integer operations accept a pointer into any storage class. `overwrites` is set
     * where the stored value does not depend on the previous one, so strict mode counts the access as a store.

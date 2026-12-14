@@ -40,10 +40,21 @@ class ConversionSuite extends Suite {
     """
   }
 
-  private def convert(source: String, input: Vec[Byte], outputBytes: Int): Either[Fault, Vec[Byte]] = {
-    val memory = RegionMemory()
-    val out    = memory.allocate(outputBytes.toLong.refine[Long > 0].value)
-    run(assemble(source), "convert", memory, Vec(buffer(out), scalarBytes(input))).map(_ => memory.bytes(out))
+  private def convert(
+      source: String,
+      input: Vec[Byte],
+      outputBytes: Int,
+      strict: Boolean = false
+  ): Either[Fault, Vec[Byte]] = {
+    val memory  = RegionMemory()
+    val out     = memory.allocate(outputBytes.toLong.refine[Long > 0].value)
+    val control = TaskControl(strict = Option.when(strict)(StrictMonitor(_ => Right(()))))
+    execute(
+      load(assemble(source), strict = strict).value,
+      task("convert", Vec(buffer(out), scalarBytes(input))),
+      memory,
+      control
+    ).map(_ => memory.bytes(out))
   }
 
   private def chain(width: Int): String = s"""
@@ -183,7 +194,8 @@ class ConversionSuite extends Suite {
     assertEquals(unsigned(255.75), Right(LittleEndian.toVec(255L, 8)))
     assertEquals(unsigned(Math.scalb(1.0, 63)), Right(LittleEndian.toVec(Long.MinValue, 8)))
     assertEquals(unsigned(-0.75), Right(LittleEndian.toVec(0L, 8)))
-    unsigned(-1.0) match {
+    assertEquals(unsigned(-1.0), Right(LittleEndian.toVec(0L, 8)))
+    convert(source, LittleEndian.toVec(double(-1.0), 8), 8, strict = true) match {
       case Left(Fault.InvalidRequest(message)) =>
         assert(message.contains("negative values are outside the unsigned range"), message)
       case result => fail(s"expected unsigned conversion range failure, found $result")
@@ -197,21 +209,28 @@ class ConversionSuite extends Suite {
     )
   }
 
-  test("OpConvertFToU faults on the first vector lane outside the unsigned range") {
+  test("OpConvertFToU warns on the first vector lane outside the unsigned range and faults in strict mode") {
     val source                  = converter("OpConvertFToU", "OpTypeFloat 32", "OpTypeInt 32 0", 4)
     def unsigned(lanes: Float*) = convert(source, littleEndian(lanes.map(single(_)), 32), 16)
     assertEquals(unsigned(1.5f, 2f, 3.75f, -0.5f), Right(littleEndian(Seq(1L, 2L, 3L, 0L), 32)))
     for (
       (
         lanes,
-        lane
-      ) <- Seq(Seq(1f, 2f, -3f, Float.NaN) -> 2, Seq(Float.NaN, 1f, 2f, 3f) -> 0, Seq(0f, 1f, 2f, 5e9f) -> 3)
-    )
-      unsigned(lanes*) match {
+        lane,
+        fixed
+      ) <- Seq(
+        (Seq(1f, 2f, -3f, Float.NaN), 2, Seq(1L, 2L, 0L, 0L)),
+        (Seq(Float.NaN, 1f, 2f, 3f), 0, Seq(0L, 1L, 2L, 3L)),
+        (Seq(0f, 1f, 2f, 5e9f), 3, Seq(0L, 1L, 2L, 0xffffffffL))
+      )
+    ) {
+      assertEquals(unsigned(lanes*), Right(littleEndian(fixed, 32)))
+      convert(source, littleEndian(lanes.map(single(_)), 32), 16, strict = true) match {
         case Left(Fault.InvalidRequest(message)) =>
           assert(message.startsWith(s"OpConvertFToU source lane $lane cannot be represented"), message)
         case result => fail(s"expected a range failure at lane $lane, found $result")
       }
+    }
   }
 
   for ((sourceWidth, resultWidth, lanes) <- pairwise(Seq(16, 32, 64), Seq(8, 16, 32, 64), Seq(1, 4)))

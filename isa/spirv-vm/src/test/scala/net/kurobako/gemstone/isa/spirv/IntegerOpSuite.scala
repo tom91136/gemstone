@@ -412,14 +412,13 @@ class IntegerOpSuite extends Suite {
         case _ => (word & (wordMask ^ (fieldMask << offset))) | ((BigInt(b) & fieldMask) << offset)
       }).toLong
     }
-    // vulkan leaves out-of-range fields undefined: extraction yields zero and insertion keeps the base
     val undefined = if (operation == "Insert") left else Seq.fill(lanes)(0L)
     val t         = typ(signed, width, lanes)
     elementwise(
       t,
       s"%result = OpBitField$operation $t %a0${if (operation == "Insert") " %a1" else ""} %offset %count",
       Seq(t -> left, t -> right),
-      if (valid) Some(expected) else Option.when(vulkan)(undefined),
+      if (valid) Some(expected) else Some(undefined),
       declarations = s"""%offset = OpConstant %u32 ${offset & 0xffffffffL}
                         |%count = OpConstant %u32 ${length & 0xffffffffL}""".stripMargin,
       vulkan = vulkan

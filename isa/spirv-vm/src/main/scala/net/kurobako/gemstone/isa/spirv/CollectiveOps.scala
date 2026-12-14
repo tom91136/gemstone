@@ -589,7 +589,8 @@ private object CollectiveOps {
       participants: Vec[InvocationState],
       expected: CollectiveRequest,
       values: Vec[VMValue],
-      resultType: Int
+      resultType: Int,
+      memory: MemoryState
   ): Either[Fault, Vec[Option[VMValue]]] = {
     val inputs = values.collect { case VMValue.Bits(_, lanes) => lanes }
     if (inputs.size != values.size || inputs.isEmpty)
@@ -617,13 +618,19 @@ private object CollectiveOps {
           Vec.empty,
           locals
         )
-      if (unit.lane(scope, keys) >= size)
+      val absent = unit.lane(scope, keys) >= size
+      if (absent && memory.strictMode)
         Left(
           Fault.InvalidRequest(
             s"OpGroupBroadcast local id ${keys.mkString("(", ",", ")")} is outside the workgroup"
           )
         )
       else {
+        if (absent)
+          memory.undefinedAt(
+            participants.head.pc,
+            s"OpGroupBroadcast local id ${keys.mkString("(", ",", ")")} names no active invocation; using zero"
+          )
         (0 until components).foreach(component => GroupResolution.broadcast(unit)(scope, keys, component, component))
         Right(Vec.from(unit.results.map(lanes => Some(VMValue.Bits(resultType, lanes)))))
       }
@@ -696,37 +703,52 @@ private object CollectiveOps {
     }
   }
 
-  /** Reports each shuffle that reads an invocation outside the subgroup or one that did not reach the shuffle. */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  /** Reports each shuffle that reads an invocation outside the subgroup or one that did not reach the shuffle: in
+    * strict mode it faults, and otherwise it warns once per instruction and the shuffle keeps the invocation's own
+    * value.
+    */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   private def inactiveSources(
       memory: MemoryState,
       participants: Vec[InvocationState],
       positions: Array[Int],
       indices: Vec[Long],
       selection: Collective.Selection
-  ): Unit = {
-    val size = participants.head.invocation.subgroupSize.toLong
-    var at   = 0
-    while (at < positions.length) {
-      val source = selection.source(Execute)(positions(at).toLong, indices(at), size)
-      val detail =
-        if (source < 0L || source >= size) s"shuffle source invocation $source is outside the subgroup of $size"
-        else if (!positions.contains(source.toInt)) s"shuffle source invocation $source is not active"
-        else ""
-      if (detail.nonEmpty)
-        memory.strict.nn.report(
-          StrictMonitor.Finding(
-            StrictMonitor.Kind.InactiveLane,
-            memory.kernel,
-            memory.group,
-            participants(at).ordinal.raw,
-            None,
-            participants(at).pc.toLong,
-            detail
+  ): Either[Fault, Unit] = {
+    val size                          = participants.head.invocation.subgroupSize.toLong
+    val full                          = positions.length == size.toInt
+    var active: Array[Boolean] | Null = null
+    var at                            = 0
+    var found                         = Option.empty[Fault]
+    while (at < positions.length && found.isEmpty) {
+      val source  = selection.source(Execute)(positions(at).toLong, indices(at), size)
+      val outside = source < 0L || source >= size
+      if (outside || !full) {
+        if (!full && (active eq null)) {
+          active = Array.ofDim[Boolean](size.toInt)
+          positions.foreach(position => active.nn(position) = true)
+        }
+        val absent = !outside && !active.nn(source.toInt)
+        if (outside || absent) {
+          if (memory.strictMode)
+            found = Some(Fault.InvalidRequest(
+              s"subgroup shuffle source invocation $source is ${
+                  if (outside) s"outside the subgroup of $size" else "not active"
+                } " +
+                s"(kernel '${memory.kernel}', instruction 0x${participants(at).pc.toHexString})"
+            ))
+          else memory.undefinedAt(
+            participants(at).pc,
+            s"subgroup shuffle source invocation $source is ${
+                if (outside) s"outside the subgroup of $size" else "not active"
+              }; " +
+              "the invocation keeps its own value"
           )
-        )
+        }
+      }
       at += 1
     }
+    found.toLeft(())
   }
 
   /** The results of a shuffle, which [[GroupResolution]] picks from the invocations that took part. */
@@ -758,14 +780,15 @@ private object CollectiveOps {
       }
       val unit      = subgroupUnit(participants, positions, size, columns, components)
       val selection = Collective.Selection.of(expected.operation, expected.selector)
-      if (memory.strict != null) inactiveSources(memory, participants, positions, indices, selection)
-      var component = 0
-      while (component < components) {
-        GroupResolution.shuffle(Execute, unit)(selection, component, components, component)
-        component += 1
+      inactiveSources(memory, participants, positions, indices, selection).map { _ =>
+        var component = 0
+        while (component < components) {
+          GroupResolution.shuffle(Execute, unit)(selection, component, components, component)
+          component += 1
+        }
+        unit.shareEqualResults()
+        Vec.from(unit.results.map(lanes => Some(VMValue.Bits(resultType, lanes))))
       }
-      unit.shareEqualResults()
-      Right(Vec.from(unit.results.map(lanes => Some(VMValue.Bits(resultType, lanes)))))
     }
   }
 
@@ -813,13 +836,15 @@ private object CollectiveOps {
   }
 
   /** The results of a shift, which [[GroupResolution]] reads from the operands of the invocations that took part. A
-    * source lane outside the subgroup or one that did not take part faults.
+    * source lane outside the subgroup or one that did not take part faults in strict mode, and otherwise warns once and
+    * reads the wrapped source lane, or zero where that invocation did not take part.
     */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def resolveShift(
       participants: Vec[InvocationState],
       direction: Collective.ShuffleDirection,
-      resultType: Int
+      resultType: Int,
+      memory: MemoryState
   ): Either[Fault, Vec[Option[VMValue]]] = {
     def sourced(execution: InvocationState, request: CollectiveRequest): Either[Fault, Unit] = {
       val size     = execution.invocation.subgroupSize.toLong
@@ -836,7 +861,16 @@ private object CollectiveOps {
               Right(())
             case _ => Left(Fault.InvalidRequest(s"subgroup shuffle-${direction.label} source is not suspended"))
           }
-        case None => Left(Fault.InvalidRequest(s"subgroup shuffle-${direction.label} source lane $source is absent"))
+        case None =>
+          if (memory.strictMode)
+            Left(Fault.InvalidRequest(s"subgroup shuffle-${direction.label} source lane $source is absent"))
+          else {
+            memory.undefinedAt(
+              execution.pc,
+              s"subgroup shuffle-${direction.label} source lane $source is absent; reading zero"
+            )
+            Right(())
+          }
       }
     }
     Traversal.traverse(participants)(execution =>
@@ -914,9 +948,9 @@ private object CollectiveOps {
       case CollectivePayload.Shuffle(resultType = resultType) =>
         resolveShuffle(participants, expected, resultType, memory)
       case CollectivePayload.ShuffleUp(resultType = resultType) =>
-        resolveShift(participants, Collective.ShuffleDirection.Up, resultType)
+        resolveShift(participants, Collective.ShuffleDirection.Up, resultType, memory)
       case CollectivePayload.ShuffleDown(resultType = resultType) =>
-        resolveShift(participants, Collective.ShuffleDirection.Down, resultType)
+        resolveShift(participants, Collective.ShuffleDirection.Down, resultType, memory)
       case CollectivePayload.Value(resultType, _, _) =>
         val values = requests.map(payloadValue(_))
         expected.kind match {
@@ -929,7 +963,7 @@ private object CollectiveOps {
               CollectiveKind.FloatingMax =>
             resolveUnit(program, participants, expected, resultType)
           case CollectiveKind.AllEqual  => allEqual(program, participants, values, resultType)
-          case CollectiveKind.Broadcast => resolveBroadcast(participants, expected, values, resultType)
+          case CollectiveKind.Broadcast => resolveBroadcast(participants, expected, values, resultType, memory)
           case CollectiveKind.Ballot    =>
             if (!values.forall { case VMValue.Bits(_, Array(_)) => true; case _ => false })
               Left(
