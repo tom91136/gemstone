@@ -3032,15 +3032,20 @@ extern "C" GEMSTONE_PUBLIC_API void __hipRegisterManagedVar(void *modules, void 
   {
     std::scoped_lock const guard(module->lock);
     module->managedVariables.push_back({.name = name, .host = host, .base = base});
+    std::vector<hsa_executable_t> written;
     for (const auto &instance : module->instances) {
       if (instance.executable.handle == 0) continue;
       if (gemstone_hsa_executable_write_global(instance.executable, name, &host, sizeof(host), 0) != HSA_STATUS_SUCCESS) {
+        const void *cleared = nullptr;
+        for (const auto executable : written)
+          (void)gemstone_hsa_executable_write_global(executable, name, &cleared, sizeof(cleared), 0);
         module->managedVariables.pop_back();
         (void)hsa_memory_free(base);
         *pointer = nullptr;
         std::fprintf(stderr, "Gemstone HIP cannot register managed variable %s: device slot rejected it\n", name);
         return;
       }
+      written.push_back(instance.executable);
     }
   }
   *pointer = host;
