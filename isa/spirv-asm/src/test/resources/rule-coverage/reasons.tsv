@@ -100,7 +100,6 @@ opcode:OpTypeImage	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Inst
 opcode:OpTypePipe	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePipe: "Qualifier is the pipe access qualifier." - the type algebra does not record a pipe access qualifier
 opcode:OpTypePointer	StorageClass	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePointer: "Storage Class is the Storage Class of the memory holding the object pointed to." - it names the storage class, and the specification states no single-operand rule for it
 opcode:OpTypeStructContinuedINTEL	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeStructContinuedINTEL: "Reserved." - the specification states no operand rules for it
-opcode:OpTypeTensorARM	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorARM: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeTensorLayoutNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorLayoutNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeTensorViewNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorViewNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeUntypedPointerKHR	StorageClass	SPV_KHR_untyped_pointers rev 4, OpTypeUntypedPointerKHR: "Storage Class is the Storage Class of the memory holding object pointed to. Refer to the client API for allowed storage classes." - the client API selects the allowed storage classes, which the environment rules cover

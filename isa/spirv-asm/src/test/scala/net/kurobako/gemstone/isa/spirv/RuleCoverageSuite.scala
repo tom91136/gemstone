@@ -750,6 +750,20 @@ class RuleCoverageSuite extends Suite {
        |%nonconst = OpIAdd %int %one %one
        |""".stripMargin
 
+  private val armTypes =
+    s"""${base}OpDecorate %arr ArrayStride 4
+       |%arr = OpTypeArray %int %one
+       |%arrVal = OpConstantComposite %arr %one
+       |%tensor = OpTypeTensorARM %float %one %arrVal
+       |%nonconst = OpIAdd %int %one %one
+       |""".stripMargin
+  private val armHead =
+    s"""$armTypes%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%tensorVal = OpUndef %tensor
+       |%coordVal = OpUndef %arr
+       |""".stripMargin
+
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
     "OpTypeMatrix"   -> Witness(s"$base$vector", "OpTypeMatrix", Vector("%m", "%vec4", "3"), ""),
@@ -1696,8 +1710,20 @@ class RuleCoverageSuite extends Suite {
         cvecHead,
         "OpCooperativeVectorMatrixMulAddNV",
         Vector(
-          "%cvec", "%r", "%cvecVal", "%one", "%parrVar", "%one", "%one", "%parrVar", "%one", "%one", "%one", "%one",
-          "%one", "%yes"
+          "%cvec",
+          "%r",
+          "%cvecVal",
+          "%one",
+          "%parrVar",
+          "%one",
+          "%one",
+          "%parrVar",
+          "%one",
+          "%one",
+          "%one",
+          "%one",
+          "%one",
+          "%yes"
         ),
         functionTail
       ),
@@ -1716,7 +1742,20 @@ class RuleCoverageSuite extends Suite {
         functionTail
       ),
     "OpCooperativeVectorReduceSumAccumulateNV" ->
-      Witness(cvecHead, "OpCooperativeVectorReduceSumAccumulateNV", Vector("%parrVar", "%one", "%cvecVal"), functionTail),
+      Witness(
+        cvecHead,
+        "OpCooperativeVectorReduceSumAccumulateNV",
+        Vector("%parrVar", "%one", "%cvecVal"),
+        functionTail
+      ),
+    "OpTypeTensorARM" ->
+      Witness(armTypes, "OpTypeTensorARM", Vector("%tensor2", "%float", "%one", "%arrVal"), ""),
+    "OpTensorReadARM" ->
+      Witness(armHead, "OpTensorReadARM", Vector("%float", "%r", "%tensorVal", "%coordVal"), functionTail),
+    "OpTensorWriteARM" ->
+      Witness(armHead, "OpTensorWriteARM", Vector("%tensorVal", "%coordVal", "%one"), functionTail),
+    "OpTensorQuerySizeARM" ->
+      Witness(armHead, "OpTensorQuerySizeARM", Vector("%int", "%r", "%tensorVal", "%one"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -3164,14 +3203,32 @@ class RuleCoverageSuite extends Suite {
       Vector(3 -> "%one"),
       Vector("OpCooperativeVectorOuterProductAccumulateNV.B")
     ),
-    Case("OpCooperativeVectorReduceSumAccumulateNV", Vector(2 -> "%one"), Vector("OpCooperativeVectorReduceSumAccumulateNV.V"))
+    Case(
+      "OpCooperativeVectorReduceSumAccumulateNV",
+      Vector(2 -> "%one"),
+      Vector("OpCooperativeVectorReduceSumAccumulateNV.V")
+    )
+  )
+
+  private val tensorARMCases: Vector[Case] = Vector(
+    Case("OpTypeTensorARM", Vector(1 -> "%struct"), Vector("OpTypeTensorARM.ElementType")),
+    Case("OpTypeTensorARM", Vector(2 -> "%nonconst"), Vector("OpTypeTensorARM.Rank")),
+    Case("OpTypeTensorARM", Vector(3 -> "%one"), Vector("OpTypeTensorARM.Shape")),
+    Case("OpTensorReadARM", Vector(0 -> "%ptr"), Vector("OpTensorReadARM.IdResultType")),
+    Case("OpTensorReadARM", Vector(2 -> "%one"), Vector("OpTensorReadARM.Tensor")),
+    Case("OpTensorReadARM", Vector(3 -> "%one"), Vector("OpTensorReadARM.Coordinates")),
+    Case("OpTensorWriteARM", Vector(0 -> "%one"), Vector("OpTensorWriteARM.Tensor")),
+    Case("OpTensorWriteARM", Vector(1 -> "%one"), Vector("OpTensorWriteARM.Coordinates")),
+    Case("OpTensorWriteARM", Vector(2 -> "%ptr"), Vector("OpTensorWriteARM.Object")),
+    Case("OpTensorQuerySizeARM", Vector(0 -> "%float"), Vector("OpTensorQuerySizeARM.IdResultType")),
+    Case("OpTensorQuerySizeARM", Vector(3 -> "%nonconst"), Vector("OpTensorQuerySizeARM.Dimension"))
   )
 
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
-      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases
+      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases
 
   private val cooperativeMatrix2Cases: Vector[Case] = Vector(
     Case("OpCooperativeMatrixConvertNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixConvertNV.IdResultType")),
@@ -3186,7 +3243,11 @@ class RuleCoverageSuite extends Suite {
     ),
     Case("OpCooperativeMatrixLoadTensorNV", Vector(2 -> "%one"), Vector("OpCooperativeMatrixLoadTensorNV.Pointer")),
     Case("OpCooperativeMatrixLoadTensorNV", Vector(3 -> "%one"), Vector("OpCooperativeMatrixLoadTensorNV.Object")),
-    Case("OpCooperativeMatrixLoadTensorNV", Vector(4 -> "%one"), Vector("OpCooperativeMatrixLoadTensorNV.TensorLayout")),
+    Case(
+      "OpCooperativeMatrixLoadTensorNV",
+      Vector(4 -> "%one"),
+      Vector("OpCooperativeMatrixLoadTensorNV.TensorLayout")
+    ),
     Case("OpCooperativeMatrixStoreTensorNV", Vector(0 -> "%one"), Vector("OpCooperativeMatrixStoreTensorNV.Pointer")),
     Case("OpCooperativeMatrixStoreTensorNV", Vector(1 -> "%one"), Vector("OpCooperativeMatrixStoreTensorNV.Object")),
     Case(
@@ -3205,7 +3266,11 @@ class RuleCoverageSuite extends Suite {
       Vector("OpCooperativeMatrixPerElementOpNV.IdResultType", "OpCooperativeMatrixPerElementOpNV.Matrix")
     ),
     Case("OpCooperativeMatrixPerElementOpNV", Vector(3 -> "%one"), Vector("OpCooperativeMatrixPerElementOpNV.Func")),
-    Case("OpCooperativeMatrixTransposeNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixTransposeNV.IdResultType")),
+    Case(
+      "OpCooperativeMatrixTransposeNV",
+      Vector(0 -> "%float"),
+      Vector("OpCooperativeMatrixTransposeNV.IdResultType")
+    ),
     Case("OpCooperativeMatrixTransposeNV", Vector(2 -> "%one"), Vector("OpCooperativeMatrixTransposeNV.Matrix"))
   )
 

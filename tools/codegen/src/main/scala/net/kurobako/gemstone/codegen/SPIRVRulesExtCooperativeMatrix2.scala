@@ -10,10 +10,10 @@ import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesExtCooperativeMatrix2 {
 
-  private val memory       = "3.49.8 Memory Instructions"
-  private val arithmetic   = "3.49.13 Arithmetic Instructions"
-  private val conversion   = "3.49.11 Conversion Instructions"
-  private val function     = "3.49.9 Function Instructions"
+  private val memory     = "3.49.8 Memory Instructions"
+  private val arithmetic = "3.49.13 Arithmetic Instructions"
+  private val conversion = "3.49.11 Conversion Instructions"
+  private val function   = "3.49.9 Function Instructions"
 
   private def cite(section: String, opcode: String, quote: String): Citation =
     Citation.quoted(Document.CooperativeMatrix2, section, opcode, quote)

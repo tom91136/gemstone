@@ -45,7 +45,7 @@ object SPIRVRulesExtCooperativeMatrixNV {
 
   private val pointerQuote =
     "Its type must be an OpTypePointer whose Type operand is a scalar or vector type."
-  private val strideQuote = "It must be a 32-bit scalar integer type."
+  private val strideQuote      = "It must be a 32-bit scalar integer type."
   private val columnMajorQuote =
     "It must be a boolean constant instruction, with false indicating row major and true indicating column major."
 
@@ -91,8 +91,18 @@ object SPIRVRulesExtCooperativeMatrixNV {
             "Result Type is the type of the loaded object. It must be a cooperative matrix type."
           )
         ),
-        rule("OpCooperativeMatrixLoadNV", "Pointer", pointerIntoArray, cite(memory, "OpCooperativeMatrixLoadNV", pointerQuote)),
-        rule("OpCooperativeMatrixLoadNV", "Stride", integer32Scalar, cite(memory, "OpCooperativeMatrixLoadNV", strideQuote)),
+        rule(
+          "OpCooperativeMatrixLoadNV",
+          "Pointer",
+          pointerIntoArray,
+          cite(memory, "OpCooperativeMatrixLoadNV", pointerQuote)
+        ),
+        rule(
+          "OpCooperativeMatrixLoadNV",
+          "Stride",
+          integer32Scalar,
+          cite(memory, "OpCooperativeMatrixLoadNV", strideQuote)
+        ),
         rule(
           "OpCooperativeMatrixLoadNV",
           "Column Major",

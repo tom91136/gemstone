@@ -146,7 +146,10 @@ object SPIRVRulesExtCooperativeMatrix {
         )
       ) ++
         Vector(
-          ("IdResultType", "Result Type must be a cooperative matrix type with M rows and N columns whose Use must be MatrixAccumulatorKHR."),
+          (
+            "IdResultType",
+            "Result Type must be a cooperative matrix type with M rows and N columns whose Use must be MatrixAccumulatorKHR."
+          ),
           ("A", "A is a cooperative matrix with M rows and K columns whose Use must be MatrixAKHR."),
           ("B", "B is a cooperative matrix with K rows and N columns whose Use must be MatrixBKHR."),
           ("C", "C is a cooperative matrix with M rows and N columns whose Use must be MatrixAccumulatorKHR.")
@@ -154,7 +157,8 @@ object SPIRVRulesExtCooperativeMatrix {
           rule(
             "OpCooperativeMatrixMulAddKHR",
             operand,
-            if (operand == "IdResultType") Predicate.TypeOf(Vector(matrixType)) else Predicate.ValueOf(Vector(matrixType)),
+            if (operand == "IdResultType") Predicate.TypeOf(Vector(matrixType))
+            else Predicate.ValueOf(Vector(matrixType)),
             cite(arithmetic, "OpCooperativeMatrixMulAddKHR", quote)
           )
         }
