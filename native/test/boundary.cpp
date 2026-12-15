@@ -18,6 +18,10 @@
   #include <sys/resource.h>
   #include <sys/types.h>
   #include <sys/wait.h>
+
+  #ifdef __linux__
+    #include <sys/prctl.h>
+  #endif
 #endif
 
 #ifdef GEMSTONE_CUPTI_CALLBACK_CHECK
@@ -96,6 +100,9 @@ int run(std::string_view, size_t, const Case &entry, bool outOfMemory) {
   if (child == 0) {
     const rlimit noCore{.rlim_cur = 0, .rlim_max = 0};
     setrlimit(RLIMIT_CORE, &noCore);
+  #ifdef __linux__
+    prctl(PR_SET_DUMPABLE, 0);
+  #endif
     gemstone::fault::throwBadAlloc = outOfMemory;
     const bool ok = [&] noexcept { return entry.check(outOfMemory); }();
     std::_Exit(ok ? 0 : 1);
