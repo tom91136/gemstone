@@ -1,0 +1,11 @@
+branches	sm_86
+calls	sm_86
+convert	sm_86
+floatchain	sm_86
+intchain	sm_86
+loads	sm_86
+mixed	sm_86
+mufu	sm_86
+predicated	sm_86
+shared	sm_86
+stores	sm_86
