@@ -28,7 +28,11 @@ private object ImageSemantics {
     "OpImageFetch",
     "OpImageRead",
     "OpImageWrite",
-    "OpImageTexelPointer"
+    "OpImageTexelPointer",
+    "OpUntypedImageTexelPointerEXT",
+    "OpImageBoxFilterQCOM",
+    "OpImageBlockMatchSADQCOM",
+    "OpImageBlockMatchSSDQCOM"
   )
 
   def handles(instruction: Instruction): Boolean = opcodes(instruction.opcode.raw)

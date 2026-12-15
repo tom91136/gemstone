@@ -1396,7 +1396,14 @@ private class SPIRVMachineRender(scope: Scope[Int])
       case Instruction.ImageFetch(_, d, i, c, m)             => read("fetch", d, operands(i, c) ++ modifiers(m))
       case Instruction.ImageRead(_, d, i, c, m)              => read("read", d, operands(i, c) ++ modifiers(m))
       case Instruction.ImageTexelPointer(_, d, i, c, sample) => read("texelPointer", d, operands(i, c, sample))
-      case Instruction.ImageWrite(i, c, texel, m)            =>
+      case Instruction.UntypedImageTexelPointerEXT(_, d, _, i, c, sample) =>
+        read("texelPointer", d, operands(i, c, sample))
+      case Instruction.ImageBoxFilterQCOM(_, d, t, c, b)             => read("boxFilter", d, operands(t, c, b))
+      case Instruction.ImageBlockMatchSADQCOM(_, d, t, tc, r, rc, b) =>
+        read("blockMatch", d, operands(t, tc, r, rc, b))
+      case Instruction.ImageBlockMatchSSDQCOM(_, d, t, tc, r, rc, b) =>
+        read("blockMatch", d, operands(t, tc, r, rc, b))
+      case Instruction.ImageWrite(i, c, texel, m) =>
         effect(Images, "write", operands(i, c, texel) ++ modifiers(m))
       case _ => Term.Steps.empty
     }

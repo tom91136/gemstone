@@ -206,12 +206,12 @@ class DescriptorHeapSuite extends Suite {
   }
 
   test("a non-zero sample on a single-sample image warns and uses sample zero") {
-    val memory     = RegionMemory()
-    val view       = ImageView(ImageFormat.R32ui, Vec(ImageLevel(2, 2)), 16L)
-    val texels     = memory.allocate(16L)
-    val record     = memory.allocate(view.size.toLong.unsafe[Long > 0])
-    val relocation = writeImage(memory, record, 0, view, texels)
-    val out        = memory.allocate(4L)
+    val memory                   = RegionMemory()
+    val view                     = ImageView(ImageFormat.R32ui, Vec(ImageLevel(2, 2)), 16L)
+    val texels                   = memory.allocate(16L)
+    val record                   = memory.allocate(view.size.toLong.unsafe[Long > 0])
+    val relocation               = writeImage(memory, record, 0, view, texels)
+    val out                      = memory.allocate(4L)
     def checked(strict: Boolean) =
       launch(atomicModule("%uint_1"), "atomic", memory, atomicArguments(view, record, out), Vec(relocation), strict)
     val compatible = checked(strict = false)

@@ -19,6 +19,8 @@ private[isa] trait Images {
   def fetch[T](lane: Int, operands: Any*): T
   def read[T](lane: Int, operands: Any*): T
   def texelPointer[T](lane: Int, operands: Any*): T
+  def boxFilter[T](lane: Int, operands: Any*): T
+  def blockMatch[T](lane: Int, operands: Any*): T
   def write(operands: Any*): Unit
   def vulkan(): UInt[64]
   def numeric(operands: Any*): Unit

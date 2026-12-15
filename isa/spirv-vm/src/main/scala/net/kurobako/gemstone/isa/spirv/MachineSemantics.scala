@@ -611,6 +611,48 @@ object MachineSemantics {
         image,
         4 -> "coordinate",
         5 -> "sample"
+      ),
+      form("OpUntypedImageTexelPointerEXT", Vec(1, 2, 3, 4, 5, 6))(2 -> u64, 4 -> u64, 5 -> u32x2, 6 -> u32)(
+        2 -> "result",
+        4 -> "image",
+        5 -> "coordinate",
+        6 -> "sample"
+      ),
+      form("OpImageBoxFilterQCOM", Vec(1, 2, 3, 4, 5))(2 -> f32x4, 3 -> u64, 4 -> f32x2, 5 -> f32x2)(
+        2 -> "result",
+        3 -> "texture",
+        4 -> "coordinate",
+        5 -> "boxSize"
+      ),
+      form("OpImageBlockMatchSADQCOM", Vec(1, 2, 3, 4, 5, 6, 7))(
+        2 -> f32x4,
+        3 -> u64,
+        4 -> u32x2,
+        5 -> u64,
+        6 -> u32x2,
+        7 -> u32x2
+      )(
+        2 -> "result",
+        3 -> "target",
+        4 -> "targetCoordinate",
+        5 -> "reference",
+        6 -> "referenceCoordinate",
+        7 -> "blockSize"
+      ),
+      form("OpImageBlockMatchSSDQCOM", Vec(1, 2, 3, 4, 5, 6, 7))(
+        2 -> f32x4,
+        3 -> u64,
+        4 -> u32x2,
+        5 -> u64,
+        6 -> u32x2,
+        7 -> u32x2
+      )(
+        2 -> "result",
+        3 -> "target",
+        4 -> "targetCoordinate",
+        5 -> "reference",
+        6 -> "referenceCoordinate",
+        7 -> "blockSize"
       )
     )
   }

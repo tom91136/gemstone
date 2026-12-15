@@ -213,6 +213,56 @@ private object ImageOps {
               )
             }
         }
+      case Instruction.ImageBoxFilterQCOM(resultType, dest, texture, coordinate, boxSize) =>
+        sampling { (_, memory, values) =>
+          for {
+            image  <- address(values, id(texture))
+            level  <- imageLevel(memory, image, 0)
+            centre <- floats(values, id(coordinate), "OpImageBoxFilterQCOM coordinate")
+            box    <- floats(values, id(boxSize), "OpImageBoxFilterQCOM box size")
+            _      <- Either.cond(
+              box.length == 2 && box.forall(value => value >= 0f && value <= 64f),
+              (),
+              Fault.Unsupported("OpImageBoxFilterQCOM requires a box of at most 64 texels a side")
+            )
+            unnormalised <- samplerUnnormalised(memory, image)
+            texelCentre = if (unnormalised) centre else Array(centre(0) * level.width, centre(1) * level.height)
+            averaged <- boxFilter(memory, level, texelCentre, box)
+          } yield values.update(
+            id(dest),
+            VMValue.Bits(id(resultType), components(values.program, id(resultType), averaged))
+          )
+        }
+      case Instruction.ImageBlockMatchSADQCOM(
+            resultType,
+            dest,
+            target,
+            targetCoord,
+            reference,
+            referenceCoord,
+            blockSize
+          ) =>
+        sampling { (_, memory, values) =>
+          blockMatch(execution, memory, target, targetCoord, reference, referenceCoord, blockSize, square = false)
+            .map(result =>
+              values.update(id(dest), VMValue.Bits(id(resultType), components(values.program, id(resultType), result)))
+            )
+        }
+      case Instruction.ImageBlockMatchSSDQCOM(
+            resultType,
+            dest,
+            target,
+            targetCoord,
+            reference,
+            referenceCoord,
+            blockSize
+          ) =>
+        sampling { (_, memory, values) =>
+          blockMatch(execution, memory, target, targetCoord, reference, referenceCoord, blockSize, square = true)
+            .map(result =>
+              values.update(id(dest), VMValue.Bits(id(resultType), components(values.program, id(resultType), result)))
+            )
+        }
       case Instruction.ImageWrite(image, coordinate, texel, mods) =>
         imaging { (_, memory, values) =>
           for {
@@ -294,17 +344,17 @@ private object ImageOps {
           for {
             sampleIndex <- scalar(values, id(sample))
             _           <- if (sampleIndex == 0L) Right(())
-                           else if (memory.strictMode)
-                             Left(Fault.InvalidRequest(
-                               s"OpUntypedImageTexelPointerEXT sample $sampleIndex is not valid for a single-sample image"
-                             ))
-                           else {
-                             memory.undefinedAt(
-                               execution.pc,
-                               s"OpUntypedImageTexelPointerEXT sample $sampleIndex is not valid for a single-sample image; using sample 0"
-                             )
-                             Right(())
-                           }
+            else if (memory.strictMode)
+              Left(Fault.InvalidRequest(
+                s"OpUntypedImageTexelPointerEXT sample $sampleIndex is not valid for a single-sample image"
+              ))
+            else {
+              memory.undefinedAt(
+                execution.pc,
+                s"OpUntypedImageTexelPointerEXT sample $sampleIndex is not valid for a single-sample image; using sample 0"
+              )
+              Right(())
+            }
             target <- imageTexel(memory, values, image, coordinate, Some(id(imageType)))
             _      <- Either.cond(
               target._2 == 33 || target._2 == 24,
@@ -707,6 +757,216 @@ private object ImageOps {
         // OpenCL depth images store UNORM_INT16 depths as R16 texels
         if (!values.program.vulkan && data.format == ImageDescriptor.Format.D16Unorm) ImageFormat.R16 else data.format
       )
+    }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def blockMatch(
+      execution: InvocationState,
+      memory: MemoryState,
+      target: Operand,
+      targetCoord: Operand,
+      reference: Operand,
+      referenceCoord: Operand,
+      blockSize: Operand,
+      square: Boolean
+  ): AddressSpace.ReadResult[Array[Double]] = {
+    val values = execution.values
+    val label  = if (square) "OpImageBlockMatchSSDQCOM" else "OpImageBlockMatchSADQCOM"
+    for {
+      targetImage    <- address(values, id(target))
+      referenceImage <- address(values, id(reference))
+      targetLevel    <- imageLevel(memory, targetImage, 0)
+      referenceLevel <- imageLevel(memory, referenceImage, 0)
+      targetAt       <- bits(values, id(targetCoord))
+      referenceAt    <- bits(values, id(referenceCoord))
+      block          <- bits(values, id(blockSize))
+      _              <- Either.cond(
+        targetAt.length == 2 && referenceAt.length == 2 && block.length == 2,
+        (),
+        Fault.InvalidRequest("block match needs two-component coordinates and block size")
+      )
+      _ <- Either.cond(
+        block(0) <= 64L && block(1) <= 64L,
+        (),
+        Fault.Unsupported("block match supports a block of at most 64 by 64 texels")
+      )
+      result <-
+        if (block(0) > 0L && block(1) > 0L)
+          compareBlock(
+            memory,
+            execution.pc,
+            label,
+            targetLevel,
+            targetAt,
+            referenceLevel,
+            referenceAt,
+            block,
+            square
+          )
+        else if (memory.strictMode)
+          Left(Fault.InvalidRequest(s"$label block size (${block(0)}, ${block(1)}) is not positive"))
+        else {
+          memory.undefinedAt(
+            execution.pc,
+            s"$label block size (${block(0)}, ${block(1)}) is not positive; using a zero result"
+          )
+          Right(Array(0.0, 0.0, 0.0, 0.0))
+        }
+    } yield result
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def compareBlock(
+      memory: MemoryState,
+      position: Int,
+      label: String,
+      target: ImageLevel,
+      targetAt: Array[Long],
+      reference: ImageLevel,
+      referenceAt: Array[Long],
+      block: Array[Long],
+      square: Boolean
+  ): AddressSpace.ReadResult[Array[Double]] = {
+    def clamp(value: Long, extent: Long): Long = Math.max(0L, Math.min(extent - 1L, value))
+    val sum                                    = Array(0.0, 0.0, 0.0, 0.0)
+    var failure                                = Option.empty[Fault]
+    var y                                      = 0L
+    while (y < block(1) && failure.isEmpty) {
+      var x = 0L
+      while (x < block(0) && failure.isEmpty) {
+        val targetRead = sampleTexel(
+          memory,
+          target.pixels,
+          target.format,
+          target.stride,
+          clamp(targetAt(0) + x, target.width),
+          clamp(targetAt(1) + y, target.height)
+        )
+        targetRead match {
+          case Left(fault: Fault) => failure = Some(fault)
+          case Left(pending)      => failure = Some(Fault.InvalidRequest(s"image read did not complete: $pending"))
+          case Right(targetTexel) =>
+            val referenceX = referenceAt(0) + x
+            val referenceY = referenceAt(1) + y
+            val inside     =
+              referenceX >= 0L && referenceX < reference.width && referenceY >= 0L && referenceY < reference.height
+            if (!inside && memory.strictMode)
+              failure = Some(
+                Fault.InvalidRequest(
+                  s"$label reference texel ($referenceX, $referenceY) is outside the reference image"
+                )
+              )
+            else {
+              if (!inside)
+                memory.undefinedAt(
+                  position,
+                  s"$label reference texel ($referenceX, $referenceY) is outside the reference image; using the clamped texel"
+                )
+              sampleTexel(
+                memory,
+                reference.pixels,
+                reference.format,
+                reference.stride,
+                clamp(referenceX, reference.width),
+                clamp(referenceY, reference.height)
+              ) match {
+                case Left(fault: Fault) => failure = Some(fault)
+                case Left(pending) => failure = Some(Fault.InvalidRequest(s"image read did not complete: $pending"))
+                case Right(referenceTexel) =>
+                  var lane = 0
+                  while (lane < sum.length) {
+                    val difference = referenceTexel(lane) - targetTexel(lane)
+                    sum(lane) += (if (square) difference * difference else Math.abs(difference))
+                    lane += 1
+                  }
+              }
+            }
+        }
+        x += 1
+      }
+      y += 1
+    }
+    failure.toLeft(sum)
+  }
+
+  private def samplerUnnormalised(memory: MemoryState, image: Pointer): AddressSpace.ReadResult[Boolean] =
+    image.sampler match {
+      case Some(sampler) =>
+        memory.descriptor(sampler, ImageDescriptor.SamplerWord.Unnormalized * 4L, 4).map(_ != 0L)
+      case None => Right(true)
+    }
+
+  private def floats(values: InvocationValues, operand: Int, label: String): Either[Fault, Array[Float]] =
+    bits(values, operand).flatMap { lanes =>
+      if (lanes.length <= 4) Right(lanes.map(word => java.lang.Float.intBitsToFloat(word.toInt)))
+      else Left(Fault.InvalidRequest(s"$label has ${lanes.length} components"))
+    }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def boxFilter(
+      memory: MemoryState,
+      level: ImageLevel,
+      centre: Array[Float],
+      box: Array[Float]
+  ): AddressSpace.ReadResult[Array[Double]] =
+    if (centre.length != 2 || box.length != 2)
+      Left(Fault.InvalidRequest("OpImageBoxFilterQCOM needs a two-component coordinate and box size"))
+    else {
+      val left    = centre(0).toDouble - box(0) / 2.0
+      val right   = centre(0).toDouble + box(0) / 2.0
+      val bottom  = centre(1).toDouble - box(1) / 2.0
+      val top     = centre(1).toDouble + box(1) / 2.0
+      val total   = (right - left) * (top - bottom)
+      var sum     = Array(0.0, 0.0, 0.0, 0.0)
+      var weight  = 0.0
+      var failure = Option.empty[Fault]
+      var y       = Math.floor(bottom).toLong
+      while (y < Math.ceil(top).toLong && failure.isEmpty) {
+        val overlapY = Math.min(y + 1.0, top) - Math.max(y.toDouble, bottom)
+        var x        = Math.floor(left).toLong
+        while (x < Math.ceil(right).toLong && failure.isEmpty) {
+          val overlapX = Math.min(x + 1.0, right) - Math.max(x.toDouble, left)
+          val area     = overlapX * overlapY
+          if (area > 0.0)
+            sampleTexel(
+              memory,
+              level.pixels,
+              level.format,
+              level.stride,
+              Math.max(0L, Math.min(level.width - 1, x)),
+              Math.max(0L, Math.min(level.height - 1, y))
+            ) match {
+              case Left(fault: Fault) => failure = Some(fault)
+              case Left(pending)      => failure = Some(Fault.InvalidRequest(s"image read did not complete: $pending"))
+              case Right(texel)       =>
+                var lane = 0
+                while (lane < sum.length) {
+                  sum(lane) += texel(lane) * area
+                  lane += 1
+                }
+                weight += area
+            }
+          x += 1
+        }
+        y += 1
+      }
+      failure match {
+        case Some(fault) => Left(fault)
+        case None        => Right(sum.map(value => if (weight > 0.0 && total > 0.0) value / total else value))
+      }
+    }
+
+  private def components(program: VMProgram, typeId: Int, values: Array[Double]): Array[Long] =
+    program.floatingShape(typeId) match {
+      case Some((16, count)) => values.take(count).map(value => IEEE754.fromDouble(value, 16))
+      case Some((32, count)) =>
+        values.take(count).map(value => IEEE754.floatToBinary32(value.toFloat).raw & 0xffffffffL)
+      case Some((64, count)) => values.take(count).map(java.lang.Double.doubleToRawLongBits)
+      case _                 => program.integerShape(typeId) match {
+          case Some((width, count)) =>
+            values.take(count).map(value => if (width >= 64) value.toLong else value.toLong & ((1L << width) - 1L))
+          case None => Array.empty[Long]
+        }
     }
 
   // Sampler ABI: min/mag filters, U/V address modes, unnormalized, compare enable/op,
