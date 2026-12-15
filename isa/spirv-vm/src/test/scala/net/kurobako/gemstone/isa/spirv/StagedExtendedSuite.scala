@@ -620,16 +620,20 @@ class StagedExtendedSuite extends Suite {
               exponentWidth
             )(OperandIds.none)(fail("no power")).asBinary.tupled,
             { (raw, exponentRaw) =>
-              val value     = toDouble(width, raw)
-              val n         = signExtend(exponentRaw, exponentWidth).toInt
-              val negative  = (raw & (1L << (width - 1))) != 0L
+              val value                           = toDouble(width, raw)
+              val n                               = signExtend(exponentRaw, exponentWidth).toInt
+              val negative                        = (raw & (1L << (width - 1))) != 0L
+              def root(magnitude: Double): Double =
+                if (n == 3) Math.cbrt(magnitude)
+                else if (n == -3) 1.0 / Math.cbrt(magnitude)
+                else Math.pow(magnitude, 1.0 / n.toDouble)
               val evaluated =
                 if (opcode == OpenCL.Pown) Math.pow(value, n.toDouble)
                 else if (n == 0) Double.NaN
                 else if (value == 0.0 && negative && (n & 1) != 0) { if (n < 0) Double.NegativeInfinity else -0.0 }
-                else if (value < 0.0 && (n & 1) != 0) -Math.pow(-value, 1.0 / n.toDouble)
+                else if (value < 0.0 && (n & 1) != 0) -root(-value)
                 else if (value < 0.0) Double.NaN
-                else Math.pow(value, 1.0 / n.toDouble)
+                else root(value)
               fromDouble(width, evaluated)
             },
             same(width)
@@ -942,5 +946,12 @@ class StagedExtendedSuite extends Suite {
     val pow = openCLBinary(OpenCL.Pow, 64)
     assertEquals(pow(0x3ff0000000000000L, 0x7ff8000000000000L), 0x3ff0000000000000L, "pow(1, NaN)")
     assertEquals(pow(0xbff0000000000000L, 0x7ff0000000000000L), 0x3ff0000000000000L, "pow(-1, +inf)")
+  }
+
+  test("OpenCL rootn of an odd power is the correctly rounded root") {
+    val rootn = OpenCLSemantics
+      .integerPower(Execute, Closures, OpenCL.Rootn, 64, 32)(OperandIds.none)(fail("no power"))
+      .asBinary
+    assertEquals(rootn(0xffefffffffffffffL, 3L), 0xd54428a2f98d728bL, "rootn(-max, 3)")
   }
 }

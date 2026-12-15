@@ -94,8 +94,13 @@ object DoubleMath {
     if (n == 0) Double.NaN
     else if (value == 0.0 && IEEE754.doubleToBinary64(value) < 0L && (n & 1) != 0) {
       if (n < 0) Double.NegativeInfinity else -0.0
-    } else if (value < 0.0 && (n & 1) != 0) -Math.pow(-value, 1.0 / n.toDouble)
+    } else if (value < 0.0 && (n & 1) != 0) -root(-value, n)
     else if (value < 0.0) Double.NaN
+    else root(value, n)
+
+  private def root(value: Double, n: Int): Double =
+    if (n == 3) Math.cbrt(value)
+    else if (n == -3) 1.0 / Math.cbrt(value)
     else Math.pow(value, 1.0 / n.toDouble)
 
   /** The unbiased exponent of a finite non-zero value, subnormals included. */
