@@ -79,7 +79,7 @@ class NativeBoundarySuite extends Suite {
     )
     assert(
       files("gemstone_cuda_boundaries.cpp").contains(
-        "decltype(gemstone_boundary_cuSecond) gemstone_boundary_cuPlain __attribute__((alias(\"cuSecond\")));"
+        "GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuSecond, gemstone_boundary_cuPlain, cuPlain, cuSecond);"
       ),
       files("gemstone_cuda_boundaries.cpp")
     )

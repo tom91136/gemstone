@@ -314,7 +314,7 @@ class GenerateNativeBindingsSuite extends Suite {
           "CUresult gemstone_boundary_cuCallback(void (*p0)(int), int p1) noexcept {",
           "try { cuNotify(p0); } catch (...) { gemstone::boundary::unreportable(); }",
           "try { return cuCount(); } catch (...) { gemstone::boundary::unreportable(); }",
-          "decltype(gemstone_boundary_cuDone) gemstone_boundary_cuAlias __attribute__((alias(\"cuDone\")));"
+          "GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuDone, gemstone_boundary_cuAlias, cuAlias, cuDone);"
         )
       ) assert(source.contains(expected), source)
       assertEquals(
