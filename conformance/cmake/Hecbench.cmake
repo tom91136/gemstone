@@ -573,6 +573,7 @@ function(hecbench_nested_configure_arguments source build model arch cxxopts fmt
   set(c_flags "-O3")
   set(cxx_flags "-O3")
   set(device_flags "-O3")
+  set(linker_flags)
   if(NOT "$ENV{CONFORMANCE_SYSROOT}" STREQUAL "")
     include("${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Sysroot.cmake")
     if(CONFORMANCE_HECBENCH_HOST_COMPILER_GCC)
@@ -582,6 +583,7 @@ function(hecbench_nested_configure_arguments source build model arch cxxopts fmt
     endif()
     string(APPEND c_flags " ${host_flags}")
     string(APPEND cxx_flags " ${host_flags}")
+    set(linker_flags "-DCMAKE_EXE_LINKER_FLAGS=-lpthread")
     if(model STREQUAL "cuda")
       conformance_sysroot_nvcc_flags(nvcc_flags "$ENV{CONFORMANCE_SYSROOT}")
       string(APPEND device_flags " ${nvcc_flags}")
@@ -631,6 +633,7 @@ function(hecbench_nested_configure_arguments source build model arch cxxopts fmt
     -DHECBENCH_ENABLE_TESTING=OFF
     "-DFETCHCONTENT_SOURCE_DIR_CXXOPTS=${cxxopts}"
     "-DFETCHCONTENT_SOURCE_DIR_FMT=${fmt}"
+    "${linker_flags}"
     "${flag_arguments}")
   set(${output} "${arguments}" PARENT_SCOPE)
 endfunction()
