@@ -19,6 +19,10 @@ set_target_properties(gemstone_levelzero PROPERTIES
   CXX_VISIBILITY_PRESET hidden
   VISIBILITY_INLINES_HIDDEN YES
 )
+gemstone_shim_output_name(gemstone_levelzero levelzero)
+if(WIN32)
+  target_compile_definitions(gemstone_levelzero PRIVATE ZE_DLLEXPORT= ZE_APIEXPORT=)
+endif()
 
 if(APPLE)
   set(gemstone_test_rpath "@loader_path")
