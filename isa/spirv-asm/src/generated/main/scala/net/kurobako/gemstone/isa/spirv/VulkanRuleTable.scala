@@ -1435,6 +1435,12 @@ object VulkanRuleTable {
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-08720: \"If the Storage Class is TileImageEXT, then it must only be used in the fragment execution model\""
     ),
     VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-08724",
+      VulkanPredicate.StorageClassImageDim(StorageClass.TileImageEXT.toLong, Dim.TileImageDataEXT.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-08724: \"The TileImageEXT Storage Class must only be used for declaring tile image variables\""
+    ),
+    VulkanCheck.VulkanRule(
       "VUID-StandaloneSpirv-TileShadingQCOM-10686",
       VulkanPredicate.CapabilityStageOnly(
         Capability.TileShadingQCOM.toLong,

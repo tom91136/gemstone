@@ -2734,15 +2734,15 @@ class VulkanRuleSuite extends Suite {
        |OpReturn
        |OpFunctionEnd""".stripMargin
 
-  private def tileImage(model: String): String =
+  private def tileImage(model: String, dim: String = "TileImageDataEXT"): String =
     tileStage(
       model,
       localSize = "",
       modes = if (model == "Fragment") "OpExecutionMode %main OriginUpperLeft" else "",
-      types = """|%float = OpTypeFloat 32
-                 |%img = OpTypeImage %float 2D 0 0 0 1 Rgba32f
-                 |%ptr = OpTypePointer TileImageEXT %img
-                 |%var = OpVariable %ptr TileImageEXT""".stripMargin,
+      types = s"""|%float = OpTypeFloat 32
+                  |%img = OpTypeImage %float $dim 0 0 0 1 Rgba32f
+                  |%ptr = OpTypePointer TileImageEXT %img
+                  |%var = OpVariable %ptr TileImageEXT""".stripMargin,
       interface = " %var"
     )
 
@@ -3795,6 +3795,12 @@ class VulkanRuleSuite extends Suite {
       graphicsEnvironment
     ),
     Broken(
+      "a TileImageEXT variable without TileImageDataEXT breaks 08724",
+      tileImage("Fragment", dim = "2D"),
+      Vector("VUID-StandaloneSpirv-None-08724"),
+      graphicsEnvironment
+    ),
+    Broken(
       "TileShadingQCOM in the vertex stage breaks 10686",
       tileCapabilityVertex,
       Vector("VUID-StandaloneSpirv-TileShadingQCOM-10686"),
@@ -4545,6 +4551,12 @@ class VulkanRuleSuite extends Suite {
     accepted(
       "VUID-StandaloneSpirv-None-08720",
       "TileImageEXT in fragment is accepted",
+      tileImage("Fragment"),
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-None-08724",
+      "a TileImageDataEXT tile image is accepted",
       tileImage("Fragment"),
       graphicsEnvironment
     ),

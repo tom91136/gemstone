@@ -969,6 +969,11 @@ object VulkanEnvironmentRules {
       "If the Storage Class is TileImageEXT, then it must only be used in the fragment execution model"
     ),
     rule(
+      "VUID-StandaloneSpirv-None-08724",
+      Predicate.StorageClassImageDim("TileImageEXT", "TileImageDataEXT"),
+      "The TileImageEXT Storage Class must only be used for declaring tile image variables"
+    ),
+    rule(
       "VUID-StandaloneSpirv-TileShadingQCOM-10686",
       Predicate.CapabilityStageOnly("TileShadingQCOM", Vector("GLCompute", "Fragment")),
       "TileShadingQCOM capability must not be enabled in any stage other than compute or fragment"
