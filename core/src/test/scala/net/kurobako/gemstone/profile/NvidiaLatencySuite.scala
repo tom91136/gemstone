@@ -212,12 +212,18 @@ class NvidiaLatencySuite extends Suite {
       Flo         -> 17.0,
       Popc        -> 17.0,
       ShflDown    -> 24.0,
-      LdgConstant -> 31.0
+      LdgConstant -> 31.0,
+      Mufu        -> 17.0,
+      Shfl        -> 24.0,
+      Dsetp       -> 55.0,
+      Fchk        -> 26.0,
+      F2f         -> 43.0,
+      Lds32       -> 23.0,
+      Fma64       -> 55.0
     )
     values.foreach((producer, value) =>
       assertEquals(NvidiaLatency.measured(86, producer), Some(Architecture.Sourced(value, probedSm86)))
     )
-    assertEquals(NvidiaLatency.measured(86, Mufu), None)
   }
 
   test("probed latencies exist for the probed architectures only") {

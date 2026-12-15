@@ -26,7 +26,23 @@ object Sm86LatencyBuild {
     "flo"          -> "FLO.U32 R10, R10",
     "popc"         -> "POPC R10, R10",
     "shfl_down"    -> "SHFL.DOWN PT, R10, R10, RZ, 0x1f",
-    "ldg_constant" -> "LDG.E.CONSTANT R10, [R2.64]"
+    "ldg_constant" -> "LDG.E.CONSTANT R10, [R2.64]",
+    "mufu_ex2"     -> "MUFU.EX2 R10, R10",
+    "mufu_sqrt"    -> "MUFU.SQRT R10, R10",
+    "mufu_rsq"     -> "MUFU.RSQ R10, R10",
+    "mufu_lg2"     -> "MUFU.LG2 R10, R10",
+    "mufu_sin"     -> "MUFU.SIN R10, R10",
+    "shfl_idx"     -> "SHFL.IDX PT, R10, R10, RZ, 0x1f",
+    "shfl_up"      -> "SHFL.UP PT, R10, R10, RZ, 0x1f",
+    "shfl_bfly"    -> "SHFL.BFLY PT, R10, R10, RZ, 0x1f",
+    "f2f_f64_f32"  -> "F2F.F64.F32 R10, R10",
+    "f2f_f32_f16"  -> "F2F.F32.F16 R10, R10",
+    "dfma"         -> "DFMA R10, R10, R10, R10",
+    "dsetp"        -> "DSETP.GEU.AND P0, PT, R10, R10, PT",
+    "fchk"         -> "FCHK P0, R10, R10",
+    "lds"          -> "LDS R10, [R10+0x4]",
+    "mov_const"    -> "MOV R10, c[0x0][0x160]\nIMAD R10, R10, 0x1, RZ",
+    "mov_chain"    -> "MOV R10, RZ\nIMAD R10, R10, 0x1, RZ"
   )
 
   private val repeats = Seq(8, 16)
@@ -45,6 +61,8 @@ object Sm86LatencyBuild {
         |MOV R10, c[0x0][0x168]
         |MOV R11, c[0x0][0x16c]
         |MOV R12, RZ
+        |MOV R10, RZ
+        |STS [R12+0x4], RZ
         |S2R R7, SR_CLOCKLO
         |.L_loop:
         |$body

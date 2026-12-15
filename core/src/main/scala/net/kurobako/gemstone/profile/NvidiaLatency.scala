@@ -257,7 +257,14 @@ object NvidiaLatency {
     Flo         -> Architecture.Sourced(17.00, probedSm86),
     Popc        -> Architecture.Sourced(17.00, probedSm86),
     ShflDown    -> Architecture.Sourced(24.00, probedSm86),
-    LdgConstant -> Architecture.Sourced(31.00, probedSm86)
+    LdgConstant -> Architecture.Sourced(31.00, probedSm86),
+    Mufu        -> Architecture.Sourced(17.00, probedSm86),
+    Shfl        -> Architecture.Sourced(24.00, probedSm86),
+    Dsetp       -> Architecture.Sourced(55.00, probedSm86),
+    Fchk        -> Architecture.Sourced(26.00, probedSm86),
+    F2f         -> Architecture.Sourced(43.00, probedSm86),
+    Lds32       -> Architecture.Sourced(23.00, probedSm86),
+    Fma64       -> Architecture.Sourced(55.00, probedSm86)
   )
 
   def measured(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
