@@ -1298,8 +1298,8 @@ private[isa] object MachineSemantics {
   }
 
   /** The cell of register `register` of the thread `lane` of a warp that moves `movement` at `address`: `body` over its
-    * lane, its column and its last column, once the cell lies in the lanes of the warp's partition and in the tensor
-    * memory.
+    * lane, its column and its last column, once the columns lie in tensor memory. The lane of the address is relative
+    * to the executing warp's quarter of tensor memory.
     */
   private inline def tensorCell[V, L, D, C, F[_]](
       inline algebra: Algebra[V],
@@ -1307,9 +1307,13 @@ private[isa] object MachineSemantics {
   )(movement: Tcgen05.Movement, register: Int, lane: L, address: V)(inline body: (V, V, V) => F[Unit]): F[Unit] = {
     val thread = machine.laneIndex(lane)
     val low    = algebra.literal(TensorMemoryLayout.code(movement, register, half = 0))
-    val row    = machine.compute(TensorMemoryLayout.CellLane, low, address, thread)
-    val first  = machine.compute(TensorMemoryLayout.CellColumn, low, address, thread)
-    val last   =
+    val row    = machine.compute(
+      TensorMemoryLayout.WarpLane,
+      machine.compute(TensorMemoryLayout.CellLane, low, address, thread),
+      machine.unitIndex(lane)
+    )
+    val first = machine.compute(TensorMemoryLayout.CellColumn, low, address, thread)
+    val last  =
       if (movement.packed)
         machine.compute(
           TensorMemoryLayout.CellColumn,
@@ -1318,26 +1322,14 @@ private[isa] object MachineSemantics {
           thread
         )
       else first
-    val columns   = algebra.literal(TensorMemory.Columns.toLong)
-    val partition = algebra.and(machine.unitIndex(lane), algebra.literal(3L))
-    machine.require(
-      algebra.equal(algebra.shiftRightLogical(row, algebra.literal(5L)), partition),
-      "tensor memory lane"
-    )(
-      Fault.Backend(
-        s"warp ${machine.unitIndex(lane)} cannot reach tensor memory lane $row, outside lanes " +
-          s"${algebra.multiply(partition, algebra.literal(32L))} to " +
-          s"${algebra.add(algebra.multiply(partition, algebra.literal(32L)), algebra.literal(31L))}"
-      )
+    val columns = algebra.literal(TensorMemory.Columns.toLong)
+    machine.require(algebra.lessThan(first, columns, signed = false), "tensor memory column")(
+      Fault.Backend(s"tensor memory column $first is out of range")
     ) {
-      machine.require(algebra.lessThan(first, columns, signed = false), "tensor memory column")(
-        Fault.Backend(s"tensor memory column $first is out of range")
-      ) {
-        machine.require(
-          if (movement.packed) algebra.lessThan(last, columns, signed = false) else algebra.literal(1L),
-          "tensor memory column"
-        )(Fault.Backend(s"tensor memory column $last is out of range"))(body(row, first, last))
-      }
+      machine.require(
+        if (movement.packed) algebra.lessThan(last, columns, signed = false) else algebra.literal(1L),
+        "tensor memory column"
+      )(Fault.Backend(s"tensor memory column $last is out of range"))(body(row, first, last))
     }
   }
 

@@ -36,6 +36,8 @@ private[isa] object TensorMemoryLayout {
   private def includedOf(code: Long, thread: Long): Long =
     flag(Threads.fromOrdinal(((code >>> 5) & 3L).toInt).includes(thread.toInt))
 
+  private def warpLaneOf(row: Long, warp: Long): Long = 32 * (warp & 3L) + (row & 31L)
+
   private def cellLaneOf(code: Long, address: Long, thread: Long): Long =
     TensorMemory.lane(from(code, address, thread.toInt)) + shape(code).lane(thread.toInt, register(code))
 
@@ -112,6 +114,8 @@ private[isa] object TensorMemoryLayout {
     Primitive("net.kurobako.gemstone.isa.nvidia.TensorMemoryLayout.included", includedOf(_, _))
   val CellLane: Primitive[Primitive.Ternary] =
     Primitive("net.kurobako.gemstone.isa.nvidia.TensorMemoryLayout.cellLane", cellLaneOf(_, _, _))
+  val WarpLane: Primitive[Primitive.Binary] =
+    Primitive("net.kurobako.gemstone.isa.nvidia.TensorMemoryLayout.warpLane", warpLaneOf(_, _))
   val CellColumn: Primitive[Primitive.Ternary] =
     Primitive("net.kurobako.gemstone.isa.nvidia.TensorMemoryLayout.cellColumn", cellColumnOf(_, _, _))
   val Combined: Primitive[Primitive.Ternary] =
@@ -138,6 +142,9 @@ private[isa] object TensorMemoryLayout {
 
   def cellLane(code: UInt[64], address: UInt[64], thread: UInt[64]): UInt[64] =
     fromRaw[UInt[64]](cellLaneOf(toRaw(code), toRaw(address), toRaw(thread)))
+
+  def warpLane(row: UInt[64], warp: UInt[64]): UInt[64] =
+    fromRaw[UInt[64]](warpLaneOf(toRaw(row), toRaw(warp)))
 
   def cellColumn(code: UInt[64], address: UInt[64], thread: UInt[64]): UInt[64] =
     fromRaw[UInt[64]](cellColumnOf(toRaw(code), toRaw(address), toRaw(thread)))

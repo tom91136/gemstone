@@ -1515,12 +1515,10 @@ class MachineSemanticsSuite extends Suite {
         |  machine.require(lanes.converged(), "warp convergence")
         |  val v0 = lanes.gather(src)
         |  val v1 = cluster.at(cluster.ctaRank())
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  val v2 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()))
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
+        |  val v2 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()))
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  val v3 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()))
+        |  val v3 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()))
         |  (
         |    d0 = v2,
         |    d1 = v3
@@ -1544,13 +1542,11 @@ class MachineSemanticsSuite extends Suite {
         |  machine.require(lanes.converged(), "warp convergence")
         |  val v0 = lanes.gather(src)
         |  val v1 = cluster.at(cluster.ctaRank())
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  val v2 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()))
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
+        |  val v2 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()))
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  val v3 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()))
-        |  val v4 = TensorMemoryLayout.combined(UInt[64](22), cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index())), cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index())))
+        |  val v3 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()))
+        |  val v4 = TensorMemoryLayout.combined(UInt[64](22), cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index())), cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index())))
         |  (
         |    d0 = v2,
         |    d1 = v3,
@@ -1571,15 +1567,13 @@ class MachineSemanticsSuite extends Suite {
         |  machine.require(lanes.converged(), "warp convergence")
         |  val v0 = lanes.gather(src)
         |  val v1 = cluster.at(cluster.ctaRank())
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  val v2 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
+        |  val v2 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  val v3 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)
-        |  val v4 = TensorMemoryLayout.combined(UInt[64](1), (cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)).to[UInt[64]], (cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)).to[UInt[64]])
+        |  val v3 = cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)
+        |  val v4 = TensorMemoryLayout.combined(UInt[64](1), (cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)).to[UInt[64]], (cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] | (cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index())).to[UInt[16]].to[UInt[64]] << 16)).to[UInt[64]])
         |  (
         |    d0 = v2,
         |    d1 = v3,
@@ -1606,12 +1600,11 @@ class MachineSemanticsSuite extends Suite {
         |  val v0 = lanes.gather(src)
         |  val v1 = cluster.at(cluster.ctaRank())
         |  if (TensorMemoryLayout.included(UInt[64](0x1000000024L), lanes.index()) != UInt[64](0)) {
-        |    machine.require((TensorMemoryLayout.cellLane(UInt[64](0x1000000024L), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
         |    machine.require(TensorMemoryLayout.cellColumn(UInt[64](0x1000000024L), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
         |  }
         |  val v2 = lanes.index()
         |  val v3 = lanes.peer(v0, UInt[64](0))
-        |  (d0 = if (TensorMemoryLayout.included(UInt[64](0x1000000024L), v2) != UInt[64](0)) cluster.tensorMemoryCell(v1, TensorMemoryLayout.cellLane(UInt[64](0x1000000024L), v3, v2), TensorMemoryLayout.cellColumn(UInt[64](0x1000000024L), v3, v2)) else d0)
+        |  (d0 = if (TensorMemoryLayout.included(UInt[64](0x1000000024L), v2) != UInt[64](0)) cluster.tensorMemoryCell(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](0x1000000024L), v3, v2), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](0x1000000024L), v3, v2)) else d0)
         |}""".stripMargin
     )
   }
@@ -1626,12 +1619,10 @@ class MachineSemanticsSuite extends Suite {
         |  machine.require(lanes.converged(), "warp convergence")
         |  val v0 = lanes.gather(src)
         |  val v1 = cluster.at(cluster.ctaRank())
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  cluster.storeTensorMemory(v1, TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), d0)
-        |  machine.require((TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
+        |  cluster.storeTensorMemory(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](0), lanes.peer(v0, UInt[64](0)), lanes.index()), d0)
         |  machine.require(TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |  cluster.storeTensorMemory(v1, TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), d1)
+        |  cluster.storeTensorMemory(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](256), lanes.peer(v0, UInt[64](0)), lanes.index()), d1)
         |  ()
         |}""".stripMargin
     )
@@ -1649,16 +1640,14 @@ class MachineSemanticsSuite extends Suite {
         |  val v0 = lanes.gather(src)
         |  if (p) {
         |    val v1 = cluster.at(cluster.ctaRank())
-        |    machine.require((TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
         |    machine.require(TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
         |    machine.require(TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), d0.to[UInt[16]].to[UInt[64]])
-        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index()), (d0 >> 16).to[UInt[16]].to[UInt[64]])
-        |    machine.require((TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()) >> 5) == units.unitIndex().to[UInt[2]].to[UInt[64]], "tensor memory lane")
+        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), d0.to[UInt[16]].to[UInt[64]])
+        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](9), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](25), lanes.peer(v0, UInt[64](0)), lanes.index()), (d0 >> 16).to[UInt[16]].to[UInt[64]])
         |    machine.require(TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
         |    machine.require(TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index()) < 512, "tensor memory column")
-        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), d1.to[UInt[16]].to[UInt[64]])
-        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index()), (d1 >> 16).to[UInt[16]].to[UInt[64]])
+        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), d1.to[UInt[16]].to[UInt[64]])
+        |    cluster.storeTensorMemory(v1, TensorMemoryLayout.warpLane(TensorMemoryLayout.cellLane(UInt[64](265), lanes.peer(v0, UInt[64](0)), lanes.index()), units.unitIndex()), TensorMemoryLayout.cellColumn(UInt[64](281), lanes.peer(v0, UInt[64](0)), lanes.index()), (d1 >> 16).to[UInt[16]].to[UInt[64]])
         |  }
         |  ()
         |}""".stripMargin
