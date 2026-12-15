@@ -449,6 +449,8 @@ TEST_CASE("OpenCL facade launch and memory smoke test", "[opencl]") {
            "__kernel void load3(__global char *source, __global char *dest) { dest[0] = vload3(0, source).z; }",
            "__kernel void store3(__global char2 *source, __global char *dest) { "
            "char3 value = (char3)(0); value.s2 = source[0].y; vstore3(value, 0, dest); }",
+           "__kernel void load3_offset(__global char *source, __global char2 *other, __global char *dest) { "
+           "size_t i = get_global_id(0); char3 value = vload3(0, source + 3 * i); dest[i] = value.x + other[0].x; }",
        }) {
     cl_program vectorBuiltinProgram = clCreateProgramWithSource(context, 1, &vectorBuiltinSource, nullptr, &error);
     REQUIRE((vectorBuiltinProgram && error == CL_SUCCESS));

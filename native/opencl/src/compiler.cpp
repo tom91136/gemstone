@@ -269,17 +269,22 @@ std::vector<std::string> vectorBuiltinPointers(std::string_view source) {
   forEachVectorBuiltin(source, [&](size_t open, size_t close, bool balanced) {
     if (!balanced) return false;
     const size_t comma = source.rfind(',', close - 1);
-    if (comma != std::string_view::npos && comma > open) {
-      size_t begin = comma + 1;
-      size_t end = close - 1;
-      while (begin < end && std::isspace(static_cast<unsigned char>(source[begin])))
-        ++begin;
-      while (end > begin && std::isspace(static_cast<unsigned char>(source[end - 1])))
-        --end;
-      if (begin < end && (std::isalpha(static_cast<unsigned char>(source[begin])) || source[begin] == '_')
-          && (source.substr(begin + 1, end - begin - 1)
-              ^ forall([](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; })))
-        result.emplace_back(source.substr(begin, end - begin));
+    if (comma == std::string_view::npos || comma <= open) return true;
+    size_t begin = comma + 1;
+    size_t end = close - 1;
+    while (begin < end && std::isspace(static_cast<unsigned char>(source[begin])))
+      ++begin;
+    while (end > begin && std::isspace(static_cast<unsigned char>(source[end - 1])))
+      --end;
+    for (size_t cursor = begin; cursor < end;) {
+      if (!std::isalpha(static_cast<unsigned char>(source[cursor])) && source[cursor] != '_') {
+        ++cursor;
+        continue;
+      }
+      const size_t start = cursor++;
+      while (cursor < end && (std::isalnum(static_cast<unsigned char>(source[cursor])) || source[cursor] == '_'))
+        ++cursor;
+      result.emplace_back(source.substr(start, cursor - start));
     }
     return true;
   });
