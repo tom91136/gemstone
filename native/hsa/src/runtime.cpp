@@ -1238,7 +1238,7 @@ extern "C" hsa_status_t hsa_agent_get_info(hsa_agent_t agent, hsa_agent_info_t a
   const bool gpu = validGpu(agent);
   const uint32_t ordinal = handleOrdinal(agent.handle);
   const auto device = gemstone::amd_device::preset();
-  const auto pci = device ? device->pci : std::nullopt;
+  const gemstone::PciIdentity *pci = device && device->pci ? &*device->pci : nullptr;
   switch (static_cast<int>(attribute)) {
     // Software agents have no physical PCI identity, HDP registers, or device and VRAM clocks. ROCclr queries these
     // properties during discovery even when it does not use them.

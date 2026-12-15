@@ -597,7 +597,7 @@ extern "C" HSAKMT_STATUS hsaKmtGetNodeProperties(HSAuint32 node, HsaNodeProperti
   properties->EngineId.ui32.Major = version.major;
   properties->EngineId.ui32.Minor = version.minor;
   const auto device = gemstone::amd_device::preset();
-  const auto pci = device ? device->pci : std::nullopt;
+  const gemstone::PciIdentity *pci = device && device->pci ? &*device->pci : nullptr;
   properties->VendorId = gemstone::amd_device::vendorId();
   properties->DeviceId = pci ? pci->deviceId : 0;
   properties->LocalMemSize = AvailableMemory;

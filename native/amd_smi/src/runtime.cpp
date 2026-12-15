@@ -149,7 +149,7 @@ amdsmi_status_t amdsmi_get_gpu_asic_info(amdsmi_processor_handle processorHandle
   const auto target = gemstone::amd_device::targetArch();
   const auto name = gemstone::amd_device::name(target);
   const auto device = gemstone::amd_device::preset();
-  const auto pci = device ? device->pci : std::nullopt;
+  const gemstone::PciIdentity *pci = device && device->pci ? &*device->pci : nullptr;
   const uint32_t ordinal = toOrdinal(processorHandle);
   std::memset(info, 0, sizeof(*info));
   std::snprintf(info->market_name, sizeof(info->market_name), "%s", name.c_str());

@@ -77,21 +77,21 @@ rsmi_status_t rsmi_dev_vendor_id_get(uint32_t dvInd, uint16_t *id) {
 
 rsmi_status_t rsmi_dev_subsystem_id_get(uint32_t dvInd, uint16_t *id) {
   const auto pci = pciIdentity();
-  const auto subsystem = pci ? pci->subsystemId : std::nullopt;
-  if (!id) return subsystem ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
+  const bool hasSubsystem = pci && pci->subsystemId;
+  if (!id) return hasSubsystem ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  if (!subsystem) return RSMI_STATUS_NOT_SUPPORTED;
-  *id = *subsystem;
+  if (!hasSubsystem) return RSMI_STATUS_NOT_SUPPORTED;
+  *id = *pci->subsystemId;
   return RSMI_STATUS_SUCCESS;
 }
 
 rsmi_status_t rsmi_dev_subsystem_vendor_id_get(uint32_t dvInd, uint16_t *id) {
   const auto pci = pciIdentity();
-  const auto subvendor = pci ? pci->subsystemVendorId : std::nullopt;
-  if (!id) return subvendor ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
+  const bool hasSubvendor = pci && pci->subsystemVendorId;
+  if (!id) return hasSubvendor ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  if (!subvendor) return RSMI_STATUS_NOT_SUPPORTED;
-  *id = *subvendor;
+  if (!hasSubvendor) return RSMI_STATUS_NOT_SUPPORTED;
+  *id = *pci->subsystemVendorId;
   return RSMI_STATUS_SUCCESS;
 }
 
@@ -184,11 +184,11 @@ rsmi_status_t rsmi_dev_drm_render_minor_get(uint32_t dvInd, uint32_t *minor) {
 
 rsmi_status_t rsmi_dev_revision_get(uint32_t dvInd, uint16_t *revision) {
   const auto pci = pciIdentity();
-  const auto value = pci ? pci->revision : std::nullopt;
-  if (!revision) return value ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
+  const bool hasRevision = pci && pci->revision;
+  if (!revision) return hasRevision ? RSMI_STATUS_INVALID_ARGS : RSMI_STATUS_NOT_SUPPORTED;
   if (!validOrdinal(dvInd)) return RSMI_STATUS_INPUT_OUT_OF_BOUNDS;
-  if (!value) return RSMI_STATUS_NOT_SUPPORTED;
-  *revision = *value;
+  if (!hasRevision) return RSMI_STATUS_NOT_SUPPORTED;
+  *revision = *pci->revision;
   return RSMI_STATUS_SUCCESS;
 }
 
