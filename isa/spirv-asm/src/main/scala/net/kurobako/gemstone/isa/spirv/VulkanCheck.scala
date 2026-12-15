@@ -1656,21 +1656,21 @@ private[spirv] object VulkanCheck {
           case _ => Vec.empty[Finding]
         }
       case VulkanPredicate.ExecutionModeRequiresFeature(modes, feature) =>
-        if (deviceFeature(facts, feature)) Vec.empty
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
         else
           Vec.from(facts.executionModes.values.flatten.collect {
             case mode if modes.contains(mode.mode) =>
               Finding(mode.instruction, s"execution mode ${executionModeName(mode.mode)} needs the $feature feature")
           })
       case VulkanPredicate.RotateClusterSize(feature) =>
-        if (deviceFeature(facts, feature)) Vec.empty
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
         else
           facts.facts.instructions.zipWithIndex.collect {
             case (Instruction.GroupNonUniformRotateKHR(_, _, _, _, _, Some(_)), index) =>
               Finding(index, s"the ClusterSize operand needs the $feature feature")
           }
       case VulkanPredicate.InitializerRequiresFeature(storageClass, feature) =>
-        if (deviceFeature(facts, feature)) Vec.empty
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
         else
           facts.variables.collect {
             case variable if variable.storageClass == storageClass && variable.initializer.isDefined =>
@@ -1680,7 +1680,7 @@ private[spirv] object VulkanCheck {
               )
           }
       case VulkanPredicate.ImageOffsetOperand(feature) =>
-        if (deviceFeature(facts, feature)) Vec.empty
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
         else
           facts.facts.instructions.zipWithIndex.collect {
             case (instruction, index)
@@ -1699,7 +1699,7 @@ private[spirv] object VulkanCheck {
             )
         }
       case VulkanPredicate.VectorComponentCount(feature, limit) =>
-        if (deviceFeature(facts, feature)) Vec.empty
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
         else
           facts.facts.instructions.zipWithIndex.collect {
             case (Instruction.TypeVector(_, _, count), index)
@@ -1707,7 +1707,7 @@ private[spirv] object VulkanCheck {
               Finding(index, s"a vector Component Count needs the $feature feature above $limit components")
           }
       case VulkanPredicate.UniformRuntimeArrayLastMember(feature) =>
-        if (deviceFeature(facts, feature)) Vec.empty
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
         else
           facts.variables.flatMap { variable =>
             if (variable.storageClass != StorageClass.Uniform.toLong) Vec.empty[Finding]
@@ -1729,7 +1729,7 @@ private[spirv] object VulkanCheck {
             }
           }
       case VulkanPredicate.BitOperationBaseWidth(feature) =>
-        if (deviceFeature(facts, feature)) Vec.empty
+        if (deviceFeature(facts, feature)) Vec.empty[Finding]
         else
           facts.facts.instructions.zipWithIndex.collect {
             case (instruction, index)
@@ -1740,7 +1740,7 @@ private[spirv] object VulkanCheck {
               )
           }
       case VulkanPredicate.CapabilityStageOnly(capability, models) =>
-        if (!facts.facts.hasCapability(capability)) Vec.empty
+        if (!facts.facts.hasCapability(capability)) Vec.empty[Finding]
         else
           facts.entryPoints.collect {
             case entry if !models.contains(entry.executionModel) =>
@@ -1751,10 +1751,10 @@ private[spirv] object VulkanCheck {
           }
       case VulkanPredicate.ExecutionModeStageOnly(mode, models) =>
         facts.executionModes.values.flatten.flatMap { record =>
-          if (record.mode != mode) Vec.empty
+          if (record.mode != mode) Vec.empty[Finding]
           else {
             val entryModels = facts.entryPoints.filter(_.function == record.entryPoint).map(_.executionModel)
-            if (entryModels.isEmpty || entryModels.forall(models.contains)) Vec.empty
+            if (entryModels.isEmpty || entryModels.forall(models.contains)) Vec.empty[Finding]
             else
               Vec(
                 Finding(
@@ -1765,21 +1765,21 @@ private[spirv] object VulkanCheck {
           }
         }
       case VulkanPredicate.ExecutionModeRequiresCapability(mode, capability) =>
-        if (facts.facts.hasCapability(capability)) Vec.empty
+        if (facts.facts.hasCapability(capability)) Vec.empty[Finding]
         else
-          facts.executionModes.values.flatten.collect {
+          Vec.from(facts.executionModes.values.flatten.collect {
             case record if record.mode == mode =>
               Finding(
                 record.instruction,
                 s"execution mode ${executionModeName(mode)} needs capability ${capabilityName(capability)}"
               )
-          }
+          })
       case VulkanPredicate.ExecutionModeExcludesModes(mode, excluded) =>
         facts.executionModes.values.flatten.flatMap { record =>
-          if (record.mode != mode) Vec.empty
+          if (record.mode != mode) Vec.empty[Finding]
           else {
             val conflicts = facts.entryPointModes(record.entryPoint).filter(other => excluded.contains(other.mode))
-            if (conflicts.isEmpty) Vec.empty
+            if (conflicts.isEmpty) Vec.empty[Finding]
             else
               Vec(
                 Finding(
@@ -1792,7 +1792,7 @@ private[spirv] object VulkanCheck {
           }
         }
       case VulkanPredicate.StorageClassRequiresCapability(storageClass, capability) =>
-        if (facts.facts.hasCapability(capability)) Vec.empty
+        if (facts.facts.hasCapability(capability)) Vec.empty[Finding]
         else
           facts.storageClassOperands.collect {
             case (instruction, value) if value == storageClass =>
@@ -1853,15 +1853,15 @@ private[spirv] object VulkanCheck {
         }
       case VulkanPredicate.ViewportRelativeDecoration(models) =>
         decorationRows(facts).flatMap { case (instruction, target, decoration, _) =>
-          if (decoration != Decoration.ViewportRelativeNV.toLong) Vec.empty
+          if (decoration != Decoration.ViewportRelativeNV.toLong) Vec.empty[Finding]
           else
             facts.variable(target) match {
-              case None           => Vec.empty
+              case None           => Vec.empty[Finding]
               case Some(variable) =>
                 val layer = facts.builtInsInTypeGraph(variable).contains(BuiltIn.Layer.toLong)
                 val users = facts.entryPoints.filter(entry => entryVariables(facts, entry).exists(_.id == variable.id))
                 val bad   = users.filter(entry => !models.contains(entry.executionModel))
-                if (layer && bad.isEmpty) Vec.empty
+                if (layer && bad.isEmpty) Vec.empty[Finding]
                 else
                   Vec(
                     Finding(
@@ -1879,17 +1879,17 @@ private[spirv] object VulkanCheck {
           case (instruction, target, decoration, _) if decoration == Decoration.ViewportRelativeNV.toLong =>
             (instruction, target)
         }
-        if (relative.isEmpty) Vec.empty
+        if (relative.isEmpty) Vec.empty[Finding]
         else
           facts.entryPoints.flatMap { entry =>
             val used = entryVariables(facts, entry)
             val uses = relative.filter((_, target) => used.exists(_.id == target))
-            if (uses.isEmpty) Vec.empty
+            if (uses.isEmpty) Vec.empty[Finding]
             else {
               val companion = used.exists(variable =>
                 facts.builtInsInTypeGraph(variable).exists(builtIn => companions.contains(builtIn))
               )
-              if (companion) Vec.empty
+              if (companion) Vec.empty[Finding]
               else
                 uses.map((instruction, _) =>
                   Finding(
@@ -1933,7 +1933,7 @@ private[spirv] object VulkanCheck {
             )
         }
       case VulkanPredicate.PointerConversionWidth(width) =>
-        if (facts.facts.addressingModel != AddressingModel.PhysicalStorageBuffer64) Vec.empty
+        if (facts.facts.addressingModel != AddressingModel.PhysicalStorageBuffer64) Vec.empty[Finding]
         else
           facts.facts.instructions.zipWithIndex.collect {
             case (Instruction.ConvertUToPtr(_, _, value), index)
