@@ -3,6 +3,7 @@ get_filename_component(conformance "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(artifacts "${conformance}/artifacts")
 include("${conformance}/interpreters/Packages.cmake")
 include("${artifacts}/ShardCosts.cmake")
+set(host_architecture x86_64)
 
 execute_process(COMMAND mktemp -d /tmp/conformance-shards-test-XXXXXX
   OUTPUT_VARIABLE directory OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
@@ -13,7 +14,8 @@ function(fail text)
 endfunction()
 
 function(shards costs mode output_result output_error)
-  set(arguments "-DCONFORMANCE_BUILD_PROFILE=complete" "-DMODE=${mode}")
+  set(arguments "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+    "-DCONFORMANCE_BUILD_PROFILE=complete" "-DMODE=${mode}")
   if(NOT costs STREQUAL "")
     list(APPEND arguments "-DCONFORMANCE_SHARD_COSTS=${costs}")
   endif()
@@ -118,13 +120,15 @@ endif()
 
 set(graph_directory "${directory}/complete")
 execute_process(COMMAND "${CMAKE_COMMAND}" -S "${artifacts}" -B "${graph_directory}" -G Ninja
+  "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
   -DCONFORMANCE_BUILD_PROFILE=complete -DROCM_VERSION=7.1.1
   OUTPUT_VARIABLE output ERROR_VARIABLE error RESULT_VARIABLE status)
 if(NOT status STREQUAL "0")
   fail("Complete matrix configuration failed: ${output}\n${error}")
 endif()
 file(READ "${graph_directory}/build.ninja" graph)
-execute_process(COMMAND "${CMAKE_COMMAND}" -DCONFORMANCE_BUILD_PROFILE=complete -P "${artifacts}/Targets.cmake"
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+  -DCONFORMANCE_BUILD_PROFILE=complete -P "${artifacts}/Targets.cmake"
   OUTPUT_VARIABLE complete_routes OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 string(REPLACE "\n" ";" complete_routes "${complete_routes}")
 

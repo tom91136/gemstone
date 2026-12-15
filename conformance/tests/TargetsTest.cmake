@@ -4,6 +4,7 @@ include("${artifacts}/Toolchains.cmake")
 execute_process(COMMAND mktemp -d /tmp/conformance-targets-test-XXXXXX
   OUTPUT_VARIABLE directory OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
 
+set(host_architecture x86_64)
 file(GLOB profile_files "${CMAKE_CURRENT_LIST_DIR}/../profiles/*.toml")
 set(build_profiles complete)
 foreach(file IN LISTS profile_files)
@@ -11,7 +12,8 @@ foreach(file IN LISTS profile_files)
   list(APPEND build_profiles "${name}")
 endforeach()
 foreach(target_set IN LISTS build_profiles)
-  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_BUILD_PROFILE=${target_set}" -P "${artifacts}/Targets.cmake"
+  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+      "-DCONFORMANCE_BUILD_PROFILE=${target_set}" -P "${artifacts}/Targets.cmake"
     OUTPUT_VARIABLE routes OUTPUT_STRIP_TRAILING_WHITESPACE COMMAND_ERROR_IS_FATAL ANY)
   string(REPLACE "\n" ";" routes "${routes}")
   set(unique_routes ${routes})
@@ -23,6 +25,7 @@ foreach(target_set IN LISTS build_profiles)
   # Configuration only: no container builds, downloads or GPU required.
   set(build "${directory}/${target_set}")
   execute_process(COMMAND "${CMAKE_COMMAND}" -S "${artifacts}" -B "${build}" -G Ninja
+    "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
     "-DCONFORMANCE_BUILD_PROFILE=${target_set}" -DROCM_VERSION=7.1.1
     OUTPUT_VARIABLE output ERROR_VARIABLE error RESULT_VARIABLE status)
   if(NOT status STREQUAL "0")
@@ -112,7 +115,8 @@ foreach(target_set IN LISTS build_profiles)
   endif()
 endforeach()
 
-execute_process(COMMAND "${CMAKE_COMMAND}" -DCONFORMANCE_BUILD_PROFILE=complete -DCONFORMANCE_BACKENDS=cuda,hsa
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+  -DCONFORMANCE_BUILD_PROFILE=complete -DCONFORMANCE_BACKENDS=cuda,hsa
   -DCUDA_ARCHITECTURES=sm_80 -DAMDGPU_ARCHITECTURES=gfx906
   -DCONFORMANCE_COMPILERS=clang,gcc -P "${artifacts}/Targets.cmake"
   OUTPUT_VARIABLE compiler_routes COMMAND_ERROR_IS_FATAL ANY)
@@ -120,7 +124,8 @@ if(NOT compiler_routes MATCHES "cuda-ptx/sm_80/clang" OR NOT compiler_routes MAT
     OR compiler_routes MATCHES "cuda-ptx/sm_80\\n")
   message(FATAL_ERROR "Comma-separated compiler selection was not preserved: ${compiler_routes}")
 endif()
-execute_process(COMMAND "${CMAKE_COMMAND}" -DCONFORMANCE_BUILD_PROFILE=complete
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+  -DCONFORMANCE_BUILD_PROFILE=complete
   -DCONFORMANCE_BACKENDS=vulkan -DCONFORMANCE_COMPILERS=gcc -P "${artifacts}/Targets.cmake"
   OUTPUT_QUIET ERROR_QUIET RESULT_VARIABLE status)
 if(status STREQUAL "0")
@@ -128,7 +133,8 @@ if(status STREQUAL "0")
 endif()
 
 foreach(backend IN ITEMS cuda hsa)
-  execute_process(COMMAND "${CMAKE_COMMAND}" -DCONFORMANCE_BUILD_PROFILE=complete
+  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+    -DCONFORMANCE_BUILD_PROFILE=complete
     "-DCONFORMANCE_BACKENDS=${backend}" -DCONFORMANCE_COMPILERS=gcc
     -DCUDA_ARCHITECTURES=sm_89 -DAMDGPU_ARCHITECTURES=gfx1150 -P "${artifacts}/Targets.cmake"
     OUTPUT_QUIET ERROR_VARIABLE error RESULT_VARIABLE status)
@@ -136,7 +142,8 @@ foreach(backend IN ITEMS cuda hsa)
     message(FATAL_ERROR "Unsupported GCC ${backend} architecture was not rejected: ${error}")
   endif()
 endforeach()
-execute_process(COMMAND "${CMAKE_COMMAND}" -DCONFORMANCE_BUILD_PROFILE=complete
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+  -DCONFORMANCE_BUILD_PROFILE=complete
   -DCONFORMANCE_BACKENDS=cuda -DCONFORMANCE_COMPILERS=gcc -DCUDA_ARCHITECTURES=sm_80,sm_89
   -P "${artifacts}/Targets.cmake" OUTPUT_VARIABLE mixed_routes OUTPUT_STRIP_TRAILING_WHITESPACE
   COMMAND_ERROR_IS_FATAL ANY)
@@ -144,13 +151,15 @@ if(NOT mixed_routes STREQUAL "cuda-ptx/sm_80/gcc")
   message(FATAL_ERROR "GCC architecture intersection or PTX-only selection is incorrect: ${mixed_routes}")
 endif()
 
-execute_process(COMMAND "${CMAKE_COMMAND}" -DCONFORMANCE_BUILD_PROFILE=missing -P "${artifacts}/Targets.cmake"
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+  -DCONFORMANCE_BUILD_PROFILE=missing -P "${artifacts}/Targets.cmake"
   OUTPUT_QUIET ERROR_QUIET RESULT_VARIABLE status)
 if(status STREQUAL "0")
   message(FATAL_ERROR "Unknown build profile was accepted")
 endif()
 foreach(architecture IN ITEMS sm_90b sm_90af sm_a)
-  execute_process(COMMAND "${CMAKE_COMMAND}" -DCONFORMANCE_BUILD_PROFILE=complete -DCONFORMANCE_BACKENDS=cuda
+  execute_process(COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_HOST_ARCHITECTURE=${host_architecture}"
+    -DCONFORMANCE_BUILD_PROFILE=complete -DCONFORMANCE_BACKENDS=cuda
     "-DCUDA_ARCHITECTURES=${architecture}"
     -P "${artifacts}/Targets.cmake" OUTPUT_QUIET ERROR_QUIET RESULT_VARIABLE status)
   if(status STREQUAL "0")
