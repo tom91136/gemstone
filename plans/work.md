@@ -9,7 +9,7 @@ Small and medium items, in priority order. Larger efforts have their own plans, 
 | 3 | Launch connection reuse | Every NDRange launch opens a new RPC connection (thread start, ~92 KB Hello); 150k to 570k per conformance shard | `native/rpc/completion.hpp` `launchAndCollect` | S | | done |
 | 4 | Image programs back in `short` | Copy, fill and read/write image programs were excluded from the short workload for per-row RPC cost, now gone | `conformance/workloads/short.toml` | XS | | done |
 | 5 | PTX register-declaration typing | Tables 26 to 28 of the PTX ISA are in `operand-domains.json` but not applied to register operands | `isa/ptx-asm/.../ptx/Validation.scala` | M | | done |
-| 6 | Parked SPIR-V and NV renders | Explorer renders for the SPIR-V image level and descriptor logic, device enqueue and event forms, and the NV tensor layouts and views | `isa/spirv-vm`, `isa/nvidia` render instances | M | VM semantics for the parked forms | audited, blocked |
+| 6 | Parked SPIR-V and NV renders | Explorer renders for the SPIR-V image level and descriptor logic, device enqueue and event forms, work graph payload operations, and the NV tensor layouts and views | `isa/spirv-vm`, `isa/nvidia` render instances | M | VM semantics for the parked forms | partly done |
 | 7 | nvidia barrier cohort queue | Waiters are already queued per barrier key; the remaining release and arrival scans cost about 2% of samples in a 1024-thread barrier loop (32 warps at most), so nothing is worth landing. The whole-build `bonsaiAnalyse` runs out of heap, so the two findings could not be re-checked | `isa/nvidia/.../VMInterpreter.scala` | M | | measured, no change |
 | 8 | AMDGPU gfx1250 and gfx1251 | About 1025 forms are NotImplemented and need hardware evidence | `explorer/src/test/resources/coverage/policy.tsv` | L | hardware access | blocked |
 | 9 | Conformance coverage verification | Code items are closed and the `all` tier and the emulated release samples have run; what is left is item 19's open oneMKL failures and the container builds that did not complete | `conformance-coverage.md` | L | | open |
@@ -58,12 +58,21 @@ Done. `Validation` collects the `.reg` declarations in scope for each entry, fun
 ## 6. Parked SPIR-V and NV renders
 
 The core forms of the three areas already render: `SPIRVMachineRender.image`, `deviceEnqueue` and `tensorAddressing`,
-fed by `MachineSemantics.imageForms`, `deviceForms` and `tensorForms`. The forms still parked in the coverage policy
-are extension forms with no VM implementation: 38 image and descriptor forms (15 rows), and 22 work-graph, task-sequence
-and blocking-pipe forms (5 rows). The NV tensor layout and view forms are not parked; the only no-rendering stubs in
-`isa/nvidia` are `tensorText` and `valueText`, whose results reach only fault details that the renderer does not emit.
-Rendering the parked forms needs VM semantics for sparse residency and bindless handles, and a work graph or data graph
-pipeline; the parked forms are listed in `explorer/src/test/resources/coverage/policy.tsv`.
+fed by `MachineSemantics.imageForms`, `deviceForms` and `tensorForms`. The work graph forms execute and render too:
+`OpTypeNodePayloadArrayAMDX` and the two string constants are read as the module loads, and
+`OpAllocateNodePayloadsAMDX`, `OpEnqueueNodePayloadsAMDX`, `OpNodePayloadArrayLengthAMDX`,
+`OpIsNodePayloadValidAMDX` and `OpFinishWritingNodePayloadAMDX` run on a work graph pipeline whose nodes are entry
+points and whose scheduler drains enqueued payloads until none is left (`WorkGraphSemantics`, `workGraphForms`). The
+forms still parked in the coverage policy are extension forms with no VM implementation: 38 image and descriptor forms
+(15 rows), and 7 task-sequence and blocking-pipe forms (2 rows). The NV tensor layout and view forms are not parked; the
+only no-rendering stubs in `isa/nvidia` are `tensorText` and `valueText`, whose results reach only fault details that
+the renderer does not emit. Rendering the remaining parked forms needs VM semantics for sparse residency and bindless
+handles, and a data graph pipeline; the parked forms are listed in
+`explorer/src/test/resources/coverage/policy.tsv`.
+
+- Remaining: the Vulkan host side of VK_AMDX_shader_enqueue. An execution graph pipeline is built from several shader
+  modules while the VM's work graph is one module, the initial payloads come from the scratch buffer through a launch
+  path that has none, and there is no native test.
 
 ## 11. Cooperative-groups syscalls beyond sm_89 and PTX mode
 
