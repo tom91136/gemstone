@@ -393,6 +393,10 @@ public:
     std::scoped_lock const lock(stateMutex);
     completionPrints = std::move(text);
   }
+  void printOnCompletionError(std::string text) {
+    std::scoped_lock const lock(stateMutex);
+    completionErrorPrints = std::move(text);
+  }
   // The next request with this operation tag fails without changing fixture state.
   void rejectNext(std::string_view operation, FailureKind kind = FailureKind::Failed) {
     std::scoped_lock const lock(stateMutex);
@@ -973,7 +977,7 @@ private:
       } else if (operationTag == operation::CompletionErrorPrints) {
         decodePayload<CompletionErrorPrints>(payload);
         GEMSTONE_RPC_REQUIRE(completed);
-        encodePayload(result, PrintText{});
+        encodePayload(result, PrintText{completionErrorPrints});
       } else {
         GEMSTONE_RPC_REQUIRE(false);
       }
@@ -1281,6 +1285,7 @@ private:
   std::vector<std::pair<uint64_t, uint32_t>> ranges;
   std::atomic_bool failGraphicsStatistics{false};
   std::string completionPrints;
+  std::string completionErrorPrints;
   std::string rejectedOperation, droppedOperation, linkRejection;
   std::map<std::string, std::pair<uint64_t, std::vector<uint8_t>>> describedGlobals;
   std::map<std::string, uint64_t> boundGlobals;

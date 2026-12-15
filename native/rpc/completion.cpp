@@ -255,6 +255,19 @@ bool collectCompletion(Client &client, CompletionId completion, CompletionResult
       error = prints.error().detail;
     }
   }
+  {
+    auto prints = client.call(CompletionErrorPrints{completion});
+    if (prints) {
+      const auto &text = prints.value().value;
+      if (!text.empty()) {
+        std::fwrite(text.data(), 1, text.size(), stderr);
+        std::fflush(stderr);
+      }
+    } else if (succeeded) {
+      succeeded = false;
+      error = prints.error().detail;
+    }
+  }
 
   const auto released = client.call(ReleaseCompletion{completion});
   if (!released && error.empty()) error = released.error().detail;

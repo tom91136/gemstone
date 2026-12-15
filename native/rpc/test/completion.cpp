@@ -139,12 +139,48 @@ TEST_CASE("Completion prints still reach the process stdout when the launch fail
                           .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
                           .privateSegmentBytes = {0},
                           .groupSegmentBytes = {0},
-                          .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}},
-                          .pointerRelocations = {}});
+                          .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}}});
   REQUIRE(completion);
   fixture.failNextCompletion(FailureKind::InvalidRequest);
 
   gemstone_test::StandardOutputCapture capture;
+  CompletionResult result;
+  std::string error;
+  REQUIRE_FALSE(collectCompletion(*client, completion.value(), result, error));
+  const std::string captured = capture.restore();
+  CHECK(result.failure == FailureKind::InvalidRequest);
+  CHECK(captured == "race report");
+  REQUIRE(client->call(ReleaseAllocation{allocation.value()}));
+  REQUIRE(client->call(UnloadProgram{program.value()}));
+  fixture.check();
+}
+
+TEST_CASE("Completion error prints still reach the process stderr when the launch fails", "[rpc]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  auto client = Client::fromEnvironment();
+  REQUIRE(client);
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  fixture.printOnCompletionError("race report");
+  auto allocation = client->call(RegisterAllocation{{4}});
+  REQUIRE(allocation);
+  auto program = client->call(LoadProgram{.encoding = ProgramEncoding::SPIRVOpenCLCompute, .image = {3, 2, 35, 7}});
+  REQUIRE(program);
+  auto completion =
+      client->call(Launch{.program = program.value(),
+                          .kernelName = {"write"},
+                          .groupSize = {.x = {1}, .y = {1}, .z = {1}},
+                          .groupCount = {.x = {1}, .y = {1}, .z = {1}},
+                          .globalSize = {.x = {1}, .y = {1}, .z = {1}},
+                          .workDim = {1},
+                          .globalOffset = {.x = {0}, .y = {0}, .z = {0}},
+                          .privateSegmentBytes = {0},
+                          .groupSegmentBytes = {0},
+                          .arguments = {ArgumentMemory{.region = allocation.value(), .offset = {0}}, ArgumentScalar{{{0, 0, 0, 0}}}}});
+  REQUIRE(completion);
+  fixture.failNextCompletion(FailureKind::InvalidRequest);
+
+  gemstone_test::StandardErrorCapture capture;
   CompletionResult result;
   std::string error;
   REQUIRE_FALSE(collectCompletion(*client, completion.value(), result, error));

@@ -124,12 +124,15 @@ inline gemstone::platform::ProcessResult runChildProcess(std::vector<std::string
 
 class StandardOutputCapture {
 public:
-  StandardOutputCapture()
-      : path(std::filesystem::temp_directory_path() / ("gemstone-output-" + std::to_string(gemstone::platform::processId()) + ".txt")),
-        saved(duplicate(1)) {
-    std::fflush(stdout);
+  explicit StandardOutputCapture(int descriptor = 1, FILE *stream = stdout)
+      : descriptor(descriptor),
+        stream(stream),
+        path(std::filesystem::temp_directory_path() /
+             ("gemstone-output-" + std::to_string(gemstone::platform::processId()) + "-" + std::to_string(descriptor) + ".txt")),
+        saved(duplicate(descriptor)) {
+    std::fflush(stream);
     const int capture = openFile(path.string().c_str());
-    replace(capture, 1);
+    replace(capture, descriptor);
     closeFile(capture);
   }
 
@@ -146,8 +149,8 @@ public:
 
   std::string restore() {
     if (saved < 0) return {};
-    std::fflush(stdout);
-    replace(saved, 1);
+    std::fflush(stream);
+    replace(saved, descriptor);
     closeFile(saved);
     saved = -1;
     std::ifstream file(path, std::ios::binary);
@@ -174,9 +177,9 @@ private:
   }
   static void replace(int from, int to) {
 #ifdef _WIN32
-    if (_dup2(from, to) < 0) throw std::runtime_error("cannot redirect standard output");
+    if (_dup2(from, to) < 0) throw std::runtime_error("cannot redirect a standard stream");
 #else
-    if (::dup2(from, to) < 0) throw std::runtime_error("cannot redirect standard output");
+    if (::dup2(from, to) < 0) throw std::runtime_error("cannot redirect a standard stream");
 #endif
   }
   static void closeFile(int descriptor) {
@@ -187,8 +190,15 @@ private:
 #endif
   }
 
+  int descriptor;
+  FILE *stream;
   std::filesystem::path path;
   int saved = -1;
+};
+
+class StandardErrorCapture : public StandardOutputCapture {
+public:
+  StandardErrorCapture() : StandardOutputCapture(2, stderr) {}
 };
 
 } // namespace gemstone_test

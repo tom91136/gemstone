@@ -213,6 +213,12 @@ private:
         std::vector<uint8_t> response;
         gemstone_test::encodePayload(response, PrintText{});
         respond(connection, response);
+      } else if (operationTag == operation::CompletionErrorPrints) {
+        const auto request = gemstone_test::decodePayload<CompletionErrorPrints>(payload);
+        REQUIRE((std::cmp_equal(request.completion.value, TestCompletionId)));
+        std::vector<uint8_t> response;
+        gemstone_test::encodePayload(response, PrintText{});
+        respond(connection, response);
       } else {
         REQUIRE((false));
       }
