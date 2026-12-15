@@ -796,14 +796,17 @@ private object VMInterpreter {
             linearLocal % subgroup
           )
           // Stage arguments are arrays of invocation records: each invocation addresses its own slice.
-          val stageValues = stageInterfaces.view.flatMap { variable =>
-            globalValues.get(variable).collect { case VMValue.Address(pointerType, pointer) =>
-              variable -> VMValue.Address(
-                pointerType,
-                pointer.copy(address = pointer.address + global.x.raw * program.typeSize(pointer.pointee))
-              )
-            }
-          }.toMap
+          val stageValues =
+            if (stageInterfaces.isEmpty) Map.empty[Int, VMValue]
+            else
+              stageInterfaces.view.flatMap { variable =>
+                globalValues.get(variable).collect { case VMValue.Address(pointerType, pointer) =>
+                  variable -> VMValue.Address(
+                    pointerType,
+                    pointer.copy(address = pointer.address + global.x.raw * program.typeSize(pointer.pointee))
+                  )
+                }
+              }.toMap
           // Output initialisers apply to every record, including those never explicitly stored.
           var initialiser = 0
           while (initialiser < stageInitialisers.size) {
@@ -1438,6 +1441,7 @@ private object VMInterpreter {
     Right(())
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def builtinValue(
       program: VMProgram,
       typeId: Int,
@@ -1503,7 +1507,13 @@ private object VMInterpreter {
     lanes.flatMap(values =>
       program.integerShape(typeId) match {
         case Some((width, count)) if count == values.length =>
-          Right(VMValue.Bits(typeId, values.map(_ & mask(width))))
+          val laneMask = mask(width)
+          var index    = 0
+          while (index < values.length) {
+            values(index) &= laneMask
+            index += 1
+          }
+          Right(VMValue.Bits(typeId, values))
         case Some((_, count)) =>
           Left(
             Fault.InvalidRequest(

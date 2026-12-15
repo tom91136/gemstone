@@ -431,6 +431,7 @@ private object InvocationMachine {
     case Left(error)   => Left(error)
     case Right(source) =>
       if (execution.memory.readLocalScalar(source, size, execution.values.scalars, target)) next
+      else if (execution.memory.readScalarAtInto(source, 0L, size, execution.values.scalars, target)) next
       else execution.memory.readScalar(source, size) match {
         case Left(error)   => Left(error)
         case Right(loaded) =>
@@ -1050,10 +1051,11 @@ private object InvocationMachine {
       val lanes = Array.ofDim[Long](count)
       var index = 0
       while (index < count && result.isRight) {
-        execution.memory.readScalar(base.copy(address = base.address + offset(index)), width) match {
-          case Left(error)  => result = Left(error)
-          case Right(value) => lanes(index) = value
-        }
+        if (!execution.memory.readScalarAtInto(base, offset(index), width, lanes, index))
+          execution.memory.readScalar(base.copy(address = base.address + offset(index)), width) match {
+            case Left(error)  => result = Left(error)
+            case Right(value) => lanes(index) = value
+          }
         index += 1
       }
       if (result.isRight) values.update(target, VMValue.Bits(typeId, lanes))
@@ -1076,8 +1078,7 @@ private object InvocationMachine {
         case Right(lanes) =>
           var index = 0
           while (index < count && result.isRight) {
-            result =
-              execution.memory.writeScalar(base.copy(address = base.address + offset(index)), lanes(index), width)
+            result = execution.memory.writeScalarAt(base, offset(index), lanes(index), width)
             index += 1
           }
           result
@@ -1907,39 +1908,40 @@ private object InvocationMachine {
       typeId: Int
   )(inline next: => Flow[Unit]): Flow[Unit] = {
     val values = execution.values
-    address(values, base) match {
-      case Left(error)  => Left(error)
-      case Right(start) =>
-        var unreadable: Fault | Null = null
-        AccessLayout.walk[Long, Flow[Unit]](
-          chain = chain,
-          start = start,
-          element = element >= 0,
-          count = indexes.length,
-          origin = start.address,
-          address = location => location,
-          number = position => indexAt(values, indexes(position), error => unreadable = error),
-          index =
-            position => indexAt(values, if (position < 0) element else indexes(position), error => unreadable = error),
-          pending = () => unreadable,
-          plus = (offset, delta) => offset + delta,
-          scaled = (offset, selected, stride) => offset + selected * stride,
-          failed = error => Left(error),
-          reached = (offset, reachedType, layout, source) => {
-            values.update(
-              target,
-              VMValue.Address(
-                typeId,
-                source.copy(
-                  address = offset,
-                  pointee = if (chain.walked) reachedType else chain.pointee,
-                  matrixLayout = layout
-                )
+    val found  = values.pointer(base)
+    if (found == null) Left(addressFault(values, base))
+    else {
+      val start                    = found
+      var unreadable: Fault | Null = null
+      AccessLayout.walk[Long, Flow[Unit]](
+        chain = chain,
+        start = start,
+        element = element >= 0,
+        count = indexes.length,
+        origin = start.address,
+        address = location => location,
+        number = position => indexAt(values, indexes(position), error => unreadable = error),
+        index =
+          position => indexAt(values, if (position < 0) element else indexes(position), error => unreadable = error),
+        pending = () => unreadable,
+        plus = (offset, delta) => offset + delta,
+        scaled = (offset, selected, stride) => offset + selected * stride,
+        failed = error => Left(error),
+        reached = (offset, reachedType, layout, source) => {
+          values.update(
+            target,
+            VMValue.Address(
+              typeId,
+              source.copy(
+                address = offset,
+                pointee = if (chain.walked) reachedType else chain.pointee,
+                matrixLayout = layout
               )
             )
-            next
-          }
-        )
+          )
+          next
+        }
+      )
     }
   }
 

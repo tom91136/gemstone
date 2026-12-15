@@ -13,6 +13,7 @@ import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.vm.*
 import scala.collection.mutable
+import scala.runtime.LongRef
 
 /** Flat SPIR-V addresses. Guest memory uses address-space addresses; dispatch-owned storage (unbound program globals,
   * workgroup and private bytes) sits in apertures above every guest address, selected by the top byte.
@@ -207,26 +208,27 @@ private object VMMemory {
     }
   }
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   final class DescriptorCache {
-    private val addresses = new Array[Long](DescriptorCache.Size)
-    private val sizes     = new Array[Int](DescriptorCache.Size)
-    private val values    = new Array[Long](DescriptorCache.Size)
-    private val present   = new Array[Boolean](DescriptorCache.Size)
+    private var slots: DescriptorCache.Slots | Null = null
 
     def slot(address: Long, size: Int): Int =
       (((address ^ (size.toLong << 32)) * DescriptorCache.Golden) >>> (64 - DescriptorCache.Bits)).toInt
 
-    def matches(at: Int, address: Long, size: Int): Boolean =
-      present(at) && addresses(at) == address && sizes(at) == size
+    def matches(at: Int, address: Long, size: Int): Boolean = {
+      val current = slots
+      current != null && current.nn.matches(at, address, size)
+    }
 
-    def value(at: Int): Long = values(at)
+    def value(at: Int): Long = slots.nn.value(at)
 
     def store(at: Int, address: Long, size: Int, value: Long): Unit = {
-      addresses(at) = address
-      sizes(at) = size
-      values(at) = value
-      present(at) = true
+      val current = slots
+      if (current == null) {
+        val created = DescriptorCache.slots()
+        slots = created
+        created.store(at, address, size, value)
+      } else current.store(at, address, size, value)
     }
   }
 
@@ -236,6 +238,27 @@ private object VMMemory {
     private val Golden = 0x9e3779b97f4a7c15L
 
     def apply(): DescriptorCache = new DescriptorCache
+
+    final class Slots {
+      private val addresses = new Array[Long](Size)
+      private val sizes     = new Array[Int](Size)
+      private val values    = new Array[Long](Size)
+      private val present   = new Array[Boolean](Size)
+
+      def matches(at: Int, address: Long, size: Int): Boolean =
+        present(at) && addresses(at) == address && sizes(at) == size
+
+      def value(at: Int): Long = values(at)
+
+      def store(at: Int, address: Long, size: Int, value: Long): Unit = {
+        addresses(at) = address
+        sizes(at) = size
+        values(at) = value
+        present(at) = true
+      }
+    }
+
+    def slots(): Slots = new Slots
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
@@ -528,6 +551,38 @@ private object VMMemory {
         if (outsideBounds(pointer, size.raw)) Right(0L) else load(pointer.address, size)
       )
 
+    private val scalarCell = LongRef(0L)
+
+    def readScalarAtInto(
+        base: Pointer,
+        offset: Long,
+        size: Int in 1 ~ 8,
+        registers: Array[Long],
+        slot: Int
+    ): Boolean = {
+      val address = base.address + offset
+      val plain   =
+        observer == null && races == null && global == null && init == null && globalInit == null &&
+          invocation.init == null && since == AddressSpace.Now && !memory.defersHostReads &&
+          (size != 8 || shared.pointers.isEmpty)
+      plain && {
+        if (outsideBounds(address, base.bounds, size.raw)) { registers(slot) = 0L; true }
+        else {
+          val bytes = storage(address)
+          if (bytes != null) {
+            val at = offsetIn(bytes, address, size)
+            if (at >= 0) { registers(slot) = LittleEndian.decode(bytes, at, size.widen[Int in 0 ~ 8]); true }
+            else false
+          } else if (address == 0L) false
+          else {
+            val fault = memory.readValueInto(GuestAddress(address), size, scalarCell)
+            if (fault == null) { registers(slot) = scalarCell.elem; true }
+            else false
+          }
+        }
+      }
+    }
+
     private def load(address: Long, size: Int in 1 ~ 8): AddressSpace.ReadResult[Long] = {
       val bytes = storage(address)
       if (bytes != null) {
@@ -602,19 +657,32 @@ private object VMMemory {
       seen(pointer, size.raw, LaunchObserver.AccessKind.Write)(overwrite(pointer, value, size))
 
     private def overwrite(pointer: Pointer, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] =
-      if (suppressed(pointer) || outsideBounds(pointer, size.raw)) AddressSpace.Ready
+      overwriteAt(pointer, 0L, value, size)
+
+    private def overwriteAt(base: Pointer, offset: Long, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] = {
+      val address = base.address + offset
+      if (
+        (helperInvocation && base.storageClass != StorageClass.Output && storage(address) == null) ||
+        outsideBounds(address, base.bounds, size.raw)
+      ) AddressSpace.Ready
       else {
-        val target = storage(pointer.address)
+        val target = storage(address)
         if (target != null) {
-          val at = offsetIn(target, pointer.address, size)
-          if (at < 0) Left(outOfRange(target, pointer.address, size))
+          val at = offsetIn(target, address, size)
+          if (at < 0) Left(outOfRange(target, address, size))
           else { LittleEndian.write(value, target, at, size.widen[Int in 0 ~ 8]); AddressSpace.Ready }
-        } else if (pointer.address == 0L) Left(nullWrite(pointer))
+        } else if (address == 0L) Left(nullWrite(base))
         else {
-          forgetRelocations(pointer.address, size.widen)
-          memory.writeValue(GuestAddress(pointer.address), value, size)
+          forgetRelocations(address, size.widen)
+          memory.writeValue(GuestAddress(address), value, size)
         }
       }
+    }
+
+    def writeScalarAt(base: Pointer, offset: Long, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] =
+      if (observer == null && races == null && global == null && init == null && globalInit == null)
+        overwriteAt(base, offset, value, size)
+      else writeScalar(base.copy(address = base.address + offset), value, size)
 
     private def nullWrite(pointer: Pointer): Fault = Fault.InvalidRequest(
       s"cannot write through a null SPIR-V pointer (pointee=%${pointer.pointee}, storage=${pointer.storageClass})"

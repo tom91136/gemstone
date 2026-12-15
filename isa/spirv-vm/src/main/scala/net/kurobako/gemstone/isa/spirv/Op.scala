@@ -129,10 +129,15 @@ private object Op {
     case None                         => Left(undefined(id))
   }
 
-  def address(values: InvocationValues, id: Int): Either[Fault, Pointer] = values.get(id) match {
-    case Some(VMValue.Address(_, pointer)) => Right(pointer)
-    case Some(_)                           => Left(Fault.InvalidRequest(s"SPIR-V value %$id is not a pointer"))
-    case None                              => Left(undefined(id))
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  def address(values: InvocationValues, id: Int): Either[Fault, Pointer] = {
+    val found = values.pointer(id)
+    if (found != null) Right(found) else Left(addressFault(values, id))
+  }
+
+  def addressFault(values: InvocationValues, id: Int): Fault = values.get(id) match {
+    case Some(_) => Fault.InvalidRequest(s"SPIR-V value %$id is not a pointer")
+    case None    => undefined(id)
   }
 
   def retag(value: VMValue, typeId: Int): VMValue = value match {

@@ -67,6 +67,14 @@ private object VMInvocation {
       else if (program.scalarSlot(key)) Some(VMValue.Bits(program.valueType(key), Array(scalars(key))))
       else Option(objects(key))
 
+    @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+    def pointer(key: Int): Pointer | Null =
+      if (key < 0 || key >= objects.length) null
+      else objects(key) match {
+        case VMValue.Address(_, pointer) => pointer
+        case _                           => null
+      }
+
     def update(key: Int, value: VMValue): Unit =
       if (program.scalarSlot(key)) value match {
         case VMValue.Bits(_, lanes) if lanes.length == 1 => scalars(key) = lanes(0)
