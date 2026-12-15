@@ -502,12 +502,19 @@ jobs:
     timeout-minutes: 240
     env:
       GEMSTONE_NATIVE_DIR: ${{ github.workspace }}/target/native/build
+      GEMSTONE_PREBUILT_MEMORY_FIXTURES: ${{ github.workspace }}/target/ci/memory-fixtures
     steps:
       - *checkout
       - *java
       - *sbt
       - *coursier
       - *references
+      - name: Download memory fixtures
+        if: ${{ !env.ACT }}
+        uses: actions/download-artifact@v8
+        with:
+          name: memory-fixtures
+          path: target/ci/memory-fixtures
       - name: Homebrew LLVM
         run: |
           for formula in llvm@20 llvm; do
@@ -521,22 +528,6 @@ jobs:
           exit 1
       - name: Native build and test
         run: sbt --server --batch -J-Xmx4g native/build native/test
-      - name: Download memory fixtures
-        if: ${{ !env.ACT }}
-        uses: actions/download-artifact@v8
-        with:
-          name: memory-fixtures
-          path: target/ci/memory-fixtures
-      - name: Use the x86_64 memory fixtures
-        # the macOS image's clang does not lower the kernel's OpenCL atomics to atomic SPIR-V
-        # instructions (clang 21 and 22 emit plain loads), so the architecture-independent fixtures
-        # of the x86_64 build replace the local ones, as the aarch64 Linux leg does; after the
-        # native test, because a CMake reconfigure rebuilds them
-        if: ${{ !env.ACT }}
-        run: |
-          for fixture in target/native/build/rpc/memory-fixtures/*; do
-            cp "target/ci/memory-fixtures/$(basename "$fixture")" "$fixture"
-          done
       - *bitwuzla
       - name: JVM tests
         if: ${{ !cancelled() }}
