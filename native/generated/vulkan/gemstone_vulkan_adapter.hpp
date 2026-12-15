@@ -160,6 +160,7 @@ VkResult implVkGetSemaphoreCounterValue(VkDevice, VkSemaphore, uint64_t *);
 VkResult implVkInvalidateMappedMemoryRanges(VkDevice, uint32_t, const VkMappedMemoryRange *);
 VkResult implVkMapMemory(VkDevice, VkDeviceMemory, VkDeviceSize, VkDeviceSize, VkMemoryMapFlags, void **);
 VkResult implVkMergePipelineCaches(VkDevice, VkPipelineCache, uint32_t, const VkPipelineCache *);
+VkResult implVkQueueBindSparse(VkQueue, uint32_t, const VkBindSparseInfo *, VkFence);
 VkResult implVkQueueSubmit(VkQueue, uint32_t, const VkSubmitInfo *, VkFence);
 VkResult implVkQueueWaitIdle(VkQueue);
 VkResult implVkResetCommandBuffer(VkCommandBuffer, VkCommandBufferResetFlags);

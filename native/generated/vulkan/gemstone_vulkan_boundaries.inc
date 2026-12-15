@@ -1277,6 +1277,11 @@ host::Scope scope(deviceArena(handleArena(p0)));
 try { return implVkMergePipelineCaches(p0, p1, p2, p3); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
 }
 
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkQueueBindSparse(VkQueue p0, uint32_t p1, const VkBindSparseInfo * p2, VkFence p3) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkQueueBindSparse(p0, p1, p2, p3); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
+}
+
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkQueueSubmit(VkQueue p0, uint32_t p1, const VkSubmitInfo * p2, VkFence p3) {
 host::Scope scope(deviceArena(handleArena(p0)));
 try { return implVkQueueSubmit(p0, p1, p2, p3); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }

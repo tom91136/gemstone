@@ -56,6 +56,70 @@ ImageLayout imageLayoutOf(const Image &image) {
   return result;
 }
 uint64_t imageSize(const Image &image) { return imageLayoutOf(image).size; }
+
+std::optional<ImageStorage> imageStorage(const Image &image) {
+  if (!image.sparse()) {
+    if (image.memory == VK_NULL_HANDLE) return std::nullopt;
+    return ImageStorage{.memory = image.memory, .offset = image.offset};
+  }
+  if (image.sparseBindings.empty()) return std::nullopt;
+  const auto &first = image.sparseBindings.front();
+  if (first.memoryOffset < first.imageOffset) return std::nullopt;
+  const auto base = first.memoryOffset - first.imageOffset;
+  for (const auto &binding : image.sparseBindings)
+    if (binding.memory != first.memory || binding.memoryOffset - binding.imageOffset != base) return std::nullopt;
+  return ImageStorage{.memory = first.memory, .offset = base + image.offset};
+}
+
+std::vector<int32_t> imageResidency(const Image &image) {
+  if (!image.sparse() || compressedImageFormat(image.format) || image.samples != 1) return {};
+  const auto layout = imageLayoutOf(image);
+  const uint64_t texelBytes = texelSize(image.format);
+  std::vector<int32_t> result;
+  result.reserve(layout.levels.size());
+  for (uint32_t level = 0; level < layout.levels.size(); ++level) {
+    const auto &entry = layout.levels.at(level);
+    const uint64_t width = entry.extent.width.value, height = entry.extent.height.value, depth = entry.extent.depth.value;
+    const uint64_t texels = width * height * depth * image.layers;
+    int32_t map = 0;
+    for (uint64_t page = 0; page < 32 && texels; ++page) {
+      const uint64_t begin = entry.offset.value + (page * texels / 32) * texelBytes;
+      const uint64_t end = entry.offset.value + ((page + 1) * texels / 32) * texelBytes;
+      uint64_t covered = 0;
+      for (const auto &binding : image.sparseBindings) {
+        const uint64_t from = std::max(begin, binding.imageOffset);
+        const uint64_t to = std::min(end, binding.imageOffset + binding.size);
+        if (to > from) covered += to - from;
+      }
+      if (end > begin && covered >= end - begin) map |= static_cast<int32_t>(1U << page);
+    }
+    result.push_back(map);
+  }
+  return result;
+}
+
+std::vector<SparseRequirement> imageSparseRequirements(const Image &image) {
+  constexpr uint64_t MetadataBytes = 4096;
+  constexpr uint64_t Alignment = 64;
+  std::vector<SparseRequirement> result;
+  // The metadata aspect comes first: it is one mip tail shared by all array layers.
+  result.push_back({.aspect = VK_IMAGE_ASPECT_METADATA_BIT, .offset = 0, .size = MetadataBytes, .metadata = true});
+  uint64_t offset = MetadataBytes;
+  const auto layout = imageLayoutOf(image);
+  const auto aspects = imageAspect(image.format);
+  for (uint32_t bit = 0; bit < 32; ++bit) {
+    const auto aspect = 1U << bit;
+    if (!(aspects & aspect)) continue;
+    for (const auto &level : layout.levels) {
+      const uint64_t bytes = level.layerPitch.value * image.layers;
+      const uint64_t size = (bytes + Alignment - 1) / Alignment * Alignment;
+      result.push_back({.aspect = aspect, .offset = offset, .size = size, .metadata = false});
+      offset += size;
+    }
+  }
+  return result;
+}
+
 Image imageSlice(ImageSlice slice) {
   auto image = images.at(slice.image);
   const auto level = imageLayoutOf(image).levels.at(slice.level);
@@ -71,13 +135,26 @@ Image imageSlice(ImageSlice slice) {
   return image;
 }
 static uint8_t *imageData(const Image &image, uint64_t size) {
-  const auto memory = memories.find(image.memory);
-  if (memory == memories.end() || image.offset > memory->second->bytes.size() || size > memory->second->bytes.size() - image.offset)
+  const auto storage = imageStorage(image);
+  if (!storage) return nullptr;
+  const auto memory = memories.find(storage->memory);
+  if (memory == memories.end() || storage->offset > memory->second->bytes.size() || size > memory->second->bytes.size() - storage->offset)
     return nullptr;
-  return memory->second->bytes.data() + image.offset;
+  return memory->second->bytes.data() + storage->offset;
 }
 
 uint8_t *imageData(const Image &image) { return imageData(image, imageSize(image)); }
+
+namespace {
+/** The residency maps of the mip levels of `slice` within `image`. */
+std::vector<int32_t> slicedResidency(const Image &image, const ImageSlice &slice) {
+  const auto residency = imageResidency(image);
+  if (residency.empty()) return residency;
+  const auto begin = std::min<size_t>(slice.level, residency.size());
+  const auto end = std::min<size_t>(begin + slice.levels, residency.size());
+  return std::vector<int32_t>(residency.begin() + begin, residency.begin() + end);
+}
+} // namespace
 
 std::optional<BufferRange> bufferRange(VkBuffer handle, VkDeviceSize offset, VkDeviceSize size) {
   const auto buffer = buffers.find(handle);
@@ -184,12 +261,14 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
         continue;
       }
       const auto layout = imageLayoutOf(image);
+      const auto storage = imageStorage(image);
       auto *data = imageData(image, layout.size);
-      if (!data) return std::nullopt;
+      if (!data || !storage) return std::nullopt;
       auto allocation = imageAllocations.find(slice.image);
       if (allocation == imageAllocations.end()) {
         allocation = imageAllocations.emplace(slice.image, result.allocations.size()).first;
-        result.allocations.push_back({.data = data, .size = layout.size, .owned = {}, .memory = image.memory, .offset = image.offset});
+        result.allocations.push_back(
+            {.data = data, .size = layout.size, .owned = {}, .memory = storage->memory, .offset = storage->offset});
       }
       if (compressedImageFormat(viewFormat) && descriptor->type != VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE
           && descriptor->type != VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER)
@@ -209,7 +288,8 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
                                      .layers = {static_cast<int32_t>(slice.layers)},
                                      .samples = {static_cast<int32_t>(image.samples)},
                                      .format = *format,
-                                     .volume = image.type == VK_IMAGE_TYPE_3D && !slice.depthSlices};
+                                     .volume = image.type == VK_IMAGE_TYPE_3D && !slice.depthSlices,
+                                     .residency = slicedResidency(image, slice)};
       const gx::GraphicsComponents components{.r = graphicsSwizzle(slice.components[0]),
                                               .g = graphicsSwizzle(slice.components[1]),
                                               .b = graphicsSwizzle(slice.components[2]),

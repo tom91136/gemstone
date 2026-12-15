@@ -63,7 +63,8 @@ object GraphicsProtocol {
       layers: Int > 0,
       samples: Int in (1, 4),
       format: GraphicsFormat,
-      volume: Boolean
+      volume: Boolean,
+      residency: Vec[Int]
   ) derives Codec {
     def extent: GraphicsExtent = levels.head.extent
   }

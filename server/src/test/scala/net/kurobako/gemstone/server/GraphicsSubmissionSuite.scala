@@ -33,7 +33,8 @@ class GraphicsSubmissionSuite extends Suite {
         layers = 1,
         samples = 1,
         format = format,
-        volume = false
+        volume = false,
+        residency = Vec.empty
       )
       val layers = GraphicsLayers(0, 0, 1, true, false, false)
       val copy   = GraphicsBufferImageCopy(
@@ -99,7 +100,8 @@ class GraphicsSubmissionSuite extends Suite {
         layers = 2,
         samples = 1,
         format = format,
-        volume = false
+        volume = false,
+        residency = Vec.empty
       )
       val copy = GraphicsBufferImageCopy(
         bufferOffset = 0L,
@@ -161,7 +163,8 @@ class GraphicsSubmissionSuite extends Suite {
         layers = 1,
         samples = 1,
         format = format,
-        volume = false
+        volume = false,
+        residency = Vec.empty
       )
       assert(service.submitGraphics(
         GraphicsSubmission(Vec(GraphicsCommand.ClearColour(
@@ -256,7 +259,8 @@ class GraphicsSubmissionSuite extends Suite {
                 layers = 1,
                 samples = 1,
                 format = GraphicsFormat.Etc2R8g8b8UnormBlock,
-                volume = false
+                volume = false,
+                residency = Vec.empty
               ),
               components
             )

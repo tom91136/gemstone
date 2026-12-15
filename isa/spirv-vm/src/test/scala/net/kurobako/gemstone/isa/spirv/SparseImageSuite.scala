@@ -4,11 +4,8 @@ import fixtures.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
-import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.testing.*
-import net.kurobako.gemstone.testing.bits.*
 import net.kurobako.gemstone.testing.either.*
-import net.kurobako.gemstone.vm.*
 
 private object SparseImageSuite {
 

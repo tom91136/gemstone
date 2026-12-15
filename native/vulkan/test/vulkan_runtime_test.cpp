@@ -2624,7 +2624,7 @@ TEST_CASE("Vulkan promoted feature queries initialise poisoned payloads and pres
         &VkPhysicalDeviceVulkanMemoryModelFeatures::vulkanMemoryModelAvailabilityVisibilityChains);
 }
 
-TEST_CASE("Vulkan sparse capability queries enumerate no records without overwriting caller storage") {
+TEST_CASE("Vulkan sparse capability queries report the image format's blocks") {
   TestDevice const runtime;
   for (const char *name : {"vkGetPhysicalDeviceSparseImageFormatProperties", "vkGetPhysicalDeviceSparseImageFormatProperties2",
                            "vkGetImageSparseMemoryRequirements", "vkGetImageSparseMemoryRequirements2"})
@@ -2635,12 +2635,20 @@ TEST_CASE("Vulkan sparse capability queries enumerate no records without overwri
   uint32_t count = 71;
   vkGetPhysicalDeviceSparseImageFormatProperties(VK_NULL_HANDLE, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D, VK_SAMPLE_COUNT_1_BIT,
                                                  VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_TILING_OPTIMAL, &count, nullptr);
-  REQUIRE(count == 0);
-  count = 1;
+  REQUIRE(count == 1);
+  count = 0;
   vkGetPhysicalDeviceSparseImageFormatProperties(VK_NULL_HANDLE, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D, VK_SAMPLE_COUNT_1_BIT,
                                                  VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_TILING_OPTIMAL, &count, &oldProperties);
   REQUIRE(count == 0);
   REQUIRE(std::memcmp(&oldProperties, &expectedOld, sizeof(oldProperties)) == 0);
+  count = 1;
+  vkGetPhysicalDeviceSparseImageFormatProperties(VK_NULL_HANDLE, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_TYPE_2D, VK_SAMPLE_COUNT_1_BIT,
+                                                 VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_TILING_OPTIMAL, &count, &oldProperties);
+  REQUIRE(count == 1);
+  REQUIRE(oldProperties.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
+  REQUIRE(oldProperties.imageGranularity.width == 1);
+  REQUIRE(oldProperties.imageGranularity.height == 1);
+  REQUIRE(oldProperties.imageGranularity.depth == 1);
   VkPhysicalDeviceSparseImageFormatInfo2 info{};
   info.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SPARSE_IMAGE_FORMAT_INFO_2;
   info.format = VK_FORMAT_R8G8B8A8_UNORM;
@@ -2656,13 +2664,13 @@ TEST_CASE("Vulkan sparse capability queries enumerate no records without overwri
     const auto expected = properties;
     count = 71;
     query(VK_NULL_HANDLE, &info, &count, nullptr);
-    REQUIRE(count == 0);
+    REQUIRE(count == 1);
     count = 1;
     query(VK_NULL_HANDLE, &info, &count, &properties);
-    REQUIRE(count == 0);
+    REQUIRE(count == 1);
     REQUIRE(properties.sType == expected.sType);
     REQUIRE(properties.pNext == expected.pNext);
-    REQUIRE(std::memcmp(&properties.properties, &expected.properties, sizeof(properties.properties)) == 0);
+    REQUIRE(properties.properties.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
   }
   VkImageCreateInfo create{};
   create.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
@@ -2702,6 +2710,237 @@ TEST_CASE("Vulkan sparse capability queries enumerate no records without overwri
     REQUIRE(std::memcmp(&requirements.memoryRequirements, &expected.memoryRequirements, sizeof(requirements.memoryRequirements)) == 0);
   }
   vkDestroyImage(VK_NULL_HANDLE, image, nullptr);
+}
+
+TEST_CASE("Vulkan sparse images report requirements and bind part of an image") {
+  using namespace gemstone::vulkan;
+  TestDevice const runtime;
+  VkImageCreateInfo create{};
+  create.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  create.flags = VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT;
+  create.imageType = VK_IMAGE_TYPE_2D;
+  create.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+  create.extent = {.width = 8, .height = 8, .depth = 1};
+  create.mipLevels = 2;
+  create.arrayLayers = 1;
+  create.samples = VK_SAMPLE_COUNT_1_BIT;
+  create.tiling = VK_IMAGE_TILING_OPTIMAL;
+  create.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  VkImage image = VK_NULL_HANDLE;
+  REQUIRE(vkCreateImage(runtime.device, &create, nullptr, &image) == VK_SUCCESS);
+
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(runtime.device, image, &requirements);
+  VkDeviceMemory memory = allocateMemory(runtime.device, requirements.size);
+  // A sparse image is bound in parts, never as one range.
+  REQUIRE(vkBindImageMemory(runtime.device, image, memory, 0) != VK_SUCCESS);
+
+  uint32_t count = 0;
+  vkGetImageSparseMemoryRequirements(runtime.device, image, &count, nullptr);
+  REQUIRE(count == 3);
+  std::vector<VkSparseImageMemoryRequirements> sparse(count);
+  vkGetImageSparseMemoryRequirements(runtime.device, image, &count, sparse.data());
+  REQUIRE(count == 3);
+  REQUIRE(sparse[0].formatProperties.aspectMask == VK_IMAGE_ASPECT_METADATA_BIT);
+  REQUIRE(sparse[1].formatProperties.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
+  REQUIRE(sparse[2].formatProperties.aspectMask == VK_IMAGE_ASPECT_COLOR_BIT);
+  REQUIRE(sparse[0].imageMipTailSize > 0);
+  REQUIRE(sparse[1].imageMipTailSize == 0);
+  REQUIRE(sparse[2].imageMipTailSize == 0);
+
+  // Half of level 0's rows are bound; level 1 and the other half of level 0 stay unbound.
+  VkSparseImageMemoryBind bind{};
+  bind.subresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .arrayLayer = 0};
+  bind.offset = {.x = 0, .y = 0, .z = 0};
+  bind.extent = {.width = 8, .height = 4, .depth = 1};
+  bind.memory = memory;
+  bind.memoryOffset = 0;
+  VkSparseImageMemoryBindInfo imageBinds{.image = image, .bindCount = 1, .pBinds = &bind};
+  VkBindSparseInfo sparseInfo{};
+  sparseInfo.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+  sparseInfo.imageBindCount = 1;
+  sparseInfo.pImageBinds = &imageBinds;
+  const auto fence = createFence(runtime.device);
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &sparseInfo, fence) == VK_SUCCESS);
+  REQUIRE(vkWaitForFences(runtime.device, 1, &fence, VK_TRUE, UINT64_MAX) == VK_SUCCESS);
+
+  // A bind outside the level is refused.
+  bind.offset = {.x = 0, .y = 4, .z = 0};
+  bind.extent = {.width = 8, .height = 8, .depth = 1};
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &sparseInfo, VK_NULL_HANDLE) != VK_SUCCESS);
+
+  vkDestroyFence(runtime.device, fence, nullptr);
+  vkDestroyImage(runtime.device, image, nullptr);
+  vkFreeMemory(runtime.device, memory, nullptr);
+}
+
+TEST_CASE("Vulkan sparse image residency reaches the shader descriptor") {
+  using namespace gemstone::vulkan;
+  using namespace gemstone::execution;
+  TestDevice const runtime;
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  fixture.expect({.local = 1, .groups = 1, .global = 1, .offset = 0, .seed = 0});
+  fixture.kernelWorkGroup({1, 1, 1});
+  fixture.shaderDescriptors(
+      {{.set = {0}, .binding = {0}, .element = {0}, .resource = gemstone::execution::ShaderResourceKind::SampledImage}});
+  fixture.expectAllocationArguments({{.alias = 0, .offset = 0, .range = 1280}});
+
+  // A two-level 8x8 RGBA32f sparse image, with the first four rows of level 0 bound and the rest unbound.
+  VkImageCreateInfo create{};
+  create.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  create.flags = VK_IMAGE_CREATE_SPARSE_BINDING_BIT | VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT;
+  create.imageType = VK_IMAGE_TYPE_2D;
+  create.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+  create.extent = {.width = 8, .height = 8, .depth = 1};
+  create.mipLevels = 2;
+  create.arrayLayers = 1;
+  create.samples = VK_SAMPLE_COUNT_1_BIT;
+  create.tiling = VK_IMAGE_TILING_OPTIMAL;
+  create.usage = VK_IMAGE_USAGE_SAMPLED_BIT;
+  VkImage image = VK_NULL_HANDLE;
+  REQUIRE(vkCreateImage(runtime.device, &create, nullptr, &image) == VK_SUCCESS);
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(runtime.device, image, &requirements);
+  VkDeviceMemory memory = allocateMemory(runtime.device, requirements.size);
+  VkSparseImageMemoryBind bind{};
+  bind.subresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .arrayLayer = 0};
+  bind.offset = {.x = 0, .y = 0, .z = 0};
+  bind.extent = {.width = 8, .height = 4, .depth = 1};
+  bind.memory = memory;
+  bind.memoryOffset = 0;
+  VkSparseImageMemoryBindInfo imageBinds{.image = image, .bindCount = 1, .pBinds = &bind};
+  VkBindSparseInfo sparseInfo{};
+  sparseInfo.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+  sparseInfo.imageBindCount = 1;
+  sparseInfo.pImageBinds = &imageBinds;
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &sparseInfo, VK_NULL_HANDLE) == VK_SUCCESS);
+
+  VkImageViewCreateInfo viewInfo{};
+  viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  viewInfo.image = image;
+  viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  viewInfo.format = VK_FORMAT_R32G32B32A32_SFLOAT;
+  viewInfo.subresourceRange = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                               .baseMipLevel = 0,
+                               .levelCount = VK_REMAINING_MIP_LEVELS,
+                               .baseArrayLayer = 0,
+                               .layerCount = 1};
+  VkImageView view = VK_NULL_HANDLE;
+  REQUIRE(vkCreateImageView(runtime.device, &viewInfo, nullptr, &view) == VK_SUCCESS);
+  VkSamplerCreateInfo samplerInfo{};
+  samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+  VkSampler sampler = VK_NULL_HANDLE;
+  REQUIRE(vkCreateSampler(runtime.device, &samplerInfo, nullptr, &sampler) == VK_SUCCESS);
+
+  const std::vector<uint32_t> shaderWords = {0x07230203,
+                                             0x00010300,
+                                             0,
+                                             32,
+                                             0,
+                                             (2U << 16) | 17U,
+                                             1,
+                                             (3U << 16) | 14U,
+                                             0,
+                                             1,
+                                             (7U << 16) | 15U,
+                                             5,
+                                             7,
+                                             0x6e69616d,
+                                             0,
+                                             20,
+                                             21,
+                                             (6U << 16) | 16U,
+                                             7,
+                                             17,
+                                             1,
+                                             1,
+                                             1,
+                                             (4U << 16) | 71U,
+                                             20,
+                                             33,
+                                             0,
+                                             (4U << 16) | 71U,
+                                             20,
+                                             34,
+                                             0};
+  VkShaderModuleCreateInfo shaderInfo{};
+  shaderInfo.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+  shaderInfo.codeSize = shaderWords.size() * sizeof(uint32_t);
+  shaderInfo.pCode = shaderWords.data();
+  VkShaderModule module = VK_NULL_HANDLE;
+  REQUIRE(vkCreateShaderModule(runtime.device, &shaderInfo, nullptr, &module) == VK_SUCCESS);
+  VkComputePipelineCreateInfo pipelineInfo{};
+  pipelineInfo.sType = VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO;
+  pipelineInfo.stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  pipelineInfo.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
+  pipelineInfo.stage.module = module;
+  pipelineInfo.stage.pName = "main";
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  REQUIRE(vkCreateComputePipelines(runtime.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS);
+
+  const VkDescriptorSetLayoutBinding binding{.binding = 0,
+                                             .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                             .descriptorCount = 1,
+                                             .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                                             .pImmutableSamplers = nullptr};
+  VkDescriptorSetLayoutCreateInfo layoutInfo{};
+  layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+  layoutInfo.bindingCount = 1;
+  layoutInfo.pBindings = &binding;
+  VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+  REQUIRE(vkCreateDescriptorSetLayout(runtime.device, &layoutInfo, nullptr, &layout) == VK_SUCCESS);
+  const VkDescriptorPoolSize poolSize{.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .descriptorCount = 1};
+  VkDescriptorPoolCreateInfo poolInfo{};
+  poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  poolInfo.maxSets = 1;
+  poolInfo.poolSizeCount = 1;
+  poolInfo.pPoolSizes = &poolSize;
+  VkDescriptorPool pool = VK_NULL_HANDLE;
+  REQUIRE(vkCreateDescriptorPool(runtime.device, &poolInfo, nullptr, &pool) == VK_SUCCESS);
+  VkDescriptorSetAllocateInfo setInfo{};
+  setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  setInfo.descriptorPool = pool;
+  setInfo.descriptorSetCount = 1;
+  setInfo.pSetLayouts = &layout;
+  VkDescriptorSet descriptors = VK_NULL_HANDLE;
+  REQUIRE(vkAllocateDescriptorSets(runtime.device, &setInfo, &descriptors) == VK_SUCCESS);
+  const VkDescriptorImageInfo descriptorImage{
+      .sampler = sampler, .imageView = view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet write{};
+  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  write.dstSet = descriptors;
+  write.dstBinding = 0;
+  write.descriptorCount = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+  write.pImageInfo = &descriptorImage;
+  vkUpdateDescriptorSets(runtime.device, 1, &write, 0, nullptr);
+
+  CommandRecording const recording(runtime.device);
+  auto *const command = recording.command;
+  vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+  vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, VK_NULL_HANDLE, 0, 1, &descriptors, 0, nullptr);
+  vkCmdDispatch(command, 1, 1, 1);
+  REQUIRE(vkEndCommandBuffer(command) == VK_SUCCESS);
+  REQUIRE(submitAndWait(runtime.queue, command) == VK_SUCCESS);
+  fixture.check();
+  const auto launch = fixture.lastLaunch();
+  const auto &bindings = launch.descriptorBindings;
+  REQUIRE(bindings.size() == 1);
+  const auto &source = std::get<GraphicsDescriptorCombined>(bindings[0].descriptor).source;
+  REQUIRE(source.residency.size() == 2);
+  // Level 0 is 8x8: 32 pages of 2 texels, so its first four rows are pages 0 to 15. Level 1 is unbound.
+  REQUIRE(source.residency[0] == 0x0000ffff);
+  REQUIRE(source.residency[1] == 0);
+
+  vkDestroySampler(runtime.device, sampler, nullptr);
+  vkDestroyImageView(runtime.device, view, nullptr);
+  vkDestroyImage(runtime.device, image, nullptr);
+  vkFreeMemory(runtime.device, memory, nullptr);
+  vkDestroyDescriptorPool(runtime.device, pool, nullptr);
+  vkDestroyDescriptorSetLayout(runtime.device, layout, nullptr);
+  vkDestroyPipeline(runtime.device, pipeline, nullptr);
+  vkDestroyShaderModule(runtime.device, module, nullptr);
 }
 
 TEST_CASE("Vulkan formats preserve storage identity across decoding and depth stencil views", "[vulkan]") {

@@ -43,6 +43,10 @@ private object ShaderDescriptors {
       }
     }
     require(image.volume || image.levels.forall(_.extent.depth == 1), "array image has volume depth")
+    require(
+      image.residency.isEmpty || image.residency.size == image.levels.size,
+      "shader image residency does not match its levels"
+    )
     image.levels.zipWithIndex.foreach { (level, index) =>
       require(
         index < 32 && level.extent.depth.raw == math.max(1, image.extent.depth >>> index),
@@ -111,7 +115,9 @@ private class ShaderDescriptors(memory: GraphicsAccess) {
           value != GraphicsSwizzle.Identity && value.ordinal != GraphicsSwizzle.R.ordinal + lane
         )
         val tableEnd = Layout.LevelTable + image.levels.size * Layout.LevelBytes
-        val bytes    = Array.ofDim[Byte](tableEnd + (if (swizzled) Layout.SwizzleBytes else 0))
+        val sparse   = image.residency.nonEmpty
+        val tail     = tableEnd + (if (sparse) image.levels.size * Layout.ResidencyBytes else 0)
+        val bytes    = Array.ofDim[Byte](tail + (if (swizzled) Layout.SwizzleBytes else 0))
         def word(offset: Int, value: Long): Unit = LittleEndian.write(value, bytes, offset, 4)
         word(Layout.Width, image.extent.width.raw)
         word(Layout.Height, image.extent.height.raw)
@@ -119,7 +125,8 @@ private class ShaderDescriptors(memory: GraphicsAccess) {
         word(
           Layout.Format,
           image.format.shaderFormat.code.toLong | Flags.LevelTable |
-            (if (image.volume) Flags.Volume else 0L) | (if (swizzled) Flags.Swizzle else 0L)
+            (if (image.volume) Flags.Volume else 0L) | (if (swizzled) Flags.Swizzle else 0L) |
+            (if (sparse) Flags.Sparse else 0L)
         )
         LittleEndian.write(image.memory.size, bytes, Layout.TexelBytes, 8)
         word(Layout.Levels, image.levels.size)
@@ -130,7 +137,10 @@ private class ShaderDescriptors(memory: GraphicsAccess) {
           word(base + Layout.LevelHeight, level.extent.height.raw)
           LittleEndian.write(level.offset, bytes, base + Layout.LevelOffset, 8)
         }
-        if (swizzled) components.values.zipWithIndex.foreach((value, lane) => word(tableEnd + lane * 4, value.ordinal))
+        image.residency.zipWithIndex.foreach((map, index) =>
+          word(tableEnd + index * Layout.ResidencyBytes + Layout.ResidencyMap, map.toLong & 0xffffffffL)
+        )
+        if (swizzled) components.values.zipWithIndex.foreach((value, lane) => word(tail + lane * 4, value.ordinal))
         val result = allocate(bytes)
         point(result, Layout.Texels, image.memory)
         result

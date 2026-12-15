@@ -14,6 +14,7 @@
 #include <aspartame/array.hpp>
 
 #include "gemstone_execution_rpc.hpp"
+#include "gemstone_image_formats.hpp"
 #include "gemstone_vulkan_adapter.hpp"
 #include "gemstone_vulkan_graphics.hpp"
 #include <gemstone/devices.hpp>
@@ -158,7 +159,7 @@ void implVkGetPhysicalDeviceQueueFamilyProperties(VkPhysicalDevice, uint32_t *co
   }
   if (*count > 0) {
     properties[0] = {};
-    properties[0].queueFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT;
+    properties[0].queueFlags = VK_QUEUE_GRAPHICS_BIT | VK_QUEUE_COMPUTE_BIT | VK_QUEUE_TRANSFER_BIT | VK_QUEUE_SPARSE_BINDING_BIT;
     properties[0].queueCount = 2;
     properties[0].timestampValidBits = 64;
     properties[0].minImageTransferGranularity = {.width = 1, .height = 1, .depth = 1};
@@ -252,21 +253,97 @@ void implVkGetDeviceQueue2(VkDevice device, const VkDeviceQueueInfo2 *info, VkQu
 
 // Sparse residency is not advertised. The core capability queries still exist
 // and return an empty list without touching the caller's output storage.
-void implVkGetPhysicalDeviceSparseImageFormatProperties(VkPhysicalDevice, VkFormat, VkImageType, VkSampleCountFlagBits, VkImageUsageFlags,
-                                                        VkImageTiling, uint32_t *count, VkSparseImageFormatProperties *) {
-  if (count) *count = 0;
+void implVkGetPhysicalDeviceSparseImageFormatProperties(VkPhysicalDevice, VkFormat format, VkImageType type, VkSampleCountFlagBits samples,
+                                                        VkImageUsageFlags, VkImageTiling, uint32_t *count,
+                                                        VkSparseImageFormatProperties *properties) {
+  if (!count) return;
+  const uint32_t available = texelSize(format) != 0 && type != VK_IMAGE_TYPE_1D && samples == VK_SAMPLE_COUNT_1_BIT ? 1 : 0;
+  if (!properties) {
+    *count = available;
+    return;
+  }
+  const uint32_t written = std::min(*count, available);
+  for (uint32_t index = 0; index < written; ++index) {
+    properties[index] = {};
+    properties[index].aspectMask = imageAspect(format);
+    properties[index].imageGranularity = {.width = 1, .height = 1, .depth = 1};
+    properties[index].flags = 0;
+  }
+  *count = written;
 }
-void implVkGetPhysicalDeviceSparseImageFormatProperties2(VkPhysicalDevice, const VkPhysicalDeviceSparseImageFormatInfo2 *, uint32_t *count,
-                                                         VkSparseImageFormatProperties2 *) {
-  if (count) *count = 0;
+void implVkGetPhysicalDeviceSparseImageFormatProperties2(VkPhysicalDevice device, const VkPhysicalDeviceSparseImageFormatInfo2 *info,
+                                                         uint32_t *count, VkSparseImageFormatProperties2 *properties) {
+  if (!info || !count) return;
+  if (!properties) {
+    implVkGetPhysicalDeviceSparseImageFormatProperties(device, info->format, info->type, info->samples, info->usage, info->tiling, count,
+                                                       nullptr);
+    return;
+  }
+  const uint32_t capacity = *count;
+  std::vector<VkSparseImageFormatProperties> found(capacity);
+  uint32_t available = capacity;
+  implVkGetPhysicalDeviceSparseImageFormatProperties(device, info->format, info->type, info->samples, info->usage, info->tiling, &available,
+                                                     found.data());
+  for (uint32_t index = 0; index < available; ++index) {
+    auto sType = properties[index].sType;
+    auto pNext = properties[index].pNext;
+    properties[index] = {};
+    properties[index].sType = sType;
+    properties[index].pNext = pNext;
+    properties[index].properties = found[index];
+  }
+  *count = available;
 }
 // Every supported image is non-sparse, so it has no sparse memory requirements.
-void implVkGetImageSparseMemoryRequirements(VkDevice, VkImage, uint32_t *count, VkSparseImageMemoryRequirements *) {
-  if (count) *count = 0;
+void implVkGetImageSparseMemoryRequirements(VkDevice, VkImage image, uint32_t *count, VkSparseImageMemoryRequirements *requirements) {
+  if (!count) return;
+  std::scoped_lock const lock(stateMutex);
+  const auto found = images.find(image);
+  const uint32_t available = found != images.end() && (found->second.flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT)
+                                 ? static_cast<uint32_t>(imageSparseRequirements(found->second).size())
+                                 : 0;
+  if (!requirements) {
+    *count = available;
+    return;
+  }
+  const uint32_t written = std::min(*count, available);
+  if (written) {
+    uint32_t index = 0;
+    for (const auto &requirement : imageSparseRequirements(found->second)) {
+      if (index >= written) break;
+      auto &entry = requirements[index++];
+      entry = {};
+      entry.formatProperties.aspectMask = requirement.aspect;
+      entry.formatProperties.imageGranularity = {.width = 1, .height = 1, .depth = 1};
+      entry.formatProperties.flags = requirement.metadata ? VK_SPARSE_IMAGE_FORMAT_SINGLE_MIPTAIL_BIT : 0;
+      entry.imageMipTailFirstLod = requirement.metadata ? 0 : found->second.mipLevels;
+      entry.imageMipTailSize = requirement.metadata ? requirement.size : 0;
+      entry.imageMipTailOffset = requirement.metadata ? requirement.offset : 0;
+      entry.imageMipTailStride = 0;
+    }
+  }
+  *count = written;
 }
-void implVkGetImageSparseMemoryRequirements2(VkDevice, const VkImageSparseMemoryRequirementsInfo2 *, uint32_t *count,
-                                             VkSparseImageMemoryRequirements2 *) {
-  if (count) *count = 0;
+void implVkGetImageSparseMemoryRequirements2(VkDevice device, const VkImageSparseMemoryRequirementsInfo2 *info, uint32_t *count,
+                                             VkSparseImageMemoryRequirements2 *requirements) {
+  if (!info || !count) return;
+  if (!requirements) {
+    vkGetImageSparseMemoryRequirements(device, info->image, count, nullptr);
+    return;
+  }
+  const uint32_t capacity = *count;
+  std::vector<VkSparseImageMemoryRequirements> found(capacity);
+  uint32_t available = capacity;
+  vkGetImageSparseMemoryRequirements(device, info->image, &available, found.data());
+  for (uint32_t index = 0; index < available; ++index) {
+    auto sType = requirements[index].sType;
+    auto pNext = requirements[index].pNext;
+    requirements[index] = {};
+    requirements[index].sType = sType;
+    requirements[index].pNext = pNext;
+    requirements[index].memoryRequirements = found[index];
+  }
+  *count = available;
 }
 void implVkGetPhysicalDeviceQueueFamilyProperties2(VkPhysicalDevice device, uint32_t *count, VkQueueFamilyProperties2 *properties) {
   if (!properties) {

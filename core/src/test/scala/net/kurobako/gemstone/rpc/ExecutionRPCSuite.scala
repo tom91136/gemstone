@@ -56,7 +56,8 @@ class ExecutionRPCSuite extends Suite {
       1,
       1,
       GraphicsFormat.Rgba32f,
-      false
+      false,
+      Vec.empty
     )
     val components  = GraphicsComponents(GraphicsSwizzle.B, GraphicsSwizzle.G, GraphicsSwizzle.R, GraphicsSwizzle.One)
     val descriptors = Vec(

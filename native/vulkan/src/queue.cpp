@@ -12,6 +12,7 @@
 #include "gemstone/command_queue.hpp"
 #include "gemstone_vulkan_adapter.hpp"
 
+#include "resources.hpp"
 #include "state.hpp"
 
 using namespace aspartame;
@@ -276,6 +277,105 @@ VkResult implVkQueueSubmit(VkQueue handle, uint32_t count, const VkSubmitInfo *i
     }
     return VK_SUCCESS;
   });
+  return VK_SUCCESS;
+}
+VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSparseInfo *infos, VkFence fence) {
+  std::scoped_lock const lock(stateMutex);
+  const auto found = queues.find(handle);
+  if (found == queues.end() || (count && !infos)) return VK_ERROR_INITIALIZATION_FAILED;
+  const auto device = found->second->device.lock();
+  if (!device || device->failed()) return VK_ERROR_DEVICE_LOST;
+  if (fence != VK_NULL_HANDLE) {
+    const auto target = fences.find(fence);
+    if (target == fences.end() || target->second->signalled) return VK_ERROR_INITIALIZATION_FAILED;
+  }
+  for (uint32_t index = 0; index < count; ++index) {
+    const auto &info = infos[index];
+    for (uint32_t wait = 0; wait < info.waitSemaphoreCount; ++wait)
+      if (!semaphores.contains(info.pWaitSemaphores[wait])) return VK_ERROR_INITIALIZATION_FAILED;
+    for (uint32_t bind = 0; bind < info.bufferBindCount; ++bind) {
+      const auto &binds = info.pBufferBinds[bind];
+      const auto buffer = buffers.find(binds.buffer);
+      if (buffer == buffers.end() || (binds.bindCount && !binds.pBinds)) return VK_ERROR_INITIALIZATION_FAILED;
+      for (uint32_t b = 0; b < binds.bindCount; ++b) {
+        const auto &binding = binds.pBinds[b];
+        if (binding.memory == VK_NULL_HANDLE) continue;
+        const auto memory = memories.find(binding.memory);
+        if (memory == memories.end() || binding.resourceOffset > buffer->second.size
+            || binding.size > buffer->second.size - binding.resourceOffset || binding.memoryOffset > memory->second->bytes.size()
+            || binding.size > memory->second->bytes.size() - binding.memoryOffset)
+          return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        // The shim has no separately resident buffer regions: a binding covering the whole buffer binds it.
+        if (buffer->second.memory == VK_NULL_HANDLE && binding.resourceOffset == 0 && binding.size == buffer->second.size) {
+          buffer->second.memory = binding.memory;
+          buffer->second.offset = binding.memoryOffset;
+        }
+      }
+    }
+    for (uint32_t opaque = 0; opaque < info.imageOpaqueBindCount; ++opaque) {
+      const auto &binds = info.pImageOpaqueBinds[opaque];
+      const auto image = images.find(binds.image);
+      if (image == images.end() || (binds.bindCount && !binds.pBinds)) return VK_ERROR_INITIALIZATION_FAILED;
+      for (uint32_t b = 0; b < binds.bindCount; ++b) {
+        const auto &binding = binds.pBinds[b];
+        if (binding.memory == VK_NULL_HANDLE) continue;
+        const auto memory = memories.find(binding.memory);
+        if (memory == memories.end() || binding.memoryOffset > memory->second->bytes.size()
+            || binding.size > memory->second->bytes.size() - binding.memoryOffset)
+          return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        image->second.metadataBound = true;
+      }
+    }
+    for (uint32_t imageBind = 0; imageBind < info.imageBindCount; ++imageBind) {
+      const auto &binds = info.pImageBinds[imageBind];
+      const auto image = images.find(binds.image);
+      if (image == images.end() || (binds.bindCount && !binds.pBinds)) return VK_ERROR_INITIALIZATION_FAILED;
+      if (!(image->second.flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT)) return VK_ERROR_INITIALIZATION_FAILED;
+      const auto layout = imageLayoutOf(image->second);
+      const auto texelBytes = texelSize(image->second.format);
+      for (uint32_t b = 0; b < binds.bindCount; ++b) {
+        const auto &binding = binds.pBinds[b];
+        const auto &subresource = binding.subresource;
+        if (subresource.mipLevel >= layout.levels.size() || subresource.arrayLayer >= image->second.layers
+            || !validAspects(image->second.format, subresource.aspectMask))
+          return VK_ERROR_INITIALIZATION_FAILED;
+        const auto &level = layout.levels.at(subresource.mipLevel);
+        if (binding.extent.width == 0 || binding.extent.height == 0 || binding.extent.depth == 0
+            || binding.offset.x + binding.extent.width > static_cast<uint32_t>(level.extent.width.value)
+            || binding.offset.y + binding.extent.height > static_cast<uint32_t>(level.extent.height.value)
+            || binding.offset.z + binding.extent.depth > static_cast<uint32_t>(level.extent.depth.value))
+          return VK_ERROR_INITIALIZATION_FAILED;
+        const uint64_t layerBase = level.offset.value + subresource.arrayLayer * level.layerPitch.value;
+        const uint64_t begin =
+            layerBase + binding.offset.z * level.slicePitch.value + binding.offset.y * level.rowPitch.value + binding.offset.x * texelBytes;
+        const uint64_t end = begin + (binding.extent.depth - 1) * level.slicePitch.value
+                             + (binding.extent.height - 1) * level.rowPitch.value + binding.extent.width * texelBytes;
+        if (binding.memory == VK_NULL_HANDLE) {
+          auto &bindings = image->second.sparseBindings;
+          const auto before = bindings.size();
+          std::erase_if(bindings, [&](const SparseImageBinding &existing) {
+            return existing.imageOffset >= begin && existing.imageOffset + existing.size <= end;
+          });
+          if (before - bindings.size() == 0) return VK_ERROR_FEATURE_NOT_PRESENT;
+          continue;
+        }
+        const auto memory = memories.find(binding.memory);
+        if (memory == memories.end()) return VK_ERROR_INITIALIZATION_FAILED;
+        for (uint32_t z = 0; z < binding.extent.depth; ++z)
+          for (uint32_t y = 0; y < binding.extent.height; ++y) {
+            const uint64_t imageOffset = begin + z * level.slicePitch.value + y * level.rowPitch.value;
+            const uint64_t memoryOffset = binding.memoryOffset + (imageOffset - begin);
+            const uint64_t size = binding.extent.width * texelBytes;
+            if (memoryOffset > memory->second->bytes.size() || size > memory->second->bytes.size() - memoryOffset)
+              return VK_ERROR_OUT_OF_DEVICE_MEMORY;
+            image->second.sparseBindings.push_back(
+                {.memory = binding.memory, .memoryOffset = memoryOffset, .imageOffset = imageOffset, .size = size});
+          }
+      }
+    }
+  }
+  if (fence != VK_NULL_HANDLE) fences[fence]->signalled = true;
+  stateChanged.notify_all();
   return VK_SUCCESS;
 }
 VkResult implVkQueueWaitIdle(VkQueue handle) {

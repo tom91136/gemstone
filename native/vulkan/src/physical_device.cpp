@@ -64,6 +64,8 @@ void fillProperties(VkPhysicalDeviceProperties *properties, uint32_t physicalOrd
   if (const auto preset = gemstone::environment::selectedDevicePreset()) name = preset->name.data();
   std::snprintf(properties->deviceName, sizeof(properties->deviceName), "%s", name);
   fillDeviceUUID(properties->pipelineCacheUUID, physicalOrdinal);
+  // No standard block shape is advertised: every sparse image reports a custom 1x1x1 block.
+  properties->sparseProperties.residencyNonResidentStrict = VK_TRUE;
   auto &limits = properties->limits;
   limits.subPixelPrecisionBits = 8;
   limits.subTexelPrecisionBits = limits.mipmapPrecisionBits = 8;
@@ -156,6 +158,9 @@ void fillFeatures(VkPhysicalDeviceFeatures *features) {
   features->shaderFloat64 = VK_TRUE;
   features->shaderInt64 = VK_TRUE;
   features->shaderInt16 = VK_TRUE;
+  features->sparseBinding = VK_TRUE;
+  features->sparseResidencyImage2D = VK_TRUE;
+  features->sparseResidencyImage3D = VK_TRUE;
 }
 
 void fillMemoryProperties(VkPhysicalDeviceMemoryProperties *properties) {

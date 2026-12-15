@@ -49,7 +49,7 @@ vkMapMemory vkFlushMappedMemoryRanges vkInvalidateMappedMemoryRanges vkBindBuffe
 vkBindBufferMemory2 vkFreeDescriptorSets vkGetPipelineCacheData vkMergePipelineCaches vkGetEventStatus
 vkSetEvent vkResetEvent vkEnumeratePhysicalDeviceGroups vkGetPhysicalDeviceImageFormatProperties
 vkGetPhysicalDeviceImageFormatProperties2 vkBindImageMemory vkBindImageMemory2 vkGetQueryPoolResults
-vkGetFenceStatus vkResetFences vkWaitForFences vkQueueSubmit vkQueueWaitIdle vkDeviceWaitIdle
+vkGetFenceStatus vkResetFences vkWaitForFences vkQueueSubmit vkQueueBindSparse vkQueueWaitIdle vkDeviceWaitIdle
 vkGetSemaphoreCounterValue vkSignalSemaphore vkWaitSemaphores"""
     ),
     group(
@@ -304,7 +304,7 @@ vkWriteResourceDescriptorsEXT vkWriteSamplerDescriptorsEXT""",
 vkGetBufferOpaqueCaptureAddress vkGetDeviceMemoryOpaqueCaptureAddress""",
       minimumVersion = Some("VK_API_VERSION_1_1")
     ),
-    group(Unsupported, """vkGetBufferDeviceAddress vkQueueBindSparse""")
+    group(Unsupported, """vkGetBufferDeviceAddress""")
   ).flatten
   def render(functions: Vector[GenerateOfficialAPIManifest.Function]): Vector[(String, String)] = {
     require(entries.map(_._1).distinct.size == entries.size, "duplicate Vulkan implementation policy")

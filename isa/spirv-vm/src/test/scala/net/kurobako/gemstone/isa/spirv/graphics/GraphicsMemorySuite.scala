@@ -86,7 +86,8 @@ class GraphicsMemorySuite extends Suite {
       layers = 1,
       samples = 1,
       format = GraphicsFormat.Rgba8,
-      volume = false
+      volume = false,
+      residency = Vec.empty
     )
     val submission =
       GraphicsSubmission(Vec(GraphicsCommand.ClearColour(image, GraphicsRect(0, 0, 2, 2), Vec(0, 0, 0, 0))))
@@ -185,7 +186,8 @@ class GraphicsMemorySuite extends Suite {
     layers = 2,
     samples = 1,
     format = GraphicsFormat.Etc2R8g8b8UnormBlock,
-    volume = false
+    volume = false,
+    residency = Vec.empty
   )
   private def compressedBinding: DescriptorBinding = imageBinding(0, compressedImage)
 
@@ -300,7 +302,8 @@ class GraphicsMemorySuite extends Suite {
     layers = 2,
     samples = 4,
     format = GraphicsFormat.R32ui,
-    volume = false
+    volume = false,
+    residency = Vec.empty
   )
   private def storageBinding: DescriptorBinding = imageBinding(0, storageImage)
 
@@ -359,7 +362,8 @@ class GraphicsMemorySuite extends Suite {
       layers = 1,
       samples = 1,
       format = GraphicsFormat.D32SfloatS8Depth,
-      volume = false
+      volume = false,
+      residency = Vec.empty
     )
     val stencil = depth.copy(format = GraphicsFormat.D32SfloatS8Stencil)
     val clear   = GraphicsSubmission(Vec(

@@ -654,7 +654,7 @@ vkMapMemory2KHR	stub
 vkMergePipelineCaches	boundary
 vkMergeValidationCachesEXT	stub
 vkQueueBeginDebugUtilsLabelEXT	stub
-vkQueueBindSparse	stub
+vkQueueBindSparse	boundary
 vkQueueEndDebugUtilsLabelEXT	stub
 vkQueueInsertDebugUtilsLabelEXT	stub
 vkQueueNotifyOutOfBandNV	stub

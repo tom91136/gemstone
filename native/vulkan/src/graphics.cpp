@@ -120,10 +120,14 @@ VkResult implVkGetPhysicalDeviceImageFormatProperties(VkPhysicalDevice, VkFormat
       || (type != VK_IMAGE_TYPE_2D && type != VK_IMAGE_TYPE_1D && type != VK_IMAGE_TYPE_3D)
       || (flags
           & ~(VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT | VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT | VK_IMAGE_CREATE_EXTENDED_USAGE_BIT
-              | VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT | VK_IMAGE_CREATE_ALIAS_BIT))
+              | VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT | VK_IMAGE_CREATE_ALIAS_BIT | VK_IMAGE_CREATE_SPARSE_BINDING_BIT
+              | VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT))
       || (type != VK_IMAGE_TYPE_3D && (flags & VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT))
       || (type != VK_IMAGE_TYPE_2D && (flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)) || (usage & ~supported)
-      || (tiling != VK_IMAGE_TILING_OPTIMAL && tiling != VK_IMAGE_TILING_LINEAR))
+      || (tiling != VK_IMAGE_TILING_OPTIMAL && tiling != VK_IMAGE_TILING_LINEAR)
+      || ((flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT)
+          && (!(flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) || type == VK_IMAGE_TYPE_1D || tiling == VK_IMAGE_TILING_LINEAR))
+      || ((flags & VK_IMAGE_CREATE_2D_ARRAY_COMPATIBLE_BIT) && (flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT)))
     return VK_ERROR_FORMAT_NOT_SUPPORTED;
   if (properties) {
     properties->maxExtent = type == VK_IMAGE_TYPE_3D
@@ -153,6 +157,7 @@ VkResult implVkCreateImage(VkDevice, const VkImageCreateInfo *info, const VkAllo
   if (vkGetPhysicalDeviceImageFormatProperties(VK_NULL_HANDLE, info->format, info->imageType, info->tiling, info->usage, info->flags,
                                                &limits)
           != VK_SUCCESS
+      || ((info->flags & VK_IMAGE_CREATE_SPARSE_RESIDENCY_BIT) && info->samples != VK_SAMPLE_COUNT_1_BIT)
       || ((info->flags & VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT)
           && (info->extent.width != info->extent.height || info->arrayLayers < 6 || info->samples != VK_SAMPLE_COUNT_1_BIT))
       || (info->imageType == VK_IMAGE_TYPE_1D && (info->extent.height != 1 || info->samples != VK_SAMPLE_COUNT_1_BIT))
@@ -173,7 +178,10 @@ VkResult implVkCreateImage(VkDevice, const VkImageCreateInfo *info, const VkAllo
                   .mipLevels = info->mipLevels,
                   .type = info->imageType,
                   .flags = info->flags,
-                  .viewFormats = {}};
+                  .viewFormats = {},
+                  .sparseBindings = {},
+                  .metadataSize = 0,
+                  .metadataBound = false};
   if (const auto *list = findChained<VkImageFormatListCreateInfo>(info->pNext, VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO))
     candidate.viewFormats.assign(list->pViewFormats, list->pViewFormats + list->viewFormatCount);
   if (imageSize(candidate) > MaxImageResourceSize) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -197,8 +205,16 @@ void implVkGetImageMemoryRequirements(VkDevice, VkImage image, VkMemoryRequireme
   *requirements = {};
   const auto found = images.find(image);
   if (found == images.end()) return;
-  requirements->size = imageSize(found->second);
-  requirements->alignment = 64;
+  if (found->second.sparse()) {
+    uint64_t size = 0;
+    for (const auto &requirement : imageSparseRequirements(found->second))
+      size += requirement.size;
+    requirements->size = size;
+    requirements->alignment = texelSize(found->second.format);
+  } else {
+    requirements->size = imageSize(found->second);
+    requirements->alignment = 64;
+  }
   requirements->memoryTypeBits = 1;
 }
 
@@ -232,6 +248,7 @@ VkResult implVkBindImageMemory(VkDevice, VkImage image, VkDeviceMemory memory, V
   std::scoped_lock const lock(stateMutex);
   const auto found = images.find(image);
   if (found == images.end()) return VK_ERROR_INITIALIZATION_FAILED;
+  if (found->second.sparse()) return VK_ERROR_INITIALIZATION_FAILED;
   auto candidate = found->second;
   candidate.memory = memory;
   candidate.offset = offset;
