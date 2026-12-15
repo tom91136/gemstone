@@ -1803,6 +1803,32 @@ private object InvocationMachine {
       case Right(_)    => next
     }
 
+  inline def bufferPointer(execution: InvocationState, buffer: Int, target: Int, typeId: Int)(
+      inline next: => Flow[Unit]
+  ): Flow[Unit] = bufferData(execution, buffer, target, typeId) match {
+    case Left(error) => Left(error)
+    case Right(())   => next
+  }
+
+  def bufferData(execution: InvocationState, buffer: Int, target: Int, typeId: Int): Flow[Unit] = {
+    val values = execution.values
+    for {
+      descriptor <- address(values, buffer)
+      data       <- execution.memory.readScalar(descriptor, 8)
+      size       <- execution.memory.readScalar(descriptor.copy(address = descriptor.address + 8), 8)
+      _          <- Either.cond(
+        !displacementOverflows(data, size, 1L),
+        (),
+        displacementFault(data, size, 1L)
+      )
+      pointer <- values.program.runtimeType(typeId) match {
+        case Some(RuntimeType.Pointer(storage, pointee)) =>
+          Right(Pointer(data, pointee, storage, Some(data -> (data + size))))
+        case _ => Left(Fault.InvalidRequest(s"OpBufferPointerEXT result type %$typeId is not a pointer"))
+      }
+    } yield values.update(target, VMValue.Address(typeId, pointer))
+  }
+
   inline def pointerToInteger(execution: InvocationState, pointer: Int, mask: Long, target: Int, typeId: Int)(
       inline next: => Flow[Unit]
   ): Flow[Unit] = address(execution.values, pointer) match {
@@ -2750,6 +2776,9 @@ private class InvocationMachine(val execution: InvocationState) extends AnyVal
 
   inline def prefetch(pointer: Int)(inline next: => Flow[Unit]): Flow[Unit] =
     InvocationMachine.prefetch(execution, pointer)(next)
+
+  inline def bufferPointer(buffer: Int, target: Int, typeId: Int)(inline next: => Flow[Unit]): Flow[Unit] =
+    InvocationMachine.bufferPointer(execution, buffer, target, typeId)(next)
 
   inline def accessChain(base: Int, element: Int, indexes: Array[Int], chain: AccessChain, target: Int, typeId: Int)(
       inline next: => Flow[Unit]

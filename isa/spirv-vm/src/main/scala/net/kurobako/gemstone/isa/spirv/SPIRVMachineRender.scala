@@ -1099,6 +1099,16 @@ private class SPIRVMachineRender(scope: Scope[Int])
     )
   ) ++ next
 
+  inline def bufferPointer(buffer: Int, target: Int, typeId: Int)(inline next: => Term.Steps): Term.Steps =
+    binding(
+      name(target),
+      Term.context(
+        Pointers,
+        MachineCall("bufferPointer", Vec.empty, Vec((Term.Variable(name(buffer)), Some(Word)))),
+        Some(Word)
+      )
+    ) ++ next
+
   inline def readClock(scope: Int, target: Int, typeId: Int, halves: Boolean)(
       inline next: => Term.Steps
   ): Term.Steps = {

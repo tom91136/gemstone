@@ -289,6 +289,30 @@ private object ImageOps {
             )
           } yield values.update(id(dest), VMValue.Address(id(resultType), target._1))
         }
+      case Instruction.UntypedImageTexelPointerEXT(resultType, dest, imageType, image, coordinate, sample) =>
+        imaging { (execution, memory, values) =>
+          for {
+            sampleIndex <- scalar(values, id(sample))
+            _           <- if (sampleIndex == 0L) Right(())
+                           else if (memory.strictMode)
+                             Left(Fault.InvalidRequest(
+                               s"OpUntypedImageTexelPointerEXT sample $sampleIndex is not valid for a single-sample image"
+                             ))
+                           else {
+                             memory.undefinedAt(
+                               execution.pc,
+                               s"OpUntypedImageTexelPointerEXT sample $sampleIndex is not valid for a single-sample image; using sample 0"
+                             )
+                             Right(())
+                           }
+            target <- imageTexel(memory, values, image, coordinate, Some(id(imageType)))
+            _      <- Either.cond(
+              target._2 == 33 || target._2 == 24,
+              (),
+              Fault.Unsupported("image atomics require R32ui or R32i")
+            )
+          } yield values.update(id(dest), VMValue.Address(id(resultType), target._1))
+        }
       case Instruction.ImageQuerySize(resultType, dest, image) =>
         imaging { (_, memory, values) =>
           for {

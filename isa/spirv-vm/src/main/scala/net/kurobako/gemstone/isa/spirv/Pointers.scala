@@ -6,4 +6,5 @@ import net.kurobako.gemstone.semantics.prelude.*
 private[isa] trait Pointers {
   def arrayLength(structure: Any, member: Int): UInt[64]
   def isAddress(pointer: Any): Bool
+  def bufferPointer(buffer: Any): UInt[64]
 }

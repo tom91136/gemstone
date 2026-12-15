@@ -1088,7 +1088,8 @@ object MachineSemantics {
     chainForm("OpUntypedAccessChainKHR", 4, Vec(1L, 0L), "member", "index"),
     chainForm("OpUntypedInBoundsAccessChainKHR", 4, Vec(1L, 0L), "member", "index"),
     chainForm("OpUntypedPtrAccessChainKHR", 4, Vec(1L), "element", "member"),
-    chainForm("OpUntypedInBoundsPtrAccessChainKHR", 4, Vec(1L), "element", "member")
+    chainForm("OpUntypedInBoundsPtrAccessChainKHR", 4, Vec(1L), "element", "member"),
+    form("OpBufferPointerEXT", Vec(1, 2, 3))(2 -> u64, 3 -> u64)(2 -> "result", 3 -> "buffer")
   )
 
   private def blockLoad(opcode: String): Form = form(opcode, Vec.from(1 to 10))(

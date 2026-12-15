@@ -21,6 +21,11 @@ import scala.runtime.LongRef
 private object VMMemory {
   case class MatrixLayout(stride: Int > 0, rowMajor: Boolean)
 
+  val MaxImageDescriptorBytes: Long = ImageDescriptor.Layout.LevelTable + 15L * ImageDescriptor.Layout.LevelBytes +
+    ImageDescriptor.Layout.SwizzleBytes + ImageDescriptor.Layout.PitchBytes
+
+  val BufferDescriptorBytes: Long = 16L
+
   /** A typed address. Bounds, descriptor arrays, samplers and matrix layouts are descriptor and type metadata. */
   case class Pointer(
       address: Long,

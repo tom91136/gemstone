@@ -15,7 +15,7 @@ private object generator {
       |{"enumerant":"Block","value":2},{"enumerant":"BufferBlock","value":3},
       |{"enumerant":"RowMajor","value":4},{"enumerant":"ColMajor","value":5},
       |{"enumerant":"ArrayStride","value":6},{"enumerant":"MatrixStride","value":7},
-      |{"enumerant":"Offset","value":35}]}""".stripMargin
+      |{"enumerant":"Offset","value":35},{"enumerant":"OffsetIdEXT","value":5125}]}""".stripMargin
 
   private val ruleEntries: Vector[(String, Vector[SPIRVRules.Rule])] =
     (SPIRVRules.families ++ SPIRVRulesL2CompositeMemory.families ++ SPIRVRulesL5OpenCL.families ++

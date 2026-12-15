@@ -108,7 +108,10 @@ object SPIRVRulesL4Layout {
       Rule(
         "OpTypeStruct",
         member,
-        Predicate.ExplicitMemberDecoration("Offset"),
+        Predicate.AnyOf(Vector(
+          Predicate.ExplicitMemberDecoration("Offset"),
+          Predicate.ExplicitMemberDecoration("OffsetIdEXT")
+        )),
         core(explicitLayout, "Each structure-type member must have an Offset decoration."),
         name = "OpTypeStruct.MemberOffset"
       ),

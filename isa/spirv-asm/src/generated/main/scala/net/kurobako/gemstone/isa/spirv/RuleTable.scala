@@ -8560,7 +8560,10 @@ object RuleTable {
     Rule(
       "OpTypeStruct.MemberOffset",
       Rule.Target.Operand("OpTypeStruct", 1, "Member 0 type, member 1 type, ...", OperandQuantifier.Repeated),
-      Predicate.ExplicitMemberDecoration(Decoration.Offset.toLong),
+      Predicate.AnyOf(Vec(
+        Predicate.ExplicitMemberDecoration(Decoration.Offset.toLong),
+        Predicate.ExplicitMemberDecoration(Decoration.OffsetIdEXT.toLong)
+      )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"Each structure-type member must have an Offset decoration.\""
     ),
@@ -8612,6 +8615,143 @@ object RuleTable {
       Predicate.BlockPointerArrayStride,
       Environments.All,
       "SPIR-V 1.6 rev 8, section 2.2.2 Types: \"A pointer to a structure decorated with Block or BufferBlock must not have an ArrayStride decoration\""
+    )
+  )
+
+  private def bindlessTexture: Vec[Rule] = Vec(
+    Rule(
+      "OpConvertUToImageNV.IdResultType",
+      Rule.Target.Operand("OpConvertUToImageNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Image)),
+      Environments.All,
+      "SPV_NV_bindless_texture rev 1, section Modifications to the SPIR-V Specification, Version 1.3, OpConvertUToImageNV: \"Result Type must be of type OpTypeImage\""
+    ),
+    Rule(
+      "OpConvertUToSamplerNV.IdResultType",
+      Rule.Target.Operand("OpConvertUToSamplerNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Sampler)),
+      Environments.All,
+      "SPV_NV_bindless_texture rev 1, section Modifications to the SPIR-V Specification, Version 1.3, OpConvertUToSamplerNV: \"Result Type is of type OpTypeSampler\""
+    ),
+    Rule(
+      "OpConvertUToSampledImageNV.IdResultType",
+      Rule.Target.Operand("OpConvertUToSampledImageNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPV_NV_bindless_texture rev 1, section Modifications to the SPIR-V Specification, Version 1.3, OpConvertUToSampledImageNV: \"Result Type is of type OpTypeSampledImage\""
+    ),
+    Rule(
+      "OpConvertImageToUNV.Operand",
+      Rule.Target.Operand("OpConvertImageToUNV", 2, "Operand", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Image)),
+      Environments.All,
+      "SPV_NV_bindless_texture rev 1, section Modifications to the SPIR-V Specification, Version 1.3, OpConvertImageToUNV: \"Operand is of type OpTypeImage.\""
+    ),
+    Rule(
+      "OpConvertSamplerToUNV.Operand",
+      Rule.Target.Operand("OpConvertSamplerToUNV", 2, "Operand", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Sampler)),
+      Environments.All,
+      "SPV_NV_bindless_texture rev 1, section Modifications to the SPIR-V Specification, Version 1.3, OpConvertSamplerToUNV: \"Operand is of type OpTypeSampler\""
+    ),
+    Rule(
+      "OpConvertSampledImageToUNV.Operand",
+      Rule.Target.Operand("OpConvertSampledImageToUNV", 2, "Operand", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.SampledImage)),
+      Environments.All,
+      "SPV_NV_bindless_texture rev 1, section Modifications to the SPIR-V Specification, Version 1.3, OpConvertSampledImageToUNV: \"Operand is of type OpTypeSampledImage\""
+    ),
+    Rule(
+      "OpSamplerImageAddressingModeNV.BitWidth",
+      Rule.Target.Operand("OpSamplerImageAddressingModeNV", 0, "Bit Width", OperandQuantifier.One),
+      Predicate.OneOf(Vec(32L, 64L)),
+      Environments.All,
+      "SPV_NV_bindless_texture rev 1, section Modifications to the SPIR-V Specification, Version 1.3, OpSamplerImageAddressingModeNV: \"Bit Width takes either a value of 32 or 64, any other value is invalid.\""
+    )
+  )
+
+  private def descriptorHeap: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeBufferEXT.StorageClass",
+      Rule.Target.Operand("OpTypeBufferEXT", 1, "StorageClass", OperandQuantifier.One),
+      Predicate.StorageClassIs(Vec(StorageClass.Uniform, StorageClass.StorageBuffer)),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpTypeBufferEXT: \"Storage Class must be Uniform or StorageBuffer.\""
+    ),
+    Rule(
+      "OpConstantSizeOfEXT.IdResultType",
+      Rule.Target.Operand("OpConstantSizeOfEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L, 64L), -1L),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpConstantSizeOfEXT: \"Result Type must be a 32-bit or 64-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpConstantSizeOfEXT.Type",
+      Rule.Target.Operand("OpConstantSizeOfEXT", 2, "Type", OperandQuantifier.One),
+      Predicate.Declares(Vec(
+        "OpTypeBufferEXT",
+        "OpTypeImage",
+        "OpTypeAccelerationStructureKHR",
+        "OpTypeTensorARM",
+        "OpTypeSampler"
+      )),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpConstantSizeOfEXT: \"Type must be a descriptor type instruction.\""
+    ),
+    Rule(
+      "OpBufferPointerEXT.IdResultType",
+      Rule.Target.Operand("OpBufferPointerEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Pointer(Vec(2L, 12L), Vec.empty),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpBufferPointerEXT: \"Result Type must be a pointer type with a Storage Class of Uniform or StorageBuffer.\""
+    ),
+    Rule(
+      "OpUntypedImageTexelPointerEXT.IdResultType",
+      Rule.Target.Operand("OpUntypedImageTexelPointerEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.UntypedPointer)),
+        Predicate.PointerStorageClass(Vec(StorageClass.Image))
+      )),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpUntypedImageTexelPointerEXT: \"Result Type must be OpTypeUntypedPointerKHR whose Storage Class operand is Image.\""
+    ),
+    Rule(
+      "OpUntypedImageTexelPointerEXT.ImageType",
+      Rule.Target.Operand("OpUntypedImageTexelPointerEXT", 2, "ImageType", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.TypeOf(Vec(TypeClass.Image)),
+        Predicate.Not(Predicate.Image(false, Vec(6L), Vec.empty, Vec.empty, Vec.empty, false))
+      )),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpUntypedImageTexelPointerEXT: \"Image Type must be an OpTypeImage. The Dim operand of Image Type must not be SubpassData.\""
+    ),
+    Rule(
+      "OpUntypedImageTexelPointerEXT.Image",
+      Rule.Target.Operand("OpUntypedImageTexelPointerEXT", 3, "Image", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.UntypedPointer)),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpUntypedImageTexelPointerEXT: \"Image must have a type of OpTypeUntypedPointerKHR\""
+    ),
+    Rule(
+      "OpUntypedImageTexelPointerEXT.Coordinate",
+      Rule.Target.Operand("OpUntypedImageTexelPointerEXT", 4, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpUntypedImageTexelPointerEXT: \"Coordinate must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpUntypedImageTexelPointerEXT.Sample",
+      Rule.Target.Operand("OpUntypedImageTexelPointerEXT", 5, "Sample", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpUntypedImageTexelPointerEXT: \"Sample must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpMemberDecorateIdEXT.StructureType",
+      Rule.Target.Operand("OpMemberDecorateIdEXT", 0, "Structure Type", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpTypeStruct")),
+      Environments.All,
+      "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpMemberDecorateIdEXT: \"Structure Type is the <id> of a type from OpTypeStruct.\""
     )
   )
 

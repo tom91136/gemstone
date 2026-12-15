@@ -181,6 +181,14 @@ class MachineSemanticsSuite extends Suite {
     )
   }
 
+  test("a buffer pointer renders as a request on the pointers") {
+    assertEquals(
+      shown("OpBufferPointerEXT"),
+      """def OpBufferPointerEXT(buffer: UInt[64])(using pointers: Pointers): (result: UInt[64]) =
+        |  (result = pointers.bufferPointer(buffer))""".stripMargin
+    )
+  }
+
   test("an atomic load renders as an atomic read of the pointer's address") {
     assertEquals(
       shown("OpAtomicLoad"),
@@ -753,6 +761,14 @@ class MachineSemanticsSuite extends Suite {
         |  images.write(image, coordinate_0, coordinate_1, texel_0, texel_1, texel_2, texel_3)
         |  ()
         |}""".stripMargin
+    )
+  }
+
+  test("an untyped image texel pointer renders as a texel request") {
+    assertEquals(
+      shown("OpUntypedImageTexelPointerEXT"),
+      """def OpUntypedImageTexelPointerEXT(image: UInt[64], coordinate_0: UInt[32], coordinate_1: UInt[32], sample: UInt[32])(using images: Images): (result: UInt[64]) =
+        |  (result = images.texelPointer(0, image, coordinate_0, coordinate_1, sample))""".stripMargin
     )
   }
 

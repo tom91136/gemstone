@@ -198,6 +198,12 @@ private object MemoryAccessSemantics {
   inline def prefetch[V, D, F[_]](inline machine: SPIRVMachine[V, D, F])(pointer: Int): F[Unit] =
     machine.prefetch(pointer)(machine.advance)
 
+  inline def bufferPointer[V, D, F[_]](inline machine: SPIRVMachine[V, D, F])(
+      buffer: Int,
+      target: Int,
+      typeId: Int
+  ): F[Unit] = machine.bufferPointer(buffer, target, typeId)(machine.advance)
+
   inline def convertSampledHandle[V, D, F[_]](inline machine: SPIRVMachine[V, D, F])(
       source: Int,
       target: Int,
@@ -214,7 +220,9 @@ private object MemoryAccessSemantics {
       case Instruction.CopyMemory(target, source, _, _)            => Some(copy(machine)(id(target), id(source)))
       case Instruction.CopyMemorySized(target, source, size, _, _) =>
         Some(copySized(machine)(id(target), id(source), id(size)))
-      case Instruction.UntypedPrefetchKHR(pointerType = pointer)               => Some(prefetch(machine)(id(pointer)))
+      case Instruction.UntypedPrefetchKHR(pointerType = pointer) => Some(prefetch(machine)(id(pointer)))
+      case Instruction.BufferPointerEXT(t, d, b)                 =>
+        Some(bufferPointer(machine)(id(b), id(d), id(t)))
       case Instruction.SubgroupBlockPrefetchINTEL(pointer, _, _)               => Some(prefetch(machine)(id(pointer)))
       case Instruction.Subgroup2DBlockPrefetchINTEL(srcBasePointer = pointer)  => Some(prefetch(machine)(id(pointer)))
       case Instruction.AtomicLoad(resultType, dest, pointer, scope, semantics) =>

@@ -1650,7 +1650,8 @@ object RuleCheck {
   private def arrayStrideLayout(array: Int, element: Int, facts: ModuleFacts): Truth =
     if (!facts.isExplicit(array)) Truth.True
     else {
-      val hasStride = facts.decorations.has(array, Decoration.ArrayStride)
+      val hasStride = facts.decorations.has(array, Decoration.ArrayStride) ||
+        facts.decorations.has(array, Decoration.ArrayStrideIdEXT)
       truth(if (facts.containsBlock(element)) !hasStride else hasStride)
     }
 

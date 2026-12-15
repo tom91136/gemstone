@@ -76,6 +76,9 @@ private object VMLoader {
     val cooperativeMatrices     = mutable.HashMap.empty[Int, CooperativeMatrix]
     val tensorLayouts           = mutable.HashMap.empty[Int, TensorLayout]
     val tensorViews             = mutable.HashMap.empty[Int, TensorView]
+    val descriptorSizes         = mutable.HashMap.empty[Int, Long]
+    val pendingMemberOffsets    = mutable.ArrayBuffer.empty[(Int, Int, Int)]
+    val pendingArrayStrides     = mutable.ArrayBuffer.empty[(Int, Int)]
     val workGroupSizes          = mutable.HashMap.empty[Int, LaunchGeometry.Dimensions]
     val workGroupSizeHints      = mutable.HashMap.empty[Int, LaunchGeometry.Dimensions]
     val localSizeIds            = mutable.ArrayBuffer.empty[(Int, Operand)]
@@ -152,6 +155,7 @@ private object VMLoader {
           constants.get(id(rank)).flatMap(scalarBits(_)) match {
             case Some(dimensions) if dimensions >= 1L && dimensions <= Int.MaxValue =>
               types.update(id(dest), RuntimeType.Tensor(dimensions.toInt, id(element)))
+              descriptorSizes.update(id(dest), TensorLayout.Lanes.toLong * 4L)
             case _ =>
               return Left(Fault.InvalidRequest(s"SPIR-V tensor rank %${id(rank)} is not a positive scalar constant"))
           }
@@ -174,8 +178,10 @@ private object VMLoader {
         case Instruction.TypeStruct(dest, members) => types.update(id(dest), RuntimeType.Structure(members.map(id(_))))
         case Instruction.TypePointer(dest, storageClass, dataType) =>
           types.update(id(dest), RuntimeType.Pointer(id(storageClass), id(dataType)))
-        case Instruction.TypeFunction(dest, _, _)          => types.update(id(dest), RuntimeType.Function)
-        case Instruction.TypeSampler(dest)                 => types.update(id(dest), RuntimeType.Sampler)
+        case Instruction.TypeFunction(dest, _, _) => types.update(id(dest), RuntimeType.Function)
+        case Instruction.TypeSampler(dest)        =>
+          types.update(id(dest), RuntimeType.Sampler)
+          descriptorSizes.update(id(dest), ImageDescriptor.SamplerWord.Count.toLong * 4L)
         case Instruction.TypeSampledImage(dest, imageType) =>
           // SPIR-V 1.6 forbids sampled buffer images; older GLSL toolchains still emit them for samplerBuffer
           val bufferImage = types.get(id(imageType)).exists {
@@ -188,7 +194,9 @@ private object VMLoader {
         case instruction: Instruction.TypeImage =>
           image(types, instruction) match {
             case Left(error)  => return Left(error)
-            case Right(value) => types.update(id(instruction.dest), value)
+            case Right(value) =>
+              types.update(id(instruction.dest), value)
+              descriptorSizes.update(id(instruction.dest), VMMemory.MaxImageDescriptorBytes)
           }
         case Instruction.TypeEvent(dest)                => types.update(id(dest), RuntimeType.Event)
         case Instruction.TypePipe(dest, _)              => types.update(id(dest), RuntimeType.Pipe)
@@ -285,7 +293,18 @@ private object VMLoader {
         case Instruction.TypeUntypedPointerKHR(dest, storageClass) =>
           types.update(id(dest), RuntimeType.Pointer(id(storageClass), -1))
         // a structure whose members a kernel never declares; pointers to it carry addresses only
-        case Instruction.TypeOpaque(dest, _) => types.update(id(dest), RuntimeType.Structure(Vec.empty))
+        case Instruction.TypeOpaque(dest, _)    => types.update(id(dest), RuntimeType.Structure(Vec.empty))
+        case Instruction.TypeBufferEXT(dest, _) =>
+          types.update(id(dest), RuntimeType.Structure(Vec.empty))
+          descriptorSizes.update(id(dest), VMMemory.BufferDescriptorBytes)
+        case Instruction.ConstantSizeOfEXT(resultType, dest, descriptorType) =>
+          descriptorSizes.get(id(descriptorType)) match {
+            case Some(size) => constants.update(id(dest), Constant.Bits(id(resultType), Vec(size)))
+            case None       =>
+              return Left(
+                Fault.InvalidRequest(s"SPIR-V descriptor size query %${id(dest)} names no descriptor type")
+              )
+          }
         case CooperativeMatrixType(dest, component, rows, columns, use, nv) =>
           val dimensions = Vec(rows, columns).map(operand => constants.get(id(operand)).flatMap(scalarBits(_)))
           val usage      = use.fold(Option(2L))(operand => constants.get(id(operand)).flatMap(scalarBits(_)))
@@ -443,7 +462,9 @@ private object VMLoader {
                 case Left(_)       =>
                   return Left(Fault.InvalidRequest("SPIR-V array stride must be a positive supported byte size"))
               }
-            case Decoration.CPacked => val _ = packedStructures.add(id(target))
+            case Decoration.CPacked          => val _ = packedStructures.add(id(target))
+            case Decoration.ArrayStrideIdEXT =>
+              pendingArrayStrides += ((id(target), argument.raw))
             case Decoration.FuncParamAttr if argument.toUnsigned.toLong == FunctionParameterAttribute.ByVal =>
               val _ = byValueParameters.add(id(target))
             case Decoration.SaturatedConversion => val _ = saturatedConversions.add(id(target))
@@ -495,6 +516,13 @@ private object VMLoader {
                   ))
               }
             case _ => ()
+          }
+        case Instruction.MemberDecorateIdEXT(structureType, member, decoration) =>
+          unsigned(decoration) match {
+            case Decoration.OffsetIdEXT if decoration.words.length >= 2 =>
+              pendingMemberOffsets += ((id(structureType), id(member), decoration.words(1).raw))
+            case _ =>
+              return Left(Fault.InvalidRequest("OpMemberDecorateIdEXT requires OffsetIdEXT with an offset id"))
           }
         case _ => ()
       }
@@ -603,6 +631,30 @@ private object VMLoader {
           }
       }
       index += 1
+    }
+    pendingMemberOffsets.foreach { case (structure, member, source) =>
+      constants.get(source) match {
+        case Some(Constant.Bits(_, lanes)) if lanes.length == 1 =>
+          lanes(0).toInt.refine[Int >= 0] match {
+            case Right(offset) => memberOffsets.update(structure -> member, offset)
+            case Left(_)       =>
+              return Left(Fault.InvalidRequest(s"SPIR-V OffsetIdEXT %$source is not a non-negative 32-bit integer"))
+          }
+        case _ =>
+          return Left(Fault.InvalidRequest(s"SPIR-V OffsetIdEXT %$source is not a scalar integer constant"))
+      }
+    }
+    pendingArrayStrides.foreach { case (array, source) =>
+      constants.get(source) match {
+        case Some(Constant.Bits(_, lanes)) if lanes.length == 1 =>
+          lanes(0).toInt.refine[Int > 0] match {
+            case Right(stride) => arrayStrides.update(array, stride)
+            case Left(_)       =>
+              return Left(Fault.InvalidRequest(s"SPIR-V ArrayStrideIdEXT %$source is not a positive 32-bit integer"))
+          }
+        case _ =>
+          return Left(Fault.InvalidRequest(s"SPIR-V ArrayStrideIdEXT %$source is not a scalar integer constant"))
+      }
     }
     // Untyped pointer types address a byte of their own; untyped variables and variable-length arrays take a typed
     // pointer to their data type, which the module never declares, so their storage has a layout.

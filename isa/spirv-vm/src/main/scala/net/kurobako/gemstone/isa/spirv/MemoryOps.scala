@@ -52,6 +52,7 @@ private object MemoryOps {
     case Instruction.UntypedArrayLengthKHR(t, d, structure, pointer, member) =>
       arrayLength(ResultIds(t, d), id(pointer), unsigned(member).toInt, Some(id(structure)))
     case Instruction.UntypedPrefetchKHR(pointerType = pointer) => prefetch(id(pointer))
+    case Instruction.BufferPointerEXT(t, d, buffer)            => BufferPointer(id(buffer), id(d), id(t))
     case Instruction.VariableLengthArrayINTEL(t, _, _) if site.program.runtimeType(id(t)).exists {
           case RuntimeType.Pointer(_, pointee) => site.program.untyped(pointee)
           case _                               => false
@@ -162,6 +163,11 @@ private object MemoryOps {
   private class Prefetch(pointer: Int) extends Op {
     def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
       MemoryAccessSemantics.prefetch(InvocationMachine(execution))(pointer)
+  }
+
+  private class BufferPointer(buffer: Int, target: Int, typeId: Int) extends Op {
+    def run(execution: InvocationState, memory: MemoryState): AddressSpace.ReadResult[Unit] =
+      MemoryAccessSemantics.bufferPointer(InvocationMachine(execution))(buffer, target, typeId)
   }
 
   /** SPV_INTEL_variable_length_array: `length` elements of `element` in function storage, released as the function's

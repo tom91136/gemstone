@@ -234,6 +234,8 @@ private trait SPIRVMachine[V, D, F[_]] extends Any with MachineAlgebra[V, Int, I
   /** `pointer` names an address, then `next`; the instance faults if it does not. */
   inline def prefetch(pointer: Int)(inline next: => F[Unit]): F[Unit]
 
+  inline def bufferPointer(buffer: Int, target: Int, typeId: Int)(inline next: => F[Unit]): F[Unit]
+
   /** `target`, typed `typeId`, is the zero value of its type, then `next`; the instance faults if the type has none,
     * naming `opcode`.
     */

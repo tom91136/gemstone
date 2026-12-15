@@ -228,7 +228,7 @@ private[spirv] final class ModuleFacts private (
     val ends       = Array.fill(count)(-1L)
     var member     = 0
     while (member < count) {
-      starts(member) = decorations.memberParameter(structId, member, Decoration.Offset)
+      starts(member) = memberOffset(structId, member)
       if (starts(member) >= 0) ends(member) = memberEnd(structId, member, members(member))
       member += 1
     }
@@ -255,7 +255,7 @@ private[spirv] final class ModuleFacts private (
   }
 
   private def memberEnd(structId: Int, member: Int, memberTypeId: Int): Long = {
-    val offset = decorations.memberParameter(structId, member, Decoration.Offset)
+    val offset = memberOffset(structId, member)
     if (offset < 0) -1L
     else {
       val extent = memberExtent(structId, member, memberTypeId)
@@ -273,7 +273,7 @@ private[spirv] final class ModuleFacts private (
         case SPIRVType.Array(element, length) =>
           val count       = constantValue(length)
           val elementSize = memberExtent(structId, member, element)
-          val stride      = decorations.parameter(typeId, Decoration.ArrayStride)
+          val stride      = arrayStride(typeId)
           if (count < 0 || elementSize < 0) -1L
           else if (elementSize == Long.MaxValue) Long.MaxValue
           else if (stride >= 0) if (count > 1) add(multiply(stride, count - 1), elementSize) else elementSize
@@ -324,7 +324,7 @@ private[spirv] final class ModuleFacts private (
         val elementSize = typeSize(element)
         if (count < 0 || elementSize < 0) -1L
         else {
-          val stride = decorations.parameter(id, Decoration.ArrayStride)
+          val stride = arrayStride(id)
           if (stride >= 0 && count > 1) add(multiply(stride, count - 1), elementSize)
           else multiply(elementSize, count)
         }
@@ -340,6 +340,24 @@ private[spirv] final class ModuleFacts private (
     case Instruction.Constant(_, _, value)     => literal(value)
     case Instruction.SpecConstant(_, _, value) => literal(value)
     case _                                     => -1L
+  }
+
+  private def memberOffset(structId: Int, member: Int): Long = {
+    val direct = decorations.memberParameter(structId, member, Decoration.Offset)
+    if (direct >= 0) direct
+    else {
+      val named = decorations.memberParameter(structId, member, Decoration.OffsetIdEXT)
+      if (named < 0) -1L else constantValue(named.toInt)
+    }
+  }
+
+  private def arrayStride(typeId: Int): Long = {
+    val direct = decorations.parameter(typeId, Decoration.ArrayStride)
+    if (direct >= 0) direct
+    else {
+      val named = decorations.parameter(typeId, Decoration.ArrayStrideIdEXT)
+      if (named < 0) -1L else constantValue(named.toInt)
+    }
   }
 
   private def literal(value: Operand): Long = {
@@ -362,7 +380,7 @@ private[spirv] final class ModuleFacts private (
       }
 
   private def elementStrideFits(structId: Int, member: Int, typeId: Int, elementTypeId: Int): Boolean = {
-    val stride      = decorations.parameter(typeId, Decoration.ArrayStride)
+    val stride      = arrayStride(typeId)
     val elementSize = memberExtent(structId, member, elementTypeId)
     stride <= 0 || elementSize < 0 || elementSize == Long.MaxValue || stride >= elementSize
   }
