@@ -41,7 +41,6 @@ extension:SPV_INTEL_subgroup_buffer_prefetch	*	operand type rules are not transc
 extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_subgroups	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_task_sequence	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_tensor_float32_conversion	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_ternary_bitwise_function	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_usm_storage_classes	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_variable_length_array	*	operand type rules are not transcribed yet
