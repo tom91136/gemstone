@@ -92,8 +92,9 @@ bool scan(QueueState &queue) {
   const bool trace = queue.trace;
   if (trace && !queue.tracedArmed.exchange(true, std::memory_order_relaxed)) {
     const uint16_t header = __atomic_load_n(reinterpret_cast<const uint16_t *>(packetAt(next)), __ATOMIC_ACQUIRE);
-    std::fprintf(stderr, "Gemstone armed AQL queue=%lu doorbell=%lu read=%lu write=%lu header=0x%04x\n", queue.id, doorbell, next, end,
-                 header);
+    std::fprintf(stderr, "Gemstone armed AQL queue=%llu doorbell=%llu read=%llu write=%llu header=0x%04x\n",
+                 static_cast<unsigned long long>(queue.id), static_cast<unsigned long long>(doorbell),
+                 static_cast<unsigned long long>(next), static_cast<unsigned long long>(end), header);
   }
   end = std::min(end, next + queue.ringPackets);
   bool progressed = false;
@@ -122,7 +123,9 @@ bool scan(QueueState &queue) {
     __atomic_store_n(headerAddress, invalid, __ATOMIC_RELEASE);
     ++next;
     __atomic_store_n(queue.readIndex, next, __ATOMIC_RELEASE);
-    if (trace) std::fprintf(stderr, "Gemstone advanced AQL queue=%lu read=%lu\n", queue.id, next);
+    if (trace)
+      std::fprintf(stderr, "Gemstone advanced AQL queue=%llu read=%llu\n", static_cast<unsigned long long>(queue.id),
+                   static_cast<unsigned long long>(next));
     progressed = true;
   }
   return progressed;
