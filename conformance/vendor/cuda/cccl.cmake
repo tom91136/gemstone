@@ -48,7 +48,7 @@ patch_exact("${vendor_thrust_examples}.staging/histogram.cu"
 patch_exact("${vendor_thrust_examples}.staging/histogram.cu"
   "    sparse_histogram(input, histogram_values, histogram_counts);"
   "    sparse_histogram(input, histogram_values, histogram_counts);\n    thrust::host_vector<int> values(histogram_values), counts(histogram_counts);\n    int sparse_total = 0;\n    for (size_t k = 0; k < values.size(); k++)\n    {\n      int expected = 0;\n      for (int x : input) expected += x == values[k];\n      if (counts[k] != expected) return 1;\n      sparse_total += counts[k];\n    }\n    if (sparse_total != N) return 1;")
-if(vendor_cccl_name STREQUAL cccl_2_8)
+if(vendor_cccl_name MATCHES "^cccl_2_")
   set(sort_greater "thrust::greater<int>()")
 else()
   set(sort_greater "cuda::std::greater<int>()")
@@ -124,7 +124,7 @@ foreach(test IN LISTS vendor_libcudacxx_tests)
     set(test_relative "libcudacxx/test/libcudacxx/${test_path}.pass.cpp")
   endif()
   set(test_entry_includes "${vendor_cccl_root}/libcudacxx/test/libcudacxx/force_include.h")
-  if(test STREQUAL "cuda/atomics/atomic.local" AND vendor_cccl_name STREQUAL cccl_2_8)
+  if(test STREQUAL "cuda/atomics/atomic.local" AND vendor_cccl_name MATCHES "^cccl_2_")
     set(local_atomics_header "${vendor_programs_directory}/cccl_local_atomics.h")
     file(WRITE "${local_atomics_header}.tmp" "#include <cuda/std/detail/__config>\n#undef _LIBCUDACXX_ATOMIC_UNSAFE_AUTOMATIC_STORAGE\n")
     file(COPY_FILE "${local_atomics_header}.tmp" "${local_atomics_header}" ONLY_IF_DIFFERENT)

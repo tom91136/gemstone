@@ -117,6 +117,9 @@ pinned_dependency(cuda_library_samples SOURCE_ONLY
 pinned_dependency(cccl_2_8 SOURCE_ONLY
   URL https://github.com/NVIDIA/cccl/archive/refs/tags/v2.8.2.tar.gz
   URL_HASH SHA256=141801ddddf5b911f64f97be66a7c75f98374bebca60f275bedec75b8eeab345)
+pinned_dependency(cccl_2_7 SOURCE_ONLY
+  URL https://github.com/NVIDIA/cccl/archive/refs/tags/v2.7.0.tar.gz
+  URL_HASH SHA256=50e9c8bba572a217e7d6748b8c93e76fc42f7c125f6d1da7f117240a14d9a31b)
 pinned_dependency(cccl_3_4 SOURCE_ONLY
   URL https://github.com/NVIDIA/cccl/archive/refs/tags/v3.4.3.tar.gz
   URL_HASH SHA256=2b3eee7b044f528408b45ab85535ce6c7430b063d5bc939599a4e038da7cf6fb)
