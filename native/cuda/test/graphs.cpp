@@ -1030,3 +1030,725 @@ TEST_CASE("kernel nodes keep their launch parameters", "[cuda][graph][kernel-par
   REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+namespace {
+CUDA_MEM_ALLOC_NODE_PARAMS memoryNodeParams(size_t bytesize, int device = 0) {
+  CUDA_MEM_ALLOC_NODE_PARAMS params{};
+  params.poolProps.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+  params.poolProps.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  params.poolProps.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  params.poolProps.location.id = device;
+  params.bytesize = bytesize;
+  return params;
+}
+} // namespace
+
+TEST_CASE("graph memory nodes allocate a fixed address that the graph frees", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  const CUdeviceptr allocated = params.dptr;
+  REQUIRE(allocated != 0);
+  CHECK(nodeType(allocNode) == CU_GRAPH_NODE_TYPE_MEM_ALLOC);
+  CUDA_MEM_ALLOC_NODE_PARAMS readback{};
+  REQUIRE(cuGraphMemAllocNodeGetParams(allocNode, &readback) == CUDA_SUCCESS);
+  CHECK(readback.dptr == allocated);
+  CHECK(readback.bytesize == 4096);
+  CHECK(readback.poolProps.allocType == CU_MEM_ALLOCATION_TYPE_PINNED);
+  CHECK(readback.poolProps.location.type == CU_MEM_LOCATION_TYPE_DEVICE);
+  CHECK(readback.poolProps.location.id == 0);
+
+  const auto target = allocate(64);
+  REQUIRE(cuMemsetD8_v2(target, 0, 64) == CUDA_SUCCESS);
+  const auto set = fill(allocated, 0x5a, 64);
+  CUgraphNode setNode = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&setNode, graph, &allocNode, 1, &set, nullptr) == CUDA_SUCCESS);
+  const auto copy = copyDevice(allocated, target, 64);
+  CUgraphNode copyNode = nullptr;
+  REQUIRE(cuGraphAddMemcpyNode(&copyNode, graph, &setNode, 1, &copy, nullptr) == CUDA_SUCCESS);
+  CUgraphNode freeNode = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&freeNode, graph, &copyNode, 1, allocated) == CUDA_SUCCESS);
+  CHECK(nodeType(freeNode) == CU_GRAPH_NODE_TYPE_MEM_FREE);
+  CUdeviceptr freed = 0;
+  REQUIRE(cuGraphMemFreeNodeGetParams(freeNode, &freed) == CUDA_SUCCESS);
+  CHECK(freed == allocated);
+
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  for (int launch = 0; launch < 2; ++launch) {
+    REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+    CHECK(readDevice(target, 64) == std::vector<uint8_t>(64, 0x5a));
+  }
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(target) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("an unfreed graph allocation rejects the next launch until it is freed", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(8192);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  CHECK(cuGraphLaunch(exec, stream) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuGraphLaunch(exec, stream) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFree_v2(params.dptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(params.dptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("auto free on launch lets a graph allocation relaunch", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(8192);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  for (int launch = 0; launch < 2; ++launch) {
+    REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+    REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  }
+  REQUIRE(cuMemFree_v2(params.dptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a graph allocation after a free node reuses the virtual address", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto first = memoryNodeParams(16384);
+  CUgraphNode firstNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&firstNode, graph, nullptr, 0, &first) == CUDA_SUCCESS);
+  CUgraphNode freeNode = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&freeNode, graph, &firstNode, 1, first.dptr) == CUDA_SUCCESS);
+  auto second = memoryNodeParams(16384);
+  CUgraphNode secondNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&secondNode, graph, &freeNode, 1, &second) == CUDA_SUCCESS);
+  CHECK(second.dptr == first.dptr);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(second.dptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("graph memory nodes can be freed from another graph and block cloning", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph owner = nullptr;
+  CUgraph other = nullptr;
+  REQUIRE(cuGraphCreate(&owner, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphCreate(&other, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, owner, nullptr, 0, &params) == CUDA_SUCCESS);
+  CUgraphNode freeNode = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&freeNode, other, nullptr, 0, params.dptr) == CUDA_SUCCESS);
+  CHECK(cuGraphAddMemFreeNode(&freeNode, owner, &allocNode, 1, params.dptr) == CUDA_ERROR_INVALID_VALUE);
+  CUgraph clone = nullptr;
+  CHECK(cuGraphClone(&clone, owner) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(cuGraphClone(&clone, other) == CUDA_ERROR_NOT_SUPPORTED);
+  REQUIRE(cuGraphDestroy(other) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(owner) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("graph memory node arguments are validated", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  CUgraph foreign = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphCreate(&foreign, 0) == CUDA_SUCCESS);
+  CUgraphNode foreignNode = nullptr;
+  REQUIRE(cuGraphAddEmptyNode(&foreignNode, foreign, nullptr, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode node = nullptr;
+  CHECK(cuGraphAddMemAllocNode(nullptr, graph, nullptr, 0, &params) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphAddMemAllocNode(&node, nullptr, nullptr, 0, &params) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 1, &params) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, &foreignNode, 1, &params) == CUDA_ERROR_INVALID_VALUE);
+  auto badType = memoryNodeParams(4096);
+  badType.poolProps.allocType = static_cast<CUmemAllocationType>(42);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &badType) == CUDA_ERROR_INVALID_VALUE);
+  auto badHandle = memoryNodeParams(4096);
+  badHandle.poolProps.handleTypes = CU_MEM_HANDLE_TYPE_POSIX_FILE_DESCRIPTOR;
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &badHandle) == CUDA_ERROR_NOT_SUPPORTED);
+  auto badLocation = memoryNodeParams(4096, 42);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &badLocation) == CUDA_ERROR_INVALID_VALUE);
+  auto badLocationType = memoryNodeParams(4096);
+  badLocationType.poolProps.location.type = static_cast<CUmemLocationType>(42);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &badLocationType) == CUDA_ERROR_INVALID_VALUE);
+  auto badAccess = memoryNodeParams(4096);
+  badAccess.accessDescCount = 1;
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &badAccess) == CUDA_ERROR_INVALID_VALUE);
+  CUmemAccessDesc descriptor{};
+  descriptor.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  descriptor.location.id = 0;
+  auto described = memoryNodeParams(4096);
+  described.accessDescs = &descriptor;
+  described.accessDescCount = 1;
+  descriptor.flags = CU_MEM_ACCESS_FLAGS_PROT_READ;
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &described) == CUDA_ERROR_NOT_SUPPORTED);
+  descriptor.flags = CU_MEM_ACCESS_FLAGS_PROT_NONE;
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &described) == CUDA_ERROR_NOT_SUPPORTED);
+  descriptor.flags = static_cast<CUmemAccess_flags>(42);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &described) == CUDA_ERROR_INVALID_VALUE);
+  descriptor.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+  REQUIRE(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &described) == CUDA_SUCCESS);
+  auto zeroSize = memoryNodeParams(0);
+  CHECK(cuGraphAddMemAllocNode(&node, graph, nullptr, 0, &zeroSize) == CUDA_ERROR_INVALID_VALUE);
+  auto kept = memoryNodeParams(4096);
+  CUgraphNode keptNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&keptNode, graph, nullptr, 0, &kept) == CUDA_SUCCESS);
+  const CUgraphNode duplicates[] = {keptNode, keptNode};
+  CHECK(cuGraphAddMemAllocNode(&node, graph, duplicates, 2, &params) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphAddMemFreeNode(nullptr, graph, nullptr, 0, kept.dptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphAddMemFreeNode(&node, nullptr, nullptr, 0, kept.dptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphAddMemFreeNode(&node, graph, nullptr, 0, 0) == CUDA_ERROR_INVALID_VALUE);
+  const auto plain = allocate(4096);
+  CHECK(cuGraphAddMemFreeNode(&node, graph, nullptr, 0, plain) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuGraphAddMemFreeNode(&node, graph, nullptr, 0, kept.dptr) == CUDA_SUCCESS);
+  CHECK(cuGraphAddMemFreeNode(&node, graph, nullptr, 0, kept.dptr) == CUDA_ERROR_INVALID_VALUE);
+  CUDA_MEM_ALLOC_NODE_PARAMS wrongKind{};
+  CHECK(cuGraphMemAllocNodeGetParams(node, &wrongKind) == CUDA_ERROR_INVALID_VALUE);
+  CUdeviceptr wrongPointer = 0;
+  CHECK(cuGraphMemFreeNodeGetParams(keptNode, &wrongPointer) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphMemAllocNodeGetParams(nullptr, &wrongKind) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphMemAllocNodeGetParams(keptNode, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphMemFreeNodeGetParams(nullptr, &wrongPointer) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuGraphMemFreeNodeGetParams(node, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFree_v2(plain) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(foreign) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("graph memory attributes count launched allocations and reset only high watermarks", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUdevice device = 0;
+  REQUIRE(cuDeviceGet(&device, 0) == CUDA_SUCCESS);
+  cuuint64_t currentBefore = 0;
+  cuuint64_t highBefore = 0;
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT, &currentBefore) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &highBefore) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(1 << 20);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  CUgraphNode freeNode = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&freeNode, graph, &allocNode, 1, params.dptr) == CUDA_SUCCESS);
+  cuuint64_t duringAdd = 0;
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT, &duringAdd) == CUDA_SUCCESS);
+  CHECK(duringAdd == currentBefore);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  cuuint64_t currentAfter = 0;
+  cuuint64_t highAfter = 0;
+  cuuint64_t reservedAfter = 0;
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT, &currentAfter) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &highAfter) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_RESERVED_MEM_CURRENT, &reservedAfter) == CUDA_SUCCESS);
+  CHECK(highAfter >= highBefore);
+  CHECK(highAfter >= currentAfter);
+  CHECK(reservedAfter >= currentAfter);
+  cuuint64_t zero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &zero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &zero) == CUDA_SUCCESS);
+  cuuint64_t highReset = 0;
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &highReset) == CUDA_SUCCESS);
+  CHECK(highReset >= currentAfter);
+  cuuint64_t nonzero = 1;
+  CHECK(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &nonzero) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT, &zero) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuDeviceSetGraphMemAttribute(device, static_cast<CUgraphMem_attribute>(99), &zero) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuDeviceSetGraphMemAttribute(-1, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &zero) == CUDA_ERROR_INVALID_DEVICE);
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  cuuint64_t reservedTrimmed = 0;
+  REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_RESERVED_MEM_CURRENT, &reservedTrimmed) == CUDA_SUCCESS);
+  CHECK(reservedTrimmed <= reservedAfter);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("graph memory attributes keep allocations until a trim", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUdevice device = 0;
+  REQUIRE(cuDeviceGet(&device, 0) == CUDA_SUCCESS);
+  constexpr size_t bytes = 64 << 20;
+  const auto attribute = [&](CUgraphMem_attribute which) {
+    cuuint64_t value = 0;
+    REQUIRE(cuDeviceGetGraphMemAttribute(device, which, &value) == CUDA_SUCCESS);
+    return value;
+  };
+  const auto resetHigh = [&] {
+    cuuint64_t zero = 0;
+    REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &zero) == CUDA_SUCCESS);
+    REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &zero) == CUDA_SUCCESS);
+  };
+  const auto expectCurrent = [&](uint64_t expected) {
+    CHECK(attribute(CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT) == expected);
+    CHECK(attribute(CU_GRAPH_MEM_ATTR_RESERVED_MEM_CURRENT) == expected);
+  };
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  resetHigh();
+  expectCurrent(0);
+
+  CUgraph first = nullptr;
+  REQUIRE(cuGraphCreate(&first, 0) == CUDA_SUCCESS);
+  auto firstParams = memoryNodeParams(bytes);
+  CUgraphNode firstAlloc = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&firstAlloc, first, nullptr, 0, &firstParams) == CUDA_SUCCESS);
+  CUgraphNode firstFree = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&firstFree, first, &firstAlloc, 1, firstParams.dptr) == CUDA_SUCCESS);
+  CUgraphExec firstExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&firstExec, first, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  expectCurrent(0);
+  REQUIRE(cuGraphLaunch(firstExec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  expectCurrent(bytes);
+  CHECK(attribute(CU_GRAPH_MEM_ATTR_USED_MEM_HIGH) == bytes);
+  CHECK(attribute(CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH) == bytes);
+  REQUIRE(cuGraphLaunch(firstExec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  expectCurrent(bytes);
+
+  CUgraph second = nullptr;
+  REQUIRE(cuGraphCreate(&second, 0) == CUDA_SUCCESS);
+  auto secondParams = memoryNodeParams(bytes);
+  CUgraphNode secondAlloc = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&secondAlloc, second, nullptr, 0, &secondParams) == CUDA_SUCCESS);
+  CUgraphNode secondFree = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&secondFree, second, &secondAlloc, 1, secondParams.dptr) == CUDA_SUCCESS);
+  CUgraphExec secondExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&secondExec, second, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(secondExec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  expectCurrent(bytes);
+
+  REQUIRE(cuGraphExecDestroy(firstExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(first) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(secondExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(second) == CUDA_SUCCESS);
+  expectCurrent(bytes);
+
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  expectCurrent(0);
+
+  CUgraph leaked = nullptr;
+  REQUIRE(cuGraphCreate(&leaked, 0) == CUDA_SUCCESS);
+  auto leakedParams = memoryNodeParams(bytes);
+  CUgraphNode leakedAlloc = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&leakedAlloc, leaked, nullptr, 0, &leakedParams) == CUDA_SUCCESS);
+  CUgraphExec leakedExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&leakedExec, leaked, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(leakedExec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  expectCurrent(bytes);
+  CHECK(cuGraphLaunch(leakedExec, stream) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFree_v2(leakedParams.dptr) == CUDA_SUCCESS);
+  expectCurrent(bytes);
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  expectCurrent(0);
+
+  REQUIRE(cuGraphExecDestroy(leakedExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(leaked) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  resetHigh();
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("graph memory footprint of separate graphs stays until trim", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUdevice device = 0;
+  REQUIRE(cuDeviceGet(&device, 0) == CUDA_SUCCESS);
+  constexpr size_t bytes = 64 << 20;
+  const auto used = [&] {
+    cuuint64_t value = 0;
+    REQUIRE(cuDeviceGetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT, &value) == CUDA_SUCCESS);
+    return value;
+  };
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  cuuint64_t zero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &zero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &zero) == CUDA_SUCCESS);
+  REQUIRE(used() == 0);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  constexpr int count = 8;
+  CUgraph graphs[count] = {};
+  CUgraphExec execs[count] = {};
+  CUdeviceptr pointers[count] = {};
+  for (int index = 0; index < count; ++index) {
+    auto params = memoryNodeParams(bytes);
+    CUgraphNode node = nullptr;
+    REQUIRE(cuGraphCreate(&graphs[index], 0) == CUDA_SUCCESS);
+    REQUIRE(cuGraphAddMemAllocNode(&node, graphs[index], nullptr, 0, &params) == CUDA_SUCCESS);
+    pointers[index] = params.dptr;
+    REQUIRE(cuGraphInstantiateWithFlags(&execs[index], graphs[index], 0) == CUDA_SUCCESS);
+    REQUIRE(cuGraphDestroy(graphs[index]) == CUDA_SUCCESS);
+    graphs[index] = nullptr;
+    REQUIRE(cuGraphLaunch(execs[index], stream) == CUDA_SUCCESS);
+    CHECK(used() == static_cast<uint64_t>(index + 1) * bytes);
+  }
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  CHECK(used() == static_cast<uint64_t>(count) * bytes);
+  for (const auto pointer : pointers)
+    REQUIRE(cuMemFree_v2(pointer) == CUDA_SUCCESS);
+  CHECK(used() == static_cast<uint64_t>(count) * bytes);
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  CHECK(used() == 0);
+  for (int index = 0; index < count; ++index) {
+    REQUIRE(cuGraphExecDestroy(execs[index]) == CUDA_SUCCESS);
+    REQUIRE(cuGraphDestroy(graphs[index]) == CUDA_SUCCESS);
+  }
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a shared graph address tracks each allocation node", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto first = memoryNodeParams(4096);
+  CUgraphNode firstAlloc = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&firstAlloc, graph, nullptr, 0, &first) == CUDA_SUCCESS);
+  CUgraphNode firstFree = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&firstFree, graph, &firstAlloc, 1, first.dptr) == CUDA_SUCCESS);
+  auto second = memoryNodeParams(4096);
+  CUgraphNode secondAlloc = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&secondAlloc, graph, &firstFree, 1, &second) == CUDA_SUCCESS);
+  REQUIRE(second.dptr == first.dptr);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuGraphLaunch(exec, stream) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFree_v2(second.dptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(second.dptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a captured allocation without a free launches once", "[cuda][graph][capture][memory]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  CUdeviceptr pointer = 0;
+  REQUIRE(cuMemAllocAsync(&pointer, 4096, stream) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  REQUIRE(cuStreamEndCapture(stream, &graph) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(cuGraphLaunch(exec, stream) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuMemFreeAsync(pointer, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+
+  REQUIRE(cuStreamBeginCapture_v2(stream, CU_STREAM_CAPTURE_MODE_GLOBAL) == CUDA_SUCCESS);
+  REQUIRE(cuMemAllocAsync(&pointer, 4096, stream) == CUDA_SUCCESS);
+  graph = nullptr;
+  REQUIRE(cuStreamEndCapture(stream, &graph) == CUDA_SUCCESS);
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+namespace {
+struct LaunchGate {
+  std::atomic_bool open{false};
+};
+void CUDA_CB waitAtGate(void *data) {
+  const auto &gate = *static_cast<LaunchGate *>(data);
+  while (!gate.open)
+    std::this_thread::yield();
+}
+} // namespace
+
+TEST_CASE("a graph allocation outlives its graph handle", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  const CUdeviceptr allocated = params.dptr;
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(allocated) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  const uint32_t written = 0xabcdef01;
+  uint32_t read = 0;
+  const auto wrote = cuMemcpyHtoD_v2(allocated, &written, sizeof(written));
+  const auto readBack = wrote == CUDA_SUCCESS ? cuMemcpyDtoH_v2(&read, allocated, sizeof(read)) : wrote;
+  CHECK(wrote == CUDA_SUCCESS);
+  CHECK(readBack == CUDA_SUCCESS);
+  CHECK(read == written);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(allocated) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a graph allocation is mapped when the graph launches", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  const CUdeviceptr allocated = params.dptr;
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  CUstream other = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&other, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  LaunchGate gate;
+  REQUIRE(cuLaunchHostFunc(stream, waitAtGate, &gate) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  const uint32_t written = 0x12345678;
+  uint32_t read = 0;
+  const auto wrote = cuMemcpyHtoDAsync_v2(allocated, &written, sizeof(written), other);
+  const auto readBack = wrote == CUDA_SUCCESS ? cuMemcpyDtoHAsync_v2(&read, allocated, sizeof(read), other) : wrote;
+  const auto synced = readBack == CUDA_SUCCESS ? cuStreamSynchronize(other) : readBack;
+  gate.open = true;
+  CHECK(wrote == CUDA_SUCCESS);
+  CHECK(readBack == CUDA_SUCCESS);
+  CHECK(synced == CUDA_SUCCESS);
+  CHECK(read == written);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(allocated, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(other) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a graph allocation frees once and only after its launch", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(params.dptr) == CUDA_ERROR_INVALID_VALUE);
+  CUgraphNode freeNode = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&freeNode, graph, &allocNode, 1, params.dptr) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a graph allocation frees once after a launch", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(params.dptr) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(params.dptr) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  cuuint64_t graphMemoryZero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(0, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &graphMemoryZero) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("a graph memory trim leaves a later launch working", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  const auto target = allocate(64);
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  const auto set = fill(params.dptr, 0x5a, 64);
+  CUgraphNode setNode = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&setNode, graph, &allocNode, 1, &set, nullptr) == CUDA_SUCCESS);
+  const auto copy = copyDevice(params.dptr, target, 64);
+  CUgraphNode copyNode = nullptr;
+  REQUIRE(cuGraphAddMemcpyNode(&copyNode, graph, &setNode, 1, &copy, nullptr) == CUDA_SUCCESS);
+  CUgraphNode freeNode = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&freeNode, graph, &copyNode, 1, params.dptr) == CUDA_SUCCESS);
+  CUgraphExec exec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&exec, graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(target, 0, 64) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(exec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readDevice(target, 64) == std::vector<uint8_t>(64, 0x5a));
+
+  CUgraph second = nullptr;
+  REQUIRE(cuGraphCreate(&second, 0) == CUDA_SUCCESS);
+  auto secondParams = memoryNodeParams(4096);
+  CUgraphNode secondAlloc = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&secondAlloc, second, nullptr, 0, &secondParams) == CUDA_SUCCESS);
+  const auto secondSet = fill(secondParams.dptr, 0x33, 64);
+  CUgraphNode secondSetNode = nullptr;
+  REQUIRE(cuGraphAddMemsetNode(&secondSetNode, second, &secondAlloc, 1, &secondSet, nullptr) == CUDA_SUCCESS);
+  const auto secondCopy = copyDevice(secondParams.dptr, target, 64);
+  CUgraphNode secondCopyNode = nullptr;
+  REQUIRE(cuGraphAddMemcpyNode(&secondCopyNode, second, &secondSetNode, 1, &secondCopy, nullptr) == CUDA_SUCCESS);
+  CUgraphNode secondFree = nullptr;
+  REQUIRE(cuGraphAddMemFreeNode(&secondFree, second, &secondCopyNode, 1, secondParams.dptr) == CUDA_SUCCESS);
+  CUgraphExec secondExec = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&secondExec, second, 0) == CUDA_SUCCESS);
+  REQUIRE(cuMemsetD8_v2(target, 0, 64) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(secondExec, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(readDevice(target, 64) == std::vector<uint8_t>(64, 0x33));
+
+  REQUIRE(cuGraphExecDestroy(secondExec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(second) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(exec) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemFree_v2(target) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(0) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+TEST_CASE("a graph with memory nodes instantiates once at a time", "[cuda][graph][memory]") {
+  auto *const context = createContext();
+  CUgraph graph = nullptr;
+  REQUIRE(cuGraphCreate(&graph, 0) == CUDA_SUCCESS);
+  auto params = memoryNodeParams(4096);
+  CUgraphNode allocNode = nullptr;
+  REQUIRE(cuGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == CUDA_SUCCESS);
+  CUgraphExec first = nullptr;
+  CUgraphExec second = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&first, graph, 0) == CUDA_SUCCESS);
+  CHECK(cuGraphInstantiateWithFlags(&second, graph, 0) == CUDA_ERROR_NOT_SUPPORTED);
+  REQUIRE(cuGraphExecDestroy(first) == CUDA_SUCCESS);
+  REQUIRE(cuGraphInstantiateWithFlags(&second, graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphExecDestroy(second) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}

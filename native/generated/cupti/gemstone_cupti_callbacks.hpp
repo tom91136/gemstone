@@ -2051,6 +2051,12 @@ struct cuDevicePrimaryCtxSetFlags_v2_params {
   unsigned int flags;
 };
 
+struct cuDeviceSetGraphMemAttribute_params {
+  CUdevice device;
+  CUgraphMem_attribute attr;
+  void *value;
+};
+
 struct cuDeviceSetMemPool_params {
   CUdevice dev;
   CUmemoryPool pool;
@@ -2224,6 +2230,22 @@ struct cuGraphAddKernelNode_v2_params {
   const CUDA_KERNEL_NODE_PARAMS *nodeParams;
 };
 
+struct cuGraphAddMemAllocNode_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+  CUDA_MEM_ALLOC_NODE_PARAMS *nodeParams;
+};
+
+struct cuGraphAddMemFreeNode_params {
+  CUgraphNode *phGraphNode;
+  CUgraph hGraph;
+  const CUgraphNode *dependencies;
+  size_t numDependencies;
+  CUdeviceptr dptr;
+};
+
 struct cuGraphAddMemcpyNode_params {
   CUgraphNode *phGraphNode;
   CUgraph hGraph;
@@ -2346,6 +2368,11 @@ struct cuGraphLaunch_params {
 struct cuGraphMemAllocNodeGetParams_params {
   CUgraphNode hNode;
   CUDA_MEM_ALLOC_NODE_PARAMS *params_out;
+};
+
+struct cuGraphMemFreeNodeGetParams_params {
+  CUgraphNode hNode;
+  CUdeviceptr *dptr_out;
 };
 
 struct cuGraphNodeGetType_params {
@@ -2773,10 +2800,22 @@ struct cuMemPoolDestroy_params {
   CUmemoryPool pool;
 };
 
+struct cuMemPoolGetAccess_params {
+  CUmemAccess_flags *flags;
+  CUmemoryPool memPool;
+  CUmemLocation *location;
+};
+
 struct cuMemPoolGetAttribute_params {
   CUmemoryPool pool;
   CUmemPool_attribute attr;
   void *value;
+};
+
+struct cuMemPoolSetAccess_params {
+  CUmemoryPool pool;
+  const CUmemAccessDesc *map;
+  size_t count;
 };
 
 struct cuMemPoolSetAttribute_params {
@@ -3356,6 +3395,11 @@ struct cuStreamBeginCapture_v2_ptsz_params {
   CUstreamCaptureMode mode;
 };
 
+struct cuStreamCopyAttributes_params {
+  CUstream dstStream;
+  CUstream srcStream;
+};
+
 struct cuStreamCreateWithPriority_params {
   CUstream *phStream;
   unsigned int flags;
@@ -3378,6 +3422,12 @@ struct cuStreamDestroy_v2_params {
 struct cuStreamEndCapture_params {
   CUstream hStream;
   CUgraph *phGraph;
+};
+
+struct cuStreamGetAttribute_params {
+  CUstream hStream;
+  CUstreamAttrID attr;
+  CUstreamAttrValue *value;
 };
 
 struct cuStreamGetCaptureInfo_params {
@@ -3462,6 +3512,12 @@ struct cuStreamIsCapturing_params {
 
 struct cuStreamQuery_params {
   CUstream hStream;
+};
+
+struct cuStreamSetAttribute_params {
+  CUstream hStream;
+  CUstreamAttrID attr;
+  const CUstreamAttrValue *param;
 };
 
 struct cuStreamSynchronize_params {

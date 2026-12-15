@@ -1347,3 +1347,161 @@ TEST_CASE("destroying a memory pool returns before its pending frees finish", "[
   REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("memory pool access reports read-write on the owning device and validates descriptors", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  CUmemPoolProps props{};
+  props.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+  props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  props.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  props.location.id = 0;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  CUmemLocation location{};
+  location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  location.id = 0;
+  CUmemAccess_flags flags = static_cast<CUmemAccess_flags>(42);
+  REQUIRE(cuMemPoolGetAccess(&flags, pool, &location) == CUDA_SUCCESS);
+  CHECK(flags == CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+  CHECK(cuMemPoolGetAccess(nullptr, pool, &location) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolGetAccess(&flags, nullptr, &location) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolGetAccess(&flags, pool, nullptr) == CUDA_ERROR_INVALID_VALUE);
+  auto badLocation = location;
+  badLocation.id = 42;
+  CHECK(cuMemPoolGetAccess(&flags, pool, &badLocation) == CUDA_ERROR_INVALID_VALUE);
+  auto badType = location;
+  badType.type = static_cast<CUmemLocationType>(42);
+  CHECK(cuMemPoolGetAccess(&flags, pool, &badType) == CUDA_ERROR_INVALID_VALUE);
+
+  CUmemAccessDesc descriptor{};
+  descriptor.location = location;
+  descriptor.flags = CU_MEM_ACCESS_FLAGS_PROT_READ;
+  CHECK(cuMemPoolSetAccess(pool, &descriptor, 1) == CUDA_ERROR_NOT_SUPPORTED);
+  descriptor.flags = CU_MEM_ACCESS_FLAGS_PROT_NONE;
+  CHECK(cuMemPoolSetAccess(pool, &descriptor, 1) == CUDA_ERROR_INVALID_DEVICE);
+  descriptor.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+  CHECK(cuMemPoolSetAccess(pool, &descriptor, 1) == CUDA_SUCCESS);
+  CHECK(cuMemPoolSetAccess(pool, nullptr, 0) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolSetAccess(pool, nullptr, 1) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuMemPoolSetAccess(nullptr, &descriptor, 1) == CUDA_ERROR_INVALID_VALUE);
+  descriptor.flags = static_cast<CUmemAccess_flags>(42);
+  CHECK(cuMemPoolSetAccess(pool, &descriptor, 1) == CUDA_ERROR_INVALID_VALUE);
+  descriptor.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+  const CUmemAccessDesc two[] = {descriptor, descriptor};
+  CHECK(cuMemPoolSetAccess(pool, two, 2) == CUDA_ERROR_NOT_SUPPORTED);
+
+  CUmemoryPool defaultPool = nullptr;
+  REQUIRE(cuDeviceGetDefaultMemPool(&defaultPool, 0) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolGetAccess(&flags, defaultPool, &location) == CUDA_SUCCESS);
+  CHECK(flags == CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+
+  cudaMemPool_t runtimePool = nullptr;
+  REQUIRE(cudaDeviceGetDefaultMemPool(&runtimePool, 0) == cudaSuccess);
+  cudaMemAccessFlags runtimeFlags = static_cast<cudaMemAccessFlags>(42);
+  cudaMemLocation runtimeLocation{};
+  runtimeLocation.type = cudaMemLocationTypeDevice;
+  runtimeLocation.id = 0;
+  REQUIRE(cudaMemPoolGetAccess(&runtimeFlags, runtimePool, &runtimeLocation) == cudaSuccess);
+  CHECK(runtimeFlags == cudaMemAccessFlagsProtReadWrite);
+  cudaMemAccessDesc runtimeDescriptor{};
+  runtimeDescriptor.location = runtimeLocation;
+  runtimeDescriptor.flags = cudaMemAccessFlagsProtRead;
+  CHECK(cudaMemPoolSetAccess(runtimePool, &runtimeDescriptor, 1) == cudaErrorNotSupported);
+  CHECK(cudaMemPoolSetAccess(runtimePool, nullptr, 0) == cudaSuccess);
+  CHECK(cudaMemPoolGetAccess(nullptr, runtimePool, &runtimeLocation) == cudaErrorInvalidValue);
+  CHECK(cudaMemPoolGetAccess(&runtimeFlags, runtimePool, nullptr) == cudaErrorInvalidValue);
+
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("stream attributes store the synchronisation policy and copy between streams", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  CUstream second = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&second, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUstreamAttrValue value{};
+  for (const auto policy : {CU_SYNC_POLICY_AUTO, CU_SYNC_POLICY_SPIN, CU_SYNC_POLICY_YIELD, CU_SYNC_POLICY_BLOCKING_SYNC}) {
+    value.syncPolicy = policy;
+    REQUIRE(cuStreamSetAttribute(stream, CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY, &value) == CUDA_SUCCESS);
+    CUstreamAttrValue read{};
+    REQUIRE(cuStreamGetAttribute(stream, CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY, &read) == CUDA_SUCCESS);
+    CHECK(read.syncPolicy == policy);
+  }
+  value.syncPolicy = static_cast<CUsynchronizationPolicy>(99);
+  CHECK(cuStreamSetAttribute(stream, CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY, &value) == CUDA_ERROR_INVALID_VALUE);
+  CUstreamAttrValue read{};
+  REQUIRE(cuStreamGetAttribute(stream, CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY, &read) == CUDA_SUCCESS);
+  CHECK(read.syncPolicy == CU_SYNC_POLICY_BLOCKING_SYNC);
+  CHECK(cuStreamGetAttribute(stream, static_cast<CUstreamAttrID>(99), &read) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cuStreamSetAttribute(stream, static_cast<CUstreamAttrID>(99), &value) == CUDA_ERROR_INVALID_VALUE);
+
+  value.syncPolicy = CU_SYNC_POLICY_YIELD;
+  REQUIRE(cuStreamSetAttribute(stream, CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY, &value) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCopyAttributes(second, stream) == CUDA_SUCCESS);
+  CUstreamAttrValue copied{};
+  REQUIRE(cuStreamGetAttribute(second, CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY, &copied) == CUDA_SUCCESS);
+  CHECK(copied.syncPolicy == CU_SYNC_POLICY_YIELD);
+  CHECK(cuStreamCopyAttributes(second, nullptr) == CUDA_SUCCESS);
+  CHECK(cuStreamCopyAttributes(nullptr, stream) == CUDA_SUCCESS);
+  CHECK(cuStreamCopyAttributes(second, second) == CUDA_SUCCESS);
+
+  CUstreamAttrValue window{};
+  window.accessPolicyWindow.base_ptr = reinterpret_cast<void *>(0x1000);
+  window.accessPolicyWindow.num_bytes = 4096;
+  window.accessPolicyWindow.hitRatio = 0.5F;
+  window.accessPolicyWindow.hitProp = CU_ACCESS_PROPERTY_PERSISTING;
+  window.accessPolicyWindow.missProp = CU_ACCESS_PROPERTY_STREAMING;
+  REQUIRE(cuStreamSetAttribute(stream, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &window) == CUDA_SUCCESS);
+  CUstreamAttrValue windowRead{};
+  REQUIRE(cuStreamGetAttribute(stream, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &windowRead) == CUDA_SUCCESS);
+  CHECK(windowRead.accessPolicyWindow.base_ptr == window.accessPolicyWindow.base_ptr);
+  CHECK(windowRead.accessPolicyWindow.num_bytes == 4096);
+  CHECK(windowRead.accessPolicyWindow.hitRatio == 0.5F);
+  CHECK(windowRead.accessPolicyWindow.hitProp == CU_ACCESS_PROPERTY_PERSISTING);
+  CHECK(windowRead.accessPolicyWindow.missProp == CU_ACCESS_PROPERTY_STREAMING);
+  window.accessPolicyWindow.hitRatio = 2.0F;
+  CHECK(cuStreamSetAttribute(stream, CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW, &window) == CUDA_ERROR_INVALID_VALUE);
+
+  CUstreamAttrValue priority{};
+  priority.priority = 5;
+  REQUIRE(cuStreamSetAttribute(stream, CU_STREAM_ATTRIBUTE_PRIORITY, &priority) == CUDA_SUCCESS);
+  CUstreamAttrValue priorityRead{};
+  REQUIRE(cuStreamGetAttribute(stream, CU_STREAM_ATTRIBUTE_PRIORITY, &priorityRead) == CUDA_SUCCESS);
+  CHECK(priorityRead.priority == 0);
+
+  cudaStreamAttrValue runtimeValue{};
+  runtimeValue.syncPolicy = cudaSyncPolicySpin;
+  REQUIRE(cudaStreamSetAttribute(stream, cudaStreamAttributeSynchronizationPolicy, &runtimeValue) == cudaSuccess);
+  cudaStreamAttrValue runtimeRead{};
+  REQUIRE(cudaStreamGetAttribute(stream, cudaStreamAttributeSynchronizationPolicy, &runtimeRead) == cudaSuccess);
+  CHECK(runtimeRead.syncPolicy == cudaSyncPolicySpin);
+  cudaStream_t runtimeSecond = nullptr;
+  REQUIRE(cudaStreamCreateWithFlags(&runtimeSecond, cudaStreamNonBlocking) == cudaSuccess);
+  REQUIRE(cudaStreamCopyAttributes(runtimeSecond, stream) == cudaSuccess);
+  cudaStreamAttrValue runtimeCopied{};
+  REQUIRE(cudaStreamGetAttribute(runtimeSecond, cudaStreamAttributeSynchronizationPolicy, &runtimeCopied) == cudaSuccess);
+  CHECK(runtimeCopied.syncPolicy == cudaSyncPolicySpin);
+  REQUIRE(cudaStreamDestroy(runtimeSecond) == cudaSuccess);
+  REQUIRE(cuStreamDestroy_v2(second) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("cuMemFreeAsync frees a mirrored allocation", "[cuda][stream]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CUdeviceptr managed = 0;
+  REQUIRE(cuMemAllocManaged(&managed, 64, CU_MEM_ATTACH_GLOBAL) == CUDA_SUCCESS);
+  const uint32_t written = 0x1234;
+  std::memcpy(reinterpret_cast<void *>(managed), &written, sizeof(written));
+  REQUIRE(cuMemFreeAsync(managed, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CUdeviceptr base = 0;
+  size_t size = 0;
+  CHECK(cuMemGetAddressRange_v2(&base, &size, managed) == CUDA_ERROR_INVALID_VALUE);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}

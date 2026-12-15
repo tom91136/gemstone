@@ -1153,22 +1153,27 @@ bool systemPagingEnabled() { return gemstone::environment::enabled(gemstone::env
 std::mutex stateMutex;
 CUdeviceptr nextDeviceAddress = 0;
 
+CUresult reserveDeviceAddress(size_t bytes, CUdeviceptr *address, uint64_t *span) {
+  if (bytes > UINT64_MAX - 255) return CUDA_ERROR_INVALID_VALUE;
+  const uint64_t aligned = (static_cast<uint64_t>(bytes) + 255) & ~uint64_t{255};
+  std::scoped_lock const lock(stateMutex);
+  if (nextDeviceAddress == 0) nextDeviceAddress = keplerDevice() ? 0x0000008000000000 : 0x0000400000000000;
+  if (nextDeviceAddress > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) - aligned) return CUDA_ERROR_UNKNOWN;
+  *address = nextDeviceAddress;
+  nextDeviceAddress += aligned;
+  if (span) *span = aligned;
+  return CUDA_SUCCESS;
+}
+
 CUresult allocate(CUdeviceptr *pointer, size_t size, const void *module) {
   if (!pointer || !contextIsLive(activeContext())) return CUDA_ERROR_INVALID_VALUE;
   if (executionReady() != CUDA_SUCCESS) return CUDA_ERROR_NOT_INITIALIZED;
   const size_t bytes = size == 0 ? 1 : size;
   const auto owner = physicalDevice(std::max(activeDevice(), 0));
   if (!deviceLedger.fits(owner, bytes, deviceSpec().totalGlobalMemoryBytes)) return CUDA_ERROR_OUT_OF_MEMORY;
-  if (bytes > UINT64_MAX - 255) return CUDA_ERROR_INVALID_VALUE;
-  const uint64_t span = (static_cast<uint64_t>(bytes) + 255) & ~uint64_t{255};
   CUdeviceptr address = 0;
-  {
-    const std::scoped_lock lock(stateMutex);
-    if (nextDeviceAddress == 0) nextDeviceAddress = keplerDevice() ? 0x0000008000000000 : 0x0000400000000000;
-    if (nextDeviceAddress > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) - span) return CUDA_ERROR_UNKNOWN;
-    address = nextDeviceAddress;
-    nextDeviceAddress += span;
-  }
+  uint64_t span = 0;
+  if (const auto status = reserveDeviceAddress(bytes, &address, &span); status != CUDA_SUCCESS) return status;
   gemstone::execution::Error failure;
   auto id = bindAllocation(span, address, false, AllocationKind::Device, &failure);
   if (!id && span != bytes) id = bindAllocation(bytes, address, false, AllocationKind::Device, &failure);
@@ -4565,12 +4570,175 @@ CUresult releaseDeviceMemory(CUdeviceptr pointer) {
   return CUDA_SUCCESS;
 }
 
+bool releaseToPool(CUdeviceptr pointer);
+bool poolOwns(CUdeviceptr pointer);
+CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle);
+
+struct GraphMemoryAllocation {
+  CUdeviceptr address{};
+  size_t bytesize{};
+  uint64_t span{};
+  int device{};
+  CUgraph graph{};
+  CUgraphNode node{};
+  CUgraphNode freeNode{};
+  bool accounted{};
+  bool pendingLive{};
+  bool hasFreeNode{};
+  bool everLaunched{};
+  bool freedByMemFree{};
+  bool addressHandedOver{};
+  CUmemPoolProps poolProps{};
+  std::vector<CUmemAccessDesc> accessDescs;
+};
+
+struct MemAllocNodeParameters {
+  CUdeviceptr pointer{};
+  size_t bytesize{};
+  CUmemPoolProps poolProps{};
+  std::vector<CUmemAccessDesc> accessDescs;
+  std::shared_ptr<GraphMemoryAllocation> allocation;
+  uintptr_t pool{};
+  bool captured{};
+  bool live{};
+};
+
+struct MemFreeNodeParameters {
+  CUdeviceptr pointer{};
+  std::shared_ptr<GraphMemoryAllocation> allocation;
+  std::shared_ptr<MemAllocNodeParameters> allocated;
+};
+
+struct GraphMemoryAccounting {
+  uint64_t usedCurrent{};
+  uint64_t usedHigh{};
+  uint64_t reservedHigh{};
+};
+
+std::mutex graphMemoryMutex;
+std::map<CUdeviceptr, std::shared_ptr<GraphMemoryAllocation>> graphMemoryAllocations;
+std::set<CUdeviceptr> graphMemoryMapped;
+std::map<int, std::map<uint64_t, int>> graphMemoryBlocks;
+std::array<GraphMemoryAccounting, gemstone::MaximumDeviceCount> graphMemoryAccounting;
+std::map<CUgraphExec, bool> graphExecAutoFree;
+std::map<CUgraph, CUgraphExec> graphExecOwners;
+
+GraphMemoryAccounting &graphMemoryAccount(int device) {
+  return graphMemoryAccounting[static_cast<size_t>(std::clamp(device, 0, static_cast<int>(gemstone::MaximumDeviceCount) - 1))];
+}
+
+CUresult graphMemoryBind(const std::shared_ptr<GraphMemoryAllocation> &allocation) {
+  gemstone::execution::Error failure;
+  auto id = bindAllocation(allocation->span, allocation->address, false, AllocationKind::Device, &failure);
+  if (!id && allocation->span != allocation->bytesize)
+    id = bindAllocation(allocation->bytesize, allocation->address, false, AllocationKind::Device, &failure);
+  if (!id) return failure.kind == FailureKind::OutOfResources ? CUDA_ERROR_OUT_OF_MEMORY : CUDA_ERROR_UNKNOWN;
+  if (const auto status = trackPointer(allocation->address, allocation->bytesize, *id, nullptr, AllocationKind::Device);
+      status != CUDA_SUCCESS) {
+    (void)releaseAllocation(*id);
+    return status;
+  }
+  graphMemoryMapped.insert(allocation->address);
+  return CUDA_SUCCESS;
+}
+
+void graphMemoryRelease(const std::shared_ptr<GraphMemoryAllocation> &allocation) {
+  if (!graphMemoryMapped.contains(allocation->address)) return;
+  (void)releaseDeviceMemory(allocation->address);
+  graphMemoryMapped.erase(allocation->address);
+}
+
+CUresult graphMemoryAllocate(size_t bytesize, CUdeviceptr *address, uint64_t *span) {
+  return reserveDeviceAddress(bytesize, address, span);
+}
+
+void graphMemoryAccountAllocate(const std::shared_ptr<GraphMemoryAllocation> &allocation) {
+  std::scoped_lock const lock{graphMemoryMutex};
+  if (allocation->accounted) return;
+  auto &blocks = graphMemoryBlocks[allocation->device];
+  const auto found = blocks.find(allocation->span);
+  if (found != blocks.end() && found->second > 0) {
+    if (--found->second == 0) blocks.erase(found);
+  } else {
+    auto &account = graphMemoryAccount(allocation->device);
+    account.usedCurrent += allocation->span;
+    account.usedHigh = std::max(account.usedHigh, account.usedCurrent);
+    account.reservedHigh = std::max(account.reservedHigh, account.usedCurrent);
+  }
+  allocation->accounted = true;
+}
+
+void graphMemoryAccountFree(const std::shared_ptr<GraphMemoryAllocation> &allocation) {
+  std::scoped_lock const lock{graphMemoryMutex};
+  if (!allocation->accounted) return;
+  allocation->accounted = false;
+  ++graphMemoryBlocks[allocation->device][allocation->span];
+}
+
+CUresult graphMemoryAllocateStep(const std::shared_ptr<GraphMemoryAllocation> &allocation) {
+  std::scoped_lock const lock{graphMemoryMutex};
+  return graphMemoryMapped.contains(allocation->address) ? CUDA_SUCCESS : graphMemoryBind(allocation);
+}
+
+CUresult graphMemoryFreeStep(const std::shared_ptr<GraphMemoryAllocation> &allocation) {
+  std::scoped_lock const lock{graphMemoryMutex};
+  graphMemoryRelease(allocation);
+  allocation->pendingLive = false;
+  return CUDA_SUCCESS;
+}
+
+std::optional<CUresult> graphMemoryFree(CUdeviceptr pointer) {
+  std::shared_ptr<GraphMemoryAllocation> allocation;
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    const auto found = graphMemoryAllocations.find(pointer);
+    if (found == graphMemoryAllocations.end()) return std::nullopt;
+    if (found->second->hasFreeNode || !found->second->everLaunched || found->second->freedByMemFree) return CUDA_ERROR_INVALID_VALUE;
+    graphMemoryRelease(found->second);
+    found->second->freedByMemFree = true;
+    found->second->pendingLive = false;
+    allocation = found->second;
+  }
+  graphMemoryAccountFree(allocation);
+  return CUDA_SUCCESS;
+}
+
+CUresult capturedMemoryAllocateStep(const std::shared_ptr<MemAllocNodeParameters> &parameters) {
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    if (parameters->live) return CUDA_ERROR_INVALID_VALUE;
+  }
+  if (!poolOwns(parameters->pointer)) {
+    CUdeviceptr fresh = 0;
+    const auto status = allocateFromPool(&fresh, parameters->bytesize, parameters->pool);
+    if (status != CUDA_SUCCESS) return status;
+    if (fresh != parameters->pointer) {
+      releaseToPool(fresh);
+      return CUDA_ERROR_INVALID_VALUE;
+    }
+  }
+  std::scoped_lock const lock{graphMemoryMutex};
+  parameters->live = true;
+  return CUDA_SUCCESS;
+}
+
+CUresult capturedMemoryFreeStep(const std::shared_ptr<MemAllocNodeParameters> &parameters) {
+  if (!parameters) return CUDA_SUCCESS;
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    if (!parameters->live) return CUDA_SUCCESS;
+    parameters->live = false;
+  }
+  return releaseToPool(parameters->pointer) ? CUDA_SUCCESS : cuMemFree_v2(parameters->pointer);
+}
+
 struct PoolBlock {
   CUdeviceptr pointer;
   size_t size;
 };
 
 struct MemoryPool {
+  int device = -1;
   uint64_t reservedCurrent = 0;
   uint64_t reservedHigh = 0;
   uint64_t usedCurrent = 0;
@@ -4578,6 +4746,7 @@ struct MemoryPool {
   uint64_t releaseThreshold = 0;
   bool destroyed = false;
   std::vector<PoolBlock> idle;
+  std::map<int, CUmemAccess_flags> access;
 };
 
 struct PoolAllocation {
@@ -4707,16 +4876,31 @@ bool poolOwns(CUdeviceptr pointer) {
 } // namespace
 
 namespace {
+struct StreamAttributes {
+  CUsynchronizationPolicy syncPolicy = CU_SYNC_POLICY_AUTO;
+  CUaccessPolicyWindow accessPolicyWindow{};
+  int priority = 0;
+};
+
 struct StreamRegistration {
   CUcontext context;
   int priority;
   bool destroyed = false;
+  StreamAttributes attributes;
 };
 std::mutex streamContextMutex;
 std::map<CUstream, StreamRegistration> streamContexts;
 std::map<CUevent, CUcontext> eventContexts;
 std::map<CUcontext, std::vector<gemstone::CommandQueue::Ticket>> contextWaits;
 std::map<CUcontext, std::set<const void *>> contextPerThreadStreams;
+StreamAttributes legacyStreamAttributes;
+
+StreamAttributes *attributesOf(CUstream stream) {
+  if (!stream || stream == CU_STREAM_LEGACY || stream == CU_STREAM_PER_THREAD) return &legacyStreamAttributes;
+  const auto found = streamContexts.find(stream);
+  if (found == streamContexts.end() || found->second.destroyed) return nullptr;
+  return &found->second.attributes;
+}
 
 void registerPerThreadStream(CUstream stream) {
   if (stream != CU_STREAM_PER_THREAD) return;
@@ -4756,7 +4940,7 @@ void registerStream(CUstream created, int priority) {
   std::vector<gemstone::CommandQueue::Ticket> waits;
   {
     std::scoped_lock const lock{streamContextMutex};
-    streamContexts.try_emplace(created, StreamRegistration{.context = activeContext(), .priority = priority});
+    streamContexts.try_emplace(created, StreamRegistration{.context = activeContext(), .priority = priority, .attributes = {}});
     waits = pendingWaitsLocked(activeContext());
   }
   if (!waits.empty()) commands().submit(created, [] { return 0; }, std::move(waits));
@@ -4932,16 +5116,43 @@ CUresult cuDeviceSetMemPool(CUdevice device, CUmemoryPool pool) {
   return CUDA_SUCCESS;
 }
 
-CUresult cuDeviceGraphMemTrim(CUdevice device) { return validDevice(device) ? CUDA_SUCCESS : CUDA_ERROR_INVALID_DEVICE; }
+CUresult cuDeviceGraphMemTrim(CUdevice device) {
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
+  if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
+  std::scoped_lock const lock{graphMemoryMutex};
+  auto &blocks = graphMemoryBlocks[device];
+  auto &account = graphMemoryAccount(device);
+  for (const auto &[span, count] : blocks)
+    account.usedCurrent -= span * static_cast<uint64_t>(count);
+  blocks.clear();
+  return CUDA_SUCCESS;
+}
 
 CUresult cuDeviceGetGraphMemAttribute(CUdevice device, CUgraphMem_attribute attribute, void *value) {
   if (!value) return CUDA_ERROR_INVALID_VALUE;
   if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
+  std::scoped_lock const lock{graphMemoryMutex};
+  auto &account = graphMemoryAccount(device);
+  account.usedHigh = std::max(account.usedHigh, account.usedCurrent);
+  account.reservedHigh = std::max(account.reservedHigh, account.usedCurrent);
   switch (attribute) {
     case CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT:
-    case CU_GRAPH_MEM_ATTR_USED_MEM_HIGH:
-    case CU_GRAPH_MEM_ATTR_RESERVED_MEM_CURRENT:
-    case CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH: *static_cast<cuuint64_t *>(value) = 0; return CUDA_SUCCESS;
+    case CU_GRAPH_MEM_ATTR_RESERVED_MEM_CURRENT: *static_cast<cuuint64_t *>(value) = account.usedCurrent; return CUDA_SUCCESS;
+    case CU_GRAPH_MEM_ATTR_USED_MEM_HIGH: *static_cast<cuuint64_t *>(value) = account.usedHigh; return CUDA_SUCCESS;
+    case CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH: *static_cast<cuuint64_t *>(value) = account.reservedHigh; return CUDA_SUCCESS;
+    default: return CUDA_ERROR_INVALID_VALUE;
+  }
+}
+
+CUresult cuDeviceSetGraphMemAttribute(CUdevice device, CUgraphMem_attribute attribute, void *value) {
+  if (!value) return CUDA_ERROR_INVALID_VALUE;
+  if (!validDevice(device)) return CUDA_ERROR_INVALID_DEVICE;
+  if (*static_cast<cuuint64_t *>(value) != 0) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{graphMemoryMutex};
+  auto &account = graphMemoryAccount(device);
+  switch (attribute) {
+    case CU_GRAPH_MEM_ATTR_USED_MEM_HIGH: account.usedHigh = account.usedCurrent; return CUDA_SUCCESS;
+    case CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH: account.reservedHigh = account.usedCurrent; return CUDA_SUCCESS;
     default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
@@ -5402,6 +5613,7 @@ CUresult cuMemFree_v2(CUdeviceptr pointer) {
   if (pointer == 0) return CUDA_SUCCESS;
   if (const auto mirrored = freeMirror(pointer)) return *mirrored;
   if (poolOwns(pointer)) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto graph = graphMemoryFree(pointer)) return *graph;
   return releaseDeviceMemory(pointer);
 }
 
@@ -5991,11 +6203,6 @@ CUresult cuMemAllocPitch_v2(CUdeviceptr *pointer, size_t *pitch, size_t width, s
   return CUDA_SUCCESS;
 }
 
-struct MemAllocNodeParameters {
-  CUdeviceptr pointer{};
-  size_t bytesize{};
-};
-
 CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream stream) {
   uintptr_t pool = 0;
   {
@@ -6005,9 +6212,13 @@ CUresult cuMemAllocAsync(CUdeviceptr *pointer, size_t size, CUstream stream) {
   const auto status = allocateFromPool(pointer, size, pool);
   if (status != CUDA_SUCCESS) return status;
   if (captures.capturing(stream)) {
-    gemstone::graph::Work work = [] { return static_cast<int32_t>(CUDA_SUCCESS); };
-    auto parameters = std::make_shared<MemAllocNodeParameters>(MemAllocNodeParameters{.pointer = *pointer, .bytesize = size});
-    captures.record(stream, Kind::MemAlloc, work, std::move(parameters));
+    const auto parameters = std::make_shared<MemAllocNodeParameters>();
+    parameters->pointer = *pointer;
+    parameters->bytesize = size;
+    parameters->pool = pool;
+    parameters->captured = true;
+    gemstone::graph::Work work = [parameters] { return capturedMemoryAllocateStep(parameters); };
+    captures.record(stream, Kind::MemAlloc, work, parameters);
   }
   return CUDA_SUCCESS;
 }
@@ -6017,15 +6228,39 @@ CUresult cuMemAllocFromPoolAsync(CUdeviceptr *pointer, size_t size, CUmemoryPool
 }
 
 CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
-  return enqueueCommand(stream, Kind::Work, [=] { return releaseToPool(pointer) ? CUDA_SUCCESS : cuMemFree_v2(pointer); });
+  std::shared_ptr<MemAllocNodeParameters> allocated;
+  if (const auto capture = captures.info(stream))
+    for (const auto &node : capture->graph->nodes) {
+      const auto *parameters = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&node->parameters);
+      if (parameters && *parameters && (*parameters)->captured && (*parameters)->pointer == pointer) {
+        allocated = *parameters;
+        break;
+      }
+    }
+  if (allocated) {
+    const auto parameters = std::make_shared<MemFreeNodeParameters>();
+    parameters->pointer = pointer;
+    parameters->allocated = std::move(allocated);
+    gemstone::graph::Work work = [parameters] { return capturedMemoryFreeStep(parameters->allocated); };
+    captures.record(stream, Kind::MemFree, work, parameters);
+    return CUDA_SUCCESS;
+  }
+  return enqueueCommand(stream, Kind::Work, [=] {
+    if (const auto mirrored = freeMirror(pointer)) return *mirrored;
+    if (releaseToPool(pointer)) return CUDA_SUCCESS;
+    if (const auto graph = graphMemoryFree(pointer)) return *graph;
+    return releaseDeviceMemory(pointer);
+  });
 }
 
-CUresult cuMemPoolCreate(CUmemoryPool *pool, const CUmemPoolProps *) {
+CUresult cuMemPoolCreate(CUmemoryPool *pool, const CUmemPoolProps *properties) {
   if (!pool) return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{poolMutex};
   const auto handle = nextMemoryPool;
   nextMemoryPool += 0x10;
-  memoryPools.emplace(handle, MemoryPool{});
+  MemoryPool created;
+  if (properties && properties->location.type == CU_MEM_LOCATION_TYPE_DEVICE) created.device = properties->location.id;
+  memoryPools.emplace(handle, std::move(created));
   *pool = reinterpret_cast<CUmemoryPool>(handle);
   return CUDA_SUCCESS;
 }
@@ -6098,6 +6333,42 @@ CUresult cuMemPoolTrimTo(CUmemoryPool pool, size_t keep) {
   if (found == memoryPools.end()) return CUDA_ERROR_INVALID_HANDLE;
   trimPool(found->second, keep);
   return CUDA_SUCCESS;
+}
+
+CUresult cuMemPoolGetAccess(CUmemAccess_flags *flags, CUmemoryPool pool, CUmemLocation *location) {
+  if (!flags || !location) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{poolMutex};
+  const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
+  if (found == memoryPools.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (location->type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(location->id)) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto entry = found->second.access.find(location->id); entry != found->second.access.end()) {
+    *flags = entry->second;
+    return CUDA_SUCCESS;
+  }
+  const int owner = found->second.device >= 0 ? found->second.device : std::max(activeDevice(), 0);
+  *flags = location->id == owner ? CU_MEM_ACCESS_FLAGS_PROT_READWRITE : CU_MEM_ACCESS_FLAGS_PROT_NONE;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuMemPoolSetAccess(CUmemoryPool pool, const CUmemAccessDesc *map, size_t count) {
+  if (!map) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{poolMutex};
+  const auto found = livePool(reinterpret_cast<uintptr_t>(pool));
+  if (found == memoryPools.end()) return CUDA_ERROR_INVALID_VALUE;
+  if (count == 0) return CUDA_ERROR_INVALID_VALUE;
+  for (size_t index = 0; index < count; ++index) {
+    if (map[index].flags != CU_MEM_ACCESS_FLAGS_PROT_NONE && map[index].flags != CU_MEM_ACCESS_FLAGS_PROT_READ
+        && map[index].flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE)
+      return CUDA_ERROR_INVALID_VALUE;
+  }
+  const int owner = found->second.device >= 0 ? found->second.device : std::max(activeDevice(), 0);
+  if (count > 1 || map[0].location.type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(map[0].location.id) || map[0].location.id != owner)
+    return CUDA_ERROR_NOT_SUPPORTED;
+  switch (map[0].flags) {
+    case CU_MEM_ACCESS_FLAGS_PROT_READWRITE: found->second.access[owner] = map[0].flags; return CUDA_SUCCESS;
+    case CU_MEM_ACCESS_FLAGS_PROT_READ: return CUDA_ERROR_NOT_SUPPORTED;
+    default: return CUDA_ERROR_INVALID_DEVICE;
+  }
 }
 
 CUresult cuMemGetDefaultMemPool(CUmemoryPool *pool, CUmemLocation *, CUmemAllocationType) {
@@ -7535,7 +7806,13 @@ CUresult cuFuncSetAttribute(CUfunction function, CUfunction_attribute attribute,
   return setFunctionAttribute(*entry, attribute, value);
 }
 
-CUresult cuFuncSetCacheConfig(CUfunction function, CUfunc_cache) { return function ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE; }
+CUresult cuFuncSetCacheConfig(CUfunction function, CUfunc_cache config) {
+  if (!function) return CUDA_ERROR_INVALID_HANDLE;
+  if (config != CU_FUNC_CACHE_PREFER_NONE && config != CU_FUNC_CACHE_PREFER_SHARED && config != CU_FUNC_CACHE_PREFER_L1
+      && config != CU_FUNC_CACHE_PREFER_EQUAL)
+    return CUDA_ERROR_INVALID_VALUE;
+  return CUDA_SUCCESS;
+}
 
 CUresult cuKernelSetCacheConfig(CUkernel kernel, CUfunc_cache, CUdevice) { return kernel ? CUDA_SUCCESS : CUDA_ERROR_INVALID_VALUE; }
 
@@ -8210,6 +8487,7 @@ const char *graphNodeKind(Kind kind) {
     case Kind::Empty: return "empty";
     case Kind::Work: return "work";
     case Kind::MemAlloc: return "memalloc";
+    case Kind::MemFree: return "memfree";
   }
   return "empty";
 }
@@ -8217,6 +8495,37 @@ const char *graphNodeKind(Kind kind) {
 CUresult addNode(CUgraph graph, CUgraphNode *node, Kind kind, const CUgraphNode *dependencies, size_t count, gemstone::graph::Work work,
                  std::any parameters = {}) {
   return graphResult(gemstone::graph::add(graphOf(graph), node, kind, dependencies, count, std::move(work), std::move(parameters)));
+}
+
+bool validDependencies(CUgraph graph, const CUgraphNode *dependencies, size_t count) {
+  std::set<gemstone::graph::Node *> seen;
+  for (size_t index = 0; index < count; ++index) {
+    auto *const node = reinterpret_cast<gemstone::graph::Node *>(dependencies[index]);
+    if (!node || !graphOf(graph)->owns(node) || !seen.insert(node).second) return false;
+  }
+  return true;
+}
+
+std::shared_ptr<GraphMemoryAllocation> reusableAllocation(gemstone::graph::Graph *graph, const CUgraphNode *dependencies, size_t count,
+                                                          uint64_t span) {
+  std::set<const gemstone::graph::Node *> visited;
+  std::vector<const gemstone::graph::Node *> pending;
+  pending.reserve(count);
+  for (size_t index = 0; index < count; ++index)
+    pending.push_back(reinterpret_cast<const gemstone::graph::Node *>(dependencies[index]));
+  while (!pending.empty()) {
+    const auto *node = pending.back();
+    pending.pop_back();
+    if (!node || !graph->owns(node) || !visited.insert(node).second) continue;
+    if (node->kind == Kind::MemFree) {
+      const auto *parameters = std::any_cast<std::shared_ptr<MemFreeNodeParameters>>(&node->parameters);
+      if (parameters && *parameters && (*parameters)->allocation && (*parameters)->allocation->span == span
+          && !(*parameters)->allocation->addressHandedOver)
+        return (*parameters)->allocation;
+    }
+    pending.insert(pending.end(), node->dependencies.begin(), node->dependencies.end());
+  }
+  return nullptr;
 }
 
 CUresult recordKernel(const CUDA_KERNEL_NODE_PARAMS &params, gemstone::graph::Work &work, std::any *parameters = nullptr) {
@@ -8499,6 +8808,10 @@ CUresult cuGraphCreate(CUgraph *graph, unsigned flags) {
 }
 
 CUresult cuGraphDestroy(CUgraph graph) {
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    std::erase_if(graphExecOwners, [&](const auto &entry) { return entry.first == graph; });
+  }
   delete reinterpret_cast<gemstone::graph::Graph *>(graph);
   return CUDA_SUCCESS;
 }
@@ -8575,19 +8888,112 @@ CUresult cuGraphNodeGetType(CUgraphNode node, CUgraphNodeType *type) {
     case Kind::Empty: *type = CU_GRAPH_NODE_TYPE_EMPTY; break;
     case Kind::Work: return CUDA_ERROR_NOT_SUPPORTED;
     case Kind::MemAlloc: *type = CU_GRAPH_NODE_TYPE_MEM_ALLOC; break;
+    case Kind::MemFree: *type = CU_GRAPH_NODE_TYPE_MEM_FREE; break;
   }
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphAddMemAllocNode(CUgraphNode *node, CUgraph graph, const CUgraphNode *dependencies, size_t count,
+                                CUDA_MEM_ALLOC_NODE_PARAMS *params) {
+  if (!node || !graph || !params) return CUDA_ERROR_INVALID_VALUE;
+  if (count && (!dependencies || !validDependencies(graph, dependencies, count))) return CUDA_ERROR_INVALID_VALUE;
+  if (params->poolProps.allocType != CU_MEM_ALLOCATION_TYPE_PINNED) return CUDA_ERROR_INVALID_VALUE;
+  if (params->poolProps.handleTypes != CU_MEM_HANDLE_TYPE_NONE) return CUDA_ERROR_NOT_SUPPORTED;
+  if (params->poolProps.location.type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(params->poolProps.location.id))
+    return CUDA_ERROR_INVALID_VALUE;
+  if (params->bytesize == 0) return CUDA_ERROR_INVALID_VALUE;
+  if (params->accessDescCount && !params->accessDescs) return CUDA_ERROR_INVALID_VALUE;
+  for (size_t index = 0; index < params->accessDescCount; ++index) {
+    const auto &descriptor = params->accessDescs[index];
+    if (descriptor.flags != CU_MEM_ACCESS_FLAGS_PROT_NONE && descriptor.flags != CU_MEM_ACCESS_FLAGS_PROT_READ
+        && descriptor.flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE)
+      return CUDA_ERROR_INVALID_VALUE;
+    if (descriptor.location.type != CU_MEM_LOCATION_TYPE_DEVICE || !validDevice(descriptor.location.id)) return CUDA_ERROR_INVALID_VALUE;
+    if (descriptor.flags != CU_MEM_ACCESS_FLAGS_PROT_READWRITE) return CUDA_ERROR_NOT_SUPPORTED;
+  }
+  if (!contextIsLive(activeContext())) return CUDA_ERROR_INVALID_CONTEXT;
+  const auto parameters = std::make_shared<MemAllocNodeParameters>();
+  parameters->bytesize = params->bytesize;
+  parameters->poolProps = params->poolProps;
+  if (params->accessDescCount) parameters->accessDescs.assign(params->accessDescs, params->accessDescs + params->accessDescCount);
+  const auto allocation = std::make_shared<GraphMemoryAllocation>();
+  allocation->bytesize = params->bytesize;
+  allocation->device = params->poolProps.location.id;
+  allocation->graph = graph;
+  allocation->poolProps = params->poolProps;
+  allocation->accessDescs = parameters->accessDescs;
+  const uint64_t aligned = (static_cast<uint64_t>(allocation->bytesize) + 255) & ~uint64_t{255};
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    if (const auto reused = reusableAllocation(graphOf(graph), dependencies, count, aligned)) {
+      allocation->address = reused->address;
+      allocation->span = reused->span;
+      reused->addressHandedOver = true;
+    }
+  }
+  if (allocation->address == 0) {
+    if (const auto status = graphMemoryAllocate(allocation->bytesize, &allocation->address, &allocation->span); status != CUDA_SUCCESS)
+      return status;
+  }
+  parameters->allocation = allocation;
+  parameters->pointer = allocation->address;
+  const auto work = [allocation] { return graphMemoryAllocateStep(allocation); };
+  const auto outcome = gemstone::graph::add(graphOf(graph), node, Kind::MemAlloc, dependencies, count, work, parameters);
+  if (outcome != Outcome::Ok) return graphResult(outcome);
+  allocation->node = *node;
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    graphMemoryAllocations[allocation->address] = allocation;
+  }
+  params->dptr = allocation->address;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphAddMemFreeNode(CUgraphNode *node, CUgraph graph, const CUgraphNode *dependencies, size_t count, CUdeviceptr pointer) {
+  if (!node || !graph) return CUDA_ERROR_INVALID_VALUE;
+  if (count && (!dependencies || !validDependencies(graph, dependencies, count))) return CUDA_ERROR_INVALID_VALUE;
+  std::shared_ptr<GraphMemoryAllocation> allocation;
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    const auto found = graphMemoryAllocations.find(pointer);
+    if (found == graphMemoryAllocations.end()) return CUDA_ERROR_INVALID_VALUE;
+    allocation = found->second;
+    if (allocation->hasFreeNode || allocation->freedByMemFree) return CUDA_ERROR_INVALID_VALUE;
+  }
+  const auto parameters = std::make_shared<MemFreeNodeParameters>();
+  parameters->pointer = pointer;
+  parameters->allocation = allocation;
+  const auto work = [allocation] { return graphMemoryFreeStep(allocation); };
+  const auto outcome = gemstone::graph::add(graphOf(graph), node, Kind::MemFree, dependencies, count, work, parameters);
+  if (outcome != Outcome::Ok) return graphResult(outcome);
+  std::scoped_lock const lock{graphMemoryMutex};
+  allocation->hasFreeNode = true;
+  allocation->freeNode = *node;
   return CUDA_SUCCESS;
 }
 
 CUresult cuGraphMemAllocNodeGetParams(CUgraphNode node, CUDA_MEM_ALLOC_NODE_PARAMS *params) {
   if (!node || !params) return CUDA_ERROR_INVALID_VALUE;
   const auto *target = reinterpret_cast<gemstone::graph::Node *>(node);
-  if (target->kind != Kind::MemAlloc) return CUDA_ERROR_INVALID_HANDLE;
+  if (target->kind != Kind::MemAlloc) return CUDA_ERROR_INVALID_VALUE;
   const auto *kept = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&target->parameters);
-  if (!kept || !*kept) return CUDA_ERROR_INVALID_HANDLE;
+  if (!kept || !*kept) return CUDA_ERROR_INVALID_VALUE;
   *params = {};
   params->bytesize = (*kept)->bytesize;
   params->dptr = (*kept)->pointer;
+  params->poolProps = (*kept)->poolProps;
+  params->accessDescs = (*kept)->accessDescs.data();
+  params->accessDescCount = (*kept)->accessDescs.size();
+  return CUDA_SUCCESS;
+}
+
+CUresult cuGraphMemFreeNodeGetParams(CUgraphNode node, CUdeviceptr *pointer) {
+  if (!node || !pointer) return CUDA_ERROR_INVALID_VALUE;
+  const auto *target = reinterpret_cast<gemstone::graph::Node *>(node);
+  if (target->kind != Kind::MemFree) return CUDA_ERROR_INVALID_VALUE;
+  const auto *kept = std::any_cast<std::shared_ptr<MemFreeNodeParameters>>(&target->parameters);
+  if (!kept || !*kept) return CUDA_ERROR_INVALID_VALUE;
+  *pointer = (*kept)->pointer;
   return CUDA_SUCCESS;
 }
 
@@ -8603,6 +9009,8 @@ CUresult cuGraphKernelNodeGetParams_v2(CUgraphNode node, CUDA_KERNEL_NODE_PARAMS
 
 CUresult cuGraphClone(CUgraph *clone, CUgraph original) {
   if (!clone || !original) return CUDA_ERROR_INVALID_VALUE;
+  for (const auto &node : graphOf(original)->nodes)
+    if (node->kind == Kind::MemAlloc || node->kind == Kind::MemFree) return CUDA_ERROR_NOT_SUPPORTED;
   *clone = reinterpret_cast<CUgraph>(std::make_unique<gemstone::graph::Graph>(graphOf(original)->clone()).release());
   return CUDA_SUCCESS;
 }
@@ -8617,8 +9025,19 @@ CUresult cuGraphInstantiateWithFlags(CUgraphExec *exec, CUgraph graph, unsigned 
   constexpr auto supported = static_cast<unsigned long long>(CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH)
                              | static_cast<unsigned long long>(CUDA_GRAPH_INSTANTIATE_FLAG_USE_NODE_PRIORITY);
   if (flags & ~supported) return CUDA_ERROR_NOT_SUPPORTED;
+  const bool memoryNodes = std::any_of(graphOf(graph)->nodes.begin(), graphOf(graph)->nodes.end(),
+                                       [](const auto &node) { return node->kind == Kind::MemAlloc || node->kind == Kind::MemFree; });
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    if (memoryNodes && graphExecOwners.contains(graph)) return CUDA_ERROR_NOT_SUPPORTED;
+  }
   *exec =
       reinterpret_cast<CUgraphExec>(std::make_unique<gemstone::graph::Exec>(gemstone::graph::Exec::instantiate(*graphOf(graph))).release());
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    graphExecAutoFree[*exec] = (flags & CUDA_GRAPH_INSTANTIATE_FLAG_AUTO_FREE_ON_LAUNCH) != 0;
+    if (memoryNodes) graphExecOwners[graph] = *exec;
+  }
   return CUDA_SUCCESS;
 }
 
@@ -8648,12 +9067,98 @@ CUresult cuGraphInstantiateWithParams(CUgraphExec *exec, CUgraph graph, CUDA_GRA
 
 CUresult cuGraphLaunch(CUgraphExec exec, CUstream stream) {
   if (!exec) return CUDA_ERROR_INVALID_VALUE;
-  for (const auto &step : execOf(exec)->steps)
+  bool autoFree = false;
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    const auto found = graphExecAutoFree.find(exec);
+    autoFree = found != graphExecAutoFree.end() && found->second;
+  }
+  const auto &steps = execOf(exec)->steps;
+  std::set<const void *> freedInExec;
+  for (const auto &step : steps)
+    if (step.kind == Kind::MemFree)
+      if (const auto *parameters = std::any_cast<std::shared_ptr<MemFreeNodeParameters>>(&step.parameters); parameters && *parameters) {
+        if ((*parameters)->allocation) freedInExec.insert((*parameters)->allocation.get());
+        else if ((*parameters)->allocated) freedInExec.insert((*parameters)->allocated.get());
+      }
+  for (const auto &step : steps) {
+    if (step.kind == Kind::MemAlloc) {
+      if (const auto *parameters = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&step.parameters); parameters && *parameters) {
+        auto &allocated = **parameters;
+        const void *identity =
+            allocated.allocation ? static_cast<const void *>(allocated.allocation.get()) : static_cast<const void *>(&allocated);
+        const bool freed = freedInExec.contains(identity);
+        {
+          std::scoped_lock const lock{graphMemoryMutex};
+          const bool live = allocated.allocation ? allocated.allocation->pendingLive : allocated.live;
+          if (live && !freed && !autoFree) return CUDA_ERROR_INVALID_VALUE;
+          if (allocated.allocation) {
+            allocated.allocation->pendingLive = !freed;
+            allocated.allocation->everLaunched = true;
+            allocated.allocation->freedByMemFree = false;
+          }
+        }
+        if (allocated.allocation) {
+          graphMemoryAccountAllocate(allocated.allocation);
+          CUresult bound = CUDA_SUCCESS;
+          {
+            std::scoped_lock const lock{graphMemoryMutex};
+            if (!graphMemoryMapped.contains(allocated.allocation->address) && !pointerMetadata(allocated.allocation->address))
+              bound = graphMemoryBind(allocated.allocation);
+          }
+          if (bound != CUDA_SUCCESS) {
+            graphMemoryAccountFree(allocated.allocation);
+            std::scoped_lock const lock{graphMemoryMutex};
+            allocated.allocation->pendingLive = false;
+            return bound;
+          }
+        }
+      }
+    }
+    if (step.kind == Kind::MemFree)
+      if (const auto *parameters = std::any_cast<std::shared_ptr<MemFreeNodeParameters>>(&step.parameters); parameters && *parameters) {
+        if ((*parameters)->allocation) graphMemoryAccountFree((*parameters)->allocation);
+      }
     if (const auto status = enqueueCommand(stream, step.kind, step.work); status != CUDA_SUCCESS) return status;
+  }
+  if (!autoFree) return CUDA_SUCCESS;
+  for (const auto &step : steps) {
+    if (step.kind != Kind::MemAlloc) continue;
+    const auto *parameters = std::any_cast<std::shared_ptr<MemAllocNodeParameters>>(&step.parameters);
+    if (!parameters || !*parameters) continue;
+    const auto &allocated = **parameters;
+    const void *identity =
+        allocated.allocation ? static_cast<const void *>(allocated.allocation.get()) : static_cast<const void *>(&allocated);
+    {
+      std::scoped_lock const lock{graphMemoryMutex};
+      if (freedInExec.contains(identity)) continue;
+      if (allocated.allocation) {
+        if (!allocated.allocation->pendingLive) continue;
+        allocated.allocation->pendingLive = false;
+      }
+    }
+    if (allocated.allocation) {
+      const auto allocation = allocated.allocation;
+      if (const auto status = enqueueCommand(stream, Kind::MemFree, [allocation] { return graphMemoryFreeStep(allocation); });
+          status != CUDA_SUCCESS)
+        return status;
+      graphMemoryAccountFree(allocation);
+    } else if (allocated.captured) {
+      if (const auto status =
+              enqueueCommand(stream, Kind::MemFree, [parameters = *parameters] { return capturedMemoryFreeStep(parameters); });
+          status != CUDA_SUCCESS)
+        return status;
+    }
+  }
   return CUDA_SUCCESS;
 }
 
 CUresult cuGraphExecDestroy(CUgraphExec exec) {
+  {
+    std::scoped_lock const lock{graphMemoryMutex};
+    graphExecAutoFree.erase(exec);
+    std::erase_if(graphExecOwners, [&](const auto &entry) { return entry.second == exec; });
+  }
   delete execOf(exec);
   return CUDA_SUCCESS;
 }
@@ -8764,6 +9269,55 @@ CUresult cuStreamGetFlags(CUstream stream, unsigned int *flags) {
   if (executionShuttingDown.load()) return CUDA_ERROR_DEINITIALIZED;
   if (!commands().hasStream(stream)) return CUDA_ERROR_INVALID_HANDLE;
   *flags = commands().isNonBlocking(stream) ? CU_STREAM_NON_BLOCKING : 0;
+  return CUDA_SUCCESS;
+}
+
+CUresult cuStreamGetAttribute(CUstream stream, CUstreamAttrID attribute, CUstreamAttrValue *value) {
+  if (!value) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{streamContextMutex};
+  const auto *attributes = attributesOf(stream);
+  if (!attributes) return CUDA_ERROR_INVALID_HANDLE;
+  switch (attribute) {
+    case CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY: value->syncPolicy = attributes->syncPolicy; return CUDA_SUCCESS;
+    case CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW: value->accessPolicyWindow = attributes->accessPolicyWindow; return CUDA_SUCCESS;
+    case CU_STREAM_ATTRIBUTE_PRIORITY: value->priority = attributes->priority; return CUDA_SUCCESS;
+    default: return CUDA_ERROR_INVALID_VALUE;
+  }
+}
+
+CUresult cuStreamSetAttribute(CUstream stream, CUstreamAttrID attribute, const CUstreamAttrValue *value) {
+  if (!value) return CUDA_ERROR_INVALID_VALUE;
+  std::scoped_lock const lock{streamContextMutex};
+  auto *attributes = attributesOf(stream);
+  if (!attributes) return CUDA_ERROR_INVALID_HANDLE;
+  switch (attribute) {
+    case CU_STREAM_ATTRIBUTE_SYNCHRONIZATION_POLICY:
+      if (value->syncPolicy != CU_SYNC_POLICY_AUTO && value->syncPolicy != CU_SYNC_POLICY_SPIN && value->syncPolicy != CU_SYNC_POLICY_YIELD
+          && value->syncPolicy != CU_SYNC_POLICY_BLOCKING_SYNC)
+        return CUDA_ERROR_INVALID_VALUE;
+      attributes->syncPolicy = value->syncPolicy;
+      return CUDA_SUCCESS;
+    case CU_STREAM_ATTRIBUTE_ACCESS_POLICY_WINDOW: {
+      const auto &window = value->accessPolicyWindow;
+      if (window.hitRatio < 0.0F || window.hitRatio > 1.0F) return CUDA_ERROR_INVALID_VALUE;
+      if (window.hitProp != CU_ACCESS_PROPERTY_NORMAL && window.hitProp != CU_ACCESS_PROPERTY_STREAMING
+          && window.hitProp != CU_ACCESS_PROPERTY_PERSISTING)
+        return CUDA_ERROR_INVALID_VALUE;
+      if (window.missProp != CU_ACCESS_PROPERTY_NORMAL && window.missProp != CU_ACCESS_PROPERTY_STREAMING) return CUDA_ERROR_INVALID_VALUE;
+      attributes->accessPolicyWindow = window;
+      return CUDA_SUCCESS;
+    }
+    case CU_STREAM_ATTRIBUTE_PRIORITY: attributes->priority = 0; return CUDA_SUCCESS;
+    default: return CUDA_ERROR_INVALID_VALUE;
+  }
+}
+
+CUresult cuStreamCopyAttributes(CUstream destination, CUstream source) {
+  std::scoped_lock const lock{streamContextMutex};
+  const auto *from = attributesOf(source);
+  auto *to = attributesOf(destination);
+  if (!from || !to) return CUDA_ERROR_INVALID_HANDLE;
+  *to = *from;
   return CUDA_SUCCESS;
 }
 
@@ -9280,6 +9834,14 @@ cudaError_t cudaFuncSetAttribute(const void *function, cudaFuncAttribute attribu
   return runtimeStatus(setFunctionAttribute(*entry, static_cast<CUfunction_attribute>(attribute), value));
 }
 
+cudaError_t cudaFuncSetCacheConfig(const void *function, cudaFuncCache config) {
+  if (!function) return cudaErrorInvalidDeviceFunction;
+  if (config != cudaFuncCachePreferNone && config != cudaFuncCachePreferShared && config != cudaFuncCachePreferL1
+      && config != cudaFuncCachePreferEqual)
+    return cudaErrorInvalidValue;
+  return cudaSuccess;
+}
+
 // Unversioned like cudaGetDeviceProperties; the leading fields are common to every runtime generation.
 cudaError_t cudaFuncGetAttributes(cudaFuncAttributes *attributes, const void *function) {
   if (!attributes || !function) return cudaErrorInvalidValue;
@@ -9432,6 +9994,17 @@ cudaError_t cudaMemPoolGetAttribute(cudaMemPool_t pool, cudaMemPoolAttr attribut
 cudaError_t cudaMemPoolTrimTo(cudaMemPool_t pool, size_t minimumBytesToKeep) {
   const auto status = cuMemPoolTrimTo(reinterpret_cast<CUmemoryPool>(pool), minimumBytesToKeep);
   return status == CUDA_ERROR_INVALID_HANDLE ? cudaErrorInvalidValue : runtimeStatus(status);
+}
+
+cudaError_t cudaMemPoolGetAccess(cudaMemAccessFlags *flags, cudaMemPool_t pool, cudaMemLocation *location) {
+  return runtimeStatus(cuMemPoolGetAccess(reinterpret_cast<CUmemAccess_flags *>(flags), reinterpret_cast<CUmemoryPool>(pool),
+                                          reinterpret_cast<CUmemLocation *>(location)));
+}
+
+cudaError_t cudaMemPoolSetAccess(cudaMemPool_t pool, const cudaMemAccessDesc *descList, size_t count) {
+  if (!descList && count == 0) return cudaSuccess;
+  return runtimeStatus(
+      cuMemPoolSetAccess(reinterpret_cast<CUmemoryPool>(pool), reinterpret_cast<const CUmemAccessDesc *>(descList), count));
 }
 
 cudaError_t cudaMallocHost(void **pointer, size_t size) {
@@ -10056,6 +10629,39 @@ cudaError_t cudaGraphAddEmptyNode(cudaGraphNode_t *node, cudaGraph_t graph, cons
   return runtimeStatus(cuGraphAddEmptyNode(node, graph, dependencies, numDependencies));
 }
 
+cudaError_t cudaGraphAddMemAllocNode(cudaGraphNode_t *node, cudaGraph_t graph, const cudaGraphNode_t *dependencies, size_t numDependencies,
+                                     cudaMemAllocNodeParams *params) {
+  return runtimeStatus(
+      cuGraphAddMemAllocNode(node, graph, dependencies, numDependencies, reinterpret_cast<CUDA_MEM_ALLOC_NODE_PARAMS *>(params)));
+}
+
+cudaError_t cudaGraphMemAllocNodeGetParams(cudaGraphNode_t node, cudaMemAllocNodeParams *params) {
+  return runtimeStatus(cuGraphMemAllocNodeGetParams(node, reinterpret_cast<CUDA_MEM_ALLOC_NODE_PARAMS *>(params)));
+}
+
+cudaError_t cudaGraphAddMemFreeNode(cudaGraphNode_t *node, cudaGraph_t graph, const cudaGraphNode_t *dependencies, size_t numDependencies,
+                                    void *dptr) {
+  return runtimeStatus(cuGraphAddMemFreeNode(node, graph, dependencies, numDependencies, reinterpret_cast<CUdeviceptr>(dptr)));
+}
+
+cudaError_t cudaGraphMemFreeNodeGetParams(cudaGraphNode_t node, void *dptr) {
+  CUdeviceptr pointer = 0;
+  if (const auto status = cuGraphMemFreeNodeGetParams(node, &pointer); status != CUDA_SUCCESS) return runtimeStatus(status);
+  if (!dptr) return cudaErrorInvalidValue;
+  *static_cast<void **>(dptr) = reinterpret_cast<void *>(pointer);
+  return cudaSuccess;
+}
+
+cudaError_t cudaDeviceGetGraphMemAttribute(int device, cudaGraphMemAttributeType attribute, void *value) {
+  return runtimeStatus(cuDeviceGetGraphMemAttribute(device, static_cast<CUgraphMem_attribute>(attribute), value));
+}
+
+cudaError_t cudaDeviceSetGraphMemAttribute(int device, cudaGraphMemAttributeType attribute, void *value) {
+  return runtimeStatus(cuDeviceSetGraphMemAttribute(device, static_cast<CUgraphMem_attribute>(attribute), value));
+}
+
+cudaError_t cudaDeviceGraphMemTrim(int device) { return runtimeStatus(cuDeviceGraphMemTrim(device)); }
+
 cudaError_t cudaGraphAddDependencies(cudaGraph_t graph, const cudaGraphNode_t *from, const cudaGraphNode_t *to,
                                      const cudaGraphEdgeData *edgeData, size_t numDependencies) {
   return runtimeStatus(cuGraphAddDependencies_v2(graph, from, to, reinterpret_cast<const CUgraphEdgeData *>(edgeData), numDependencies));
@@ -10104,6 +10710,19 @@ cudaError_t cudaStreamBeginCapture(cudaStream_t stream, cudaStreamCaptureMode mo
 }
 
 cudaError_t cudaStreamEndCapture(cudaStream_t stream, cudaGraph_t *graph) { return runtimeStatus(cuStreamEndCapture(stream, graph)); }
+
+cudaError_t cudaStreamGetAttribute(cudaStream_t stream, cudaStreamAttrID attribute, cudaStreamAttrValue *value) {
+  return runtimeStatus(cuStreamGetAttribute(stream, static_cast<CUstreamAttrID>(attribute), reinterpret_cast<CUstreamAttrValue *>(value)));
+}
+
+cudaError_t cudaStreamSetAttribute(cudaStream_t stream, cudaStreamAttrID attribute, const cudaStreamAttrValue *value) {
+  return runtimeStatus(
+      cuStreamSetAttribute(stream, static_cast<CUstreamAttrID>(attribute), reinterpret_cast<const CUstreamAttrValue *>(value)));
+}
+
+cudaError_t cudaStreamCopyAttributes(cudaStream_t destination, cudaStream_t source) {
+  return runtimeStatus(cuStreamCopyAttributes(destination, source));
+}
 
 cudaChannelFormatDesc cudaCreateChannelDesc(int x, int y, int z, int w, cudaChannelFormatKind format) {
   return {.x = x, .y = y, .z = z, .w = w, .f = format};

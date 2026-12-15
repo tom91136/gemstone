@@ -368,3 +368,18 @@ TEST_CASE("CUDA kernel cache config accepts each preference", "[cuda][function-a
   CHECK(cuKernelSetCacheConfig(nullptr, CU_FUNC_CACHE_PREFER_NONE, 0) == CUDA_ERROR_INVALID_VALUE);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
+
+TEST_CASE("CUDA function cache config validates the function and preference", "[cuda][function-attributes]") {
+  const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
+  auto *const context = createContext();
+  auto *const kernel = loadKernel(ConstReferenced80, "k_const80");
+  for (const auto config : {CU_FUNC_CACHE_PREFER_NONE, CU_FUNC_CACHE_PREFER_SHARED, CU_FUNC_CACHE_PREFER_L1, CU_FUNC_CACHE_PREFER_EQUAL}) {
+    CHECK(cuFuncSetCacheConfig(kernel, config) == CUDA_SUCCESS);
+    CHECK(cudaFuncSetCacheConfig(reinterpret_cast<const void *>(kernel), static_cast<cudaFuncCache>(config)) == cudaSuccess);
+  }
+  CHECK(cuFuncSetCacheConfig(nullptr, CU_FUNC_CACHE_PREFER_NONE) == CUDA_ERROR_INVALID_HANDLE);
+  CHECK(cuFuncSetCacheConfig(kernel, static_cast<CUfunc_cache>(99)) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(cudaFuncSetCacheConfig(nullptr, cudaFuncCachePreferShared) == cudaErrorInvalidDeviceFunction);
+  CHECK(cudaFuncSetCacheConfig(reinterpret_cast<const void *>(kernel), static_cast<cudaFuncCache>(99)) == cudaErrorInvalidValue);
+  CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}

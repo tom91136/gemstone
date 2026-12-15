@@ -14,7 +14,7 @@
 
 namespace gemstone::graph {
 
-enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc };
+enum class Kind { Kernel, Memcpy, Memset, Host, Empty, Work, MemAlloc, MemFree };
 
 enum class Outcome { Ok, InvalidValue, InvalidHandle, Unsupported, Isolation, Unmatched, TopologyChanged, Invalidated };
 
@@ -105,6 +105,7 @@ struct Exec {
     Kind kind;
     std::vector<size_t> dependencies;
     Work work;
+    std::any parameters;
   };
   std::vector<Step> steps;
 
@@ -136,6 +137,7 @@ struct Exec {
     for (size_t index = 0; index < steps.size(); ++index) {
       steps[index].source = updated.steps[index].source;
       steps[index].work = std::move(updated.steps[index].work);
+      steps[index].parameters = std::move(updated.steps[index].parameters);
     }
     return Outcome::Ok;
   }
@@ -147,7 +149,11 @@ private:
     dependencies.reserve(node->dependencies.size());
     for (const auto *parent : node->dependencies)
       dependencies.push_back(emit(emitted, parent));
-    steps.push_back({.source = node, .kind = node->kind, .dependencies = std::move(dependencies), .work = node->work});
+    steps.push_back({.source = node,
+                     .kind = node->kind,
+                     .dependencies = std::move(dependencies),
+                     .work = node->work,
+                     .parameters = node->parameters});
     return emitted[node] = steps.size() - 1;
   }
 };
