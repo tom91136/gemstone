@@ -170,8 +170,13 @@ bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t
     case Protection::ReadWrite: access = FILE_MAP_ALL_ACCESS; break;
     case Protection::Execute: access = FILE_MAP_EXECUTE; break;
   }
-  void *const mapped = MapViewOfFileEx(reinterpret_cast<HANDLE>(memory), access, static_cast<DWORD>(offset >> 32),
-                                       static_cast<DWORD>(offset & 0xffffffffU), size, reinterpret_cast<void *>(address));
+  void *mapped = MapViewOfFileEx(reinterpret_cast<HANDLE>(memory), access, static_cast<DWORD>(offset >> 32),
+                                 static_cast<DWORD>(offset & 0xffffffffU), size, reinterpret_cast<void *>(address));
+  if (!mapped && GetLastError() == ERROR_INVALID_ADDRESS) {
+    VirtualFree(reinterpret_cast<void *>(address), 0, MEM_RELEASE);
+    mapped = MapViewOfFileEx(reinterpret_cast<HANDLE>(memory), access, static_cast<DWORD>(offset >> 32),
+                             static_cast<DWORD>(offset & 0xffffffffU), size, reinterpret_cast<void *>(address));
+  }
   return mapped && reinterpret_cast<uintptr_t>(mapped) == address;
 }
 
@@ -578,7 +583,7 @@ ptrdiff_t receiveSocket(Socket socket, void *data, size_t size) {
 
 void closeDescriptor(int descriptor) { _close(descriptor); }
 
-int abortStatus() { return 3; }
+int abortStatus() { return static_cast<int>(0xC0000409u); }
 
 bool executableFile(std::string_view path) {
   const std::wstring file = wide(path);
