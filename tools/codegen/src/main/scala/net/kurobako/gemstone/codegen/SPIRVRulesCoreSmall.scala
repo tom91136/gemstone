@@ -63,6 +63,16 @@ object SPIRVRulesCoreSmall {
           "OpNamedBarrierInitialize",
           "Subgroup Count must be a 32-bit integer type scalar representing the number of subgroups that must reach the current point of execution."
         )
+      ),
+      Rule(
+        "OpMemoryNamedBarrier",
+        "Named Barrier",
+        Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypeNamedBarrier"))),
+        cite(
+          barrierInstructions,
+          "OpMemoryNamedBarrier",
+          "Named Barrier must be the type OpTypeNamedBarrier."
+        )
       )
     ),
     "coreLiteralSampler" -> Vector(

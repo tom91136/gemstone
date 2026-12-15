@@ -848,7 +848,7 @@ object GenerateSPIRVISA {
     checkStorageClasses(grammar)
     if (documents.nonEmpty) checkCitations(documents)
     val grammarKinds = grammar.kinds.toVector.map(operandKind => operandKind.kind.raw -> operandKind).toMap
-    val enumerants   = Vector("Dim", "StorageClass").foldLeft(Map.empty[String, Long]) { (values, kind) =>
+    val enumerants = Vector("Dim", "ImageFormat", "StorageClass").foldLeft(Map.empty[String, Long]) { (values, kind) =>
       grammarKinds.get(kind) match {
         case None              => values
         case Some(operandKind) =>
@@ -1321,6 +1321,7 @@ object GenerateSPIRVISA {
         s"Predicate.TypeOf(${Emission.collection("Vec", classes.map(renderTypeClass))})"
       case SPIRVRules.Predicate.Scope           => "Predicate.Scope"
       case SPIRVRules.Predicate.MemorySemantics => "Predicate.MemorySemantics"
+      case SPIRVRules.Predicate.SizeT           => "Predicate.SizeT"
       case SPIRVRules.Predicate.ScalarComponent => "Predicate.ScalarComponent"
       case SPIRVRules.Predicate.WholeBytes      => "Predicate.WholeBytes"
       case SPIRVRules.Predicate.OneOf(values)   =>
@@ -1363,6 +1364,8 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ComponentRange(first, second) => s"Predicate.ComponentRange($first, $second)"
       case SPIRVRules.Predicate.ComponentCount(resultType, componentsFrom) =>
         s"Predicate.ComponentCount($resultType, $componentsFrom)"
+      case SPIRVRules.Predicate.ComponentCountEquals(literal, reference) =>
+        s"Predicate.ComponentCountEquals(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(literal))}, ${renderTypeRef(reference, operands)})"
       case SPIRVRules.Predicate.CopySize                       => "Predicate.CopySize"
       case SPIRVRules.Predicate.IntegerType(width, signedness) =>
         s"Predicate.IntegerType(${width}L, ${signedness}L)"
@@ -1389,6 +1392,10 @@ object GenerateSPIRVISA {
         s"Predicate.ImageCoordinate(imageIndex = $imageIndex, integer = $integer, extra = $extra)"
       case SPIRVRules.Predicate.ImageCoordinateAtLeast(imageIndex, extra) =>
         s"Predicate.ImageCoordinateAtLeast(imageIndex = $imageIndex, extra = $extra)"
+      case SPIRVRules.Predicate.ImageFormat(values) =>
+        s"Predicate.ImageFormat(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
+      case SPIRVRules.Predicate.ResultComponentsOfImage(imageIndex) =>
+        s"Predicate.ResultComponentsOfImage($imageIndex)"
       case SPIRVRules.Predicate.MaskParameter(bit, parameter, checks) =>
         s"Predicate.MaskParameter(ImageOperands.$bit, $parameter, " +
           s"${Emission.collection("Vec", checks.map(renderTypeCheck))})"

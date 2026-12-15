@@ -11,7 +11,7 @@ object RuleTable {
     l2ArithmeticInteger_0 ++ l2ArithmeticInteger_1 ++ l2ArithmeticFloating_0 ++ l2ArithmeticFloating_1 ++
     l2ConversionNumeric ++ l2ConversionWidth ++ l2ArithmeticLinearAlgebra_0 ++ l2ArithmeticLinearAlgebra_1 ++
     l2ArithmeticExtended ++ l2ArithmeticDotProduct_0 ++ l2ArithmeticDotProduct_1 ++ l2ConversionPointer ++ groups_0 ++
-    groups_1 ++ images_0 ++ images_1 ++ groupNonUniform_0 ++ groupNonUniform_1 ++ groupNonUniform_2 ++
+    groups_1 ++ images_0 ++ images_1 ++ images_2 ++ groupNonUniform_0 ++ groupNonUniform_1 ++ groupNonUniform_2 ++
     groupNonUniform_3 ++ groupNonUniform_4 ++ groupNonUniform_5 ++ groupNonUniform_6 ++ groupNonUniform_7 ++
     l6MemoryModel ++ l6MemoryOperands ++ l6AtomicStorageLoadStore ++ l6AtomicStorageExchange ++
     l6AtomicStorageBitwise ++ l6AtomicStorageFlags ++ l6AtomicStorageFloat ++ l6Decorations ++ l6ExecutionScope_0 ++
@@ -20,10 +20,10 @@ object RuleTable {
     l2RelationalLogical_0 ++ l2RelationalLogical_1 ++ l2RelationalLogical_2 ++ l2Bit_0 ++ l2Bit_1 ++ l2Atomic ++
     l2CompositeOperands ++ l2MemoryOperands_0 ++ l2MemoryOperands_1 ++ l2ConstantComposite ++ l2ControlFlow ++
     l2Function ++ imageQueries ++ imageSampling_0 ++ imageSampling_1 ++ imageSampling_2 ++ imageFetchGather_0 ++
-    imageFetchGather_1 ++ imageSparse_0 ++ imageSparse_1 ++ imageSparse_2 ++ imageSparse_3 ++ coreTypeDeclarations ++
-    coreAnnotation ++ coreModeSetting ++ coreDerivative ++ coreGeometryStreams ++ coreNamedBarrier ++
-    coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++ corePipes_0 ++
-    corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++
+    imageFetchGather_1 ++ imageSparse_0 ++ imageSparse_1 ++ imageSparse_2 ++ imageSparse_3 ++ imageSampledType ++
+    coreTypeDeclarations ++ coreAnnotation ++ coreModeSetting ++ coreDerivative ++ coreGeometryStreams ++
+    coreNamedBarrier ++ coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++
+    corePipes_0 ++ corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++
     coreDeviceEnqueue_1 ++ coreDeviceEnqueue_2 ++ coreDeviceEnqueue_3 ++ coreSubgroupDispatch ++ coreArrayLength ++
     coreShaderDerivative ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
     l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
@@ -34,7 +34,7 @@ object RuleTable {
     extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
     extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
     extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
-    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18
+    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -2311,6 +2311,16 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageQuerySizeLod: \"Level of Detail is used to compute which mipmap level to query and must be a 32-bit integer type scalar.\""
+    )
+  )
+
+  private def images_2: Vec[Rule] = Vec(
+    Rule(
+      "OpImageQuerySizeLod.IdResultType.Components",
+      Rule.Target.Operand("OpImageQuerySizeLod", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultComponentsOfImage(2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQuerySizeLod: \"1 for the 1D dimensionality, 2 for the 2D and Cube dimensionalities, 3 for the 3D dimensionality, plus 1 more if the image type is arrayed.\""
     )
   )
 
@@ -5851,6 +5861,13 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, OpImageQuerySize: \"Additionally, if its Dim is 1D, 2D, 3D, or Cube, it must also have either an MS of 1 or a Sampled of 0 or 2.\""
     ),
     Rule(
+      "OpImageQuerySize.IdResultType.Components",
+      Rule.Target.Operand("OpImageQuerySize", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.ResultComponentsOfImage(2),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageQuerySize: \"1 for the 1D and Buffer dimensionalities, 2 for the 2D, Cube, and Rect dimensionalities, 3 for the 3D dimensionality, plus 1 more if the image type is arrayed.\""
+    ),
+    Rule(
       "OpImageQueryLod.IdResultType",
       Rule.Target.Operand("OpImageQueryLod", 0, "IdResultType", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec(2L), Vec.empty, -1L),
@@ -6420,6 +6437,31 @@ object RuleTable {
 
   private def imageFetchGather_1: Vec[Rule] = Vec(
     Rule(
+      "OpImageRead.Image.Format",
+      Rule.Target.Operand("OpImageRead", 2, "Image", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.Image(false, Vec(0L, 1L, 2L, 3L, 4L, 5L), Vec.empty, Vec.empty, Vec.empty, false),
+        Predicate.AnyOf(Vec(
+          Predicate.Not(Predicate.ImageFormat(Vec(0L))),
+          Predicate.HasCapability(Capability.StorageImageReadWithoutFormat.toLong),
+          Predicate.HasCapability(Capability.Kernel.toLong)
+        ))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageRead: \"If the Image Dim operand is not SubpassData, the Image Format must not be Unknown, unless the StorageImageReadWithoutFormat or Kernel Capabilities were declared.\""
+    ),
+    Rule(
+      "OpImageWrite.Image.Format",
+      Rule.Target.Operand("OpImageWrite", 0, "Image", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Not(Predicate.ImageFormat(Vec(0L))),
+        Predicate.HasCapability(Capability.StorageImageWriteWithoutFormat.toLong),
+        Predicate.HasCapability(Capability.Kernel.toLong)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageWrite: \"The Image Format must not be Unknown, unless the StorageImageWriteWithoutFormat or Kernel Capabilities were declared.\""
+    ),
+    Rule(
       "OpImageWrite.Coordinate.Dimensions",
       Rule.Target.Operand("OpImageWrite", 1, "Coordinate", OperandQuantifier.One),
       Predicate.Implies(
@@ -6906,6 +6948,40 @@ object RuleTable {
       ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageSparseRead: \"as needed by the definition of Image\""
+    ),
+    Rule(
+      "OpImageSparseRead.Image.Format",
+      Rule.Target.Operand("OpImageSparseRead", 2, "Image", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Not(Predicate.ImageFormat(Vec(0L))),
+        Predicate.HasCapability(Capability.StorageImageReadWithoutFormat.toLong),
+        Predicate.HasCapability(Capability.Kernel.toLong)
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseRead: \"The Image Format must not be Unknown unless the StorageImageReadWithoutFormat or Kernel Capabilities were declared.\""
+    )
+  )
+
+  private def imageSampledType: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeSampledImage.ImageType.NotBuffer",
+      Rule.Target.Operand("OpTypeSampledImage", 1, "Image Type", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.VersionAtLeast(1, 6),
+        Predicate.Not(Predicate.Image(false, Vec(5L), Vec.empty, Vec.empty, Vec.empty, false))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpTypeSampledImage: \"Additionally, starting with version 1.6, it must not have a Dim of Buffer.\""
+    ),
+    Rule(
+      "OpSampledImage.Image.NotBuffer",
+      Rule.Target.Operand("OpSampledImage", 2, "Image", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.VersionAtLeast(1, 6),
+        Predicate.Not(Predicate.Image(false, Vec(5L), Vec.empty, Vec.empty, Vec.empty, false))
+      ),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpSampledImage: \"Additionally, starting with version 1.6, the Dim operand must not be Buffer.\""
     )
   )
 
@@ -7153,6 +7229,13 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.20 Barrier Instructions, OpNamedBarrierInitialize: \"Subgroup Count must be a 32-bit integer type scalar representing the number of subgroups that must reach the current point of execution.\""
+    ),
+    Rule(
+      "OpMemoryNamedBarrier.NamedBarrier",
+      Rule.Target.Operand("OpMemoryNamedBarrier", 0, "Named Barrier", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeNamedBarrier"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.20 Barrier Instructions, OpMemoryNamedBarrier: \"Named Barrier must be the type OpTypeNamedBarrier.\""
     )
   )
 
@@ -7286,6 +7369,20 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Pointer)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.1 Miscellaneous Instructions, OpSizeOf: \"Pointer must point to a concrete type.\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.Base",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 2, "Base", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8 Memory Instructions, OpPtrAccessChain: \"Base is treated as the address of an element in an array\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.Element",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 3, "Element", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8 Memory Instructions, OpPtrAccessChain: \"Element is treated as a signed count of elements E, relative to the original Base element B\""
     )
   )
 
@@ -13911,6 +14008,20 @@ object RuleTable {
       "OpenCL.std, prefetch: \"ptr must be a pointer ( global) to floating-point, integer or vector(2,3,4,8,16) of floating-point, integer values.\""
     ),
     Rule(
+      "OpenCL.std.prefetch.numelements.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "prefetch", 1, "num elements", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, prefetch: \"num_elements must be size_t.\""
+    ),
+    Rule(
+      "OpenCL.std.vloadn.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vloadn", 0, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vloadn: \"offset must be size_t.\""
+    ),
+    Rule(
       "OpenCL.std.vloadn.p.Pointer",
       Rule.Target.ExtInst("OpenCL.std", "vloadn", 1, "p", OperandQuantifier.One),
       Predicate.All(Vec(
@@ -13927,11 +14038,39 @@ object RuleTable {
       "OpenCL.std, vloadn: \"p must be a pointer ( global , local , private , constant , generic ) to floating-point , integer .\""
     ),
     Rule(
+      "OpenCL.std.vloadn.ResultType.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vloadn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, vloadn: \"Result Type must be vector(2,3,4,8,16) of floating-point or integer values.\""
+    ),
+    Rule(
       "OpenCL.std.vloadn.n.Value",
       Rule.Target.ExtInst("OpenCL.std", "vloadn", 2, "n", OperandQuantifier.One),
       Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
       Environments.All,
       "OpenCL.std, vloadn: \"n must be 2, 3, 4, 8 or 16.\""
+    ),
+    Rule(
+      "OpenCL.std.vloadn.ResultType.Count",
+      Rule.Target.ExtInst("OpenCL.std", "vloadn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.ComponentCountEquals(6, TypeRef.Result),
+      Environments.All,
+      "OpenCL.std, vloadn: \"Result Type component count must be equal to n and its component type must be equal to the type pointed by p.\""
+    ),
+    Rule(
+      "OpenCL.std.vloadn.ResultType.ComponentType",
+      Rule.Target.ExtInst("OpenCL.std", "vloadn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultComponent, TypeRef.OperandPointee(5), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, vloadn: \"Result Type component count must be equal to n and its component type must be equal to the type pointed by p.\""
+    ),
+    Rule(
+      "OpenCL.std.vload_half.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vload_half", 0, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vload_half: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vload_half.p.Pointer",
@@ -13944,6 +14083,20 @@ object RuleTable {
       "OpenCL.std, vload_half: \"p must be a pointer ( global , local , private , constant , generic ) to half .\""
     ),
     Rule(
+      "OpenCL.std.vload_half.ResultType.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vload_half", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, vload_half: \"Result Type must be float.\""
+    ),
+    Rule(
+      "OpenCL.std.vload_halfn.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vload_halfn", 0, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vload_halfn: \"offset must be size_t.\""
+    ),
+    Rule(
       "OpenCL.std.vload_halfn.p.Pointer",
       Rule.Target.ExtInst("OpenCL.std", "vload_halfn", 1, "p", OperandQuantifier.One),
       Predicate.All(Vec(
@@ -13954,11 +14107,35 @@ object RuleTable {
       "OpenCL.std, vload_halfn: \"p must be a pointer ( global , local , private , constant , generic ) to half .\""
     ),
     Rule(
+      "OpenCL.std.vload_halfn.ResultType.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vload_halfn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, vload_halfn: \"Result Type must be vector(2,3,4,8,16) of float values.\""
+    )
+  )
+
+  private def extendedOpenCL_17: Vec[Rule] = Vec(
+    Rule(
       "OpenCL.std.vload_halfn.n.Value",
       Rule.Target.ExtInst("OpenCL.std", "vload_halfn", 2, "n", OperandQuantifier.One),
       Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
       Environments.All,
       "OpenCL.std, vload_halfn: \"n must be 2, 3, 4, 8 or 16.\""
+    ),
+    Rule(
+      "OpenCL.std.vload_halfn.ResultType.Count",
+      Rule.Target.ExtInst("OpenCL.std", "vload_halfn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.ComponentCountEquals(6, TypeRef.Result),
+      Environments.All,
+      "OpenCL.std, vload_halfn: \"Result Type component count must be equal to n.\""
+    ),
+    Rule(
+      "OpenCL.std.vloada_halfn.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vloada_halfn", 0, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vloada_halfn: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vloada_halfn.p.Pointer",
@@ -13971,6 +14148,13 @@ object RuleTable {
       "OpenCL.std, vloada_halfn: \"p must be a pointer ( global , local , private , constant , generic ) to half .\""
     ),
     Rule(
+      "OpenCL.std.vloada_halfn.ResultType.Type",
+      Rule.Target.ExtInst("OpenCL.std", "vloada_halfn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
+      Environments.All,
+      "OpenCL.std, vloada_halfn: \"Result Type must be vector(2,3,4,8,16) of float values.\""
+    ),
+    Rule(
       "OpenCL.std.vloada_halfn.n.Value",
       Rule.Target.ExtInst("OpenCL.std", "vloada_halfn", 2, "n", OperandQuantifier.One),
       Predicate.OneOf(Vec(2L, 3L, 4L, 8L, 16L)),
@@ -13978,11 +14162,32 @@ object RuleTable {
       "OpenCL.std, vloada_halfn: \"n must be 2, 3, 4, 8 or 16.\""
     ),
     Rule(
+      "OpenCL.std.vloada_halfn.ResultType.Count",
+      Rule.Target.ExtInst("OpenCL.std", "vloada_halfn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.ComponentCountEquals(6, TypeRef.Result),
+      Environments.All,
+      "OpenCL.std, vloada_halfn: \"Result Type component count must be equal to n.\""
+    ),
+    Rule(
       "OpenCL.std.vstoren.data.Type",
       Rule.Target.ExtInst("OpenCL.std", "vstoren", 0, "data", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating, TypeClass.Integer), Vec(2L, 3L, 4L, 8L, 16L), Vec.empty, -1L),
       Environments.All,
       "OpenCL.std, vstoren: \"data must be vector(2,3,4,8,16) of floating-point or integer values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstoren.data.ComponentType",
+      Rule.Target.ExtInst("OpenCL.std", "vstoren", 0, "data", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.OperandComponent(4), TypeRef.OperandPointee(6), TypeAspect.Type, true),
+      Environments.All,
+      "OpenCL.std, vstoren: \"data component type must be equal to the type pointed by p.\""
+    ),
+    Rule(
+      "OpenCL.std.vstoren.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vstoren", 1, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vstoren: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vstoren.p.Pointer",
@@ -14001,11 +14206,25 @@ object RuleTable {
       "OpenCL.std, vstoren: \"p must be a pointer ( global , local , private , generic ) to floating-point , integer .\""
     ),
     Rule(
+      "OpenCL.std.vstoren.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "vstoren", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, vstoren: \"Result Type must be void.\""
+    ),
+    Rule(
       "OpenCL.std.vstore_half.data.Type",
       Rule.Target.ExtInst("OpenCL.std", "vstore_half", 0, "data", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L, 64L), -1L),
       Environments.All,
       "OpenCL.std, vstore_half: \"data must be float or double .\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_half.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half", 1, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vstore_half: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vstore_half.p.Pointer",
@@ -14018,11 +14237,28 @@ object RuleTable {
       "OpenCL.std, vstore_half: \"p must be a pointer ( global , local , private , generic ) to half .\""
     ),
     Rule(
+      "OpenCL.std.vstore_half.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, vstore_half: \"Result Type must be void.\""
+    )
+  )
+
+  private def extendedOpenCL_18: Vec[Rule] = Vec(
+    Rule(
       "OpenCL.std.vstore_half_r.data.Type",
       Rule.Target.ExtInst("OpenCL.std", "vstore_half_r", 0, "data", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec(32L, 64L), -1L),
       Environments.All,
       "OpenCL.std, vstore_half_r: \"data must be float or double .\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_half_r.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half_r", 1, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vstore_half_r: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vstore_half_r.p.Pointer",
@@ -14033,16 +14269,27 @@ object RuleTable {
       )),
       Environments.All,
       "OpenCL.std, vstore_half_r: \"p must be a pointer ( global , local , private , generic ) to half .\""
-    )
-  )
-
-  private def extendedOpenCL_17: Vec[Rule] = Vec(
+    ),
+    Rule(
+      "OpenCL.std.vstore_half_r.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_half_r", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, vstore_half_r: \"Result Type must be void.\""
+    ),
     Rule(
       "OpenCL.std.vstore_halfn.data.Type",
       Rule.Target.ExtInst("OpenCL.std", "vstore_halfn", 0, "data", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
       Environments.All,
       "OpenCL.std, vstore_halfn: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_halfn.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn", 1, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vstore_halfn: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vstore_halfn.p.Pointer",
@@ -14055,11 +14302,25 @@ object RuleTable {
       "OpenCL.std, vstore_halfn: \"p must be a pointer ( global , local , private , generic ) to half .\""
     ),
     Rule(
+      "OpenCL.std.vstore_halfn.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, vstore_halfn: \"Result Type must be void.\""
+    ),
+    Rule(
       "OpenCL.std.vstore_halfn_r.data.Type",
       Rule.Target.ExtInst("OpenCL.std", "vstore_halfn_r", 0, "data", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
       Environments.All,
       "OpenCL.std, vstore_halfn_r: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstore_halfn_r.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn_r", 1, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vstore_halfn_r: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vstore_halfn_r.p.Pointer",
@@ -14072,11 +14333,25 @@ object RuleTable {
       "OpenCL.std, vstore_halfn_r: \"p must be a pointer ( global , local , private , generic ) to half .\""
     ),
     Rule(
+      "OpenCL.std.vstore_halfn_r.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "vstore_halfn_r", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, vstore_halfn_r: \"Result Type must be void.\""
+    ),
+    Rule(
       "OpenCL.std.vstorea_halfn.data.Type",
       Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn", 0, "data", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
       Environments.All,
       "OpenCL.std, vstorea_halfn: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstorea_halfn.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn", 1, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vstorea_halfn: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vstorea_halfn.p.Pointer",
@@ -14089,11 +14364,28 @@ object RuleTable {
       "OpenCL.std, vstorea_halfn: \"p must be a pointer ( global , local , private , generic ) to half .\""
     ),
     Rule(
+      "OpenCL.std.vstorea_halfn.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, vstorea_halfn: \"Result Type must be void.\""
+    )
+  )
+
+  private def extendedOpenCL_19: Vec[Rule] = Vec(
+    Rule(
       "OpenCL.std.vstorea_halfn_r.data.Type",
       Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn_r", 0, "data", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 3L, 4L, 8L, 16L), Vec(32L, 64L), -1L),
       Environments.All,
       "OpenCL.std, vstorea_halfn_r: \"data must be vector(2,3,4,8,16) of float or double values.\""
+    ),
+    Rule(
+      "OpenCL.std.vstorea_halfn_r.offset.SizeT",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn_r", 1, "offset", OperandQuantifier.One),
+      Predicate.SizeT,
+      Environments.All,
+      "OpenCL.std, vstorea_halfn_r: \"offset must be size_t.\""
     ),
     Rule(
       "OpenCL.std.vstorea_halfn_r.p.Pointer",
@@ -14104,6 +14396,13 @@ object RuleTable {
       )),
       Environments.All,
       "OpenCL.std, vstorea_halfn_r: \"p must be a pointer ( global , local , private , generic ) to half .\""
+    ),
+    Rule(
+      "OpenCL.std.vstorea_halfn_r.ResultType.ResultType",
+      Rule.Target.ExtInst("OpenCL.std", "vstorea_halfn_r", -1, "Result Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Void)),
+      Environments.All,
+      "OpenCL.std, vstorea_halfn_r: \"Result Type must be void.\""
     ),
     Rule(
       "OpenCL.std.shuffle.x.Shape",
@@ -14160,10 +14459,7 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(2L, 4L, 8L, 16L), Vec.empty, -1L),
       Environments.All,
       "OpenCL.std, shuffle2: \"shuffle mask must be vector(2,4,8,16) of integer values.\""
-    )
-  )
-
-  private def extendedOpenCL_18: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpenCL.std.shuffle2.shufflemask.Width",
       Rule.Target.ExtInst("OpenCL.std", "shuffle2", 2, "shuffle mask", OperandQuantifier.One),
@@ -14191,7 +14487,10 @@ object RuleTable {
       Predicate.Relation(TypeRelation.SameAs(5)),
       Environments.All,
       "OpenCL.std, shuffle2: \"x and y must be of the same type.\""
-    ),
+    )
+  )
+
+  private def extendedOpenCL_20: Vec[Rule] = Vec(
     Rule(
       "OpenCL.std.u_upsample.hi.Shape",
       Rule.Target.ExtInst("OpenCL.std", "u_upsample", 0, "hi", OperandQuantifier.One),

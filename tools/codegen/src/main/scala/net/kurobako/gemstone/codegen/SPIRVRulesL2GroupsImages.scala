@@ -472,6 +472,16 @@ object SPIRVRulesL2GroupsImages {
         "OpImageQuerySizeLod",
         "Level of Detail is used to compute which mipmap level to query and must be a 32-bit integer type scalar."
       )
+    ),
+    rule(
+      "OpImageQuerySizeLod",
+      "IdResultType",
+      Predicate.ResultComponentsOfImage(2),
+      spec(
+        "OpImageQuerySizeLod",
+        "1 for the 1D dimensionality, 2 for the 2D and Cube dimensionalities, 3 for the 3D dimensionality, plus 1 more if the image type is arrayed."
+      ),
+      detail = "Components"
     )
   )
 

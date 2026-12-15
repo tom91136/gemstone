@@ -640,7 +640,8 @@ object SPIRVRulesExtInstOpenCL {
       ),
       "ptr must be a pointer ( global) to floating-point, integer or vector(2,3,4,8,16) of floating-point, integer values.",
       "Pointee"
-    )
+    ),
+    rule("prefetch", 1, "num elements", Predicate.SizeT, "num_elements must be size_t.", "SizeT")
   )
 
   private val vectorCounts: Vector[Long] = Vector(2L, 3L, 4L, 8L, 16L)
@@ -665,9 +666,17 @@ object SPIRVRulesExtInstOpenCL {
     val pQuote =
       if (half) "p must be a pointer ( global , local , private , constant , generic ) to half ."
       else "p must be a pointer ( global , local , private , constant , generic ) to floating-point , integer ."
-    val classes = if (half) Vector(TypeClass.Floating) else Vector(TypeClass.Floating, TypeClass.Integer)
-    val widths  = if (half) Vector(16L) else Vector.empty[Long]
+    val classes     = if (half) Vector(TypeClass.Floating) else Vector(TypeClass.Floating, TypeClass.Integer)
+    val widths      = if (half) Vector(16L) else Vector.empty[Long]
+    val resultShape =
+      if (half) Predicate.Shape(Vector(TypeClass.Floating), if (scalar) Vector(1L) else vectorCounts, Vector.empty, -1L)
+      else Predicate.Shape(Vector(TypeClass.Floating, TypeClass.Integer), vectorCounts, Vector.empty, -1L)
+    val resultQuote =
+      if (half && scalar) "Result Type must be float."
+      else if (half) "Result Type must be vector(2,3,4,8,16) of float values."
+      else "Result Type must be vector(2,3,4,8,16) of floating-point or integer values."
     Vector(
+      rule(instruction, 0, "offset", Predicate.SizeT, "offset must be size_t.", "SizeT"),
       rule(
         instruction,
         1,
@@ -675,12 +684,35 @@ object SPIRVRulesExtInstOpenCL {
         pointerOperand("p", globalLocalPrivateConstantGeneric, classes, widths),
         pQuote,
         "Pointer"
-      )
+      ),
+      rule(instruction, -1, "Result Type", resultShape, resultQuote, "Type")
     ) ++
       (if (scalar) Vector.empty
        else
          Vector(
-           rule(instruction, 2, "n", Predicate.OneOf(vectorCounts), "n must be 2, 3, 4, 8 or 16.", "Value")
+           rule(instruction, 2, "n", Predicate.OneOf(vectorCounts), "n must be 2, 3, 4, 8 or 16.", "Value"),
+           rule(
+             instruction,
+             -1,
+             "Result Type",
+             Predicate.ComponentCountEquals("n", TypeRef.Result),
+             if (half) "Result Type component count must be equal to n."
+             else
+               "Result Type component count must be equal to n and its component type must be equal to the type pointed by p.",
+             "Count"
+           )
+         )) ++
+      (if (half) Vector.empty
+       else
+         Vector(
+           rule(
+             instruction,
+             -1,
+             "Result Type",
+             Predicate.Relates(TypeRef.ResultComponent, TypeRef.OperandPointee("p"), TypeAspect.Type, equal = true),
+             "Result Type component count must be equal to n and its component type must be equal to the type pointed by p.",
+             "ComponentType"
+           )
          ))
   }
 
@@ -715,9 +747,36 @@ object SPIRVRulesExtInstOpenCL {
           Vector.empty[Long]
         )
     Vector(
-      rule(instruction, 0, "data", dataPredicate, dataQuote, "Type"),
-      rule(instruction, 2, "p", pointerOperand("p", globalLocalPrivateGeneric, classes, widths), pQuote, "Pointer")
-    )
+      rule(instruction, 0, "data", dataPredicate, dataQuote, "Type")
+    ) ++
+      (if (half) Vector.empty
+       else
+         Vector(
+           rule(
+             instruction,
+             0,
+             "data",
+             Predicate.Relates(
+               TypeRef.OperandComponent("data"),
+               TypeRef.OperandPointee("p"),
+               TypeAspect.Type,
+               equal = true
+             ),
+             "data component type must be equal to the type pointed by p.",
+             "ComponentType"
+           )
+         )) ++ Vector(
+        rule(instruction, 1, "offset", Predicate.SizeT, "offset must be size_t.", "SizeT"),
+        rule(instruction, 2, "p", pointerOperand("p", globalLocalPrivateGeneric, classes, widths), pQuote, "Pointer"),
+        rule(
+          instruction,
+          -1,
+          "Result Type",
+          Predicate.TypeOf(Vector(TypeClass.Void)),
+          "Result Type must be void.",
+          "ResultType"
+        )
+      )
   }
 
   private def shuffleRules(instruction: String, vectors: Vector[String]): Vector[ExtInstRule] = {

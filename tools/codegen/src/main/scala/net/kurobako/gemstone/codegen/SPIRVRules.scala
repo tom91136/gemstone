@@ -80,6 +80,7 @@ object SPIRVRules {
     case TypeOf(classes: Vector[TypeClass])
     case Scope
     case MemorySemantics
+    case SizeT
     case ScalarComponent
     case WholeBytes
     case OneOf(values: Vector[Long])
@@ -104,6 +105,7 @@ object SPIRVRules {
     case PointeeFixedSize
     case ComponentRange(first: Int, second: Int)
     case ComponentCount(resultType: Int, componentsFrom: Int)
+    case ComponentCountEquals(literal: String, reference: TypeRef)
     case CopySize
     case IntegerType(width: Long, signedness: Long)
     case SameAsResult
@@ -126,6 +128,8 @@ object SPIRVRules {
     )
     case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
     case ImageCoordinateAtLeast(imageIndex: Int, extra: Int)
+    case ImageFormat(values: Vector[Long])
+    case ResultComponentsOfImage(imageIndex: Int)
     case MaskParameter(bit: String, parameter: Int, checks: Vector[TypeCheck])
     case ResultMember(index: Int, checks: Vector[TypeCheck])
     case ComponentOfImage(valueIndex: Int, imageIndex: Int)

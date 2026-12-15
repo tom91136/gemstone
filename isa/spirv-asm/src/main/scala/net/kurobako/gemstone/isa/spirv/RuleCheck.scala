@@ -236,6 +236,17 @@ object RuleCheck {
         integer32Constant(facts, Operand.id(instruction.operands(position)))(value =>
           (value & ~facts.memorySemanticsBits) == 0L
         )
+      case Predicate.SizeT =>
+        facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
+          case SPIRVType.Integer(width, _) =>
+            facts.addressingModel match {
+              case AddressingModel.Physical32 => truth(width == 32L)
+              case AddressingModel.Physical64 => truth(width == 64L)
+              case _                          => Truth.Unknown
+            }
+          case SPIRVType.Unknown => Truth.Unknown
+          case _                 => Truth.False
+        }
       case Predicate.ScalarComponent =>
         val id = Operand.id(instruction.operands(position))
         if (facts.definition(id) == null) Truth.Unknown
@@ -340,6 +351,14 @@ object RuleCheck {
           case SPIRVType.Vector(_, count) => truth(instruction.operands.length - componentsFrom == count.toInt)
           case _                          => Truth.Unknown
         }
+      case Predicate.ComponentCountEquals(literal, reference) =>
+        val typeId = resolve(reference, instruction, facts)
+        facts.typeOf(typeId) match {
+          case SPIRVType.Vector(_, count) =>
+            if (literal < 0 || literal >= instruction.operands.length) Truth.Unknown
+            else truth(Operand.unsigned(instruction.operands(literal)) == count)
+          case _ => Truth.Unknown
+        }
       case Predicate.CopySize =>
         val id = Operand.id(instruction.operands(position))
         if (facts.definition(id) == null) Truth.Unknown else truth(copySizeHolds(facts, id))
@@ -375,40 +394,10 @@ object RuleCheck {
         if (typeId <= 0) Truth.Unknown
         else shapeMatches(facts, facts.typeOf(typeId), classes, components, widths, signedness)
       case image: Predicate.Image => imageHolds(image, denotedType(facts, instruction.operands(position)), facts)
-      case Predicate.ImageCoordinate(imageIndex, integer, extra) =>
-        val coordinate = denotedType(facts, instruction.operands(position))
-        val image      = operandImage(facts, instruction, imageIndex)
-        if (coordinate == SPIRVType.Unknown || image == null) Truth.Unknown
-        else {
-          val component = shapeComponent(facts, coordinate)
-          val classOk   = component match {
-            case SPIRVType.Integer(_, _)  => true
-            case SPIRVType.Floating(_, _) => !integer
-            case _                        => false
-          }
-          truth(classOk && shapeCount(coordinate) == dimensionComponents(image) + extra)
-        }
-      case Predicate.ComponentOfImage(valueIndex, imageIndex) =>
-        val value =
-          if (valueIndex < 0) resultType(facts, instruction)
-          else if (valueIndex < instruction.operands.length) denotedType(facts, instruction.operands(valueIndex))
-          else SPIRVType.Unknown
-        val image = operandImage(facts, instruction, imageIndex)
-        if (value == SPIRVType.Unknown || image == null) Truth.Unknown
-        else {
-          val sampled = facts.typeOf(image.sampledType)
-          if (sampled == SPIRVType.Unknown || sampled == SPIRVType.Void) Truth.Unknown
-          else truth(componentType(facts, value) == sampled)
-        }
-      case Predicate.ImageOfResult(imageIndex) =>
-        val result = resultTypeOf(instruction)
-        if (result == 0 || imageIndex < 0 || imageIndex >= instruction.operands.length) Truth.Unknown
-        else if (!isImageType(facts.typeOf(result))) Truth.Unknown
-        else
-          denotedType(facts, instruction.operands(imageIndex)) match {
-            case SPIRVType.SampledImage(image) => truth(image == result)
-            case _                             => Truth.Unknown
-          }
+      case predicate @ (Predicate.ImageCoordinate(_, _, _) | Predicate.ImageFormat(_) |
+          Predicate.ResultComponentsOfImage(_) | Predicate.ComponentOfImage(_, _) |
+          Predicate.ImageOfResult(_)) =>
+        holdsImageOperand(predicate, instruction, position, facts)
       case Predicate.Pointer(storageClasses, pointeeClasses) =>
         pointerHolds(storageClasses, pointeeClasses, instruction, position, facts)
       case Predicate.IsConstant =>
@@ -633,6 +622,65 @@ object RuleCheck {
     case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
       argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
   }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def holdsImageOperand(
+      predicate: Predicate,
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth =
+    predicate match {
+      case Predicate.ImageCoordinate(imageIndex, integer, extra) =>
+        val coordinate = denotedType(facts, instruction.operands(position))
+        val image      = operandImage(facts, instruction, imageIndex)
+        if (coordinate == SPIRVType.Unknown || image == null) Truth.Unknown
+        else {
+          val component = shapeComponent(facts, coordinate)
+          val classOk   = component match {
+            case SPIRVType.Integer(_, _)  => true
+            case SPIRVType.Floating(_, _) => !integer
+            case _                        => false
+          }
+          truth(classOk && shapeCount(coordinate) == dimensionComponents(image) + extra)
+        }
+      case Predicate.ComponentOfImage(valueIndex, imageIndex) =>
+        val value =
+          if (valueIndex < 0) resultType(facts, instruction)
+          else if (valueIndex < instruction.operands.length) denotedType(facts, instruction.operands(valueIndex))
+          else SPIRVType.Unknown
+        val image = operandImage(facts, instruction, imageIndex)
+        if (value == SPIRVType.Unknown || image == null) Truth.Unknown
+        else {
+          val sampled = facts.typeOf(image.sampledType)
+          if (sampled == SPIRVType.Unknown || sampled == SPIRVType.Void) Truth.Unknown
+          else truth(componentType(facts, value) == sampled)
+        }
+      case Predicate.ImageFormat(values) =>
+        val image = operandImage(facts, instruction, position)
+        if (image == null) Truth.Unknown else truth(values.contains(image.format))
+      case Predicate.ResultComponentsOfImage(imageIndex) =>
+        val image  = operandImage(facts, instruction, imageIndex)
+        val result = resultType(facts, instruction)
+        if (image == null || result == SPIRVType.Unknown) Truth.Unknown
+        else {
+          val expected = queryComponents(image)
+          shapeComponent(facts, result) match {
+            case SPIRVType.Integer(_, _) if expected >= 0L => truth(shapeCount(result) == expected)
+            case _                                         => Truth.Unknown
+          }
+        }
+      case Predicate.ImageOfResult(imageIndex) =>
+        val result = resultTypeOf(instruction)
+        if (result == 0 || imageIndex < 0 || imageIndex >= instruction.operands.length) Truth.Unknown
+        else if (!isImageType(facts.typeOf(result))) Truth.Unknown
+        else
+          denotedType(facts, instruction.operands(imageIndex)) match {
+            case SPIRVType.SampledImage(image) => truth(image == result)
+            case _                             => Truth.Unknown
+          }
+      case _ => Truth.Unknown
+    }
 
   private final val UnknownType = -1
   private final val InvalidWalk = -2
@@ -1462,6 +1510,19 @@ object RuleCheck {
         case _               => 1L
       }
       if (image.arrayed == 1L) base + 1L else base
+  }
+
+  private def queryComponents(image: SPIRVType.Image): Long = {
+    val base = image.dim match {
+      case Dim.Value1D => 1L
+      case Dim.Buffer  => 1L
+      case Dim.Value2D => 2L
+      case Dim.Cube    => 2L
+      case Dim.Rect    => 2L
+      case Dim.Value3D => 3L
+      case _           => -1L
+    }
+    if (base < 0L) -1L else if (image.arrayed == 1L) base + 1L else base
   }
 
   private def isImageType(tpe: SPIRVType): Boolean = tpe match {

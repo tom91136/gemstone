@@ -191,8 +191,13 @@ class RuleCoverageSuite extends Suite {
        |%mat3val = OpUndef %mat3
        |""".stripMargin
 
+  private val imageCapabilities =
+    """OpCapability StorageImageReadWithoutFormat
+      |OpCapability StorageImageWriteWithoutFormat
+      |""".stripMargin
+
   private val imageBase =
-    s"""$base%v2int = OpTypeVector %int 2
+    s"""$imageCapabilities$base%v2int = OpTypeVector %int 2
        |%v3int = OpTypeVector %int 3
        |%v4int = OpTypeVector %int 4
        |%v2float = OpTypeVector %float 2
@@ -207,7 +212,6 @@ class RuleCoverageSuite extends Suite {
        |%imgStorage = OpTypeImage %float 2D 0 0 0 2 Unknown
        |%imgMS = OpTypeImage %float 2D 0 0 1 1 Unknown
        |%si = OpTypeSampledImage %img
-       |%siBuffer = OpTypeSampledImage %imgBuffer
        |%sampler = OpTypeSampler
        |%imagePtr = OpTypePointer UniformConstant %img
        |%texelPtr = OpTypePointer Image %float
@@ -216,7 +220,6 @@ class RuleCoverageSuite extends Suite {
        |%imgMSVal = OpUndef %imgMS
        |%imgBufferVal = OpUndef %imgBuffer
        |%siVal = OpUndef %si
-       |%siBufferVal = OpUndef %siBuffer
        |%sampVal = OpUndef %sampler
        |%imagePtrVal = OpUndef %imagePtr
        |%imgInt = OpTypeImage %int 2D 0 0 0 1 Unknown
@@ -260,6 +263,9 @@ class RuleCoverageSuite extends Suite {
        |%longVal = OpUndef %long
        |%doubleVal = OpUndef %double
        |""".stripMargin
+
+  private val imageBufferHead =
+    s"; Version: 1.5\n$imageBase%siBuffer = OpTypeSampledImage %imgBuffer\n%siBufferVal = OpUndef %siBuffer\n"
 
   private val extendedHead =
     s"""%glsl = OpExtInstImport "GLSL.std.450"
@@ -954,7 +960,7 @@ class RuleCoverageSuite extends Suite {
     ),
     "OpTypeSampledImage"  -> Witness(imageBase, "OpTypeSampledImage", Vector("%si2", "%img"), ""),
     "OpSampledImage"      -> Witness(imageBase, "OpSampledImage", Vector("%si", "%r", "%imgVal", "%sampVal"), ""),
-    "OpImage"             -> Witness(imageBase, "OpImage", Vector("%img", "%r", "%siVal"), ""),
+    "OpImage"             -> Witness(imageBufferHead, "OpImage", Vector("%img", "%r", "%siVal"), ""),
     "OpImageTexelPointer" -> Witness(
       imageBase,
       "OpImageTexelPointer",
@@ -964,7 +970,7 @@ class RuleCoverageSuite extends Suite {
     "OpImageFetch" ->
       Witness(imageBase, "OpImageFetch", Vector("%v4float", "%r", "%imgVal", "%v2intVal", "Sample", "%one"), ""),
     "OpImageGather" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageGather",
       Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%one", "Offset", "%v2intVal"),
       ""
@@ -985,9 +991,9 @@ class RuleCoverageSuite extends Suite {
       ""
     ),
     "OpImageDrefGather" ->
-      Witness(imageBase, "OpImageDrefGather", Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%fval"), ""),
+      Witness(imageBufferHead, "OpImageDrefGather", Vector("%v4float", "%r", "%siVal", "%v2floatVal", "%fval"), ""),
     "OpImageSampleImplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleImplicitLod",
       Vector("%v4float", "%r", "%siVal", "%v2floatVal", "Bias", "%fval"),
       ""
@@ -1000,7 +1006,7 @@ class RuleCoverageSuite extends Suite {
       ""
     ),
     "OpImageSampleExplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleExplicitLod",
       Vector("%v4float", "%r", "%siVal", "%v2floatVal", "Lod", "%fval"),
       ""
@@ -1012,37 +1018,37 @@ class RuleCoverageSuite extends Suite {
       ""
     ),
     "OpImageSampleDrefImplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleDrefImplicitLod",
       Vector("%float", "%r", "%siVal", "%v2floatVal", "%fval"),
       ""
     ),
     "OpImageSampleDrefExplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleDrefExplicitLod",
       Vector("%float", "%r", "%siVal", "%v2floatVal", "%fval", "Lod", "%fval"),
       ""
     ),
     "OpImageSampleProjImplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleProjImplicitLod",
       Vector("%v4float", "%r", "%siVal", "%v3floatVal"),
       ""
     ),
     "OpImageSampleProjExplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleProjExplicitLod",
       Vector("%v4float", "%r", "%siVal", "%v3floatVal", "Lod", "%fval"),
       ""
     ),
     "OpImageSampleProjDrefImplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleProjDrefImplicitLod",
       Vector("%float", "%r", "%siVal", "%v3floatVal", "%fval"),
       ""
     ),
     "OpImageSampleProjDrefExplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSampleProjDrefExplicitLod",
       Vector("%float", "%r", "%siVal", "%v3floatVal", "%fval", "Lod", "%fval"),
       ""
@@ -1071,25 +1077,30 @@ class RuleCoverageSuite extends Suite {
     "OpImageQueryOrder"  -> Witness(imageBase, "OpImageQueryOrder", Vector("%int", "%r", "%imgVal"), ""),
     "OpImageQuerySize"   -> Witness(imageBase, "OpImageQuerySize", Vector("%v2int", "%r", "%imgStorageVal"), ""),
     "OpImageQueryLod"    ->
-      Witness(imageBase, "OpImageQueryLod", Vector("%v2float", "%r", "%siVal", "%v2floatVal"), ""),
+      Witness(imageBufferHead, "OpImageQueryLod", Vector("%v2float", "%r", "%siVal", "%v2floatVal"), ""),
     "OpImageQueryLevels"  -> Witness(imageBase, "OpImageQueryLevels", Vector("%int", "%r", "%imgVal"), ""),
     "OpImageQuerySamples" -> Witness(imageBase, "OpImageQuerySamples", Vector("%int", "%r", "%imgMSVal"), ""),
     "OpImageSparseSampleImplicitLod" ->
-      Witness(imageBase, "OpImageSparseSampleImplicitLod", Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal"), ""),
+      Witness(
+        imageBufferHead,
+        "OpImageSparseSampleImplicitLod",
+        Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal"),
+        ""
+      ),
     "OpImageSparseSampleExplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSparseSampleExplicitLod",
       Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal", "Lod", "%fval"),
       ""
     ),
     "OpImageSparseSampleDrefImplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSparseSampleDrefImplicitLod",
       Vector("%sparseScalarStruct", "%r", "%siVal", "%v2floatVal", "%fval"),
       ""
     ),
     "OpImageSparseSampleDrefExplicitLod" -> Witness(
-      imageBase,
+      imageBufferHead,
       "OpImageSparseSampleDrefExplicitLod",
       Vector("%sparseScalarStruct", "%r", "%siVal", "%v2floatVal", "%fval", "Lod", "%fval"),
       ""
@@ -1097,10 +1108,15 @@ class RuleCoverageSuite extends Suite {
     "OpImageSparseFetch" ->
       Witness(imageBase, "OpImageSparseFetch", Vector("%sparseStruct", "%r", "%imgVal", "%v2intVal"), ""),
     "OpImageSparseGather" ->
-      Witness(imageBase, "OpImageSparseGather", Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal", "%one"), ""),
+      Witness(
+        imageBufferHead,
+        "OpImageSparseGather",
+        Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal", "%one"),
+        ""
+      ),
     "OpImageSparseDrefGather" ->
       Witness(
-        imageBase,
+        imageBufferHead,
         "OpImageSparseDrefGather",
         Vector("%sparseStruct", "%r", "%siVal", "%v2floatVal", "%fval"),
         ""
@@ -1897,6 +1913,8 @@ class RuleCoverageSuite extends Suite {
     Case("OpPtrAccessChain", Vector(2 -> "%one"), Vector("OpPtrAccessChain.Base")),
     Case("OpPtrAccessChain", Vector(3 -> "%fval"), Vector("OpPtrAccessChain.Element")),
     Case("OpPtrAccessChain", Vector(4 -> "%fval"), Vector("OpPtrAccessChain.Indexes")),
+    Case("OpInBoundsPtrAccessChain", Vector(2 -> "%one"), Vector("OpInBoundsPtrAccessChain.Base")),
+    Case("OpInBoundsPtrAccessChain", Vector(3 -> "%fval"), Vector("OpInBoundsPtrAccessChain.Element")),
     Case("OpAtomicLoad", Vector(2 -> "%one"), Vector("OpAtomicLoad.Pointer")),
     Case("OpAtomicStore", Vector(0 -> "%one"), Vector("OpAtomicStore.Pointer")),
     Case("OpAtomicExchange", Vector(2 -> "%one"), Vector("OpAtomicExchange.Pointer")),
@@ -2188,6 +2206,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpTypeSampledImage.ImageType", "OpTypeSampledImage", 1, "%float"),
     Case("OpSampledImage.IdResultType", "OpSampledImage", 0, "%img"),
     Case("OpSampledImage.Image", "OpSampledImage", 2, "%sampVal"),
+    Case("OpSampledImage.Image.NotBuffer", "OpSampledImage", 2, "%imgBufferVal"),
     Case("OpSampledImage.Sampler", "OpSampledImage", 3, "%imgVal"),
     Case("OpImage.IdResultType", "OpImage", 0, "%si"),
     Case("OpImage.SampledImage.Class", "OpImage", 2, "%imgVal"),
@@ -2461,6 +2480,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpImageQuerySizeLod.IdResultType", "OpImageQuerySizeLod", 0, "%float"),
     Case("OpImageQuerySizeLod.Image", "OpImageQuerySizeLod", 2, "%siVal"),
     Case("OpImageQuerySizeLod.LevelofDetail", "OpImageQuerySizeLod", 3, "%fval"),
+    Case("OpImageQuerySizeLod.IdResultType.Components", "OpImageQuerySizeLod", 0, "%v3int"),
     Case("OpImageQueryFormat.IdResultType", "OpImageQueryFormat", 0, "%float"),
     Case("OpImageQueryFormat.Image", "OpImageQueryFormat", 2, "%one"),
     Case("OpImageQueryOrder.IdResultType", "OpImageQueryOrder", 0, "%float"),
@@ -2468,6 +2488,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpImageQuerySize.IdResultType", "OpImageQuerySize", 0, "%float"),
     Case("OpImageQuerySize.Image", "OpImageQuerySize", 2, "%siVal"),
     Case("OpImageQuerySize.Image.MSOrSampled", "OpImageQuerySize", 2, "%imgVal"),
+    Case("OpImageQuerySize.IdResultType.Components", "OpImageQuerySize", 0, "%v3int"),
     Case("OpImageQueryLod.IdResultType", "OpImageQueryLod", 0, "%v4float"),
     Case("OpImageQueryLod.SampledImage", "OpImageQueryLod", 2, "%siBufferVal"),
     Case("OpImageQueryLod.Coordinate", "OpImageQueryLod", 3, "%v2intVal"),
@@ -2696,7 +2717,12 @@ class RuleCoverageSuite extends Suite {
     )
   }
 
-  private case class ModuleCase(rule: String, valid: String, broken: String)
+  private case class ModuleCase(
+      rule: String,
+      valid: String,
+      broken: String,
+      environment: Validation.Environment = Validation.Environment.OpenCLLibrary
+  )
 
   private val decorationTypes =
     """%void = OpTypeVoid
@@ -2711,6 +2737,26 @@ class RuleCoverageSuite extends Suite {
       |""".stripMargin
 
   private def decorated(annotations: String): String = decorationTypes + annotations
+
+  private def imageFormatModule(capabilities: String, instruction: String): String =
+    s"""$capabilities%void = OpTypeVoid
+       |%int = OpTypeInt 32 0
+       |%float = OpTypeFloat 32
+       |%v2int = OpTypeVector %int 2
+       |%v4float = OpTypeVector %float 4
+       |%img = OpTypeImage %float 2D 0 0 0 2 Unknown
+       |%sparse = OpTypeStruct %int %v4float
+       |%fn = OpTypeFunction %void
+       |%imgVal = OpUndef %img
+       |%zero = OpConstant %int 0
+       |%v2zero = OpConstantComposite %v2int %zero %zero
+       |%v4floatVal = OpUndef %v4float
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$instruction
+       |OpReturn
+       |OpFunctionEnd
+       |""".stripMargin
 
   private val layoutTypes =
     """%void = OpTypeVoid
@@ -3060,8 +3106,45 @@ class RuleCoverageSuite extends Suite {
       "OpUntypedPrefetchKHR.RW.All",
       prefetchModule("OpUntypedPrefetchKHR %cptr %one %one %one %one"),
       prefetchModule("OpUntypedPrefetchKHR %cptr %one %one %one")
+    ),
+    ModuleCase(
+      "OpImageRead.Image.Format",
+      imageFormatModule("OpCapability StorageImageReadWithoutFormat\n", "%r = OpImageRead %v4float %imgVal %v2zero"),
+      imageFormatModule("", "%r = OpImageRead %v4float %imgVal %v2zero"),
+      Validation.Environment.VulkanCompute
+    ),
+    ModuleCase(
+      "OpImageWrite.Image.Format",
+      imageFormatModule(
+        "OpCapability StorageImageWriteWithoutFormat\n",
+        "OpImageWrite %imgVal %v2zero %v4floatVal"
+      ),
+      imageFormatModule("", "OpImageWrite %imgVal %v2zero %v4floatVal"),
+      Validation.Environment.VulkanCompute
+    ),
+    ModuleCase(
+      "OpImageSparseRead.Image.Format",
+      imageFormatModule(
+        "OpCapability StorageImageReadWithoutFormat\n",
+        "%r = OpImageSparseRead %sparse %imgVal %v2zero"
+      ),
+      imageFormatModule("", "%r = OpImageSparseRead %sparse %imgVal %v2zero"),
+      Validation.Environment.VulkanCompute
+    ),
+    ModuleCase(
+      "OpTypeSampledImage.ImageType.NotBuffer",
+      sampledImageTypeModule("2D"),
+      sampledImageTypeModule("Buffer"),
+      Validation.Environment.VulkanCompute
     )
   )
+
+  private def sampledImageTypeModule(dim: String): String =
+    s"""%void = OpTypeVoid
+       |%float = OpTypeFloat 32
+       |%img = OpTypeImage %float $dim 0 0 0 1 Unknown
+       |%si = OpTypeSampledImage %img
+       |""".stripMargin
 
   private def versionedCopyMemory(masks: String): String =
     s"""; Version: 1.3
@@ -3212,7 +3295,7 @@ class RuleCoverageSuite extends Suite {
 
     moduleCases.foreach { moduleCase =>
       if (!live.contains(moduleCase.rule)) failures += s"${moduleCase.rule}: not a rule of the table"
-      val environment     = Validation.Environment.OpenCLLibrary
+      val environment     = moduleCase.environment
       val validViolations = RuleCheck.violations(assemble(moduleCase.valid), environment)
       if (validViolations.nonEmpty) failures +=
         s"${moduleCase.rule}: valid module reports ${validViolations.map(_.rule)}"

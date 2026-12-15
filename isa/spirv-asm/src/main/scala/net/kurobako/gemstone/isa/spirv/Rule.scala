@@ -115,6 +115,7 @@ enum Predicate derives CanEqual {
   case TypeOf(classes: Vec[TypeClass])
   case Scope
   case MemorySemantics
+  case SizeT
   case ScalarComponent
   case WholeBytes
   case OneOf(values: Vec[Long])
@@ -138,6 +139,7 @@ enum Predicate derives CanEqual {
   case PointeeFixedSize
   case ComponentRange(first: Int, second: Int)
   case ComponentCount(resultType: Int, componentsFrom: Int)
+  case ComponentCountEquals(literal: Int, reference: TypeRef)
   case CopySize
   case IntegerType(width: Long, signedness: Long)
   case SameAsResult
@@ -160,6 +162,8 @@ enum Predicate derives CanEqual {
   )
   case ImageCoordinate(imageIndex: Int, integer: Boolean, extra: Int)
   case ImageCoordinateAtLeast(imageIndex: Int, extra: Int)
+  case ImageFormat(values: Vec[Long])
+  case ResultComponentsOfImage(imageIndex: Int)
   case MaskParameter(bit: Long, parameter: Int, checks: Vec[TypeCheck])
   case ResultMember(index: Int, checks: Vec[TypeCheck])
   case ComponentOfImage(valueIndex: Int, imageIndex: Int)
@@ -207,6 +211,7 @@ enum Predicate derives CanEqual {
     case TypeOf(classes)   => s"a ${classes.map(_.typeDescription).mkString(" or ")} type"
     case Scope             => "a 32-bit integer naming a Scope"
     case MemorySemantics   => "a 32-bit integer naming MemorySemantics"
+    case SizeT             => "size_t (i32 under Physical32, i64 under Physical64)"
     case ScalarComponent   => "a scalar type"
     case WholeBytes        => "a whole number of bytes"
     case OneOf(values)     => s"one of ${values.mkString(", ")}"
@@ -229,18 +234,20 @@ enum Predicate derives CanEqual {
     case ComponentWidth(values)      => s"a component width of ${values.mkString(" or ")}"
     case PointerStorageClass(values) =>
       s"a pointer to storage class ${values.mkString(" or ")}"
-    case StorageClassIs(values)         => s"storage class ${values.mkString(" or ")}"
-    case NotOneOf(values)               => s"${if (values.size == 1) "not" else "none of"} ${values.mkString(", ")}"
-    case Relation(relation)             => relation.describe
-    case Walk(walk)                     => walk.describe
-    case FixedSize                      => "a type with fixed size"
-    case PointeeFixedSize               => "a pointer to a type with fixed size"
-    case ComponentRange(_, _)           => "a component of the logical vector"
-    case ComponentCount(_, _)           => "a vector whose component count matches the Component operands"
-    case CopySize                       => "a non-zero size, unsigned unless its sign bit is clear"
-    case IntegerType(width, signedness) => s"a $width-bit integer type with signedness $signedness"
-    case SameAsResult                   => "the same type as Result Type"
-    case SameShapeAsResult              => "the same shape as Result Type"
+    case StorageClassIs(values) => s"storage class ${values.mkString(" or ")}"
+    case NotOneOf(values)       => s"${if (values.size == 1) "not" else "none of"} ${values.mkString(", ")}"
+    case Relation(relation)     => relation.describe
+    case Walk(walk)             => walk.describe
+    case FixedSize              => "a type with fixed size"
+    case PointeeFixedSize       => "a pointer to a type with fixed size"
+    case ComponentRange(_, _)   => "a component of the logical vector"
+    case ComponentCount(_, _)   => "a vector whose component count matches the Component operands"
+    case ComponentCountEquals(literal, reference) =>
+      s"a component count of ${reference.description} equal to operand $literal"
+    case CopySize                                       => "a non-zero size, unsigned unless its sign bit is clear"
+    case IntegerType(width, signedness)                 => s"a $width-bit integer type with signedness $signedness"
+    case SameAsResult                                   => "the same type as Result Type"
+    case SameShapeAsResult                              => "the same shape as Result Type"
     case Shape(classes, components, widths, signedness) =>
       shapeDescription(classes, components, widths, signedness)
     case TypeShape(reference, classes, components, widths, signedness) =>
@@ -260,6 +267,9 @@ enum Predicate derives CanEqual {
     case ImageCoordinateAtLeast(imageIndex, extra) =>
       val more = if (extra > 0) s" plus $extra" else ""
       s"a scalar or vector covering at least the dimensions of operand $imageIndex$more"
+    case ImageFormat(values)                 => s"an image with Image Format ${values.mkString(" or ")}"
+    case ResultComponentsOfImage(imageIndex) =>
+      s"a result whose component count matches the dimensions of operand $imageIndex"
     case MaskParameter(bit, parameter, checks) =>
       s"parameter $parameter of mask bit $bit to be ${checks.map(_.describe).mkString(" and ")}"
     case ResultMember(index, checks) =>

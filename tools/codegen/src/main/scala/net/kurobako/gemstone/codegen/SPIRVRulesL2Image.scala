@@ -90,6 +90,16 @@ object SPIRVRulesL2Image {
       detail = "MSOrSampled"
     ),
     rule(
+      "OpImageQuerySize",
+      "IdResultType",
+      Predicate.ResultComponentsOfImage(2),
+      spec(
+        "OpImageQuerySize",
+        "1 for the 1D and Buffer dimensionalities, 2 for the 2D, Cube, and Rect dimensionalities, 3 for the 3D dimensionality, plus 1 more if the image type is arrayed."
+      ),
+      detail = "Components"
+    ),
+    rule(
       "OpImageQueryLod",
       "IdResultType",
       float2,
@@ -500,6 +510,37 @@ object SPIRVRulesL2Image {
       detail = "Dimensions"
     ),
     rule(
+      "OpImageRead",
+      "Image",
+      Predicate.Implies(
+        image(throughSampledImage = false, dims = nonSubpassDims),
+        Predicate.AnyOf(Vector(
+          Predicate.Not(Predicate.ImageFormat(Vector(0L))),
+          Predicate.HasCapability("StorageImageReadWithoutFormat"),
+          Predicate.HasCapability("Kernel")
+        ))
+      ),
+      spec(
+        "OpImageRead",
+        "If the Image Dim operand is not SubpassData, the Image Format must not be Unknown, unless the StorageImageReadWithoutFormat or Kernel Capabilities were declared."
+      ),
+      detail = "Format"
+    ),
+    rule(
+      "OpImageWrite",
+      "Image",
+      Predicate.AnyOf(Vector(
+        Predicate.Not(Predicate.ImageFormat(Vector(0L))),
+        Predicate.HasCapability("StorageImageWriteWithoutFormat"),
+        Predicate.HasCapability("Kernel")
+      )),
+      spec(
+        "OpImageWrite",
+        "The Image Format must not be Unknown, unless the StorageImageWriteWithoutFormat or Kernel Capabilities were declared."
+      ),
+      detail = "Format"
+    ),
+    rule(
       "OpImageWrite",
       "Coordinate",
       Predicate.Implies(explicitCoordinate, Predicate.ImageCoordinateAtLeast(0, 0)),
@@ -737,6 +778,20 @@ object SPIRVRulesL2Image {
           Predicate.Implies(explicitCoordinate, Predicate.ImageCoordinateAtLeast(2, 0)),
           spec("OpImageSparseRead", "as needed by the definition of Image"),
           detail = "Dimensions"
+        ),
+        rule(
+          "OpImageSparseRead",
+          "Image",
+          Predicate.AnyOf(Vector(
+            Predicate.Not(Predicate.ImageFormat(Vector(0L))),
+            Predicate.HasCapability("StorageImageReadWithoutFormat"),
+            Predicate.HasCapability("Kernel")
+          )),
+          spec(
+            "OpImageSparseRead",
+            "The Image Format must not be Unknown unless the StorageImageReadWithoutFormat or Kernel Capabilities were declared."
+          ),
+          detail = "Format"
         )
       )
 
@@ -879,10 +934,34 @@ object SPIRVRulesL2Image {
     )
   )
 
+  private val sampledImageRules: Vector[Rule] = Vector(
+    rule(
+      "OpTypeSampledImage",
+      "Image Type",
+      Predicate.Implies(
+        Predicate.VersionAtLeast(1, 6),
+        Predicate.Not(image(throughSampledImage = false, dims = Vector("Buffer")))
+      ),
+      spec("OpTypeSampledImage", "Additionally, starting with version 1.6, it must not have a Dim of Buffer."),
+      detail = "NotBuffer"
+    ),
+    rule(
+      "OpSampledImage",
+      "Image",
+      Predicate.Implies(
+        Predicate.VersionAtLeast(1, 6),
+        Predicate.Not(image(throughSampledImage = false, dims = Vector("Buffer")))
+      ),
+      spec("OpSampledImage", "Additionally, starting with version 1.6, the Dim operand must not be Buffer."),
+      detail = "NotBuffer"
+    )
+  )
+
   val families: Vector[(String, Vector[Rule])] = Vector(
     "imageQueries"     -> queries,
     "imageSampling"    -> sampling,
     "imageFetchGather" -> fetchGather,
-    "imageSparse"      -> sparseInstructions
+    "imageSparse"      -> sparseInstructions,
+    "imageSampledType" -> sampledImageRules
   )
 }

@@ -41,6 +41,21 @@ object SPIRVRulesCoreAddresses {
         "Pointer",
         Predicate.ValueOf(Vector(TypeClass.Pointer)),
         Citation.core(miscellaneous, "OpSizeOf", "Pointer must point to a concrete type.")
+      ),
+      Rule(
+        "OpInBoundsPtrAccessChain",
+        "Base",
+        Predicate.ValueOf(Vector(TypeClass.Pointer)),
+        cite("OpPtrAccessChain", "Base is treated as the address of an element in an array")
+      ),
+      Rule(
+        "OpInBoundsPtrAccessChain",
+        "Element",
+        Predicate.ValueOf(Vector(TypeClass.Integer)),
+        cite(
+          "OpPtrAccessChain",
+          "Element is treated as a signed count of elements E, relative to the original Base element B"
+        )
       )
     )
   )

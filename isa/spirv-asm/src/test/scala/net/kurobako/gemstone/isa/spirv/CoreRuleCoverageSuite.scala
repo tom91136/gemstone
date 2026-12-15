@@ -202,6 +202,7 @@ object CoreRuleCases {
     "OpEmitStreamVertex.Stream",
     "OpEndStreamPrimitive.Stream",
     "OpNamedBarrierInitialize.SubgroupCount",
+    "OpMemoryNamedBarrier.NamedBarrier",
     "OpConstantSampler.Param",
     "OpTranspose.Matrix.Type",
     "OpTranspose.Matrix.Component",
@@ -288,6 +289,8 @@ class CoreRuleCoverageSuite extends Suite {
         |%m32i = OpTypeMatrix %v3i 2
         |%nb = OpTypeNamedBarrier
         |%sampler = OpTypeSampler
+        |%barval = OpNamedBarrierInitialize %nb %one
+        |%sem = OpConstant %int 2
         |%matval = OpUndef %m23
         |%matvali = OpUndef %m32i
         |%vecval = OpUndef %v3f
@@ -443,6 +446,8 @@ class CoreRuleCoverageSuite extends Suite {
       Witness(smallBase, "OpEndStreamPrimitive", Vector("%one"), smallTail),
     "OpNamedBarrierInitialize" ->
       Witness(smallBase, "OpNamedBarrierInitialize", Vector("%nb", "%bar", "%one"), smallTail),
+    "OpMemoryNamedBarrier" ->
+      Witness(smallBase, "OpMemoryNamedBarrier", Vector("%barval", "%one", "%sem"), smallTail),
     "OpConstantSampler" ->
       Witness(smallBase, "OpConstantSampler", Vector("%sampler", "%s", "None", "0", "Nearest"), smallTail),
     "OpTranspose"              -> Witness(smallBase, "OpTranspose", Vector("%m32", "%t", "%matval"), smallTail),
@@ -644,6 +649,7 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpEmitStreamVertex.Stream", "OpEmitStreamVertex", 0, "%fval"),
     new Case("OpEndStreamPrimitive.Stream", "OpEndStreamPrimitive", 0, "%fval"),
     new Case("OpNamedBarrierInitialize.SubgroupCount", "OpNamedBarrierInitialize", 2, "%fval"),
+    new Case("OpMemoryNamedBarrier.NamedBarrier", "OpMemoryNamedBarrier", 0, "%fval"),
     new Case("OpConstantSampler.Param", "OpConstantSampler", 3, "2"),
     new Case("OpTranspose.Matrix.Type", "OpTranspose", 2, "%vecval"),
     new Case("OpTranspose.Matrix.Component", "OpTranspose", 2, "%matvali"),
