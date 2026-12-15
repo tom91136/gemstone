@@ -1937,7 +1937,7 @@ private[spirv] object VulkanCheck {
       case VulkanPredicate.PointerConversionWidth(width) =>
         if (facts.facts.addressingModel != AddressingModel.PhysicalStorageBuffer64) Vec.empty[Finding]
         else
-          facts.facts.instructions.zipWithIndex.collect {
+          facts.facts.instructions.zipWithIndex.flatMap {
             case (instruction, index)
                 if instruction.definition.opcode.raw == "OpConvertUToPtr" ||
                   instruction.definition.opcode.raw == "OpConvertPtrToU" =>
@@ -1950,8 +1950,9 @@ private[spirv] object VulkanCheck {
                   }
               }
               if (widths.exists(_ != width))
-                Finding(index, s"${instruction.definition.opcode.raw} must use a $width-bit integer type")
+                Vec(Finding(index, s"${instruction.definition.opcode.raw} must use a $width-bit integer type"))
               else Vec.empty[Finding]
+            case _ => Vec.empty[Finding]
           }
     }
 
