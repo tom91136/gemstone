@@ -858,6 +858,10 @@ TEST_CASE("graph memory attributes report no graph allocations", "[cuda][graph][
   auto *const context = createContext();
   CUdevice device = 0;
   REQUIRE(cuDeviceGet(&device, 0) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceGraphMemTrim(device) == CUDA_SUCCESS);
+  cuuint64_t zero = 0;
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, &zero) == CUDA_SUCCESS);
+  REQUIRE(cuDeviceSetGraphMemAttribute(device, CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH, &zero) == CUDA_SUCCESS);
   for (const auto attribute : {CU_GRAPH_MEM_ATTR_USED_MEM_CURRENT, CU_GRAPH_MEM_ATTR_USED_MEM_HIGH, CU_GRAPH_MEM_ATTR_RESERVED_MEM_CURRENT,
                                CU_GRAPH_MEM_ATTR_RESERVED_MEM_HIGH}) {
     cuuint64_t value = 42;
