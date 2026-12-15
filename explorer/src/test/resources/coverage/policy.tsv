@@ -294,7 +294,6 @@ SPIRV	.*	OpNop	.*	NoOp	it takes no operands and has no result
 SPIRV	.*	OpenCL\.std\ prefetch	.*	NoOp	a cache hint with no observable effect
 SPIRV	.*	GLSL\.std\.450\ IMix	.*	NotModelled	removed from GLSL.std.450 before its first release, with no defined semantics
 SPIRV	.*	(GLSL\.std\.450\ InterpolateAtCentroid|GLSL\.std\.450\ InterpolateAtOffset|GLSL\.std\.450\ InterpolateAtSample)	.*	NotModelled	requires InterpolationFunction: graphics stages
-SPIRV	.*	(OpAllocateNodePayloadsAMDX|OpConstantStringAMDX|OpEnqueueNodePayloadsAMDX|OpFinishWritingNodePayloadAMDX|OpIsNodePayloadValidAMDX|OpNodePayloadArrayLengthAMDX)	.*	NotModelled	requires ShaderEnqueueAMDX: work graph node dispatch, which needs a work graph pipeline
 SPIRV	.*	(OpArbitraryFloatACosINTEL|OpArbitraryFloatACosPiINTEL|OpArbitraryFloatASinINTEL|OpArbitraryFloatASinPiINTEL|OpArbitraryFloatATan2INTEL)	.*	NotModelled	requires ArbitraryPrecisionFloatingPointALTERA: FPGA
 SPIRV	.*	(OpArbitraryFloatATanINTEL|OpArbitraryFloatATanPiINTEL|OpArbitraryFloatAddALTERA|OpArbitraryFloatCastALTERA|OpArbitraryFloatCastFromIntALTERA)	.*	NotModelled	requires ArbitraryPrecisionFloatingPointALTERA: FPGA
 SPIRV	.*	(OpArbitraryFloatCastToIntALTERA|OpArbitraryFloatCbrtALTERA|OpArbitraryFloatCosINTEL|OpArbitraryFloatCosPiINTEL|OpArbitraryFloatDivALTERA)	.*	NotModelled	requires ArbitraryPrecisionFloatingPointALTERA: FPGA
@@ -364,7 +363,6 @@ SPIRV	.*	(OpRayQueryGetWorldRayOriginKHR|OpRayQueryInitializeKHR|OpRayQueryProce
 SPIRV	.*	(OpReadPipeBlockingALTERA|OpWritePipeBlockingALTERA)	.*	NotModelled	requires BlockingPipesALTERA: FPGA
 SPIRV	.*	OpReportIntersectionKHR	.*	NotModelled	requires RayTracingNV or RayTracingKHR: ray tracing
 SPIRV	.*	OpSamplerImageAddressingModeNV	.*	NotModelled	requires BindlessTextureNV: graphics image and texture extensions
-SPIRV	.*	(OpSpecConstantStringAMDX|OpTypeNodePayloadArrayAMDX)	.*	NotModelled	requires ShaderEnqueueAMDX: work graph node dispatch, which needs a work graph pipeline
 SPIRV	.*	OpStencilAttachmentReadEXT	.*	NotModelled	requires TileImageStencilReadAccessEXT: graphics stages
 SPIRV	.*	(OpSubgroupAvcBmeInitializeINTEL|OpSubgroupAvcFmeInitializeINTEL|OpSubgroupAvcImeAdjustRefOffsetINTEL|OpSubgroupAvcImeConvertToMcePayloadINTEL)	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL: video motion estimation
 SPIRV	.*	(OpSubgroupAvcImeConvertToMceResultINTEL|OpSubgroupAvcImeEvaluateWithDualReferenceINTEL|OpSubgroupAvcImeEvaluateWithDualReferenceStreaminINTEL)	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL: video motion estimation

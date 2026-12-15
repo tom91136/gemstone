@@ -360,9 +360,13 @@ object SPIRVModel extends Model {
     "OpAliasScopeListDeclINTEL"          -> "an alias scope list the loader reads, which only permits optimisations.",
     "OpConstantFunctionPointerINTEL"     -> "a function pointer constant the loader resolves to its function.",
     "OpCompositeConstructContinuedINTEL" -> "a continuation the loader merges into the construct it follows.",
-    "OpSizeOf"              -> "the size of the pointee's layout, which the VM computes as the module loads.",
-    "OpConstantPipeStorage" -> "a pipe storage constant the loader lays out as a pipe header.",
-    "OpTypeTensorARM"       -> "a tensor type the loader reads, whose rank and element type its accesses use."
+    "OpSizeOf"                   -> "the size of the pointee's layout, which the VM computes as the module loads.",
+    "OpConstantPipeStorage"      -> "a pipe storage constant the loader lays out as a pipe header.",
+    "OpTypeTensorARM"            -> "a tensor type the loader reads, whose rank and element type its accesses use.",
+    "OpTypeNodePayloadArrayAMDX" ->
+      "a payload array type the loader reads, whose element size and decorations its accesses and allocations use.",
+    "OpConstantStringAMDX"     -> "a node name constant the loader reads for the decorations that name nodes.",
+    "OpSpecConstantStringAMDX" -> "a node name constant the loader reads for the decorations that name nodes."
   )
 
   /** Grammar classes of module-level declarations, which the VM reads as it loads a module rather than runs. */
