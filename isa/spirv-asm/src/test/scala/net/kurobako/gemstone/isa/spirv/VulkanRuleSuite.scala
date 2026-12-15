@@ -2618,21 +2618,21 @@ class VulkanRuleSuite extends Suite {
       "Fragment",
       capability = "OpCapability TileShadingQCOM",
       localSize = "",
-      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main TileShadingRateQCOM"
+      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main TileShadingRateQCOM 1 1 1"
     )
 
   private val tileRateFragmentNoCapability =
     tileStage(
       "Fragment",
       localSize = "",
-      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main TileShadingRateQCOM"
+      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main TileShadingRateQCOM 1 1 1"
     )
 
   private val tileRateCompute =
     tileStage(
       "GLCompute",
       capability = "OpCapability TileShadingQCOM",
-      modes = "OpExecutionMode %main TileShadingRateQCOM"
+      modes = "OpExecutionMode %main TileShadingRateQCOM 1 1 1"
     )
 
   private def tileAttachment(
@@ -3015,7 +3015,7 @@ class VulkanRuleSuite extends Suite {
     Broken(
       "a forward pointer storage class outside the list breaks 04643",
       forwardPointerStorageClass,
-      Vector("VUID-StandaloneSpirv-None-04643"),
+      Vector("VUID-StandaloneSpirv-None-04643", "VUID-StandaloneSpirv-OpTypeForwardPointer-04711"),
       Validation.Environment.VulkanCompute
     ),
     Broken(
