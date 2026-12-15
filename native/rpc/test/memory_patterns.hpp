@@ -89,7 +89,10 @@ template <class Backend> struct AllocationScope {
 };
 
 inline std::vector<char> image(const std::filesystem::path &directory, const char *name) {
-  std::ifstream input(directory / name, std::ios::binary);
+  auto path = directory / name;
+  const auto beside = std::filesystem::path(gemstone::platform::executablePath()).parent_path() / name;
+  if (!std::filesystem::exists(path) && std::filesystem::exists(beside)) path = beside;
+  std::ifstream input(path, std::ios::binary);
   require(input.good(), "cannot open native memory fixture");
   std::vector<char> bytes((std::istreambuf_iterator<char>(input)), {});
   bytes.push_back(0);
