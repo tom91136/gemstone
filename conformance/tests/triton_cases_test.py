@@ -40,6 +40,7 @@ class TritonCases(unittest.TestCase):
             ("triton/__init__.py", FAKE_TRITON),
             ("triton/language/__init__.py", "constexpr = object()\n"),
             ("triton/runtime/__init__.py", ""),
+            ("numpy/__init__.py", "dtype = object\nbool_ = bool\n"),
         ):
             path = os.path.join(root, relative)
             os.makedirs(os.path.dirname(path), exist_ok=True)
