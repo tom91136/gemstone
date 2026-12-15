@@ -61,13 +61,16 @@ class TaskControl(
 
   def checkpoint(cost: Int > 0 = 1): Either[Fault, Unit] = checkpoint(cost.widen[Long > 0])
 
-  final def checkpoint(cost: Long > 0): Either[Fault, Unit] =
+  def leaseCell(): Int = (PlatformConcurrency.threadId().toInt & (Cells - 1)) * Stride
+
+  final def checkpoint(cost: Long > 0): Either[Fault, Unit] = checkpointAt(leaseCell(), cost)
+
+  final def checkpointAt(cell: Int, cost: Int > 0): Either[Fault, Unit] = checkpointAt(cell, cost.widen[Long > 0])
+
+  final def checkpointAt(cell: Int, cost: Long > 0): Either[Fault, Unit] =
     if (PlatformConcurrency.getOpaque(cancelled)) Left(Fault.Cancelled)
-    else {
-      val cell = (PlatformConcurrency.threadId().toInt & (Cells - 1)) * Stride
-      if (spend(cell, cost) || refill(cell, cost) || reclaimed(cell, cost)) Accepted
-      else Left(Fault.BudgetExceeded(limits.maxInstructions))
-    }
+    else if (spend(cell, cost) || refill(cell, cost) || reclaimed(cell, cost)) Accepted
+    else Left(Fault.BudgetExceeded(limits.maxInstructions))
 
   @tailrec
   private def spend(cell: Int, cost: Long): Boolean = {

@@ -5184,8 +5184,9 @@ private object VMInterpreter {
       var boundary: WaveBoundary | Null = null
       var failure: Fault | Null         = null
       var steps                         = 0
+      val checkpointCell                = control.leaseCell()
       while (boundary == null && failure == null)
-        control.checkpoint(math.max(1, active.count).unsafe[Int > 0]) match {
+        control.checkpointAt(checkpointCell, math.max(1, active.count).unsafe[Int > 0]) match {
           case Left(fault) => failure = fault.at(location)
           case _           =>
             steps += 1
