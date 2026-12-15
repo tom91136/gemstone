@@ -4219,7 +4219,8 @@ class VulkanRuleSuite extends Suite {
       "VUID-StandaloneSpirv-Pointer-08973",
       "a Workgroup pointer to OpCooperativeMatrixLoadKHR is accepted",
       cooperativeMatrixLoadWorkgroup
-    )
+    ),
+    accepted("VUID-RuntimeSpirv-None-10980", "no 8-bit Input element is accepted", compute)
   )
 
   private val deviceBrokenCases: Vector[Broken] = Vector(
