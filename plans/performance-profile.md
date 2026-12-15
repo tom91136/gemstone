@@ -168,6 +168,55 @@ Open in this phase:
 - CLI and JSON schema stabilisation. Done: `profile` and `timing` take the same target and output flags (`--architecture`, `--stream`, `--replay`, `--json <file>`), both reports document their JSON field list, and each is pinned by a golden JSON test.
 - Documentation of every simplification. Done: see Simplifications below.
 
+### Where the time goes in time-limited HeCBench programs
+
+The HeCBench programs that stop at their time limit are the largest workload the emulator
+cannot finish, so the next speed investment was chosen from their profile rather than from one
+program. Per route, the programs already classified at their time limit were sorted by name and
+every k-th was taken: 21 CUDA SASS programs of the 411 at the 600 s limit, 20 HIP programs of the
+261 at a 60 s limit, and all 20 of the 24-program SYCL artifact that reached 600 s. Each ran alone
+in its own server on an exclusive node for a fixed 120 s case window, with the server JVM's JFR
+profile recording and the performance trace on.
+
+Every sample was bucketed by the innermost stack frame matching a rule on
+`<class>.<method>`: instruction semantics by class, per-instruction scheduling and dispatch,
+memory-model and race bookkeeping, RPC and host transfer, and the rest as other, with the per-lane
+register and mask access kept apart because every semantics class pays it. The case window runs
+from the first to the last sample whose stack holds a Gemstone ISA/VM/server frame, so server
+start-up and shutdown are not counted. The classifier is a scratch script, not part of the
+repository; its rule table is the record of how each bucket is matched.
+
+| route | cases | samples | ALU | memory | tensor | control | unnamed semantics | scheduling | race and write buffer | lane state | RPC and host | runtime |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| CUDA SASS | 21 | 1,081,319 | 2.1% | 6.6% | 0.0% | 0.4% | 9.5% | 15.3% | 1.9% | 36.9% | 11.9% | 15.5% |
+| SYCL | 20 | 683,529 | 0.0% | 4.9% | 0.1% | 1.7% | 5.6% | 26.3% | 1.7% | 0.0% | 17.8% | 42.0% |
+| HIP | 20 | 997,808 | 0.1% | 0.0% | 0.0% | 0.0% | 0.0% | 50.7% | 0.6% | 0.0% | 32.7% | 15.9% |
+| all | 61 | 2,762,656 | 0.9% | 3.8% | 0.0% | 0.6% | 5.1% | 30.8% | 1.3% | 14.4% | 20.9% | 22.2% |
+
+ALU is integer, FP and transcendental semantics; memory is global, shared and atomic accesses;
+runtime is the JVM and Scala runtime plus Gemstone code outside the ISA and RPC. On HIP and SYCL
+the interpreter's step loop runs the instruction semantics inline, so its frame is counted as
+scheduling and the named semantics rarely appear.
+
+No program is dominated (over half its samples) by ALU, memory or tensor semantics. The dominant
+bucket is the per-lane access in 8 of the 21 CUDA SASS programs, the interpreter step loop in 9
+of the 20 HIP programs and the host-memory path in 4 more, and no single bucket clears half on
+SYCL, where scheduling and the runtime lead. The arithmetic is negligible everywhere: the measured
+ideal fused block (8.285x) applied to the measured ALU share gives 0.8% pooled (1.9% on CUDA
+SASS), and its scheduling-only prototype (1.058x) 1.7% pooled. Applied to the whole arithmetic
+plus per-lane path, which is what the hand-written fused block really removed, the CUDA gain would
+be about 34%, an extrapolation from one integer loop rather than a measured ceiling. The
+interpreter step loop, the host-memory mirror and the per-lane operand path are the measured
+targets.
+
+What the frames cannot split: the FP width, the memory space and most instruction classes are
+runtime parameters rather than method names, so the arithmetic is one bucket and the per-lane
+access one; an anonymous lane loop is named from the semantics classes its bytecode references
+and stays unnamed when it references none. JFR samples Java threads only, so native time (RPC
+waits, driver work) shows only as the Java frame that called it. The server's only counter in a
+plain run counts workgroup dispatches, not instructions, so an instruction rate would need an
+attached observer.
+
 ## Simplifications
 
 Every place where the F0 to F4 model departs from the hardware, one sentence each.
