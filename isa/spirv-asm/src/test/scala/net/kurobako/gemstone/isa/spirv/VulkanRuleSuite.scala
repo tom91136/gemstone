@@ -2658,8 +2658,6 @@ class VulkanRuleSuite extends Suite {
       interface = " %var"
     )
 
-  private val tileAttachmentVariable = tileAttachment()
-
   private val tileAttachment3D = tileAttachment(imageType = "%img = OpTypeImage %float 3D 0 0 0 2 Rgba32f")
 
   private val tileAttachmentSampledZero = tileAttachment(imageType = "%img = OpTypeImage %float 2D 0 0 0 0 Rgba32f")
