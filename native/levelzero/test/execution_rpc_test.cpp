@@ -14,51 +14,83 @@
 #include <variant>
 #include <vector>
 
-#include <poll.h>
-#include <unistd.h>
-
 #include <catch2/catch_test_macros.hpp>
 #include <ze_api.h>
 
 #include <gemstone/child_test.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include "../../generated/rpc/gemstone_execution_rpc.hpp"
 #include "../../rpc/test/rpc_fixture.hpp"
 #include "../../rpc/test/wire.hpp"
-#include <netinet/in.h>
-#include <sys/poll.h>
-#include <sys/socket.h>
+
+#ifndef _WIN32
+  #include <poll.h>
+  #include <unistd.h>
+
+  #include <netinet/in.h>
+  #include <sys/socket.h>
+#endif
 
 namespace {
 
 using namespace gemstone::execution;
 
+#ifdef _WIN32
+using PollDescriptor = WSAPOLLFD;
+#else
+using PollDescriptor = pollfd;
+#endif
+
+int pollDescriptors(PollDescriptor *descriptors, size_t count, int timeout) {
+#ifdef _WIN32
+  return WSAPoll(descriptors, static_cast<ULONG>(count), timeout);
+#else
+  return poll(descriptors, count, timeout);
+#endif
+}
+
+PollDescriptor descriptorFor(gemstone::platform::Socket socket) {
+  PollDescriptor descriptor{};
+  descriptor.fd = static_cast<decltype(descriptor.fd)>(socket);
+  descriptor.events = POLLIN;
+  return descriptor;
+}
+
+ptrdiff_t peekSocket(gemstone::platform::Socket socket, void *data, size_t size) {
+#ifdef _WIN32
+  return ::recv(static_cast<SOCKET>(socket), static_cast<char *>(data), static_cast<int>(size), MSG_PEEK);
+#else
+  return ::recv(static_cast<int>(socket), data, size, MSG_PEEK);
+#endif
+}
+
 constexpr uint64_t TestProgramId = 91;
 constexpr uint64_t TestCompletionId = 92;
 constexpr uint64_t ClientId = 42;
 
-void receiveAll(int socket, void *output, size_t size) {
+void receiveAll(gemstone::platform::Socket socket, void *output, size_t size) {
   auto *bytes = static_cast<uint8_t *>(output);
   while (size != 0) {
-    const auto count = recv(socket, bytes, size, 0);
+    const auto count = gemstone::platform::receiveSocket(socket, bytes, size);
     REQUIRE((count > 0));
     bytes += count;
     size -= static_cast<size_t>(count);
   }
 }
 
-void sendAll(int socket, const void *input, size_t size) {
+void sendAll(gemstone::platform::Socket socket, const void *input, size_t size) {
   const auto *bytes = static_cast<const uint8_t *>(input);
   while (size != 0) {
-    const auto count = send(socket, bytes, size, MSG_NOSIGNAL);
+    const auto count = gemstone::platform::sendNoSignal(socket, bytes, size);
     REQUIRE((count > 0));
     bytes += count;
     size -= static_cast<size_t>(count);
   }
 }
 
-void respond(int socket, const std::vector<uint8_t> &payload = {}, bool failed = false) {
+void respond(gemstone::platform::Socket socket, const std::vector<uint8_t> &payload = {}, bool failed = false) {
   std::vector<uint8_t> body = payload;
   if (body.empty() && !failed) gemstone_test::encodePayload(body, Unit{});
   std::vector<uint8_t> header;
@@ -70,25 +102,25 @@ void respond(int socket, const std::vector<uint8_t> &payload = {}, bool failed =
 }
 
 struct MockServer {
-  explicit MockServer(uint32_t releases = 2) : expectedReleases(releases), listener(socket(AF_INET, SOCK_STREAM, 0)) {
-
-    REQUIRE((listener >= 0));
-    sockaddr_in address{};
-    address.sin_family = AF_INET;
-    address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-    address.sin_port = 0;
-    REQUIRE((bind(listener, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) == 0));
-    REQUIRE((listen(listener, 1) == 0));
-    socklen_t size = sizeof(address);
-    REQUIRE((getsockname(listener, reinterpret_cast<sockaddr *>(&address), &size) == 0));
-    port = ntohs(address.sin_port);
+  explicit MockServer(uint32_t releases = 2) : expectedReleases(releases) {
+    gemstone::platform::initialiseSockets();
+    listener = gemstone::platform::createStreamSocket(gemstone::platform::SocketFamily::Internet);
+    REQUIRE((listener != gemstone::platform::InvalidSocket));
+    gemstone::platform::configureSocket(listener);
+    const auto addresses = gemstone::platform::internetAddresses("127.0.0.1", "0");
+    REQUIRE((!addresses.empty()));
+    REQUIRE((gemstone::platform::bindSocket(listener, addresses.front())));
+    REQUIRE((gemstone::platform::listenSocket(listener, 1)));
+    const auto local = gemstone::platform::localAddress(listener);
+    REQUIRE((local.has_value()));
+    port = local->port;
     worker = std::thread([this] { serve(); });
   }
 
   ~MockServer() {
     stopping = true;
     if (worker.joinable()) worker.join();
-    if (listener >= 0) close(listener);
+    if (listener != gemstone::platform::InvalidSocket) gemstone::platform::closeSocket(listener);
   }
 
   uint16_t port = 0;
@@ -107,15 +139,15 @@ struct MockServer {
 
 private:
   void serve() {
-    std::vector<pollfd> peers{{.fd = listener, .events = POLLIN, .revents = 0}};
+    std::vector<PollDescriptor> peers{descriptorFor(listener)};
     bool running = true;
     while (running && !stopping) {
-      const auto polled = poll(peers.data(), peers.size(), 10);
+      const auto polled = pollDescriptors(peers.data(), peers.size(), 10);
       if (polled == 0) continue;
       REQUIRE(polled > 0);
       if (peers[0].revents & POLLIN) {
-        const auto connection = accept(listener, nullptr, nullptr);
-        if (connection < 0) FAIL("accept failed");
+        const auto connection = gemstone::platform::acceptSocket(listener);
+        if (connection == gemstone::platform::InvalidSocket) FAIL("accept failed");
         std::array<uint8_t, 4> hello{};
         receiveAll(connection, hello.data(), hello.size());
         REQUIRE(gemstone_test::wire::readBigEndian<uint32_t>(hello.data()) == HelloMagic);
@@ -132,17 +164,17 @@ private:
         gemstone_test::wire::appendBigEndian<uint32_t>(accepted, 0);
         gemstone_test::wire::appendBigEndian<uint32_t>(accepted, 0);
         sendAll(connection, accepted.data(), accepted.size());
-        peers.push_back({.fd = connection, .events = POLLIN, .revents = 0});
+        peers.push_back(descriptorFor(connection));
         continue;
       }
       size_t ready = 1;
       while (ready < peers.size() && peers[ready].revents == 0)
         ++ready;
       if (ready == peers.size()) continue;
-      const int connection = peers[ready].fd;
+      const auto connection = static_cast<gemstone::platform::Socket>(peers[ready].fd);
       uint8_t probe{};
-      if (recv(connection, &probe, 1, MSG_PEEK) == 0) {
-        close(connection);
+      if (peekSocket(connection, &probe, 1) == 0) {
+        gemstone::platform::closeSocket(connection);
         peers.erase(peers.begin() + static_cast<ptrdiff_t>(ready));
         continue;
       }
@@ -224,10 +256,10 @@ private:
       }
     }
     for (size_t i = 1; i < peers.size(); ++i)
-      close(peers[i].fd);
+      gemstone::platform::closeSocket(static_cast<gemstone::platform::Socket>(peers[i].fd));
   }
 
-  void registerAllocation(int connection, const std::vector<uint8_t> &payload) {
+  void registerAllocation(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) {
     const auto request = gemstone_test::decodePayload<RegisterAllocation>(payload);
     const auto id = nextAllocationId++;
     if (allocationId == 0) {
@@ -262,7 +294,7 @@ private:
     writeRequests.fetch_add(1, std::memory_order_relaxed);
   }
 
-  void readAllocation(int connection, const std::vector<uint8_t> &payload) {
+  void readAllocation(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) {
     const auto request = gemstone_test::decodePayload<ReadAllocation>(payload);
     REQUIRE((std::cmp_equal(request.allocation.value, allocationId)));
     const auto offset = static_cast<uint64_t>(request.offset.value);
@@ -275,7 +307,7 @@ private:
     respond(connection, response);
   }
 
-  void dirtyRanges(int connection, const std::vector<uint8_t> &payload) const {
+  void dirtyRanges(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) const {
     gemstone_test::decodePayload<CompletionDirtyRanges>(payload);
     std::vector<uint8_t> response;
     gemstone_test::encodePayload(
@@ -284,7 +316,7 @@ private:
     respond(connection, response);
   }
 
-  static void loadProgram(int connection, const std::vector<uint8_t> &payload) {
+  static void loadProgram(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) {
     const auto request = gemstone_test::decodePayload<LoadProgram>(payload);
     REQUIRE((request.encoding == ProgramEncoding::SPIRVOpenCLCompute));
     REQUIRE((request.image.size() >= 4));
@@ -294,7 +326,7 @@ private:
     respond(connection, response);
   }
 
-  static void describeKernel(int connection, const std::vector<uint8_t> &payload) {
+  static void describeKernel(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) {
     const auto request = gemstone_test::decodePayload<DescribeKernel>(payload);
     REQUIRE((std::cmp_equal(request.program.value, TestProgramId)));
     if (request.name.value != "write") {
@@ -323,7 +355,7 @@ private:
     respond(connection, response);
   }
 
-  void launch(int connection, const std::vector<uint8_t> &payload) {
+  void launch(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) {
     const auto request = gemstone_test::decodePayload<Launch>(payload);
     REQUIRE((std::cmp_equal(request.program.value, TestProgramId)));
     REQUIRE((request.kernelName.value == "write"));
@@ -357,7 +389,7 @@ private:
     respond(connection, response);
   }
 
-  static void queryCompletion(int connection, const std::vector<uint8_t> &payload) {
+  static void queryCompletion(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) {
     const auto request = gemstone_test::decodePayload<QueryCompletion>(payload);
     REQUIRE((std::cmp_equal(request.completion.value, TestCompletionId)));
     std::vector<uint8_t> response;
@@ -365,7 +397,7 @@ private:
     respond(connection, response);
   }
 
-  void pollHostMemory(int connection, const std::vector<uint8_t> &payload) {
+  void pollHostMemory(gemstone::platform::Socket connection, const std::vector<uint8_t> &payload) {
     const auto completion = gemstone_test::decodePayload<PollHostMemory>(payload).completion;
     REQUIRE((std::cmp_equal(completion.value, TestCompletionId)));
     completionEntered = true;
@@ -385,7 +417,7 @@ private:
   }
 
   uint32_t expectedReleases = 2;
-  int listener = -1;
+  gemstone::platform::Socket listener = gemstone::platform::InvalidSocket;
   std::thread worker;
   uint64_t nextAllocationId = 1;
   uint64_t unrelatedAllocationId = 0;
