@@ -217,6 +217,21 @@ waits, driver work) shows only as the Java frame that called it. The server's on
 plain run counts workgroup dispatches, not instructions, so an instruction rate would need an
 attached observer.
 
+The per-lane operand path was then measured on five of those CUDA SASS programs (three
+alternating runs of each variant, one exclusive node, the same 120 s window and classifier): a
+pre-decode that matches each operand once per issue (its kind and register slot or immediate)
+instead of once per lane. The work done in the window rose on the two most lane-bound programs,
+mixbench from 512-672 to 672-800 dispatched workgroups (median +10%, outside its spread) and
+aidw from a median of 240 to 280 (spreads 200-280 against 160-320 overlap); blockScan (2227104
+workgroups in every run), lda (500 in every run) and f16max (bimodal at 2097152 or 3145728 in
+both variants) did not move beyond their spread. The per-lane bucket's share of samples barely
+changes (mixbench 79.9% to 78.8%, aidw 67.0% to 59.2%) because samples shift between inlined
+frames (`VMLane.register` and `VMContext.read` into `VMLanes.apply`) rather than disappearing.
+The operand match is therefore a small part of the cost: the per-lane object hop and the
+register array read remain, and the earlier register-file prototype that attacks those measured
+at most 7.7% on one benchmark. The pre-decode was not taken: a gain on one program does not pay for a
+second operand read path, so the next measurement combines it with a flat register file.
+
 ## Simplifications
 
 Every place where the F0 to F4 model departs from the hardware, one sentence each.
