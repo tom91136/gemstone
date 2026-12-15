@@ -36,10 +36,7 @@ private object VMMemory {
       matrixLayout: Option[MatrixLayout] = None
   )
 
-  /** `stride` is the distance between rows in texels, which a row pitch may widen beyond `width`. A sparse level's
-    * residency map has one bit per page of 32 equal parts of its texels in row-major order; every page of a level that
-    * is not sparse is resident.
-    */
+  /** `stride` is the distance between rows in texels, which a row pitch may widen beyond `width`. */
   case class ImageLevel(
       pixels: Pointer,
       width: Long,
@@ -49,14 +46,26 @@ private object VMMemory {
       layers: Long = 1,
       depth: Long = 1,
       stride: Long,
-      residency: Long = 0xffffffffL
+      residency: Vec[Long] = Vec.empty
   ) {
-    def resident(layer: Long, x: Long, row: Long): Boolean = {
-      val texels = width * height * depth * layers
-      val index  = (layer * depth * height + row) * width + x
-      if (texels <= 0L || index < 0L || index >= texels) true
-      else ((residency >>> ((index * 32L) / texels).toInt) & 1L) != 0L
-    }
+    def resident(layer: Long, x: Long, row: Long): Boolean =
+      if (residency.isEmpty) true
+      else {
+        val z = row / height
+        val y = row % height
+        if (x < 0 || x >= width || y < 0 || y >= height || z < 0 || z >= depth || layer < 0 || layer >= layers) true
+        else {
+          def blocks(extent: Long, block: Int): Long = (extent + block - 1) / block
+          val widthBlocks                            = blocks(width, ImageDescriptor.Sparse.BlockWidth)
+          val heightBlocks                           = blocks(height, ImageDescriptor.Sparse.BlockHeight)
+          val depthBlocks                            = blocks(depth, ImageDescriptor.Sparse.BlockDepth)
+          val block                                  =
+            ((layer * depthBlocks + z / ImageDescriptor.Sparse.BlockDepth) * heightBlocks +
+              y / ImageDescriptor.Sparse.BlockHeight) * widthBlocks + x / ImageDescriptor.Sparse.BlockWidth
+          val word = block / 32L
+          word < residency.size && ((residency(word.toInt) >>> (block % 32L).toInt) & 1L) != 0L
+        }
+      }
   }
 
   private inline val ApertureShift       = AddressLayout.SpirvApertureShift.toInt

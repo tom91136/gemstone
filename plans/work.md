@@ -63,11 +63,11 @@ fed by `MachineSemantics.imageForms`, `deviceForms` and `tensorForms`. The work 
 `OpAllocateNodePayloadsAMDX`, `OpEnqueueNodePayloadsAMDX`, `OpNodePayloadArrayLengthAMDX`,
 `OpIsNodePayloadValidAMDX` and `OpFinishWritingNodePayloadAMDX` run on a work graph pipeline whose nodes are entry
 points and whose scheduler drains enqueued payloads until none is left (`WorkGraphSemantics`, `workGraphForms`). The
-forms still parked in the coverage policy are extension forms with no VM implementation: 38 image and descriptor forms
-(15 rows), and 7 task-sequence and blocking-pipe forms (2 rows). The NV tensor layout and view forms are not parked; the
+forms still parked in the coverage policy are extension forms with no VM implementation: 25 image and descriptor forms
+(12 rows), and 7 task-sequence and blocking-pipe forms (2 rows). The NV tensor layout and view forms are not parked; the
 only no-rendering stubs in `isa/nvidia` are `tensorText` and `valueText`, whose results reach only fault details that
-the renderer does not emit. Rendering the remaining parked forms needs VM semantics for sparse residency and bindless
-handles, and a data graph pipeline; the parked forms are listed in
+the renderer does not emit. Rendering the remaining parked forms needs VM semantics for bindless handles, and a data
+graph pipeline; the parked forms are listed in
 `explorer/src/test/resources/coverage/policy.tsv`.
 
 - Remaining: the Vulkan host side of VK_AMDX_shader_enqueue. An execution graph pipeline is built from several shader

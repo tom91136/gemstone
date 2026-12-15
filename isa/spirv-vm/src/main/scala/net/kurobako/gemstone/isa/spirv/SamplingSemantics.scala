@@ -21,7 +21,7 @@ private object SamplingSemantics {
     case Component(operand: Int)
   }
 
-  /** The operands of a sample or gather. A sparse sample writes a residency code before its texel. */
+  /** The operands of a sample or gather. */
   case class Sample(
       resultType: Int,
       dest: Int,
@@ -620,9 +620,7 @@ private object SamplingSemantics {
     }
   }
 
-  /** The levels are weighted into the result, which is swizzled and written as integers or floats. A sparse sample
-    * writes its residency code before the texel.
-    */
+  /** The levels are weighted into the result, which is swizzled and written as integers or floats. */
   private inline def finished[V, D, F[_]](inline algebra: Algebra[V], inline machine: SPIRVMachine[V, D, F])(
       sample: Sample,
       format: V,

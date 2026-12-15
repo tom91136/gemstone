@@ -68,6 +68,12 @@ object ImageDescriptor {
     inline val ResidencyMap = 0
   }
 
+  object Sparse {
+    inline val BlockWidth = 1
+    inline val BlockHeight = 1
+    inline val BlockDepth = 1
+  }
+
   object CompareOp {
     inline val Never = 0
     inline val Less = 1

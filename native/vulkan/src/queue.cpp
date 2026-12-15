@@ -305,7 +305,6 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
             || binding.size > buffer->second.size - binding.resourceOffset || binding.memoryOffset > memory->second->bytes.size()
             || binding.size > memory->second->bytes.size() - binding.memoryOffset)
           return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-        // The shim has no separately resident buffer regions: a binding covering the whole buffer binds it.
         if (buffer->second.memory == VK_NULL_HANDLE && binding.resourceOffset == 0 && binding.size == buffer->second.size) {
           buffer->second.memory = binding.memory;
           buffer->second.offset = binding.memoryOffset;

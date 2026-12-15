@@ -1452,7 +1452,7 @@ private class SPIRVMachineRender(scope: Scope[Int])
       case Instruction.ImageSparseFetch(_, d, i, c, m)       => sparse(d, "fetch", operands(i, c) ++ modifiers(m))
       case Instruction.ImageSparseRead(_, d, i, c, m)        => sparse(d, "read", operands(i, c) ++ modifiers(m))
       case Instruction.ImageSparseTexelsResident(_, d, code) => valued(Images, "texelsResident", d, operands(code))
-      case Instruction.ImageWrite(i, c, texel, m)             =>
+      case Instruction.ImageWrite(i, c, texel, m)            =>
         effect(Images, "write", operands(i, c, texel) ++ modifiers(m))
       case _ => Term.Steps.empty
     }

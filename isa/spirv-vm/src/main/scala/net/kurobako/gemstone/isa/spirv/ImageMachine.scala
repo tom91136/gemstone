@@ -100,10 +100,6 @@ private object ImageMachine {
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  /** The texel at column `x` of row `row` of `layer` in the bound level, decoded to four doubles from `into` when the
-    * level is resident there and zero otherwise; partial `residency` counts the accesses and `residency + 1` those that
-    * were not resident.
-    */
   def sparseTexel(
       execution: InvocationState,
       layer: Long,

@@ -5,6 +5,7 @@ import VMInvocation.*
 import VMMemory.*
 import VMProgram.*
 import net.kurobako.gemstone.binary.*
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.vm.*
@@ -503,9 +504,13 @@ private object ImageOps {
       if ((format & ImageDescriptor.Flags.Swizzle) == 0) Right(values)
       else for {
         levels <- imageLevels(memory, image)
+        slices <- memory.descriptor(image, ImageDescriptor.Layout.Slices, 4)
+        totals <-
+          if ((format & ImageDescriptor.Flags.Sparse) != 0)
+            residencyTotals(memory, image, levels, (format & ImageDescriptor.Flags.Volume) != 0, slices)
+          else Right((Array.empty[Long], 0L))
         table = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
-          (if ((format & ImageDescriptor.Flags.Sparse) != 0) levels * ImageDescriptor.Layout.ResidencyBytes
-           else 0)
+          totals._2 * ImageDescriptor.Layout.ResidencyBytes
         _ <- descriptorSpan(
           image,
           table + ImageDescriptor.Layout.SwizzleBytes,
@@ -562,11 +567,8 @@ private object ImageOps {
         (),
         Fault.InvalidRequest(s"invalid image level $level of $levels or format $format (expected $expectedFormat)")
       )
-      table      = ImageDescriptor.Layout.LevelTable + level * ImageDescriptor.Layout.LevelBytes
-      sparse     = (rawFormat & ImageDescriptor.Flags.Sparse) != 0
-      residency  = if (sparse) levels * ImageDescriptor.Layout.ResidencyBytes else 0
-      levelTable = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes + residency
-      _    <- descriptorSpan(image, levelTable, "image level table exceeds descriptor")
+      table  = ImageDescriptor.Layout.LevelTable + level * ImageDescriptor.Layout.LevelBytes
+      sparse = (rawFormat & ImageDescriptor.Flags.Sparse) != 0
       size <- memory.descriptor(image, ImageDescriptor.Layout.TexelBytes, 8)
       base <- memory.descriptorPointer(
         image.copy(address = image.address + ImageDescriptor.Layout.Texels),
@@ -578,11 +580,27 @@ private object ImageOps {
       offset     <- memory.descriptor(image, table + ImageDescriptor.Layout.LevelOffset, 8)
       slices     <- memory.descriptor(image, ImageDescriptor.Layout.Slices, 4)
       rawSamples <- memory.descriptor(image, ImageDescriptor.Layout.Samples, 4)
-      residencyAt = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
-        level * ImageDescriptor.Layout.ResidencyBytes
-      resident <-
-        if (sparse) memory.descriptor(image, residencyAt + ImageDescriptor.Layout.ResidencyMap, 4)
-        else Right(0xffffffffL)
+      totals     <- if (sparse) residencyTotals(memory, image, levels, volume, slices)
+      else Right((Array.empty[Long], 0L))
+      (levelWords, totalWords) = totals
+      start                    = levelWords.take(level).sum
+      wordCount                = if (levelWords.length > level) levelWords(level) else 0L
+      residentWords <- (0 until wordCount.toInt).foldLeft[AddressSpace.ReadResult[Array[Long]]](
+        Right(Array.empty[Long])
+      ) { (found, word) =>
+        for {
+          data  <- found
+          value <- memory.descriptor(
+            image,
+            ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
+              (start + word) * ImageDescriptor.Layout.ResidencyBytes,
+            4
+          )
+        } yield data :+ value
+      }
+      levelTable = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
+        totalWords * ImageDescriptor.Layout.ResidencyBytes
+      _ <- descriptorSpan(image, levelTable, "image level table exceeds descriptor")
       pitched = (rawFormat & ImageDescriptor.Flags.Pitched) != 0
       pitchAt = levelTable +
         (if ((rawFormat & ImageDescriptor.Flags.Swizzle) != 0) ImageDescriptor.Layout.SwizzleBytes else 0)
@@ -627,12 +645,34 @@ private object ImageOps {
       layers,
       depth,
       stride,
-      resident
+      Vec.from(residentWords)
     )
 
-  /** The components of the texel `coordinate` selects from the sampled `image`, and whether its subresource is
-    * resident. A texel of a non-resident subresource reads as zero.
-    */
+  private def residencyTotals(
+      memory: MemoryState,
+      image: Pointer,
+      levels: Int,
+      volume: Boolean,
+      slices: Long
+  ): AddressSpace.ReadResult[(Array[Long], Long)] = (0 until levels).foldLeft[AddressSpace.ReadResult[(
+      Array[Long],
+      Long
+  )]](Right((Array.empty, 0L))) {
+    (found, level) =>
+      for {
+        (counts, total) <- found
+        width           <-
+          memory.descriptor(image, ImageDescriptor.Layout.LevelTable + level * ImageDescriptor.Layout.LevelBytes, 4)
+        height <- memory.descriptor(
+          image,
+          ImageDescriptor.Layout.LevelTable + level * ImageDescriptor.Layout.LevelBytes +
+            ImageDescriptor.Layout.LevelHeight,
+          4
+        )
+        words = SparseResidency.words(level, width, height, volume, slices)
+      } yield (counts :+ words, total + words)
+  }
+
   private def fetched(
       memory: MemoryState,
       values: InvocationValues,
@@ -722,9 +762,6 @@ private object ImageOps {
     )
   }
 
-  /** The components of the texel at `pointer`, of `format`, as `resultType` reads them: a half floating type narrows,
-    * and a one-component type reads one lane.
-    */
   private def readTexel(
       program: VMProgram,
       memory: MemoryState,
@@ -760,7 +797,6 @@ private object ImageOps {
     }
   }
 
-  /** The number of leaves a value of `typeId` holds. */
   private def lanesOf(program: VMProgram, typeId: Int): Int = program.runtimeType(typeId) match {
     case Some(RuntimeType.VectorType(_, count)) => count.raw
     case Some(RuntimeType.Structure(members))   =>

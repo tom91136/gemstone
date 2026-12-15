@@ -9,19 +9,15 @@ import net.kurobako.gemstone.testing.either.*
 
 private object SparseImageSuite {
 
-  /** A 4 by 2 image of two levels: level 0 is 4x2 texels from offset 0, level 1 is 2x1 from offset 32. */
   val Levels: Vec[ImageLevel] = Vec(ImageLevel(4, 2), ImageLevel(2, 1, offset = 32L))
   val Texels: Seq[Float]      = Seq(1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f, 10f)
 
-  /** A single-level 2 by 2 image, whose four texels are the four taps of a bilinear sample or gather. */
   val Small: Vec[ImageLevel]  = Vec(ImageLevel(2, 2))
   val SmallTexels: Seq[Float] = Seq(1f, 2f, 3f, 4f)
 
-  /** Texels 0 and 4 of the 4x2 level, pages 0 and 16 of its 32 pages, are resident. */
-  val HalfPages: Vec[Long] = Vec(0x00000011L, 0xffffffffL)
+  val FirstTexel: Vec[Long] = Vec(0x1L, 0xffffffffL)
 
-  /** Pages 0 and 8 of the 2x2 level, its first two texels, are resident. */
-  val HalfSmall: Vec[Long] = Vec(0x00000101L)
+  val HalfSmall: Vec[Long] = Vec(0x5L)
 
   def single(value: Float): Long = IEEE754.floatToBinary32(value).raw & 0xffffffffL
 }
@@ -29,12 +25,18 @@ private object SparseImageSuite {
 class SparseImageSuite extends Suite {
   import SparseImageSuite.*
 
+  test("a texel beside a bound block of a sparse level reads code 2 and zero") {
+    val residency = Vec(1L, 0L)
+    assertEquals(fetchBlock(x = 0, y = 0, residency), Vec(0L, single(1f), 0L, 0L, single(1f)))
+    assertEquals(fetchBlock(x = 1, y = 0, residency), Vec(2L, 0L, 0L, 0L, 0L))
+  }
+
   test("a sparse fetch of a resident page reports code 0 and the texel") {
-    assertEquals(fetch(level = 0, x = 0, y = 0, residency = HalfPages), Vec(0L, single(1f), 0L, 0L, single(1f)))
+    assertEquals(fetch(level = 0, x = 0, y = 0, residency = FirstTexel), Vec(0L, single(1f), 0L, 0L, single(1f)))
   }
 
   test("a sparse fetch of a non-resident page reports code 2 and a zero texel") {
-    assertEquals(fetch(level = 0, x = 0, y = 1, residency = HalfPages), Vec(2L, 0L, 0L, 0L, 0L))
+    assertEquals(fetch(level = 0, x = 0, y = 1, residency = FirstTexel), Vec(2L, 0L, 0L, 0L, 0L))
   }
 
   test("a sparse fetch of a non-resident level reports code 2 and a zero texel") {
@@ -42,11 +44,11 @@ class SparseImageSuite extends Suite {
   }
 
   test("a sparse storage read of a resident page reports code 0 and the texel") {
-    assertEquals(read(x = 1, y = 0, residency = HalfPages), Vec(0L, single(2f), 0L, 0L, single(1f)))
+    assertEquals(read(x = 0, y = 0, residency = FirstTexel), Vec(0L, single(1f), 0L, 0L, single(1f)))
   }
 
   test("a sparse storage read of a non-resident page reports code 2 and a zero texel") {
-    assertEquals(read(x = 0, y = 1, residency = HalfPages), Vec(2L, 0L, 0L, 0L, 0L))
+    assertEquals(read(x = 0, y = 1, residency = FirstTexel), Vec(2L, 0L, 0L, 0L, 0L))
   }
 
   test("a sparse gather reports code 0 when every gathered texel is resident") {
@@ -54,7 +56,7 @@ class SparseImageSuite extends Suite {
   }
 
   test("a sparse gather reports code 1 when some gathered texels are not resident") {
-    assertEquals(gather(residency = HalfSmall), Vec(1L, 0L, 0L, single(2f), single(1f)))
+    assertEquals(gather(residency = HalfSmall), Vec(1L, single(3f), 0L, 0L, single(1f)))
   }
 
   test("a sparse gather reports code 2 when no gathered texel is resident") {
@@ -66,7 +68,7 @@ class SparseImageSuite extends Suite {
   }
 
   test("a sparse sample reports code 1 when some of its taps are not resident") {
-    assertEquals(sample(residency = HalfSmall), Vec(1L, single(0.75f), 0L, 0L, single(0.5f)))
+    assertEquals(sample(residency = HalfSmall), Vec(1L, single(1f), 0L, 0L, single(0.5f)))
   }
 
   test("a sparse projective sample divides the coordinate by q") {
@@ -111,6 +113,16 @@ class SparseImageSuite extends Suite {
     minFilter = ImageDescriptor.Filter.Linear,
     magFilter = ImageDescriptor.Filter.Linear
   )
+
+  private def fetchBlock(x: Int, y: Int, residency: Vec[Long]): Vec[Long] =
+    dispatch(
+      body = "%sparse = OpImageSparseFetch %sparse_vec %image_val %coord",
+      member = "%v4float",
+      residency = residency,
+      levels = Vec(ImageLevel(8, 8)),
+      texels = Seq.tabulate(64)(index => index.toFloat + 1f),
+      constants = s"%cx = OpConstant %int $x\n%cy = OpConstant %int $y\n%coord = OpConstantComposite %v2int %cx %cy"
+    )
 
   private def fetch(level: Int, x: Int, y: Int, residency: Vec[Long]): Vec[Long] =
     dispatch(
@@ -267,9 +279,6 @@ class SparseImageSuite extends Suite {
     words(memory, out, 0, 1).head
   }
 
-  /** Runs a module whose body defines `%sparse`, and returns the words of `%out`: the residency code of the sparse
-    * result, then the leaves of its texel member as `member` holds them.
-    */
   private def dispatch(
       body: String,
       member: String,

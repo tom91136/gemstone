@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "gemstone_execution_rpc.hpp"
+#include "gemstone_image_descriptor.hpp"
 #include "gemstone_image_formats.hpp"
 #include "gemstone_vulkan_graphics.hpp"
 #include <gemstone/trace.hpp>
@@ -72,28 +73,41 @@ std::optional<ImageStorage> imageStorage(const Image &image) {
 }
 
 std::vector<int32_t> imageResidency(const Image &image) {
+  namespace descriptor = gemstone::spirv::ImageDescriptor;
   if (!image.sparse() || compressedImageFormat(image.format) || image.samples != 1) return {};
   const auto layout = imageLayoutOf(image);
   const uint64_t texelBytes = texelSize(image.format);
+  const uint64_t blockWidth = descriptor::Sparse::BlockWidth;
+  const uint64_t blockHeight = descriptor::Sparse::BlockHeight;
+  const uint64_t blockDepth = descriptor::Sparse::BlockDepth;
+  const uint64_t blockTexels = blockWidth * blockHeight * blockDepth;
   std::vector<int32_t> result;
-  result.reserve(layout.levels.size());
-  for (uint32_t level = 0; level < layout.levels.size(); ++level) {
-    const auto &entry = layout.levels.at(level);
+  for (const auto &entry : layout.levels) {
     const uint64_t width = entry.extent.width.value, height = entry.extent.height.value, depth = entry.extent.depth.value;
-    const uint64_t texels = width * height * depth * image.layers;
-    int32_t map = 0;
-    for (uint64_t page = 0; page < 32 && texels; ++page) {
-      const uint64_t begin = entry.offset.value + (page * texels / 32) * texelBytes;
-      const uint64_t end = entry.offset.value + ((page + 1) * texels / 32) * texelBytes;
-      uint64_t covered = 0;
-      for (const auto &binding : image.sparseBindings) {
-        const uint64_t from = std::max(begin, binding.imageOffset);
-        const uint64_t to = std::min(end, binding.imageOffset + binding.size);
-        if (to > from) covered += to - from;
+    const uint64_t widthBlocks = (width + blockWidth - 1) / blockWidth;
+    const uint64_t heightBlocks = (height + blockHeight - 1) / blockHeight;
+    const uint64_t depthBlocks = (depth + blockDepth - 1) / blockDepth;
+    const uint64_t blocks = widthBlocks * heightBlocks * depthBlocks * image.layers;
+    const size_t base = result.size();
+    result.resize(base + (blocks + 31) / 32, 0);
+    const uint64_t levelBegin = entry.offset.value;
+    const uint64_t levelEnd = levelBegin + entry.layerPitch.value * image.layers;
+    std::map<uint64_t, uint64_t> covered;
+    for (const auto &binding : image.sparseBindings) {
+      const uint64_t begin = std::max(levelBegin, binding.imageOffset);
+      const uint64_t end = std::min(levelEnd, binding.imageOffset + binding.size);
+      for (uint64_t at = begin; at < end; at += texelBytes) {
+        const uint64_t index = (at - levelBegin) / texelBytes;
+        const uint64_t x = index % width;
+        const uint64_t y = index / width % height;
+        const uint64_t z = index / width / height % depth;
+        const uint64_t layer = index / width / height / depth;
+        const uint64_t block = ((layer * depthBlocks + z / blockDepth) * heightBlocks + y / blockHeight) * widthBlocks + x / blockWidth;
+        ++covered[block];
       }
-      if (end > begin && covered >= end - begin) map |= static_cast<int32_t>(1U << page);
     }
-    result.push_back(map);
+    for (const auto &[block, texels] : covered)
+      if (texels >= blockTexels) result[base + block / 32] |= static_cast<int32_t>(1U << (block % 32));
   }
   return result;
 }
@@ -102,7 +116,6 @@ std::vector<SparseRequirement> imageSparseRequirements(const Image &image) {
   constexpr uint64_t MetadataBytes = 4096;
   constexpr uint64_t Alignment = 64;
   std::vector<SparseRequirement> result;
-  // The metadata aspect comes first: it is one mip tail shared by all array layers.
   result.push_back({.aspect = VK_IMAGE_ASPECT_METADATA_BIT, .offset = 0, .size = MetadataBytes, .metadata = true});
   uint64_t offset = MetadataBytes;
   const auto layout = imageLayoutOf(image);
@@ -146,7 +159,6 @@ static uint8_t *imageData(const Image &image, uint64_t size) {
 uint8_t *imageData(const Image &image) { return imageData(image, imageSize(image)); }
 
 namespace {
-/** The residency maps of the mip levels of `slice` within `image`. */
 std::vector<int32_t> slicedResidency(const Image &image, const ImageSlice &slice) {
   const auto residency = imageResidency(image);
   if (residency.empty()) return residency;
@@ -262,7 +274,6 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
       }
       const auto layout = imageLayoutOf(image);
       const auto storage = imageStorage(image);
-      // A sparse image is usable by a shader only once its metadata aspect is bound.
       if (image.sparse() && (!image.metadataBound || !storage)) return std::nullopt;
       auto *data = imageData(image, layout.size);
       if (!data || !storage) return std::nullopt;

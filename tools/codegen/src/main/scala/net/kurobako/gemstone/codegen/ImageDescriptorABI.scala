@@ -80,6 +80,15 @@ object ImageDescriptorABI {
         "ResidencyBytes"    -> 4L,
         "ResidencyMap"      -> 0L
       )
+    ),
+    (
+      "Sparse",
+      "Int",
+      Vector(
+        "BlockWidth"  -> 1L,
+        "BlockHeight" -> 1L,
+        "BlockDepth"  -> 1L
+      )
     )
   ) ++ GraphicsEnums.descriptorGroups
 

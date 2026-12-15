@@ -43,8 +43,13 @@ private object ShaderDescriptors {
       }
     }
     require(image.volume || image.levels.forall(_.extent.depth == 1), "array image has volume depth")
+    val slices   = if (image.volume) image.extent.depth.raw else image.layers.raw
+    val expected = image.levels.zipWithIndex.foldLeft(0L)((total, entry) =>
+      total +
+        SparseResidency.words(entry._2, entry._1.extent.width.raw, entry._1.extent.height.raw, image.volume, slices)
+    )
     require(
-      image.residency.isEmpty || image.residency.size == image.levels.size,
+      image.residency.isEmpty || image.residency.size.toLong == expected,
       "shader image residency does not match its levels"
     )
     image.levels.zipWithIndex.foreach { (level, index) =>
@@ -114,10 +119,10 @@ private class ShaderDescriptors(memory: GraphicsAccess) {
         val swizzled = components.values.zipWithIndex.exists((value, lane) =>
           value != GraphicsSwizzle.Identity && value.ordinal != GraphicsSwizzle.R.ordinal + lane
         )
-        val tableEnd = Layout.LevelTable + image.levels.size * Layout.LevelBytes
-        val sparse   = image.residency.nonEmpty
-        val tail     = tableEnd + (if (sparse) image.levels.size * Layout.ResidencyBytes else 0)
-        val bytes    = Array.ofDim[Byte](tail + (if (swizzled) Layout.SwizzleBytes else 0))
+        val tableEnd                             = Layout.LevelTable + image.levels.size * Layout.LevelBytes
+        val sparse                               = image.residency.nonEmpty
+        val tail                                 = tableEnd + image.residency.size * Layout.ResidencyBytes
+        val bytes                                = Array.ofDim[Byte](tail + (if (swizzled) Layout.SwizzleBytes else 0))
         def word(offset: Int, value: Long): Unit = LittleEndian.write(value, bytes, offset, 4)
         word(Layout.Width, image.extent.width.raw)
         word(Layout.Height, image.extent.height.raw)

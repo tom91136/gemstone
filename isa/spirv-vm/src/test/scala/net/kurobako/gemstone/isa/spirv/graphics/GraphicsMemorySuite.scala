@@ -182,7 +182,7 @@ class GraphicsMemorySuite extends Suite {
       residency = Vec(0x0000ffff, 0)
     )
     val result = GraphicsRuntime().withDescriptorBindings(Vec(imageBinding(0, image)), Backing(256), TaskControl()) {
-      (memory, descriptors, _) =>
+      (memory, descriptors) =>
         val plain = memory.read(descriptors(0).allocation, 0L, descriptors(0).size.toInt.unsafe).value
         import ImageDescriptor.*
         def word(offset: Int): Long = LittleEndian.decode(plain, offset, 4)

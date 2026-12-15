@@ -67,6 +67,12 @@ inline constexpr uint32_t ResidencyBytes = 4u;
 inline constexpr uint32_t ResidencyMap = 0u;
 } // namespace Layout
 
+namespace Sparse {
+inline constexpr uint32_t BlockWidth = 1u;
+inline constexpr uint32_t BlockHeight = 1u;
+inline constexpr uint32_t BlockDepth = 1u;
+} // namespace Sparse
+
 namespace CompareOp {
 inline constexpr uint32_t Never = 0u;
 inline constexpr uint32_t Less = 1u;

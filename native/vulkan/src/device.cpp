@@ -14,6 +14,7 @@
 #include <aspartame/array.hpp>
 
 #include "gemstone_execution_rpc.hpp"
+#include "gemstone_image_descriptor.hpp"
 #include "gemstone_image_formats.hpp"
 #include "gemstone_vulkan_adapter.hpp"
 #include "gemstone_vulkan_graphics.hpp"
@@ -251,7 +252,6 @@ void implVkGetDeviceQueue2(VkDevice device, const VkDeviceQueueInfo2 *info, VkQu
   else if (queue) *queue = VK_NULL_HANDLE;
 }
 
-// Sparse images have a custom 1x1x1 block shape, so no standard block shape is advertised.
 void implVkGetPhysicalDeviceSparseImageFormatProperties(VkPhysicalDevice, VkFormat format, VkImageType, VkSampleCountFlagBits samples,
                                                         VkImageUsageFlags, VkImageTiling, uint32_t *count,
                                                         VkSparseImageFormatProperties *properties) {
@@ -265,7 +265,9 @@ void implVkGetPhysicalDeviceSparseImageFormatProperties(VkPhysicalDevice, VkForm
   for (uint32_t index = 0; index < written; ++index) {
     properties[index] = {};
     properties[index].aspectMask = imageAspect(format);
-    properties[index].imageGranularity = {.width = 1, .height = 1, .depth = 1};
+    properties[index].imageGranularity = {.width = gemstone::spirv::ImageDescriptor::Sparse::BlockWidth,
+                                          .height = gemstone::spirv::ImageDescriptor::Sparse::BlockHeight,
+                                          .depth = gemstone::spirv::ImageDescriptor::Sparse::BlockDepth};
     properties[index].flags = 0;
   }
   *count = written;
@@ -313,7 +315,9 @@ void implVkGetImageSparseMemoryRequirements(VkDevice, VkImage image, uint32_t *c
       auto &entry = requirements[index++];
       entry = {};
       entry.formatProperties.aspectMask = requirement.aspect;
-      entry.formatProperties.imageGranularity = {.width = 1, .height = 1, .depth = 1};
+      entry.formatProperties.imageGranularity = {.width = gemstone::spirv::ImageDescriptor::Sparse::BlockWidth,
+                                                 .height = gemstone::spirv::ImageDescriptor::Sparse::BlockHeight,
+                                                 .depth = gemstone::spirv::ImageDescriptor::Sparse::BlockDepth};
       entry.formatProperties.flags = requirement.metadata ? VK_SPARSE_IMAGE_FORMAT_SINGLE_MIPTAIL_BIT : 0;
       entry.imageMipTailFirstLod = requirement.metadata ? 0 : found->second.mipLevels;
       entry.imageMipTailSize = requirement.metadata ? requirement.size : 0;
