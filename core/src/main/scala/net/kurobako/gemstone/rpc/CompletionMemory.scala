@@ -100,8 +100,8 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     else entry.allocation.storage.firstUnwritten(offset, size)
   }
 
-  // the last span of one entry (or of none) an access fell in, so a scan resolves without searching
-  @volatile private var cached: (AllocationAddressIndex, AllocationAddressIndex.Run) | Null = null
+  @volatile private var cached: (AllocationAddressIndex, AllocationAddressIndex.Run) | Null      = null
+  @volatile private var cachedOther: (AllocationAddressIndex, AllocationAddressIndex.Run) | Null = null
 
   private def runOf(address: GuestAddress, size: Int >= 0): AllocationAddressIndex.Run | Null = {
     val start = address.raw
@@ -112,9 +112,14 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
       val run   =
         if (last != null && (last._1 eq index) && fits(last._2, start, size)) last._2
         else {
-          val found = index.run(start)
-          cached = (index, found)
-          found
+          val previous = cachedOther
+          if (previous != null && (previous._1 eq index) && fits(previous._2, start, size)) previous._2
+          else {
+            val found = index.run(start)
+            cachedOther = last
+            cached = (index, found)
+            found
+          }
         }
       if (fits(run, start, size)) run else null
     }
