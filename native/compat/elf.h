@@ -26,6 +26,8 @@ typedef uint64_t Elf64_Off;
 #define ELFMAG1 'E'
 #define ELFMAG2 'L'
 #define ELFMAG3 'F'
+#define ELFMAG "\\177ELF"
+#define SELFMAG 4
 #define ELFCLASS32 1
 #define ELFCLASS64 2
 #define ELFDATA2LSB 1
@@ -137,6 +139,10 @@ typedef struct {
 #define SHF_WRITE 0x1
 #define SHF_ALLOC 0x2
 #define SHF_EXECINSTR 0x4
+
+#define SHN_UNDEF 0
+#define SHN_ABS 0xfff1
+#define SHN_COMMON 0xfff2
 
 #define STB_LOCAL 0
 #define STB_GLOBAL 1

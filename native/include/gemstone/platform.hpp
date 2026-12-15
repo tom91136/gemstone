@@ -23,7 +23,7 @@ using Socket = intptr_t;
 inline constexpr Socket InvalidSocket = -1;
 
 using Library = void *;
-inline constexpr Library InvalidLibrary = nullptr;
+inline constexpr void *InvalidLibrary = nullptr;
 
 enum class SocketFamily { Unix, Internet, Internet6 };
 enum class SocketEvent { Read, Write };

@@ -97,6 +97,36 @@ bool addressInLoadedImage(uintptr_t address) {
   return address != 0 && dladdr(reinterpret_cast<const void *>(address), &info) != 0;
 }
 
+SharedMemory createSharedMemory(std::string_view name, size_t size) {
+#ifdef __linux__
+  const int descriptor = memfd_create(std::string(name).c_str(), MFD_CLOEXEC);
+#else
+  (void)name;
+  static unsigned counter = 0;
+  char unique[32];
+  std::snprintf(unique, sizeof(unique), "/gs-%d-%u", static_cast<int>(getpid()), counter++);
+  const int descriptor = shm_open(unique, O_CREAT | O_EXCL | O_RDWR, 0600);
+  if (descriptor >= 0) (void)shm_unlink(unique);
+#endif
+  if (descriptor < 0) return InvalidSharedMemory;
+  if (ftruncate(descriptor, static_cast<off_t>(size)) != 0) {
+    (void)::close(descriptor);
+    return InvalidSharedMemory;
+  }
+  return descriptor;
+}
+
+bool mapSharedMemory(SharedMemory memory, uintptr_t address, size_t size, size_t offset, Protection protection) {
+  if (memory == InvalidSharedMemory) return false;
+  void *const mapped = mmap(reinterpret_cast<void *>(address), size, nativeProtection(protection), MAP_SHARED | MAP_FIXED,
+                            static_cast<int>(memory), static_cast<off_t>(offset));
+  return mapped != MAP_FAILED && reinterpret_cast<uintptr_t>(mapped) == address;
+}
+
+void closeSharedMemory(SharedMemory memory) {
+  if (memory != InvalidSharedMemory) (void)::close(static_cast<int>(memory));
+}
+
 std::string addressSpaceLimit() {
   rlimit limit{};
   if (getrlimit(RLIMIT_AS, &limit) != 0 || limit.rlim_cur == RLIM_INFINITY) return "RLIMIT_AS is unlimited";
