@@ -563,6 +563,19 @@ class ArchitectureSuite extends Suite {
     )
   }
 
+  test("sm86 front end is the RTX 3060 laptop probe") {
+    val sm = Architecture.sm86
+    assertEquals(sm.branchRedirect.map(_.value), Some(10))
+    assertEquals(sm.branchRedirect.map(_.source.kind), Some("probed"))
+    assert(sm.branchRedirect.exists(_.source.detail.contains("RTX 3060 Laptop")))
+    assertEquals(sm.issueOrder.map(_.value), Some(Architecture.IssueOrder.RoundRobin))
+    assertEquals(sm.issueOrder.map(_.source.kind), Some("probed"))
+    assertEquals(
+      (sm.fetchLine, sm.lineRedirect, sm.conditionLatency, sm.scalarAfter, sm.pipeQueue),
+      (None, None, None, Map.empty[Pipe, Sourced[Int]], Map.empty[Pipe, Sourced[Int]])
+    )
+  }
+
   test("rdna3 family fp64 is the gfx1150 probe") {
     assertEquals(
       Vec(

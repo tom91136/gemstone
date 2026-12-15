@@ -757,6 +757,25 @@ object Architecture {
     Some(Sourced(131072L, cudaGuide89))
   ).copy(identity = Some(Identity(Sourced(0x190, adaIdentity), Sourced(0x6, adaIdentity), Sourced(0xa1, adaIdentity))))
 
+  private val sm86FrontEnd = Source.Probed(
+    "front-end probe on the RTX 3060 Laptop GPU: compiled FFMA loops of 1, 12, 16 and 32 bodies with the loop top " +
+      "moved in 16-byte steps by bar.warp.sync padding, clock64 around a 4096-trip loop on one warp, min of 21 " +
+      "launches after 5 warm-ups (2026-12-15): a taken back-edge costs 10 cycles from the issue of the branch, the " +
+      "1-body loop taking 27.01 cycles with 17 of them in the SASS control fields, and a loop top in the last half " +
+      "of the 128-byte line moves the trip by at most 2 cycles, so fetchLine and lineRedirect stay unset",
+    "NVIDIA GeForce RTX 3060 Laptop GPU, sm_86, 30 SMs",
+    "Linux, NVIDIA driver of sora-ci-xps9710",
+    "CUDA 11.6.124, nvcc 11.6 device code"
+  )
+
+  private val sm86IssueOrder = Source.Probed(
+    "same-SMSP wave placements timed with clock64: warps 0 and 4 of a block share SMSP 0 and agree within 0.02 " +
+      "cycles per trip for a MUFU loop, so the youngest wave keeps the oldest's rate (min of 21 launches)",
+    "NVIDIA GeForce RTX 3060 Laptop GPU, sm_86, 30 SMs",
+    "Linux, NVIDIA driver of sora-ci-xps9710",
+    "CUDA 11.6.124, nvcc 11.6 device code"
+  )
+
   val sm86: Architecture = sm89
     .derived(
       "sm_86",
@@ -764,7 +783,9 @@ object Architecture {
     )
     .copy(
       limits = limits("8.6", 48, 16, 65536, 65536, 4, 102400, 101376, 1024, 128),
-      identity = Some(chip("GA102", 0x170, 0x2))
+      identity = Some(chip("GA102", 0x170, 0x2)),
+      branchRedirect = Some(Sourced(10, sm86FrontEnd)),
+      issueOrder = Some(Sourced(Architecture.IssueOrder.RoundRobin, sm86IssueOrder))
     )
 
   val sm87: Architecture = sm86
@@ -1613,6 +1634,24 @@ object Architecture {
     "HIP 7.1.52802, clang 20.0.0.rocm"
   )
 
+  private val gfx1034FrontEnd = Source.Probed(
+    "front-end probe of 2026-12-15: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control " +
+      "ahead of, after or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with " +
+      "clock64 on one wave (1024 trips, median of 101 launches); fitted to 39 loop rows: fetch line 64, line " +
+      "redirect 13, branch redirect 24 and condition latency 8 (mean 1.8 percent, worst 8 percent)",
+    "AMD Radeon RX 6550M, gfx1034, 16 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx1034IssueOrder = Source.Probed(
+    "same-SIMD wave placements timed with clock64: 2, 4 and 8 waves agree within 4 percent for a MUFU loop, so " +
+      "the youngest keeps the oldest's rate (min of 21 launches)",
+    "AMD Radeon RX 6550M, gfx1034, 16 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
   val gfx1034: Architecture = {
     val base = rdna2("gfx1034")
     base.copy(
@@ -1621,7 +1660,12 @@ object Architecture {
         Some(Sourced(104.81, z16Gfx1034Tiers)),
         Some(Sourced(228.54, z16Gfx1034Tiers)),
         Sourced(814.45, z16Gfx1034Tiers)
-      )
+      ),
+      branchRedirect = Some(Sourced(24, gfx1034FrontEnd)),
+      issueOrder = Some(Sourced(Architecture.IssueOrder.RoundRobin, gfx1034IssueOrder)),
+      fetchLine = Some(Sourced(64, gfx1034FrontEnd)),
+      lineRedirect = Some(Sourced(13, gfx1034FrontEnd)),
+      conditionLatency = Some(Sourced(8, gfx1034FrontEnd))
     )
   }
   val gfx1035: Architecture = rdna2("gfx1035")
@@ -1856,9 +1900,34 @@ object Architecture {
     "HIP 7.2.53211, clang 22.0.0.rocm"
   )
 
+  private val gfx1103FrontEnd = Source.Probed(
+    "front-end probe of 2026-12-15: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control " +
+      "ahead of, after or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with " +
+      "clock64 on one wave (1024 trips, median of 101 launches); fitted to 39 loop rows: fetch line 64, line " +
+      "redirect 15, branch redirect 31 and condition latency 5 (mean 2.9 percent, worst 11 percent)",
+    "AMD Radeon 780M Graphics in the Ryzen 7 PRO 7840HS, gfx1103, 12 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
+  private val gfx1103IssueOrder = Source.Probed(
+    "same-SIMD wave placements timed with clock64: 2, 4 and 8 waves agree within 0.05 percent for a MUFU loop, so " +
+      "the youngest keeps the oldest's rate (median of 21 launches)",
+    "AMD Radeon 780M Graphics in the Ryzen 7 PRO 7840HS, gfx1103, 12 compute units",
+    "amdgpu, Linux 7.3.8",
+    "HIP 7.2.53211, clang 22.0.0.rocm"
+  )
+
   val gfx1103: Architecture = {
     val base = rdna3("gfx1103", registers = 32768, granule = 512, generation = "gfx11.0")
-    base.copy(latency = base.latency.copy(shared = Sourced(49.03, z16Gfx1103Lds)))
+    base.copy(
+      latency = base.latency.copy(shared = Sourced(49.03, z16Gfx1103Lds)),
+      branchRedirect = Some(Sourced(31, gfx1103FrontEnd)),
+      issueOrder = Some(Sourced(Architecture.IssueOrder.RoundRobin, gfx1103IssueOrder)),
+      fetchLine = Some(Sourced(64, gfx1103FrontEnd)),
+      lineRedirect = Some(Sourced(15, gfx1103FrontEnd)),
+      conditionLatency = Some(Sourced(5, gfx1103FrontEnd))
+    )
   }
   val gfx1151: Architecture =
     rdna3("gfx1151", registers = 49152, granule = 768, generation = "gfx11.5 with Feature1536VGPRs")

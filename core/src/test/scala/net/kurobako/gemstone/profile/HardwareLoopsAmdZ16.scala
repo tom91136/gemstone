@@ -685,7 +685,7 @@ object HardwareLoopsAmdZ16 {
     ),
     "layout_d2_a0" -> Vec(
       row(
-        0x9e44L,
+        0x9e40L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -693,20 +693,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0x9e4cL,
+        0x9e48L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0x9e54L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9e58L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x9e5cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0x9e50L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9e54L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9e58L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a16" -> Vec(
       row(
-        0xa044L,
+        0xa050L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -714,20 +714,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa04cL,
+        0xa058L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa054L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa058L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa05cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa060L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa064L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa068L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a24" -> Vec(
       row(
-        0xa144L,
+        0xa158L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -735,20 +735,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa14cL,
+        0xa160L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa154L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa158L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa15cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa168L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa16cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa170L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a32" -> Vec(
       row(
-        0xa244L,
+        0xa260L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -756,20 +756,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa24cL,
+        0xa268L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa254L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa258L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa25cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa270L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa274L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa278L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a40" -> Vec(
       row(
-        0xa344L,
+        0xa368L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -777,20 +777,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa34cL,
+        0xa370L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa354L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa358L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa35cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa378L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa37cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa380L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a48" -> Vec(
       row(
-        0xa444L,
+        0xa470L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -798,20 +798,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa44cL,
+        0xa478L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa454L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa458L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa45cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa480L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa484L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa488L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a56" -> Vec(
       row(
-        0xa544L,
+        0xa578L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -819,20 +819,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa54cL,
+        0xa580L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa554L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa558L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa55cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa588L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa58cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa590L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a8" -> Vec(
       row(
-        0x9f44L,
+        0x9f48L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -840,106 +840,106 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0x9f4cL,
+        0x9f50L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0x9f54L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9f58L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x9f5cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0x9f58L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9f5cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9f60L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_f4_a0" -> Vec(
-      row(0x8d44L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x8d4cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x8d54L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x8d5cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x8d64L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x8d68L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x8d6cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x8d40L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x8d48L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x8d50L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x8d58L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x8d60L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x8d64L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x8d68L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a16" -> Vec(
-      row(0x8f44L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x8f4cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x8f54L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x8f5cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x8f64L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x8f68L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x8f6cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x8f50L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x8f58L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x8f60L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x8f68L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x8f70L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x8f74L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x8f78L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a24" -> Vec(
-      row(0x9044L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x904cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9054L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x905cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9064L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9068L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x906cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9058L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9060L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9068L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9070L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9078L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x907cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9080L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a32" -> Vec(
-      row(0x9144L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x914cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9154L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x915cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9164L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9168L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x916cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9160L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9168L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9170L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9178L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9180L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9184L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9188L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a40" -> Vec(
-      row(0x9244L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x924cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9254L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x925cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9264L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9268L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x926cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9268L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9270L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9278L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9280L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9288L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x928cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9290L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a48" -> Vec(
-      row(0x9344L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x934cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9354L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x935cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9364L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9368L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x936cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9370L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9378L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9380L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9388L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9390L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9394L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9398L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a56" -> Vec(
-      row(0x9444L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x944cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9454L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x945cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9464L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9468L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x946cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9478L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9480L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9488L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9490L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9498L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x949cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x94a0L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a8" -> Vec(
-      row(0x8e44L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x8e4cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x8e54L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x8e5cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x8e64L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x8e68L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x8e6cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x8e48L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x8e50L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x8e58L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x8e60L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x8e68L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x8e6cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x8e70L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_m4_a0" -> Vec(
-      row(0xa944L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
-      row(0xa948L, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
-      row(0xa94cL, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
-      row(0xa950L, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
-      row(0xa954L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa958L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa95cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa940L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
+      row(0xa944L, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
+      row(0xa948L, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
+      row(0xa94cL, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
+      row(0xa950L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa954L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa958L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_m4_a40" -> Vec(
-      row(0xaa44L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
-      row(0xaa48L, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
-      row(0xaa4cL, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
-      row(0xaa50L, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
-      row(0xaa54L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xaa58L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xaa5cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xaa68L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
+      row(0xaa6cL, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
+      row(0xaa70L, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
+      row(0xaa74L, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
+      row(0xaa78L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xaa7cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xaa80L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     )
   )
 
@@ -1609,7 +1609,7 @@ object HardwareLoopsAmdZ16 {
     ),
     "layout_d2_a0" -> Vec(
       row(
-        0xa144L,
+        0xa140L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1617,20 +1617,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa14cL,
+        0xa148L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa154L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa158L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa15cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa150L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa154L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa158L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a16" -> Vec(
       row(
-        0xa344L,
+        0xa350L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1638,20 +1638,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa34cL,
+        0xa358L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa354L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa358L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa35cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa360L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa364L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa368L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a24" -> Vec(
       row(
-        0xa444L,
+        0xa458L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1659,20 +1659,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa44cL,
+        0xa460L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa454L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa458L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa45cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa468L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa46cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa470L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a32" -> Vec(
       row(
-        0xa544L,
+        0xa560L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1680,20 +1680,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa54cL,
+        0xa568L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa554L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa558L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa55cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa570L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa574L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa578L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a40" -> Vec(
       row(
-        0xa644L,
+        0xa668L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1701,20 +1701,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa64cL,
+        0xa670L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa654L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa658L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa65cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa678L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa67cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa680L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a48" -> Vec(
       row(
-        0xa744L,
+        0xa770L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1722,20 +1722,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa74cL,
+        0xa778L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa754L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa758L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa75cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa780L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa784L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa788L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a56" -> Vec(
       row(
-        0xa844L,
+        0xa878L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1743,20 +1743,20 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa84cL,
+        0xa880L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa854L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa858L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa85cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa888L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa88cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa890L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_d2_a8" -> Vec(
       row(
-        0xa244L,
+        0xa248L,
         "v_fma_f64 v[4:5], v[4:5], v[20:21], v[22:23]",
         "fp64",
         "v[4:5] v[20:21] v[22:23]",
@@ -1764,190 +1764,190 @@ object HardwareLoopsAmdZ16 {
         est(1)
       ),
       row(
-        0xa24cL,
+        0xa250L,
         "v_fma_f64 v[6:7], v[6:7], v[20:21], v[22:23]",
         "fp64",
         "v[6:7] v[20:21] v[22:23]",
         "v[6:7]",
         est(1)
       ),
-      row(0xa254L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xa258L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xa25cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xa258L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xa25cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xa260L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_f4_a0" -> Vec(
-      row(0x9044L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x904cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9054L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x905cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9064L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9068L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x906cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9040L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9048L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9050L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9058L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9060L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9064L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9068L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a16" -> Vec(
-      row(0x9244L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x924cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9254L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x925cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9264L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9268L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x926cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9250L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9258L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9260L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9268L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9270L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9274L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9278L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a24" -> Vec(
-      row(0x9344L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x934cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9354L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x935cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9364L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9368L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x936cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9358L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9360L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9368L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9370L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9378L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x937cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9380L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a32" -> Vec(
-      row(0x9444L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x944cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9454L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x945cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9464L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9468L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x946cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9460L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9468L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9470L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9478L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9480L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9484L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9488L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a40" -> Vec(
-      row(0x9544L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x954cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9554L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x955cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9564L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9568L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x956cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9568L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9570L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9578L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9580L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9588L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x958cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9590L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a48" -> Vec(
-      row(0x9644L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x964cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9654L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x965cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9664L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9668L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x966cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9670L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9678L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9680L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9688L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9690L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x9694L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9698L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a56" -> Vec(
-      row(0x9744L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x974cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9754L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x975cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9764L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9768L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x976cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9778L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9780L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9788L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9790L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9798L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x979cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x97a0L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_f4_a8" -> Vec(
-      row(0x9144L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
-      row(0x914cL, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
-      row(0x9154L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
-      row(0x915cL, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
-      row(0x9164L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0x9168L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0x916cL, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
+      row(0x9148L, "v_fma_f32 v3, v3, v20, v21", "fma", "v3 v20 v21", "v3", est(1)),
+      row(0x9150L, "v_fma_f32 v4, v4, v20, v21", "fma", "v4 v20 v21", "v4", est(1)),
+      row(0x9158L, "v_fma_f32 v5, v5, v20, v21", "fma", "v5 v20 v21", "v5", est(1)),
+      row(0x9160L, "v_fma_f32 v6, v6, v20, v21", "fma", "v6 v20 v21", "v6", est(1)),
+      row(0x9168L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0x916cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0x9170L, "s_cbranch_scc1 65525", "-", "scc", "", est(1))
     ),
     "layout_m4_a0" -> Vec(
-      row(0xac44L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
-      row(0xac48L, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
-      row(0xac4cL, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
-      row(0xac50L, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
-      row(0xac54L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xac58L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xac5cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xac40L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
+      row(0xac44L, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
+      row(0xac48L, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
+      row(0xac4cL, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
+      row(0xac50L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xac54L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xac58L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     ),
     "layout_m4_a40" -> Vec(
-      row(0xad44L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
-      row(0xad48L, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
-      row(0xad4cL, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
-      row(0xad50L, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
-      row(0xad54L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
-      row(0xad58L, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
-      row(0xad5cL, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
+      row(0xad68L, "v_rcp_f32_e32 v3, v3", "mufu", "v3", "v3", est(1)),
+      row(0xad6cL, "v_rcp_f32_e32 v4, v4", "mufu", "v4", "v4", est(1)),
+      row(0xad70L, "v_rcp_f32_e32 v5, v5", "mufu", "v5", "v5", est(1)),
+      row(0xad74L, "v_rcp_f32_e32 v6, v6", "mufu", "v6", "v6", est(1)),
+      row(0xad78L, "s_add_i32 s0, s0, -1", "-", "s0", "s0 scc", est(1)),
+      row(0xad7cL, "s_cmp_lg_u32 s0, 0", "-", "s0", "scc", est(1)),
+      row(0xad80L, "s_cbranch_scc1 65529", "-", "scc", "", est(1))
     )
   )
 
   val gfx1103Cases: Map[String, Double] = Map(
-    "ctl_dfma1_tail"      -> 38.36,
-    "ctl_dfma2_tail"      -> 64.36,
-    "ctl_dfma3_tail"      -> 96.38,
+    "ctl_dfma1_tail"      -> 38.34,
+    "ctl_dfma2_tail"      -> 64.34,
+    "ctl_dfma3_tail"      -> 96.35,
     "ctl_dfma4_extra4"    -> 128.35,
-    "ctl_dfma4_extra8"    -> 148.34,
+    "ctl_dfma4_extra8"    -> 148.33,
     "ctl_dfma4_head"      -> 128.35,
     "ctl_dfma4_tail"      -> 128.35,
-    "ctl_dfma4_unroll2"   -> 263.42,
-    "ctl_dfma6_tail"      -> 192.39,
+    "ctl_dfma4_unroll2"   -> 263.35,
+    "ctl_dfma6_tail"      -> 192.34,
     "ctl_f16_extra2"      -> 55.30,
     "ctl_f16_extra2_head" -> 48.32,
-    "ctl_f16_extra4"      -> 59.30,
+    "ctl_f16_extra4"      -> 59.31,
     "ctl_f16_extra8"      -> 67.30,
-    "ctl_f16_head"        -> 47.32,
+    "ctl_f16_head"        -> 47.31,
     "ctl_f16_tail"        -> 53.30,
-    "ctl_f16_through"     -> 55.30,
+    "ctl_f16_through"     -> 55.31,
     "ctl_f16_unroll2"     -> 69.31,
-    "ctl_f16_unroll4"     -> 101.31,
-    "ctl_mufu8_head"      -> 41.38,
-    "ctl_mufu8_tail"      -> 50.36,
-    "ctl_mufu8_unroll2"   -> 99.36,
-    "layout_d2_a0"        -> 64.41,
-    "layout_d2_a16"       -> 64.40,
-    "layout_d2_a24"       -> 64.41,
-    "layout_d2_a32"       -> 64.40,
-    "layout_d2_a40"       -> 64.41,
-    "layout_d2_a48"       -> 64.40,
-    "layout_d2_a56"       -> 64.40,
-    "layout_d2_a8"        -> 64.41,
-    "layout_f4_a0"        -> 25.33,
-    "layout_f4_a16"       -> 25.33,
-    "layout_f4_a24"       -> 25.33,
-    "layout_f4_a32"       -> 25.33,
-    "layout_f4_a40"       -> 25.33,
-    "layout_f4_a48"       -> 25.33,
-    "layout_f4_a56"       -> 25.33,
+    "ctl_f16_unroll4"     -> 101.30,
+    "ctl_mufu8_head"      -> 41.41,
+    "ctl_mufu8_tail"      -> 50.39,
+    "ctl_mufu8_unroll2"   -> 99.39,
+    "layout_d2_a0"        -> 64.33,
+    "layout_d2_a16"       -> 64.35,
+    "layout_d2_a24"       -> 64.37,
+    "layout_d2_a32"       -> 64.38,
+    "layout_d2_a40"       -> 74.38,
+    "layout_d2_a48"       -> 72.39,
+    "layout_d2_a56"       -> 71.42,
+    "layout_d2_a8"        -> 64.34,
+    "layout_f4_a0"        -> 25.32,
+    "layout_f4_a16"       -> 25.32,
+    "layout_f4_a24"       -> 44.31,
+    "layout_f4_a32"       -> 43.32,
+    "layout_f4_a40"       -> 42.31,
+    "layout_f4_a48"       -> 42.32,
+    "layout_f4_a56"       -> 42.31,
     "layout_f4_a8"        -> 25.32,
-    "layout_m4_a0"        -> 34.39,
-    "layout_m4_a40"       -> 34.39
+    "layout_m4_a0"        -> 34.43,
+    "layout_m4_a40"       -> 54.40
   )
 
   val gfx1034Cases: Map[String, Double] = Map(
-    "ctl_dfma1_tail"      -> 23.50,
-    "ctl_dfma2_tail"      -> 38.52,
-    "ctl_dfma3_tail"      -> 53.53,
-    "ctl_dfma4_extra4"    -> 74.45,
-    "ctl_dfma4_extra8"    -> 93.46,
-    "ctl_dfma4_head"      -> 65.35,
-    "ctl_dfma4_tail"      -> 68.38,
-    "ctl_dfma4_unroll2"   -> 139.56,
-    "ctl_dfma6_tail"      -> 98.55,
-    "ctl_f16_extra2"      -> 50.71,
-    "ctl_f16_extra2_head" -> 42.78,
-    "ctl_f16_extra4"      -> 54.71,
-    "ctl_f16_extra8"      -> 62.71,
-    "ctl_f16_head"        -> 40.71,
-    "ctl_f16_tail"        -> 48.71,
-    "ctl_f16_through"     -> 50.89,
-    "ctl_f16_unroll2"     -> 65.02,
-    "ctl_f16_unroll4"     -> 97.13,
-    "ctl_mufu8_head"      -> 42.64,
-    "ctl_mufu8_tail"      -> 51.64,
-    "ctl_mufu8_unroll2"   -> 94.64,
-    "layout_d2_a0"        -> 38.60,
-    "layout_d2_a16"       -> 38.62,
-    "layout_d2_a24"       -> 38.61,
-    "layout_d2_a32"       -> 38.64,
-    "layout_d2_a40"       -> 38.63,
-    "layout_d2_a48"       -> 38.65,
-    "layout_d2_a56"       -> 38.64,
-    "layout_d2_a8"        -> 38.62,
-    "layout_f4_a0"        -> 26.18,
-    "layout_f4_a16"       -> 26.26,
-    "layout_f4_a24"       -> 26.27,
-    "layout_f4_a32"       -> 26.32,
-    "layout_f4_a40"       -> 26.33,
-    "layout_f4_a48"       -> 26.35,
-    "layout_f4_a56"       -> 26.37,
-    "layout_f4_a8"        -> 26.23,
-    "layout_m4_a0"        -> 35.65,
-    "layout_m4_a40"       -> 35.67
+    "ctl_dfma1_tail"      -> 23.89,
+    "ctl_dfma2_tail"      -> 38.93,
+    "ctl_dfma3_tail"      -> 53.93,
+    "ctl_dfma4_extra4"    -> 74.83,
+    "ctl_dfma4_extra8"    -> 93.86,
+    "ctl_dfma4_head"      -> 65.72,
+    "ctl_dfma4_tail"      -> 68.74,
+    "ctl_dfma4_unroll2"   -> 139.99,
+    "ctl_dfma6_tail"      -> 98.98,
+    "ctl_f16_extra2"      -> 50.75,
+    "ctl_f16_extra2_head" -> 42.77,
+    "ctl_f16_extra4"      -> 54.75,
+    "ctl_f16_extra8"      -> 62.75,
+    "ctl_f16_head"        -> 40.74,
+    "ctl_f16_tail"        -> 48.75,
+    "ctl_f16_through"     -> 50.98,
+    "ctl_f16_unroll2"     -> 65.11,
+    "ctl_f16_unroll4"     -> 97.29,
+    "ctl_mufu8_head"      -> 43.13,
+    "ctl_mufu8_tail"      -> 52.11,
+    "ctl_mufu8_unroll2"   -> 95.14,
+    "layout_d2_a0"        -> 39.02,
+    "layout_d2_a16"       -> 39.07,
+    "layout_d2_a24"       -> 39.10,
+    "layout_d2_a32"       -> 39.09,
+    "layout_d2_a40"       -> 52.07,
+    "layout_d2_a48"       -> 51.12,
+    "layout_d2_a56"       -> 51.11,
+    "layout_d2_a8"        -> 39.04,
+    "layout_f4_a0"        -> 26.42,
+    "layout_f4_a16"       -> 26.47,
+    "layout_f4_a24"       -> 38.50,
+    "layout_f4_a32"       -> 38.86,
+    "layout_f4_a40"       -> 39.20,
+    "layout_f4_a48"       -> 39.77,
+    "layout_f4_a56"       -> 40.36,
+    "layout_f4_a8"        -> 26.43,
+    "layout_m4_a0"        -> 36.15,
+    "layout_m4_a40"       -> 49.17
   )
 }

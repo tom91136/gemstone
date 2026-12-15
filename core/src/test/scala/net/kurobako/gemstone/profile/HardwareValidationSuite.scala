@@ -290,7 +290,9 @@ class HardwareValidationSuite extends Suite {
   )
 
   private def branchBytes(architecture: Architecture): Long =
-    if architecture == Architecture.sm89 || architecture == Architecture.sm120 then 16L else 4L
+    if architecture == Architecture.sm89 || architecture == Architecture.sm120 || architecture == Architecture.sm86 then
+      16L
+    else 4L
 
   /** Lanes of a wave: 64 on GCN, 32 on RDNA and SASS. */
   private def wave(architecture: Architecture): Int = if architecture == Architecture.gfx906 then 64 else 32
