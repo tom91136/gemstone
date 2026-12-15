@@ -112,7 +112,8 @@ private object ELF {
       }
       images
     }
-    private lazy val globalRegions: Array[(Long, Array[Byte])] =
+
+    lazy val globalRegions: Array[(Long, Array[Byte])] =
       globalSections.keys.view.toArray.sorted.map(index => at(globalSections(index).address) -> globalImages(index))
 
     private def kernelCodeSize(record: KernelRecord): Int =

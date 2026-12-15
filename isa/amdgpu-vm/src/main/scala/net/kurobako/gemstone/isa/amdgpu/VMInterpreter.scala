@@ -80,7 +80,8 @@ private object VMInterpreter {
       launch: KernelLaunch,
       globalBindings: Vec[GlobalMapping],
       layout: Option[KernargLayout] = None,
-      peers: PeerCode = PeerCode.Alone
+      peers: PeerCode = PeerCode.Alone,
+      globalImages: Array[(Long, Array[Byte])] = Array.empty
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, _) = launch
     val guest                              = context.layout
@@ -117,7 +118,8 @@ private object VMInterpreter {
         launch,
         heap,
         layout.flatMap(_.hidden.find(_.valueKind == "hidden_hostcall_buffer")).map(_.offset),
-        peers
+        peers,
+        globalImages
       )
     } yield ()
   }
@@ -213,7 +215,8 @@ private object VMInterpreter {
       launch: KernelLaunch,
       heap: Option[HeapRegion],
       hostcallOffset: Option[Int],
-      peers: PeerCode
+      peers: PeerCode,
+      globalImages: Array[(Long, Array[Byte])]
   ): Either[Fault, Unit] = {
     val KernelLaunch(dispatch, context, workgroups) = launch
     val memory                                      = context.memory
@@ -253,7 +256,8 @@ private object VMInterpreter {
       launch.context.layout,
       kernargAddress,
       heap,
-      hostcall
+      hostcall,
+      globalImages
     )
     val slices = CodeSlices(
       CodeSlice(program, program.jumpTable, dispatchMemory),

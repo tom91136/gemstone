@@ -338,6 +338,13 @@ class LoadedProgram private (program: CodeObject, workgroups: Workgroups) extend
     for {
       (program, alias, prepared) <- compile(task.kernelName)
       layout = program.layouts.get(alias).orElse(program.layouts.get(task.kernelName))
-      _ <- VMInterpreter.execute(prepared, KernelLaunch(task, context, workgroups), bindings, layout, peers(context))
+      _ <- VMInterpreter.execute(
+        prepared,
+        KernelLaunch(task, context, workgroups),
+        bindings,
+        layout,
+        peers(context),
+        program.index.globalRegions
+      )
     } yield ()
 }

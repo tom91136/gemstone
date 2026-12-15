@@ -41,12 +41,13 @@ private class VMDispatchMemory(
     val layout: AddressLayout.ReservedLayout,
     val kernargAddress: Long,
     val heap: Option[HeapRegion] = None,
-    hostcall: Option[HostcallBuffer] = None
+    hostcall: Option[HostcallBuffer] = None,
+    mappedGlobals: Array[(Long, Array[Byte])] = Array.empty
 ) {
 
   /** The same dispatch seen from another program's code, which brings its own images and global bindings. */
   def inCode(code: CodeObjectKernel, mappings: Array[GlobalMapping]): VMDispatchMemory =
-    VMDispatchMemory(code, kernarg, dispatch, mappings, memory, layout, kernargAddress, heap, hostcall)
+    VMDispatchMemory(code, kernarg, dispatch, mappings, memory, layout, kernargAddress, heap, hostcall, mappedGlobals)
 
   val dispatchAddress: Long          = layout.amdgpuDispatch
   val queueAddress: Long             = layout.amdgpuQueue
@@ -58,7 +59,7 @@ private class VMDispatchMemory(
     LittleEndian.toArray(VMAddressSpace.PrivateBase >>> 32, 4)
 
   private val readOnlyAddress   = kernel.readOnlyAddress
-  private val globalMemory      = kernel.globalMemory
+  private val globalMemory      = kernel.globalMemory ++ mappedGlobals
   private val globalMemoryLocks = kernel.globalMemoryLocks
   // Dispatch-constant images, read-only for the kernel.
   private val immutableBases  = Array(kernargAddress, dispatchAddress, queueApertureAddress, readOnlyAddress)

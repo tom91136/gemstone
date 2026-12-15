@@ -151,7 +151,7 @@ class GlobalBindingSuite extends Suite {
   test("a read past a code object image in its page returns the loader's zero fill") {
     val memory  = backing()
     val image   = Array.tabulate[Byte](16)(index => (index + 1).toByte)
-    val kernel  = codeKernel(globalMemory = Array(0x3000L -> image))
+    val kernel  = codeKernel()
     val global  = AllocationId(1)
     val routing = VMDispatchMemory(
       kernel = kernel,
@@ -160,7 +160,8 @@ class GlobalBindingSuite extends Suite {
       allocations = Array(mapping(global)),
       memory = memory,
       layout = AddressLayout.Host,
-      kernargAddress = AddressLayout.Host.amdgpuKernarg
+      kernargAddress = AddressLayout.Host.amdgpuKernarg,
+      mappedGlobals = Array(0x3000L -> image)
     )
     assertEquals(value(routing, 0x3010L, 1), Right(0L))
     assertEquals(routing.readBytes(0x3010L, 4), Right(Vec[Byte](0, 0, 0, 0)))
