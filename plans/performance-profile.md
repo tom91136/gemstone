@@ -209,6 +209,35 @@ be about 34%, an extrapolation from one integer loop rather than a measured ceil
 interpreter step loop, the host-memory mirror and the per-lane operand path are the measured
 targets.
 
+### The instruction lease of the interpreter step loop
+
+Every instruction a wave steps is charged against the execution's instruction allowance.
+A worker holds its share in a lease in a per-thread cell and refills it from the shared
+allowance, and a refill is a read-lock round trip plus a compare-and-set on a counter every
+worker contends for. The lease was 1024 lane instructions, so a 64-lane wave refilled every
+16 instructions, and on the HIP profile the refill path was 4 to 10 percent of samples and
+its lock traffic more than the samples show.
+
+The lease is now 32768 lane instructions, still below one 65536-instruction slice so a refill
+crosses at most one slice boundary and the slice callbacks keep their cadence. The budget, the
+reclaim path and the point at which a charge is rejected are unchanged, and a wave run
+computes its lease cell once instead of per instruction. The image-sampling state is also
+allocated on first use rather than for every wave.
+
+Measured on one exclusive node, the same 120 s case window for every run, three runs each,
+work done in the window (parallel groups completed, from the `perf` trace; median run):
+
+| case | before | after |
+| --- | ---: | ---: |
+| wlcpow | 5 launches, 39,065 groups | 7 launches, 54,691 groups |
+| meanshift | 125 launches, 19,625 groups | 211 launches, 33,127 groups |
+| mr | 449 launches, 175,559 groups | 543 launches, 212,313 groups |
+| lombscargle | 40 launches, 4,003,840 groups | 58 launches, 5,805,568 groups |
+
+That is 1.40x to 1.69x more work done in the same window. The three runs of a case agreed to
+within one launch except wlcpow and lombscargle, which agreed to within one launch either way;
+the launch is the resolution, as a launch only ends when its workgroups do.
+
 What the frames cannot split: the FP width, the memory space and most instruction classes are
 runtime parameters rather than method names, so the arithmetic is one bucket and the per-lane
 access one; an anonymous lane loop is named from the semantics classes its bytecode references
