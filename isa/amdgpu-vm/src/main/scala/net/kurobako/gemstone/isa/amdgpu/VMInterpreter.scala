@@ -1248,7 +1248,7 @@ private object VMInterpreter {
       def high: Long = texelHigh
     }
     private val texelSource: TexelReader = DeviceTexels()
-    private val imageSampling            = ImageSampling(texelSource)
+    private lazy val imageSampling       = ImageSampling(texelSource)
 
     java.util.Arrays.fill(samplerWords, -1L)
 
