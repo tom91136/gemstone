@@ -1837,16 +1837,18 @@ private[spirv] object VulkanCheck {
           case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpImageQuery") =>
             imageOperand(instruction) match {
               case Some(image) =>
-                facts.variable(facts.pointerBase(Operand.id(image))) match {
-                  case Some(variable) if variable.storageClass == storageClass =>
-                    Vec(
-                      Finding(
-                        index,
-                        s"an image in storage class ${storageClassName(storageClass)} must not be queried"
-                      )
-                    )
-                  case _ => Vec.empty[Finding]
+                val origin = facts.facts.definition(Operand.id(image)) match {
+                  case Some(Instruction.Load(_, _, pointer, _)) => pointerStorageClass(facts, Operand.id(pointer))
+                  case _                                        => None
                 }
+                if (origin.contains(storageClass))
+                  Vec(
+                    Finding(
+                      index,
+                      s"an image in storage class ${storageClassName(storageClass)} must not be queried"
+                    )
+                  )
+                else Vec.empty[Finding]
               case None => Vec.empty[Finding]
             }
           case _ => Vec.empty[Finding]

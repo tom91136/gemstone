@@ -2638,12 +2638,16 @@ class VulkanRuleSuite extends Suite {
   private def tileAttachment(
       imageType: String = "%img = OpTypeImage %float 2D 0 0 0 2 Rgba32f",
       decorations: String = "",
+      capability: Boolean = true,
+      binding: Boolean = true,
       extraTypes: String = "",
       body: String = ""
   ): String =
     tileStage(
       "GLCompute",
-      decorations = decorations,
+      capability = if (capability) "OpCapability TileShadingQCOM" else "",
+      decorations =
+        (if (binding) "OpDecorate %var DescriptorSet 0\nOpDecorate %var Binding 0" else "") + "\n" + decorations,
       types = s"""|%float = OpTypeFloat 32
                   |%int = OpTypeInt 32 1
                   |$imageType
@@ -2704,7 +2708,7 @@ class VulkanRuleSuite extends Suite {
        |OpExecutionMode %main LocalSize 1 1 1
        |%void = OpTypeVoid
        |%uint = OpTypeInt 32 0
-       |%fwd = OpTypeForwardPointer %ptr Workgroup
+       |OpTypeForwardPointer %ptr Workgroup
        |%ptr = OpTypePointer Workgroup %uint
        |%fn = OpTypeFunction %void
        |%main = OpFunction %void None %fn
@@ -2713,7 +2717,9 @@ class VulkanRuleSuite extends Suite {
        |OpFunctionEnd""".stripMargin
 
   private val convertUToPtr32 =
-    s"""${vulkanWith("OpCapability PhysicalStorageBufferAddresses", "OpExtension \"SPV_EXT_physical_storage_buffer\"")}
+    s"""$vulkanCapabilities
+       |OpCapability PhysicalStorageBufferAddresses
+       |OpExtension "SPV_EXT_physical_storage_buffer"
        |OpMemoryModel PhysicalStorageBuffer64 GLSL450
        |OpEntryPoint GLCompute %main "main"
        |OpExecutionMode %main LocalSize 1 1 1
@@ -2727,6 +2733,18 @@ class VulkanRuleSuite extends Suite {
        |%ptr = OpConvertUToPtr %psb %value
        |OpReturn
        |OpFunctionEnd""".stripMargin
+
+  private def tileImage(model: String): String =
+    tileStage(
+      model,
+      localSize = "",
+      modes = if (model == "Fragment") "OpExecutionMode %main OriginUpperLeft" else "",
+      types = """|%float = OpTypeFloat 32
+                 |%img = OpTypeImage %float 2D 0 0 0 1 Rgba32f
+                 |%ptr = OpTypePointer TileImageEXT %img
+                 |%var = OpVariable %ptr TileImageEXT""".stripMargin,
+      interface = " %var"
+    )
 
   private val groupOperation =
     s"""${vulkanWith("OpCapability GroupNonUniform")}
@@ -3771,6 +3789,12 @@ class VulkanRuleSuite extends Suite {
       Validation.Environment.VulkanCompute
     ),
     Broken(
+      "TileImageEXT in the vertex stage breaks 08720",
+      tileImage("Vertex"),
+      Vector("VUID-StandaloneSpirv-None-08720"),
+      graphicsEnvironment
+    ),
+    Broken(
       "TileShadingQCOM in the vertex stage breaks 10686",
       tileCapabilityVertex,
       Vector("VUID-StandaloneSpirv-TileShadingQCOM-10686"),
@@ -3790,7 +3814,7 @@ class VulkanRuleSuite extends Suite {
     ),
     Broken(
       "TileAttachmentQCOM without the capability breaks 10689",
-      tileAttachmentVariable,
+      tileAttachment(capability = false),
       Vector(
         "VUID-StandaloneSpirv-None-04643",
         "VUID-StandaloneSpirv-TileAttachmentQCOM-10689"
@@ -3839,7 +3863,7 @@ class VulkanRuleSuite extends Suite {
     ),
     Broken(
       "a TileAttachmentQCOM variable without DescriptorSet or Binding breaks 10695",
-      tileAttachmentVariable,
+      tileAttachment(binding = false),
       Vector(
         "VUID-StandaloneSpirv-None-04643",
         "VUID-StandaloneSpirv-TileAttachmentQCOM-10695"
@@ -3852,6 +3876,7 @@ class VulkanRuleSuite extends Suite {
       Vector(
         "VUID-StandaloneSpirv-None-04643",
         "VUID-StandaloneSpirv-Location-06672",
+        "VUID-StandaloneSpirv-Component-10583",
         "VUID-StandaloneSpirv-TileAttachmentQCOM-10696"
       ),
       Validation.Environment.VulkanCompute
@@ -3861,6 +3886,8 @@ class VulkanRuleSuite extends Suite {
       tileAttachmentQuery,
       Vector(
         "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-Result-11337",
+        "VUID-StandaloneSpirv-OpImageQuerySizeLod-04659",
         "VUID-StandaloneSpirv-TileAttachmentQCOM-10697"
       ),
       Validation.Environment.VulkanCompute
@@ -4511,6 +4538,12 @@ class VulkanRuleSuite extends Suite {
       cooperativeMatrixLoadWorkgroup
     ),
     accepted("VUID-RuntimeSpirv-None-10980", "no 8-bit Input element is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-None-08720",
+      "TileImageEXT in fragment is accepted",
+      tileImage("Fragment"),
+      graphicsEnvironment
+    ),
     accepted(
       "VUID-StandaloneSpirv-TileShadingQCOM-10686",
       "TileShadingQCOM in the compute stage is accepted",
