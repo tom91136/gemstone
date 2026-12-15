@@ -175,6 +175,33 @@ class HardwareValidationSuite extends Suite {
     Measured("chain_f16", 1, 71.03, Some(Binding.Path), Some(oneSmsp))
   )
 
+  private val sm86Cases = Vec(
+    Measured("loop_f12_p0", 1, 29.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f12_p1", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f12_p2", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f12_p3", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f12_p4", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f12_p5", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f16_p0", 1, 28.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f16_p1", 1, 28.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f16_p2", 1, 28.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f16_p3", 1, 28.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f16_p4", 1, 28.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f16_p5", 1, 28.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f1_p0", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f1_p1", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f1_p2", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f1_p3", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f1_p4", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f1_p5", 1, 27.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f32_p0", 1, 46.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f32_p1", 1, 44.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f32_p2", 1, 44.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f32_p3", 1, 44.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f32_p4", 1, 44.01, Some(Binding.Path), Some(oneSmsp)),
+    Measured("loop_f32_p5", 1, 44.01, Some(Binding.Path), Some(oneSmsp))
+  )
+
   private val gfx1036Cases = Vec(
     Measured("chain_ffma", 1, 32.00, Some(Binding.Path)),
     Measured("chain_ffma", 2, 16.00, Some(Binding.Path)),
@@ -413,10 +440,13 @@ class HardwareValidationSuite extends Suite {
     }
 
   register(Architecture.sm89, HardwareLoops.sm89, sm89Cases, sm89Shared)
+  register(Architecture.sm86, HardwareLoopsSm86.rows, sm86Cases, 0L)
   register(Architecture.sm120, HardwareLoops.sm120, sm120Cases, sm120Shared)
   register(Architecture.gfx1036, HardwareLoops.gfx1036, gfx1036Cases, gfx1036Shared)
   register(Architecture.gfx906, HardwareLoops.gfx906, measured(HardwareLoopsAmd.gfx906Cases), 0L)
   register(Architecture.gfx1012, HardwareLoops.gfx1012, measured(HardwareLoopsAmd.gfx1012Cases), 0L)
+  register(Architecture.gfx1103, HardwareLoopsAmdZ16.gfx1103, measured(HardwareLoopsAmdZ16.gfx1103Cases), 0L)
+  register(Architecture.gfx1034, HardwareLoopsAmdZ16.gfx1034, measured(HardwareLoopsAmdZ16.gfx1034Cases), 0L)
   register(Architecture.gfx1150, HardwareLoops.gfx1150, measured(HardwareLoopsGfx1150.cases), 0L)
   expectationsFollowRule(Architecture.sm89, sm89Cases)
   expectationsFollowRule(Architecture.gfx1036, gfx1036Cases)
