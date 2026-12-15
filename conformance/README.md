@@ -105,7 +105,10 @@ architecture slices first and then case slices, as keep each within the wall tim
 fails `Shards.cmake`. The emulation server's heap is the memory left after the concurrent cases and a reserve, so a
 16 GB runner gives it about 4.7 GB. The driver then admits a case only while the memory needs of the running cases fit
 what the heap and the reserve leave; `conformance_memory_<program>` in `ShardCosts.cmake` gives a program's need, and a
-program without one takes an even share.
+program without one takes an even share. Each case's report records the sampled peak resident memory of its process tree,
+and the entries are raised from a run's reports: `cmake -DDERIVE_REPORTS=<reports tree>
+-DDERIVE_SHARD_COSTS=<ShardCosts.cmake> -P conformance/artifacts/DeriveShardMemory.cmake` keeps the worst peak of every
+program and never lowers an entry, like the cost derivation.
 
 The costs come from a run's reports instead of being edited by hand: `artifacts/DeriveShardCosts.cmake` reads the
 `junit.xml` files of a run's `report-<shard>` artifacts, keeps the worst route of each program and backend, and

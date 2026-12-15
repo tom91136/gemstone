@@ -291,6 +291,8 @@ if(BUILD_TESTING)
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ShardCostsTest.cmake")
     add_test(NAME conformance_triton_cases
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/TritonCasesTest.cmake")
+    add_test(NAME conformance_shard_memory
+      COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ShardMemoryTest.cmake")
     add_test(NAME conformance_interpreter_packages
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterPackagesTest.cmake")
     add_test(NAME conformance_miniapp_closure
