@@ -4397,13 +4397,13 @@ class VulkanRuleSuite extends Suite {
     Broken(
       "early and late fragment test modes without the feature break 06767 to 06773",
       fragmentMode(
-        "EarlyAndLateFragmentTestsEXT",
-        "StencilRefUnchangedFrontEXT",
-        "StencilRefUnchangedBackEXT",
-        "StencilRefGreaterFrontEXT",
-        "StencilRefGreaterBackEXT",
-        "StencilRefLessFrontEXT",
-        "StencilRefLessBackEXT"
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
       ),
       Vector(
         "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767",
@@ -4626,13 +4626,13 @@ class VulkanRuleSuite extends Suite {
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767",
       "early and late fragment test modes with the feature are accepted",
       fragmentMode(
-        "EarlyAndLateFragmentTestsEXT",
-        "StencilRefUnchangedFrontEXT",
-        "StencilRefUnchangedBackEXT",
-        "StencilRefGreaterFrontEXT",
-        "StencilRefGreaterBackEXT",
-        "StencilRefLessFrontEXT",
-        "StencilRefLessBackEXT"
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
       ),
       graphicsEnvironment,
       device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))

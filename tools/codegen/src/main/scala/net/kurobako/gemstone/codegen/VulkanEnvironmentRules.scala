@@ -869,16 +869,6 @@ object VulkanEnvironmentRules {
       "Group operations with subgroup scope must not be used if the shader stage is not in subgroupSupportedStages"
     ),
     rule(
-      "VUID-StandaloneSpirv-DerivativeGroupQuadsNV-04684",
-      Predicate.LocalSizeMultiple("DerivativeGroupQuadsNV", Vector(0L, 1L), 2L),
-      "For compute shaders using the DerivativeGroupQuadsNV execution mode, the first two dimensions of the local workgroup size must be a multiple of two"
-    ),
-    rule(
-      "VUID-StandaloneSpirv-DerivativeGroupLinearNV-04778",
-      Predicate.LocalSizeMultiple("DerivativeGroupLinearNV", Vector.empty, 4L),
-      "For compute shaders using the DerivativeGroupLinearNV execution mode, the product of the dimensions of the local workgroup size must be a multiple of four"
-    ),
-    rule(
       "VUID-StandaloneSpirv-DerivativeGroupQuadsKHR-10151",
       Predicate.LocalSizeMultiple("DerivativeGroupQuadsKHR", Vector(0L, 1L), 2L),
       "For compute, mesh, or task shaders using the DerivativeGroupQuadsKHR execution mode, the first two dimensions of the local workgroup size must be a multiple of two"
@@ -905,37 +895,37 @@ object VulkanEnvironmentRules {
     ),
     rule(
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767",
-      Predicate.ExecutionModeRequiresFeature(Vector("EarlyAndLateFragmentTestsEXT"), "shaderEarlyAndLateFragmentTests"),
+      Predicate.ExecutionModeRequiresFeature(Vector("EarlyAndLateFragmentTestsAMD"), "shaderEarlyAndLateFragmentTests"),
       "If the shaderEarlyAndLateFragmentTests feature is not enabled, the EarlyAndLateFragmentTestsEXT Execution Mode must not be used"
     ),
     rule(
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06768",
-      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefUnchangedFrontEXT"), "shaderEarlyAndLateFragmentTests"),
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefUnchangedFrontAMD"), "shaderEarlyAndLateFragmentTests"),
       "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefUnchangedFrontEXT Execution Mode must not be used"
     ),
     rule(
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06769",
-      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefUnchangedBackEXT"), "shaderEarlyAndLateFragmentTests"),
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefUnchangedBackAMD"), "shaderEarlyAndLateFragmentTests"),
       "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefUnchangedBackEXT Execution Mode must not be used"
     ),
     rule(
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06770",
-      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefGreaterFrontEXT"), "shaderEarlyAndLateFragmentTests"),
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefGreaterFrontAMD"), "shaderEarlyAndLateFragmentTests"),
       "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefGreaterFrontEXT Execution Mode must not be used"
     ),
     rule(
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06771",
-      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefGreaterBackEXT"), "shaderEarlyAndLateFragmentTests"),
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefGreaterBackAMD"), "shaderEarlyAndLateFragmentTests"),
       "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefGreaterBackEXT Execution Mode must not be used"
     ),
     rule(
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06772",
-      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefLessFrontEXT"), "shaderEarlyAndLateFragmentTests"),
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefLessFrontAMD"), "shaderEarlyAndLateFragmentTests"),
       "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefLessFrontEXT Execution Mode must not be used"
     ),
     rule(
       "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06773",
-      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefLessBackEXT"), "shaderEarlyAndLateFragmentTests"),
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefLessBackAMD"), "shaderEarlyAndLateFragmentTests"),
       "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefLessBackEXT Execution Mode must not be used"
     ),
     rule(
