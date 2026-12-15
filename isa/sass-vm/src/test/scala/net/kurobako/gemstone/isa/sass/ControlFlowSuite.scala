@@ -446,6 +446,23 @@ class ControlFlowSuite extends Suite {
     )
   }
 
+  test("a uniform branch on two predicates follows the first when the second is UPT") {
+    check(
+      120,
+      """S2R R0, SR_TID.X
+        |ISETP.LT.AND P0, PT, R0, 16, PT
+        |BRA.U P0, UPT, 0x50
+        |MOV R4, 1
+        |BRA 0x60
+        |MOV R4, 2
+        |LDC.64 R2, c[0x0][0x160]
+        |IMAD.WIDE.U32 R2, R0, 4, R2
+        |STG.E [R2.64], R4
+        |EXIT""".stripMargin,
+      Vec.fill(16)(2) ++ Vec.fill(16)(1)
+    )
+  }
+
   test("BRA.ANY branches every active lane when one lane satisfies the guard") {
     check(
       86,

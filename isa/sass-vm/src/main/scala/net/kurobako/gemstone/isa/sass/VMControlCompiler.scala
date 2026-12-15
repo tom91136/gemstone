@@ -221,6 +221,8 @@ private object VMControlCompiler {
       case _: Form.Bra | _: Form.Jmp =>
         requireModifiers(BranchModifiers)
         val target = codeAddress(operands.last)
+        val always =
+          Operand.Unary(OperandQueries.UniformZero, negative = false, not = true, absolute = false)
         if (
           operands.size == 2 &&
           Set(OperandSelector.EQU, OperandSelector.NEU).exists(OperandQueries.has(operands.head, _))
@@ -232,10 +234,9 @@ private object VMControlCompiler {
               operands.head != Operand.Qualified(Operand.Symbol("CC"), Vec(OperandSelector.EQU))
             ))
           )
-        else if (
-          operands.size == 2 &&
-          operands.head != Operand.Unary(OperandQueries.UniformZero, negative = false, not = true, absolute = false)
-        )
+        else if (operands.size == 2 && operands.head != always)
+          branch(target, Some(executionPredicate(operands.head)))
+        else if (operands.size == 3 && operands(1) == Operand.Predicate(None, uniform = true, negated = false))
           branch(target, Some(executionPredicate(operands.head)))
         else branch(target)
         true
