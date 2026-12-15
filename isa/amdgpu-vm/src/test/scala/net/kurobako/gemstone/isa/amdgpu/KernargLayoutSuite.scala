@@ -65,6 +65,22 @@ class KernargLayoutSuite extends Suite {
     layout.stampApertures(shortMemory, KernelTask.ArgumentBuffer(shortRegion, 0L), task.geometry).value
   }
 
+  test("a kernarg buffer whose hidden metadata omits the aperture bases receives them at their fixed offsets") {
+    val task   = KernelTask.validated("k", Dimensions(1, 1, 1), Dimensions(1, 1, 1), Vec.empty).value
+    val layout = KernargLayout(
+      Vec.empty,
+      Vec(CodeObjectMetadata.HiddenArgument("hidden_global_offset_x", 0, 8)),
+      128
+    )
+
+    val memory = ArrayMemory()
+    val region = memory.allocate(384L)
+    layout.stampApertures(memory, KernelTask.ArgumentBuffer(region, 0L), task.geometry).value
+    val bytes = memory.bytes(region)
+    assertEquals(LittleEndian.decode(bytes, 128 + 192, 4), VMAddressSpace.PrivateBase >>> 32)
+    assertEquals(LittleEndian.decode(bytes, 128 + 196, 4), VMAddressSpace.LocalBase >>> 32)
+  }
+
   test("a host-built kernarg buffer receives the aperture bases in place") {
     val memory = ArrayMemory()
     val region = memory.allocate(16L)

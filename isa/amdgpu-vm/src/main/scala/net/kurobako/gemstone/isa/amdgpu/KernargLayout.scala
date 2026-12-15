@@ -54,15 +54,17 @@ private case class KernargLayout(
         )
       )
     }.flatMap { _ =>
-      // Code objects that declare no hidden arguments leave the COV5 aperture fields out of their metadata, but the
-      // backend still reads them from fixed offsets in the implicit block (LLVM ImplicitArg::Offset_COV5).
-      if (hidden.nonEmpty) Right(())
-      else {
-        val start = alignUp(argumentBlockSize, ImplicitAlignment)
-        stampOptional(memory, buffer, start + PrivateBaseOffset, VMAddressSpace.PrivateBase >>> 32).flatMap(_ =>
-          stampOptional(memory, buffer, start + SharedBaseOffset, VMAddressSpace.LocalBase >>> 32)
-        )
-      }
+      // Code objects may leave the COV5 aperture fields out of their metadata, but the backend still reads them from
+      // fixed offsets in the implicit block (LLVM ImplicitArg::Offset_COV5).
+      val declared    = hidden.map(_.valueKind)
+      val start       = alignUp(argumentBlockSize, ImplicitAlignment)
+      val privateBase =
+        if (declared.contains("hidden_private_base")) Right(())
+        else stampOptional(memory, buffer, start + PrivateBaseOffset, VMAddressSpace.PrivateBase >>> 32)
+      privateBase.flatMap(_ =>
+        if (declared.contains("hidden_shared_base")) Right(())
+        else stampOptional(memory, buffer, start + SharedBaseOffset, VMAddressSpace.LocalBase >>> 32)
+      )
     }
   }
 
