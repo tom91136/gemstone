@@ -57,7 +57,6 @@
 #include "relocations.hpp"
 #include "spirv_resources.hpp"
 #include "transfer.hpp"
-#include <sys/mman.h>
 
 using namespace aspartame;
 
@@ -369,9 +368,15 @@ ze_result_t waitEvent(Event *event, uint64_t timeout, std::optional<uint64_t> aw
   });
 }
 
+#if defined(CLOCK_MONOTONIC_RAW)
+constexpr clockid_t DeviceClock = CLOCK_MONOTONIC_RAW;
+#else
+constexpr clockid_t DeviceClock = CLOCK_MONOTONIC;
+#endif
+
 uint64_t deviceTimestamp() {
   timespec now{};
-  clock_gettime(CLOCK_MONOTONIC_RAW, &now);
+  clock_gettime(DeviceClock, &now);
   return (static_cast<uint64_t>(now.tv_sec) * 1'000'000'000ULL) + static_cast<uint64_t>(now.tv_nsec);
 }
 
@@ -1910,8 +1915,7 @@ ze_result_t ZE_APICALL listLaunchMultipleIndirect(ze_command_list_handle_t handl
 // Keep the allocator and zeMemGetAllocProperties behaviour in agreement.
 void *alignedAllocate(size_t size, size_t alignment) {
   const size_t actualAlignment = std::max(alignment, PageSize);
-  void *value = nullptr;
-  return posix_memalign(&value, actualAlignment, std::max(size, size_t{1})) == 0 ? value : nullptr;
+  return gemstone::platform::alignedAllocate(actualAlignment, std::max(size, size_t{1}));
 }
 
 size_t granuleOf(ze_memory_type_t type) { return type == ZE_MEMORY_TYPE_HOST ? PageSize : DeviceAllocationGranularity; }
@@ -1950,7 +1954,7 @@ ze_result_t releaseAllocation(const AllocationRef &allocation) {
     released = static_cast<bool>(result);
     if (!released) recordRemoteError(result.error().detail);
   }
-  std::free(allocation->base);
+  gemstone::platform::alignedFree(allocation->base);
   return released ? ZE_RESULT_SUCCESS : ZE_RESULT_ERROR_DEVICE_LOST;
 }
 
@@ -1998,7 +2002,7 @@ ze_result_t allocate(Context *context, Device *device, size_t size, size_t align
     const auto registered = registerAllocation(*remote.client(), size, *result, true, contextDevices(context), &failure);
     if (!registered) {
       recordRemoteError(failure.detail);
-      std::free(*result);
+      gemstone::platform::alignedFree(*result);
       *result = nullptr;
       if (failure.kind == FailureKind::OutOfResources)
         return type == ZE_MEMORY_TYPE_HOST ? ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY : ZE_RESULT_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -2200,7 +2204,7 @@ void releaseDriverAllocation(void *pointer) {
     const auto released = remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*allocation->id)}});
     if (!released) recordRemoteError(released.error().detail);
   }
-  std::free(pointer);
+  gemstone::platform::alignedFree(pointer);
 }
 
 void putWord(void *record, size_t offset, uint64_t value, size_t bytes) {
@@ -3362,7 +3366,7 @@ ze_result_t bindModuleGlobal(Module *module, const char *name, size_t *size, voi
       std::scoped_lock const rpcLock(rpcTransactionMutex);
       (void)remote.client()->call(ReleaseAllocation{AllocationId{static_cast<int64_t>(*id)}});
     }
-    std::free(base);
+    gemstone::platform::alignedFree(base);
   };
   if (described.value().initial.size() > bytes) {
     discard();
@@ -3440,7 +3444,7 @@ bool programTeardown(LoadedProgram &program) {
           }
         }
       }
-      std::free(global.base);
+      gemstone::platform::alignedFree(global.base);
     }
   }
   return releasedAll;
