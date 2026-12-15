@@ -95,7 +95,45 @@ private class VMDispatchMemory(
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def isExternal(address: Long, size: Int >= 0): Boolean = {
     val guest = VMAddressSpace.canonical(address)
-    aliasedRegion(guest) == null && isMutable(guest, size) && globalRegionIndex(guest, size) < 0
+    aliasedRegion(guest) == null && isMutable(guest, size) && globalRegionIndex(guest, size) < 0 &&
+    !zeroTail(guest, size)
+  }
+
+  private val PageBytes = 4096L
+
+  private def imageCount: Int = allocations.length + globalMemory.length
+
+  private def imageBase(index: Int): Long =
+    if (index < allocations.length) allocations(index).address.raw else globalMemory(index - allocations.length)._1
+
+  private def imageLength(index: Int): Long =
+    if (index < allocations.length) allocations(index).size.toLong
+    else globalMemory(index - allocations.length)._2.length.toLong
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def overlapsImage(address: Long, size: Long): Boolean = {
+    var index = 0
+    var found = false
+    while (index < imageCount && !found) {
+      val base = imageBase(index)
+      val end  = base + imageLength(index)
+      found = base <= end && address < end && base < address + size
+      index += 1
+    }
+    found
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def zeroTail(address: Long, size: Int >= 0): Boolean = {
+    var index = 0
+    var found = false
+    while (index < imageCount && !found) {
+      val end = imageBase(index) + imageLength(index)
+      found = end >= imageBase(index) && address >= end && address + size <= (end | (PageBytes - 1L)) + 1L &&
+        !overlapsImage(address, size.toLong)
+      index += 1
+    }
+    found
   }
 
   // These memory-instruction helpers consume the allocation-free null sentinel returned by aliasedRegion.
@@ -106,7 +144,9 @@ private class VMDispatchMemory(
     if (binding != null) memory.read(binding.binding.region, binding.offsetOf(guest), size)
     else {
       val image = localImage(guest, size)
-      if (image < 0) annotate("memory read", address, size, memory.read(GuestAddress(address), size))
+      if (image < 0)
+        if (zeroTail(guest, size)) Right(Vec.fill(size)(0.toByte))
+        else annotate("memory read", address, size, memory.read(GuestAddress(address), size))
       else {
         val offset = (guest - localBases(image)).toInt
         Right(Vec.unsafeWrapArray(java.util.Arrays.copyOfRange(localImages(image), offset, offset + size)))
@@ -121,10 +161,12 @@ private class VMDispatchMemory(
     if (binding != null) memory.readValueInto(binding.binding.region, binding.offsetOf(guest), size, into)
     else {
       val image = localImage(guest, size)
-      if (image < 0) memory.readValueInto(GuestAddress(address), size, into) match {
-        case null         => null
-        case fault: Fault => annotated("memory read", address, size, fault)
-      }
+      if (image < 0)
+        if (zeroTail(guest, size)) { into.elem = 0L; null }
+        else memory.readValueInto(GuestAddress(address), size, into) match {
+          case null         => null
+          case fault: Fault => annotated("memory read", address, size, fault)
+        }
       else { into.elem = LittleEndian.decode(localImages(image), (guest - localBases(image)).toInt, size); null }
     }
   }

@@ -129,9 +129,9 @@ class GlobalBindingSuite extends Suite {
     assertEquals(value(routing, 0x200fL, 1), Right(0x11L))
     assert(value(routing, 0x200fL, 2).isLeft)
     assert(routing.isExternal(0x1fffL, 1))
-    assert(routing.isExternal(0x2010L, 1))
-    assert(routing.isExternal(0x2fffL, 1))
-    assert(routing.isExternal(0x3010L, 1))
+    assert(!routing.isExternal(0x2010L, 1))
+    assert(!routing.isExternal(0x2fffL, 1))
+    assert(!routing.isExternal(0x3010L, 1))
     assertEquals(routing.readBytes(0x2010L, 0), Right(Vec.empty[Byte]))
     assertEquals(value(routing, Long.MaxValue, 1), Right(0x22L))
     assertEquals(routing.writeValue(address = 0x3000L, value = 41L, 4), Right(()))
@@ -146,6 +146,26 @@ class GlobalBindingSuite extends Suite {
     assertEquals(value(routing, external, 4), Right(42L))
     assertEquals(routing.writeBytes(external, Array[Byte](7, 8)), Right(()))
     assertEquals(routing.readBytes(0x3000L, 2), Right(Vec[Byte](7, 8)))
+  }
+
+  test("a read past a code object image in its page returns the loader's zero fill") {
+    val memory  = backing()
+    val image   = Array.tabulate[Byte](16)(index => (index + 1).toByte)
+    val kernel  = codeKernel(globalMemory = Array(0x3000L -> image))
+    val global  = AllocationId(1)
+    val routing = VMDispatchMemory(
+      kernel = kernel,
+      kernarg = Array.emptyByteArray,
+      dispatch = Array.emptyByteArray,
+      allocations = Array(mapping(global)),
+      memory = memory,
+      layout = AddressLayout.Host,
+      kernargAddress = AddressLayout.Host.amdgpuKernarg
+    )
+    assertEquals(value(routing, 0x3010L, 1), Right(0L))
+    assertEquals(routing.readBytes(0x3010L, 4), Right(Vec[Byte](0, 0, 0, 0)))
+    assert(!routing.isExternal(0x3010L, 1))
+    assert(routing.isExternal(0x4000L, 1))
   }
 
   test("dispatch windows follow the session layout") {
