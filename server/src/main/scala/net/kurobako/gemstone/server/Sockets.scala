@@ -38,7 +38,7 @@ object Sockets {
       } catch {
         case NonFatal(error) => socket.close(); throw error
       }
-    case Endpoint.Unix(path) => UnixTransport.connect(path, timeoutMillis)
+    case Endpoint.Unix(path) => UnixTransport.connect(SocketPath.of(path), timeoutMillis)
   }
 
   def listen(bind: Bind): Listener = bind match {
@@ -48,7 +48,8 @@ object Sockets {
         socket.bind(InetSocketAddress(host, port))
         TcpListener(socket, host)
       } catch { case NonFatal(error) => socket.close(); throw error }
-    case Bind.Unix(path) =>
+    case Bind.Unix(requested) =>
+      val path = SocketPath.of(requested)
       require(path.isAbsolute, "Unix listener path must be absolute")
       // Never unlink a pre-existing path: it may belong to another running server.
       val created  = !Files.exists(path, LinkOption.NOFOLLOW_LINKS)

@@ -53,7 +53,7 @@ private object UnixTransport {
   }
 
   private def open(path: Path, listener: Boolean, timeout: Int): Descriptor = Zone {
-    Descriptor(checked(Bindings.open(toCString(path.toString), if (listener) 1 else 0, timeout)))
+    Descriptor(checked(Bindings.open(toCString(SocketPath.of(path).toString), if (listener) 1 else 0, timeout)))
   }
   def connect(path: Path, timeout: Int > 0): Channel = UnixChannel(open(path, listener = false, timeout), timeout)
   def listen(path: Path): Listener                   = UnixSocketListener(open(path, listener = true, 0), path)

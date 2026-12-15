@@ -29,7 +29,7 @@ private object UnixTransport {
     val channel = UnixChannel(socket, timeoutMillis)
     try {
       socket.configureBlocking(false)
-      if (!socket.connect(UnixDomainSocketAddress.of(path))) channel.connect(timeoutMillis)
+      if (!socket.connect(UnixDomainSocketAddress.of(SocketPath.of(path)))) channel.connect(timeoutMillis)
       channel
     } catch {
       case NonFatal(error) =>
@@ -41,9 +41,10 @@ private object UnixTransport {
 
   def listen(path: Path): Listener = {
     val socket = ServerSocketChannel.open(StandardProtocolFamily.UNIX)
+    val bound  = SocketPath.of(path)
     try {
-      socket.bind(UnixDomainSocketAddress.of(path))
-      UnixSocketListener(socket, path)
+      socket.bind(UnixDomainSocketAddress.of(bound))
+      UnixSocketListener(socket, bound)
     } catch { case NonFatal(error) => socket.close(); throw error }
   }
 

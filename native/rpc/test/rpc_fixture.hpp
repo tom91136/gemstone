@@ -134,7 +134,7 @@ public:
     if (unixSocket) {
       socketDirectory = gemstone::platform::createTemporaryDirectory("gsr-XXXXXX");
       GEMSTONE_RPC_REQUIRE(!socketDirectory.empty());
-      socketPath = socketDirectory + "/s s";
+      socketPath = gemstone::platform::unixSocketPath(socketDirectory + "/s s");
       const auto address = gemstone::platform::unixAddress(socketPath);
       if (address.size == 0)
         throw std::runtime_error("Unix socket path is " + std::to_string(socketPath.size())

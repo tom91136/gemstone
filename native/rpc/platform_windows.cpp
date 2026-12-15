@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <random>
@@ -466,7 +467,33 @@ std::string unixSocketPath(std::string_view endpointPath) {
   std::string path(endpointPath);
   if (path.size() >= 3 && path[0] == '/' && std::isalpha(static_cast<unsigned char>(path[1])) && path[2] == ':') path.erase(0, 1);
   std::replace(path.begin(), path.end(), '/', '\\');
-  return path;
+  constexpr size_t limit = 100;
+  if (path.size() <= limit) return path;
+  const char *user = std::getenv("USER");
+  if (!user) user = std::getenv("USERNAME");
+  std::string owner = user ? user : "user";
+  for (char &character : owner) {
+    const auto byte = static_cast<unsigned char>(character);
+    if (!(std::isalnum(byte) != 0 || byte == '-' || byte == '.' || byte == '_')) character = '_';
+  }
+  if (owner.size() > 32) owner.resize(32);
+  std::array<char, MAX_PATH> temporary{};
+  const DWORD length = GetTempPathA(static_cast<DWORD>(temporary.size()), temporary.data());
+  if (length == 0 || length >= temporary.size()) return path;
+  std::string directory(temporary.data(), length);
+  while (!directory.empty() && (directory.back() == '\\' || directory.back() == '/'))
+    directory.pop_back();
+  directory += "\\gemstone-" + owner;
+  if (directory.size() + 22 > limit) return path;
+  if (!CreateDirectoryA(directory.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) return path;
+  uint64_t hash = 0xcbf29ce484222325ull;
+  for (const char character : path) {
+    hash ^= static_cast<unsigned char>(character);
+    hash *= 0x100000001b3ull;
+  }
+  char name[24];
+  std::snprintf(name, sizeof(name), "\\%016llx.sock", static_cast<unsigned long long>(hash));
+  return directory + name;
 }
 
 SocketAddress unixAddress(std::string_view path) {

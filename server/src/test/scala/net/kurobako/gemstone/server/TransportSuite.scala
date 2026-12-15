@@ -129,4 +129,28 @@ class TransportSuite extends Suite {
       assertEquals(Files.readString(path), "replacement")
     }
   }
+
+  test("a Unix socket under a long temporary directory moves to a short per-user directory") {
+    files.temporary { directory =>
+      val deep = directory.resolve((1 to 6).map(_ => "0123456789abcdef").mkString("/"))
+      Files.createDirectories(deep)
+      val requested = deep.resolve("socket")
+      Using.resource(Sockets.listen(Bind.Unix(requested))) { listener =>
+        val bound = listener.endpoint match {
+          case Endpoint.Unix(path) => path
+          case other               => fail(s"expected a Unix endpoint, got $other")
+        }
+        assertEquals(SocketPath.of(bound), bound)
+        assertNotEquals(bound, requested)
+        Using.resource(Sockets.connect(listener.endpoint, 5000)) { client =>
+          Using.resource(listener.accept()) { server =>
+            client.output.write(Array[Byte](1, 2, 3))
+            client.output.flush()
+            assertEquals(server.input.readNBytes(3).toVector, Vector[Byte](1, 2, 3))
+          }
+        }
+      }
+      assert(!Files.exists(requested))
+    }
+  }
 }

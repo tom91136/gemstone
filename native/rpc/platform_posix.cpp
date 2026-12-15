@@ -1,5 +1,6 @@
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
@@ -27,6 +28,7 @@
 #include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 
@@ -48,6 +50,27 @@ int nativeProtection(Protection protection) {
     case Protection::Execute: return PROT_EXEC;
   }
   return PROT_NONE;
+}
+
+// The same rule as the JVM's SocketPath: sun_path is 104 bytes on Darwin and 108 on Linux, so a socket
+// under a long temporary directory is placed in a short per-user directory under /tmp.
+constexpr size_t SocketPathLimit = 100;
+
+std::string socketDirectory() {
+  const char *user = std::getenv("USER");
+  if (!user) user = std::getenv("USERNAME");
+  std::string owner = user ? user : "user";
+  for (char &character : owner) {
+    const auto byte = static_cast<unsigned char>(character);
+    if (!(std::isalnum(byte) != 0 || byte == '-' || byte == '.' || byte == '_')) character = '_';
+  }
+  if (owner.size() > 32) owner.resize(32);
+  const std::string root = "/tmp/gemstone-" + owner;
+  if (::mkdir(root.c_str(), 0700) != 0 && errno != EEXIST) return {};
+  struct stat info{};
+  if (::lstat(root.c_str(), &info) != 0 || !S_ISDIR(info.st_mode) || info.st_uid != ::getuid()) return {};
+  if ((info.st_mode & 077) != 0) (void)::chmod(root.c_str(), 0700);
+  return root;
 }
 
 int nativeFamily(SocketFamily family) {
@@ -193,7 +216,20 @@ std::vector<SocketAddress> internetAddresses(std::string_view host, std::string_
   return resolved;
 }
 
-std::string unixSocketPath(std::string_view endpointPath) { return std::string(endpointPath); }
+std::string unixSocketPath(std::string_view endpointPath) {
+  const std::string path(endpointPath);
+  if (path.size() <= SocketPathLimit) return path;
+  const std::string directory = socketDirectory();
+  if (directory.empty()) return path;
+  uint64_t hash = 0xcbf29ce484222325ull;
+  for (const char character : path) {
+    hash ^= static_cast<unsigned char>(character);
+    hash *= 0x100000001b3ull;
+  }
+  char name[24];
+  std::snprintf(name, sizeof(name), "/%016llx.sock", static_cast<unsigned long long>(hash));
+  return directory + name;
+}
 
 SocketAddress unixAddress(std::string_view path) {
   SocketAddress address;
