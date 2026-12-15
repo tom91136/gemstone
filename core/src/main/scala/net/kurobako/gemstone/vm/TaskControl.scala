@@ -20,7 +20,7 @@ object TaskControl {
   private val Cells                         = 64
   // One cell per cache line keeps workers that share no cell off each other's lines.
   private val Stride    = 8
-  private val Lease     = 1024L
+  private val Lease     = 32768L
   private val SliceBits = 16
 }
 
