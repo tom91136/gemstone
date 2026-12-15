@@ -22,6 +22,8 @@ class ProgramRoundTripSuite extends Suite {
       .fold(error => fail(error), identity(_))
     InstructionDecoder.decode(address.unsafe[Int >= 0], bytes, selected).fold(error => fail(error), identity(_))
   }
+  private def hexBytes(value: String): Array[Byte] =
+    value.grouped(2).map(byte => Integer.parseInt(byte, 16).toByte).toArray
 
   private val sms = Vec(35, 50, 89)
 
@@ -196,6 +198,31 @@ class ProgramRoundTripSuite extends Suite {
     val decoded  = CodeSection.decode(assembled(parsed(text), 89).toArray, target(89)).fold(fail(_), identity(_))
     val expected = Parser.parse("@!P0 BRA 0x20;").fold(fail(_), identity(_))
     assertEquals(Printer.print(decoded.instructions.head.operation), Printer.print(expected))
+  }
+
+  test("a tensor memory load's uniform address assembles to the hardware instruction") {
+    val text     = "LDTM.16dp256bit.x4 R32, [UR7+0x100000];"
+    val hardware = hexBytes("ee792000070000100000120800620e14")
+    val expected = CodeSection.decode(hardware, target(100)).fold(fail(_), identity(_))
+    val bytes    = assembled(parsed(s".target SM100\n$text\n"), 100)
+    val decoded  = CodeSection.decode(bytes.toArray, target(100)).fold(fail(_), identity(_))
+    assertEquals(Printer.print(decoded.instructions.head.operation), Right(text))
+    assertEquals(decoded.instructions.head.operation, expected.instructions.head.operation)
+  }
+
+  test("a tensor memory load's hardware word survives a text round trip") {
+    val bytes   = Vec.from(hexBytes("ee792000070000100000120800620e14"))
+    val program = Disassembler(target(100)).decode(bytes).fold(error => fail(error.message), identity(_))
+    val text    = Printer.print(program).fold(error => fail(error.message), identity(_))
+    assert(text.contains("LDTM.16dp256bit.x4 R32, [UR7+0x100000];"))
+    assertEquals(assembled(parsed(text), 100), bytes)
+  }
+
+  test("a tensor memory load with a zero uniform address round trips") {
+    val text    = "LDTM.16dp256bit.x4 R16, [URZ];"
+    val bytes   = assembled(parsed(s".target SM100\n$text\n"), 100)
+    val decoded = CodeSection.decode(bytes.toArray, target(100)).fold(fail(_), identity(_))
+    assertEquals(Printer.print(decoded.instructions.head.operation), Right(text))
   }
 
   test("architectural symbols remain ordinary operands") {
