@@ -452,6 +452,10 @@ public:
     std::scoped_lock const lock(stateMutex);
     return programImage;
   }
+  std::string lastProgramSource() {
+    std::scoped_lock const lock(stateMutex);
+    return programSource;
+  }
   std::vector<std::string> describedKernelNames() {
     std::scoped_lock const lock(stateMutex);
     return describedKernels;
@@ -758,6 +762,7 @@ private:
       } else if (operationTag == operation::LoadProgram) {
         const auto request = decodePayload<LoadProgram>(payload);
         programImage = request.image;
+        programSource = request.source.value_or("");
         const auto program = 91 + static_cast<int64_t>(programLoads++);
         programImages[program] = request.image;
         livePrograms.insert(program);
@@ -1101,11 +1106,18 @@ private:
       std::memcpy(&pointer, bytes, sizeof(pointer));
       std::optional<ArgumentMemory> output;
       for (const auto &[allocation, address] : allocationAddresses)
-        if (pointer >= address && pointer - address <= allocations.at(allocation).size()) {
+        if (pointer >= address && pointer - address < allocations.at(allocation).size()) {
           output =
               ArgumentMemory{.region = AllocationId{static_cast<int64_t>(allocation)}, .offset = {static_cast<int64_t>(pointer - address)}};
           break;
         }
+      if (!output)
+        for (const auto &[allocation, address] : allocationAddresses)
+          if (pointer >= address && pointer - address == allocations.at(allocation).size()) {
+            output = ArgumentMemory{.region = AllocationId{static_cast<int64_t>(allocation)},
+                                    .offset = {static_cast<int64_t>(pointer - address)}};
+            break;
+          }
       if (output) arguments.emplace_back(*output);
       else arguments.emplace_back(ArgumentScalar{std::vector<uint8_t>(bytes, bytes + 8)});
       arguments.emplace_back(ArgumentScalar{std::vector<uint8_t>(bytes + 8, bytes + 12)});
@@ -1252,6 +1264,7 @@ private:
   std::map<uint64_t, uint64_t> allocationWrites;
   std::map<uint64_t, std::vector<uint8_t>> allocations;
   std::vector<uint8_t> programImage;
+  std::string programSource;
   std::map<int64_t, std::vector<uint8_t>> programImages;
   std::vector<std::vector<uint8_t>> linkInputs;
   std::vector<LinkedKernel> linkKernels;

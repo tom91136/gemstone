@@ -2,7 +2,6 @@
 
 #include <atomic>
 #include <new>
-#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -21,9 +20,11 @@ struct Case {
 
 inline std::atomic<bool> throwBadAlloc{true};
 
+struct Injected {};
+
 [[noreturn]] inline void raise() {
   if (throwBadAlloc) throw std::bad_alloc();
-  throw std::runtime_error("injected");
+  throw Injected{};
 }
 
 template <typename T> T zero() { return T{}; }

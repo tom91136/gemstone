@@ -2305,7 +2305,7 @@ TEST_CASE("HIP virtual memory round-trips a mapped allocation", "[hip][memory][v
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const size_t granularity = gemstone::platform::pageSize();
   hipMemAllocationProp prop{};
   prop.type = hipMemAllocationTypePinned;
   prop.location.type = hipMemLocationTypeDevice;
@@ -2366,7 +2366,7 @@ TEST_CASE("HIP copies across the boundary of two adjacent mappings", "[hip][memo
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const size_t granularity = gemstone::platform::pageSize();
   hipMemAllocationProp prop{};
   prop.type = hipMemAllocationTypePinned;
   prop.location.type = hipMemLocationTypeDevice;
@@ -2404,7 +2404,7 @@ TEST_CASE("HIP one virtual handle mapped twice shows the same bytes", "[hip][mem
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const size_t granularity = gemstone::platform::pageSize();
   hipMemAllocationProp prop{};
   prop.type = hipMemAllocationTypePinned;
   prop.location.type = hipMemLocationTypeDevice;
@@ -2443,7 +2443,7 @@ TEST_CASE("HIP refuses partial unmaps and frees of mapped virtual ranges", "[hip
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   REQUIRE((hipInit(0) == hipSuccess));
-  const size_t granularity = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const size_t granularity = gemstone::platform::pageSize();
   hipMemAllocationProp prop{};
   prop.type = hipMemAllocationTypePinned;
   prop.location.type = hipMemLocationTypeDevice;
