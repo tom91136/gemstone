@@ -9,10 +9,32 @@ import scala.jdk.CollectionConverters.*
 class ServerHeapSuite extends munit.FunSuite {
   private val runner      = 15983L << 20
   private val workstation = 123L << 30
+  private val reserved    = CLI.reservedMegabytes(512L)
+
+  test("the reserve follows what the driver JVM holds") {
+    assertEquals(reserved, 512L + CLI.OverheadMegabytes)
+    assert(CLI.reservedMegabytes(2L << 10) > reserved)
+    assert(reserved < 1024L, s"$reserved MB reserved on a runner whose driver JVM held 512 MB")
+    val status = Files.createTempFile("status", ".txt")
+    Files.writeString(status, "Name:\tjava\nVmRSS:\t 524288 kB\n")
+    assertEquals(CLI.residentMegabytes(status), Some(512L))
+    Files.delete(status)
+    assertEquals(CLI.residentMegabytes(status), None)
+  }
+
+  test("the server heap is capped by the peak it measured, not by the case split") {
+    assertEquals(CLI.serverHeapMegabytes(2, runner, reserved), CLI.ServerHeapMegabytes)
+  }
+
+  test("two julia cases fit the memory budget of a CI runner") {
+    val heap   = CLI.serverHeapMegabytes(2, runner, reserved)
+    val budget = CLI.memoryBudgetMegabytes(runner, heap, reserved)
+    assert(2 * 4800 <= budget, s"two 4800 MB cases need 9600 MB of the $budget MB budget")
+  }
 
   test("the server, two cases, and the build fit the memory of a CI runner") {
-    val heap = CLI.serverHeapMegabytes(2, runner)
-    assert(heap + 2 * CLI.CaseMegabytes + CLI.ReservedMegabytes <= (runner >> 20), s"heap $heap MB")
+    val heap = CLI.serverHeapMegabytes(2, runner, reserved)
+    assert(heap + 2 * CLI.CaseMegabytes + reserved <= (runner >> 20), s"heap $heap MB")
   }
 
   test("two oneAPI package-test cases fit the memory budget of a CI runner") {
@@ -30,7 +52,8 @@ class ServerHeapSuite extends munit.FunSuite {
     val measured = Set("julia_tests_oneapi")
     val selected = entries.filter((program, _) => measured.contains(program))
     assertEquals(selected.keySet, measured)
-    val budget = CLI.memoryBudgetMegabytes(runner, CLI.serverHeapMegabytes(2, runner))
+    val heap   = CLI.serverHeapMegabytes(2, runner, reserved)
+    val budget = CLI.memoryBudgetMegabytes(runner, heap, reserved)
     for ((program, megabytes) <- selected)
       assert(
         2 * megabytes <= budget,
@@ -39,51 +62,53 @@ class ServerHeapSuite extends munit.FunSuite {
   }
 
   test("a workstation keeps the heap sized by its concurrent cases") {
-    assertEquals(CLI.serverHeapMegabytes(16, workstation), 28L << 10)
-    assertEquals(CLI.serverHeapMegabytes(2, workstation), 14L << 10)
+    assertEquals(CLI.serverHeapMegabytes(16, workstation, reserved), 28L << 10)
+    assertEquals(CLI.serverHeapMegabytes(2, workstation, reserved), CLI.ServerHeapMegabytes)
   }
 
   test("a small host keeps a usable heap") {
-    assertEquals(CLI.serverHeapMegabytes(2, 8L << 30), CLI.MinimumHeapMegabytes)
+    assertEquals(CLI.serverHeapMegabytes(2, 8L << 30, reserved), CLI.MinimumHeapMegabytes)
   }
 
   test("the case budget is the memory the server heap and the reserve leave") {
-    val heap = CLI.serverHeapMegabytes(2, runner)
-    assertEquals(CLI.memoryBudgetMegabytes(runner, heap), (runner >> 20) - heap - CLI.ReservedMegabytes)
-    assertEquals(CLI.memoryBudgetMegabytes(runner, heap), 2 * CLI.CaseMegabytes)
+    val heap = CLI.serverHeapMegabytes(2, runner, reserved)
+    assertEquals(CLI.memoryBudgetMegabytes(runner, heap, reserved), (runner >> 20) - heap - reserved)
+    val tight = CLI.serverHeapMegabytes(2, runner, 4096L)
+    assertEquals(CLI.memoryBudgetMegabytes(runner, tight, 4096L), 2 * CLI.CaseMegabytes)
   }
 
   test("the case budget stays positive and bounded") {
-    assertEquals(CLI.memoryBudgetMegabytes(8L << 30, CLI.MinimumHeapMegabytes), 1L)
-    assertEquals(CLI.memoryBudgetMegabytes(Long.MaxValue, 28L << 10), Int.MaxValue.toLong)
+    assertEquals(CLI.memoryBudgetMegabytes(8L << 30, 8L << 10, reserved), 1L)
+    assertEquals(CLI.memoryBudgetMegabytes(Long.MaxValue, 28L << 10, reserved), Int.MaxValue.toLong)
   }
 
   test("the device a case sees is capped at the server heap's memory budget") {
-    val heap = CLI.serverHeapMegabytes(2, runner)
+    val heap = CLI.serverHeapMegabytes(2, runner, reserved)
     assertEquals(
-      CLI.emulationSettings(2, 8, runner, heap)(environment.DeviceMemoryBytes).toLong,
+      CLI.emulationSettings(2, 8, runner, heap, reserved)(environment.DeviceMemoryBytes).toLong,
       MemoryBudget.forHeap(heap << 20).limit
     )
   }
 
   test("an -Xmx override of the server options sets the advertised device memory") {
-    val heap = CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xmx4g"))
+    val heap = CLI.effectiveHeapMegabytes(8, 64L << 30, reserved, Vector("-Xmx4g"))
     assertEquals(heap, 4096L)
     assertEquals(
-      CLI.emulationSettings(8, 8, 64L << 30, heap)(environment.DeviceMemoryBytes).toLong,
+      CLI.emulationSettings(8, 8, 64L << 30, heap, reserved)(environment.DeviceMemoryBytes).toLong,
       MemoryBudget.forHeap(4096L << 20).limit
     )
-    assertEquals(CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xms1g", "-Xmx2g", "-Xmx1g")), 1024L)
-    assertEquals(CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xmx1073741824")), 1024L)
+    assertEquals(CLI.effectiveHeapMegabytes(8, 64L << 30, reserved, Vector("-Xms1g", "-Xmx2g", "-Xmx1g")), 1024L)
+    assertEquals(CLI.effectiveHeapMegabytes(8, 64L << 30, reserved, Vector("-Xmx1073741824")), 1024L)
     assertEquals(
-      CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xmx")),
-      CLI.serverHeapMegabytes(8, 64L << 30)
+      CLI.effectiveHeapMegabytes(8, 64L << 30, reserved, Vector("-Xmx")),
+      CLI.serverHeapMegabytes(8, 64L << 30, reserved)
     )
   }
 
   test("the forwarded environment carries the checks and the device memory") {
+    val heap      = CLI.serverHeapMegabytes(2, runner, reserved)
     val forwarded =
-      CLI.emulationSettings(2, 8, runner, CLI.serverHeapMegabytes(2, runner))(
+      CLI.emulationSettings(2, 8, runner, heap, reserved)(
         conformanceEnvironment.ForwardedEnvironmentKeys
       ).split(',').toSet
     assertEquals(forwarded, Set(environment.TraceList, environment.DeviceMemoryBytes, environment.Checks))

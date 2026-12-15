@@ -226,6 +226,7 @@ int main(int argc, char **argv) {
       for (size_t offset = 0; offset < memory.size(); offset += 4096)
         memory[offset] = static_cast<char>(offset);
       std::cout << "allocated " << megabytes << '\n' << std::flush;
+      if (argc > 3) std::this_thread::sleep_for(std::chrono::milliseconds(std::strtoull(argv[3], nullptr, 10)));
     } catch (const std::bad_alloc &) {
       return 3;
     }

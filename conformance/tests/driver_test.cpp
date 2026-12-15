@@ -2220,6 +2220,32 @@ TEST_CASE("a batch runs its cases in one process and records one result and log 
   CHECK(program.invocations()[0] == "--batch");
 }
 
+TEST_CASE("a batch records the sampled peak memory of each case", "[driver][batch]") {
+#ifdef __linux__
+  const auto allocator = std::string("\"") + CONFORMANCE_FIXTURE + "\" --allocate-megabytes";
+  const BatchProgram program(fmt::format(R"(
+case "$1" in
+  --batch)
+    while read -r name; do
+      echo "conformance-case-begin: $name"
+      case "$name" in
+        big*) {} 128 300 >/dev/null ;;
+        small*) {} 24 200 >/dev/null ;;
+      esac
+      echo "conformance-case-end: 0"
+    done < "$2" ;;
+esac
+)",
+                                         allocator, allocator));
+  const auto results = program.run(BatchProgram::cases({"small_one", "big_one", "small_two"}));
+  REQUIRE(results.size() == 3);
+  CHECK(results[0].memoryMegabytes >= 24);
+  CHECK(results[1].memoryMegabytes >= 128);
+  CHECK(results[2].memoryMegabytes >= 24);
+  CHECK(results[0].memoryMegabytes < 100);
+#endif
+}
+
 TEST_CASE("a crashed batch reruns the cases it did not finish one per process", "[driver][batch]") {
   const BatchProgram program(BatchBody);
   const auto results = program.run(BatchProgram::cases({"pass_one", "crash_two", "pass_three"}));

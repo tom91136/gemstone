@@ -218,6 +218,20 @@ bool processAlive(const ProcessEntry &process) {
   const auto identity = processIdentity(process.pid);
   return identity && identity->first == process.start;
 }
+
+uint64_t residentKilobytes(int32_t pid) {
+  std::ifstream statm("/proc/" + std::to_string(pid) + "/statm");
+  uint64_t pages = 0, resident = 0;
+  if (!(statm >> pages >> resident)) return 0;
+  return resident * static_cast<uint64_t>(::sysconf(_SC_PAGESIZE)) >> 10;
+}
+
+uint64_t processGroupResidentKilobytes(int32_t leader) {
+  uint64_t total = 0;
+  for (const auto &entry : processGroup(leader).entries)
+    total += residentKilobytes(entry.pid);
+  return total;
+}
 #endif
 
 #ifdef __linux__
@@ -370,7 +384,8 @@ bool Interruption::takeStoppedProcess() { return std::exchange(processStopped, f
 
 ProcessResult runProcess(const std::vector<std::string> &command, const std::filesystem::path &directory,
                          const std::map<std::string, std::string> &environment, std::chrono::milliseconds timeout,
-                         const std::string &prefix, bool captureOutput, std::ostream *outputLog, const LineWatcher &watcher) {
+                         const std::string &prefix, bool captureOutput, std::ostream *outputLog, const LineWatcher &watcher,
+                         CaseMemory *memory) {
   if (command.empty() || timeout.count() <= 0 || timeout.count() > INT32_MAX)
     throw std::invalid_argument("invalid process command or timeout");
   const Interruption interruption;
@@ -392,7 +407,11 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
   const auto completed = [&](int32_t status, bool timedOut = false) {
     if (stdoutSink.overflow || stderrSink.overflow)
       throw std::runtime_error("process output exceeded the 128 MiB capture limit: " + command.front());
-    return ProcessResult{.status = status, .output = std::move(output), .error = std::move(errorOutput), .timedOut = timedOut};
+    return ProcessResult{.status = status,
+                         .output = std::move(output),
+                         .error = std::move(errorOutput),
+                         .timedOut = timedOut,
+                         .peakMemoryKilobytes = memory ? memory->overallMegabytes() << 10 : 0};
   };
 
   const auto timedOut = [&] {
@@ -444,12 +463,18 @@ ProcessResult runProcess(const std::vector<std::string> &command, const std::fil
     }
     const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
     consume(static_cast<int>(std::min<int64_t>(remaining, 100)));
+#ifdef __linux__
+    if (memory) memory->sample(processGroupResidentKilobytes(child.id()) << 10);
+#endif
   }
   if (expired && !Interruption::stopRequested() && captureTimeoutStacks(child.id(), stackToolName, outputLog, prefix) > 0) {
     const auto until = std::chrono::steady_clock::now() + JuliaBacktraceGrace;
     while ((open[0] || open[1]) && !Interruption::stopRequested() && std::chrono::steady_clock::now() < until) {
       const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(until - std::chrono::steady_clock::now()).count();
       consume(static_cast<int>(std::min<int64_t>(remaining, 100)));
+#ifdef __linux__
+      if (memory) memory->sample(processGroupResidentKilobytes(child.id()) << 10);
+#endif
     }
   }
   stdoutSink.finish();

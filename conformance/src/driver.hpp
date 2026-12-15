@@ -7,6 +7,7 @@
 #include <functional>
 #include <iosfwd>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -142,10 +143,26 @@ struct TargetExecution {
   ExecutionConfig config;
   std::vector<ScheduledCase> tests;
 };
+class CaseMemory {
+public:
+  void begin(std::string_view identity);
+  void end();
+  void sample(uint64_t bytes);
+  [[nodiscard]] uint64_t peakMegabytes(std::string_view identity) const;
+  [[nodiscard]] uint64_t overallMegabytes() const;
+
+private:
+  mutable std::mutex guard;
+  std::string current;
+  uint64_t currentPeak = 0;
+  uint64_t overallPeak = 0;
+  std::map<std::string, uint64_t> peaks;
+};
 struct ProcessResult {
   int32_t status;
   std::string output, error;
   bool timedOut = false;
+  uint64_t peakMemoryKilobytes = 0;
 };
 struct CaseResult {
   int32_t status = 0;
@@ -154,6 +171,7 @@ struct CaseResult {
   // HeCBench-only outcome derived from the run's output.
   std::string classification;
   std::chrono::duration<double> elapsed{};
+  uint64_t memoryMegabytes = 0;
   bool notRun = false;
   std::optional<std::string> expectedFailure = std::nullopt;
   std::optional<std::string> expectedFailureProblem = std::nullopt;
@@ -235,7 +253,7 @@ std::vector<CaseReport> runCases(const std::vector<TargetExecution> &targets, ui
 ProcessResult runProcess(const std::vector<std::string> &command, const std::filesystem::path &directory,
                          const std::map<std::string, std::string> &environment, std::chrono::milliseconds timeout,
                          const std::string &prefix = {}, bool captureOutput = false, std::ostream *outputLog = nullptr,
-                         const LineWatcher &watcher = {});
+                         const LineWatcher &watcher = {}, CaseMemory *memory = nullptr);
 CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test);
 void executeBatch(const ExecutionConfig &config, std::span<const ScheduledCase> tests, const CaseSink &sink);
 int32_t run(RunOptions configuration);

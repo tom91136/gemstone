@@ -257,6 +257,17 @@ TEST_CASE("the process layer limits the memory of the tree", "[process]") {
 #endif
 }
 
+TEST_CASE("the process layer samples the peak memory of the tree", "[process]") {
+#ifdef __linux__
+  conformance::driver::CaseMemory memory;
+  const auto result = conformance::driver::runProcess({Fixture.string(), "--allocate-megabytes", "128", "200"}, Fixture.parent_path(),
+                                                      environment(), 60s, {}, true, nullptr, {}, &memory);
+  CHECK(result.status == 0);
+  CHECK(result.peakMemoryKilobytes >= 128 * 1024);
+  CHECK(memory.overallMegabytes() >= 128);
+#endif
+}
+
 TEST_CASE("an interruption scope forwards signals while it lives", "[process]") {
   static std::atomic<int32_t> received{0};
   {

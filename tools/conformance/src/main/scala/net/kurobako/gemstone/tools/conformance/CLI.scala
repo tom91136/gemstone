@@ -50,23 +50,36 @@ object CLI {
   private val RetainedRecordings = 5
   private val UnsafeAccess       = "--sun-misc-unsafe-memory-access=allow"
 
-  // the process tree of one ordinary case, and what the build JVM (about 3 GB), the server's own overhead, and the OS
-  // need beside the server heap; cases that need more say so in the artifact manifest
   private[conformance] val CaseMegabytes        = 3584L
-  private[conformance] val ReservedMegabytes    = 4096L
+  private[conformance] val ServerHeapMegabytes  = 5120L
+  private[conformance] val OverheadMegabytes    = 256L
   private[conformance] val MinimumHeapMegabytes = 4096L
 
-  private[conformance] def serverHeapMegabytes(jobs: Int, memory: Long): Long = {
-    val sized     = math.max(8L, math.min(28L, 2L + jobs.toLong * 6L)) << 10
-    val available = (memory >> 20) - jobs.toLong * CaseMegabytes - ReservedMegabytes
+  private[conformance] def residentMegabytes(status: Path): Option[Long] =
+    if (!Files.isRegularFile(status)) None
+    else
+      Files.readAllLines(status).asScala.collectFirst {
+        case line if line.startsWith("VmRSS:") => line.split("\\s+")(1).toLong / 1024
+      }
+
+  private[conformance] def reservedMegabytes(resident: Long): Long = resident + OverheadMegabytes
+
+  private[conformance] def serverHeapMegabytes(jobs: Int, memory: Long, reserved: Long): Long = {
+    val sized     = math.max(ServerHeapMegabytes, math.min(28L << 10, jobs.toLong * ServerHeapMegabytes / 2))
+    val available = (memory >> 20) - jobs.toLong * CaseMegabytes - reserved
     math.max(MinimumHeapMegabytes, math.min(sized, available))
   }
 
-  private[conformance] def effectiveHeapMegabytes(jobs: Int, memory: Long, options: Vector[String]): Long =
+  private[conformance] def effectiveHeapMegabytes(
+      jobs: Int,
+      memory: Long,
+      reserved: Long,
+      options: Vector[String]
+  ): Long =
     options.reverseIterator
       .collectFirst { case option if option.startsWith("-Xmx") => heapOptionMegabytes(option.drop(4)) }
       .flatten
-      .getOrElse(serverHeapMegabytes(jobs, memory))
+      .getOrElse(serverHeapMegabytes(jobs, memory, reserved))
 
   private def heapOptionMegabytes(value: String): Option[Long] = {
     val (digits, scale) = value.lastOption match {
@@ -80,8 +93,8 @@ object CLI {
   }
 
   /** What the running cases may add up to: the memory left beside the server heap and the reserve. */
-  private[conformance] def memoryBudgetMegabytes(memory: Long, heap: Long): Long =
-    math.max(1L, math.min(Int.MaxValue.toLong, (memory >> 20) - heap - ReservedMegabytes))
+  private[conformance] def memoryBudgetMegabytes(memory: Long, heap: Long, reserved: Long): Long =
+    math.max(1L, math.min(Int.MaxValue.toLong, (memory >> 20) - heap - reserved))
 
   private def path(name: String, help: String): Opts[Path] = Opts.option[String](name, help).map(Path.of(_))
 
@@ -284,7 +297,8 @@ object CLI {
       jobs: Int,
       processors: Int,
       memory: Long,
-      heapMegabytes: Long
+      heapMegabytes: Long,
+      reserved: Long
   ): Map[String, String] = {
     val workers = positive(environment.ExecutionThreadCount, math.max(1, math.min(64, processors / 2)))
     Map(
@@ -300,7 +314,7 @@ object CLI {
       environment.ExecutionMaxInstructionCount             -> MaxInstructions
     ).map((key, default) => key -> sys.env.getOrElse(key, default)) ++ Map(
       conformanceEnvironment.JobCount                 -> s"$jobs",
-      conformanceEnvironment.MemoryBudgetMegabytes    -> s"${memoryBudgetMegabytes(memory, heapMegabytes)}",
+      conformanceEnvironment.MemoryBudgetMegabytes    -> s"${memoryBudgetMegabytes(memory, heapMegabytes, reserved)}",
       environment.DeviceMemoryBytes                   -> s"${MemoryBudget.forHeap(heapMegabytes << 20).limit}",
       environment.ExecutionThreadCount                -> s"$workers",
       conformanceEnvironment.ForwardedEnvironmentKeys ->
@@ -347,9 +361,15 @@ object CLI {
       case system: OperatingSystemMXBean => system.getTotalMemorySize
       case _                             => Long.MaxValue
     }
-    val heapMegabytes = effectiveHeapMegabytes(jobs, memory, emulation.server.javaOptions)
+    val committed = {
+      val bean = ManagementFactory.getMemoryMXBean
+      bean.getHeapMemoryUsage.getCommitted + bean.getNonHeapMemoryUsage.getCommitted
+    }
+    val resident      = residentMegabytes(Path.of("/proc/self/status")).getOrElse(committed >> 20)
+    val reserved      = reservedMegabytes(resident)
+    val heapMegabytes = effectiveHeapMegabytes(jobs, memory, reserved, emulation.server.javaOptions)
     val heap          = s"-Xmx${heapMegabytes}m"
-    val settings      = emulationSettings(jobs, processors, memory, heapMegabytes) +
+    val settings      = emulationSettings(jobs, processors, memory, heapMegabytes, reserved) +
       (environment.NativeDir -> s"${emulation.server.native.toAbsolutePath}")
     def execute(settings: Map[String, String], output: Path): Int = {
       val suite = emulation.suite.copy(output = output)
@@ -383,7 +403,7 @@ object CLI {
       val listen       =
         emulation.server.listen.getOrElse(s"unix://${session.resolve("rpc.sock").toUri.getRawPath}")
       val script = session.resolve("launcher.sh")
-      Console.println(s"Conformance server: $jobs concurrent case(s), $heap")
+      Console.println(s"Conformance server: $jobs concurrent case(s), $heap, ${reserved}m reserved")
       recording.foreach(file => Console.println(s"Conformance JFR recording: $file"))
       val process = Process(
         gemstone(serverJvm, "serve", "--listen", listen, "--endpoint-file", s"$endpointFile"),

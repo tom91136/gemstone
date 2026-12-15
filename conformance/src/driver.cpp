@@ -1078,8 +1078,9 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
   std::ofstream output(outputPath, std::ios::binary);
   output.exceptions(std::ios::failbit | std::ios::badbit);
   // Save both streams as they arrive, including output preceding a timeout or crash.
+  CaseMemory memory;
   const auto process = runProcess(launched(config.launcher, std::move(arguments)), workingDirectory, environment,
-                                  std::chrono::seconds(test.timeoutSeconds), "[" + test.identity + "] ", false, &output);
+                                  std::chrono::seconds(test.timeoutSeconds), "[" + test.identity + "] ", false, &output, {}, &memory);
   auto status = process.status;
   std::string record;
   std::string reason;
@@ -1100,7 +1101,34 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
     }
   }
   output.close();
-  return concludeCase(test, selected->get().format, status, process.timedOut, std::move(reason), std::move(record), outputPath);
+  auto result = concludeCase(test, selected->get().format, status, process.timedOut, std::move(reason), std::move(record), outputPath);
+  result.memoryMegabytes = memory.overallMegabytes();
+  return result;
+}
+void CaseMemory::begin(std::string_view identity) {
+  const std::scoped_lock lock(guard);
+  current = identity;
+  currentPeak = 0;
+}
+void CaseMemory::end() {
+  const std::scoped_lock lock(guard);
+  if (!current.empty()) peaks[current] = std::max(peaks[current], currentPeak);
+  current.clear();
+  currentPeak = 0;
+}
+void CaseMemory::sample(uint64_t bytes) {
+  const std::scoped_lock lock(guard);
+  overallPeak = std::max(overallPeak, bytes);
+  if (!current.empty()) currentPeak = std::max(currentPeak, bytes);
+}
+uint64_t CaseMemory::peakMegabytes(std::string_view identity) const {
+  const std::scoped_lock lock(guard);
+  const auto found = peaks.find(std::string(identity));
+  return found == peaks.end() ? 0 : found->second >> 20;
+}
+uint64_t CaseMemory::overallMegabytes() const {
+  const std::scoped_lock lock(guard);
+  return overallPeak >> 20;
 }
 namespace {
 enum class CaseCategory { Passed, Skipped, NotRun, ExpectedFailure, Failed };
@@ -1175,11 +1203,16 @@ void writeJunit(const fs::path &path, const std::vector<CaseReport> &reports) {
       file << fmt::format(">\n    <skipped message=\"not run: {}\"/>\n  </testcase>\n", xmlEscaped(result.message));
       continue;
     }
-    if (category == CaseCategory::Passed) {
+    const auto memory =
+        result.memoryMegabytes != 0
+            ? fmt::format(R"(<properties><property name="peak-memory-megabytes" value="{}"/></properties>)", result.memoryMegabytes)
+            : std::string{};
+    if (category == CaseCategory::Passed && memory.empty()) {
       file << "/>\n";
       continue;
     }
     file << ">\n    ";
+    if (!memory.empty()) file << memory << "\n    ";
     switch (category) {
       case CaseCategory::ExpectedFailure:
         if (result.expectedFailure)
@@ -1277,7 +1310,7 @@ struct Concluded {
 // Runs the open cases in one process and returns the case in flight when the process ended without concluding it.
 static std::optional<size_t> runBatchRound(const ExecutionConfig &config, std::span<const ScheduledCase> tests,
                                            const std::vector<size_t> &open, const fs::path &program, std::vector<bool> &finished,
-                                           const CaseSink &sink) {
+                                           const CaseSink &sink, CaseMemory &memory) {
   const auto &first = tests[open.front()];
   const auto report = fs::path(config.reportDirectory) / first.program / fmt::to_string(first.index);
   fs::create_directories(report);
@@ -1315,6 +1348,7 @@ static std::optional<size_t> runBatchRound(const ExecutionConfig &config, std::s
     std::ofstream(outputPath, std::ios::binary | std::ios::trunc) << concluded.text;
     auto result = concludeCase(test, "cases", concluded.status, timedOut, {}, {}, outputPath);
     result.elapsed = concluded.elapsed;
+    result.memoryMegabytes = memory.peakMegabytes(test.identity);
     sink(concluded.position, std::move(result));
   };
   const auto conclude = [&](size_t position, int32_t status, bool timedOut, bool settled = true) {
@@ -1333,11 +1367,13 @@ static std::optional<size_t> runBatchRound(const ExecutionConfig &config, std::s
     if (line.starts_with(BatchBeginMarker)) {
       if (const auto found = positions.find(line.substr(BatchBeginMarker.size())); found != positions.end() && !finished[found->second]) {
         current = found->second;
+        memory.begin(tests[found->second].identity);
         text.clear();
         epilogue.clear();
         return std::chrono::seconds(tests[found->second].timeoutSeconds);
       }
     } else if (current && line.starts_with(BatchEndMarker)) {
+      memory.end();
       const auto digits = line.substr(BatchEndMarker.size());
       int32_t status = 0;
       if (digits == BatchProvisionalEnd) {
@@ -1354,8 +1390,10 @@ static std::optional<size_t> runBatchRound(const ExecutionConfig &config, std::s
     return std::nullopt;
   };
   std::ofstream log(report / "batch.log", std::ios::binary | std::ios::trunc);
-  const auto process = runProcess(launched(config.launcher, {program.string(), "--batch", casesPath.string()}), workingDirectory,
-                                  environment, std::chrono::seconds(longest), "[" + first.program + " batch] ", false, &log, watch);
+  const auto process =
+      runProcess(launched(config.launcher, {program.string(), "--batch", casesPath.string()}), workingDirectory, environment,
+                 std::chrono::seconds(longest), "[" + first.program + " batch] ", false, &log, watch, &memory);
+  memory.end();
   if (Interruption::takeStoppedProcess()) current.reset();
   else if (process.timedOut && current) conclude(*current, process.status, true);
   std::map<std::string_view, int32_t> statuses;
@@ -1408,10 +1446,11 @@ void executeBatch(const ExecutionConfig &config, std::span<const ScheduledCase> 
                                                            return candidate.name == tests[pending.front()].program;
                                                          });
   std::vector<bool> finished(tests.size(), false);
+  CaseMemory memory;
   const auto open = [&] { return pending ^ filter([&](size_t position) { return !finished[position]; }); };
   while (selected && selected->get().format == "cases" && open().size() >= 2 && !Interruption::stopRequested()) {
     const auto before = open().size();
-    const auto inFlight = runBatchRound(config, tests, open(), selected->get().path, finished, sink);
+    const auto inFlight = runBatchRound(config, tests, open(), selected->get().path, finished, sink, memory);
     if (inFlight && !Interruption::stopRequested()) {
       alone(*inFlight);
       finished[*inFlight] = true;
