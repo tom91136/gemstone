@@ -23,6 +23,8 @@ set(conformance_cuda_13_3_architectures sm_75 sm_80 sm_86 sm_87 sm_89 sm_90 sm_1
   sm_90a sm_100a sm_100f sm_103a sm_103f sm_120a sm_120f)
 set(conformance_cuda_11_8_image
   "docker.io/nvidia/cuda@sha256:94fd755736cb58979173d491504f0b573247b1745250249415b07fefc738e41f")
+set(conformance_cuda_11_8_image_ppc64le
+  "docker.io/nvidia/cuda@sha256:292b797971ae7677000abdd0304a57f0b55285a963f94cea614baa0618bd34c2")
 set(conformance_cuda_13_3_image_x86_64
   "docker.io/nvidia/cuda@sha256:a535b42e387b5ea69f3be73e14e79eb979913b622bc61b21c8000830b4965ea4")
 set(conformance_cuda_13_3_image_aarch64
@@ -31,6 +33,9 @@ set(conformance_cuda_13_3_image_aarch64
 function(conformance_cuda_image version output)
   if(version STREQUAL "11.8")
     set(image "${conformance_cuda_11_8_image}")
+    if(conformance_cuda_11_8_image_${conformance_native_architecture})
+      set(image "${conformance_cuda_11_8_image_${conformance_native_architecture}}")
+    endif()
   elseif(version STREQUAL "13.3")
     set(image "${conformance_cuda_13_3_image_${conformance_native_architecture}}")
   else()

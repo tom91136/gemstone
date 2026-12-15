@@ -137,7 +137,8 @@ foreach(argument IN ITEMS "RHEL_TRIPLE=aarch64-redhat-linux" "GNU_TRIPLE=aarch64
   endif()
 endforeach()
 foreach(argument IN ITEMS "TARGET_ARCH=ppc64le" "RHEL_TRIPLE=ppc64le-redhat-linux" "GNU_TRIPLE=powerpc64le-linux-gnu"
-    "CUDA_TARGET_TRIPLE=ppc64le-linux" "CUDA_REPOSITORY_ARCH=ppc64le")
+    "CUDA_TARGET_TRIPLE=ppc64le-linux" "CUDA_REPOSITORY_ARCH=ppc64le"
+    "CUDA_IMAGE=docker.io/nvidia/cuda@sha256:292b7979")
   if(NOT ppc64le_definition MATCHES "argument=${argument}")
     fail("ppc64le CUDA stage does not pass ${argument}: ${ppc64le_definition}")
   endif()

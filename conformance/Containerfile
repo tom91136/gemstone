@@ -69,15 +69,21 @@ ARG TARGET_ARCH
 ARG CMAKE_VERSION
 ARG CMAKE_LINUX_X86_64_SHA256
 ARG CMAKE_LINUX_AARCH64_SHA256
-RUN case "${TARGET_ARCH}" in \
-      aarch64) archive="cmake-${CMAKE_VERSION}-linux-aarch64.tar.gz"; sha="${CMAKE_LINUX_AARCH64_SHA256}" ;; \
-      *) archive="cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"; sha="${CMAKE_LINUX_X86_64_SHA256}" ;; \
-    esac \
-    && curl -fsSLO "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/${archive}" \
-    && echo "${sha}  ${archive}" | sha256sum --check --strict \
-    && mkdir -p /opt/cmake \
-    && tar -xzf "${archive}" --strip-components=1 -C /opt/cmake \
-    && rm "${archive}"
+RUN if [ "${TARGET_ARCH}" = ppc64le ]; then \
+      apt-install cmake \
+      && mkdir -p /opt/cmake/bin \
+      && ln -s "$(command -v cmake)" /opt/cmake/bin/cmake; \
+    else \
+      case "${TARGET_ARCH}" in \
+        aarch64) archive="cmake-${CMAKE_VERSION}-linux-aarch64.tar.gz"; sha="${CMAKE_LINUX_AARCH64_SHA256}" ;; \
+        *) archive="cmake-${CMAKE_VERSION}-linux-x86_64.tar.gz"; sha="${CMAKE_LINUX_X86_64_SHA256}" ;; \
+      esac \
+      && curl -fsSLO "https://github.com/Kitware/CMake/releases/download/v${CMAKE_VERSION}/${archive}" \
+      && echo "${sha}  ${archive}" | sha256sum --check --strict \
+      && mkdir -p /opt/cmake \
+      && tar -xzf "${archive}" --strip-components=1 -C /opt/cmake \
+      && rm "${archive}"; \
+    fi
 
 # The release archive is the pinned upstream build and runs on every base distribution here, where apt.llvm.org
 # drops out often enough to fail whole runs. Its tools land where the distribution packages would put them.
@@ -559,14 +565,18 @@ COPY --from=network-config /etc/apt/apt.conf.d/80-retries /etc/apt/apt.conf.d/80
 COPY --from=network-config /usr/local/bin/apt-install /usr/local/bin/apt-install
 COPY --from=network-config /root/.curlrc /root/.curlrc
 ENV CURL_HOME=/root
-RUN apt-install \
-       binutils build-essential ca-certificates curl ninja-build patchelf xz-utils \
-       cuda-nvcc-${CUDA_PACKAGE_VERSION} cuda-nvdisasm-${CUDA_PACKAGE_VERSION} cuda-cudart-dev-${CUDA_PACKAGE_VERSION} \
-       cuda-cccl-${CUDA_PACKAGE_VERSION} cuda-profiler-api-${CUDA_PACKAGE_VERSION} cuda-nvrtc-dev-${CUDA_PACKAGE_VERSION} \
-       libcublas-dev-${CUDA_PACKAGE_VERSION} libcufft-dev-${CUDA_PACKAGE_VERSION} libcurand-dev-${CUDA_PACKAGE_VERSION} \
-       libcusparse-dev-${CUDA_PACKAGE_VERSION} libcusolver-dev-${CUDA_PACKAGE_VERSION}
+RUN if command -v apt-get >/dev/null; then \
+      apt-install \
+        binutils build-essential ca-certificates curl ninja-build patchelf xz-utils \
+        cuda-nvcc-${CUDA_PACKAGE_VERSION} cuda-nvdisasm-${CUDA_PACKAGE_VERSION} cuda-cudart-dev-${CUDA_PACKAGE_VERSION} \
+        cuda-cccl-${CUDA_PACKAGE_VERSION} cuda-profiler-api-${CUDA_PACKAGE_VERSION} cuda-nvrtc-dev-${CUDA_PACKAGE_VERSION} \
+        libcublas-dev-${CUDA_PACKAGE_VERSION} libcufft-dev-${CUDA_PACKAGE_VERSION} libcurand-dev-${CUDA_PACKAGE_VERSION} \
+        libcusparse-dev-${CUDA_PACKAGE_VERSION} libcusolver-dev-${CUDA_PACKAGE_VERSION}; \
+    else \
+      dnf install -y binutils gcc gcc-c++ make curl xz patch ninja-build; \
+    fi
 # cuSPARSE and cuSOLVER link nvJitLink from CUDA 12 onwards
-RUN case "${CUDA_PACKAGE_VERSION}" in 11-*) ;; *) apt-install libnvjitlink-dev-${CUDA_PACKAGE_VERSION} ;; esac
+RUN case "${CUDA_PACKAGE_VERSION}" in 11-*) ;; *) if command -v apt-get >/dev/null; then apt-install libnvjitlink-dev-${CUDA_PACKAGE_VERSION}; else dnf install -y libnvjitlink-devel-${CUDA_PACKAGE_VERSION}; fi ;; esac
 # The conformance host harness needs C++23, while nvcc 11.8 needs GCC <= 11.
 # Keep the pinned SDK and use separate compilers for host and device sources.
 FROM ubuntu-build-base AS toolchain-cuda
