@@ -44,6 +44,7 @@
 
 #include "conformance/device.hpp"
 #include "conformance/environment_keys.hpp"
+#include "conformance/platform.hpp"
 
 #include "device_selector.hpp"
 #include "environment.hpp"
@@ -97,10 +98,7 @@ fs::path fixtureArtifact(const fs::path &directory) {
 }
 bool exited(int32_t pid) {
   for (size_t attempt = 0; attempt < 50; ++attempt) {
-    if (kill(pid, 0) != 0) return true;
-    const auto status = read(fs::path("/proc") / fmt::to_string(pid) / "stat");
-    const auto end = status.rfind(')');
-    if (end != std::string::npos && status.substr(end + 2, 1) == "Z") return true;
+    if (!conformance::process::processAlive(pid)) return true;
     std::this_thread::sleep_for(20ms);
   }
   return false;

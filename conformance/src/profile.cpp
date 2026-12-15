@@ -12,7 +12,15 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
+#ifndef _WIN32
+  #include <unistd.h>
+#endif
+#ifdef _WIN32
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #include <windows.h>
+#endif
 
 #include "cuda_architecture.hpp"
 #include <aspartame/all.hpp>
@@ -153,7 +161,12 @@ std::string localHostname() {
     hostname = configured;
   } else {
     std::array<char, 256> result{};
+#ifdef _WIN32
+    DWORD size = static_cast<DWORD>(result.size());
+    if (!GetComputerNameA(result.data(), &size)) throw std::runtime_error("cannot determine the local hostname");
+#else
     if (gethostname(result.data(), result.size()) != 0) throw std::runtime_error("cannot determine the local hostname");
+#endif
     result.back() = '\0';
     hostname = result.data();
   }

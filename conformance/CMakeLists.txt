@@ -9,6 +9,10 @@ endif()
 
 include(CTest)
 
+if(WIN32)
+  add_compile_options("$<$<COMPILE_LANGUAGE:CXX>:SHELL:-include cstdlib>")
+endif()
+
 include(cmake/DependencyCache.cmake)
 include(cmake/SourceStaging.cmake)
 include(cmake/SystemIncludes.cmake)
@@ -241,6 +245,11 @@ install(FILES "${aspartame_SOURCE_DIR}/LICENSE"
 if(NOT CONFORMANCE_BACKEND OR BUILD_TESTING)
   FetchContent_MakeAvailable(fire)
   add_library(conformance_driver STATIC src/driver.cpp src/profile.cpp src/environment.cpp src/process.cpp)
+  if(WIN32)
+    target_sources(conformance_driver PRIVATE src/process_windows.cpp)
+  else()
+    target_sources(conformance_driver PRIVATE src/process_posix.cpp)
+  endif()
   conformance_project_target(conformance_driver)
   target_include_directories(conformance_driver PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include" PRIVATE src)
   target_link_libraries(conformance_driver PUBLIC glaze::glaze magic_enum::magic_enum Aspartame::Aspartame fmt::fmt-header-only)
@@ -355,9 +364,12 @@ if(BUILD_TESTING)
   target_include_directories(conformance_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
   add_executable(conformance_unit_tests
     tests/cuda_image_test.cpp
-    tests/driver_test.cpp
+    tests/process_test.cpp
     tests/profile_test.cpp
     tests/reference_test.cpp)
+  if(NOT WIN32)
+    target_sources(conformance_unit_tests PRIVATE tests/driver_test.cpp)
+  endif()
   conformance_project_target(conformance_unit_tests)
   target_include_directories(conformance_unit_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include" "${CMAKE_CURRENT_SOURCE_DIR}/src")
@@ -664,14 +676,28 @@ install(CODE "
 
 if(TARGET conformance_unit_tests)
   include("${catch2_SOURCE_DIR}/extras/Catch.cmake")
-  catch_discover_tests(conformance_unit_tests
-    TEST_PREFIX "unit/"
-    PROPERTIES LABELS unit)
-  add_custom_target(conformance-unit-tests
-    COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${CMAKE_BINARY_DIR}"
-      --output-on-failure --label-regex unit
-    DEPENDS conformance_unit_tests
-    USES_TERMINAL VERBATIM)
+  if(NOT CMAKE_CROSSCOMPILING)
+    catch_discover_tests(conformance_unit_tests
+      TEST_PREFIX "unit/"
+      PROPERTIES LABELS unit)
+    add_custom_target(conformance-unit-tests
+      COMMAND "${CMAKE_CTEST_COMMAND}" --test-dir "${CMAKE_BINARY_DIR}"
+        --output-on-failure --label-regex unit
+      DEPENDS conformance_unit_tests
+      USES_TERMINAL VERBATIM)
+  elseif(CMAKE_CROSSCOMPILING_EMULATOR)
+    add_custom_target(conformance-unit-tests
+      COMMAND "${CMAKE_CROSSCOMPILING_EMULATOR}" $<TARGET_FILE:conformance_unit_tests>
+      DEPENDS conformance_unit_tests
+      USES_TERMINAL VERBATIM)
+  else()
+    add_custom_target(conformance-unit-tests
+      COMMAND "${CMAKE_COMMAND}" -E echo
+        "conformance_unit_tests is cross-compiled for ${CMAKE_SYSTEM_NAME} and cannot run on this host; set CMAKE_CROSSCOMPILING_EMULATOR to run it under an emulator"
+      COMMAND "${CMAKE_COMMAND}" -E chdir "${CMAKE_BINARY_DIR}" "$<TARGET_FILE:conformance_unit_tests>"
+      DEPENDS conformance_unit_tests
+      USES_TERMINAL VERBATIM)
+  endif()
 endif()
 
 if(CONFORMANCE_COMPILER STREQUAL "gcc")

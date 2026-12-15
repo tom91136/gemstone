@@ -1,18 +1,30 @@
 #include <chrono>
 #include <csignal>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
-#include <unistd.h>
+#ifndef _WIN32
+  #include <unistd.h>
+#endif
 
 #ifdef __linux__
   #include <linux/prctl.h>
   #include <sys/prctl.h>
+#endif
+
+#ifdef _WIN32
+  #ifndef NOMINMAX
+    #define NOMINMAX
+  #endif
+  #include <windows.h>
 #endif
 
 #include <catch2/catch_session.hpp>
@@ -22,12 +34,64 @@
 
 namespace {
 std::string executableName;
+
+int32_t processId() {
+#ifdef _WIN32
+  return static_cast<int32_t>(GetCurrentProcessId());
+#else
+  return static_cast<int32_t>(::getpid());
+#endif
 }
 
-extern "C" [[gnu::noinline]] void stackProbe() {
+int32_t parentId() {
+#ifdef _WIN32
+  return 0;
+#else
+  return static_cast<int32_t>(::getppid());
+#endif
+}
+
+[[noreturn]] void pauseForever() {
+#ifdef _WIN32
+  for (;;)
+    Sleep(1000);
+#else
   for (;;)
     pause();
+#endif
 }
+
+void ignoreTermination() {
+  std::signal(SIGTERM, SIG_IGN);
+#ifdef _WIN32
+  SetConsoleCtrlHandler([](DWORD) -> BOOL { return TRUE; }, TRUE);
+#endif
+}
+
+int32_t spawnIgnoringChild() {
+#ifdef _WIN32
+  char buffer[MAX_PATH] = {};
+  GetModuleFileNameA(nullptr, buffer, MAX_PATH);
+  std::string line = "\"" + std::string(buffer) + "\" --ignore-termination";
+  STARTUPINFOA startup{};
+  startup.cb = sizeof(startup);
+  PROCESS_INFORMATION process{};
+  if (!CreateProcessA(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process)) return -1;
+  CloseHandle(process.hThread);
+  CloseHandle(process.hProcess);
+  return static_cast<int32_t>(process.dwProcessId);
+#else
+  const auto child = fork();
+  if (child == 0) {
+    ignoreTermination();
+    pauseForever();
+  }
+  return static_cast<int32_t>(child);
+#endif
+}
+} // namespace
+
+extern "C" [[gnu::noinline]] void stackProbe() { pauseForever(); }
 
 TEST_CASE("a comma, bracket[quoted] star* backslash\\ semi; quote\" unicode-π", "[fixture][pass]") {
   if (const auto *report = std::getenv(conformance::environment::ReportDir)) {
@@ -60,17 +124,13 @@ TEST_CASE("noisy failure", "[noisy]") {
 }
 
 TEST_CASE("hung case", "[hang]") {
-  const auto child = fork();
-  if (child == 0) {
-    std::signal(SIGTERM, SIG_IGN);
-    stackProbe();
-  }
+  const auto child = spawnIgnoringChild();
   REQUIRE(child > 0);
-  std::signal(SIGTERM, SIG_IGN);
+  ignoreTermination();
   const auto *report = std::getenv(conformance::environment::ReportDir);
   REQUIRE(report);
   const auto pids = std::filesystem::path(report) / "hang.pids";
-  std::ofstream(pids.string() + ".partial") << getppid() << ' ' << getpid() << ' ' << child;
+  std::ofstream(pids.string() + ".partial") << parentId() << ' ' << processId() << ' ' << child;
   std::filesystem::rename(pids.string() + ".partial", pids);
   stackProbe();
 }
@@ -93,42 +153,87 @@ int main(int argc, char **argv) {
     std::cout << "TEST: dEQP-VK.last.case\n";
     return 0;
   }
+  if (argc > 1 && std::string_view(argv[1]) == "--ignore-termination") {
+    ignoreTermination();
+    pauseForever();
+  }
   if (argc > 1 && std::string_view(argv[1]) == "--julia-like") {
-#ifdef __linux__
+#ifndef _WIN32
+  #ifdef __linux__
     ::prctl(PR_SET_NAME, "julia", 0, 0, 0);
-#endif
+  #endif
     std::signal(SIGQUIT, [](int) {
       constexpr std::string_view message = "julia task backtrace marker\n";
       (void)!::write(2, message.data(), message.size());
       ::_exit(0);
     });
-    for (;;)
-      pause();
+    pauseForever();
+#else
+    return 2;
+#endif
   }
   if (argc > 1 && std::string_view(argv[1]) == "--julia-stubborn") {
-#ifdef __linux__
+#ifndef _WIN32
+  #ifdef __linux__
     ::prctl(PR_SET_NAME, "julia", 0, 0, 0);
-#endif
+  #endif
     std::signal(SIGQUIT, SIG_IGN);
-    for (;;)
-      pause();
+    pauseForever();
+#else
+    return 2;
+#endif
   }
   if (argc > 1 && std::string_view(argv[1]) == "--process-tree") {
-    std::signal(SIGTERM, SIG_IGN);
-    const auto child = fork();
-    if (child == 0) {
-      std::signal(SIGTERM, SIG_IGN);
-      for (;;)
-        pause();
-    }
+    ignoreTermination();
+    const auto child = spawnIgnoringChild();
     if (child < 0) return 2;
     std::cout << child << '\n' << std::flush;
-    for (;;)
-      pause();
+    pauseForever();
+  }
+  if (argc > 2 && std::string_view(argv[1]) == "--exit-with") return static_cast<int>(std::strtol(argv[2], nullptr, 10));
+  if (argc > 1 && std::string_view(argv[1]) == "--crash") {
+    volatile int *address = nullptr;
+    *address = 1;
+    return 0;
+  }
+  if (argc > 1 && std::string_view(argv[1]) == "--streams") {
+    std::cout << "standard output\n" << std::flush;
+    std::cerr << "standard error\n" << std::flush;
+    return 0;
+  }
+  if (argc > 2 && std::string_view(argv[1]) == "--print-environment") {
+    const auto *value = std::getenv(argv[2]);
+    std::cout << (value ? value : "<unset>") << '\n';
+    return 0;
+  }
+  if (argc > 1 && std::string_view(argv[1]) == "--print-directory") {
+    std::cout << std::filesystem::current_path().string() << '\n';
+    return 0;
+  }
+  if (argc > 2 && std::string_view(argv[1]) == "--print-argument") {
+    std::cout << argv[2] << '\n';
+    return 0;
+  }
+  if (argc > 1 && std::string_view(argv[1]) == "--echo-arguments") {
+    for (int index = 2; index < argc; ++index)
+      std::cout << argv[index] << '\n';
+    return 0;
+  }
+  if (argc > 2 && std::string_view(argv[1]) == "--allocate-megabytes") {
+    const auto megabytes = std::strtoull(argv[2], nullptr, 10);
+    try {
+      std::vector<char> memory(static_cast<size_t>(megabytes) * 1024 * 1024);
+      for (size_t offset = 0; offset < memory.size(); offset += 4096)
+        memory[offset] = static_cast<char>(offset);
+      std::cout << "allocated " << megabytes << '\n' << std::flush;
+    } catch (const std::bad_alloc &) {
+      return 3;
+    }
+    return 0;
   }
   if (std::filesystem::path(argv[0]).stem() == "conformance-device") {
     if (std::filesystem::exists("probe-barrier")) {
-      std::ofstream("probe-pids") << getppid() << ' ' << getpid();
+      std::ofstream("probe-pids") << parentId() << ' ' << processId();
       std::ofstream("probe-ready") << "ready";
       const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
       while (!std::filesystem::exists("probe-release")) {

@@ -14,10 +14,14 @@ class Environment {
   std::optional<std::string> previous;
 
   static int assign(const char *name, const char *value) {
+#ifdef _WIN32
+    return _putenv_s(name, value ? value : "");
+#else
     // NOLINTNEXTLINE(concurrency-mt-unsafe)
     if (value) return ::setenv(name, value, 1);
     // NOLINTNEXTLINE(concurrency-mt-unsafe)
     return ::unsetenv(name);
+#endif
   }
 
 public:
