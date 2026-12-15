@@ -1769,7 +1769,15 @@ class RuleCoverageSuite extends Suite {
         "OpSubgroupImageMediaBlockWriteINTEL",
         Vector("%imgStorageVal", "%v2intVal", "%one", "%one", "%one"),
         functionTail
-      )
+      ),
+    "OpFmaKHR" ->
+      Witness(functionHead, "OpFmaKHR", Vector("%float", "%r", "%fval", "%fval", "%fval"), functionTail),
+    "OpFreezeKHR" ->
+      Witness(functionHead, "OpFreezeKHR", Vector("%int", "%r", "%one"), functionTail),
+    "OpRoundFToTF32INTEL" ->
+      Witness(functionHead, "OpRoundFToTF32INTEL", Vector("%float", "%r", "%fval"), functionTail),
+    "OpArithmeticFenceEXT" ->
+      Witness(functionHead, "OpArithmeticFenceEXT", Vector("%float", "%r", "%fval"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
     groupArithmeticWitnesses
 
@@ -3266,11 +3274,22 @@ class RuleCoverageSuite extends Suite {
     )
   )
 
+  private val smallExtensionCases: Vector[Case] = Vector(
+    Case(
+      "OpFmaKHR",
+      Vector(0 -> "%int"),
+      Vector("OpFmaKHR.IdResultType", "OpFmaKHR.Operand1", "OpFmaKHR.Operand2", "OpFmaKHR.Operand3")
+    ),
+    Case("OpFmaKHR", Vector(2 -> "%one"), Vector("OpFmaKHR.Operand1")),
+    Case("OpFmaKHR", Vector(3 -> "%one"), Vector("OpFmaKHR.Operand2")),
+    Case("OpFmaKHR", Vector(4 -> "%one"), Vector("OpFmaKHR.Operand3")),
+  )
+
   private case class ModuleCase(rule: String, valid: String, broken: String)
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
-      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases
+      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases
 
   private val cooperativeMatrix2Cases: Vector[Case] = Vector(
     Case("OpCooperativeMatrixConvertNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixConvertNV.IdResultType")),
