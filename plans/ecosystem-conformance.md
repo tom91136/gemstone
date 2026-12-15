@@ -108,7 +108,7 @@ Runs A and C, emulated, `cuda-ptx/sm_89` and `cuda-ptx/sm_89/clang`:
 - Run C: all four `core` cases fail on both routes with the same error: `core/array` (`julia_tests_cuda/0`), `core/broadcast` (`/1`), `core/cudadrv` (`/2`), and `core/initialization` (`/3`). Each stops at its first CUPTI call and prints no testset result line, so no per-case pass count exists (Run C `output.log` files).
 - Run E: the same four `core` cases fail on both routes, each labelled `unclassified`: the failure text carries a `CUPTI.CUPTIError` and no Gemstone error code or known upstream mismatch (Run E). The cause was the CUPTI export-table gap described below, since closed.
 - Run H, emulated `cuda-ptx/sm_89` only, after the export tables above (`conformance: 0 passed (0 completion only), 0 skipped, 4 failed (0 time limit), 0 not run of 4 cases in 82.3 s`). No case reaches a CUPTI error. The first errors:
-  - `core/array` (43.5 s) and `core/broadcast` (69.1 s): `CUDA error: operation not supported (code 801, ERROR_NOT_SUPPORTED)` from `cuDeviceGraphMemTrim`, called by `trim_pools` in `reclaim.jl:140` (Run H case logs `case0.log` and `case1.log`, lines 78-90).
+  - `core/array` (43.5 s) and `core/broadcast` (69.1 s): `CUDA error: operation not supported (code 801, ERROR_NOT_SUPPORTED)` from `cuDeviceGraphMemTrim`, called by `trim_pools` in `reclaim.jl:140` (Run H case logs `case0.log` and `case1.log`, lines 78-90). `cuDeviceGraphMemTrim` is implemented now and succeeds, releasing the graph allocator's cached blocks.
   - `core/cudadrv` (65.6 s): 205 pass, 9 fail, 12 error, 1 broken of 227 (`emu-out/case2.log`, line 69). Failures include `cache_config`, `shmem_config`, and `limit` readbacks (`cudadrv.jl:200`, `:212`, `:226`), the JIT error log (`:303`), event timing (`:332-336`), and 801 errors at `:364`, `:632`, `:857`, `:1090`, `:1101`, and `:1173`, and `invalid argument` at `:564-572`.
   - `core/initialization` (82.3 s): 56 pass, 1 fail, 1 error of 58 (`emu-out/case3.log`, line 73). The subprocess initialisation check fails (`initialization.jl:29`, its output is not captured), and `stream_flags(stream())` raises 801 (`initialization.jl:310`).
   - A worktree whose path contains `cupti` (or another substring of CUDACore's `runtime_libraries` list) makes every loaded library warn `CUDA runtime library ... was loaded from a system path`. With a worktree named `lane-cupti`, 57544 bytes sat unread in the test worker's stderr pipe while the worker blocked in `uv_write`, and `core/cudadrv` and `core/initialization` hit the 1800 s limit (T56 emulated run on lane `lane-cupti`, commit `4d406068`). Run H used a worktree path without those substrings.
@@ -119,6 +119,44 @@ Runs A and C, emulated, `cuda-ptx/sm_89` and `cuda-ptx/sm_89/clang`:
 - Real RTX 4060 Ti baselines (t47 real-GPU runs): `core/initialization` 63 of 63 pass in 29.2 s; `core/cudadrv` 2216 pass and 1 broken of 2217 in 45.4 s.
 - `julia_babelstream_cuda/babelstream` failed on both routes in Runs A and C: `CUDA error: operation not supported (code 801)` from `cuThreadExchangeStreamCaptureMode`, reached through `relaxed_capture_mode` (`cudadrv/graph.jl:53`) (`cuda-ptx-sm_89/julia_babelstream_cuda/0/output.log` of Run A). The entry point is now implemented with the per-thread mode exchange and the capture-unsafe prohibition (`native/cuda/src/runtime.cpp`, `native/include/gemstone/graph.hpp`), with a committed native test in `native/cuda/test/graphs.cpp`. The semantics follow T50 probes of the real RTX 4060 Ti driver. In Run E the case passes on both routes (`junit.xml`: `julia_babelstream_cuda/babelstream` passed on `cuda-ptx-sm_89` and `cuda-ptx-sm_89-clang`).
 - Run A's include list named `base/array` and `base/broadcast`, but the package's `--list` output names them `core/array` and `core/broadcast` (t47 `--list` probe on the real RTX 4060 Ti), so neither was selected. Commit `95d826fa` fixes the names, and Run C selects both.
+
+#### Graph memory, pool access and stream attributes
+
+- Implemented: graph memory allocation and free nodes with their parameter
+  getters (`cuGraphAddMemAllocNode`, `cuGraphAddMemFreeNode`,
+  `cuGraphMemAllocNodeGetParams`, `cuGraphMemFreeNodeGetParams`), the device
+  graph memory attributes (`cuDeviceGetGraphMemAttribute`,
+  `cuDeviceSetGraphMemAttribute`, `cuDeviceGraphMemTrim`), memory pool access
+  (`cuMemPoolGetAccess`, `cuMemPoolSetAccess`), the synchronisation-policy
+  stream attributes (`cuStreamSetAttribute`, `cuStreamGetAttribute`,
+  `cuStreamCopyAttributes`), their runtime and HIP counterparts, and
+  `cudaFuncSetCacheConfig` (accepted after its argument checks; it has no
+  visible effect).
+- Graph memory follows the card: the address is fixed when the allocation
+  node is added, memory is committed at launch (the HIP runtime allocates when
+  the node is added), an allocation that is not freed makes the next launch
+  fail until it is freed or the graph is instantiated with
+  `AUTO_FREE_ON_LAUNCH`, a same-sized allocation after a free node reuses the
+  virtual address on CUDA, and a freed block stays counted until a graph
+  memory trim on CUDA. Cloning a graph with memory nodes is refused. HIP
+  differs on the card: it gives a second allocation after a free node a
+  different address, `USED_MEM_CURRENT` and `RESERVED_MEM_CURRENT` report the
+  live bytes (after `hipFree` the reserved value stays until a trim), the two
+  high watermarks persist and reset independently, and a launch after `hipFree` is
+  refused.
+- Pool access: the owning device reports read-write. On a single-GPU system
+  the driver accepts only read-write for it (read is not supported, none is an
+  invalid device), while the HIP runtime accepts read without changing the
+  reported access.
+- Differs from the card: the graph samples' simultaneous-streams footprint
+  stays flat because the emulator finishes each stream's work in order, where
+  the card's concurrent launches need separate memory. This is allowed by the
+  API. The vendor drivers segfault on some null output arguments where the
+  emulator returns an error.
+- The CUDA samples `graphMemoryNodes` and `graphMemoryFootprint` run to the
+  end under the emulator with the same validation and address-reuse checks as
+  the card; the footprint values match except for the simultaneous-streams
+  example above.
 
 Earlier t24 runs, not repeated on this branch. The build revision is not recorded:
 
