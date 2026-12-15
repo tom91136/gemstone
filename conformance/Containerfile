@@ -823,6 +823,8 @@ COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/llvm/bin/llv
 COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/spirv-llvm-translator/bin/llvm-spirv
 
 FROM native-toolchain-aarch64 AS native-toolchain-aarch64-opencl
+COPY --from=native-toolchain-aarch64 /opt/llvm/bin/clang /opt/opencl-compiler/bin/compiler/clang
+COPY --from=native-toolchain-aarch64 /opt/llvm/lib/clang /opt/opencl-compiler/bin/lib/clang
 COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/opencl-compiler/bin/compiler/llvm-link
 COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/opencl-compiler/bin/compiler/llvm-spirv
 
