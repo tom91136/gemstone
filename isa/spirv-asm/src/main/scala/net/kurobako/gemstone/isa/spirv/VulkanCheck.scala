@@ -1750,7 +1750,7 @@ private[spirv] object VulkanCheck {
               )
           }
       case VulkanPredicate.ExecutionModeStageOnly(mode, models) =>
-        facts.executionModes.values.flatten.flatMap { record =>
+        Vec.from(facts.executionModes.values.flatten.flatMap { record =>
           if (record.mode != mode) Vec.empty[Finding]
           else {
             val entryModels = facts.entryPoints.filter(_.function == record.entryPoint).map(_.executionModel)
@@ -1763,7 +1763,7 @@ private[spirv] object VulkanCheck {
                 )
               )
           }
-        }
+        })
       case VulkanPredicate.ExecutionModeRequiresCapability(mode, capability) =>
         if (facts.facts.hasCapability(capability)) Vec.empty[Finding]
         else
@@ -1775,7 +1775,7 @@ private[spirv] object VulkanCheck {
               )
           })
       case VulkanPredicate.ExecutionModeExcludesModes(mode, excluded) =>
-        facts.executionModes.values.flatten.flatMap { record =>
+        Vec.from(facts.executionModes.values.flatten.flatMap { record =>
           if (record.mode != mode) Vec.empty[Finding]
           else {
             val conflicts = facts.entryPointModes(record.entryPoint).filter(other => excluded.contains(other.mode))
@@ -1790,7 +1790,7 @@ private[spirv] object VulkanCheck {
                 )
               )
           }
-        }
+        })
       case VulkanPredicate.StorageClassRequiresCapability(storageClass, capability) =>
         if (facts.facts.hasCapability(capability)) Vec.empty[Finding]
         else
