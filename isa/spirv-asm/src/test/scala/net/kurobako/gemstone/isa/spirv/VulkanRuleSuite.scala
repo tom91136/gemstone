@@ -3817,6 +3817,7 @@ class VulkanRuleSuite extends Suite {
       tileAttachment(capability = false),
       Vector(
         "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-DescriptorSet-06491",
         "VUID-StandaloneSpirv-TileAttachmentQCOM-10689"
       ),
       Validation.Environment.VulkanCompute
@@ -3847,6 +3848,7 @@ class VulkanRuleSuite extends Suite {
       tileAttachment3D,
       Vector(
         "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-DescriptorSet-06491",
         "VUID-StandaloneSpirv-OpTypeImage-10693"
       ),
       Validation.Environment.VulkanCompute
@@ -3857,6 +3859,7 @@ class VulkanRuleSuite extends Suite {
       Vector(
         "VUID-StandaloneSpirv-None-04643",
         "VUID-StandaloneSpirv-OpTypeImage-04657",
+        "VUID-StandaloneSpirv-DescriptorSet-06491",
         "VUID-StandaloneSpirv-OpTypeImage-10694"
       ),
       Validation.Environment.VulkanCompute
@@ -3875,6 +3878,7 @@ class VulkanRuleSuite extends Suite {
       tileAttachmentComponent,
       Vector(
         "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-DescriptorSet-06491",
         "VUID-StandaloneSpirv-Location-06672",
         "VUID-StandaloneSpirv-Component-10583",
         "VUID-StandaloneSpirv-TileAttachmentQCOM-10696"
@@ -3886,7 +3890,7 @@ class VulkanRuleSuite extends Suite {
       tileAttachmentQuery,
       Vector(
         "VUID-StandaloneSpirv-None-04643",
-        "VUID-StandaloneSpirv-Result-11337",
+        "VUID-StandaloneSpirv-DescriptorSet-06491",
         "VUID-StandaloneSpirv-OpImageQuerySizeLod-04659",
         "VUID-StandaloneSpirv-TileAttachmentQCOM-10697"
       ),
@@ -5136,6 +5140,16 @@ class VulkanRuleSuite extends Suite {
       assertEquals(violations(accepted.source, accepted.environment, accepted.device), Vector.empty)
     }
   )
+
+  test("debug pointer conversion facts") {
+    val module     = assemble(convertUToPtr32)
+    val facts      = ModuleFacts.of(module)
+    val conversion = module.instructions.collectFirst { case Instruction.ConvertUToPtr(_, _, value) => value }
+    assertEquals(facts.addressingModel, AddressingModel.PhysicalStorageBuffer64)
+    assert(conversion.isDefined, "no OpConvertUToPtr")
+    val value = conversion.get
+    assertEquals(facts.typeOf(Operand.id(value)), SPIRVType.Integer(32, false))
+  }
 
   test("every Vulkan rule has a broken and an accepted case") {
     val brokenRules     = (brokenCases ++ deviceBrokenCases).flatMap(_.expected).toSet

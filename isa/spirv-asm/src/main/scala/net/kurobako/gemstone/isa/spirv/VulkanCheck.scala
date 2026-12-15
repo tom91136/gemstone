@@ -1938,12 +1938,20 @@ private[spirv] object VulkanCheck {
         if (facts.facts.addressingModel != AddressingModel.PhysicalStorageBuffer64) Vec.empty[Finding]
         else
           facts.facts.instructions.zipWithIndex.collect {
-            case (Instruction.ConvertUToPtr(_, _, value), index)
-                if integerWidth(facts, Operand.id(value)).exists(_ != width) =>
-              Finding(index, s"OpConvertUToPtr must use a $width-bit integer type")
-            case (Instruction.ConvertPtrToU(resultType, _, _), index)
-                if integerWidth(facts, Operand.id(resultType)).exists(_ != width) =>
-              Finding(index, s"OpConvertPtrToU must use a $width-bit integer type")
+            case (instruction, index)
+                if instruction.definition.opcode.raw == "OpConvertUToPtr" ||
+                  instruction.definition.opcode.raw == "OpConvertPtrToU" =>
+              val widths = instruction.operands.flatMap { operand =>
+                if (operand.kind.category != OperandKind.Category.Id) Vec.empty[Long]
+                else
+                  operandType(facts, operand) match {
+                    case SPIRVType.Integer(value, _) => Vec(value)
+                    case _                           => Vec.empty[Long]
+                  }
+              }
+              if (widths.exists(_ != width))
+                Finding(index, s"${instruction.definition.opcode.raw} must use a $width-bit integer type")
+              else Vec.empty[Finding]
           }
     }
 
@@ -1956,11 +1964,6 @@ private[spirv] object VulkanCheck {
       case Instruction.ImageQueryLevels(_, _, image)     => Some(image)
       case Instruction.ImageQuerySamples(_, _, image)    => Some(image)
       case _                                             => None
-    }
-
-    private def integerWidth(facts: VulkanFacts, id: Int): Option[Long] = facts.typeOf(id) match {
-      case SPIRVType.Integer(width, _) => Some(width)
-      case _                           => None
     }
 
     private def bitOperationBase(instruction: Instruction): Option[Int] = instruction match {
