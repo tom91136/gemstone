@@ -61,7 +61,6 @@ struct Image {
   VkImageCreateFlags flags = 0;
   std::vector<VkFormat> viewFormats;
   std::vector<SparseImageBinding> sparseBindings;
-  VkDeviceSize metadataSize = 0;
   bool metadataBound = false;
   bool sparse() const { return (flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) != 0; }
 };

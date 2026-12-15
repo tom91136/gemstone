@@ -251,13 +251,12 @@ void implVkGetDeviceQueue2(VkDevice device, const VkDeviceQueueInfo2 *info, VkQu
   else if (queue) *queue = VK_NULL_HANDLE;
 }
 
-// Sparse residency is not advertised. The core capability queries still exist
-// and return an empty list without touching the caller's output storage.
-void implVkGetPhysicalDeviceSparseImageFormatProperties(VkPhysicalDevice, VkFormat format, VkImageType type, VkSampleCountFlagBits samples,
+// Sparse images have a custom 1x1x1 block shape, so no standard block shape is advertised.
+void implVkGetPhysicalDeviceSparseImageFormatProperties(VkPhysicalDevice, VkFormat format, VkImageType, VkSampleCountFlagBits samples,
                                                         VkImageUsageFlags, VkImageTiling, uint32_t *count,
                                                         VkSparseImageFormatProperties *properties) {
   if (!count) return;
-  const uint32_t available = texelSize(format) != 0 && type != VK_IMAGE_TYPE_1D && samples == VK_SAMPLE_COUNT_1_BIT ? 1 : 0;
+  const uint32_t available = texelSize(format) != 0 && samples == VK_SAMPLE_COUNT_1_BIT ? 1 : 0;
   if (!properties) {
     *count = available;
     return;

@@ -168,6 +168,34 @@ class GraphicsMemorySuite extends Suite {
     invalid.foreach(binding => assert(GraphicsRuntime().validateDescriptorBindings(Vec(binding), 1, _ => None).isLeft))
   }
 
+  test("a sparse image descriptor carries its residency map after the level table") {
+    val image = GraphicsImage(
+      memory = GraphicsRange(allocation, 0L, 80L),
+      levels = Vec.nonEmpty(
+        GraphicsImageLevel(GraphicsExtent(4, 4, 1), 0L, 16L, 64L, 64L),
+        GraphicsImageLevel(GraphicsExtent(2, 2, 1), 64L, 8L, 16L, 16L)
+      ),
+      layers = 1,
+      samples = 1,
+      format = GraphicsFormat.R32f,
+      volume = false,
+      residency = Vec(0x0000ffff, 0)
+    )
+    val result = GraphicsRuntime().withDescriptorBindings(Vec(imageBinding(0, image)), Backing(256), TaskControl()) {
+      (memory, descriptors, _) =>
+        val plain = memory.read(descriptors(0).allocation, 0L, descriptors(0).size.toInt.unsafe).value
+        import ImageDescriptor.*
+        def word(offset: Int): Long = LittleEndian.decode(plain, offset, 4)
+        assertEquals(word(Layout.Format) & Flags.Sparse, Flags.Sparse)
+        assertEquals(word(Layout.Levels), 2L)
+        val table = Layout.LevelTable + 2 * Layout.LevelBytes
+        assertEquals(word(table + Layout.ResidencyMap) & 0xffffffffL, 0x0000ffffL)
+        assertEquals(word(table + Layout.ResidencyBytes + Layout.ResidencyMap), 0L)
+        Right((memory, descriptors))
+    }
+    assert(result.isRight)
+  }
+
   private val IdentityComponents = GraphicsComponents(
     GraphicsSwizzle.Identity,
     GraphicsSwizzle.Identity,

@@ -2810,10 +2810,19 @@ TEST_CASE("Vulkan sparse image residency reaches the shader descriptor") {
   bind.memory = memory;
   bind.memoryOffset = 0;
   VkSparseImageMemoryBindInfo imageBinds{.image = image, .bindCount = 1, .pBinds = &bind};
+  VkSparseMemoryBind metadata{};
+  metadata.resourceOffset = 0;
+  metadata.size = 4096;
+  metadata.memory = memory;
+  metadata.memoryOffset = 0;
+  metadata.flags = VK_SPARSE_MEMORY_BIND_METADATA_BIT;
+  VkSparseImageOpaqueMemoryBindInfo opaque{.image = image, .bindCount = 1, .pBinds = &metadata};
   VkBindSparseInfo sparseInfo{};
   sparseInfo.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
   sparseInfo.imageBindCount = 1;
   sparseInfo.pImageBinds = &imageBinds;
+  sparseInfo.imageOpaqueBindCount = 1;
+  sparseInfo.pImageOpaqueBinds = &opaque;
   REQUIRE(vkQueueBindSparse(runtime.queue, 1, &sparseInfo, VK_NULL_HANDLE) == VK_SUCCESS);
 
   VkImageViewCreateInfo viewInfo{};

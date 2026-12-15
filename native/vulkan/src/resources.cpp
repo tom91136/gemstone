@@ -262,6 +262,8 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
       }
       const auto layout = imageLayoutOf(image);
       const auto storage = imageStorage(image);
+      // A sparse image is usable by a shader only once its metadata aspect is bound.
+      if (image.sparse() && (!image.metadataBound || !storage)) return std::nullopt;
       auto *data = imageData(image, layout.size);
       if (!data || !storage) return std::nullopt;
       auto allocation = imageAllocations.find(slice.image);

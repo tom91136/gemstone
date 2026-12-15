@@ -180,7 +180,6 @@ VkResult implVkCreateImage(VkDevice, const VkImageCreateInfo *info, const VkAllo
                   .flags = info->flags,
                   .viewFormats = {},
                   .sparseBindings = {},
-                  .metadataSize = 0,
                   .metadataBound = false};
   if (const auto *list = findChained<VkImageFormatListCreateInfo>(info->pNext, VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO))
     candidate.viewFormats.assign(list->pViewFormats, list->pViewFormats + list->viewFormatCount);

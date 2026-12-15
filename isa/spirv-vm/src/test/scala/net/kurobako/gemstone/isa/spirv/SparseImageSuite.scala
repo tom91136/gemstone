@@ -73,6 +73,26 @@ class SparseImageSuite extends Suite {
     assertEquals(projective(residency = Vec(0xffffffffL)).head, 0L)
   }
 
+  test("a sparse projective implicit sample of a single-level image reports code 0") {
+    assertEquals(
+      projectiveImplicit(residency = Vec(0xffffffffL)),
+      Vec(0L, single(2.5f), 0L, 0L, single(1f))
+    )
+  }
+
+  test("a sparse depth-comparison gather reports one comparison per gathered texel") {
+    assertEquals(drefGather(residency = Vec(0xffffffffL)), Vec(0L, single(1f), single(1f), single(1f), single(1f)))
+  }
+
+  test("a sparse implicit depth-comparison sample reports code 0 and its scalar") {
+    assertEquals(drefImplicit(residency = Vec(0xffffffffL)).take(2), Vec(0L, single(1f)))
+  }
+
+  test("a sparse projective depth-comparison sample reports code 0 and its scalar") {
+    assertEquals(projectiveDref(residency = Vec(0xffffffffL)).take(2), Vec(0L, single(1f)))
+    assertEquals(projectiveDrefExplicit(residency = Vec(0xffffffffL)).take(2), Vec(0L, single(1f)))
+  }
+
   test("a sparse depth-comparison sample reports a scalar texel") {
     assertEquals(dref(residency = Vec(0xffffffffL)).take(2), Vec(0L, single(1f)))
   }
@@ -140,6 +160,56 @@ class SparseImageSuite extends Suite {
       levels = Small,
       texels = SmallTexels,
       sampler = Linear
+    )
+
+  private def projectiveImplicit(residency: Vec[Long]): Vec[Long] =
+    dispatch(
+      body = "%sparse = OpImageSparseSampleProjImplicitLod %sparse_vec %sampled %coord3",
+      member = "%v4float",
+      residency = residency,
+      levels = Small,
+      texels = SmallTexels,
+      sampler = Linear
+    )
+
+  private def drefGather(residency: Vec[Long]): Vec[Long] =
+    dispatch(
+      body = "%sparse = OpImageSparseDrefGather %sparse_vec %sampled %coordf %ref",
+      member = "%v4float",
+      residency = residency,
+      levels = Small,
+      texels = SmallTexels,
+      sampler = Sampler(compareOp = Some(ImageDescriptor.CompareOp.Less))
+    )
+
+  private def drefImplicit(residency: Vec[Long]): Vec[Long] =
+    dispatch(
+      body = "%sparse = OpImageSparseSampleDrefImplicitLod %sparse_scalar %sampled %coordf %ref",
+      member = "%float",
+      residency = residency,
+      levels = Small,
+      texels = SmallTexels,
+      sampler = Sampler(compareOp = Some(ImageDescriptor.CompareOp.Less))
+    )
+
+  private def projectiveDref(residency: Vec[Long]): Vec[Long] =
+    dispatch(
+      body = "%sparse = OpImageSparseSampleProjDrefImplicitLod %sparse_scalar %sampled %coord3 %ref",
+      member = "%float",
+      residency = residency,
+      levels = Small,
+      texels = SmallTexels,
+      sampler = Sampler(compareOp = Some(ImageDescriptor.CompareOp.Less))
+    )
+
+  private def projectiveDrefExplicit(residency: Vec[Long]): Vec[Long] =
+    dispatch(
+      body = "%sparse = OpImageSparseSampleProjDrefExplicitLod %sparse_scalar %sampled %coord3 %ref Lod %lod",
+      member = "%float",
+      residency = residency,
+      levels = Small,
+      texels = SmallTexels,
+      sampler = Sampler(compareOp = Some(ImageDescriptor.CompareOp.Less))
     )
 
   private def dref(residency: Vec[Long]): Vec[Long] =
