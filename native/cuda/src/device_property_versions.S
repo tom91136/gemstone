@@ -1,8 +1,8 @@
 .macro tail_call target
-#if defined(__aarch64__)
-    b \target
-#else
+#if defined(__x86_64__) || defined(_M_X64)
     jmp \target
+#else
+    b \target
 #endif
 .endm
 
