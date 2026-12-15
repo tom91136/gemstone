@@ -14,13 +14,15 @@ import scala.util.Using
 class CUDACrossWorkgroupSuite extends Suite {
   override def baseTimeout: FiniteDuration = 120.seconds
 
+  private val provided = HostPlatform.current.providers(API.CUDA)
+
   private def runtimeDirectory = {
     val path = native.directory
     assert(Files.isDirectory(path), s"generated CUDA runtime directory is missing: $path")
     path
   }
 
-  for (workers <- Vec(1, 4))
+  for (workers <- Vec(1, 4) if provided)
     test(s"native CUDA 128-bit payload publication, compaction and atomic counts with $workers workers") {
       val directory = runtimeDirectory
       val runtime   = directory.resolve("libcuda.so.1")
@@ -53,7 +55,7 @@ class CUDACrossWorkgroupSuite extends Suite {
       "CUDA device allocations past 2 GiB reach both ends and every power-of-two boundary",
       "CUDA host-backed allocations past 2 GiB accept accesses at both ends"
     )
-  ) test(s"native large-memory case: $name") {
+  ) if (provided) test(s"native large-memory case: $name") {
     val directory = runtimeDirectory
     Using.resource(Server.start(Server.Settings(limits = TaskControl.Limits(1000000L), parallelism = 2))) { server =>
       val result = native.run(
@@ -82,7 +84,7 @@ class CUDACrossWorkgroupSuite extends Suite {
       "CUDA managed device pointer publication preserves host addresses",
       "CUDA runtime host registration supports a borrowed stack range"
     )
-  ) test(name) {
+  ) if (provided) test(name) {
     val directory = runtimeDirectory
     Using.resource(Server.start(Server.Settings(limits = TaskControl.Limits(1000000L), parallelism = 2))) {
       server =>

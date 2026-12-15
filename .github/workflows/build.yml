@@ -497,9 +497,11 @@ jobs:
         run: sbt --server --batch 'gemstoneRun -- printenv GEMSTONE_RPC_ENDPOINT'
 
   macos:
-    needs: [resolve]
+    needs: [resolve, build]
     runs-on: macos-26
     timeout-minutes: 240
+    env:
+      GEMSTONE_NATIVE_DIR: ${{ github.workspace }}/target/native/build
     steps:
       - *checkout
       - *java
@@ -518,9 +520,23 @@ jobs:
           echo "no Homebrew LLVM for the OpenCL SPIR-V backend"
           exit 1
       - name: Native build and test
+        run: sbt --server --batch -J-Xmx4g native/build native/test
+      - name: Download memory fixtures
+        if: ${{ !env.ACT }}
+        uses: actions/download-artifact@v8
+        with:
+          name: memory-fixtures
+          path: target/ci/memory-fixtures
+      - name: Use the x86_64 memory fixtures
+        # the macOS image's clang does not lower the kernel's OpenCL atomics to atomic SPIR-V
+        # instructions (clang 21 and 22 emit plain loads), so the architecture-independent fixtures
+        # of the x86_64 build replace the local ones, as the aarch64 Linux leg does; after the
+        # native test, because a CMake reconfigure rebuilds them
+        if: ${{ !env.ACT }}
         run: |
-          sbt --server --batch -J-Xmx4g native/build native/test
-          echo "GEMSTONE_NATIVE_DIR=$GITHUB_WORKSPACE/target/native/build" >> "$GITHUB_ENV"
+          for fixture in target/native/build/rpc/memory-fixtures/*; do
+            cp "target/ci/memory-fixtures/$(basename "$fixture")" "$fixture"
+          done
       - *bitwuzla
       - name: JVM tests
         if: ${{ !cancelled() }}

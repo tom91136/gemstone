@@ -116,105 +116,107 @@ class CLIProcessSuite extends Suite {
       }
     }
   }
-  test("terminating a launcher revokes its client and releases its shared-server worker") {
-    files.temporary { directory =>
-      Using.Manager { use =>
-        val server = use(Server.start(Server.Settings(
-          limits = TaskControl.Limits(1000000000000L),
-          parallelism = 1
-        )))
-        val child = use(Child(
-          directory = directory,
-          arguments = Seq(
-            "run",
-            "--apis",
-            "hsa",
-            "--server",
-            server.endpoint.toString,
-            "--",
-            "/bin/sh",
-            "-c",
-            "printf '%s' \"$GEMSTONE_RPC_CLIENT_ID\" > client-id; exec sleep 60"
-          ),
-          environment = Map(env.NativeDir -> native.directory.toString)
-        ))
-        val clientFile = directory.resolve("client-id")
-        val deadline   = monotonicNanos + TimeUnit.SECONDS.toNanos(10)
-        while (!Files.exists(clientFile) && monotonicNanos < deadline) Thread.sleep(10)
-        assert(Files.exists(clientFile), child.text)
-        val clientId   = Files.readString(clientFile).toLong.refine[ClientId].toOption.get
-        val connection = use(connections.Client(server.endpoint, clientId))
-        def launch(client: connections.Client, body: String): CompletionId = {
-          val source  = s".version 8.0\n.target sm_80\n.address_size 64\n.visible .entry kernel() { $body }"
-          val program = client.call(ExecutionRPC.Operation.LoadProgram(
-            ProgramEncoding.PTXText,
-            Vec.from(source.getBytes(StandardCharsets.UTF_8))
-          )).toOption.get
-          val one = LaunchGeometry.Dimensions.One
-          client.call(ExecutionRPC.Operation.Launch(
-            program,
-            "kernel",
-            one,
-            one,
-            one.toGlobalDimensions,
-            1,
-            LaunchGeometry.Coordinates.origin,
-            0,
-            0,
-            Vec.empty,
-            Vec.empty
-          )).toOption.get
-        }
-        val pending = launch(connection, "LOOP: bra LOOP;")
-        assertEquals(
-          connection.call(ExecutionRPC.Operation.QueryCompletion(pending)),
-          Right(ExecutionRPC.CompletionStatus.Pending)
-        )
-        child.terminate()
-        assert(child.awaitExit() != 0, child.text)
-        assert(connection.call(ExecutionRPC.Operation.Ping).isLeft, "terminated launcher's client remained live")
-        val next       = use(connections.Client(server.endpoint, server.client))
-        val completion = launch(next, "ret;")
-        assertEquals(next.awaitCompletion(completion), Right(ExecutionRPC.CompletionStatus.Succeeded))
-      }.get
-    }
-  }
-
-  test("packaged CLI loads AMDGPU metadata and executes an HSA kernel from an unrelated directory") {
-    files.temporary { directory =>
-      val endpointFile = directory.resolve("endpoint.json")
-      Using.resource(Child(
-        directory,
-        Seq(
-          "serve",
-          "--listen",
-          Endpoint.Unix(directory.resolve("server.sock")).toString,
-          "--endpoint-file",
-          endpointFile.toString
-        )
-      )) { server =>
-        server.awaitServing()
-        val endpoint        = ujson.read(Files.readString(endpointFile))
-        val nativeDirectory = native.directory
-        val result          = native.run(
-          Vec.nonEmpty(nativeDirectory.resolve("gemstone_memory_hsa").toString),
-          directory,
-          native.serverEnvironment(
-            Endpoint.parse(endpoint("endpoint").str).fold(fail(_), identity),
-            endpoint("client").num.toLong.refine[ClientId].fold(fail(_), identity),
-            Map("LD_LIBRARY_PATH" -> nativeDirectory.toString, env.TestMemoryProbeList -> "rpc_only"),
-            Set(env.SystemPagingOn, env.TestMemoryConcurrencyDir, env.RecordFile)
-          ),
-          20.seconds
-        )
-        assertEquals(result.exit, 0, result.diagnostic)
-        assert(result.stdout.contains("verified host-memory transport pass=1"), result.diagnostic)
-        Using.resource(Child(directory, Seq("shutdown", "--server", endpoint("endpoint").str))) { shutdown =>
-          assertEquals(shutdown.awaitExit(), 0, shutdown.text)
-        }
-        assertEquals(server.awaitExit(), 0, server.text)
+  if (HostPlatform.current.providers(API.HSA))
+    test("terminating a launcher revokes its client and releases its shared-server worker") {
+      files.temporary { directory =>
+        Using.Manager { use =>
+          val server = use(Server.start(Server.Settings(
+            limits = TaskControl.Limits(1000000000000L),
+            parallelism = 1
+          )))
+          val child = use(Child(
+            directory = directory,
+            arguments = Seq(
+              "run",
+              "--apis",
+              "hsa",
+              "--server",
+              server.endpoint.toString,
+              "--",
+              "/bin/sh",
+              "-c",
+              "printf '%s' \"$GEMSTONE_RPC_CLIENT_ID\" > client-id; exec sleep 60"
+            ),
+            environment = Map(env.NativeDir -> native.directory.toString)
+          ))
+          val clientFile = directory.resolve("client-id")
+          val deadline   = monotonicNanos + TimeUnit.SECONDS.toNanos(10)
+          while (!Files.exists(clientFile) && monotonicNanos < deadline) Thread.sleep(10)
+          assert(Files.exists(clientFile), child.text)
+          val clientId   = Files.readString(clientFile).toLong.refine[ClientId].toOption.get
+          val connection = use(connections.Client(server.endpoint, clientId))
+          def launch(client: connections.Client, body: String): CompletionId = {
+            val source  = s".version 8.0\n.target sm_80\n.address_size 64\n.visible .entry kernel() { $body }"
+            val program = client.call(ExecutionRPC.Operation.LoadProgram(
+              ProgramEncoding.PTXText,
+              Vec.from(source.getBytes(StandardCharsets.UTF_8))
+            )).toOption.get
+            val one = LaunchGeometry.Dimensions.One
+            client.call(ExecutionRPC.Operation.Launch(
+              program,
+              "kernel",
+              one,
+              one,
+              one.toGlobalDimensions,
+              1,
+              LaunchGeometry.Coordinates.origin,
+              0,
+              0,
+              Vec.empty,
+              Vec.empty
+            )).toOption.get
+          }
+          val pending = launch(connection, "LOOP: bra LOOP;")
+          assertEquals(
+            connection.call(ExecutionRPC.Operation.QueryCompletion(pending)),
+            Right(ExecutionRPC.CompletionStatus.Pending)
+          )
+          child.terminate()
+          assert(child.awaitExit() != 0, child.text)
+          assert(connection.call(ExecutionRPC.Operation.Ping).isLeft, "terminated launcher's client remained live")
+          val next       = use(connections.Client(server.endpoint, server.client))
+          val completion = launch(next, "ret;")
+          assertEquals(next.awaitCompletion(completion), Right(ExecutionRPC.CompletionStatus.Succeeded))
+        }.get
       }
     }
-  }
+
+  if (HostPlatform.current.providers(API.HSA))
+    test("packaged CLI loads AMDGPU metadata and executes an HSA kernel from an unrelated directory") {
+      files.temporary { directory =>
+        val endpointFile = directory.resolve("endpoint.json")
+        Using.resource(Child(
+          directory,
+          Seq(
+            "serve",
+            "--listen",
+            Endpoint.Unix(directory.resolve("server.sock")).toString,
+            "--endpoint-file",
+            endpointFile.toString
+          )
+        )) { server =>
+          server.awaitServing()
+          val endpoint        = ujson.read(Files.readString(endpointFile))
+          val nativeDirectory = native.directory
+          val result          = native.run(
+            Vec.nonEmpty(nativeDirectory.resolve("gemstone_memory_hsa").toString),
+            directory,
+            native.serverEnvironment(
+              Endpoint.parse(endpoint("endpoint").str).fold(fail(_), identity),
+              endpoint("client").num.toLong.refine[ClientId].fold(fail(_), identity),
+              Map("LD_LIBRARY_PATH" -> nativeDirectory.toString, env.TestMemoryProbeList -> "rpc_only"),
+              Set(env.SystemPagingOn, env.TestMemoryConcurrencyDir, env.RecordFile)
+            ),
+            20.seconds
+          )
+          assertEquals(result.exit, 0, result.diagnostic)
+          assert(result.stdout.contains("verified host-memory transport pass=1"), result.diagnostic)
+          Using.resource(Child(directory, Seq("shutdown", "--server", endpoint("endpoint").str))) { shutdown =>
+            assertEquals(shutdown.awaitExit(), 0, shutdown.text)
+          }
+          assertEquals(server.awaitExit(), 0, server.text)
+        }
+      }
+    }
 
 }

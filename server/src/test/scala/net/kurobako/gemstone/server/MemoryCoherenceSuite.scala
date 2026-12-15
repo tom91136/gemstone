@@ -41,16 +41,20 @@ class MemoryCoherenceSuite extends Suite {
   private val ProbeScenarios          = List(Submission, Overlap, Compare)
   private val HostScenarios           = List(Device, Concurrent, OrdinaryHost)
 
-  private def allocationKinds(api: String): List[String] = api match {
-    case "cuda"      => List("managed", "pinned", "registered")
-    case "hip"       => List("managed", "host", "registered")
-    case "hsa"       => List("region", "pool", "locked")
-    case "levelzero" => List("shared", "host")
-    case "opencl"    => List("svm", "usm_host", "usm_shared")
-  }
+  private val allocationKinds: Map[String, List[String]] = Map(
+    "cuda"      -> List("managed", "pinned", "registered"),
+    "hip"       -> List("managed", "host", "registered"),
+    "hsa"       -> List("region", "pool", "locked"),
+    "levelzero" -> List("shared", "host"),
+    "opencl"    -> List("svm", "usm_host", "usm_shared")
+  )
+
+  // the APIs this host provides and has a memory client for
+  private val memoryApis: List[String] =
+    HostPlatform.current.providers.toList.filter(_.memoryClient).map(_.id).sorted
 
   for {
-    api         <- List("cuda", "hip", "hsa", "levelzero", "opencl")
+    api         <- memoryApis
     atomicWidth <- AtomicWidths
     fenced      <- if (atomicWidth != 0) FenceModes else List(false)
     workItems   <- if (atomicWidth != 0 && !fenced) WorkItemCounts else List(1)

@@ -16,7 +16,7 @@ class MemoryPublicationSuite extends Suite {
 
   override def baseTimeout: FiniteDuration = 150.seconds
   for {
-    api  <- List("cuda", "hip", "hsa", "levelzero", "opencl")
+    api  <- HostPlatform.current.providers.toList.filter(_.memoryClient).map(_.id).sorted
     unix <- Booleans
   }
     test(s"$api mixed memory and pointer publication unix=$unix") {
@@ -59,7 +59,7 @@ class MemoryPublicationSuite extends Suite {
       }
     }
 
-  for (kind <- List("shared", "host"))
+  for (kind <- List("shared", "host") if HostPlatform.current.providers(API.LevelZero))
     test(s"levelzero concurrent kernels add into disjoint slices of one $kind allocation") {
       val directory = native.directory
       val client    = directory.resolve("gemstone_memory_levelzero")
