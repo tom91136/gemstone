@@ -103,9 +103,16 @@ object Elementary {
   def atan2(y: Float64, x: Float64): Float64   = Float64(Math.atan2(y.toDouble, x.toDouble))
   def atan2pi(y: Float64, x: Float64): Float64 = Float64(Math.atan2(y.toDouble, x.toDouble) / Math.PI)
   def hypot(x: Float64, y: Float64): Float64   = Float64(Math.hypot(x.toDouble, y.toDouble))
-  def pow(x: Float64, y: Float64): Float64     = Float64(Math.pow(x.toDouble, y.toDouble))
-  def powr(x: Float64, y: Float64): Float64    = Float64(DoubleMath.powr(x.toDouble, y.toDouble))
-  def fdim(x: Float64, y: Float64): Float64    = {
+  def pow(x: Float64, y: Float64): Float64     = {
+    val base     = x.toDouble
+    val exponent = y.toDouble
+    Float64(
+      if (base == 1.0 || (base == -1.0 && exponent.isInfinite)) 1.0
+      else Math.pow(base, exponent)
+    )
+  }
+  def powr(x: Float64, y: Float64): Float64 = Float64(DoubleMath.powr(x.toDouble, y.toDouble))
+  def fdim(x: Float64, y: Float64): Float64 = {
     val left  = x.toDouble
     val right = y.toDouble
     Float64(

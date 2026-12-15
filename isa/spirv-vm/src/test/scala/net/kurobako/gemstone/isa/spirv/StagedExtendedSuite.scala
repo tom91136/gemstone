@@ -114,6 +114,9 @@ class StagedExtendedSuite extends Suite {
     IEEE754.maxNum(IEEE754.doubleToBinary64(left), IEEE754.doubleToBinary64(right), 64)
   )
 
+  private def ieeePow(base: Double, exponent: Double): Double =
+    if (base == 1.0 || (base == -1.0 && exponent.isInfinite)) 1.0 else Math.pow(base, exponent)
+
   test("GLSL integer instructions match the replaced kernel") {
     val opcodes = Seq(
       Glsl.SAbs,
@@ -226,7 +229,7 @@ class StagedExtendedSuite extends Suite {
         Glsl.FMax  -> (maximum(_, _)),
         Glsl.NMax  -> (maximum(_, _)),
         Glsl.Atan2 -> (Math.atan2(_, _)),
-        Glsl.Pow   -> (Math.pow(_, _)),
+        Glsl.Pow   -> (ieeePow(_, _)),
         Glsl.Step  -> ((edge, x) => if (x < edge) 0.0 else 1.0)
       )
       for ((opcode, function) <- binary)
@@ -512,7 +515,7 @@ class StagedExtendedSuite extends Suite {
         OpenCL.Powr         -> rounded2(width, DoubleMath.powr(_, _)),
         OpenCL.Atan2        -> rounded2(width, Math.atan2(_, _)),
         OpenCL.Hypot        -> rounded2(width, Math.hypot(_, _)),
-        OpenCL.Pow          -> rounded2(width, Math.pow(_, _)),
+        OpenCL.Pow          -> rounded2(width, ieeePow(_, _)),
         OpenCL.Step         -> rounded2(width, (edge, x) => if (x < edge) 0.0 else 1.0),
         OpenCL.FmaxCommon   -> rounded2(width, floatingMaximum(_, _)),
         OpenCL.FminCommon   -> rounded2(width, floatingMinimum(_, _)),
@@ -933,5 +936,11 @@ class StagedExtendedSuite extends Suite {
     val fdim = openCLBinary(OpenCL.Fdim, 64)
     assertEquals(fdim(0x7ff0000000000000L, 0x7ff0000000000000L), 0x0L, "fdim(+inf, +inf)")
     assertEquals(fdim(0xfff0000000000000L, 0xfff0000000000000L), 0x0L, "fdim(-inf, -inf)")
+  }
+
+  test("OpenCL pow returns one for a unit base or an infinite exponent on minus one") {
+    val pow = openCLBinary(OpenCL.Pow, 64)
+    assertEquals(pow(0x3ff0000000000000L, 0x7ff8000000000000L), 0x3ff0000000000000L, "pow(1, NaN)")
+    assertEquals(pow(0xbff0000000000000L, 0x7ff0000000000000L), 0x3ff0000000000000L, "pow(-1, +inf)")
   }
 }
