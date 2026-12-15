@@ -236,8 +236,33 @@ object NvidiaLatency {
     Popc        -> Architecture.Sourced(16.00, probedSettle)
   )
 
+  private val probedSm86 = Architecture.Source.Probed(
+    "hand-assembled cubin: a loop of 8 and 16 dependent operations bracketed by S2R SR_CLOCKLO reads, the slope " +
+      "between the two per-trip counts, minimum of 8 launches, one warp of one block",
+    "RTX 3060 Laptop GPU, sm_86, 30 SMs",
+    "NVIDIA 580.196.07",
+    "CUDA 13.3 cuda.h, cuModuleLoadData"
+  )
+
+  private val measured86: Map[Producer, Architecture.Sourced[Double]] = Map(
+    S2rThread   -> Architecture.Sourced(23.00, probedSm86),
+    S2rBlock    -> Architecture.Sourced(26.00, probedSm86),
+    S2ur        -> Architecture.Sourced(36.00, probedSm86),
+    Dmul64      -> Architecture.Sourced(49.00, probedSm86),
+    Dadd64      -> Architecture.Sourced(49.00, probedSm86),
+    Rcp32       -> Architecture.Sourced(17.00, probedSm86),
+    Rcp64H      -> Architecture.Sourced(17.00, probedSm86),
+    F2i32       -> Architecture.Sourced(17.00, probedSm86),
+    Brev        -> Architecture.Sourced(17.00, probedSm86),
+    Flo         -> Architecture.Sourced(17.00, probedSm86),
+    Popc        -> Architecture.Sourced(17.00, probedSm86),
+    ShflDown    -> Architecture.Sourced(24.00, probedSm86),
+    LdgConstant -> Architecture.Sourced(31.00, probedSm86)
+  )
+
   def measured(sm: Int, producer: Producer): Option[Architecture.Sourced[Double]] =
     if (sm == 89) measured89.get(producer)
+    else if (sm == 86) measured86.get(producer)
     else if (sm == 120) measured120.get(producer)
     else if (sm == 70) measured70.get(producer)
     else None

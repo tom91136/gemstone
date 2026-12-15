@@ -190,6 +190,36 @@ class NvidiaLatencySuite extends Suite {
     assertEquals(NvidiaLatency.producer("S2R R0;"), None)
   }
 
+  private val probedSm86 = Architecture.Source.Probed(
+    "hand-assembled cubin: a loop of 8 and 16 dependent operations bracketed by S2R SR_CLOCKLO reads, the slope " +
+      "between the two per-trip counts, minimum of 8 launches, one warp of one block",
+    "RTX 3060 Laptop GPU, sm_86, 30 SMs",
+    "NVIDIA 580.196.07",
+    "CUDA 13.3 cuda.h, cuModuleLoadData"
+  )
+
+  test("sm_86 special register reads and variable-latency producers are probed") {
+    val values = Map[NvidiaLatency.Producer, Double](
+      S2rThread   -> 23.0,
+      S2rBlock    -> 26.0,
+      S2ur        -> 36.0,
+      Dmul64      -> 49.0,
+      Dadd64      -> 49.0,
+      Rcp32       -> 17.0,
+      Rcp64H      -> 17.0,
+      F2i32       -> 17.0,
+      Brev        -> 17.0,
+      Flo         -> 17.0,
+      Popc        -> 17.0,
+      ShflDown    -> 24.0,
+      LdgConstant -> 31.0
+    )
+    values.foreach((producer, value) =>
+      assertEquals(NvidiaLatency.measured(86, producer), Some(Architecture.Sourced(value, probedSm86)))
+    )
+    assertEquals(NvidiaLatency.measured(86, Mufu), None)
+  }
+
   test("probed latencies exist for the probed architectures only") {
     assertEquals(NvidiaLatency.measured(90, Lds32), None)
     assertEquals(NvidiaLatency.measured(89, Fadd32), None)
