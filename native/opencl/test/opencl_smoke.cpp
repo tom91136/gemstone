@@ -43,7 +43,7 @@ void convertGeneratedSource() {
   cl_context context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
   REQUIRE((context && error == CL_SUCCESS));
   for (const char *fixture : {"subgroup_bool_compare.cl", "control_break_in_cond.cl"}) {
-    const auto sourcePath = std::filesystem::path(GEMSTONE_OPENCL_TEST_SOURCE_DIR) / fixture;
+    const auto sourcePath = gemstone_test::dataPath(std::filesystem::path(GEMSTONE_OPENCL_TEST_SOURCE_DIR) / fixture);
     std::ifstream sourceFile(sourcePath);
     REQUIRE(sourceFile.good());
     const std::string source(std::istreambuf_iterator<char>{sourceFile}, {});

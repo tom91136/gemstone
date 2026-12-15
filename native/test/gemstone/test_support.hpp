@@ -115,6 +115,11 @@ template <typename Predicate, typename Rep, typename Period>
 
 inline size_t processThreadCount() { return gemstone::platform::threadCount(); }
 
+inline std::filesystem::path dataPath(const std::filesystem::path &built) {
+  const auto beside = std::filesystem::path(gemstone::platform::executablePath()).parent_path() / built.filename();
+  return std::filesystem::exists(beside) ? beside : built;
+}
+
 inline gemstone::platform::ProcessResult runChildProcess(std::vector<std::string> arguments) {
   const std::filesystem::path self(gemstone::platform::executablePath());
   std::vector<std::string> command{(self.parent_path() / ("gemstone_rpc_child" + self.extension().string())).string()};

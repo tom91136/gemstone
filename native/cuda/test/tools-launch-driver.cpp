@@ -116,7 +116,7 @@ struct Row {
 };
 
 std::vector<Row> goldenRows() {
-  std::ifstream input(LAUNCH_DRIVER_GOLDEN);
+  std::ifstream input(gemstone_test::dataPath(LAUNCH_DRIVER_GOLDEN));
   REQUIRE(input.good());
   std::vector<Row> rows;
   std::string line;

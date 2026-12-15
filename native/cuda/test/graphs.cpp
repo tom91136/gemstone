@@ -112,7 +112,7 @@ struct CaptureProbeRow {
 };
 
 CaptureProbeRow captureProbeRow(const char *call, const char *stream) {
-  std::ifstream input(GRAPH_CAPTURE_GOLDEN);
+  std::ifstream input(gemstone_test::dataPath(GRAPH_CAPTURE_GOLDEN));
   REQUIRE(input.good());
   std::string line;
   while (std::getline(input, line)) {

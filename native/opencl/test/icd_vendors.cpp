@@ -14,8 +14,9 @@ gemstone_test::RpcEnvironment environment{fixture};
 } // namespace
 
 TEST_CASE("the ICD vendor file names the OpenCL provider", "[opencl][icd]") {
-  std::ifstream file(std::string(GEMSTONE_OPENCL_VENDORS_DIRECTORY) + "/gemstone.icd");
-  INFO("reading " << GEMSTONE_OPENCL_VENDORS_DIRECTORY << "/gemstone.icd");
+  const auto vendorFile = gemstone_test::dataPath(std::filesystem::path(GEMSTONE_OPENCL_VENDORS_DIRECTORY) / "gemstone.icd");
+  std::ifstream file(vendorFile);
+  INFO("reading " << vendorFile);
   REQUIRE(file.good());
   std::string name;
   std::getline(file, name);

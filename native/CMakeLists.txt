@@ -23,6 +23,11 @@ function(gemstone_prefer_adjacent_libraries target)
     COMMAND "${CMAKE_COMMAND}" -E touch "$<TARGET_FILE:${target}>.local")
 endfunction()
 
+function(gemstone_copy_test_data target)
+  add_custom_command(TARGET "${target}" POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${ARGN} "$<TARGET_FILE_DIR:${target}>")
+endfunction()
+
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}/generated")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   include_directories("${CMAKE_CURRENT_SOURCE_DIR}/compat")

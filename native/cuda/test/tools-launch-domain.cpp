@@ -171,7 +171,7 @@ struct Golden {
 };
 
 Golden goldenRows() {
-  std::ifstream input(LAUNCH_DOMAIN_GOLDEN);
+  std::ifstream input(gemstone_test::dataPath(LAUNCH_DOMAIN_GOLDEN));
   REQUIRE(input.good());
   Golden golden;
   std::string line;

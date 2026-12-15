@@ -69,6 +69,8 @@ if(BUILD_TESTING)
 
   gemstone_opencl_test(gemstone_opencl_smoke test/opencl_smoke.cpp)
   target_compile_definitions(gemstone_opencl_smoke PRIVATE GEMSTONE_OPENCL_TEST_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/test")
+  gemstone_copy_test_data(gemstone_opencl_smoke
+    "${CMAKE_CURRENT_SOURCE_DIR}/test/subgroup_bool_compare.cl" "${CMAKE_CURRENT_SOURCE_DIR}/test/control_break_in_cond.cl")
   gemstone_discover_tests(gemstone_opencl_smoke TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 30 LABELS opencl-compiler ${gemstone_opencl_test_environment})
 
   gemstone_opencl_test(gemstone_opencl_capabilities test/capabilities.cpp)
@@ -105,6 +107,7 @@ if(BUILD_TESTING)
 
   gemstone_opencl_test(gemstone_opencl_icd_vendors test/icd_vendors.cpp ${CMAKE_DL_LIBS})
   target_compile_definitions(gemstone_opencl_icd_vendors PRIVATE GEMSTONE_OPENCL_VENDORS_DIRECTORY="${gemstone_opencl_vendors}")
+  gemstone_copy_test_data(gemstone_opencl_icd_vendors "${gemstone_opencl_vendors}/gemstone.icd")
   gemstone_discover_tests(gemstone_opencl_icd_vendors TEST_PREFIX "opencl/" PROPERTIES TIMEOUT 30)
 
   add_executable(gemstone_opencl_concurrent_atomics test/concurrent_atomics.cpp)
