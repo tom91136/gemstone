@@ -56,7 +56,11 @@ ContextHandles createContext() {
 
 uint64_t rawMonotonicNanoseconds() {
   timespec now{};
+#if defined(CLOCK_MONOTONIC_RAW)
   clock_gettime(CLOCK_MONOTONIC_RAW, &now);
+#else
+  clock_gettime(CLOCK_MONOTONIC, &now);
+#endif
   return (static_cast<uint64_t>(now.tv_sec) * 1'000'000'000ULL) + static_cast<uint64_t>(now.tv_nsec);
 }
 
