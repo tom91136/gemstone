@@ -166,7 +166,7 @@ def darwinOpenClCompiler(): Option[Path] =
     .map(Path.of(_))
     .find(directory => java.nio.file.Files.isExecutable(directory.resolve("clang")))
 
-lazy val commonSettings = Seq(
+lazy val commonSettings = sbt.StableSemanticdb.settings ++ Seq(
   scalacOptions ++= Seq(
     "-no-indent",
     "-deprecation",
