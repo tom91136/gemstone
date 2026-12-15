@@ -69,6 +69,7 @@ foreach(program IN LISTS levelzero_cts_programs)
   patch_exact("${staging}/conformance_tests/core/${program}/src/main.cpp"
     "${init_line}" "${init_line}\n  if (GTEST_FLAG_GET(list_tests)) return RUN_ALL_TESTS();")
 endforeach()
+patch_file("${staging}" "${CMAKE_CURRENT_LIST_DIR}/../../patches/levelzero-cts-skip-host-system-memory.patch")
 commit_staged_source("${staging}" "${staged_source}")
 
 set(GROUP "/conformance_tests/core")

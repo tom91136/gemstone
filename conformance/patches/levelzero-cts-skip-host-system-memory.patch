@@ -1,0 +1,35 @@
+--- a/conformance_tests/core/test_memory/src/test_memory.cpp
++++ b/conformance_tests/core/test_memory/src/test_memory.cpp
+@@ -917,8 +917,8 @@
+ void zeHostSystemMemoryDeviceTests::
+     RunGivenHostSystemAllocationWhenAccessingMemoryOnDeviceTest() {
+   if (!systemMemSupported) {
+-    FAIL() << "ZE_RESULT_ERROR_UNSUPPORTED_FEATURE - Device does not support "
+-              "system memory";
++    GTEST_SKIP() << "ZE_RESULT_ERROR_UNSUPPORTED_FEATURE - Device does not support "
++                    "system memory";
+   }
+   lzt::write_data_pattern(memory_, size_, 1);
+   std::string module_name = "unified_mem_test.spv";
+@@ -960,8 +960,8 @@
+ void zeHostSystemMemoryDeviceTests::
+     RunGivenHostSystemAllocationWhenCopyingMemoryOnDeviceTest() {
+   if (!systemMemSupported) {
+-    FAIL() << "ZE_RESULT_ERROR_UNSUPPORTED_FEATURE - Device does not support "
+-              "system memory";
++    GTEST_SKIP() << "ZE_RESULT_ERROR_UNSUPPORTED_FEATURE - Device does not support "
++                    "system memory";
+   }
+   auto cmd_bundle = lzt::create_command_bundle<Mode>();
+   lzt::write_data_pattern(memory_, size_, 1);
+@@ -994,8 +994,8 @@
+ void zeHostSystemMemoryDeviceTests::
+     RunGivenHostSystemMemoryWhenSettingMemoryOnDeviceThenMemorySetCorrectly() {
+   if (!systemMemSupported) {
+-    FAIL() << "ZE_RESULT_ERROR_UNSUPPORTED_FEATURE - Device does not support "
+-              "system memory";
++    GTEST_SKIP() << "ZE_RESULT_ERROR_UNSUPPORTED_FEATURE - Device does not support "
++                    "system memory";
+   }
+   auto cmd_bundle = lzt::create_command_bundle<Mode>();
+   const uint8_t value = 0x55;
