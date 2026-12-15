@@ -1435,6 +1435,12 @@ class MachineSemanticsSuite extends Suite {
       "OpMaskedGatherINTEL",
       "OpMaskedScatterINTEL",
       "OpConvertHandleToSampledImageINTEL",
+      "OpConvertUToImageNV",
+      "OpConvertUToSamplerNV",
+      "OpConvertUToSampledImageNV",
+      "OpConvertImageToUNV",
+      "OpConvertSamplerToUNV",
+      "OpConvertSampledImageToUNV",
       "OpBitCastArrayQCOM",
       "OpExtractSubArrayQCOM"
     ).foreach { opcode =>
@@ -1453,6 +1459,11 @@ class MachineSemanticsSuite extends Suite {
       shown("OpConvertHandleToSamplerINTEL"),
       """def OpConvertHandleToSamplerINTEL(handle: UInt[64]): (result: UInt[64]) =
         |  (result = handle)""".stripMargin
+    )
+    assertEquals(
+      shown("OpConvertImageToUNV"),
+      """def OpConvertImageToUNV(image: UInt[64]): (result: UInt[64]) =
+        |  (result = image)""".stripMargin
     )
   }
 

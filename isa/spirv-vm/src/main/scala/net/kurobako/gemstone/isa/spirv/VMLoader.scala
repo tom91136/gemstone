@@ -358,6 +358,13 @@ private object VMLoader {
           zeroFailure = zero(ResultIds(resultType, dest), "OpPoisonKHR")
         case Instruction.UntypedVariableKHR(resultType, dest, storageClass, _, initialiser) =>
           global(resultType, dest, storageClass, initialiser)
+        case Instruction.SamplerImageAddressingModeNV(width) =>
+          id(width).refine[Int in (32, 64)] match {
+            case Left(_) => return Left(
+                Fault.InvalidRequest(s"SPIR-V sampler/image addressing mode ${id(width)} is not 32 or 64")
+              )
+            case Right(_) => ()
+          }
         case _ => return Right(false)
       }
       zeroFailure.toLeft(true)

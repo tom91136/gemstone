@@ -304,9 +304,7 @@ SPIRV	.*	(OpArbitraryFloatRSqrtALTERA|OpArbitraryFloatRecipALTERA|OpArbitraryFlo
 SPIRV	.*	(OpArbitraryFloatSinPiINTEL|OpArbitraryFloatSqrtALTERA|OpArbitraryFloatSubALTERA)	.*	NotModelled	requires ArbitraryPrecisionFloatingPointALTERA: FPGA
 SPIRV	.*	(OpAsmCallINTEL|OpAsmINTEL|OpAsmTargetINTEL)	.*	NotModelled	requires AsmINTEL: inline assembly in the target's native ISA
 SPIRV	.*	(OpBeginInvocationInterlockEXT|OpEndInvocationInterlockEXT)	.*	NotModelled	requires FragmentShaderSampleInterlockEXT or FragmentShaderPixelInterlockEXT or FragmentShaderShadingRateInterlockEXT: graphics stages
-SPIRV	.*	(OpBufferPointerEXT|OpConstantSizeOfEXT|OpMemberDecorateIdEXT|OpTypeBufferEXT|OpUntypedImageTexelPointerEXT)	.*	NotModelled	requires DescriptorHeapEXT: graphics image and texture extensions
 SPIRV	.*	OpColorAttachmentReadEXT	.*	NotModelled	requires TileImageColorReadAccessEXT: graphics stages
-SPIRV	.*	(OpConvertImageToUNV|OpConvertSampledImageToUNV|OpConvertSamplerToUNV|OpConvertUToImageNV|OpConvertUToSampledImageNV|OpConvertUToSamplerNV)	.*	NotModelled	requires BindlessTextureNV: graphics image and texture extensions
 SPIRV	.*	OpConvertUToAccelerationStructureKHR	.*	NotModelled	requires RayTracingKHR or RayQueryKHR: ray tracing
 SPIRV	.*	(OpCrossWorkgroupCastToPtrALTERA|OpPtrCastToCrossWorkgroupALTERA)	.*	NotModelled	requires USMStorageClassesALTERA: FPGA
 SPIRV	.*	(OpDPdx|OpDPdxCoarse|OpDPdxFine|OpDPdy|OpDPdyCoarse|OpDPdyFine|OpFwidth|OpFwidthCoarse|OpFwidthFine)	.*	NotModelled	derivatives need fragment quads, which compute does not have
@@ -343,8 +341,6 @@ SPIRV	.*	(OpHitObjectRecordMissEXT|OpHitObjectReorderExecuteShaderEXT|OpHitObjec
 SPIRV	.*	(OpHitObjectTraceRayNV|OpReorderThreadWithHintNV|OpReorderThreadWithHitObjectNV|OpTypeHitObjectNV)	.*	NotModelled	requires ShaderInvocationReorderNV: ray tracing
 SPIRV	.*	(OpHitObjectTraceReorderExecuteEXT|OpReorderThreadWithHintEXT|OpReorderThreadWithHitObjectEXT|OpTypeHitObjectEXT)	.*	NotModelled	requires ShaderInvocationReorderEXT: ray tracing
 SPIRV	.*	(OpImageBlockMatchGatherSADQCOM|OpImageBlockMatchGatherSSDQCOM|OpImageBlockMatchWindowSADQCOM|OpImageBlockMatchWindowSSDQCOM)	.*	NotModelled	requires TextureBlockMatch2QCOM: graphics image and texture extensions
-SPIRV	.*	(OpImageBlockMatchSADQCOM|OpImageBlockMatchSSDQCOM)	.*	NotModelled	requires TextureBlockMatchQCOM: graphics image and texture extensions
-SPIRV	.*	OpImageBoxFilterQCOM	.*	NotModelled	requires TextureBoxFilterQCOM: graphics image and texture extensions
 SPIRV	.*	OpImageGatherQCOM	.*	NotModelled	requires ImageGatherLinearQCOM or ImageGatherExtendedModesQCOM: graphics image and texture extensions
 SPIRV	.*	OpImageSampleFootprintNV	.*	NotModelled	requires ImageFootprintNV: graphics image and texture extensions
 SPIRV	.*	OpImageSampleWeightedQCOM	.*	NotModelled	requires TextureSampleWeightedQCOM: graphics image and texture extensions
@@ -362,7 +358,6 @@ SPIRV	.*	(OpRayQueryGetIntersectionTypeKHR|OpRayQueryGetIntersectionWorldToObjec
 SPIRV	.*	(OpRayQueryGetWorldRayOriginKHR|OpRayQueryInitializeKHR|OpRayQueryProceedKHR|OpRayQueryTerminateKHR|OpTypeRayQueryKHR)	.*	NotModelled	requires RayQueryKHR: ray tracing
 SPIRV	.*	(OpReadPipeBlockingALTERA|OpWritePipeBlockingALTERA)	.*	NotModelled	requires BlockingPipesALTERA: FPGA
 SPIRV	.*	OpReportIntersectionKHR	.*	NotModelled	requires RayTracingNV or RayTracingKHR: ray tracing
-SPIRV	.*	OpSamplerImageAddressingModeNV	.*	NotModelled	requires BindlessTextureNV: graphics image and texture extensions
 SPIRV	.*	OpStencilAttachmentReadEXT	.*	NotModelled	requires TileImageStencilReadAccessEXT: graphics stages
 SPIRV	.*	(OpSubgroupAvcBmeInitializeINTEL|OpSubgroupAvcFmeInitializeINTEL|OpSubgroupAvcImeAdjustRefOffsetINTEL|OpSubgroupAvcImeConvertToMcePayloadINTEL)	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL: video motion estimation
 SPIRV	.*	(OpSubgroupAvcImeConvertToMceResultINTEL|OpSubgroupAvcImeEvaluateWithDualReferenceINTEL|OpSubgroupAvcImeEvaluateWithDualReferenceStreaminINTEL)	.*	NotModelled	requires SubgroupAvcMotionEstimationINTEL: video motion estimation

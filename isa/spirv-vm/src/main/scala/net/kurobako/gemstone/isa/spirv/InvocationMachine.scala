@@ -1440,19 +1440,83 @@ private object InvocationMachine {
   }
 
   // a handle carries no range, so the descriptor may span the largest a view has: every level, swizzle and pitch
-  private val DescriptorBytes: Long = ImageDescriptor.Layout.LevelTable + 15L * ImageDescriptor.Layout.LevelBytes +
-    ImageDescriptor.Layout.SwizzleBytes + ImageDescriptor.Layout.PitchBytes
+  private val DescriptorBytes: Long = MaxImageDescriptorBytes
 
   def handled(address: Long, typeId: Int): Pointer =
     Pointer(address, typeId, StorageClass.UniformConstant, Some(address -> (address + DescriptorBytes)))
 
+  private val SamplerBytes: Long = ImageDescriptor.SamplerWord.Count.toLong * 4
+
   inline def convertHandle(execution: InvocationState, source: Int, target: Int, typeId: Int)(
       inline next: => Flow[Unit]
-  ): Flow[Unit] = scalar(execution.values, source) match {
-    case Left(error)    => Left(error)
-    case Right(address) =>
-      execution.values.update(target, VMValue.Address(typeId, handled(address, typeId)))
-      next
+  ): Flow[Unit] = handleConversion(execution, source, target, typeId) match {
+    case Left(error) => Left(error)
+    case Right(())   => next
+  }
+
+  def handleConversion(execution: InvocationState, source: Int, target: Int, typeId: Int): Flow[Unit] = {
+    val values = execution.values
+    values.program.runtimeType(typeId) match {
+      case Some(RuntimeType.Integer(_, _)) | Some(RuntimeType.VectorType(_, _)) =>
+        address(values, source).flatMap(pointer => handleValue(values, target, typeId, pointer.address))
+      case Some(RuntimeType.Sampler) =>
+        handleAddress(values, source).flatMap { address =>
+          validHandle(address).map(_ =>
+            values.update(
+              target,
+              VMValue.Address(
+                typeId,
+                Pointer(
+                  address,
+                  typeId,
+                  StorageClass.UniformConstant,
+                  Some(address -> (address + SamplerBytes))
+                )
+              )
+            )
+          )
+        }
+      case _ =>
+        handleAddress(values, source).flatMap { address =>
+          validHandle(address).map(_ => values.update(target, VMValue.Address(typeId, handled(address, typeId))))
+        }
+    }
+  }
+
+  private def validHandle(address: Long): Either[Fault, Unit] =
+    if (address == 0L) Left(Fault.InvalidRequest("bindless handle 0x0 does not address a descriptor"))
+    else Right(())
+
+  private def handleAddress(values: InvocationValues, source: Int): Either[Fault, Long] =
+    values.get(source) match {
+      case Some(VMValue.Address(_, pointer))                 => Right(pointer.address)
+      case Some(VMValue.Bits(_, lanes)) if lanes.length == 1 => Right(lanes(0))
+      case Some(VMValue.Bits(_, lanes)) if lanes.length == 2 =>
+        Right((lanes(0) & 0xffffffffL) | (lanes(1) << 32))
+      case Some(VMValue.Bits(_, lanes)) =>
+        Left(Fault.InvalidRequest(s"SPIR-V handle %$source has ${lanes.length} lanes, not one or two"))
+      case None => Left(undefined(source))
+    }
+
+  private def handleValue(
+      values: InvocationValues,
+      target: Int,
+      typeId: Int,
+      address: Long
+  ): Flow[Unit] = values.program.runtimeType(typeId) match {
+    case Some(RuntimeType.Integer(width, _)) =>
+      if (width.raw < 64 && (address & ~0xffffffffL) != 0L)
+        Left(Fault.InvalidRequest(
+          s"bindless handle 0x${java.lang.Long.toHexString(address)} does not fit ${width.raw} bits"
+        ))
+      else {
+        values.update(target, VMValue.Bits(typeId, Array(if (width.raw < 64) address & 0xffffffffL else address)))
+        Right(())
+      }
+    case Some(RuntimeType.VectorType(_, count)) if count == 2 =>
+      values.update(target, VMValue.Bits(typeId, Array(address & 0xffffffffL, address >>> 32)))
+      Right(())
+    case _ => Left(Fault.InvalidRequest(s"bindless handle result type %$typeId is not a 32- or 64-bit integer"))
   }
 
   inline def rawAccessChain(
@@ -1676,14 +1740,26 @@ private object InvocationMachine {
 
   def sampledHandle(execution: InvocationState, source: Int, target: Int, typeId: Int): Flow[Unit] = {
     val values = execution.values
-    for {
-      address <- scalar(values, source)
-      image   <- values.program.runtimeType(typeId) match {
-        case Some(RuntimeType.SampledImage(image)) => Right(image)
-        case _ => Left(Fault.InvalidRequest("OpConvertHandleToSampledImageINTEL requires a sampled image result"))
-      }
-      sampled <- ImageOps.sampledImage(execution.memory, handled(address, typeId), image)
-    } yield values.update(target, VMValue.Address(typeId, sampled))
+    values.program.runtimeType(typeId) match {
+      case Some(RuntimeType.Integer(_, _)) | Some(RuntimeType.VectorType(_, _)) =>
+        address(values, source).flatMap { pointer =>
+          val handle = pointer.sampler match {
+            case Some(sampler) if sampler.address >= ImageDescriptor.Layout.InlineHeaderBytes =>
+              sampler.address - ImageDescriptor.Layout.InlineHeaderBytes
+            case _ => pointer.address
+          }
+          handleValue(values, target, typeId, handle)
+        }
+      case Some(RuntimeType.SampledImage(image)) =>
+        handleAddress(values, source).flatMap { address =>
+          validHandle(address).flatMap(_ =>
+            ImageOps.sampledImage(execution.memory, handled(address, typeId), image).map(sampled =>
+              values.update(target, VMValue.Address(typeId, sampled))
+            )
+          )
+        }
+      case _ => Left(Fault.InvalidRequest("OpConvertHandleToSampledImageINTEL requires a sampled image result"))
+    }
   }
 
   inline def subArray(execution: InvocationState, source: Int, index: Int, target: Int, typeId: Int)(

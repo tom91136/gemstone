@@ -638,10 +638,12 @@ private object ImageOps {
       memory: MemoryState,
       values: InvocationValues,
       image: Operand,
-      coordinate: Operand
+      coordinate: Operand,
+      declared: Option[Int] = None
   ): AddressSpace.ReadResult[(Pointer, Int)] =
     for {
-      source    <- address(values, id(image))
+      source <-
+        address(values, id(image)).map(pointer => declared.fold(pointer)(value => pointer.copy(pointee = value)))
       imageType <- values.program.runtimeType(source.pointee) match {
         case Some(RuntimeType.StorageImage(sampledType, format, dimensions, texelBuffer, arrayed, cube)) =>
           Right((sampledType, format, dimensions, texelBuffer, arrayed || cube))

@@ -280,6 +280,13 @@ private object MemoryAccessSemantics {
       case Instruction.ConvertHandleToImageINTEL(t, d, handle) => Some(convertHandle(machine)(id(handle), id(d), id(t)))
       case Instruction.ConvertHandleToSamplerINTEL(t, d, handle) =>
         Some(convertHandle(machine)(id(handle), id(d), id(t)))
+      case Instruction.ConvertUToImageNV(t, d, handle)    => Some(convertHandle(machine)(id(handle), id(d), id(t)))
+      case Instruction.ConvertUToSamplerNV(t, d, handle)  => Some(convertHandle(machine)(id(handle), id(d), id(t)))
+      case Instruction.ConvertImageToUNV(t, d, image)     => Some(convertHandle(machine)(id(image), id(d), id(t)))
+      case Instruction.ConvertSamplerToUNV(t, d, sampler) =>
+        Some(convertHandle(machine)(id(sampler), id(d), id(t)))
+      case Instruction.ConvertSampledImageToUNV(t, d, sampledImage) =>
+        Some(convertHandle(machine)(id(sampledImage), id(d), id(t)))
       case Instruction.RawAccessChainNV(t, d, base, stride, element, offset, _) =>
         Some(rawAccessChain(machine)(
           base = id(base),
@@ -313,6 +320,8 @@ private object MemoryAccessSemantics {
       case Instruction.MaskedScatterINTEL(input, pointers, _, mask) =>
         Some(maskedScatter(machine)(id(input), id(pointers), id(mask), bytes.unsafe[Int in 1 ~ 8]))
       case Instruction.ConvertHandleToSampledImageINTEL(t, d, handle) =>
+        Some(convertSampledHandle(machine)(id(handle), id(d), id(t)))
+      case Instruction.ConvertUToSampledImageNV(t, d, handle) =>
         Some(convertSampledHandle(machine)(id(handle), id(d), id(t)))
       case Instruction.SubgroupBlockReadINTEL(t, d, pointer) =>
         Some(blockLoad(Render, machine)(

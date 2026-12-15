@@ -130,6 +130,7 @@ private object VMLowering {
     case Instruction.ConditionalCapabilityINTEL(_, _) | Instruction.ConditionalExtensionINTEL(_, _) |
         Instruction.ConditionalEntryPointINTEL(_, _, _, _, _) => Op.Next
     case Instruction.ConstantPipeStorage(_, _, _, _, _) => Op.Next
+    case Instruction.SamplerImageAddressingModeNV(_)    => Op.Next
   }
 
   def unsupported(instruction: Instruction): Fault =

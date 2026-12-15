@@ -42,6 +42,13 @@ private object VendorMemoryOps {
         case Some(RuntimeType.SampledImage(_)) => ConvertSampledHandle(id(handle), id(d), id(t))
         case _ => Fail(Fault.InvalidRequest("OpConvertHandleToSampledImageINTEL requires a sampled image result"))
       }
+    case Instruction.ConvertUToImageNV(t, d, handle)              => ConvertHandle(id(handle), id(d), id(t))
+    case Instruction.ConvertUToSamplerNV(t, d, handle)            => ConvertHandle(id(handle), id(d), id(t))
+    case Instruction.ConvertImageToUNV(t, d, image)               => ConvertHandle(id(image), id(d), id(t))
+    case Instruction.ConvertSamplerToUNV(t, d, sampler)           => ConvertHandle(id(sampler), id(d), id(t))
+    case Instruction.ConvertUToSampledImageNV(t, d, handle)       => ConvertSampledHandle(id(handle), id(d), id(t))
+    case Instruction.ConvertSampledImageToUNV(t, d, sampledImage) =>
+      ConvertSampledHandle(id(sampledImage), id(d), id(t))
     case Instruction.RawAccessChainNV(t, d, base, stride, element, offset, _) =>
       RawAccessChain(
         base = id(base),

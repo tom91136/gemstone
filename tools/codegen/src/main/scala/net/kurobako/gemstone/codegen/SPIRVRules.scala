@@ -173,7 +173,7 @@ object SPIRVRules {
 
   enum Document derives CanEqual {
     case SPIRV, UntypedPointers, GlslStd450, OpenCLStd, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment, Vulkan,
-      HalfFloatFetch, ShaderEnqueue
+      HalfFloatFetch, ShaderEnqueue, BindlessTexture, DescriptorHeap
 
     def title: String = this match {
       case SPIRV             => "SPIR-V 1.6 rev 8"
@@ -186,6 +186,8 @@ object SPIRVRules {
       case Vulkan            => "Vulkan 1.4.341 SPIR-V environment appendix"
       case HalfFloatFetch    => "SPV_AMD_gpu_shader_half_float_fetch"
       case ShaderEnqueue     => "SPV_AMDX_shader_enqueue rev 2"
+      case BindlessTexture   => "SPV_NV_bindless_texture rev 1"
+      case DescriptorHeap    => "SPV_EXT_descriptor_heap rev 3"
     }
 
     def path: String = this match {
@@ -204,6 +206,10 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/AMD/SPV_AMD_gpu_shader_half_float_fetch.asciidoc"
       case ShaderEnqueue =>
         "khronos/spirv-registry/extensions/AMD/SPV_AMDX_shader_enqueue.asciidoc"
+      case BindlessTexture =>
+        "khronos/spirv-registry/extensions/NV/SPV_NV_bindless_texture.asciidoc"
+      case DescriptorHeap =>
+        "khronos/spirv-registry/extensions/EXT/SPV_EXT_descriptor_heap.asciidoc"
     }
   }
 
@@ -513,7 +519,7 @@ object SPIRVRules {
     SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
     SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
     Vector("amdxShaderEnqueue" -> SPIRVRulesAMDXShaderEnqueue.rules) ++
-    SPIRVRulesL4Layout.families
+    SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

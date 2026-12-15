@@ -2806,6 +2806,35 @@ class RuleCoverageSuite extends Suite {
                |OpMemberDecorate %block 1 Offset 4
                |""".stripMargin)
 
+  private val bindlessTypes =
+    """%void = OpTypeVoid
+      |%uint = OpTypeInt 32 0
+      |%ulong = OpTypeInt 64 0
+      |%image = OpTypeImage %void 2D 0 0 0 0 Unknown ReadOnly
+      |%sampler = OpTypeSampler
+      |%sampled = OpTypeSampledImage %image
+      |%handle = OpUndef %ulong
+      |%imageValue = OpUndef %image
+      |%samplerValue = OpUndef %sampler
+      |%sampledValue = OpUndef %sampled
+      |""".stripMargin
+
+  private val heapTypes =
+    """%void = OpTypeVoid
+      |%uint = OpTypeInt 32 0
+      |%buffer = OpTypeBufferEXT StorageBuffer
+      |%heap = OpTypeUntypedPointerKHR UniformConstant
+      |%data = OpTypeUntypedPointerKHR StorageBuffer
+      |%image = OpTypeImage %void 2D 0 0 0 0 Unknown ReadOnly
+      |%imagePtr = OpTypeUntypedPointerKHR Image
+      |%v2uint = OpTypeVector %uint 2
+      |%float = OpTypeFloat 32
+      |%zero = OpConstant %uint 0
+      |%coord = OpConstantComposite %v2uint %zero %zero
+      |%floatZero = OpConstant %float 0
+      |%imageValue = OpUndef %imagePtr
+      |""".stripMargin
+
   private val moduleCases: Vector[ModuleCase] = Vector(
     ModuleCase(
       "Decoration.Block.Target",
@@ -3136,6 +3165,92 @@ class RuleCoverageSuite extends Suite {
       sampledImageTypeModule("2D"),
       sampledImageTypeModule("Buffer"),
       Validation.Environment.VulkanCompute
+    ),
+
+    ModuleCase(
+      "OpConvertUToImageNV.IdResultType",
+      bindlessTypes + "%r = OpConvertUToImageNV %image %handle\n",
+      bindlessTypes + "%r = OpConvertUToImageNV %uint %handle\n"
+    ),
+    ModuleCase(
+      "OpConvertUToSamplerNV.IdResultType",
+      bindlessTypes + "%r = OpConvertUToSamplerNV %sampler %handle\n",
+      bindlessTypes + "%r = OpConvertUToSamplerNV %image %handle\n"
+    ),
+    ModuleCase(
+      "OpConvertUToSampledImageNV.IdResultType",
+      bindlessTypes + "%r = OpConvertUToSampledImageNV %sampled %handle\n",
+      bindlessTypes + "%r = OpConvertUToSampledImageNV %image %handle\n"
+    ),
+    ModuleCase(
+      "OpConvertImageToUNV.Operand",
+      bindlessTypes + "%r = OpConvertImageToUNV %ulong %imageValue\n",
+      bindlessTypes + "%r = OpConvertImageToUNV %ulong %handle\n"
+    ),
+    ModuleCase(
+      "OpConvertSamplerToUNV.Operand",
+      bindlessTypes + "%r = OpConvertSamplerToUNV %ulong %samplerValue\n",
+      bindlessTypes + "%r = OpConvertSamplerToUNV %ulong %handle\n"
+    ),
+    ModuleCase(
+      "OpConvertSampledImageToUNV.Operand",
+      bindlessTypes + "%r = OpConvertSampledImageToUNV %ulong %sampledValue\n",
+      bindlessTypes + "%r = OpConvertSampledImageToUNV %ulong %handle\n"
+    ),
+    ModuleCase(
+      "OpSamplerImageAddressingModeNV.BitWidth",
+      "OpSamplerImageAddressingModeNV 64\n",
+      "OpSamplerImageAddressingModeNV 33\n"
+    ),
+    ModuleCase(
+      "OpTypeBufferEXT.StorageClass",
+      "%r = OpTypeBufferEXT StorageBuffer\n",
+      "%r = OpTypeBufferEXT Private\n"
+    ),
+    ModuleCase(
+      "OpConstantSizeOfEXT.IdResultType",
+      heapTypes + "%r = OpConstantSizeOfEXT %uint %buffer\n",
+      heapTypes + "%r = OpConstantSizeOfEXT %buffer %buffer\n"
+    ),
+    ModuleCase(
+      "OpConstantSizeOfEXT.Type",
+      heapTypes + "%r = OpConstantSizeOfEXT %uint %buffer\n",
+      heapTypes + "%r = OpConstantSizeOfEXT %uint %uint\n"
+    ),
+    ModuleCase(
+      "OpBufferPointerEXT.IdResultType",
+      heapTypes + "%r = OpBufferPointerEXT %data %heap\n",
+      heapTypes + "%r = OpBufferPointerEXT %uint %heap\n"
+    ),
+    ModuleCase(
+      "OpUntypedImageTexelPointerEXT.IdResultType",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %imageValue %coord %zero\n",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %image %image %imageValue %coord %zero\n"
+    ),
+    ModuleCase(
+      "OpUntypedImageTexelPointerEXT.ImageType",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %imageValue %coord %zero\n",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %uint %imageValue %coord %zero\n"
+    ),
+    ModuleCase(
+      "OpUntypedImageTexelPointerEXT.Image",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %imageValue %coord %zero\n",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %zero %coord %zero\n"
+    ),
+    ModuleCase(
+      "OpUntypedImageTexelPointerEXT.Coordinate",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %imageValue %coord %zero\n",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %imageValue %floatZero %zero\n"
+    ),
+    ModuleCase(
+      "OpUntypedImageTexelPointerEXT.Sample",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %imageValue %coord %zero\n",
+      heapTypes + "%r = OpUntypedImageTexelPointerEXT %imagePtr %image %imageValue %coord %coord\n"
+    ),
+    ModuleCase(
+      "OpMemberDecorateIdEXT.StructureType",
+      heapTypes + "%struct = OpTypeStruct %uint\nOpMemberDecorateIdEXT %struct 0 OffsetIdEXT %zero\n",
+      heapTypes + "%struct = OpTypeStruct %uint\nOpMemberDecorateIdEXT %uint 0 OffsetIdEXT %zero\n"
     )
   )
 
