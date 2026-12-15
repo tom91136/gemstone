@@ -95,6 +95,7 @@ if(BUILD_TESTING)
 
   add_executable(gemstone_levelzero_process_exit test/process_exit.cpp)
   gemstone_project_target(gemstone_levelzero_process_exit)
+  gemstone_prefer_adjacent_libraries(gemstone_levelzero_process_exit)
   target_include_directories(gemstone_levelzero_process_exit SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
   target_include_directories(gemstone_levelzero_process_exit PRIVATE "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}")
   target_compile_definitions(gemstone_levelzero_process_exit PRIVATE GEMSTONE_LEVEL_ZERO_DRIVER="$<TARGET_FILE:gemstone_levelzero>")

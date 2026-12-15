@@ -15,6 +15,14 @@ function(gemstone_project_target target)
     "$<$<COMPILE_LANG_AND_ID:CXX,Clang>:-Wno-overlength-strings;-Wshift-sign-overflow>")
 endfunction()
 
+function(gemstone_prefer_adjacent_libraries target)
+  if(NOT WIN32)
+    return()
+  endif()
+  add_custom_command(TARGET "${target}" POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E touch "$<TARGET_FILE:${target}>.local")
+endfunction()
+
 include_directories("${CMAKE_CURRENT_SOURCE_DIR}/generated")
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
   include_directories("${CMAKE_CURRENT_SOURCE_DIR}/compat")
@@ -150,6 +158,7 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/generated"
       "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/test")
     gemstone_project_target("${target}")
+    gemstone_prefer_adjacent_libraries("${target}")
   endfunction()
 
   # Matches gemstone_test::timeoutFactor, fixed when the build configures.
@@ -358,6 +367,7 @@ if(BUILD_TESTING)
     endif()
     add_executable(gemstone_memory_${api} test/memory.cpp)
     gemstone_project_target(gemstone_memory_${api})
+    gemstone_prefer_adjacent_libraries(gemstone_memory_${api})
     target_include_directories(gemstone_memory_${api} SYSTEM PRIVATE "$<TARGET_PROPERTY:${provider},INCLUDE_DIRECTORIES>")
     target_include_directories(gemstone_memory_${api} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/test")
     target_compile_definitions(gemstone_memory_${api} PRIVATE GEMSTONE_MEMORY_IMAGE_DIRECTORY="${GEMSTONE_MEMORY_FIXTURE_DIRECTORY}")

@@ -115,6 +115,7 @@ if(BUILD_TESTING)
 
   add_executable(gemstone_opencl_process_exit test/process_exit.cpp)
   gemstone_project_target(gemstone_opencl_process_exit)
+  gemstone_prefer_adjacent_libraries(gemstone_opencl_process_exit)
   target_include_directories(gemstone_opencl_process_exit SYSTEM PRIVATE "${OPENCL_INCLUDE_DIR}")
   target_include_directories(gemstone_opencl_process_exit PRIVATE "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}")
   target_compile_definitions(gemstone_opencl_process_exit PRIVATE CL_TARGET_OPENCL_VERSION=300)
