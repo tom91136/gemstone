@@ -213,6 +213,7 @@ std::vector<std::string> gtestCaseNames(std::string_view listing, std::string_vi
 bool gtestSkipped(std::string_view report);
 std::string gtestSkipReason(std::string_view report);
 std::string catchSkipReason(std::string_view output);
+std::optional<std::string> skippedEveryFunction(const std::filesystem::path &output);
 bool gtestCaseSelected(std::string_view program, const std::string &name, const std::vector<std::string> &levelzeroCases);
 std::string catchSpec(const std::vector<std::string> &specs);
 std::vector<std::string> catchShardArguments(const std::vector<std::string> &specs, uint32_t index, uint32_t count);

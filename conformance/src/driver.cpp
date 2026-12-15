@@ -360,6 +360,26 @@ std::string catchSkipReason(std::string_view output) {
   const auto body = output.find('\n', start + marker.size());
   return body == std::string_view::npos ? std::string{} : joinedReason(output.substr(body + 1), true);
 }
+std::optional<std::string> skippedEveryFunction(const fs::path &output) {
+  std::ifstream input(output);
+  if (!input) return std::nullopt;
+  bool skipped = false;
+  bool executed = false;
+  std::string line;
+  while (std::getline(input, line)) {
+    if (line.starts_with("Skipping function #")) skipped = true;
+    else {
+      const auto first = line.find_first_not_of(" \t");
+      if (first == std::string::npos || !std::isdigit(static_cast<unsigned char>(line[first]))) continue;
+      auto next = first;
+      while (next < line.size() && std::isdigit(static_cast<unsigned char>(line[next])))
+        ++next;
+      if (next < line.size() && line[next] == ':') executed = true;
+    }
+  }
+  if (skipped && !executed) return std::string("every function was skipped");
+  return std::nullopt;
+}
 std::string gtestSkipReason(std::string_view report) {
   constexpr std::string_view open = "<![CDATA[";
   const auto skipped = report.find("<skipped ");
@@ -929,6 +949,12 @@ static CaseResult concludeCase(const ScheduledCase &test, std::string_view forma
     }
   }
   if (status == SkipReturnCode && !gtest && !deqp && !hecbench) reason = listed ? "package skip" : catchSkipReason(readFile(outputPath));
+  if (!gtest && !deqp && !hecbench && !listed && status == 0 && !timedOut) {
+    if (const auto skipped = skippedEveryFunction(outputPath)) {
+      status = 1;
+      reason = *skipped;
+    }
+  }
   std::string message = std::move(reason);
   if (message.empty()) {
     message = timedOut ? fmt::format("timed out after {} s (exit status {})", test.timeoutSeconds, status)

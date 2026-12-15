@@ -364,6 +364,7 @@ if(BUILD_TESTING)
   target_include_directories(conformance_fixture PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
   add_executable(conformance_unit_tests
     tests/cuda_image_test.cpp
+    tests/opencl_arguments_test.cpp
     tests/process_test.cpp
     tests/profile_test.cpp
     tests/reference_test.cpp)

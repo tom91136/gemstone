@@ -20,6 +20,7 @@
 
 #include "conformance/device.hpp"
 #include "conformance/environment_keys.hpp"
+#include "conformance/opencl_arguments.hpp"
 
 #ifndef CONFORMANCE_CTS_TAGS
   #define CONFORMANCE_CTS_TAGS ""
@@ -128,12 +129,17 @@ public:
   explicit CaseInvoker(std::string name) : name(std::move(name)) {}
   void invoke() const override {
     (void)conformance::deviceSelection();
-    std::vector<std::string> arguments{"opencl_cts_" CONFORMANCE_CTS_CATEGORY, name};
-    if (const auto *wimpy = std::getenv(conformance::environment::OpenclCtsWimpyOn); wimpy && *wimpy) {
-      const auto reduced = conformance::environment::boolean(wimpy);
+    bool wimpy = false;
+    if (const auto *value = std::getenv(conformance::environment::OpenclCtsWimpyOn); value && *value) {
+      const auto reduced = conformance::environment::boolean(value);
       if (!reduced) FAIL("CONFORMANCE_OPENCL_CTS_WIMPY_ON must be one of 1 true on y yes 0 false off n no");
-      if (*reduced) arguments.emplace_back("--wimpy");
+      wimpy = *reduced;
     }
+    std::string elements;
+    if (const auto *value = std::getenv(conformance::environment::OpenclCtsElementCount); value && *value && !imageCategory())
+      elements = value;
+    auto arguments = conformance::opencl::caseArguments(CONFORMANCE_CTS_CATEGORY, {.name = name, .wimpy = wimpy, .elementCount = elements});
+    arguments.insert(arguments.begin(), "opencl_cts_" CONFORMANCE_CTS_CATEGORY);
     if (std::string_view(CONFORMANCE_CTS_CATEGORY) == "compiler" || std::string_view(CONFORMANCE_CTS_CATEGORY) == "spirv_new") {
       const auto *support = std::getenv(conformance::environment::SupportDir);
       if (!support || !*support) FAIL("CONFORMANCE_SUPPORT_DIR is required");
@@ -148,8 +154,6 @@ public:
       arguments.push_back(std::string(support) + "/data/secondIncludeTestDirectory");
     }
     if (imageCategory()) arguments.emplace_back("small_images");
-    if (const auto *elements = std::getenv(conformance::environment::OpenclCtsElementCount); elements && *elements && !imageCategory())
-      arguments.emplace_back(elements);
     // Explicit upstream stress controls; unset or empty retains upstream defaults.
     if (std::string_view(CONFORMANCE_CTS_CATEGORY) == "c11_atomics") {
       for (const auto &[key, option] : {std::pair{conformance::environment::OpenclCtsAtomicIterationCount, "-internalIterations"},

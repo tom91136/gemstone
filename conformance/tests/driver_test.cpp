@@ -683,6 +683,19 @@ TEST_CASE("workload program case filters round trip through TOML", "[driver]") {
   CHECK(parsed.programCases.front().excludeCases == std::vector<std::string>{"dropped/*"});
 }
 
+TEST_CASE("a case that skipped every function is not a pass", "[driver]") {
+  TemporaryDirectory directory;
+  const auto skipped = directory.path / "skipped.log";
+  std::ofstream(skipped) << "acos...\nSkipping function #0\nacos passed\nPASSED sub-test.\n";
+  CHECK(skippedEveryFunction(skipped) == std::optional<std::string>{"every function was skipped"});
+  const auto tested = directory.path / "tested.log";
+  std::ofstream(tested) << "acos...\n  1:  acos fp32  rlx....Wimp pass\t0.00 @ 0x0p+0\nacos passed\nPASSED 4 of 4 sub-tests.\n";
+  CHECK(!skippedEveryFunction(tested));
+  const auto mixed = directory.path / "mixed.log";
+  std::ofstream(mixed) << "Skipping function #3\n  1:  acos fp32  rlx....Wimp pass\t0.00 @ 0x0p+0\nPASSED 4 of 4 sub-tests.\n";
+  CHECK(!skippedEveryFunction(mixed));
+}
+
 TEST_CASE("HeCBench output classification separates verified and unverified runs", "[driver]") {
   using conformance::driver::classifyHecbenchOutput;
   using conformance::driver::HecbenchOutcome;
