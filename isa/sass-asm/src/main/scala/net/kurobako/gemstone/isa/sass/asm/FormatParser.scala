@@ -470,18 +470,17 @@ object FormatParser {
   }
 
   private def parseRegister(domain: Option[FieldDomain], token: String): Option[BigInt] =
-    // Zero-register encodings come from the architecture vocabulary.
-    if (token.endsWith("Z")) None
-    else domain.flatMap(_.bank).flatMap(expected =>
+    // Zero registers such as RZ and URZ are named by the field's own domain.
+    domain.flatMap(_.named(token)).orElse(domain.flatMap(_.bank).flatMap(expected =>
       OperandParser.parse(token).toOption.collect {
         case Operand.Register(bank, index) if bank == RegisterBank.fromSpelling(expected) => BigInt(index)
       }
-    )
+    ))
 
-  /** The display default, falling back to the vocabulary's starred default value. */
+  /** The display default, falling back to the vocabulary's starred default value or its only value. */
   private def defaultValue(database: NVDisasm.Database, field: NVDisasm.Syntax.Field): Option[BigInt] =
     if (field.default.nonEmpty) database.defaultValues(field).headOption
-    else database.byVocabulary.get(field.kind).flatMap(_.default)
+    else database.byVocabulary.get(field.kind).flatMap(vocabulary => vocabulary.default.orElse(vocabulary.sole))
 
   private def floatingBits(kind: FloatEncoding, token: String, shift: Int): Option[BigInt] = {
     val expectedWidth = kind.width.rawElements.getOrElse(0)

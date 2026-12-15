@@ -98,9 +98,9 @@ object OperandPrinter {
       Left("SASS address index cannot be represented without a base register")
     else mode.flatMap { selectedMode =>
       val base = address.base.map { register =>
-        s"${register.bank.spelling}${register.index}" + selectedMode.fold("")(value => s".$value")
+        registerSpelling(register) + selectedMode.fold("")(value => s".$value")
       }
-      val terms      = base.toVec ++ address.index.map(register => s"${register.bank.spelling}${register.index}").toVec
+      val terms      = base.toVec ++ address.index.map(register => registerSpelling(register)).toVec
       val registers  = terms.mkString("+")
       val expression =
         if (address.displacement == 0 && terms.nonEmpty) registers
@@ -115,6 +115,12 @@ object OperandPrinter {
         case None => Right(if (brackets == Brackets.Square) s"[$body]" else body)
       }
     }
+  }
+
+  private def registerSpelling(register: Operand.Register): String = register match {
+    case Operand.Register(RegisterBank.R, 255)  => "RZ"
+    case Operand.Register(RegisterBank.UR, 255) => "URZ"
+    case Operand.Register(bank, index)          => s"${bank.spelling}$index"
   }
 
   private def decorateUnary(text: String, negative: Boolean, not: Boolean, absolute: Boolean): String =

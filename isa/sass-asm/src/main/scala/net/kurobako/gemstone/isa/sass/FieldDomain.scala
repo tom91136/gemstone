@@ -20,6 +20,11 @@ class FieldDomain(val label: String, val runs: Vec[DomainRun]) {
 
   def bank: Option[String] = runs.collectFirst { case DomainRun.Registers(bank = bank) => bank }
 
+  /** The code of the named value `name`, such as a zero register's `RZ` or `URZ`. */
+  def named(name: String): Option[BigInt] = runs.collectFirst {
+    case DomainRun.Named(spelling, code) if spelling == name => BigInt(code)
+  }
+
   /** The register bank and index `code` selects. */
   def register(code: BigInt): Option[(String, Int)] = runs.collectFirst(Function.unlift {
     case DomainRun.Registers(bank, first, last, base) if code >= base && code <= base + last - first =>
