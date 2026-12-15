@@ -3283,6 +3283,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpFmaKHR", Vector(2 -> "%one"), Vector("OpFmaKHR.Operand1")),
     Case("OpFmaKHR", Vector(3 -> "%one"), Vector("OpFmaKHR.Operand2")),
     Case("OpFmaKHR", Vector(4 -> "%one"), Vector("OpFmaKHR.Operand3")),
+    Case("OpFreezeKHR", Vector(2 -> "%fval"), Vector("OpFreezeKHR.Value")),
   )
 
   private case class ModuleCase(rule: String, valid: String, broken: String)

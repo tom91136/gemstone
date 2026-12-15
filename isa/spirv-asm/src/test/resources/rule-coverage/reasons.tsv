@@ -50,7 +50,6 @@ extension:SPV_KHR_abort	*	operand type rules are not transcribed yet
 extension:SPV_KHR_cooperative_matrix	*	operand type rules are not transcribed yet
 extension:SPV_KHR_integer_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
 extension:SPV_KHR_physical_storage_buffer	*	operand type rules are not transcribed yet
-extension:SPV_KHR_poison_freeze	*	operand type rules are not transcribed yet
 extension:SPV_KHR_quad_control	*	operand type rules are not transcribed yet
 extension:SPV_KHR_ray_query	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_KHR_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
