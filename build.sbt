@@ -908,16 +908,23 @@ def darwinNativeBuildArguments(root: Path, openClCompiler: Option[Path]): Seq[St
     s"-DCMAKE_BUILD_TYPE=${BuildEnvironment.buildType}",
     s"-DOPENCL_INCLUDE_DIR=${references / "api-native/khronos/opencl"}",
     s"-DVULKAN_INCLUDE_DIR=${references / "api-native/khronos/vulkan/include"}",
+    s"-DHIP_INCLUDE_DIR=${references / "api-native/amd/hip/include"}",
+    s"-DHSA_INCLUDE_DIR=${references / "api-native/amd/hsa/runtime/hsa-runtime/inc"}",
+    s"-DHSAKMT_INCLUDE_DIR=${references / "api-native/amd/hsa/libhsakmt/include"}",
     "-DGEMSTONE_ENABLE_CUDA=OFF",
-    "-DGEMSTONE_ENABLE_HSA=OFF",
-    "-DGEMSTONE_ENABLE_HIP=OFF",
+    "-DGEMSTONE_ENABLE_HSA=ON",
+    "-DGEMSTONE_ENABLE_HIP=ON",
     "-DGEMSTONE_ENABLE_OPENCL=ON",
     "-DGEMSTONE_ENABLE_VULKAN=ON",
     "-DGEMSTONE_ENABLE_LEVEL_ZERO=OFF",
     "-DGEMSTONE_ENABLE_NVML=OFF",
     "-DGEMSTONE_ENABLE_ROCM_SMI=OFF",
     "-DGEMSTONE_ENABLE_AMD_SMI=OFF"
-  ) ++ openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=$directory")
+  ) ++ openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=$directory") ++
+    sys.env
+      .get("GEMSTONE_PREBUILT_MEMORY_FIXTURES")
+      .filter(_.nonEmpty)
+      .map(directory => s"-DGEMSTONE_PREBUILT_MEMORY_FIXTURES=$directory")
 }
 
 lazy val externalCodestyleSettings = Seq(
