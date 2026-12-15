@@ -737,6 +737,27 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
       case value => throw IllegalArgumentException(s"SPIR-V type %$typeId has no data leaves: $value")
     }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private val denseLeaves: Array[Array[Long] | Null] = Array.fill(idBound)(null)
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def denseLeavesOf(typeId: Int): Array[Long] | Null =
+    if (typeId < 0 || typeId >= idBound) null
+    else {
+      val cached = denseLeaves(typeId)
+      if (cached != null) cached
+      else {
+        val pairs = mutable.ArrayBuilder.ofLong()
+        visitLeaves(typeId, None, 0L) { (offset, scalar) =>
+          pairs += offset.raw
+          pairs += scalar.toLong
+        }
+        val built = pairs.result()
+        denseLeaves(typeId) = built
+        built
+      }
+    }
+
   def matrixStorageLeaves(typeId: Int, layout: Option[MatrixLayout]): Vector[(Long >= 0, Int)] = {
     val leaves = Vector.newBuilder[(Long >= 0, Int)]
     visitLeaves(typeId, layout, 0L)((offset, scalar) => leaves += offset -> scalar)
@@ -1065,21 +1086,42 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   def globalBinding(variable: Int): Option[GlobalBinding] = boundGlobals.get(variable).map(_.binding)
 
+  private def decodeLeaf(typeId: Int, bytes: Array[Byte], lanes: Array[Long], used: Int, offset: Long >= 0, scalar: Int)
+      : Unit = {
+    if (used >= lanes.length)
+      throw IllegalArgumentException(s"SPIR-V value of type %$typeId has too many scalar leaves")
+    val width     = leafBytes(scalar)
+    val start     = Math.min(offset.toIntExact, bytes.length)
+    val available = Math.min(width, bytes.length - start).unsafe[Int in 0 ~ 8]
+    lanes(used) = LittleEndian.decode(bytes, start, available)
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def decodeWalk(typeId: Int, bytes: Array[Byte], lanes: Array[Long]): Int = {
+    var used = 0
+    visitLeaves(typeId, None, 0L) { (offset, scalar) =>
+      decodeLeaf(typeId, bytes, lanes, used, offset, scalar)
+      used += 1
+    }
+    used
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
   def decode(typeId: Int, bytes: Array[Byte]): Either[Fault, VMValue] =
     scalarLeafCount(typeId).flatMap { count =>
       try {
-        val lanes = Array.ofDim[Long](count)
-        var used  = 0
-        visitLeaves(typeId, None, 0L) { (offset, scalar) =>
-          if (used >= lanes.length)
-            throw IllegalArgumentException(s"SPIR-V value of type %$typeId has too many scalar leaves")
-          val width     = leafBytes(scalar)
-          val start     = Math.min(offset.toIntExact, bytes.length)
-          val available = Math.min(width, bytes.length - start).unsafe[Int in 0 ~ 8]
-          lanes(used) = LittleEndian.decode(bytes, start, available)
-          used += 1
-        }
+        val lanes  = Array.ofDim[Long](count)
+        val leaves = denseLeavesOf(typeId)
+        val used   =
+          if (leaves == null) decodeWalk(typeId, bytes, lanes)
+          else {
+            var index = 0
+            while (index < leaves.length) {
+              decodeLeaf(typeId, bytes, lanes, index / 2, leaves(index).unsafe[Long >= 0], leaves(index + 1).toInt)
+              index += 2
+            }
+            index / 2
+          }
         if (used != lanes.length)
           Left(
             Fault.InvalidRequest(s"SPIR-V value of type %$typeId decoded $used scalar leaves, expected ${lanes.length}")
@@ -1104,16 +1146,44 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
     case VMValue.Address(_, pointer) => Right(LittleEndian.toArray(pointer.address, 8))
   }
 
-  /** Writes the scalar leaves of `typeId` at `base`; the lane count must match exactly. */
+  private def writeLeaf(typeId: Int, lanes: Array[Long], used: Int, output: Array[Byte], offset: Long >= 0, scalar: Int)
+      : Unit = {
+    if (used >= lanes.length)
+      throw IllegalArgumentException(s"SPIR-V value of type %$typeId has too few scalar leaves")
+    LittleEndian.write(lanes(used), output, offset.toIntExact, leafBytes(scalar))
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  def writeLeaves(typeId: Int, lanes: Array[Long], output: Array[Byte], base: Long >= 0): Unit = {
+  private def writeWalk(typeId: Int, lanes: Array[Long], output: Array[Byte], base: Long >= 0): Int = {
     var used = 0
     visitLeaves(typeId, None, base) { (offset, scalar) =>
-      if (used >= lanes.length)
-        throw IllegalArgumentException(s"SPIR-V value of type %$typeId has too few scalar leaves")
-      LittleEndian.write(lanes(used), output, offset.toIntExact, leafBytes(scalar))
+      writeLeaf(typeId, lanes, used, output, offset, scalar)
       used += 1
     }
+    used
+  }
+
+  /** Writes the scalar leaves of `typeId` at `base`; the lane count must match exactly. */
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
+  def writeLeaves(typeId: Int, lanes: Array[Long], output: Array[Byte], base: Long >= 0): Unit = {
+    val leaves = denseLeavesOf(typeId)
+    val used   =
+      if (leaves == null) writeWalk(typeId, lanes, output, base)
+      else {
+        var index = 0
+        while (index < leaves.length) {
+          writeLeaf(
+            typeId,
+            lanes,
+            index / 2,
+            output,
+            (base.raw + leaves(index)).unsafe[Long >= 0],
+            leaves(index + 1).toInt
+          )
+          index += 2
+        }
+        index / 2
+      }
     if (used != lanes.length)
       throw IllegalArgumentException(s"SPIR-V value of type %$typeId has ${lanes.length} scalar leaves, expected $used")
   }
