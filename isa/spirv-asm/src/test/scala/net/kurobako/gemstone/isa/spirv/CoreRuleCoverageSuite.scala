@@ -171,7 +171,17 @@ object CoreRuleCases {
         "OpGetKernelPreferredWorkGroupSizeMultiple",
         "OpGetKernelMaxNumSubgroups"
       ) ++
-      breaks("IdResultType", 0, "%int", "OpCreateUserEvent", "OpIsValidEvent", "OpGetDefaultQueue")
+      breaks("IdResultType", 0, "%int", "OpCreateUserEvent", "OpIsValidEvent", "OpGetDefaultQueue") ++
+      breaks("PayloadType", 1, "%one", "OpTypeNodePayloadArrayAMDX") ++
+      breaks("IdResultType", 0, "%int", "OpAllocateNodePayloadsAMDX") ++
+      breaks("Visibility", 2, "%one", "OpAllocateNodePayloadsAMDX") ++
+      breaks("PayloadArray", 0, "%one", "OpEnqueueNodePayloadsAMDX") ++
+      breaks("IdResultType", 0, "%bool", "OpNodePayloadArrayLengthAMDX") ++
+      breaks("PayloadArray", 2, "%one", "OpNodePayloadArrayLengthAMDX") ++
+      breaks("IdResultType", 0, "%int", "OpIsNodePayloadValidAMDX") ++
+      breaks("PayloadType", 2, "%int", "OpIsNodePayloadValidAMDX") ++
+      breaks("IdResultType", 0, "%int", "OpFinishWritingNodePayloadAMDX") ++
+      breaks("Payload", 2, "%one", "OpFinishWritingNodePayloadAMDX")
 
   val owned: Set[String] = Set(
     "OpTypeArray.Length",
@@ -383,6 +393,20 @@ class CoreRuleCoverageSuite extends Suite {
 
   private val deviceTail = "\nOpReturn\nOpFunctionEnd\n"
 
+  private val workGraphBase =
+    base +
+      """%payload = OpTypeStruct %int
+        |%payload_array = OpTypeNodePayloadArrayAMDX %payload
+        |%paptr = OpTypePointer NodePayloadAMDX %payload_array
+        |%ppptr = OpTypePointer NodePayloadAMDX %int
+        |%pavar = OpVariable %paptr NodePayloadAMDX
+        |%scope2 = OpConstant %int 2
+        |%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |""".stripMargin
+
+  private val workGraphTail = deviceTail
+
   private val subgroupBase =
     base +
       """%char = OpTypeInt 8 0
@@ -462,11 +486,33 @@ class CoreRuleCoverageSuite extends Suite {
       ),
     "OpGroupWaitEvents" ->
       Witness(kernelBase, "OpGroupWaitEvents", Vector("%scope2", "%one", "%evvar"), kernelTail),
-    "OpLifetimeStart" -> Witness(kernelBase, "OpLifetimeStart", Vector("%var", "0"), kernelTail),
-    "OpLifetimeStop"  -> Witness(kernelBase, "OpLifetimeStop", Vector("%var", "0"), kernelTail),
-    "OpPtrDiff"       -> Witness(addressBase, "OpPtrDiff", Vector("%int", "%d", "%p1", "%p2"), ""),
-    "OpSizeOf"        -> Witness(addressBase, "OpSizeOf", Vector("%int", "%s", "%p1"), ""),
-    "OpReadPipe"      ->
+    "OpLifetimeStart"            -> Witness(kernelBase, "OpLifetimeStart", Vector("%var", "0"), kernelTail),
+    "OpLifetimeStop"             -> Witness(kernelBase, "OpLifetimeStop", Vector("%var", "0"), kernelTail),
+    "OpPtrDiff"                  -> Witness(addressBase, "OpPtrDiff", Vector("%int", "%d", "%p1", "%p2"), ""),
+    "OpSizeOf"                   -> Witness(addressBase, "OpSizeOf", Vector("%int", "%s", "%p1"), ""),
+    "OpTypeNodePayloadArrayAMDX" ->
+      Witness(base, "OpTypeNodePayloadArrayAMDX", Vector("%pa", "%int"), ""),
+    "OpAllocateNodePayloadsAMDX" ->
+      Witness(
+        workGraphBase,
+        "OpAllocateNodePayloadsAMDX",
+        Vector("%paptr", "%r", "%scope2", "%one", "%one"),
+        workGraphTail
+      ),
+    "OpEnqueueNodePayloadsAMDX" ->
+      Witness(workGraphBase, "OpEnqueueNodePayloadsAMDX", Vector("%pavar"), workGraphTail),
+    "OpNodePayloadArrayLengthAMDX" ->
+      Witness(workGraphBase, "OpNodePayloadArrayLengthAMDX", Vector("%int", "%r", "%pavar"), workGraphTail),
+    "OpIsNodePayloadValidAMDX" ->
+      Witness(
+        workGraphBase,
+        "OpIsNodePayloadValidAMDX",
+        Vector("%bool", "%r", "%payload_array", "%one"),
+        workGraphTail
+      ),
+    "OpFinishWritingNodePayloadAMDX" ->
+      Witness(workGraphBase, "OpFinishWritingNodePayloadAMDX", Vector("%bool", "%r", "%pavar"), workGraphTail),
+    "OpReadPipe" ->
       Witness(pipeBase, "OpReadPipe", Vector("%int", "%r", "%pipe", "%genval", "%one", "%one"), ""),
     "OpWritePipe" ->
       Witness(pipeBase, "OpWritePipe", Vector("%int", "%r", "%wpipe", "%genval", "%one", "%one"), ""),

@@ -25,16 +25,17 @@ object RuleTable {
     coreNamedBarrier ++ coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++
     corePipes_0 ++ corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++
     coreDeviceEnqueue_1 ++ coreDeviceEnqueue_2 ++ coreDeviceEnqueue_3 ++ coreSubgroupDispatch ++ coreArrayLength ++
-    coreShaderDerivative ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
-    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
-    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
-    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
-    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
-    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
-    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
-    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
-    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
-    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
+    coreShaderDerivative ++ amdxShaderEnqueue ++ explicitLayout ++ l2Composite ++ l2Memory ++ l2AccessChain ++
+    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
+    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
+    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
+    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
+    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
+    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
+    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
+    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
+    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
+    extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -8479,6 +8480,79 @@ object RuleTable {
       Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.16 Derivative Instructions, OpFwidth: \"The type of P must be the same as Result Type. P is the value to take the derivative of.\""
+    )
+  )
+
+  private def amdxShaderEnqueue: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeNodePayloadArrayAMDX.PayloadType",
+      Rule.Target.Operand("OpTypeNodePayloadArrayAMDX", 1, "Payload Type", OperandQuantifier.One),
+      Predicate.IsType,
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpTypeNodePayloadArrayAMDX: \"Payload Type is the type of each payload in the array.\""
+    ),
+    Rule(
+      "OpAllocateNodePayloadsAMDX.IdResultType",
+      Rule.Target.Operand("OpAllocateNodePayloadsAMDX", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5068L), Vec(TypeClass.Opaque("OpTypeNodePayloadArrayAMDX"))),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpAllocateNodePayloadsAMDX: \"Result Type must be an OpTypePointer to an OpTypeNodePayloadArrayAMDX in the NodePayloadAMDX storage class.\""
+    ),
+    Rule(
+      "OpAllocateNodePayloadsAMDX.Visibility",
+      Rule.Target.Operand("OpAllocateNodePayloadsAMDX", 2, "Visibility", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.ConstantInteger, Predicate.ConstantValueIn(Vec(2L, 4L)))),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpAllocateNodePayloadsAMDX: \"Visibility must only be either Invocation or Workgroup.\""
+    ),
+    Rule(
+      "OpEnqueueNodePayloadsAMDX.PayloadArray",
+      Rule.Target.Operand("OpEnqueueNodePayloadsAMDX", 0, "Payload Array", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5068L), Vec.empty),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpEnqueueNodePayloadsAMDX: \"Payload Array is a pointer to a payload array that was previously allocated by OpAllocateNodePayloadsAMDX.\""
+    ),
+    Rule(
+      "OpNodePayloadArrayLengthAMDX.IdResultType",
+      Rule.Target.Operand("OpNodePayloadArrayLengthAMDX", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpNodePayloadArrayLengthAMDX: \"Result Type must be an OpTypeInt with 32-bit Width and 0 Signedness.\""
+    ),
+    Rule(
+      "OpNodePayloadArrayLengthAMDX.PayloadArray",
+      Rule.Target.Operand("OpNodePayloadArrayLengthAMDX", 2, "Payload Array", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5068L), Vec.empty),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpNodePayloadArrayLengthAMDX: \"Payload Array is a pointer to a payload array previously allocated by OpAllocateNodePayloadsAMDX, or declared via OpVariable in the NodePayloadAMDX storage class as an input.\""
+    ),
+    Rule(
+      "OpIsNodePayloadValidAMDX.IdResultType",
+      Rule.Target.Operand("OpIsNodePayloadValidAMDX", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpIsNodePayloadValidAMDX: \"Result Type must be OpTypeBool.\""
+    ),
+    Rule(
+      "OpIsNodePayloadValidAMDX.PayloadType",
+      Rule.Target.Operand("OpIsNodePayloadValidAMDX", 2, "Payload Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeNodePayloadArrayAMDX"))),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpIsNodePayloadValidAMDX: \"Payload Type must be an OpTypeNodePayloadArrayAMDX declaration.\""
+    ),
+    Rule(
+      "OpFinishWritingNodePayloadAMDX.IdResultType",
+      Rule.Target.Operand("OpFinishWritingNodePayloadAMDX", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpFinishWritingNodePayloadAMDX: \"Result Type must be OpTypeBool.\""
+    ),
+    Rule(
+      "OpFinishWritingNodePayloadAMDX.Payload",
+      Rule.Target.Operand("OpFinishWritingNodePayloadAMDX", 2, "Payload", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5068L), Vec.empty),
+      Environments.All,
+      "SPV_AMDX_shader_enqueue rev 2, OpFinishWritingNodePayloadAMDX: \"Payload must be the result of an OpVariable in the NodePayloadAMDX storage class.\""
     )
   )
 

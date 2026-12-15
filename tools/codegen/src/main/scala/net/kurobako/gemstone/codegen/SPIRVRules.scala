@@ -173,7 +173,7 @@ object SPIRVRules {
 
   enum Document derives CanEqual {
     case SPIRV, UntypedPointers, GlslStd450, OpenCLStd, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment, Vulkan,
-      HalfFloatFetch
+      HalfFloatFetch, ShaderEnqueue
 
     def title: String = this match {
       case SPIRV             => "SPIR-V 1.6 rev 8"
@@ -185,6 +185,7 @@ object SPIRVRules {
       case OpenCLEnvironment => "OpenCL SPIR-V Environment Specification v3.1.2"
       case Vulkan            => "Vulkan 1.4.341 SPIR-V environment appendix"
       case HalfFloatFetch    => "SPV_AMD_gpu_shader_half_float_fetch"
+      case ShaderEnqueue     => "SPV_AMDX_shader_enqueue rev 2"
     }
 
     def path: String = this match {
@@ -201,6 +202,8 @@ object SPIRVRules {
       case Vulkan         => "khronos/vulkan/registry/validusage.json"
       case HalfFloatFetch =>
         "khronos/spirv-registry/extensions/AMD/SPV_AMD_gpu_shader_half_float_fetch.asciidoc"
+      case ShaderEnqueue =>
+        "khronos/spirv-registry/extensions/AMD/SPV_AMDX_shader_enqueue.asciidoc"
     }
   }
 
@@ -509,6 +512,7 @@ object SPIRVRules {
     SPIRVRulesCoreSmall.families ++ SPIRVRulesCoreCapabilities.families ++ SPIRVRulesCoreAddresses.families ++
     SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
     SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
+    Vector("amdxShaderEnqueue" -> SPIRVRulesAMDXShaderEnqueue.rules) ++
     SPIRVRulesL4Layout.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
