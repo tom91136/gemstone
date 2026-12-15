@@ -137,7 +137,7 @@ HIP build on the `amd-hip` route (gfx1030, ROCm 7.1.1):
 
 SYCL build on the `sycl` route (icpx 2026.1):
 
-- 543 SYCL benchmark directories are selected after licence classification and 517 built. 26 did not, and axhelm is listed separately for the missing Fortran compiler; the failure table below gives each cause. Most link failures are a missing oneDNN (`-ldnnl`: blas-fp8gemm, blas-gemmEx2, blas-groupgemm, blas-mxfp8gemm, heun, mlaDecode, mlp, qkv, twell), and logic-rewrite and slu failed on the sysroot's separate libpthread until the nested build linked `-lpthread` (commit `e8455a013`).
+- 543 SYCL benchmark directories are selected after licence classification and 531 built. 12 did not, and axhelm is listed separately for the missing Fortran compiler; the failure table below gives each cause. The SYCL image carries oneDNN, Boost, Eigen and zlib now (oneDNN was already in the base image, only its include and library paths were missing from the environment), so the nine `-ldnnl` programs, the four Boost ones and diamond build; xlqc finds Eigen and fails in its own source instead. logic-rewrite and slu failed on the sysroot's separate libpthread until the nested build linked `-lpthread` (commit `e8455a013`).
 - The manifest is generated from the SYCL model's own Makefile run targets.
 - Hardware classification on the Intel Arc A750 of this workstation (Level Zero): 517 programs, 187 pass, 119 completion, 129 fail (82 of them at the 600 s case limit), so 306 pass or complete. The x1e Intel UHD 630 (gen9) cannot run it: the image's Level Zero driver returns `ZE_RESULT_ERROR_UNINITIALIZED` for gen9, neither the image nor the x1e host has an Intel GPU OpenCL driver, and the CPU OpenCL device alone is rejected by the SYCL device probe, which requires a GPU with a PCI identity.
 - The `CONFORMANCE_HECBENCH_SYCL_TARGET` flag did not reach the HeCBench build script (`Build.cmake` runs as its own CMake process), so the shipped artifact compiles without `USE_GPU` and its programs select the CPU device. Forwarding the model flags (commit `e99414b0`) gives a GPU-target artifact (`spir64`) for the hardware run; the CPU-selector artifact remains for the reference run on the CPU OpenCL device, which runs each case through an isolated launcher that selects `opencl:cpu`.
@@ -148,7 +148,7 @@ SYCL build on the `sycl` route (icpx 2026.1):
 OpenMP build on the `cuda/sm_89/clang` route (clang OpenMP offload to the RTX 4060 Ti):
 
 - The only OpenMP offload compiler available to the corpus is clang: the openacc route needs NVHPC images that are not present here, and gcc in the images has no offload plugin. HeCBench's omp model is selected explicitly (`CONFORMANCE_HECBENCH_MODEL=omp`) with `-fopenmp -fopenmp-targets=nvptx64-nvidia-cuda --offload-arch=sm_89`.
-- 363 OpenMP benchmark directories are selected after licence classification; 355 build after the toolchain fix (344 at the landing base). 8 did not, and the failure table below gives each cause; axhelm is listed separately for the missing Fortran compiler. The fix is in the nested configure flags (commit `cf82b678a`): the clang host link used the sysroot's GCC 8 libgcc and libstdc++, which lack the half-precision conversions (`__extendhfsf2`, `__truncsfhf2`), `std::make_tuple` and `std::filesystem::status`; clang now gets the sysroot's gcc-toolset-15 through `--gcc-toolchain`, as it already did outside HeCBench. The manifest comes from the omp model's own Makefile run targets.
+- 363 OpenMP benchmark directories are selected after licence classification; 357 build after the toolchain fix (344 at the landing base). 6 did not, and the failure table below gives each cause; axhelm is listed separately for the missing Fortran compiler. The fix is in the nested configure flags (commit `cf82b678a`): the clang host link used the sysroot's GCC 8 libgcc and libstdc++, which lack the half-precision conversions (`__extendhfsf2`, `__truncsfhf2`), `std::make_tuple` and `std::filesystem::status`; clang now gets the sysroot's gcc-toolset-15 through `--gcc-toolchain`, as it already did outside HeCBench. The clang CUDA image also carries Eigen and the sysroot zlib headers now, so xlqc and diamond build. The manifest comes from the omp model's own Makefile run targets.
 
 Build failures by cause, after the two fixes:
 
@@ -156,15 +156,11 @@ Build failures by cause, after the two fixes:
 | --- | --- | --- | --- |
 | OpenMP | attentionMultiHead | the target rejects a variable-length array | program source: a fixed-size array |
 | OpenMP | blas-gemm | not configured | MKL in the image |
-| OpenMP | diamond | `zlib.h` missing | zlib headers |
 | OpenMP | interval | nvlink: undefined `nan` | the pinned clang's nvptx headers declare `__nv_nan` but no `nan`; program source |
 | OpenMP | mace | `hip/hip_runtime.h` missing | program source: its omp model includes a HIP header |
 | OpenMP | miniWeather | MPI not found | MPI in the image |
 | OpenMP | stiff-ode | nvlink: 59 KB of static shared data, over the 48 KB limit | program source: dynamic shared memory |
-| OpenMP | xlqc | Eigen not found | Eigen headers |
-| SYCL | blas-fp8gemm, blas-gemmEx2, blas-groupgemm, blas-mxfp8gemm, heun, mlaDecode, mlp, qkv, twell | `-ldnnl` not found | oneDNN in the image |
 | SYCL | ccl | `oneapi/ccl.hpp` missing | oneCCL headers |
-| SYCL | diamond | `zlib.h` missing | zlib headers |
 | SYCL | remap | `dpct/dpct.hpp` missing | Intel dpct headers |
 | SYCL | seam-carving | `stb_image.h` missing | stb headers |
 | SYCL | filter | `this_kernel::get_opportunistic_group` is gone | program source against the 2026.1 oneAPI API |
@@ -173,9 +169,8 @@ Build failures by cause, after the two fixes:
 | SYCL | moe-combine | `sycl::ext::oneapi::experimental::ipc` is gone | program source against the 2026.1 oneAPI API |
 | SYCL | tgvnn | ambiguous `set_value` | program source |
 | SYCL | vdi | no matching `wave_trinv` | program source |
-| SYCL | ge-spmm, hbc, mmcsf, warpsort | Boost not found | Boost in the image |
 | SYCL | stsg | GDAL not found | GDAL in the image |
-| SYCL | xlqc | Eigen not found | Eigen headers |
+| SYCL | xlqc | `cuda_Root123_dp` is called before its declaration in cuda_rys_dp.cpp, which the SYCL build compiles on its own | program source: include rys.h |
 | SYCL | blas-fp4gemm | not configured | upstream: the directory's CMakeLists registers blas-mxfp4gemm |
 | both | axhelm | no Fortran compiler | Fortran in the image; listed separately, not selected |
 - Hardware classification on the RTX 4060 Ti: 345 programs, 163 pass, 93 completion, 71 fail (18 at the 600 s case limit), so 256 pass or complete.
