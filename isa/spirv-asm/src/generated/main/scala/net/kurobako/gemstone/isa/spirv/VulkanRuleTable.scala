@@ -1282,8 +1282,165 @@ object VulkanRuleTable {
       VulkanPredicate.SubgroupSupportedStage,
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-06343: \"Group operations with subgroup scope must not be used if the shader stage is not in subgroupSupportedStages\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-DerivativeGroupQuadsNV-04684",
+      VulkanPredicate.LocalSizeMultiple(ExecutionMode.DerivativeGroupQuadsNV.toLong, Vec(0L, 1L), 2L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-DerivativeGroupQuadsNV-04684: \"For compute shaders using the DerivativeGroupQuadsNV execution mode, the first two dimensions of the local workgroup size must be a multiple of two\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-DerivativeGroupLinearNV-04778",
+      VulkanPredicate.LocalSizeMultiple(ExecutionMode.DerivativeGroupLinearNV.toLong, Vec(), 4L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-DerivativeGroupLinearNV-04778: \"For compute shaders using the DerivativeGroupLinearNV execution mode, the product of the dimensions of the local workgroup size must be a multiple of four\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-DerivativeGroupQuadsKHR-10151",
+      VulkanPredicate.LocalSizeMultiple(ExecutionMode.DerivativeGroupQuadsKHR.toLong, Vec(0L, 1L), 2L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-DerivativeGroupQuadsKHR-10151: \"For compute, mesh, or task shaders using the DerivativeGroupQuadsKHR execution mode, the first two dimensions of the local workgroup size must be a multiple of two\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-DerivativeGroupLinearKHR-10152",
+      VulkanPredicate.LocalSizeMultiple(ExecutionMode.DerivativeGroupLinearKHR.toLong, Vec(), 4L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-DerivativeGroupLinearKHR-10152: \"For compute, mesh, or task shaders using the DerivativeGroupLinearKHR execution mode, the product of the dimensions of the local workgroup size must be a multiple of four\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Scope-12243",
+      VulkanPredicate.InstructionScopeLimited(
+        "OpTypeCooperativeMatrixKHR",
+        Vec(Scope.Workgroup.toLong, Scope.Subgroup.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Scope-12243: \"The Scope operand of OpTypeCooperativeMatrixKHR must be limited to Workgroup or Subgroup\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpReadClockKHR-04652",
+      VulkanPredicate.ScopeLimited(VulkanFacts.ScopeRole.Clock, Vec(Scope.Subgroup.toLong, Scope.Device.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpReadClockKHR-04652: \"Scope for OpReadClockKHR must be limited to Subgroup or Device\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Pointer-08973",
+      VulkanPredicate.CooperativeMatrixPointerStorage(Vec(
+        StorageClass.Workgroup.toLong,
+        StorageClass.StorageBuffer.toLong,
+        StorageClass.PhysicalStorageBuffer.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Pointer-08973: \"The Storage Class of the Pointer operand to OpCooperativeMatrixLoadKHR or OpCooperativeMatrixStoreKHR must be limited to Workgroup, StorageBuffer, or PhysicalStorageBuffer\""
     )
   )
 
-  val rules: Vec[VulkanCheck.VulkanRule] = chunk0 ++ chunk1 ++ chunk2 ++ chunk3 ++ chunk4
+  private def chunk5: Vec[VulkanCheck.VulkanRule] = Vec(
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767",
+      VulkanPredicate.ExecutionModeRequiresFeature(
+        Vec(ExecutionMode.EarlyAndLateFragmentTestsEXT.toLong),
+        "shaderEarlyAndLateFragmentTests"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767: \"If the shaderEarlyAndLateFragmentTests feature is not enabled, the EarlyAndLateFragmentTestsEXT Execution Mode must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06768",
+      VulkanPredicate.ExecutionModeRequiresFeature(
+        Vec(ExecutionMode.StencilRefUnchangedFrontEXT.toLong),
+        "shaderEarlyAndLateFragmentTests"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06768: \"If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefUnchangedFrontEXT Execution Mode must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06769",
+      VulkanPredicate.ExecutionModeRequiresFeature(
+        Vec(ExecutionMode.StencilRefUnchangedBackEXT.toLong),
+        "shaderEarlyAndLateFragmentTests"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06769: \"If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefUnchangedBackEXT Execution Mode must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06770",
+      VulkanPredicate.ExecutionModeRequiresFeature(
+        Vec(ExecutionMode.StencilRefGreaterFrontEXT.toLong),
+        "shaderEarlyAndLateFragmentTests"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06770: \"If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefGreaterFrontEXT Execution Mode must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06771",
+      VulkanPredicate.ExecutionModeRequiresFeature(
+        Vec(ExecutionMode.StencilRefGreaterBackEXT.toLong),
+        "shaderEarlyAndLateFragmentTests"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06771: \"If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefGreaterBackEXT Execution Mode must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06772",
+      VulkanPredicate.ExecutionModeRequiresFeature(
+        Vec(ExecutionMode.StencilRefLessFrontEXT.toLong),
+        "shaderEarlyAndLateFragmentTests"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06772: \"If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefLessFrontEXT Execution Mode must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06773",
+      VulkanPredicate.ExecutionModeRequiresFeature(
+        Vec(ExecutionMode.StencilRefLessBackEXT.toLong),
+        "shaderEarlyAndLateFragmentTests"
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06773: \"If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefLessBackEXT Execution Mode must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderSubgroupRotateClustered-09566",
+      VulkanPredicate.RotateClusterSize("shaderSubgroupRotateClustered"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderSubgroupRotateClustered-09566: \"If shaderSubgroupRotateClustered is VK_FALSE, then the ClusterSize operand to OpGroupNonUniformRotateKHR must not be used\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderZeroInitializeWorkgroupMemory-06372",
+      VulkanPredicate.InitializerRequiresFeature(StorageClass.Workgroup.toLong, "shaderZeroInitializeWorkgroupMemory"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderZeroInitializeWorkgroupMemory-06372: \"If the shaderZeroInitializeWorkgroupMemory feature is not enabled, any variable with Workgroup as its Storage Class must not have an Initializer operand\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-Offset-10213",
+      VulkanPredicate.ImageOffsetOperand("maintenance8"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-Offset-10213: \"If the maintenance8 feature is not enabled, image operand Offset must only be used with OpImage*Gather instructions\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-10980",
+      VulkanPredicate.StorageWidthForbidden(Vec(StorageClass.Input.toLong, StorageClass.Output.toLong), Vec(8L)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-10980: \"Objects containing 8-bit integer or 8-bit floating-point elements must not have storage class of Input or Output\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-12295",
+      VulkanPredicate.VectorComponentCount("longVector", 4L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-12295: \"If the longVector feature is not enabled, the Component Count of any vector type must be less than or equal to 4 and greater than 1\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-shaderUniformBufferUnsizedArray-11806",
+      VulkanPredicate.UniformRuntimeArrayLastMember("shaderUniformBufferUnsizedArray"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-shaderUniformBufferUnsizedArray-11806: \"If the shaderUniformBufferUnsizedArray feature is not enabled, OpTypeRuntimeArray must not be used for the last member of a Block-decorated OpTypeStruct in the Uniform storage Storage Class\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-RuntimeSpirv-None-10824",
+      VulkanPredicate.BitOperationBaseWidth("maintenance9"),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-10824: \"If the maintenance9 feature is not enabled, the Base operand of any OpBitCount, OpBitReverse, OpBitFieldInsert, OpBitFieldSExtract, or OpBitFieldUExtract instruction must be a 32-bit integer scalar or a vector of 32-bit integers\""
+    )
+  )
+
+  val rules: Vec[VulkanCheck.VulkanRule] = chunk0 ++ chunk1 ++ chunk2 ++ chunk3 ++ chunk4 ++ chunk5
 }
