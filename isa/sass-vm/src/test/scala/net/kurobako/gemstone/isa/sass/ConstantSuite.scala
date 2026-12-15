@@ -38,6 +38,15 @@ class ConstantSuite extends Suite {
     assertEquals(run.words(0).head, 0x50000000L)
   }
 
+  test("sm_120 reads the parameter window base from c0[0x110]") {
+    val run = program(
+      120,
+      "LDC.64 R2, c[0x0][0x380]; LDC.64 R4, c[0x0][0x110]; STG.E.64 [R2.64], R4; EXIT",
+      base = 0x380
+    ).launch(LaunchGeometry.Dimensions.One, LaunchGeometry.Dimensions.One)(Arg.zeros(8))
+    assertEquals(run.words(0, 8).head, 0x5000000000000000L - 0x380L)
+  }
+
   // cuda::barrier's init in conformance/unified/src/cuda/async_bulk.cu counts the block with ULDC.64 on sm_75
   for (sm <- Vec(75, 89)) test(s"sm_$sm 64-bit constant loads read launch dimensions in pairs") {
     val run = program(

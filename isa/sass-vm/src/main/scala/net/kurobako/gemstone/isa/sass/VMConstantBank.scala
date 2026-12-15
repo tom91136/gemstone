@@ -255,6 +255,10 @@ private object VMConstantBank {
     else if (c0 && sm == 90 && offset == 0xc0 && PartialFunction.cond(bits.raw) { case 32 | 64 => true })
       constant(VMAddressSpace.ParameterBase, bits)
     else if (c0 && sm == 90 && offset == 0xc4 && bits == 32) constant(VMAddressSpace.ParameterBase >>> 32)
+    else if (c0 && sm >= 100 && offset == 0x110 && PartialFunction.cond(bits.raw) { case 32 | 64 => true })
+      constant(VMAddressSpace.ParameterBase - kernel.parameterBase.raw, bits)
+    else if (c0 && sm >= 100 && offset == 0x114 && bits == 32)
+      constant((VMAddressSpace.ParameterBase - kernel.parameterBase.raw) >>> 32)
     else if (c0 && sm >= 90 && bits == 32 && offset == (if (sm >= 100) 0x36c else 0x140)) {
       emit(Move(result.slot, Value.ExplicitCluster, 32))
       result
