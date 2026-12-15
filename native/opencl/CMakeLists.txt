@@ -27,6 +27,7 @@ set_target_properties(gemstone_opencl PROPERTIES
   VERSION 1
   SOVERSION 1
 )
+gemstone_shim_output_name(gemstone_opencl opencl)
 if(APPLE)
   set(gemstone_opencl_framework "${CMAKE_BINARY_DIR}/OpenCL.framework")
   add_custom_target(gemstone_opencl_framework ALL

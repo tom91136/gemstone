@@ -35,6 +35,11 @@ set_target_properties(gemstone_vulkan PROPERTIES
   SOVERSION 1
   LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vulkan"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/vulkan")
+gemstone_shim_output_name(gemstone_vulkan vulkan)
+if(WIN32)
+  add_custom_command(TARGET gemstone_vulkan POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "$<TARGET_FILE:gemstone_vulkan>" "${CMAKE_BINARY_DIR}")
+endif()
 
 if(BUILD_TESTING)
   add_library(gemstone_etc_reference STATIC third_party/swiftshader/ETC_Decoder.cpp)

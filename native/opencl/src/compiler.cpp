@@ -23,8 +23,6 @@
 #include <utility>
 #include <vector>
 
-#include <unistd.h>
-
 #include <aspartame/string.hpp>
 #include <aspartame/string_view.hpp>
 #include <aspartame/vector.hpp>
@@ -75,21 +73,15 @@ bool splitOptions(const std::string &options, std::vector<std::string> &result, 
 
 bool executable(const std::string &path) {
   if (path.empty() || std::filesystem::is_directory(path)) return false;
-  return access(path.c_str(), X_OK) == 0;
+  return gemstone::platform::executableFile(path);
 }
-
-#ifdef _WIN32
-constexpr char PathListSeparator = ';';
-#else
-constexpr char PathListSeparator = ':';
-#endif
 
 std::string findOnPath(const std::string &name) {
   const char *path = std::getenv("PATH");
   if (!path || path[0] == '\0') return {};
   std::string_view remaining(path);
   while (!remaining.empty()) {
-    const auto separator = remaining.find(PathListSeparator);
+    const auto separator = remaining.find(gemstone::platform::pathListSeparator());
     const auto directory = remaining.substr(0, separator);
     remaining = separator == std::string_view::npos ? std::string_view{} : remaining.substr(separator + 1);
     if (directory.empty()) continue;

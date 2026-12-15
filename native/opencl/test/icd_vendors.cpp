@@ -1,10 +1,10 @@
 #include <fstream>
 #include <string>
 
-#include <dlfcn.h>
-
 #include <CL/cl.h>
 #include <catch2/catch_test_macros.hpp>
+
+#include <gemstone/platform.hpp>
 
 #include "../../rpc/test/rpc_fixture.hpp"
 
@@ -21,11 +21,12 @@ TEST_CASE("the ICD vendor file names the OpenCL provider", "[opencl][icd]") {
   std::getline(file, name);
   REQUIRE((!name.empty()));
 
-  void *library = dlopen(name.c_str(), RTLD_NOW | RTLD_LOCAL);
-  INFO("loading " << name << ": " << (library ? "" : dlerror()));
-  REQUIRE((library != nullptr));
+  const gemstone::platform::Library library = gemstone::platform::openLibrary(name);
+  INFO("loading " << name << ": " << gemstone::platform::libraryError());
+  REQUIRE((library != gemstone::platform::InvalidLibrary));
 
-  auto *getPlatforms = reinterpret_cast<cl_int (*)(cl_uint, cl_platform_id *, cl_uint *)>(dlsym(library, "clIcdGetPlatformIDsKHR"));
+  auto *getPlatforms = reinterpret_cast<cl_int (*)(cl_uint, cl_platform_id *, cl_uint *)>(
+      gemstone::platform::librarySymbol(library, "clIcdGetPlatformIDsKHR"));
   REQUIRE((getPlatforms != nullptr));
   cl_platform_id platform = nullptr;
   REQUIRE((getPlatforms(1, &platform, nullptr) == CL_SUCCESS));
