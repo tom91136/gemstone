@@ -7,12 +7,11 @@
 #include <string_view>
 #include <utility>
 
-#include <dlfcn.h>
-
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include <environment_keys.hpp>
@@ -156,6 +155,11 @@ constexpr std::array Lookups{
     Lookup{.symbol = "", .version = 13030, .status = CU_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND, .expected = nullptr},
 };
 
+void *shimSymbol(const char *name) {
+  static const auto library = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
+  return gemstone::platform::librarySymbol(library, name);
+}
+
 bool driverEntryPointQueryWorks() {
   bool valid = true;
   for (const auto flags : {CU_GET_PROC_ADDRESS_DEFAULT, CU_GET_PROC_ADDRESS_PER_THREAD_DEFAULT_STREAM}) {
@@ -163,7 +167,7 @@ bool driverEntryPointQueryWorks() {
       void *resolved = reinterpret_cast<void *>(uintptr_t{1});
       auto symbolStatus = static_cast<CUdriverProcAddressQueryResult>(-1);
       const CUresult status = cuGetProcAddress(lookup.symbol, &resolved, lookup.version, flags, &symbolStatus);
-      void *expected = lookup.expected ? dlsym(RTLD_DEFAULT, lookup.expected) : nullptr;
+      void *expected = lookup.expected ? shimSymbol(lookup.expected) : nullptr;
       if (status != CUDA_SUCCESS || symbolStatus != lookup.status || resolved != expected || (lookup.expected && !expected)) {
         std::fprintf(stderr, "lookup %s@%d returned status=%d symbol-status=%d resolved=%p, expected %s=%p\n", lookup.symbol,
                      lookup.version, static_cast<int>(status), static_cast<int>(symbolStatus), resolved,
@@ -172,9 +176,9 @@ bool driverEntryPointQueryWorks() {
       }
     }
   }
-  const auto legacy = reinterpret_cast<CUresult (*)(const char *, void **, int, cuuint64_t)>(dlsym(RTLD_DEFAULT, "cuGetProcAddress"));
+  const auto legacy = reinterpret_cast<CUresult (*)(const char *, void **, int, cuuint64_t)>(shimSymbol("cuGetProcAddress"));
   void *resolved = nullptr;
-  if (!legacy || legacy("cuMemAlloc", &resolved, 13030, 0) != CUDA_SUCCESS || resolved != dlsym(RTLD_DEFAULT, "cuMemAlloc_v2")
+  if (!legacy || legacy("cuMemAlloc", &resolved, 13030, 0) != CUDA_SUCCESS || resolved != shimSymbol("cuMemAlloc_v2")
       || legacy("cuDefinitelyMissing", &resolved, 13030, 0) != CUDA_ERROR_NOT_FOUND) {
     std::fprintf(stderr, "legacy cuGetProcAddress lookup failed\n");
     valid = false;
@@ -258,7 +262,7 @@ constexpr std::array<unsigned char, 16> ToolsCallbackRegistryId{0x7c, 0xb6, 0x3f
                                                                 0xa4, 0x84, 0xbe, 0xb6, 0x6e, 0x6a, 0xed, 0x7f};
 
 const void *const *toolsTable(const std::array<unsigned char, 16> &id) {
-  const auto query = reinterpret_cast<ExportTableQuery>(dlsym(RTLD_DEFAULT, "cuGetExportTable"));
+  const auto query = reinterpret_cast<ExportTableQuery>(shimSymbol("cuGetExportTable"));
   const void *table = nullptr;
   return query && query(&table, id.data()) == CUDA_SUCCESS ? static_cast<const void *const *>(table) : nullptr;
 }

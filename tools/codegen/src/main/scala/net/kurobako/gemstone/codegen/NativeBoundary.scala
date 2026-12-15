@@ -280,7 +280,7 @@ object NativeBoundary {
     }.mkString("\n\n")
     val aliasSource = policy.aliases.collect {
       case (alias, target) if !driverCalls.contains(alias) =>
-        s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __attribute__((alias(\"$target\")));"
+        s"GEMSTONE_BOUNDARY_ALIAS(${boundaryName(target)}, ${boundaryName(alias)}, $alias, $target);"
     }.mkString("\n")
     val libcIncludes =
       if (libcs) "#include <cerrno>\n#include <cstdarg>\n\n#include <fcntl.h>\n\n" else ""

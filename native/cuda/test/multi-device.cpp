@@ -412,6 +412,7 @@ TEST_CASE("CUDA limits visible devices to CUDA_VISIBLE_DEVICES", "[cuda][multi-d
     CHECK(cuDeviceGet(&device, 0) == CUDA_ERROR_INVALID_DEVICE);
   }
 
+#if !defined(_WIN32)
   SECTION("hides all devices with empty string") {
     const gemstone_test::Environment env("CUDA_VISIBLE_DEVICES", "");
     CHECK(cuInit(0) == CUDA_ERROR_NO_DEVICE);
@@ -419,6 +420,7 @@ TEST_CASE("CUDA limits visible devices to CUDA_VISIBLE_DEVICES", "[cuda][multi-d
     REQUIRE(cuDeviceGetCount(&count) == CUDA_SUCCESS);
     CHECK(count == 0);
   }
+#endif
 
   SECTION("stops at first invalid entry") {
     const gemstone_test::Environment env("CUDA_VISIBLE_DEVICES", "0,invalid,1");

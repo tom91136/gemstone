@@ -11,7 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
+#if defined(__linux__)
+  #include <dlfcn.h>
+#endif
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -22,6 +24,10 @@
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
+
+#ifdef interface
+  #undef interface
+#endif
 
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
 
@@ -124,18 +130,22 @@ CUfunc_cache cacheConfig() {
   return config;
 }
 
+#if defined(__linux__)
 constexpr size_t Cuda11PropertiesBytes = 728;
 constexpr size_t Cuda11WarpSize = 308;
 constexpr size_t Cuda11MultiProcessorCount = 388;
 constexpr size_t Cuda11MaxThreadsPerMultiProcessor = 624;
 constexpr size_t Cuda11SharedMemPerBlockOptin = 696;
 constexpr size_t Cuda12PropertiesBytes = 1032;
+#endif
 
 using GetDeviceProperties = cudaError_t (*)(void *, int);
 
+#if defined(__linux__)
 template <class Function> Function versionedSymbol(const char *name, const char *version) {
   return reinterpret_cast<Function>(dlvsym(RTLD_DEFAULT, name, version));
 }
+#endif
 
 template <size_t Offset, class T, size_t N> T legacyField(const std::array<std::byte, N> &properties) {
   T value{};
@@ -587,6 +597,7 @@ TEST_CASE("CUDA device properties mirror every device attribute they carry", "[c
 }
 
 TEST_CASE("CUDA device properties fill only the older caller's layout", "[cuda][limits]") {
+#if defined(__linux__)
   const gemstone_test::Environment device(gemstone::environment::Device, "GeForce RTX 4060 Ti");
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "sm_89");
   struct Guarded11 {
@@ -633,6 +644,9 @@ TEST_CASE("CUDA device properties fill only the older caller's layout", "[cuda][
   cudaDeviceProp properties{};
   REQUIRE(current(&properties, 0) == cudaSuccess);
   CHECK(properties.maxThreadsPerMultiProcessor == 1536);
+#else
+  SKIP("this host has no symbol versioning, so the versioned CUDA compatibility entry points cannot be reached");
+#endif
 }
 
 TEST_CASE("CUDA device preset selects its target when GEMSTONE_TARGET_ARCH is unset", "[cuda][limits]") {

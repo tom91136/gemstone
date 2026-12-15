@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
+#include <gemstone/platform.hpp>
 
 #include "../../rpc/test/memory_patterns.hpp"
 
@@ -16,12 +16,12 @@ namespace memory_patterns { namespace {
 struct MemoryClient : MemoryClientBase<MemoryClient> {
   void *library, *context{}, *module{}, *function{};
   template <class F> F symbol(const char *name) {
-    auto *p = dlsym(library, name);
+    auto *p = gemstone::platform::librarySymbol(library, name);
     require(p != nullptr, name);
     return reinterpret_cast<F>(p);
   }
   explicit MemoryClient(std::string kind, uint64_t selected = 0, const char *fixture = "kernel.ptx")
-      : MemoryClientBase(std::move(kind)), library(dlopen("libcuda.so.1", RTLD_NOW | RTLD_LOCAL)) {
+      : MemoryClientBase(std::move(kind)), library(gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY)) {
     require(library != nullptr, "CUDA library");
     check(symbol<int (*)(unsigned)>("cuInit")(0));
     check(symbol<int (*)(void **, unsigned, int)>("cuCtxCreate_v2")(&context, 0, static_cast<int>(selected)));
@@ -30,9 +30,9 @@ struct MemoryClient : MemoryClientBase<MemoryClient> {
     check(symbol<int (*)(void **, void *, const char *)>("cuModuleGetFunction")(&function, module, "probe"));
   }
   ~MemoryClient() {
-    if (auto *unload = reinterpret_cast<int (*)(void *)>(dlsym(library, "cuModuleUnload"))) unload(module);
-    if (auto *destroy = reinterpret_cast<int (*)(void *)>(dlsym(library, "cuCtxDestroy_v2"))) destroy(context);
-    dlclose(library);
+    if (auto *unload = reinterpret_cast<int (*)(void *)>(gemstone::platform::librarySymbol(library, "cuModuleUnload"))) unload(module);
+    if (auto *destroy = reinterpret_cast<int (*)(void *)>(gemstone::platform::librarySymbol(library, "cuCtxDestroy_v2"))) destroy(context);
+    gemstone::platform::closeLibrary(library);
   }
   void *overlapStreams[2]{};
   void overlapSubmit(unsigned i, void *input, uint32_t *output, unsigned mode) {

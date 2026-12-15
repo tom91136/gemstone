@@ -40,11 +40,8 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
 #include <elf.h>
-#include <link.h>
 #include <pthread.h>
-#include <unistd.h>
 
 #include <aspartame/array.hpp>
 #include <aspartame/optional.hpp>
@@ -69,6 +66,7 @@
 #include <gemstone/graph.hpp>
 #include <gemstone/lz4.hpp>
 #include <gemstone/memory.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/trace.hpp>
 #include <gemstone/virtual_memory.hpp>
 #include <gemstone/zstd.hpp>
@@ -79,7 +77,6 @@
 #include "cupti/gemstone_cupti_callbacks.hpp"
 #include "transfer.hpp"
 #include <environment_keys.hpp>
-#include <sys/mman.h>
 
 extern "C" GEMSTONE_INTERNAL_API CUresult gemstone_cuda_unsupported_driver();
 
@@ -428,11 +425,11 @@ struct NvJitLink {
   static constexpr int UnsupportedArch = 17;
 
   static std::optional<NvJitLink> open(const std::string &path) {
-    void *const library = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    const auto library = gemstone::platform::openLibrary(path);
     if (!library) return std::nullopt;
     NvJitLink link;
     const auto bind = [&](auto &function, const char *name) {
-      function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(dlsym(library, name));
+      function = reinterpret_cast<std::remove_reference_t<decltype(function)>>(gemstone::platform::librarySymbol(library, name));
       return function != nullptr;
     };
     const bool bound = bind(link.create, "nvJitLinkCreate") && bind(link.destroy, "nvJitLinkDestroy")
@@ -1208,7 +1205,7 @@ std::mutex mirrorMutex;
 gemstone::MemoryRegistrations mirrors;
 struct UnmapPages {
   size_t length;
-  void operator()(void *base) const { munmap(base, length); }
+  void operator()(void *base) const { gemstone::platform::unmapRange(reinterpret_cast<uintptr_t>(base), length); }
 };
 using MirrorPages = std::unique_ptr<void, UnmapPages>;
 std::map<uintptr_t, MirrorPages> mirrorStorage;
@@ -1216,13 +1213,16 @@ std::map<uintptr_t, MirrorPages> mirrorStorage;
 CUresult mirroredAllocate(void **pointer, size_t size, bool hostMemory, unsigned flags = 0) {
   if (!pointer) return CUDA_ERROR_INVALID_VALUE;
   const size_t bytes = size == 0 ? 1 : size;
-  const auto page = static_cast<size_t>(sysconf(_SC_PAGESIZE));
+  const auto page = gemstone::platform::pageSize();
   const size_t length = (bytes + page - 1) & ~(page - 1);
   // mapped rather than malloc'd: a non-PIE host keeps its break heap below the 4 GiB window the NVIDIA machine reads as thread-local
-  void *const mapped = mmap(nullptr, length, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (mapped == MAP_FAILED) return CUDA_ERROR_UNKNOWN;
-  MirrorPages storage{mapped, UnmapPages{length}};
-  const auto address = reinterpret_cast<uintptr_t>(mapped);
+  const uintptr_t mapped = gemstone::platform::reserveAny(length);
+  if (mapped == 0 || !gemstone::platform::commitRange(mapped, length, gemstone::platform::Protection::ReadWrite)) {
+    if (mapped != 0) gemstone::platform::unmapRange(mapped, length);
+    return CUDA_ERROR_UNKNOWN;
+  }
+  MirrorPages storage{reinterpret_cast<void *>(mapped), UnmapPages{length}};
+  const auto address = mapped;
   if (const auto status = registerMirror(address, bytes, hostMemory); status != CUDA_SUCCESS) return status;
   std::scoped_lock const lock{mirrorMutex};
   try {
@@ -2121,8 +2121,8 @@ CUresult functionClusterAttribute(CUfunction function, CUfunction_attribute attr
 
 // The loaded object a module image came from, when the pointer lives in a mapped library or executable.
 std::optional<std::string> imageModule(const void *image) {
-  Dl_info info{};
-  if (image && dladdr(image, &info) && info.dli_fname && *info.dli_fname) return std::string(info.dli_fname);
+  const auto path = gemstone::platform::libraryPath(image);
+  if (!path.empty()) return path;
   return std::nullopt;
 }
 
@@ -2239,24 +2239,7 @@ CUresult loadModule(CUmodule *module, const void *image, bool allowMetadataOnly,
   }
 }
 
-bool inLoadedObject(const void *address) {
-  struct Search {
-    uintptr_t address;
-    bool found;
-  } search{.address = reinterpret_cast<uintptr_t>(address), .found = false};
-  dl_iterate_phdr(
-      [](dl_phdr_info *object, size_t, void *data) {
-        auto &query = *static_cast<Search *>(data);
-        for (int index = 0; std::cmp_less(index, object->dlpi_phnum); ++index) {
-          const auto &segment = object->dlpi_phdr[index];
-          const uintptr_t begin = object->dlpi_addr + segment.p_vaddr;
-          if (segment.p_type == PT_LOAD && query.address >= begin && query.address - begin < segment.p_memsz) query.found = true;
-        }
-        return query.found ? 1 : 0;
-      },
-      &search);
-  return search.found;
-}
+bool inLoadedObject(const void *address) { return gemstone::platform::addressInLoadedImage(reinterpret_cast<uintptr_t>(address)); }
 
 // A library's fatbin that lives in a loaded object outlives the library, so its parse and upload can wait for the first
 // kernel or global lookup. Anything else is read now, as the caller may free it.
@@ -2676,7 +2659,11 @@ std::string timestamp() {
   const auto seconds = std::chrono::system_clock::to_time_t(now);
   const auto millis = std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000;
   std::tm local{};
+#if defined(_WIN32)
+  localtime_s(&local, &seconds);
+#else
   localtime_r(&seconds, &local);
+#endif
   char text[32];
   std::snprintf(text, sizeof text, "[%02d:%02d:%02d.%03d]", local.tm_hour, local.tm_min, local.tm_sec, static_cast<int>(millis));
   return text;
@@ -2703,7 +2690,7 @@ void logMessage(const std::string &message) {
   std::vector<std::pair<CUlogsCallback, void *>> subscribers;
   {
     std::scoped_lock const lock(driverLog.mutex);
-    std::string text = timestamp() + "[" + std::to_string(getpid()) + "][CUDA][E] " + message + "\n";
+    std::string text = timestamp() + "[" + std::to_string(gemstone::platform::processId()) + "][CUDA][E] " + message + "\n";
     driverLog.bytes += text.size();
     driverLog.lines.push_back({.sequence = driverLog.next++, .text = std::move(text)});
     while (driverLog.bytes > DriverLogCapacity) {
@@ -2946,8 +2933,8 @@ void cudartHandshakeTransform(uint32_t version, uint64_t unixSeconds, const void
   cudartHandshakeMixBytes(value, pass1Result, sizeof(pass1Result), 0x36);
   const CudartHandshakeInput input = {.driverVersion = CUDA_VERSION,
                                       .version = version,
-                                      .currentProcess = static_cast<uint32_t>(getpid()),
-                                      .currentThread = static_cast<uint32_t>(static_cast<uintptr_t>(pthread_self())),
+                                      .currentProcess = gemstone::platform::processId(),
+                                      .currentThread = static_cast<uint32_t>(std::bit_cast<uintptr_t>(pthread_self())),
                                       .cudartTable = cudartInterfaceTable,
                                       .handshakeTable = cudartHandshakeCheckTable,
                                       .handshakeFunction = handshakeFunction,
@@ -4336,15 +4323,11 @@ const std::vector<ExportTable> &exportTables = *new const std::vector<ExportTabl
 }());
 
 void *libraryHandle() {
-  static void *const handle = [] {
-    Dl_info info{};
-    return dladdr(reinterpret_cast<const void *>(&libraryHandle), &info) && info.dli_fname ? dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD)
-                                                                                           : nullptr;
-  }();
+  static const auto handle = gemstone::platform::ownLibrary();
   return handle;
 }
 
-void *exported(const std::string &name) { return dlsym(libraryHandle(), name.c_str()); }
+void *exported(const std::string &name) { return gemstone::platform::librarySymbol(libraryHandle(), name); }
 
 bool explicitRevision(std::string_view symbol) {
   const auto suffix = symbol.rfind("_v");
@@ -5795,7 +5778,7 @@ void releaseVirtualMemory(CUcontext context) {
     }
     detachVirtualRegistrations(entry->second, entry->first, entry->first + entry->second.size);
     discardVirtualReservation(entry->second);
-    ::munmap(reinterpret_cast<void *>(entry->first), entry->second.size);
+    gemstone::platform::unmapRange(entry->first, entry->second.size);
     entry = virtualMemory.reservations.erase(entry);
   }
   for (auto entry = virtualMemory.physicals.begin(); entry != virtualMemory.physicals.end();) {

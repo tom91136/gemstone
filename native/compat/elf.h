@@ -21,12 +21,13 @@ typedef uint64_t Elf64_Off;
 #define EI_DATA 5
 #define EI_VERSION 6
 #define EI_OSABI 7
+#define EI_ABIVERSION 8
 
 #define ELFMAG0 0x7f
 #define ELFMAG1 'E'
 #define ELFMAG2 'L'
 #define ELFMAG3 'F'
-#define ELFMAG "\\177ELF"
+#define ELFMAG "\177ELF"
 #define SELFMAG 4
 #define ELFCLASS32 1
 #define ELFCLASS64 2
@@ -100,6 +101,7 @@ typedef struct {
 #define ET_CORE 4
 
 #define EM_NONE 0
+#define EM_CUDA 190
 #define EM_386 3
 #define EM_PPC64 21
 #define EM_X86_64 62

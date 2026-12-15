@@ -1,3 +1,7 @@
+// clang-format off
+#include <gemstone/windows.hpp>
+// clang-format on
+
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
@@ -403,7 +407,7 @@ TEST_CASE("CUDA loads a module from a cubin file", "[cuda][code-mode]") {
     file.write(reinterpret_cast<const char *>(cubin.data()), static_cast<std::streamsize>(cubin.size()));
   }
   CUmodule module = nullptr;
-  REQUIRE(cuModuleLoad(&module, path.c_str()) == CUDA_SUCCESS);
+  REQUIRE(cuModuleLoad(&module, path.string().c_str()) == CUDA_SUCCESS);
   CHECK(fixture.lastProgramImage() == cubin);
   REQUIRE(cuModuleUnload(module) == CUDA_SUCCESS);
   std::filesystem::remove(path);

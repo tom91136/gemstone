@@ -2,9 +2,9 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include <dlfcn.h>
-
 #include <cuda.h>
+
+#include <gemstone/platform.hpp>
 
 namespace {
 using ExportTableQuery = CUresult (*)(const void **, const void *);
@@ -35,9 +35,9 @@ void afterDriverTeardown() {
 } // namespace
 
 int main() {
-  void *const driver = dlopen("libcuda.so.1", RTLD_NOW | RTLD_GLOBAL);
+  void *const driver = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
   if (!driver) return EXIT_FAILURE;
-  query = reinterpret_cast<ExportTableQuery>(dlsym(driver, "cuGetExportTable"));
+  query = reinterpret_cast<ExportTableQuery>(gemstone::platform::librarySymbol(driver, "cuGetExportTable"));
   if (!query) return EXIT_FAILURE;
   const void *table = nullptr;
   if (query(&table, ToolsDriverStateId.data()) != CUDA_SUCCESS || !table) return EXIT_FAILURE;

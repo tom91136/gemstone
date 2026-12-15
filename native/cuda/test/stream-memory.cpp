@@ -15,6 +15,10 @@
 
 #include <unistd.h>
 
+#if defined(__APPLE__)
+  #include <malloc/malloc.h>
+#endif
+
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 #include <cuda_runtime_api.h>
@@ -23,7 +27,9 @@
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include <environment_keys.hpp>
-#include <sys/wait.h>
+#if !defined(_WIN32)
+  #include <sys/wait.h>
+#endif
 
 extern "C" CUresult cuCtxCreate_v2(CUcontext *context, unsigned flags, CUdevice device);
 extern "C" CUresult cuProfilerStart();
@@ -50,7 +56,10 @@ CUcontext createContext() {
   return context;
 }
 
-std::pair<uintptr_t, uintptr_t> programBreakHeap() {
+bool inProgramBreakHeap(const void *pointer) {
+#if defined(__APPLE__)
+  return malloc_zone_from_ptr(pointer) != nullptr;
+#else
   std::ifstream maps("/proc/self/maps");
   for (std::string line; std::getline(maps, line);) {
     if (!line.ends_with("[heap]")) continue;
@@ -59,9 +68,11 @@ std::pair<uintptr_t, uintptr_t> programBreakHeap() {
     char dash = 0;
     std::istringstream range(line);
     range >> std::hex >> begin >> dash >> end;
-    return {begin, end};
+    const auto address = reinterpret_cast<uintptr_t>(pointer);
+    return address >= begin && address < end;
   }
-  return {0, 0};
+  return false;
+#endif
 }
 
 std::vector<uint8_t> readDevice(CUdeviceptr device, size_t size) {
@@ -511,10 +522,8 @@ TEST_CASE("host-visible allocations sit above the 4 GiB generic window and outsi
           break;
       }
       const auto address = reinterpret_cast<uintptr_t>(memory);
-      const auto [heapBegin, heapEnd] = programBreakHeap();
-      const bool inHeap = address >= heapBegin && address < heapEnd;
       CHECK(address >= genericLocalLimit);
-      CHECK_FALSE(inHeap);
+      CHECK_FALSE(inProgramBreakHeap(memory));
       if (kind == Kind::Managed) REQUIRE(cuMemFree_v2(managed) == CUDA_SUCCESS);
       else REQUIRE(cuMemFreeHost(memory) == CUDA_SUCCESS);
     }
@@ -1180,6 +1189,9 @@ TEST_CASE("event elapsed time of context events spans the recorded work", "[cuda
 }
 
 TEST_CASE("a forked child of an initialised process cannot reach the execution service", "[cuda][fork]") {
+#if defined(_WIN32)
+  SKIP("Windows has no fork, so a child cannot inherit the parent's address space");
+#else
   auto *const context = createContext();
   CUdeviceptr parent = 0;
   REQUIRE(cuMemAlloc_v2(&parent, 16) == CUDA_SUCCESS);
@@ -1197,6 +1209,7 @@ TEST_CASE("a forked child of an initialised process cannot reach the execution s
   CHECK(cuMemFree_v2(next) == CUDA_SUCCESS);
   CHECK(cuMemFree_v2(parent) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+#endif
 }
 
 TEST_CASE("a device allocation owns the rest of its 256 byte granule", "[cuda][memory]") {

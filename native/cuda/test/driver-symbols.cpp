@@ -1,8 +1,8 @@
 #include <array>
 
-#include <dlfcn.h>
-
 #include <catch2/catch_test_macros.hpp>
+
+#include <gemstone/platform.hpp>
 
 namespace {
 
@@ -82,8 +82,11 @@ constexpr std::array PluginSymbols{
 } // namespace
 
 TEST_CASE("CUDA driver exports every symbol the libomptarget plugin resolves", "[cuda]") {
+  const auto library = gemstone::platform::openLibrary(GEMSTONE_CUDA_SHIM_LIBRARY);
+  REQUIRE(library);
   for (const char *symbol : PluginSymbols) {
     INFO(symbol);
-    CHECK(dlsym(RTLD_DEFAULT, symbol) != nullptr);
+    CHECK(gemstone::platform::librarySymbol(library, symbol) != nullptr);
   }
+  gemstone::platform::closeLibrary(library);
 }

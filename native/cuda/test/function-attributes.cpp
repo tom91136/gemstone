@@ -336,7 +336,7 @@ TEST_CASE("CUDA cuLinkAddFile adds a PTX file to the link", "[cuda][function-att
   }
   CUlinkState state = nullptr;
   REQUIRE(cuLinkCreate(0, nullptr, nullptr, &state) == CUDA_SUCCESS);
-  CHECK(cuLinkAddFile(state, CU_JIT_INPUT_PTX, path.c_str(), 0, nullptr, nullptr) == CUDA_SUCCESS);
+  CHECK(cuLinkAddFile(state, CU_JIT_INPUT_PTX, path.string().c_str(), 0, nullptr, nullptr) == CUDA_SUCCESS);
   void *image = nullptr;
   size_t size = 0;
   CHECK(cuLinkComplete(state, &image, &size) == CUDA_SUCCESS);
@@ -352,7 +352,7 @@ TEST_CASE("CUDA cuLinkAddFile reports a missing input file as file not found", "
   const auto missing = std::filesystem::temp_directory_path() / "gemstone-function-attributes-missing.ptx";
   CUlinkState state = nullptr;
   REQUIRE(cuLinkCreate(0, nullptr, nullptr, &state) == CUDA_SUCCESS);
-  CHECK(cuLinkAddFile(state, CU_JIT_INPUT_PTX, missing.c_str(), 0, nullptr, nullptr) == CUDA_ERROR_FILE_NOT_FOUND);
+  CHECK(cuLinkAddFile(state, CU_JIT_INPUT_PTX, missing.string().c_str(), 0, nullptr, nullptr) == CUDA_ERROR_FILE_NOT_FOUND);
   CHECK(cuLinkAddFile(state, CU_JIT_INPUT_LIBRARY, "nonexistent.a", 0, nullptr, nullptr) == CUDA_ERROR_FILE_NOT_FOUND);
   CHECK(cuLinkDestroy(state) == CUDA_SUCCESS);
   CHECK(cuCtxDestroy_v2(context) == CUDA_SUCCESS);

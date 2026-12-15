@@ -5074,13 +5074,13 @@ CUresult gemstone_boundary_cuStreamBeginCapture(CUstream p0, CUstreamCaptureMode
   }
 }
 
-decltype(gemstone_boundary_cuMemcpyHtoD_v2) gemstone_boundary_cuMemcpyHtoD_ptds __attribute__((alias("cuMemcpyHtoD_v2")));
-decltype(gemstone_boundary_cuMemcpyDtoH_v2) gemstone_boundary_cuMemcpyDtoH_ptds __attribute__((alias("cuMemcpyDtoH_v2")));
-decltype(gemstone_boundary_cuMemcpyDtoD_v2) gemstone_boundary_cuMemcpyDtoD_ptds __attribute__((alias("cuMemcpyDtoD_v2")));
-decltype(gemstone_boundary_cuMemsetD8_v2) gemstone_boundary_cuMemsetD8_ptds __attribute__((alias("cuMemsetD8_v2")));
-decltype(gemstone_boundary_cuMemsetD16_v2) gemstone_boundary_cuMemsetD16_ptds __attribute__((alias("cuMemsetD16_v2")));
-decltype(gemstone_boundary_cuMemsetD32_v2) gemstone_boundary_cuMemsetD32_ptds __attribute__((alias("cuMemsetD32_v2")));
-decltype(gemstone_boundary_cuMemcpyHtoDAsync_v2) gemstone_boundary_cuMemcpyHtoDAsync_ptsz __attribute__((alias("cuMemcpyHtoDAsync_v2")));
-decltype(gemstone_boundary_cuMemcpyDtoHAsync_v2) gemstone_boundary_cuMemcpyDtoHAsync_ptsz __attribute__((alias("cuMemcpyDtoHAsync_v2")));
-decltype(gemstone_boundary_cuMemcpyDtoDAsync_v2) gemstone_boundary_cuMemcpyDtoDAsync_ptsz __attribute__((alias("cuMemcpyDtoDAsync_v2")));
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemcpyHtoD_v2, gemstone_boundary_cuMemcpyHtoD_ptds, cuMemcpyHtoD_ptds, cuMemcpyHtoD_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemcpyDtoH_v2, gemstone_boundary_cuMemcpyDtoH_ptds, cuMemcpyDtoH_ptds, cuMemcpyDtoH_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemcpyDtoD_v2, gemstone_boundary_cuMemcpyDtoD_ptds, cuMemcpyDtoD_ptds, cuMemcpyDtoD_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemsetD8_v2, gemstone_boundary_cuMemsetD8_ptds, cuMemsetD8_ptds, cuMemsetD8_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemsetD16_v2, gemstone_boundary_cuMemsetD16_ptds, cuMemsetD16_ptds, cuMemsetD16_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemsetD32_v2, gemstone_boundary_cuMemsetD32_ptds, cuMemsetD32_ptds, cuMemsetD32_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemcpyHtoDAsync_v2, gemstone_boundary_cuMemcpyHtoDAsync_ptsz, cuMemcpyHtoDAsync_ptsz, cuMemcpyHtoDAsync_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemcpyDtoHAsync_v2, gemstone_boundary_cuMemcpyDtoHAsync_ptsz, cuMemcpyDtoHAsync_ptsz, cuMemcpyDtoHAsync_v2);
+GEMSTONE_BOUNDARY_ALIAS(gemstone_boundary_cuMemcpyDtoDAsync_v2, gemstone_boundary_cuMemcpyDtoDAsync_ptsz, cuMemcpyDtoDAsync_ptsz, cuMemcpyDtoDAsync_v2);
 }

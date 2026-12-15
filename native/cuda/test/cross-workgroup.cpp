@@ -9,13 +9,12 @@
 #include <string>
 #include <vector>
 
-#include <dlfcn.h>
-
 #include <catch2/catch_test_macros.hpp>
 #include <cuda.h>
 #include <cuda_runtime_api.h>
 
 #include <gemstone/environment.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include "../../rpc/test/queued_lifetime.hpp"
@@ -25,7 +24,7 @@ namespace {
 
 std::string cudaLibraryPath() {
   const auto configured = gemstone::environment::value(gemstone::environment::TestCudaLibraryFile);
-  return configured ? *configured : std::string("libcuda.so.1");
+  return configured ? *configured : std::string(GEMSTONE_CUDA_SHIM_LIBRARY);
 }
 
 // CUDA 11.8 callers allocate only these leading fields of cudaPointerAttributes.
@@ -140,23 +139,22 @@ constexpr char Source[] = ".version 8.0\n"
 
 class SharedLibrary {
 public:
-  explicit SharedLibrary(const char *path) : handle(dlopen(path, RTLD_NOW | RTLD_LOCAL)) {
-    if (!handle) throw std::runtime_error(dlerror());
+  explicit SharedLibrary(const char *path) : handle(gemstone::platform::openLibrary(path)) {
+    if (!handle) throw std::runtime_error(gemstone::platform::libraryError());
   }
 
   SharedLibrary(const SharedLibrary &) = delete;
   SharedLibrary &operator=(const SharedLibrary &) = delete;
-  ~SharedLibrary() { dlclose(handle); }
+  ~SharedLibrary() { gemstone::platform::closeLibrary(handle); }
 
   template <typename Function> Function load(const char *name) const {
-    dlerror();
-    void *symbol = dlsym(handle, name);
-    if (const char *error = dlerror(); error) throw std::runtime_error(std::string("cannot load ") + name + ": " + error);
+    void *symbol = gemstone::platform::librarySymbol(handle, name);
+    if (!symbol) throw std::runtime_error(std::string("cannot load ") + name + ": " + gemstone::platform::libraryError());
     return reinterpret_cast<Function>(symbol);
   }
 
 private:
-  void *handle;
+  gemstone::platform::Library handle;
 };
 
 void check(CUresult status) {
