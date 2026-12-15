@@ -194,20 +194,11 @@ class Buffer:
 
 
 def launcher_path():
-    cache = os.path.realpath(triton.knobs.cache.dir)
-    paths = []
-    with open("/proc/self/maps") as handle:
-        for line in handle:
-            path = line.split()[-1]
-            if path.endswith(".so") and path not in paths:
-                paths.append(path)
-    for path in paths:
-        if path.startswith(cache) and "libtriton" not in os.path.basename(path):
-            return path
-    for path in paths:
-        if re.search(r"(utils|launcher)", os.path.basename(path)):
-            return path
-    raise RuntimeError("no Triton launcher library is loaded")
+    utils = getattr(triton.runtime.driver.active, "utils", None)
+    path = getattr(utils, "__file__", None)
+    if not path:
+        raise RuntimeError("no Triton launcher library is loaded")
+    return path
 
 
 def driver_entry_points(backend):

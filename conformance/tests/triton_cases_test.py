@@ -25,7 +25,9 @@ def next_power_of_2(value):
 knobs = types.SimpleNamespace(cache=types.SimpleNamespace(dir="/nonexistent"))
 runtime = types.SimpleNamespace(
     driver=types.SimpleNamespace(
-        active=types.SimpleNamespace(get_current_target=lambda: types.SimpleNamespace(arch="gfx1012"))))
+        active=types.SimpleNamespace(
+            get_current_target=lambda: types.SimpleNamespace(arch="gfx1012"),
+            utils=types.SimpleNamespace(__file__="/cache/hip_utils.so"))))
 """
 
 
@@ -54,6 +56,19 @@ class TritonCases(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         cls.directory.cleanup()
+
+    def test_the_launcher_is_the_library_the_utils_module_loaded(self):
+        self.assertEqual(self.cases.launcher_path(), "/cache/hip_utils.so")
+
+    def test_a_missing_launcher_is_named(self):
+        active = self.cases.triton.runtime.driver.active
+        utils = active.utils
+        active.utils = None
+        try:
+            with self.assertRaises(RuntimeError):
+                self.cases.launcher_path()
+        finally:
+            active.utils = utils
 
     def test_the_packages_own_verdict_on_the_current_target_is_the_capability_gap(self):
         self.assertEqual(self.cases.unsupported_target("error: unsupported target: 'gfx1012'\n"),
