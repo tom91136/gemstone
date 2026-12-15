@@ -236,6 +236,21 @@ endif()
 if(NOT configure_text MATCHES "-DCMAKE_CUDA_FLAGS=-Wno-deprecated-gpu-targets -O3 -Xcompiler=--sysroot=${directory}/sysroot")
   message(FATAL_ERROR "nested HeCBench CUDA flags lost the sysroot: ${configure_text}")
 endif()
+set(CONFORMANCE_HECBENCH_HOST_COMPILER_GCC ON)
+hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" cuda 89
+  "${directory}/cxxopts" "${directory}/fmt" configure_arguments)
+string(JOIN " " configure_text ${configure_arguments})
+if(configure_text MATCHES "--gcc-toolchain=")
+  message(FATAL_ERROR "nested HeCBench GCC flags gained the clang toolchain option: ${configure_text}")
+endif()
+set(CONFORMANCE_HECBENCH_HOST_COMPILER_GCC OFF)
+hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" cuda 89
+  "${directory}/cxxopts" "${directory}/fmt" configure_arguments)
+string(JOIN " " configure_text ${configure_arguments})
+if(NOT configure_text MATCHES "-DCMAKE_CXX_FLAGS=-O3 --sysroot=${directory}/sysroot --gcc-toolchain=${directory}/sysroot/opt/rh/gcc-toolset-15/root/usr")
+  message(FATAL_ERROR "nested HeCBench clang flags lost the sysroot's gcc toolchain: ${configure_text}")
+endif()
+unset(CONFORMANCE_HECBENCH_HOST_COMPILER_GCC)
 unset(ENV{CONFORMANCE_SYSROOT})
 
 hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" hip gfx1030

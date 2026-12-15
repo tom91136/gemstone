@@ -138,6 +138,11 @@ file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/prerequisites.txt" "${prerequisite_text}
 
 set(CONFORMANCE_HECBENCH_JOBS 8 CACHE STRING "Concurrent HeCBench compiler jobs")
 hecbench_model_script_arguments(hecbench_script_arguments)
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  set(hecbench_host_compiler_gcc ON)
+else()
+  set(hecbench_host_compiler_gcc OFF)
+endif()
 add_custom_target(conformance_hecbench_artifact
   COMMAND "${CMAKE_COMMAND}"
     "-DSOURCE=${staging}"
@@ -154,6 +159,7 @@ add_custom_target(conformance_hecbench_artifact
     "-DARCH=${hecbench_architecture}"
     "-DJOBS=${CONFORMANCE_HECBENCH_JOBS}"
     "-DTIMEOUT=${CONFORMANCE_TIMEOUT_HECBENCH}"
+    "-DCONFORMANCE_HECBENCH_HOST_COMPILER_GCC=${hecbench_host_compiler_gcc}"
     ${hecbench_script_arguments}
     -P "${CMAKE_CURRENT_LIST_DIR}/Build.cmake"
   COMMENT "Building HeCBench ${hecbench_model} benchmarks"
