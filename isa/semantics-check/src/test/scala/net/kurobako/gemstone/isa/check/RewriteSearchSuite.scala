@@ -119,6 +119,9 @@ class RewriteSearchSuite extends Suite {
       Architecture.sm120,
       Architecture.gfx906,
       Architecture.gfx1012,
+      Architecture.gfx1103,
+      Architecture.gfx1034,
+      Architecture.sm86,
       Architecture.gfx1030
     )
     assertEquals(
@@ -130,6 +133,9 @@ class RewriteSearchSuite extends Suite {
         "sm_120"  -> true,
         "gfx906"  -> true,
         "gfx1012" -> true,
+        "gfx1103" -> true,
+        "gfx1034" -> true,
+        "sm_86"   -> true,
         "gfx1030" -> false
       )
     )
