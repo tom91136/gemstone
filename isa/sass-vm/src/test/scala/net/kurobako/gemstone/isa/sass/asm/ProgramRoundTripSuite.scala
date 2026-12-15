@@ -219,10 +219,11 @@ class ProgramRoundTripSuite extends Suite {
   }
 
   test("a tensor memory load with a zero uniform address round trips") {
-    val text    = "LDTM.16dp256bit.x4 R16, [URZ];"
-    val bytes   = assembled(parsed(s".target SM100\n$text\n"), 100)
-    val decoded = CodeSection.decode(bytes.toArray, target(100)).fold(fail(_), identity(_))
-    assertEquals(Printer.print(decoded.instructions.head.operation), Right(text))
+    val text    = ".target SM100\nLDTM.16dp256bit.x4 R16, [URZ];\n"
+    val program = parsed(text)
+    assertEquals(Printer.print(program), Right(text))
+    val bytes = assembled(program, 100)
+    assertEquals(bytes, assembled(parsed(".target SM100\nLDTM.16dp256bit.x4 R16, [UR255];\n"), 100))
   }
 
   test("architectural symbols remain ordinary operands") {

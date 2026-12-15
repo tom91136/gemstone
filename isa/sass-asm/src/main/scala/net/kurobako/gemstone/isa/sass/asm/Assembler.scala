@@ -135,7 +135,18 @@ object Assembler {
             case (None, Some((format, width, bits))) => matchesFloating(left, format, width, bits)
             case _                                   => false
           }
+      }) ||
+      ((left, right) match {
+        case (left: Operand.Address, right: Operand.Address) =>
+          withoutZeroRegisters(left) == withoutZeroRegisters(right)
+        case _ => false
       })
+
+  private def withoutZeroRegisters(address: Operand.Address): Operand.Address =
+    address.copy(
+      base = address.base.filter(_.index != 255),
+      index = address.index.filter(_.index != 255)
+    )
 
   private def floatingBits(operand: Operand): Option[(FloatEncoding, Int, BigInt)] = operand match {
     case Operand.FloatingBits(format, width, bits)                                    => Some((format, width, bits))
