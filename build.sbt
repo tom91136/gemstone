@@ -1381,8 +1381,6 @@ lazy val testsJS = platformTests("testsJS", VirtualAxis.js)
 // a JVM suite, but it links and runs Scala Native binaries
 lazy val testsNative = platformTests("testsNative", VirtualAxis.native, toolchainCheck)
 
-// The host partition runs where only the shims HostPlatform names are built, so the server suites
-// derive their APIs and capabilities from HostPlatform and report the rest as capability gaps.
 lazy val testsHost =
   platformTestsFrom(
     "testsHost",

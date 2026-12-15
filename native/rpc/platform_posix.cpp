@@ -52,8 +52,6 @@ int nativeProtection(Protection protection) {
   return PROT_NONE;
 }
 
-// The same rule as the JVM's SocketPath: sun_path is 104 bytes on Darwin and 108 on Linux, so a socket
-// under a long temporary directory is placed in a short per-user directory under /tmp.
 constexpr size_t SocketPathLimit = 100;
 
 std::string socketDirectory() {

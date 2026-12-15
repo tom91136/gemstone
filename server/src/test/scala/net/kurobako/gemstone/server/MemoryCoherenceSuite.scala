@@ -49,7 +49,6 @@ class MemoryCoherenceSuite extends Suite {
     "opencl"    -> List("svm", "usm_host", "usm_shared")
   )
 
-  // the APIs this host provides and has a memory client for
   private val memoryApis: List[String] =
     HostPlatform.current.providers.toList.filter(_.memoryClient).map(_.id).sorted
 
