@@ -276,41 +276,37 @@ object PipelineSimulator {
 
     val claimCache = new java.util.IdentityHashMap[Op, Vec[Claim]]()
 
-    def claims(op: Op): Vec[Claim] = {
-      val known = claimCache.get(op)
-      if (known != null) known
-      else {
-        val found = Vec(
-          op.pipe.flatMap { pipe =>
-            val shared = architecture.sharedPipes.get(pipe)
-            claim(
-              ProfileReport.Binding.Arithmetic(pipe),
-              op.lanes.toDouble,
-              op.rate.getOrElse(rates.rate(pipe)),
-              if (shared.isDefined) active else partitions,
-              Vec.from(shared)
-            )
-          },
+    def claims(op: Op): Vec[Claim] = Option(claimCache.get(op)).getOrElse {
+      val found = Vec(
+        op.pipe.flatMap { pipe =>
+          val shared = architecture.sharedPipes.get(pipe)
           claim(
-            ProfileReport.Binding.LoadStore,
-            op.traffic.sectors,
-            rates.loadStore,
-            active,
-            Vec(ProfileReport.sectorSourceOf(architecture))
-          ),
-          claim(
-            ProfileReport.Binding.Shared,
-            op.traffic.wavefronts,
-            rates.shared,
-            active,
-            Vec(ProfileReport.conflictSourceOf(architecture))
-          ),
-          rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty)),
-          op.barrier.map(cost => Claim(ProfileReport.Binding.Shared, cost.value.toLong, Vec(cost.source)))
-        ).flatten
-        claimCache.put(op, found)
-        found
-      }
+            ProfileReport.Binding.Arithmetic(pipe),
+            op.lanes.toDouble,
+            op.rate.getOrElse(rates.rate(pipe)),
+            if (shared.isDefined) active else partitions,
+            Vec.from(shared)
+          )
+        },
+        claim(
+          ProfileReport.Binding.LoadStore,
+          op.traffic.sectors,
+          rates.loadStore,
+          active,
+          Vec(ProfileReport.sectorSourceOf(architecture))
+        ),
+        claim(
+          ProfileReport.Binding.Shared,
+          op.traffic.wavefronts,
+          rates.shared,
+          active,
+          Vec(ProfileReport.conflictSourceOf(architecture))
+        ),
+        rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty)),
+        op.barrier.map(cost => Claim(ProfileReport.Binding.Shared, cost.value.toLong, Vec(cost.source)))
+      ).flatten
+      claimCache.put(op, found)
+      found
     }
 
     def depth(resource: ProfileReport.Binding): Int = resource match {
