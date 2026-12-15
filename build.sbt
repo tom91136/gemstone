@@ -924,6 +924,7 @@ def darwinNativeBuildArguments(root: Path, openClCompiler: Option[Path]): Seq[St
   ) ++ openClCompiler.map(directory => s"-DGEMSTONE_OPENCL_COMPILER_DIRECTORY=$directory") ++
     sys.env
       .get("GEMSTONE_PREBUILT_MEMORY_FIXTURES")
+      .orElse(sys.props.get("GEMSTONE_PREBUILT_MEMORY_FIXTURES"))
       .filter(_.nonEmpty)
       .map(directory => s"-DGEMSTONE_PREBUILT_MEMORY_FIXTURES=$directory")
 }
