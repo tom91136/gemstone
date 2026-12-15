@@ -4638,6 +4638,96 @@ class VulkanRuleSuite extends Suite {
       device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
     ),
     accepted(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06768",
+      "early and late fragment test modes with the feature are accepted",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
+      ),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06769",
+      "early and late fragment test modes with the feature are accepted",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
+      ),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06770",
+      "early and late fragment test modes with the feature are accepted",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
+      ),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06771",
+      "early and late fragment test modes with the feature are accepted",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
+      ),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06772",
+      "early and late fragment test modes with the feature are accepted",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
+      ),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06773",
+      "early and late fragment test modes with the feature are accepted",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsAMD",
+        "StencilRefUnchangedFrontAMD",
+        "StencilRefUnchangedBackAMD",
+        "StencilRefGreaterFrontAMD",
+        "StencilRefGreaterBackAMD",
+        "StencilRefLessFrontAMD",
+        "StencilRefLessBackAMD"
+      ),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
+    ),
+    accepted(
       "VUID-RuntimeSpirv-shaderSubgroupRotateClustered-09566",
       "a ClusterSize with the feature is accepted",
       rotateCluster,
