@@ -69,8 +69,8 @@ private object ImageOps {
             )
           )
         }
-      case Instruction.ImageQueryOrder(t, d, i)   => channelQuery(execution, t, d, i, "order")(_._1)
-      case Instruction.ImageQueryFormat(t, d, i)  => channelQuery(execution, t, d, i, "data type")(_._2)
+      case Instruction.ImageQueryOrder(t, d, i)   => channelQuery(execution, id(t), id(d), id(i), "order")(_._1)
+      case Instruction.ImageQueryFormat(t, d, i)  => channelQuery(execution, id(t), id(d), id(i), "data type")(_._2)
       case Instruction.ImageQuerySamples(t, d, i) =>
         sampling { (_, memory, values) =>
           for {
@@ -336,17 +336,17 @@ private object ImageOps {
   private def hinted(mods: Option[Operand], failure: NonEmpty[String]): Either[Fault, Unit] =
     Either.cond(mods.forall(m => m.words.length == 1 && hintsOnly(unsigned(m))), (), Fault.Unsupported(failure))
 
-  private inline def channelQuery(
+  private[spirv] inline def channelQuery(
       execution: InvocationState,
-      resultType: Operand,
-      dest: Operand,
-      image: Operand,
+      resultType: Int,
+      dest: Int,
+      image: Int,
       label: String
   )(inline select: ((Int, Int)) => Int): AddressSpace.ReadResult[Unit] = {
     val program = execution.values.program
     val values  = execution.values
     (for {
-      pointer <- address(values, id(image))
+      pointer <- address(values, image)
       format  <- program.runtimeType(pointer.pointee) match {
         case Some(RuntimeType.StorageImage(format = declared, texelBuffer = buffer)) =>
           imageLevel(execution.memory, pointer, 0, expectedFormat(program, declared), buffer).map(_.format)
@@ -354,7 +354,7 @@ private object ImageOps {
       }
       channels <-
         ImageChannels(format).toRight(Fault.Unsupported(s"image format $format has no OpenCL channel $label"))
-    } yield values.update(id(dest), VMValue.Bits(id(resultType), Array(select(channels).toLong)))).map(_ =>
+    } yield values.update(dest, VMValue.Bits(resultType, Array(select(channels).toLong)))).map(_ =>
       execution.pc += 1
     )
   }

@@ -1888,6 +1888,7 @@ CL_API_ENTRY cl_int CL_API_CALL clSetDefaultDeviceCommandQueue(cl_context value,
   auto *context = checked(value);
   if (!context) return CL_INVALID_CONTEXT;
   if (!validDevice(selected) || !contextHasDevice(context, selected)) return CL_INVALID_DEVICE;
+  if (!deviceEnqueueSupported()) return CL_INVALID_OPERATION;
   auto *queue = anyQueue(queueValue);
   if (!queue || queue->deviceSize == 0 || queue->context != context) return CL_INVALID_COMMAND_QUEUE;
   context->defaultDeviceQueue = queue;

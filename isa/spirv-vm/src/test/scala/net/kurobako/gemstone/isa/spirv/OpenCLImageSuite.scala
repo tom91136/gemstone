@@ -215,6 +215,45 @@ class OpenCLImageSuite extends Suite {
     assertEquals(words(memory, out, offset = 0, count = 4), Vec(3L, 2L, query.order, query.dataType))
   }
 
+  test("a bodiless imported get_image_channel_order call reports the image's channel order") {
+    val module = spv"""
+      $header
+      OpCapability Linkage
+      OpEntryPoint Kernel %main "order"
+      OpDecorate %get_order LinkageAttributes "_Z23get_image_channel_order14ocl_image2d_ro" Import
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %ro = OpTypeImage %void 2D 0 0 0 0 Unknown ReadOnly
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %fn = OpTypeFunction %void %ro %uint_ptr
+      %order_fn = OpTypeFunction %uint %ro
+      %get_order = OpFunction %uint Pure %order_fn
+      %image_arg = OpFunctionParameter %ro
+      OpFunctionEnd
+      %main = OpFunction %void None %fn
+      %src = OpFunctionParameter %ro
+      %out = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      %order = OpFunctionCall %uint %get_order %src
+      OpStore %out %order
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val source = image(memory, ImageFormat.Rgba8, texelBytes = 16, width = 3, height = 2)
+    val out    = memory.allocate(4L)
+    assertEquals(
+      run(module, "order", memory, Vec(source.argument, buffer(out)), relocations = Vec(source.relocation)),
+      Right(())
+    )
+    assertEquals(words(memory, out, offset = 0, count = 1), Vec(0x10b5L))
+  }
+
+  test("every SPIR-V channel order maps to its OpenCL enumerant") {
+    val expected = (0 until 20).map(order => (order + 0x10b0).toLong)
+    assertEquals(Vec.from((0 until 20).map(OpenCLBuiltins.openClChannelOrder).map(_.toLong)), Vec.from(expected))
+  }
+
   test("3D, array and buffer image queries report every extent") {
     val module = spv"""
       $header

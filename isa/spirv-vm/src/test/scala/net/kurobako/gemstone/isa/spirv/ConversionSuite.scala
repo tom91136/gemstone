@@ -583,4 +583,120 @@ class ConversionSuite extends Suite {
     assertEquals(memory.bytes(halves), Vec.fill(64)(0x55.toByte))
     assertEquals(memory.bytes(data), Vec.fill(64)(0x55.toByte))
   }
+
+  test("a bodiless convert_double of a 16-lane vector resolves") {
+    val module = spv"""
+      $openCL
+      OpCapability Linkage
+      OpEntryPoint Kernel %main "convert"
+      OpDecorate %from_v16f LinkageAttributes "_Z16convert_double16Dv16_f" Import
+      %void = OpTypeVoid
+      %float = OpTypeFloat 32
+      %double = OpTypeFloat 64
+      %v16float = OpTypeVector %float 16
+      %v16double = OpTypeVector %double 16
+      %out_ptr = OpTypePointer CrossWorkgroup %double
+      %fn = OpTypeFunction %void %out_ptr
+      %from_v16f_fn = OpTypeFunction %v16double %v16float
+      %one_and_a_half = OpConstant %float 1.5
+      %float16_1_5 = OpConstantComposite %v16float %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half %one_and_a_half
+      %from_v16f = OpFunction %v16double Pure %from_v16f_fn
+      %v16f_arg = OpFunctionParameter %v16float
+      OpFunctionEnd
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %out_ptr
+      %entry = OpLabel
+      %result = OpFunctionCall %v16double %from_v16f %float16_1_5
+      OpStore %out %result
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(128L)
+    assertEquals(run(module, "convert", memory, Vec(buffer(out))), Right(()))
+    assertEquals(memory.bytes(out), Vec.from(bytes.doubles(Seq.fill(16)(1.5)*)))
+  }
+
+  test("bodiless convert_double imports widen every OpenCL source type") {
+    val module = spv"""
+      $openCL
+      OpCapability Linkage
+      OpEntryPoint Kernel %main "convert"
+      OpDecorate %from_i LinkageAttributes "_Z14convert_doublei" Import
+      OpDecorate %from_j LinkageAttributes "_Z14convert_doublej" Import
+      OpDecorate %from_l LinkageAttributes "_Z14convert_doublel" Import
+      OpDecorate %from_m LinkageAttributes "_Z14convert_doublem" Import
+      OpDecorate %from_f LinkageAttributes "_Z14convert_doublef" Import
+      OpDecorate %from_v2f LinkageAttributes "_Z15convert_double2Dv2_f" Import
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %ulong = OpTypeInt 64 0
+      %float = OpTypeFloat 32
+      %double = OpTypeFloat 64
+      %out_ptr = OpTypePointer CrossWorkgroup %double
+      %fn = OpTypeFunction %void %out_ptr
+      %from_i_fn = OpTypeFunction %double %uint
+      %from_l_fn = OpTypeFunction %double %ulong
+      %from_f_fn = OpTypeFunction %double %float
+      %v2float = OpTypeVector %float 2
+      %v2double = OpTypeVector %double 2
+      %from_v2f_fn = OpTypeFunction %v2double %v2float
+      %minus_one_u32 = OpConstant %uint 4294967295
+      %minus_one_u64 = OpConstant %ulong 18446744073709551615
+      %one_and_a_half = OpConstant %float 1.5
+      %float2_1_5 = OpConstantComposite %v2float %one_and_a_half %one_and_a_half
+      %uint_1 = OpConstant %uint 1
+      %uint_2 = OpConstant %uint 2
+      %uint_3 = OpConstant %uint 3
+      %uint_4 = OpConstant %uint 4
+      %uint_5 = OpConstant %uint 5
+      %from_i = OpFunction %double Pure %from_i_fn
+      %i_arg = OpFunctionParameter %uint
+      OpFunctionEnd
+      %from_j = OpFunction %double Pure %from_i_fn
+      %j_arg = OpFunctionParameter %uint
+      OpFunctionEnd
+      %from_l = OpFunction %double Pure %from_l_fn
+      %l_arg = OpFunctionParameter %ulong
+      OpFunctionEnd
+      %from_m = OpFunction %double Pure %from_l_fn
+      %m_arg = OpFunctionParameter %ulong
+      OpFunctionEnd
+      %from_f = OpFunction %double Pure %from_f_fn
+      %f_arg = OpFunctionParameter %float
+      OpFunctionEnd
+      %from_v2f = OpFunction %v2double Pure %from_v2f_fn
+      %v2f_arg = OpFunctionParameter %v2float
+      OpFunctionEnd
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %out_ptr
+      %entry = OpLabel
+      %v_i = OpFunctionCall %double %from_i %minus_one_u32
+      OpStore %out %v_i
+      %out1 = OpPtrAccessChain %out_ptr %out %uint_1
+      %v_j = OpFunctionCall %double %from_j %minus_one_u32
+      OpStore %out1 %v_j
+      %out2 = OpPtrAccessChain %out_ptr %out %uint_2
+      %v_l = OpFunctionCall %double %from_l %minus_one_u64
+      OpStore %out2 %v_l
+      %out3 = OpPtrAccessChain %out_ptr %out %uint_3
+      %v_m = OpFunctionCall %double %from_m %minus_one_u64
+      OpStore %out3 %v_m
+      %out4 = OpPtrAccessChain %out_ptr %out %uint_4
+      %v_f = OpFunctionCall %double %from_f %one_and_a_half
+      OpStore %out4 %v_f
+      %out5 = OpPtrAccessChain %out_ptr %out %uint_5
+      %v_v2f = OpFunctionCall %v2double %from_v2f %float2_1_5
+      OpStore %out5 %v_v2f
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(56L)
+    assertEquals(run(module, "convert", memory, Vec(buffer(out))), Right(()))
+    assertEquals(
+      memory.bytes(out),
+      Vec.from(bytes.doubles(-1.0, 4294967295.0, -1.0, 18446744073709551615.0, 1.5, 1.5, 1.5))
+    )
+  }
 }

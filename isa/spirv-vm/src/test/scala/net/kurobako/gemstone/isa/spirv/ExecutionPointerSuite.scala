@@ -164,6 +164,86 @@ class ExecutionPointerSuite extends Suite {
     )
   }
 
+  test("bodiless to_local, to_private and get_fence builtins resolve") {
+    val module = spv"""
+      OpCapability GenericPointer
+      $openCL
+      OpCapability Linkage
+      OpEntryPoint Kernel %main "builtins" %shared
+      OpDecorate %to_local LinkageAttributes "__to_local" Import
+      OpDecorate %to_private LinkageAttributes "__to_private" Import
+      OpDecorate %get_fence LinkageAttributes "_Z9get_fencePU3AS4Kv" Import
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %ulong = OpTypeInt 64 0
+      %bool = OpTypeBool
+      %private_ptr = OpTypePointer Function %uint
+      %local_ptr = OpTypePointer Workgroup %uint
+      %global_ptr = OpTypePointer CrossWorkgroup %uint
+      %generic_ptr = OpTypePointer Generic %uint
+      %fn = OpTypeFunction %void %global_ptr
+      %to_local_fn = OpTypeFunction %local_ptr %generic_ptr
+      %to_private_fn = OpTypeFunction %private_ptr %generic_ptr
+      %fence_fn = OpTypeFunction %uint %generic_ptr
+      %seven = OpConstant %uint 7
+      %nine = OpConstant %uint 9
+      %ulong_1 = OpConstant %ulong 1
+      %ulong_2 = OpConstant %ulong 2
+      %ulong_3 = OpConstant %ulong 3
+      %ulong_4 = OpConstant %ulong 4
+      %ulong_5 = OpConstant %ulong 5
+      %null_local = OpConstantNull %local_ptr
+      %one = OpConstant %uint 1
+      %zero = OpConstant %uint 0
+      %shared = OpVariable %local_ptr Workgroup
+      %to_local = OpFunction %local_ptr None %to_local_fn
+      %to_local_arg = OpFunctionParameter %generic_ptr
+      OpFunctionEnd
+      %to_private = OpFunction %private_ptr None %to_private_fn
+      %to_private_arg = OpFunctionParameter %generic_ptr
+      OpFunctionEnd
+      %get_fence = OpFunction %uint None %fence_fn
+      %fence_arg = OpFunctionParameter %generic_ptr
+      OpFunctionEnd
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %global_ptr
+      %entry = OpLabel
+      %private = OpVariable %private_ptr Function
+      %private_generic = OpPtrCastToGeneric %generic_ptr %private
+      %private_back = OpFunctionCall %private_ptr %to_private %private_generic
+      OpStore %private_back %seven
+      %shared_generic = OpPtrCastToGeneric %generic_ptr %shared
+      %shared_back = OpFunctionCall %local_ptr %to_local %shared_generic
+      OpStore %shared_back %nine
+      %out_generic = OpPtrCastToGeneric %generic_ptr %out
+      %global_fence = OpFunctionCall %uint %get_fence %out_generic
+      %local_fence = OpFunctionCall %uint %get_fence %shared_generic
+      %private_fence = OpFunctionCall %uint %get_fence %private_generic
+      OpStore %out %global_fence
+      %out1 = OpPtrAccessChain %global_ptr %out %ulong_1
+      OpStore %out1 %local_fence
+      %out2 = OpPtrAccessChain %global_ptr %out %ulong_2
+      OpStore %out2 %private_fence
+      %private_value = OpLoad %uint %private
+      %out3 = OpPtrAccessChain %global_ptr %out %ulong_3
+      OpStore %out3 %private_value
+      %shared_value = OpLoad %uint %shared
+      %out4 = OpPtrAccessChain %global_ptr %out %ulong_4
+      OpStore %out4 %shared_value
+      %wrong_space = OpFunctionCall %local_ptr %to_local %private_generic
+      %wrong_is_null = OpPtrEqual %bool %wrong_space %null_local
+      %wrong_flag = OpSelect %uint %wrong_is_null %one %zero
+      %out5 = OpPtrAccessChain %global_ptr %out %ulong_5
+      OpStore %out5 %wrong_flag
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val out    = memory.allocate(24L)
+    assertEquals(run(module, "builtins", memory, Vec(buffer(out))), Right(()))
+    assertEquals(words(memory, out, offset = 0, count = 6), Vec(2L, 1L, 0L, 7L, 9L, 1L))
+  }
+
   test("pointer arithmetic outside an allocation round-trips through integers") {
     val body = """%minus_one = OpISub %ulong %ulong_0 %ulong_1
                  |%before = OpPtrAccessChain %uint_ptr %first %minus_one

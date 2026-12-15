@@ -178,6 +178,157 @@ class AtomicSuite extends Suite {
     }
   }
 
+  test("bodiless atom_inc, atom_dec, atom_max, atom_min and atom_xchg builtins resolve") {
+    val module = spv"""
+      $openCL
+      OpCapability Linkage
+      OpEntryPoint Kernel %main "atomic"
+      OpDecorate %inc LinkageAttributes "_Z8atom_incPU3AS1Vi" Import
+      OpDecorate %dec LinkageAttributes "_Z8atom_decPU3AS1Vi" Import
+      OpDecorate %max LinkageAttributes "_Z8atom_maxPU3AS1Vii" Import
+      OpDecorate %min LinkageAttributes "_Z8atom_minPU3AS1Vii" Import
+      OpDecorate %xchg LinkageAttributes "_Z9atom_xchgPU3AS1Vii" Import
+      %void = OpTypeVoid
+      %int = OpTypeInt 32 1
+      %ptr = OpTypePointer CrossWorkgroup %int
+      %fn = OpTypeFunction %void %ptr
+      %unary = OpTypeFunction %int %ptr
+      %binary = OpTypeFunction %int %ptr %int
+      %ten = OpConstant %int 10
+      %twenty = OpConstant %int 20
+      %minus_one = OpConstant %int -1
+      %minus_three = OpConstant %int -3
+      %seven = OpConstant %int 7
+      %one = OpConstant %int 1
+      %two = OpConstant %int 2
+      %three = OpConstant %int 3
+      %four = OpConstant %int 4
+      %five = OpConstant %int 5
+      %six = OpConstant %int 6
+      %inc = OpFunction %int None %unary
+      %inc_arg = OpFunctionParameter %ptr
+      OpFunctionEnd
+      %dec = OpFunction %int None %unary
+      %dec_arg = OpFunctionParameter %ptr
+      OpFunctionEnd
+      %max = OpFunction %int None %binary
+      %max_arg = OpFunctionParameter %ptr
+      %max_value = OpFunctionParameter %int
+      OpFunctionEnd
+      %min = OpFunction %int None %binary
+      %min_arg = OpFunctionParameter %ptr
+      %min_value = OpFunctionParameter %int
+      OpFunctionEnd
+      %xchg = OpFunction %int None %binary
+      %xchg_arg = OpFunctionParameter %ptr
+      %xchg_value = OpFunctionParameter %int
+      OpFunctionEnd
+      %main = OpFunction %void None %fn
+      %target = OpFunctionParameter %ptr
+      %entry = OpLabel
+      OpStore %target %ten
+      %old0 = OpFunctionCall %int %inc %target
+      %old1 = OpFunctionCall %int %dec %target
+      %old2 = OpFunctionCall %int %max %target %twenty
+      %old3 = OpFunctionCall %int %max %target %minus_one
+      %old4 = OpFunctionCall %int %min %target %minus_three
+      %old5 = OpFunctionCall %int %xchg %target %seven
+      ${store("one", "old0")}
+      ${store("two", "old1")}
+      ${store("three", "old2")}
+      ${store("four", "old3")}
+      ${store("five", "old4")}
+      ${store("six", "old5")}
+      OpReturn
+      OpFunctionEnd
+    """
+    assertEquals(
+      runKernel(module, Vec.empty, 28L),
+      Vec(7L, 10L, 11L, 10L, 20L, 20L, 0xfffffffdL).flatMap(LittleEndian.toVec(_, 4))
+    )
+  }
+
+  test("atomic max and min take signedness from the mangled name, not the module type") {
+    for ((elementType, suffix, width) <- Seq(("OpTypeInt 32 0", "i", 32), ("OpTypeInt 64 0", "l", 64))) {
+      val extreme      = ((BigInt(1) << width) - 1).toString
+      val penultimate  = ((BigInt(1) << width) - 3).toString
+      val expectedLast = -3L & (if (width == 32) 0xffffffffL else -1L)
+      val module       = spv"""
+        $openCL
+        OpCapability Linkage
+        OpEntryPoint Kernel %main "atomic"
+        OpDecorate %max LinkageAttributes "_Z8atom_maxPU3AS1V$suffix$suffix" Import
+        OpDecorate %min LinkageAttributes "_Z8atom_minPU3AS1V$suffix$suffix" Import
+        %void = OpTypeVoid
+        %element = $elementType
+        %ptr = OpTypePointer CrossWorkgroup %element
+        %fn = OpTypeFunction %void %ptr
+        %binary = OpTypeFunction %element %ptr %element
+        %ten = OpConstant %element 10
+        %minus_one = OpConstant %element $extreme
+        %minus_three = OpConstant %element $penultimate
+        %one = OpConstant %element 1
+        %two = OpConstant %element 2
+        %max = OpFunction %element None %binary
+        %max_arg = OpFunctionParameter %ptr
+        %max_value = OpFunctionParameter %element
+        OpFunctionEnd
+        %min = OpFunction %element None %binary
+        %min_arg = OpFunctionParameter %ptr
+        %min_value = OpFunctionParameter %element
+        OpFunctionEnd
+        %main = OpFunction %void None %fn
+        %target = OpFunctionParameter %ptr
+        %entry = OpLabel
+        OpStore %target %ten
+        %old0 = OpFunctionCall %element %max %target %minus_one
+        %old1 = OpFunctionCall %element %min %target %minus_three
+        %out1 = OpPtrAccessChain %ptr %target %one
+        OpStore %out1 %old0
+        %out2 = OpPtrAccessChain %ptr %target %two
+        OpStore %out2 %old1
+        OpReturn
+        OpFunctionEnd
+      """
+      val expected     = Seq(expectedLast, 10L, 10L)
+      val elementBytes = (width / 8).unsafe[Int in 0 ~ 8]
+      assertEquals(
+        runKernel(module, Vec.empty, (width / 8 * 3).toLong.unsafe[Long > 0]),
+        expected.flatMap(LittleEndian.toVec(_, elementBytes)),
+        s"$width-bit"
+      )
+    }
+  }
+
+  test("the atomic_dec alias resolves like atom_dec") {
+    val module = spv"""
+      $openCL
+      OpCapability Linkage
+      OpEntryPoint Kernel %main "atomic"
+      OpDecorate %dec LinkageAttributes "_Z10atomic_decPU3AS1Vi" Import
+      %void = OpTypeVoid
+      %int = OpTypeInt 32 1
+      %ptr = OpTypePointer CrossWorkgroup %int
+      %fn = OpTypeFunction %void %ptr
+      %unary = OpTypeFunction %int %ptr
+      %ten = OpConstant %int 10
+      %one = OpConstant %int 1
+      %dec = OpFunction %int None %unary
+      %dec_arg = OpFunctionParameter %ptr
+      OpFunctionEnd
+      %main = OpFunction %void None %fn
+      %target = OpFunctionParameter %ptr
+      %entry = OpLabel
+      OpStore %target %ten
+      %old = OpFunctionCall %int %dec %target
+      %out1 = OpPtrAccessChain %ptr %target %one
+      OpStore %out1 %old
+      OpReturn
+      OpFunctionEnd
+    """
+    assertEquals(runKernel(module, Vec.empty, 8L), LittleEndian.toVec(9L, 4) ++ LittleEndian.toVec(10L, 4))
+  }
+
   test("floating atomic load, store and exchange treat values as typed raw bits") {
     val module = kernel(
       "%float",

@@ -195,6 +195,36 @@ class KernelLaunchSuite extends Suite {
     )
   }
 
+  test("an imported BuiltIn variable reads its launch value") {
+    val module = spv"""
+      $openCL
+      OpCapability Linkage
+      OpEntryPoint Kernel %main "dim" %workdim
+      OpDecorate %workdim Constant
+      OpDecorate %workdim BuiltIn WorkDim
+      OpDecorate %workdim LinkageAttributes "__spirv_BuiltInWorkDim" Import
+      %void = OpTypeVoid
+      %uint = OpTypeInt 32 0
+      %uint_ptr = OpTypePointer CrossWorkgroup %uint
+      %input_ptr = OpTypePointer Input %uint
+      %fn = OpTypeFunction %void %uint_ptr
+      %workdim = OpVariable %input_ptr Input
+      %main = OpFunction %void None %fn
+      %out = OpFunctionParameter %uint_ptr
+      %entry = OpLabel
+      %dim = OpLoad %uint %workdim
+      OpStore %out %dim
+      OpReturn
+      OpFunctionEnd
+    """
+    val memory = RegionMemory()
+    val region = memory.allocate(4L)
+    val two    =
+      KernelTask.validated("dim", testDimensions(1), testDimensions(1, 1), Vec(buffer(region)), workDim = 2).value
+    assertEquals(execute(load(module).value, two, memory), Right(()))
+    assertEquals(words(memory, region, offset = 0, count = 1), Vec(2L))
+  }
+
   test("legacy BuiltIn 35 decodes from a binary and reads the linear workgroup id") {
     val module = spv"""
       ${openCLWith("OpCapability SubgroupDispatch")}

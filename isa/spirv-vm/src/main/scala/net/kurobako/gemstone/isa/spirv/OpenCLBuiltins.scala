@@ -48,6 +48,40 @@ private object OpenCLBuiltins {
     "_Z18get_num_sub_groupsv"     -> (_.numSubgroups)
   )
 
+  private val AtomicName =
+    """_Z(8atom_inc|8atom_dec|8atom_max|8atom_min|9atom_xchg|10atomic_inc|10atomic_dec|10atomic_max|10atomic_min|11atomic_xchg)PU3AS[13]V([ijlmf])([ijlmf]?)""".r
+
+  private val atomicOperations: Map[String, AtomicOperation] = Map(
+    "8atom_inc"     -> AtomicOperation.Increment,
+    "10atomic_inc"  -> AtomicOperation.Increment,
+    "10atomic_dec"  -> AtomicOperation.Decrement,
+    "8atom_dec"     -> AtomicOperation.Decrement,
+    "8atom_max"     -> AtomicOperation.Maximum,
+    "10atomic_max"  -> AtomicOperation.Maximum,
+    "8atom_min"     -> AtomicOperation.Minimum,
+    "10atomic_min"  -> AtomicOperation.Minimum,
+    "9atom_xchg"    -> AtomicOperation.Exchange,
+    "11atomic_xchg" -> AtomicOperation.Exchange
+  )
+
+  private val ConvertDoubleName = """_Z[0-9]+convert_double(?:([ijlmf])|[0-9]+Dv[0-9]+_([ijlmf]))""".r
+
+  private enum ConvertSource derives CanEqual {
+    case Signed32
+    case Unsigned32
+    case Signed64
+    case Unsigned64
+    case Float32
+  }
+
+  private enum AtomicOperation derives CanEqual {
+    case Increment
+    case Decrement
+    case Maximum
+    case Minimum
+    case Exchange
+  }
+
   private enum Builtin derives CanEqual {
     case Dimensioned(label: String, select: (Invocation, Int) => Long)
     case Subgroup(label: String, select: Invocation => Long)
@@ -56,9 +90,14 @@ private object OpenCLBuiltins {
     case Shuffle(label: String)
     case ConvertToBf16
     case ConvertFromBf16
-    case ToGlobal
+    case ToStorage
+    case GetFence
     case IsNaN
     case IsFpClass
+    case ChannelOrder
+    case Atomic(operation: AtomicOperation, signed: Boolean)
+    case ConvertDouble(source: ConvertSource)
+    case Refused(message: NonEmpty[String])
     case Barrier(scope: Int)
     case Scan(scope: Int, label: String)
     case Broadcast(scope: Int)
@@ -73,12 +112,28 @@ private object OpenCLBuiltins {
         case shuffle if shuffle.startsWith("_Z26intel_sub_group_shuffle_up") => Some(Builtin.Shuffle(shuffle))
         case "__devicelib_ConvertFToBF16INTEL"                               => Some(Builtin.ConvertToBf16)
         case "__devicelib_ConvertBF16ToFINTEL"                               => Some(Builtin.ConvertFromBf16)
-        case "__to_global"                                                   => Some(Builtin.ToGlobal)
+        case "__to_global" | "__to_local" | "__to_private"                   => Some(Builtin.ToStorage)
+        case "_Z9get_fencePU3AS4Kv"                                          => Some(Builtin.GetFence)
         case "_Z5isnanf"                                                     => Some(Builtin.IsNaN)
         case "llvm.is.fpclass.f32"                                           => Some(Builtin.IsFpClass)
-        case "_Z7barrierj"                                                   => Some(Builtin.Barrier(Scope.Workgroup))
-        case "_Z17sub_group_barrierj"                                        => Some(Builtin.Barrier(Scope.Subgroup))
-        case "_Z29work_group_scan_exclusive_addi"                            =>
+        case order if order.startsWith("_Z23get_image_channel_order")        => Some(Builtin.ChannelOrder)
+        case ConvertDoubleName(single, vector)                               =>
+          Some(Builtin.ConvertDouble(Option(single).orElse(Option(vector)).getOrElse("f") match {
+            case "i" => ConvertSource.Signed32
+            case "j" => ConvertSource.Unsigned32
+            case "l" => ConvertSource.Signed64
+            case "m" => ConvertSource.Unsigned64
+            case _   => ConvertSource.Float32
+          }))
+        case AtomicName(operation, pointee, value) =>
+          atomicOperations.get(operation).map { kind =>
+            if ((pointee == "f" || value == "f") && kind != AtomicOperation.Exchange)
+              Builtin.Refused("only the exchange atomic has a floating-point overload")
+            else Builtin.Atomic(kind, signed = pointee == "i" || pointee == "l")
+          }
+        case "_Z7barrierj"                        => Some(Builtin.Barrier(Scope.Workgroup))
+        case "_Z17sub_group_barrierj"             => Some(Builtin.Barrier(Scope.Subgroup))
+        case "_Z29work_group_scan_exclusive_addi" =>
           Some(Builtin.Scan(Scope.Workgroup, "work_group_scan_exclusive_add"))
         case "_Z29work_group_scan_exclusive_addl" => Some(Builtin.Scan(Scope.Workgroup, "scan"))
         case "_Z28sub_group_scan_exclusive_addi"  => Some(Builtin.Scan(Scope.Subgroup, "scan"))
@@ -101,6 +156,33 @@ private object OpenCLBuiltins {
       else if (negative) 3
       else 8
     ((classes >>> index) & 1L) != 0L
+  }
+
+  private[spirv] def openClChannelOrder(order: Int): Int = order + 0x10b0
+
+  private def atomicUpdate(
+      operation: AtomicOperation,
+      previous: Long,
+      operand: Long,
+      width: Int in 1 ~ 64,
+      signed: Boolean
+  ): Long = {
+    val bits                        = mask(width)
+    val shift                       = 64 - width.raw
+    def extended(value: Long): Long = (value << shift) >> shift
+    operation match {
+      case AtomicOperation.Increment => (previous + 1) & bits
+      case AtomicOperation.Decrement => (previous - 1) & bits
+      case AtomicOperation.Exchange  => operand & bits
+      case AtomicOperation.Maximum   =>
+        val keep = if (signed) extended(previous) >= extended(operand)
+        else java.lang.Long.compareUnsigned(previous, operand) >= 0
+        if (keep) previous & bits else operand & bits
+      case AtomicOperation.Minimum =>
+        val keep = if (signed) extended(previous) <= extended(operand)
+        else java.lang.Long.compareUnsigned(previous, operand) <= 0
+        if (keep) previous & bits else operand & bits
+    }
   }
 
   def supplies(name: String): Boolean = builtin(name).isDefined
@@ -151,6 +233,59 @@ private object OpenCLBuiltins {
         case None    => Left(undefined(arguments.head))
       }
     }
+    def atomic(operation: AtomicOperation, signed: Boolean): Op =
+      program.numericShape(resultType) match {
+        case Some((width, 1)) if width == 32 || width == 64 =>
+          if (
+            operation != AtomicOperation.Exchange && program.runtimeType(resultType).forall {
+              case RuntimeType.Integer(_, _) => false
+              case _                         => true
+            }
+          )
+            Fail(Fault.InvalidRequest("OpenCL atomic builtin requires an integer result"))
+          else
+            step { (execution, memory) =>
+              for {
+                pointer <- address(execution.values, arguments.head)
+                operand <- if (operation == AtomicOperation.Increment || operation == AtomicOperation.Decrement)
+                  Right(0L)
+                else scalar(execution.values, arguments(1))
+                previous <- memory.atomicModifyScalar(
+                  pointer,
+                  (width / 8).unsafe[Int in 1 ~ 8],
+                  dispatchLocal = VMMemory.storageClassOf(pointer.address) == StorageClass.Workgroup,
+                  overwrites = operation == AtomicOperation.Exchange
+                )(value =>
+                  atomicUpdate(operation, value, operand, width, signed)
+                )
+              } yield execution.values.updateScalar(dest, resultType, previous & mask(width))
+            }
+        case _ => Fail(Fault.InvalidRequest("OpenCL atomic builtin requires a 32- or 64-bit scalar result"))
+      }
+    def convertDouble(source: ConvertSource): Op =
+      program.floatingShape(resultType) match {
+        case Some((64, lanes)) =>
+          step { (execution, _) =>
+            execution.values.get(arguments.head) match {
+              case Some(VMValue.Bits(_, raw)) if raw.length == lanes =>
+                val converted = raw.map { bits =>
+                  val value = source match {
+                    case ConvertSource.Signed32   => bits.toInt.toDouble
+                    case ConvertSource.Unsigned32 => Integer.toUnsignedLong(bits.toInt).toDouble
+                    case ConvertSource.Signed64   => bits.toDouble
+                    case ConvertSource.Unsigned64 => java.lang.Double.parseDouble(java.lang.Long.toUnsignedString(bits))
+                    case ConvertSource.Float32    => IEEE754.toDouble(bits & 0xffffffffL, 32)
+                  }
+                  java.lang.Double.doubleToRawLongBits(value)
+                }
+                if (lanes == 1) Right(execution.values.updateScalar(dest, resultType, converted(0)))
+                else Right(execution.values.update(dest, VMValue.Bits(resultType, converted)))
+              case Some(_) => Left(Fault.InvalidRequest("OpenCL convert_double source does not match the result lanes"))
+              case None    => Left(undefined(arguments.head))
+            }
+          }
+        case _ => Fail(Fault.InvalidRequest("OpenCL convert_double result is not a 64-bit float"))
+      }
     kind match {
       case Builtin.Dimensioned(label, select) =>
         integerScalar match {
@@ -213,17 +348,34 @@ private object OpenCLBuiltins {
         )
       case Builtin.ConvertFromBf16 =>
         pointerArgument("__devicelib_ConvertBF16ToFINTEL", 2)(raw => (raw & 0xffffL) << 16)
-      case Builtin.ToGlobal => step { (execution, _) =>
+      case Builtin.ToStorage => step { (execution, _) =>
           (execution.values.get(arguments.head), program.runtimeType(resultType)) match {
             case (Some(VMValue.Address(_, pointer)), Some(RuntimeType.Pointer(storageClass, pointee))) =>
+              val address = if (VMMemory.storageClassOf(pointer.address) == storageClass) pointer.address else 0L
               Right(execution.values.update(
                 dest,
-                VMValue.Address(resultType, pointer.copy(pointee = pointee, storageClass = storageClass))
+                VMValue.Address(
+                  resultType,
+                  pointer.copy(address = address, pointee = pointee, storageClass = storageClass)
+                )
               ))
             case (Some(VMValue.Address(_, _)), _) =>
-              Left(Fault.InvalidRequest("OpenCL __to_global result is not a pointer"))
-            case (Some(_), _) => Left(Fault.InvalidRequest("OpenCL __to_global source is not a pointer"))
+              Left(Fault.InvalidRequest("OpenCL address-space cast result is not a pointer"))
+            case (Some(_), _) => Left(Fault.InvalidRequest("OpenCL address-space cast source is not a pointer"))
             case (None, _)    => Left(undefined(arguments.head))
+          }
+        }
+      case Builtin.GetFence => step { (execution, _) =>
+          execution.values.get(arguments.head) match {
+            case Some(VMValue.Address(_, pointer)) =>
+              val flags = VMMemory.storageClassOf(pointer.address) match {
+                case StorageClass.Workgroup      => 1L
+                case StorageClass.CrossWorkgroup => 2L
+                case _                           => 0L
+              }
+              Right(execution.values.updateScalar(dest, resultType, flags))
+            case Some(_) => Left(Fault.InvalidRequest("OpenCL get_fence argument is not a pointer"))
+            case None    => Left(undefined(arguments.head))
           }
         }
       case Builtin.IsNaN => step { (execution, _) =>
@@ -260,7 +412,15 @@ private object OpenCLBuiltins {
               Left(Fault.InvalidRequest("llvm.is.fpclass.f32 requires a float scalar and a boolean scalar result"))
           }
         }
-      case Builtin.Barrier(barrierScope) => Dynamic { (execution, _) =>
+      case Builtin.ChannelOrder => Dynamic { (execution, _) =>
+          ImageOps.channelQuery(execution, ids.resultType, ids.dest, arguments.head, "order")(channels =>
+            openClChannelOrder(channels._1)
+          )
+        }
+      case Builtin.Atomic(operation, signed) => atomic(operation, signed)
+      case Builtin.Refused(message)          => Fail(Fault.Unsupported(message))
+      case Builtin.ConvertDouble(source)     => convertDouble(source)
+      case Builtin.Barrier(barrierScope)     => Dynamic { (execution, _) =>
           scalar(execution.values, arguments.head).flatMap { flags =>
             suspend(
               execution,

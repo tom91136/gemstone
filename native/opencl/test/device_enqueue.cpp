@@ -131,6 +131,7 @@ TEST_CASE("OpenCL reports device-side enqueue as unsupported without a SPIR-V tr
   REQUIRE((clGetDeviceInfo(device, CL_DEVICE_OPENCL_C_ALL_VERSIONS, size, versions.data(), nullptr) == CL_SUCCESS));
   CHECK(!(versions ^ aspartame::exists([](const cl_name_version &entry) { return entry.version == CL_MAKE_VERSION(2, 0, 0); })));
   CHECK(session.create({CL_QUEUE_PROPERTIES, DeviceQueue}) == CL_INVALID_QUEUE_PROPERTIES);
+  CHECK(clSetDefaultDeviceCommandQueue(session.context, device, session.queue) == CL_INVALID_OPERATION);
 
   cl_int error = CL_SUCCESS;
   const char *text = SpawnSource;
