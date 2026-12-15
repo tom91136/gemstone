@@ -540,7 +540,7 @@ elseif(CONFORMANCE_BACKEND STREQUAL "levelzero")
   conformance_runtime_plugins("${conformance_levelzero_runtime_directory}/libze_loader.so*")
 elseif(CONFORMANCE_BACKEND STREQUAL "sycl")
   file(GLOB conformance_oneapi_runtime_directories
-    /opt/intel/oneapi/compiler/*/lib /opt/intel/oneapi/mkl/*/lib
+    /opt/intel/oneapi/compiler/*/lib /opt/intel/oneapi/dnnl/*/lib /opt/intel/oneapi/mkl/*/lib
     /opt/intel/oneapi/tbb/*/lib /opt/intel/oneapi/umf/*/lib)
   foreach(directory IN LISTS conformance_oneapi_runtime_directories)
     conformance_runtime_search_directory("${directory}")
