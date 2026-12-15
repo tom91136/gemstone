@@ -182,11 +182,11 @@ lazy val commonSettings = sbt.StableSemanticdb.settings ++ Seq(
   ),
   Compile / semanticdbTargetRoot := {
     val root = (LocalRootProject / baseDirectory).value.toPath
-    root.relativize((Compile / semanticdbTargetRoot).value.toPath).toFile
+    file("./" + root.relativize((Compile / semanticdbTargetRoot).value.toPath))
   },
   Test / semanticdbTargetRoot := {
     val root = (LocalRootProject / baseDirectory).value.toPath
-    root.relativize((Test / semanticdbTargetRoot).value.toPath).toFile
+    file("./" + root.relativize((Test / semanticdbTargetRoot).value.toPath))
   },
   libraryDependencies += "org.scalameta" %% "munit" % munitVersion % Test,
   Test / testOptions += Tests.Argument(TestFrameworks.MUnit, "--log=warn", "--logger=sbt"),
