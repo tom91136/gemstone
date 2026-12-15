@@ -1837,7 +1837,7 @@ private[spirv] object VulkanCheck {
           case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpImageQuery") =>
             imageOperand(instruction) match {
               case Some(image) =>
-                val origin = facts.facts.definition(Operand.id(image)) match {
+                val origin = Option(facts.facts.definition(Operand.id(image))) match {
                   case Some(Instruction.Load(_, _, pointer, _)) => pointerStorageClass(facts, Operand.id(pointer))
                   case _                                        => None
                 }
