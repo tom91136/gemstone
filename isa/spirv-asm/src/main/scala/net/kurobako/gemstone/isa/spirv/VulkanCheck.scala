@@ -5,113 +5,130 @@ import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.graphics.VulkanDevice
 import scala.collection.mutable
 
+private[spirv] sealed trait StructuralPredicate
+
+private[spirv] object StructuralPredicate {
+  given CanEqual[StructuralPredicate, StructuralPredicate] = CanEqual.derived
+}
+
+private[spirv] sealed trait FeaturePredicate
+
+private[spirv] object FeaturePredicate {
+  given CanEqual[FeaturePredicate, FeaturePredicate] = CanEqual.derived
+}
+
 private[spirv] enum VulkanPredicate derives CanEqual {
-  case AddressingModelAllowed(values: Vec[Long])
-  case EntryPointCallGraphAcyclic
-  case ScopeLimited(role: VulkanFacts.ScopeRole, values: Vec[Long])
-  case ScopeWorkgroupModels(role: VulkanFacts.ScopeRole, models: Vec[Long])
-  case MemoryScopeInvocationRelaxed
-  case SubgroupVoteMemoryScope
-  case BarrierExecutionScopeSubgroup(models: Vec[Long])
-  case ComputeLocalSizeRequired
-  case StaticPushConstantUnique
-  case MemoryOrderAtMostOne
-  case NoSequentiallyConsistent
-  case AtomicStoreNoAcquire
-  case AtomicLoadNoRelease
-  case MemoryBarrierNotRelaxed
-  case OrderRequiresStorageBits
-  case StorageBitsRequireOrder
-  case MakeAvailableRelease
-  case MakeVisibleAcquire
-  case BarrierNoVolatile
-  case CompareExchangeUnequalNoRelease
-  case CompareExchangeUnequalStronger
-  case CompareExchangeUnequalStorage
-  case CompareExchangeUnequalMakeVisible
-  case CompareExchangeUnequalVolatile
+  case AddressingModelAllowed(values: Vec[Long])                            extends VulkanPredicate, StructuralPredicate
+  case EntryPointCallGraphAcyclic                                           extends VulkanPredicate, StructuralPredicate
+  case ScopeLimited(role: VulkanFacts.ScopeRole, values: Vec[Long])         extends VulkanPredicate, StructuralPredicate
+  case ScopeWorkgroupModels(role: VulkanFacts.ScopeRole, models: Vec[Long]) extends VulkanPredicate, StructuralPredicate
+  case MemoryScopeInvocationRelaxed                                         extends VulkanPredicate, StructuralPredicate
+  case SubgroupVoteMemoryScope                                              extends VulkanPredicate, StructuralPredicate
+  case BarrierExecutionScopeSubgroup(models: Vec[Long])                     extends VulkanPredicate, StructuralPredicate
+  case ComputeLocalSizeRequired                                             extends VulkanPredicate, StructuralPredicate
+  case StaticPushConstantUnique                                             extends VulkanPredicate, StructuralPredicate
+  case MemoryOrderAtMostOne                                                 extends VulkanPredicate, StructuralPredicate
+  case NoSequentiallyConsistent                                             extends VulkanPredicate, StructuralPredicate
+  case AtomicStoreNoAcquire                                                 extends VulkanPredicate, StructuralPredicate
+  case AtomicLoadNoRelease                                                  extends VulkanPredicate, StructuralPredicate
+  case MemoryBarrierNotRelaxed                                              extends VulkanPredicate, StructuralPredicate
+  case OrderRequiresStorageBits                                             extends VulkanPredicate, StructuralPredicate
+  case StorageBitsRequireOrder                                              extends VulkanPredicate, StructuralPredicate
+  case MakeAvailableRelease                                                 extends VulkanPredicate, StructuralPredicate
+  case MakeVisibleAcquire                                                   extends VulkanPredicate, StructuralPredicate
+  case BarrierNoVolatile                                                    extends VulkanPredicate, StructuralPredicate
+  case CompareExchangeUnequalNoRelease                                      extends VulkanPredicate, StructuralPredicate
+  case CompareExchangeUnequalStronger                                       extends VulkanPredicate, StructuralPredicate
+  case CompareExchangeUnequalStorage                                        extends VulkanPredicate, StructuralPredicate
+  case CompareExchangeUnequalMakeVisible                                    extends VulkanPredicate, StructuralPredicate
+  case CompareExchangeUnequalVolatile                                       extends VulkanPredicate, StructuralPredicate
   case StorageBlockStruct(storageClasses: Vec[Long], decorations: Vec[Long])
-  case DescriptorDecorated(storageClasses: Vec[Long])
-  case InputAttachmentStorageClass
-  case DescriptorStorageCorrespondence
-  case BoolInterfaceBuiltIn
-  case UntypedVariableDataType
-  case UntypedUniformConstantHeap
-  case FloatEncodingInterface(encodings: Vec[Long])
-  case LoadDescriptorDecorated(resultClass: String)
-  case UntypedPointerStorage(values: Vec[Long])
-  case StoreOpaqueObject
-  case StoreUniformBlock
-  case RuntimeArrayInstantiation
-  case ArrayLengthUniformBlock
-  case StructOpaque
-  case AtomicPointerStorage(values: Vec[Long])
-  case PtrAccessChainStorage(values: Vec[Long])
+      extends VulkanPredicate, StructuralPredicate
+  case DescriptorDecorated(storageClasses: Vec[Long]) extends VulkanPredicate, StructuralPredicate
+  case InputAttachmentStorageClass                    extends VulkanPredicate, StructuralPredicate
+  case DescriptorStorageCorrespondence                extends VulkanPredicate, StructuralPredicate
+  case BoolInterfaceBuiltIn                           extends VulkanPredicate, StructuralPredicate
+  case UntypedVariableDataType                        extends VulkanPredicate, StructuralPredicate
+  case UntypedUniformConstantHeap                     extends VulkanPredicate, StructuralPredicate
+  case FloatEncodingInterface(encodings: Vec[Long])   extends VulkanPredicate, StructuralPredicate
+  case LoadDescriptorDecorated(resultClass: String)   extends VulkanPredicate, StructuralPredicate
+  case UntypedPointerStorage(values: Vec[Long])       extends VulkanPredicate, StructuralPredicate
+  case StoreOpaqueObject                              extends VulkanPredicate, StructuralPredicate
+  case StoreUniformBlock                              extends VulkanPredicate, StructuralPredicate
+  case RuntimeArrayInstantiation                      extends VulkanPredicate, StructuralPredicate
+  case ArrayLengthUniformBlock                        extends VulkanPredicate, StructuralPredicate
+  case StructOpaque                                   extends VulkanPredicate, StructuralPredicate
+  case AtomicPointerStorage(values: Vec[Long])        extends VulkanPredicate, StructuralPredicate
+  case PtrAccessChainStorage(values: Vec[Long])       extends VulkanPredicate, StructuralPredicate
   case PtrAccessChainCapability(storageClass: Long, capabilities: Vec[Long])
-  case ImageSampledType
-  case SampledImageSampled
-  case ImageFormatMatch
-  case TexelPointerAtomicFormat(untyped: Boolean)
-  case ImageQuerySampled
-  case SubpassDataShape
-  case SubpassDataCoordinates
-  case ImageOffsetSampled
-  case ImageGatherComponentConstant
-  case ImageDrefNot3D
-  case ImageReadResultVector
-  case LocationRequiredNonStruct
-  case LocationRequiredStruct
-  case MemberLocationForbidden
-  case MemberLocationRequired
-  case PerVertexInput
-  case PerVertexFragmentArray
-  case ComponentTypeAllowed
-  case ComponentFits(doubled: Boolean)
-  case ComponentValue64
-  case ComponentVector64
-  case ComponentArrayOfArrays(model: Long)
+      extends VulkanPredicate, StructuralPredicate
+  case ImageSampledType                           extends VulkanPredicate, StructuralPredicate
+  case SampledImageSampled                        extends VulkanPredicate, StructuralPredicate
+  case ImageFormatMatch                           extends VulkanPredicate, StructuralPredicate
+  case TexelPointerAtomicFormat(untyped: Boolean) extends VulkanPredicate, StructuralPredicate
+  case ImageQuerySampled                          extends VulkanPredicate, StructuralPredicate
+  case SubpassDataShape                           extends VulkanPredicate, StructuralPredicate
+  case SubpassDataCoordinates                     extends VulkanPredicate, StructuralPredicate
+  case ImageOffsetSampled                         extends VulkanPredicate, StructuralPredicate
+  case ImageGatherComponentConstant               extends VulkanPredicate, StructuralPredicate
+  case ImageDrefNot3D                             extends VulkanPredicate, StructuralPredicate
+  case ImageReadResultVector                      extends VulkanPredicate, StructuralPredicate
+  case LocationRequiredNonStruct                  extends VulkanPredicate, StructuralPredicate
+  case LocationRequiredStruct                     extends VulkanPredicate, StructuralPredicate
+  case MemberLocationForbidden                    extends VulkanPredicate, StructuralPredicate
+  case MemberLocationRequired                     extends VulkanPredicate, StructuralPredicate
+  case PerVertexInput                             extends VulkanPredicate, StructuralPredicate
+  case PerVertexFragmentArray                     extends VulkanPredicate, StructuralPredicate
+  case ComponentTypeAllowed                       extends VulkanPredicate, StructuralPredicate
+  case ComponentFits(doubled: Boolean)            extends VulkanPredicate, StructuralPredicate
+  case ComponentValue64                           extends VulkanPredicate, StructuralPredicate
+  case ComponentVector64                          extends VulkanPredicate, StructuralPredicate
+  case ComponentArrayOfArrays(model: Long)        extends VulkanPredicate, StructuralPredicate
   case InterfaceSlotOverlap(storageClass: Long, models: Vec[Long], sameIndex: Boolean)
-  case InputInterpolationConflict
-  case GroupBallotBitCountOperation
-  case SpecializationConstantVariable(sized: String)
-  case DynamicIndexing(kind: String, capability: Long)
-  case OffsetAligned(width: Long)
-  case OffsetBaseTypes
-  case OffsetBlockSize
-  case OffsetFirstMember
-  case XfbBufferStride
-  case XfbBufferStream
-  case XfbBufferOverlap
-  case XfbBufferMemberConsistent
-  case XfbCapture
-  case BuiltInAllowed(values: Vec[Long])
-  case ExplicitLayout
-  case FPRoundingModeAllowed(values: Vec[Long])
-  case InvariantStorage
-  case EntryPointSignature
-  case StorageClassAllowed(values: Vec[Long])
-  case StorageClassForbiddenIn(models: Vec[Long], values: Vec[Long])
-  case StorageClassOnlyIn(models: Vec[Long], values: Vec[Long])
-  case OriginLowerLeft
-  case ExecutionModeForbidden(values: Vec[Long])
-  case InitializerStorageClass(values: Vec[Long])
-  case WorkgroupInitializerNull
-  case UniformConstantType
-  case StructVariable(storageClasses: Vec[Long], arrays: Boolean)
-  case ImageSampled
-  case ImageDimNot(values: Vec[Long])
-  case DecorationForbidden(values: Vec[Long])
+      extends VulkanPredicate, StructuralPredicate
+  case InputInterpolationConflict                                    extends VulkanPredicate, StructuralPredicate
+  case GroupBallotBitCountOperation                                  extends VulkanPredicate, StructuralPredicate
+  case SpecializationConstantVariable(sized: String)                 extends VulkanPredicate, StructuralPredicate
+  case DynamicIndexing(kind: String, capability: Long)               extends VulkanPredicate, StructuralPredicate
+  case OffsetAligned(width: Long)                                    extends VulkanPredicate, StructuralPredicate
+  case OffsetBaseTypes                                               extends VulkanPredicate, StructuralPredicate
+  case OffsetBlockSize                                               extends VulkanPredicate, StructuralPredicate
+  case OffsetFirstMember                                             extends VulkanPredicate, StructuralPredicate
+  case XfbBufferStride                                               extends VulkanPredicate, StructuralPredicate
+  case XfbBufferStream                                               extends VulkanPredicate, StructuralPredicate
+  case XfbBufferOverlap                                              extends VulkanPredicate, StructuralPredicate
+  case XfbBufferMemberConsistent                                     extends VulkanPredicate, StructuralPredicate
+  case XfbCapture                                                    extends VulkanPredicate, StructuralPredicate
+  case BuiltInAllowed(values: Vec[Long])                             extends VulkanPredicate, FeaturePredicate
+  case ExplicitLayout                                                extends VulkanPredicate, FeaturePredicate
+  case FPRoundingModeAllowed(values: Vec[Long])                      extends VulkanPredicate, FeaturePredicate
+  case InvariantStorage                                              extends VulkanPredicate, FeaturePredicate
+  case EntryPointSignature                                           extends VulkanPredicate, FeaturePredicate
+  case StorageClassAllowed(values: Vec[Long])                        extends VulkanPredicate, FeaturePredicate
+  case StorageClassForbiddenIn(models: Vec[Long], values: Vec[Long]) extends VulkanPredicate, FeaturePredicate
+  case StorageClassOnlyIn(models: Vec[Long], values: Vec[Long])      extends VulkanPredicate, FeaturePredicate
+  case OriginLowerLeft                                               extends VulkanPredicate, FeaturePredicate
+  case ExecutionModeForbidden(values: Vec[Long])                     extends VulkanPredicate, FeaturePredicate
+  case InitializerStorageClass(values: Vec[Long])                    extends VulkanPredicate, FeaturePredicate
+  case WorkgroupInitializerNull                                      extends VulkanPredicate, FeaturePredicate
+  case UniformConstantType                                           extends VulkanPredicate, FeaturePredicate
+  case StructVariable(storageClasses: Vec[Long], arrays: Boolean)    extends VulkanPredicate, FeaturePredicate
+  case ImageSampled                                                  extends VulkanPredicate, FeaturePredicate
+  case ImageDimNot(values: Vec[Long])                                extends VulkanPredicate, FeaturePredicate
+  case DecorationForbidden(values: Vec[Long])                        extends VulkanPredicate, FeaturePredicate
   case DecorationStorageClass(decorations: Vec[Long], storageClasses: Vec[Long])
+      extends VulkanPredicate, FeaturePredicate
   case DecorationStageForbidden(decorations: Vec[Long], model: Long, storageClass: Long)
-  case FragmentIntegerInputFlat
-  case LocationNotBuiltIn
-  case ComponentAtMost(limit: Long)
-  case PushConstantInterfaceUnique
-  case BuiltInInterfaceUnique(storageClass: Long)
-  case ComputeWorkGroupDimensionLimit(dimension: Int, limit: String)
-  case ComputeWorkGroupInvocationsLimit
-  case ComputeSharedMemoryLimit
-  case LocalSizeIdMaintenance4
+      extends VulkanPredicate, FeaturePredicate
+  case FragmentIntegerInputFlat                                      extends VulkanPredicate, FeaturePredicate
+  case LocationNotBuiltIn                                            extends VulkanPredicate, FeaturePredicate
+  case ComponentAtMost(limit: Long)                                  extends VulkanPredicate, FeaturePredicate
+  case PushConstantInterfaceUnique                                   extends VulkanPredicate, FeaturePredicate
+  case BuiltInInterfaceUnique(storageClass: Long)                    extends VulkanPredicate, FeaturePredicate
+  case ComputeWorkGroupDimensionLimit(dimension: Int, limit: String) extends VulkanPredicate, FeaturePredicate
+  case ComputeWorkGroupInvocationsLimit                              extends VulkanPredicate, FeaturePredicate
+  case ComputeSharedMemoryLimit                                      extends VulkanPredicate, FeaturePredicate
+  case LocalSizeIdMaintenance4                                       extends VulkanPredicate, FeaturePredicate
   case StorageWidth(
       storageClasses: Vec[Long],
       width: Long,
@@ -119,39 +136,42 @@ private[spirv] enum VulkanPredicate derives CanEqual {
       exception: String,
       untypedEscape: Boolean,
       block: Boolean = false
-  )
-  case GroupSubgroupExtendedTypes
-  case AtomicWidth(storageClasses: Vec[Long], feature: String)
-  case MemoryScopeFeature(scope: Long, enabled: String, disabled: String)
-  case ReadClockScopeFeature(scope: Long, feature: String)
-  case StorageImageFormatDecorated(write: Boolean)
-  case SubpassDataInputAttachmentIndex
-  case SubgroupSupportedStage
-  case LocalSizeMultiple(mode: Long, axes: Vec[Long], divisor: Long)
-  case InstructionScopeLimited(opcode: String, values: Vec[Long])
-  case CooperativeMatrixPointerStorage(values: Vec[Long])
-  case ExecutionModeRequiresFeature(modes: Vec[Long], feature: String)
-  case RotateClusterSize(feature: String)
-  case InitializerRequiresFeature(storageClass: Long, feature: String)
-  case ImageOffsetOperand(feature: String)
-  case StorageWidthForbidden(storageClasses: Vec[Long], widths: Vec[Long])
-  case VectorComponentCount(feature: String, limit: Long)
-  case UniformRuntimeArrayLastMember(feature: String)
-  case BitOperationBaseWidth(feature: String)
-  case CapabilityStageOnly(capability: Long, models: Vec[Long])
-  case ExecutionModeStageOnly(mode: Long, models: Vec[Long])
-  case ExecutionModeRequiresCapability(mode: Long, capability: Long)
-  case ExecutionModeExcludesModes(mode: Long, excluded: Vec[Long])
-  case StorageClassRequiresCapability(storageClass: Long, capability: Long)
-  case StorageClassImageDim(storageClass: Long, dim: Long)
-  case StorageClassImageSampled(storageClass: Long, sampled: Vec[Long])
+  ) extends VulkanPredicate,
+      FeaturePredicate
+  case GroupSubgroupExtendedTypes                                           extends VulkanPredicate, FeaturePredicate
+  case AtomicWidth(storageClasses: Vec[Long], feature: String)              extends VulkanPredicate, FeaturePredicate
+  case MemoryScopeFeature(scope: Long, enabled: String, disabled: String)   extends VulkanPredicate, FeaturePredicate
+  case ReadClockScopeFeature(scope: Long, feature: String)                  extends VulkanPredicate, FeaturePredicate
+  case StorageImageFormatDecorated(write: Boolean)                          extends VulkanPredicate, FeaturePredicate
+  case SubpassDataInputAttachmentIndex                                      extends VulkanPredicate, FeaturePredicate
+  case SubgroupSupportedStage                                               extends VulkanPredicate, FeaturePredicate
+  case LocalSizeMultiple(mode: Long, axes: Vec[Long], divisor: Long)        extends VulkanPredicate, FeaturePredicate
+  case InstructionScopeLimited(opcode: String, values: Vec[Long])           extends VulkanPredicate, FeaturePredicate
+  case CooperativeMatrixPointerStorage(values: Vec[Long])                   extends VulkanPredicate, FeaturePredicate
+  case ExecutionModeRequiresFeature(modes: Vec[Long], feature: String)      extends VulkanPredicate, FeaturePredicate
+  case RotateClusterSize(feature: String)                                   extends VulkanPredicate, FeaturePredicate
+  case InitializerRequiresFeature(storageClass: Long, feature: String)      extends VulkanPredicate, FeaturePredicate
+  case ImageOffsetOperand(feature: String)                                  extends VulkanPredicate, FeaturePredicate
+  case StorageWidthForbidden(storageClasses: Vec[Long], widths: Vec[Long])  extends VulkanPredicate, FeaturePredicate
+  case VectorComponentCount(feature: String, limit: Long)                   extends VulkanPredicate, FeaturePredicate
+  case UniformRuntimeArrayLastMember(feature: String)                       extends VulkanPredicate, FeaturePredicate
+  case BitOperationBaseWidth(feature: String)                               extends VulkanPredicate, FeaturePredicate
+  case CapabilityStageOnly(capability: Long, models: Vec[Long])             extends VulkanPredicate, FeaturePredicate
+  case ExecutionModeStageOnly(mode: Long, models: Vec[Long])                extends VulkanPredicate, FeaturePredicate
+  case ExecutionModeRequiresCapability(mode: Long, capability: Long)        extends VulkanPredicate, FeaturePredicate
+  case ExecutionModeExcludesModes(mode: Long, excluded: Vec[Long])          extends VulkanPredicate, FeaturePredicate
+  case StorageClassRequiresCapability(storageClass: Long, capability: Long) extends VulkanPredicate, FeaturePredicate
+  case StorageClassImageDim(storageClass: Long, dim: Long)                  extends VulkanPredicate, FeaturePredicate
+  case StorageClassImageSampled(storageClass: Long, sampled: Vec[Long])     extends VulkanPredicate, FeaturePredicate
   case StorageClassDecorations(storageClass: Long, required: Vec[Long], forbidden: Vec[Long])
-  case ImageQueryNotConsumed(storageClass: Long)
-  case ViewportRelativeDecoration(models: Vec[Long])
-  case ViewportRelativeCompanion(companions: Vec[Long])
+      extends VulkanPredicate, FeaturePredicate
+  case ImageQueryNotConsumed(storageClass: Long)        extends VulkanPredicate, FeaturePredicate
+  case ViewportRelativeDecoration(models: Vec[Long])    extends VulkanPredicate, FeaturePredicate
+  case ViewportRelativeCompanion(companions: Vec[Long]) extends VulkanPredicate, FeaturePredicate
   case InterfaceNoPointerStorage(storageClasses: Vec[Long], pointerStorage: Vec[Long])
-  case ForwardPointerStorage(values: Vec[Long])
-  case PointerConversionWidth(width: Long)
+      extends VulkanPredicate, FeaturePredicate
+  case ForwardPointerStorage(values: Vec[Long]) extends VulkanPredicate, FeaturePredicate
+  case PointerConversionWidth(width: Long)      extends VulkanPredicate, FeaturePredicate
 }
 
 private[spirv] object VulkanCheck {
@@ -213,7 +233,12 @@ private[spirv] object VulkanCheck {
 
     def findings(predicate: VulkanPredicate, facts: VulkanFacts): Vec[Finding] = predicate match {
       case _ if deviceOnly(predicate) && facts.device.isEmpty => Vec.empty[Finding]
-      case VulkanPredicate.AddressingModelAllowed(values)     =>
+      case p: StructuralPredicate                             => structural(p, facts)
+      case p: FeaturePredicate                                => feature(p, facts)
+    }
+
+    private def structural(p: StructuralPredicate, facts: VulkanFacts): Vec[Finding] = p match {
+      case VulkanPredicate.AddressingModelAllowed(values) =>
         if (values.contains(facts.facts.addressingModel.toLong)) Vec.empty[Finding]
         else
           Vec(
@@ -1182,6 +1207,9 @@ private[spirv] object VulkanCheck {
             else Vec.empty[Finding]
           }
         }.distinct
+    }
+
+    private def feature(p: FeaturePredicate, facts: VulkanFacts): Vec[Finding] = p match {
       case VulkanPredicate.BuiltInAllowed(values) =>
         decorationRows(facts).collect {
           case (instruction, _, decoration, parameters)
