@@ -30,12 +30,13 @@ class ConstantSuite extends Suite {
     assertEquals((run.words(0).head >>> 8) & 0xffL, 3L)
   }
 
-  test("sm_90 reads the parameter block address from c0[0xc0]") {
+  test("sm_90 reads the parameter window base from c0[0xc0]") {
     val run = program(
       90,
-      "LDC.64 R2, c[0x0][0x160]; LDC.64 R4, c[0x0][0xc0]; STG.E [R2.64], R5; EXIT"
+      "LDC.64 R2, c[0x0][0x210]; LDC.64 R4, c[0x0][0xc0]; STG.E.64 [R2.64], R4; EXIT",
+      base = 0x210
     ).launch(LaunchGeometry.Dimensions.One, LaunchGeometry.Dimensions.One)(Arg.zeros(8))
-    assertEquals(run.words(0).head, 0x50000000L)
+    assertEquals(run.words(0, 8).head, 0x5000000000000000L - 0x210L)
   }
 
   test("sm_120 reads the parameter window base from c0[0x110]") {
