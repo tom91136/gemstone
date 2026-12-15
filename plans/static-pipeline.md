@@ -1,6 +1,6 @@
 # Static pipeline analysis
 
-Status: steps 1 to 5 are done; all `HardwareValidationSuite` tests pass. The gfx1036 rows carry real loop addresses and the simulator models a fetch-line redirect, a condition latency, a scalar delay behind `v_fma` and a one-op queue on the FP64 and MUFU pipes. The gfx906, gfx1012 and gfx1150 rows carry real loop addresses too, with the same rule and their own fitted constants (see the section on their front ends below), and a wave's own issue interval is modelled from `Architecture` data. A register name expands to the 32-bit units it spans before a read waits for a write, and a global access is charged the tier its moved bytes fit. It builds on the cost model (`cost-model.md`, F3) and shares its pipeline model with F4 of `performance-profile.md`, the dynamic timing replay. `rewrite-equivalence.md` and `rewrite-search.md` use it as their cost function.
+Status: steps 1 to 5 are done; all `HardwareValidationSuite` tests pass. The gfx1036 rows carry real loop addresses and the simulator models a fetch-line redirect, a condition latency, a scalar delay behind `v_fma` and a one-op queue on the FP64 and MUFU pipes. The gfx906, gfx1012, gfx1150, gfx1103, gfx1034 and sm_86 rows carry real loop addresses too, with the same rule and their own fitted or probed constants (see the sections on their front ends below), and a wave's own issue interval is modelled from `Architecture` data. A register name expands to the 32-bit units it spans before a read waits for a write, and a global access is charged the tier its moved bytes fit. It builds on the cost model (`cost-model.md`, F3) and shares its pipeline model with F4 of `performance-profile.md`, the dynamic timing replay. `rewrite-equivalence.md` and `rewrite-search.md` use it as their cost function.
 
 ## Goal
 
@@ -203,6 +203,27 @@ Not modelled, with the reason:
 - The gfx906 fetch cost is periodic in 32 bytes with a 16-cycle sawtooth (the `layout_f4_head_b*` rows), which one fetch-line test cannot express. The refit chose a fetch line of 64 and the same 22 cycles for the line and branch redirects, so only the branch redirect is identified; the sawtooth stays unmodelled.
 
 gfx1150 is admitted. Its FP64 and MUFU rates are 4.2 and 32.6 lanes per cycle and WGP, not the earlier 8.4 and 65.2: the rate probe's 1024 threads run on one WGP, which the device reports as one multiprocessor (gfx1036's iGPU reports 1 for its single WGP), and the kernel descriptor of a 1024-thread gfx1150 kernel says WGP mode (`.workgroup_processor_mode: 1`), so the earlier source text's "doubled for the WGP" counted the WGP twice. The 16-wave placement rows agree: one workgroup's hw ids spread over all four SIMDs of one WGP. The FMA rate keeps 254.5 because the FP32 pipe is dual issue and the probe's unpaired `v_fma_f32` stream reaches only 127.25; with 127.25 the model rounds every FMA op to two cycles and four rows leave tolerance (see the fit log). A `v_dual_fma_f32` stream could not be written: llvm-mc refuses it on gfx1150, while `v_dual_mov_b32` pairs assemble and the compiler emits them.
+
+## Front ends of sm_86, gfx1103 and gfx1034
+
+The same rule with per-target constants, from the front-end probes of 2026-12-15. The cards are the Radeon 780M (gfx1103) and the Radeon RX 6550M (gfx1034) of the z16, and the RTX 3060 Laptop GPU (sm_86) of the xps9710.
+
+AMD, the method of the earlier probe: inline asm loops of 16 `v_fma_f32`, 4 `v_fma_f64` or 8 `v_rcp_f32` with the control ahead of, after or through the body, the loop top moved in 4-byte steps by `s_nop` padding, timed with `clock64` (`s_memtime`) on one wave, 1024 trips per launch, median of 101 launches after 5 warm-ups. There are 39 loop rows per card, and the rows of each timed loop are in `HardwareLoopsAmdZ16` with the addresses read from the timed code object.
+
+| target  | fetch line | line redirect | branch redirect | condition latency | scalar after `v_fma` | issue order |
+|---------|------------|---------------|-----------------|-------------------|----------------------|-------------|
+| gfx1103 | 64 | 16 | 33 | 4 | none | round-robin |
+| gfx1034 | 64 | 13 | 25 | 8 | none | round-robin |
+
+Derivation: coordinate descent with the simulator itself as the model, on the 39 rows of each card, minimising first the rows outside 25 percent and then the mean relative error. The means are 3.3 (gfx1103) and 2.3 percent (gfx1034), the worst rows 13.5 and 7.6 percent. As for the earlier targets the constants are weakly identified: fitting only the control rows gives line redirect 11, branch redirect 28 and condition latency 9 on gfx1103, and 13, 24 and 8 on gfx1034.
+
+Held out: fitting on the control rows alone and scoring the layout rows gives mean errors of 2.8 (gfx1103) and 3.0 percent (gfx1034), with worst rows of 6.3 and 8.3. The other direction, fitting on the layout rows and scoring the control rows, gives 4.1 and 3.3 percent mean and 13.5 and 8.0 worst.
+
+Which rows constrain what: a one-cycle change of a constant moves this many rows. On gfx1103 the fetch line moves 10 and the line redirect 6, all of them layout or MUFU rows; the branch redirect moves 21 and the condition latency 24, the control rows; the scalar delay moves none, and it stays unset. On gfx1034 the line redirect moves 18 rows (the layout rows and the DFMA and MUFU control rows), the branch redirect 21, the condition latency 35 and the fetch line 10; the scalar delay moves none.
+
+sm_86: compiled FFMA loops of 1, 12, 16 and 32 bodies with the loop top moved in 16-byte steps by `bar.warp.sync` padding, `clock64` around a 4096-trip loop on one warp, min of 21 launches after 5 warm-ups, the SM clock read at 1282 MHz before and after and every row repeated exactly in a second run. The 24 loop rows are in `HardwareLoopsSm86`. A taken back-edge costs 10 cycles from the issue of the branch: the 1-body loop is 27.01 cycles, the same as sm_89's 27.02, and the 12, 16 and 32-body loops are 29.01, 28.01 and 46.01. The predicate latency is the encoded stall, and no condition latency or scalar delay exists beyond the encoding. A loop top in the last half of the 128-byte line moves the trip by at most 2 cycles, so `fetchLine` and `lineRedirect` stay unset, as on sm_89. Same-SMSP waves agree within 0.02 cycles per trip, so `issueOrder` is round robin.
+
+Which rows constrain what on sm_86: the four loop lengths with the branch redirect (27.01, 29.01, 28.01 and 46.01) fix the 10-cycle back edge; the padded rows (p1 to p5) are the layout check and no constant follows from them.
 
 ## Open decisions
 

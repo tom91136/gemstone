@@ -1638,7 +1638,9 @@ object Architecture {
     "front-end probe of 2026-12-15: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control " +
       "ahead of, after or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with " +
       "clock64 on one wave (1024 trips, median of 101 launches); fitted to 39 loop rows: fetch line 64, line " +
-      "redirect 13, branch redirect 24 and condition latency 8 (mean 1.8 percent, worst 8 percent)",
+      "redirect 13, branch redirect 25 and condition latency 8 (mean 2.3 percent, worst 7.6 percent); holding out " +
+      "the layout rows and fitting the control rows alone gives the same line redirect and condition latency, with " +
+      "a branch redirect of 24, and the layout rows then score 3.0 percent mean and 8.3 percent worst",
     "AMD Radeon RX 6550M, gfx1034, 16 compute units",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1661,7 +1663,7 @@ object Architecture {
         Some(Sourced(228.54, z16Gfx1034Tiers)),
         Sourced(814.45, z16Gfx1034Tiers)
       ),
-      branchRedirect = Some(Sourced(24, gfx1034FrontEnd)),
+      branchRedirect = Some(Sourced(25, gfx1034FrontEnd)),
       issueOrder = Some(Sourced(Architecture.IssueOrder.RoundRobin, gfx1034IssueOrder)),
       fetchLine = Some(Sourced(64, gfx1034FrontEnd)),
       lineRedirect = Some(Sourced(13, gfx1034FrontEnd)),
@@ -1904,7 +1906,9 @@ object Architecture {
     "front-end probe of 2026-12-15: 16 v_fma_f32, 4 v_fma_f64 or 8 v_rcp_f32 inline asm loops with the control " +
       "ahead of, after or through the body and the loop top moved in 4-byte steps by s_nop padding, timed with " +
       "clock64 on one wave (1024 trips, median of 101 launches); fitted to 39 loop rows: fetch line 64, line " +
-      "redirect 15, branch redirect 31 and condition latency 5 (mean 2.9 percent, worst 11 percent)",
+      "redirect 16, branch redirect 33 and condition latency 4 (mean 3.3 percent, worst 13.5 percent); holding out " +
+      "the layout rows and fitting the control rows alone gives line redirect 11, branch redirect 28 and " +
+      "condition latency 9, and the layout rows then score 2.8 percent mean and 6.3 percent worst",
     "AMD Radeon 780M Graphics in the Ryzen 7 PRO 7840HS, gfx1103, 12 compute units",
     "amdgpu, Linux 7.3.8",
     "HIP 7.2.53211, clang 22.0.0.rocm"
@@ -1922,11 +1926,11 @@ object Architecture {
     val base = rdna3("gfx1103", registers = 32768, granule = 512, generation = "gfx11.0")
     base.copy(
       latency = base.latency.copy(shared = Sourced(49.03, z16Gfx1103Lds)),
-      branchRedirect = Some(Sourced(31, gfx1103FrontEnd)),
+      branchRedirect = Some(Sourced(33, gfx1103FrontEnd)),
       issueOrder = Some(Sourced(Architecture.IssueOrder.RoundRobin, gfx1103IssueOrder)),
       fetchLine = Some(Sourced(64, gfx1103FrontEnd)),
-      lineRedirect = Some(Sourced(15, gfx1103FrontEnd)),
-      conditionLatency = Some(Sourced(5, gfx1103FrontEnd))
+      lineRedirect = Some(Sourced(16, gfx1103FrontEnd)),
+      conditionLatency = Some(Sourced(4, gfx1103FrontEnd))
     )
   }
   val gfx1151: Architecture =

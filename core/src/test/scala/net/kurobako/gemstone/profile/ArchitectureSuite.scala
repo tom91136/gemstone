@@ -280,6 +280,31 @@ class ArchitectureSuite extends Suite {
     assertEquals(Architecture.gfx1012.issueOrder.map(_.value), Some(Architecture.IssueOrder.OldestFirst))
   }
 
+  test("gfx1103 and gfx1034 front ends are the z16 probes") {
+    def front(architecture: Architecture) = (
+      architecture.fetchLine.map(_.value),
+      architecture.lineRedirect.map(_.value),
+      architecture.branchRedirect.map(_.value),
+      architecture.conditionLatency.map(_.value),
+      architecture.scalarAfter.view.mapValues(_.value).toMap,
+      architecture.pipeQueue.view.mapValues(_.value).toMap
+    )
+    assertEquals(
+      front(Architecture.gfx1103),
+      (Some(64), Some(16), Some(33), Some(4), Map.empty[Pipe, Int], Map.empty[Pipe, Int])
+    )
+    assertEquals(
+      front(Architecture.gfx1034),
+      (Some(64), Some(13), Some(25), Some(8), Map.empty[Pipe, Int], Map.empty[Pipe, Int])
+    )
+    Vec(Architecture.gfx1103, Architecture.gfx1034).foreach { gfx =>
+      val sources = gfx.fetchLine.toVector ++ gfx.lineRedirect ++ gfx.branchRedirect ++ gfx.conditionLatency ++
+        gfx.scalarAfter.values ++ gfx.pipeQueue.values ++ gfx.issueOrder
+      assert(sources.nonEmpty && sources.forall(_.source.kind == "probed"), gfx.name)
+      assertEquals(gfx.issueOrder.map(_.value), Some(Architecture.IssueOrder.RoundRobin))
+    }
+  }
+
   test("gfx1036 shared latency matches its probe") {
     assertMeasured(Architecture.gfx1036.latency.shared, 54.0034)
   }
