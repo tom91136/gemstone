@@ -37,7 +37,10 @@ object PipelineSimulator {
       writeBarrier: Option[Int] = None,
       readBarrier: Option[Int] = None,
       waitMask: Int = 0
-  )
+  ) {
+    lazy val readUnits: Vec[String]  = reads.flatMap(name => Liveness.units(name, units.getOrElse(name, 1)))
+    lazy val writeUnits: Vec[String] = writes.flatMap(name => Liveness.units(name, units.getOrElse(name, 1)))
+  }
 
   object Stream {
     private case class Repeat(body: Vec[Op]) extends Stream {
@@ -271,34 +274,44 @@ object PipelineSimulator {
         Claim(resource, math.ceil(demand * sharers / rate.value).toLong, rate.source +: also)
       )
 
-    def claims(op: Op): Vec[Claim] = Vec(
-      op.pipe.flatMap { pipe =>
-        val shared = architecture.sharedPipes.get(pipe)
-        claim(
-          ProfileReport.Binding.Arithmetic(pipe),
-          op.lanes.toDouble,
-          op.rate.getOrElse(rates.rate(pipe)),
-          if (shared.isDefined) active else partitions,
-          Vec.from(shared)
-        )
-      },
-      claim(
-        ProfileReport.Binding.LoadStore,
-        op.traffic.sectors,
-        rates.loadStore,
-        active,
-        Vec(ProfileReport.sectorSourceOf(architecture))
-      ),
-      claim(
-        ProfileReport.Binding.Shared,
-        op.traffic.wavefronts,
-        rates.shared,
-        active,
-        Vec(ProfileReport.conflictSourceOf(architecture))
-      ),
-      rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty)),
-      op.barrier.map(cost => Claim(ProfileReport.Binding.Shared, cost.value.toLong, Vec(cost.source)))
-    ).flatten
+    val claimCache = new java.util.IdentityHashMap[Op, Vec[Claim]]()
+
+    def claims(op: Op): Vec[Claim] = {
+      val known = claimCache.get(op)
+      if (known != null) known
+      else {
+        val found = Vec(
+          op.pipe.flatMap { pipe =>
+            val shared = architecture.sharedPipes.get(pipe)
+            claim(
+              ProfileReport.Binding.Arithmetic(pipe),
+              op.lanes.toDouble,
+              op.rate.getOrElse(rates.rate(pipe)),
+              if (shared.isDefined) active else partitions,
+              Vec.from(shared)
+            )
+          },
+          claim(
+            ProfileReport.Binding.LoadStore,
+            op.traffic.sectors,
+            rates.loadStore,
+            active,
+            Vec(ProfileReport.sectorSourceOf(architecture))
+          ),
+          claim(
+            ProfileReport.Binding.Shared,
+            op.traffic.wavefronts,
+            rates.shared,
+            active,
+            Vec(ProfileReport.conflictSourceOf(architecture))
+          ),
+          rates.loads.flatMap(claim(ProfileReport.Binding.Loads, op.traffic.loads, _, active, Vec.empty)),
+          op.barrier.map(cost => Claim(ProfileReport.Binding.Shared, cost.value.toLong, Vec(cost.source)))
+        ).flatten
+        claimCache.put(op, found)
+        found
+      }
+    }
 
     def depth(resource: ProfileReport.Binding): Int = resource match {
       case ProfileReport.Binding.Arithmetic(pipe) => architecture.pipeQueue.get(pipe).fold(0)(_.value)
@@ -323,8 +336,8 @@ object PipelineSimulator {
               val held = warp.next > t || (if (op.pipe.isDefined) warp.vectorFrom else warp.scalarFrom) > t ||
                 (op.backEdge && warp.wideUntil > t)
               val gated  = architecture.conditionLatency.filter(_ => op.backEdge)
-              val reads  = op.reads.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
-              val writes = op.writes.flatMap(name => Liveness.units(name, op.units.getOrElse(name, 1)))
+              val reads  = op.readUnits
+              val writes = op.writeUnits
               val scores = (0 until 6).forall(bit =>
                 (op.waitMask & (1 << bit)) == 0 || warp.scoreboards.getOrElse(bit, 0L) <= t
               )
