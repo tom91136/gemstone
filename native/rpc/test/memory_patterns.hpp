@@ -39,7 +39,7 @@ inline void check(int status) {
   if (status != 0) throw std::runtime_error("API status " + std::to_string(status));
 }
 inline void *ordinary(size_t size) {
-  auto *p = std::aligned_alloc(64, (size + 63) / 64 * 64);
+  auto *p = gemstone::platform::alignedAllocate(64, (size + 63) / 64 * 64);
   if (!p) throw std::bad_alloc();
   return p;
 }
@@ -56,7 +56,7 @@ public:
   ~MemoryClientBase() = default;
   void *allocate(size_t size) { return raw ? ordinary(size) : static_cast<Derived &>(*this).allocateBacking(size); }
   void release(void *p) {
-    if (raw) std::free(p);
+    if (raw) gemstone::platform::alignedFree(p);
     else static_cast<Derived &>(*this).releaseBacking(p);
   }
 };

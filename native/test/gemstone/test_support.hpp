@@ -32,10 +32,7 @@
 #elifdef _WIN32
   #include <bit>
 
-  #ifndef NOMINMAX
-    #define NOMINMAX
-  #endif
-  #include <windows.h>
+  #include <gemstone/windows.hpp>
 #endif
 
 #include <gemstone/environment.hpp>
