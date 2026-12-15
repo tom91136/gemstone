@@ -737,8 +737,15 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
       case value => throw IllegalArgumentException(s"SPIR-V type %$typeId has no data leaves: $value")
     }
 
+  private val DenseLeafLimit = 1024
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private val denseLeaves: Array[Array[Long] | Null] = Array.fill(idBound)(null)
+
+  private def smallLeaves(typeId: Int): Boolean = leafCounts(typeId) match {
+    case Right(count) => count <= DenseLeafLimit
+    case Left(_)      => false
+  }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def denseLeavesOf(typeId: Int): Array[Long] | Null =
@@ -746,6 +753,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
     else {
       val cached = denseLeaves(typeId)
       if (cached != null) cached
+      else if (!smallLeaves(typeId)) null
       else {
         val pairs = mutable.ArrayBuilder.ofLong()
         visitLeaves(typeId, None, 0L) { (offset, scalar) =>
