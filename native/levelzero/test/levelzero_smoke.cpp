@@ -13,6 +13,10 @@
 #include <tuple>
 #include <vector>
 
+#if defined(__SANITIZE_ADDRESS__)
+  #include <sanitizer/allocator_interface.h>
+#endif
+
 #include <aspartame/vector.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <ze_api.h>
@@ -105,7 +109,13 @@ size_t processStatusBytes(const char *key) {
   return bytes;
 }
 
-size_t residentBytes() { return processStatusBytes("VmRSS:"); }
+size_t residentBytes() {
+#if defined(__SANITIZE_ADDRESS__)
+  return static_cast<size_t>(__sanitizer_get_current_allocated_bytes());
+#else
+  return processStatusBytes("VmRSS:");
+#endif
+}
 size_t virtualBytes() { return processStatusBytes("VmSize:"); }
 } // namespace
 
