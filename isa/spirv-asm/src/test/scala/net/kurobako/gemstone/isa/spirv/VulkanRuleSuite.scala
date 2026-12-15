@@ -2563,6 +2563,171 @@ class VulkanRuleSuite extends Suite {
 
   private val longVector = computeWith(types = "%float = OpTypeFloat 32\n%v8 = OpTypeVector %float 8")
 
+  private def tileStage(
+      model: String,
+      capability: String = "",
+      modes: String = "",
+      localSize: String = "LocalSize 1 1 1",
+      decorations: String = "",
+      types: String = "",
+      body: String = "",
+      interface: String = ""
+  ): String =
+    s"""${vulkanWith(capability)}
+       |OpEntryPoint $model %main "main"$interface
+       |${if (localSize.isEmpty) "" else s"OpExecutionMode %main $localSize"}
+       |$modes
+       |$decorations
+       |%void = OpTypeVoid
+       |$types
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |$body
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val tileCapabilityVertex = tileStage("Vertex", capability = "OpCapability TileShadingQCOM")
+
+  private val tileCapabilityCompute = tileStage("GLCompute", capability = "OpCapability TileShadingQCOM")
+
+  private val tileModeComputeCoherent =
+    tileStage(
+      "GLCompute",
+      capability = "OpCapability TileShadingQCOM",
+      modes = "OpExecutionMode %main NonCoherentTileAttachmentReadQCOM"
+    )
+
+  private val tileModeFragmentCoherent =
+    tileStage(
+      "Fragment",
+      capability = "OpCapability TileShadingQCOM",
+      localSize = "",
+      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main NonCoherentTileAttachmentReadQCOM"
+    )
+
+  private val tileModeFragmentNoCapability =
+    tileStage(
+      "Fragment",
+      localSize = "",
+      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main NonCoherentTileAttachmentReadQCOM"
+    )
+
+  private val tileRateFragment =
+    tileStage(
+      "Fragment",
+      capability = "OpCapability TileShadingQCOM",
+      localSize = "",
+      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main TileShadingRateQCOM"
+    )
+
+  private val tileRateFragmentNoCapability =
+    tileStage(
+      "Fragment",
+      localSize = "",
+      modes = "OpExecutionMode %main OriginUpperLeft\nOpExecutionMode %main TileShadingRateQCOM"
+    )
+
+  private val tileRateCompute =
+    tileStage(
+      "GLCompute",
+      capability = "OpCapability TileShadingQCOM",
+      modes = "OpExecutionMode %main TileShadingRateQCOM"
+    )
+
+  private def tileAttachment(
+      imageType: String = "%img = OpTypeImage %float 2D 0 0 0 2 Rgba32f",
+      decorations: String = "",
+      extraTypes: String = "",
+      body: String = ""
+  ): String =
+    tileStage(
+      "GLCompute",
+      decorations = decorations,
+      types = s"""|%float = OpTypeFloat 32
+                  |%int = OpTypeInt 32 1
+                  |$imageType
+                  |%ptr = OpTypePointer TileAttachmentQCOM %img
+                  |%var = OpVariable %ptr TileAttachmentQCOM
+                  |$extraTypes""".stripMargin,
+      body = body,
+      interface = " %var"
+    )
+
+  private val tileAttachmentVariable = tileAttachment()
+
+  private val tileAttachment3D = tileAttachment(imageType = "%img = OpTypeImage %float 3D 0 0 0 2 Rgba32f")
+
+  private val tileAttachmentSampledZero = tileAttachment(imageType = "%img = OpTypeImage %float 2D 0 0 0 0 Rgba32f")
+
+  private val tileAttachmentComponent = tileAttachment(decorations = "OpDecorate %var Component 0")
+
+  private val tileAttachmentQuery =
+    tileAttachment(body = "%loaded = OpLoad %img %var\n       |%levels = OpImageQueryLevels %int %loaded")
+
+  private def viewportRelative(stage: String, companion: Boolean, layer: Boolean = true): String =
+    s"""$vulkan
+       |OpEntryPoint $stage %main "main" %relative${if (companion) " %companion" else ""}
+       |${if (stage == "Fragment") "OpExecutionMode %main OriginUpperLeft" else ""}
+       |OpDecorate %relative BuiltIn ${if (layer) "Layer" else "ViewportIndex"}
+       |OpDecorate %relative ViewportRelativeNV
+       |${if (companion) "OpDecorate %companion BuiltIn ViewportIndex" else ""}
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%ptr = OpTypePointer Output %uint
+       |%relative = OpVariable %ptr Output
+       |${if (companion) "%companion = OpVariable %ptr Output" else ""}
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val interfacePhysicalPointer =
+    s"""${vulkanWith("OpCapability PhysicalStorageBufferAddresses", "OpExtension \"SPV_EXT_physical_storage_buffer\"")}
+       |OpEntryPoint Vertex %main "main" %in
+       |OpDecorate %in Location 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%psb = OpTypePointer PhysicalStorageBuffer %uint
+       |%inPtr = OpTypePointer Input %psb
+       |%in = OpVariable %inPtr Input
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val forwardPointerWorkgroup =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%fwd = OpTypeForwardPointer %ptr Workgroup
+       |%ptr = OpTypePointer Workgroup %uint
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val convertUToPtr32 =
+    s"""${vulkanWith("OpCapability PhysicalStorageBufferAddresses", "OpExtension \"SPV_EXT_physical_storage_buffer\"")}
+       |OpMemoryModel PhysicalStorageBuffer64 GLSL450
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%value = OpConstant %uint 1
+       |%psb = OpTypePointer PhysicalStorageBuffer %uint
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%ptr = OpConvertUToPtr %psb %value
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
   private val groupOperation =
     s"""${vulkanWith("OpCapability GroupNonUniform")}
        |OpEntryPoint GLCompute %main "main"
@@ -3604,6 +3769,131 @@ class VulkanRuleSuite extends Suite {
       storageElement("Input", 8, extra = "OpCapability Int8"),
       Vector("VUID-RuntimeSpirv-None-10980"),
       Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "TileShadingQCOM in the vertex stage breaks 10686",
+      tileCapabilityVertex,
+      Vector("VUID-StandaloneSpirv-TileShadingQCOM-10686"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "NonCoherentTileAttachmentReadQCOM in compute breaks 10687",
+      tileModeComputeCoherent,
+      Vector("VUID-StandaloneSpirv-Execution-10687"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "TileShadingRateQCOM in fragment breaks 10688",
+      tileRateFragment,
+      Vector("VUID-StandaloneSpirv-Execution-10688"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "TileAttachmentQCOM without the capability breaks 10689",
+      tileAttachmentVariable,
+      Vector(
+        "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-TileAttachmentQCOM-10689"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "NonCoherentTileAttachmentReadQCOM without the capability breaks 10690",
+      tileModeFragmentNoCapability,
+      Vector("VUID-StandaloneSpirv-NonCoherentTileAttachmentReadQCOM-10690"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "TileShadingRateQCOM without the capability breaks 10691",
+      tileRateFragmentNoCapability,
+      Vector(
+        "VUID-StandaloneSpirv-Execution-10688",
+        "VUID-StandaloneSpirv-TileShadingRateQCOM-10691"
+      ),
+      graphicsEnvironment
+    ),
+    Broken(
+      "TileShadingRateQCOM with LocalSize breaks 10692",
+      tileRateCompute,
+      Vector("VUID-StandaloneSpirv-TileShadingRateQCOM-10692"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a 3D TileAttachmentQCOM image breaks 10693",
+      tileAttachment3D,
+      Vector(
+        "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-OpTypeImage-10693"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a TileAttachmentQCOM image without Sampled breaks 10694",
+      tileAttachmentSampledZero,
+      Vector(
+        "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-OpTypeImage-04657",
+        "VUID-StandaloneSpirv-OpTypeImage-10694"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a TileAttachmentQCOM variable without DescriptorSet or Binding breaks 10695",
+      tileAttachmentVariable,
+      Vector(
+        "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-TileAttachmentQCOM-10695"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Component on a TileAttachmentQCOM variable breaks 10696",
+      tileAttachmentComponent,
+      Vector(
+        "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-Location-06672",
+        "VUID-StandaloneSpirv-TileAttachmentQCOM-10696"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an image query on a TileAttachmentQCOM image breaks 10697",
+      tileAttachmentQuery,
+      Vector(
+        "VUID-StandaloneSpirv-None-04643",
+        "VUID-StandaloneSpirv-TileAttachmentQCOM-10697"
+      ),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "ViewportRelativeNV in a fragment shader breaks 04672",
+      viewportRelative("Fragment", companion = true),
+      Vector("VUID-StandaloneSpirv-ViewportRelativeNV-04672"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "ViewportRelativeNV without a companion breaks 04673",
+      viewportRelative("Vertex", companion = false),
+      Vector("VUID-StandaloneSpirv-ViewportRelativeNV-04673"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "an Input interface variable containing a PhysicalStorageBuffer pointer breaks 09557",
+      interfacePhysicalPointer,
+      Vector("VUID-StandaloneSpirv-Input-09557"),
+      graphicsEnvironment
+    ),
+    Broken(
+      "a forward pointer to Workgroup breaks 04711",
+      forwardPointerWorkgroup,
+      Vector("VUID-StandaloneSpirv-OpTypeForwardPointer-04711"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a 32-bit OpConvertUToPtr under PhysicalStorageBuffer64 breaks 04710",
+      convertUToPtr32,
+      Vector("VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710"),
+      Validation.Environment.VulkanCompute
     )
   )
 
@@ -4220,7 +4510,43 @@ class VulkanRuleSuite extends Suite {
       "a Workgroup pointer to OpCooperativeMatrixLoadKHR is accepted",
       cooperativeMatrixLoadWorkgroup
     ),
-    accepted("VUID-RuntimeSpirv-None-10980", "no 8-bit Input element is accepted", compute)
+    accepted("VUID-RuntimeSpirv-None-10980", "no 8-bit Input element is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-TileShadingQCOM-10686",
+      "TileShadingQCOM in the compute stage is accepted",
+      tileCapabilityCompute
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Execution-10687",
+      "NonCoherentTileAttachmentReadQCOM in fragment is accepted",
+      tileModeFragmentCoherent,
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-Execution-10688", "no tile shading rate is accepted", compute),
+    accepted("VUID-StandaloneSpirv-TileAttachmentQCOM-10689", "no tile attachment is accepted", compute),
+    accepted("VUID-StandaloneSpirv-NonCoherentTileAttachmentReadQCOM-10690", "no tile mode is accepted", compute),
+    accepted("VUID-StandaloneSpirv-TileShadingRateQCOM-10691", "no tile shading rate is accepted", compute),
+    accepted("VUID-StandaloneSpirv-TileShadingRateQCOM-10692", "no tile shading rate is accepted", compute),
+    accepted("VUID-StandaloneSpirv-OpTypeImage-10693", "no tile attachment is accepted", compute),
+    accepted("VUID-StandaloneSpirv-OpTypeImage-10694", "no tile attachment is accepted", compute),
+    accepted("VUID-StandaloneSpirv-TileAttachmentQCOM-10695", "no tile attachment is accepted", compute),
+    accepted("VUID-StandaloneSpirv-TileAttachmentQCOM-10696", "no tile attachment is accepted", compute),
+    accepted("VUID-StandaloneSpirv-TileAttachmentQCOM-10697", "no tile attachment is accepted", compute),
+    accepted(
+      "VUID-StandaloneSpirv-ViewportRelativeNV-04672",
+      "ViewportRelativeNV on a Layer output in the vertex stage is accepted",
+      viewportRelative("Vertex", companion = true),
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-ViewportRelativeNV-04673",
+      "ViewportRelativeNV with a companion is accepted",
+      viewportRelative("Vertex", companion = true),
+      graphicsEnvironment
+    ),
+    accepted("VUID-StandaloneSpirv-Input-09557", "no interface pointer is accepted", compute),
+    accepted("VUID-StandaloneSpirv-OpTypeForwardPointer-04711", "no forward pointer is accepted", compute),
+    accepted("VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710", "no pointer conversion is accepted", compute)
   )
 
   private val deviceBrokenCases: Vector[Broken] = Vector(

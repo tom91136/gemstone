@@ -1178,6 +1178,36 @@ object GenerateSPIRVISA {
         s"VulkanPredicate.UniformRuntimeArrayLastMember(${Emission.literal(feature)})"
       case P.BitOperationBaseWidth(feature) =>
         s"VulkanPredicate.BitOperationBaseWidth(${Emission.literal(feature)})"
+      case P.CapabilityStageOnly(capability, models) =>
+        s"VulkanPredicate.CapabilityStageOnly(Capability.$capability.toLong, ${longs(models, "ExecutionModel")})"
+      case P.ExecutionModeStageOnly(mode, models) =>
+        s"VulkanPredicate.ExecutionModeStageOnly(ExecutionMode.$mode.toLong, ${longs(models, "ExecutionModel")})"
+      case P.ExecutionModeRequiresCapability(mode, capability) =>
+        s"VulkanPredicate.ExecutionModeRequiresCapability(ExecutionMode.$mode.toLong, Capability.$capability.toLong)"
+      case P.ExecutionModeExcludesModes(mode, excluded) =>
+        s"VulkanPredicate.ExecutionModeExcludesModes(ExecutionMode.$mode.toLong, ${longs(excluded, "ExecutionMode")})"
+      case P.StorageClassRequiresCapability(storageClass, capability) =>
+        s"VulkanPredicate.StorageClassRequiresCapability(StorageClass.$storageClass.toLong, Capability.$capability.toLong)"
+      case P.StorageClassImageDim(storageClass, dim) =>
+        s"VulkanPredicate.StorageClassImageDim(StorageClass.$storageClass.toLong, Dim.$dim.toLong)"
+      case P.StorageClassImageSampled(storageClass, sampled) =>
+        s"VulkanPredicate.StorageClassImageSampled(StorageClass.$storageClass.toLong, Vec(${sampled.map(value =>
+            s"${value}L"
+          ).mkString(", ")}))"
+      case P.StorageClassDecorations(storageClass, required, forbidden) =>
+        s"VulkanPredicate.StorageClassDecorations(StorageClass.$storageClass.toLong, ${longs(required, "Decoration")}, ${longs(forbidden, "Decoration")})"
+      case P.ImageQueryNotConsumed(storageClass) =>
+        s"VulkanPredicate.ImageQueryNotConsumed(StorageClass.$storageClass.toLong)"
+      case P.ViewportRelativeDecoration(models) =>
+        s"VulkanPredicate.ViewportRelativeDecoration(${longs(models, "ExecutionModel")})"
+      case P.ViewportRelativeCompanion(companions) =>
+        s"VulkanPredicate.ViewportRelativeCompanion(${longs(companions, "BuiltIn")})"
+      case P.InterfaceNoPointerStorage(storageClasses, pointerStorage) =>
+        s"VulkanPredicate.InterfaceNoPointerStorage(${longs(storageClasses, "StorageClass")}, ${longs(pointerStorage, "StorageClass")})"
+      case P.ForwardPointerStorage(values) =>
+        s"VulkanPredicate.ForwardPointerStorage(${longs(values, "StorageClass")})"
+      case P.PointerConversionWidth(width) =>
+        s"VulkanPredicate.PointerConversionWidth(${width}L)"
     }
   }
 

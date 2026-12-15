@@ -962,6 +962,100 @@ object VulkanEnvironmentRules {
       "VUID-RuntimeSpirv-None-10824",
       Predicate.BitOperationBaseWidth("maintenance9"),
       "If the maintenance9 feature is not enabled, the Base operand of any OpBitCount, OpBitReverse, OpBitFieldInsert, OpBitFieldSExtract, or OpBitFieldUExtract instruction must be a 32-bit integer scalar or a vector of 32-bit integers"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-None-08720",
+      Predicate.StorageClassOnlyIn(Vector("Fragment"), Vector("TileImageEXT")),
+      "If the Storage Class is TileImageEXT, then it must only be used in the fragment execution model"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-TileShadingQCOM-10686",
+      Predicate.CapabilityStageOnly("TileShadingQCOM", Vector("GLCompute", "Fragment")),
+      "TileShadingQCOM capability must not be enabled in any stage other than compute or fragment"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Execution-10687",
+      Predicate.ExecutionModeStageOnly("NonCoherentTileAttachmentReadQCOM", Vector("Fragment")),
+      "Execution Mode NonCoherentTileAttachmentReadQCOM must not be used in any stage other than fragment"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Execution-10688",
+      Predicate.ExecutionModeStageOnly("TileShadingRateQCOM", Vector("GLCompute")),
+      "Execution Mode TileShadingRateQCOM must not be used in any stage other than compute"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10689",
+      Predicate.StorageClassRequiresCapability("TileAttachmentQCOM", "TileShadingQCOM"),
+      "If the TileAttachmentQCOM Storage Class is used, the TileShadingQCOM capability must be enabled"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-NonCoherentTileAttachmentReadQCOM-10690",
+      Predicate.ExecutionModeRequiresCapability("NonCoherentTileAttachmentReadQCOM", "TileShadingQCOM"),
+      "If the NonCoherentTileAttachmentReadQCOM Execution Mode is used, the TileShadingQCOM capability must be enabled"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-TileShadingRateQCOM-10691",
+      Predicate.ExecutionModeRequiresCapability("TileShadingRateQCOM", "TileShadingQCOM"),
+      "If the TileShadingRateQCOM Execution Mode is used, the TileShadingQCOM capability must be enabled"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-TileShadingRateQCOM-10692",
+      Predicate.ExecutionModeExcludesModes("TileShadingRateQCOM", Vector("LocalSize", "LocalSizeId")),
+      "If the TileShadingRateQCOM Execution Mode is used, LocalSize and LocalSizeId Execution Mode must not be specified"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpTypeImage-10693",
+      Predicate.StorageClassImageDim("TileAttachmentQCOM", "Value2D"),
+      "OpTypeImage variables in the TileAttachmentQCOM Storage Class must have Dim equal to 2D"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpTypeImage-10694",
+      Predicate.StorageClassImageSampled("TileAttachmentQCOM", Vector(1L, 2L)),
+      "OpTypeImage variables in the TileAttachmentQCOM Storage Class must Sampled equal to 1 or 2"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10695",
+      Predicate.StorageClassDecorations(
+        "TileAttachmentQCOM",
+        Vector("DescriptorSet", "Binding"),
+        Vector.empty
+      ),
+      "Any variable in the TileAttachmentQCOM Storage Class must be decorated with DescriptorSet and Binding"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10696",
+      Predicate.StorageClassDecorations("TileAttachmentQCOM", Vector.empty, Vector("Component")),
+      "Any variable in the TileAttachmentQCOM Storage Class must not be decorated with Component decoration"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10697",
+      Predicate.ImageQueryNotConsumed("TileAttachmentQCOM"),
+      "An OpTypeImage variables in the TileAttachmentQCOM Storage Class must not be consumed by an OpImageQuery* instruction"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-ViewportRelativeNV-04672",
+      Predicate.ViewportRelativeDecoration(Vector("Vertex", "TessellationEvaluation", "Geometry")),
+      "The ViewportRelativeNV decoration must only be used on a variable decorated with Layer in the vertex, tessellation evaluation, or geometry shader stages"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-ViewportRelativeNV-04673",
+      Predicate.ViewportRelativeCompanion(Vector("ViewportIndex", "ViewportMaskNV")),
+      "The ViewportRelativeNV decoration must not be used unless a variable decorated with one of ViewportIndex or ViewportMaskNV is also statically used by the same OpEntryPoint"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Input-09557",
+      Predicate.InterfaceNoPointerStorage(Vector("Input", "Output"), Vector("PhysicalStorageBuffer")),
+      "The pointers of any Input or Output Interface user-defined variables must not contain any PhysicalStorageBuffer Storage Class pointers"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpTypeForwardPointer-04711",
+      Predicate.ForwardPointerStorage(Vector("PhysicalStorageBuffer")),
+      "OpTypeForwardPointer must have a Storage Class of PhysicalStorageBuffer"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710",
+      Predicate.PointerConversionWidth(64L),
+      "If the PhysicalStorageBuffer64 addressing model is enabled, OpConvertUToPtr and OpConvertPtrToU must use an integer type whose Width is 64"
     )
   )
 }

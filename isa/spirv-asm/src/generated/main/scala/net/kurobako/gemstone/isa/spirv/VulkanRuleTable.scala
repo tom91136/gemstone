@@ -1427,6 +1427,150 @@ object VulkanRuleTable {
       VulkanPredicate.BitOperationBaseWidth("maintenance9"),
       Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
       "Vulkan 1.4.341 SPIR-V environment appendix, VUID-RuntimeSpirv-None-10824: \"If the maintenance9 feature is not enabled, the Base operand of any OpBitCount, OpBitReverse, OpBitFieldInsert, OpBitFieldSExtract, or OpBitFieldUExtract instruction must be a 32-bit integer scalar or a vector of 32-bit integers\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-None-08720",
+      VulkanPredicate.StorageClassOnlyIn(Vec(ExecutionModel.Fragment.toLong), Vec(StorageClass.TileImageEXT.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-None-08720: \"If the Storage Class is TileImageEXT, then it must only be used in the fragment execution model\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-TileShadingQCOM-10686",
+      VulkanPredicate.CapabilityStageOnly(
+        Capability.TileShadingQCOM.toLong,
+        Vec(ExecutionModel.GLCompute.toLong, ExecutionModel.Fragment.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-TileShadingQCOM-10686: \"TileShadingQCOM capability must not be enabled in any stage other than compute or fragment\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Execution-10687",
+      VulkanPredicate.ExecutionModeStageOnly(
+        ExecutionMode.NonCoherentTileAttachmentReadQCOM.toLong,
+        Vec(ExecutionModel.Fragment.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Execution-10687: \"Execution Mode NonCoherentTileAttachmentReadQCOM must not be used in any stage other than fragment\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Execution-10688",
+      VulkanPredicate.ExecutionModeStageOnly(
+        ExecutionMode.TileShadingRateQCOM.toLong,
+        Vec(ExecutionModel.GLCompute.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Execution-10688: \"Execution Mode TileShadingRateQCOM must not be used in any stage other than compute\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10689",
+      VulkanPredicate.StorageClassRequiresCapability(
+        StorageClass.TileAttachmentQCOM.toLong,
+        Capability.TileShadingQCOM.toLong
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-TileAttachmentQCOM-10689: \"If the TileAttachmentQCOM Storage Class is used, the TileShadingQCOM capability must be enabled\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-NonCoherentTileAttachmentReadQCOM-10690",
+      VulkanPredicate.ExecutionModeRequiresCapability(
+        ExecutionMode.NonCoherentTileAttachmentReadQCOM.toLong,
+        Capability.TileShadingQCOM.toLong
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-NonCoherentTileAttachmentReadQCOM-10690: \"If the NonCoherentTileAttachmentReadQCOM Execution Mode is used, the TileShadingQCOM capability must be enabled\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-TileShadingRateQCOM-10691",
+      VulkanPredicate.ExecutionModeRequiresCapability(
+        ExecutionMode.TileShadingRateQCOM.toLong,
+        Capability.TileShadingQCOM.toLong
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-TileShadingRateQCOM-10691: \"If the TileShadingRateQCOM Execution Mode is used, the TileShadingQCOM capability must be enabled\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-TileShadingRateQCOM-10692",
+      VulkanPredicate.ExecutionModeExcludesModes(
+        ExecutionMode.TileShadingRateQCOM.toLong,
+        Vec(ExecutionMode.LocalSize.toLong, ExecutionMode.LocalSizeId.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-TileShadingRateQCOM-10692: \"If the TileShadingRateQCOM Execution Mode is used, LocalSize and LocalSizeId Execution Mode must not be specified\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeImage-10693",
+      VulkanPredicate.StorageClassImageDim(StorageClass.TileAttachmentQCOM.toLong, Dim.Value2D.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeImage-10693: \"OpTypeImage variables in the TileAttachmentQCOM Storage Class must have Dim equal to 2D\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeImage-10694",
+      VulkanPredicate.StorageClassImageSampled(StorageClass.TileAttachmentQCOM.toLong, Vec(1L, 2L)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeImage-10694: \"OpTypeImage variables in the TileAttachmentQCOM Storage Class must Sampled equal to 1 or 2\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10695",
+      VulkanPredicate.StorageClassDecorations(
+        StorageClass.TileAttachmentQCOM.toLong,
+        Vec(Decoration.DescriptorSet.toLong, Decoration.Binding.toLong),
+        Vec()
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-TileAttachmentQCOM-10695: \"Any variable in the TileAttachmentQCOM Storage Class must be decorated with DescriptorSet and Binding\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10696",
+      VulkanPredicate.StorageClassDecorations(
+        StorageClass.TileAttachmentQCOM.toLong,
+        Vec(),
+        Vec(Decoration.Component.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-TileAttachmentQCOM-10696: \"Any variable in the TileAttachmentQCOM Storage Class must not be decorated with Component decoration\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-TileAttachmentQCOM-10697",
+      VulkanPredicate.ImageQueryNotConsumed(StorageClass.TileAttachmentQCOM.toLong),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-TileAttachmentQCOM-10697: \"An OpTypeImage variables in the TileAttachmentQCOM Storage Class must not be consumed by an OpImageQuery* instruction\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-ViewportRelativeNV-04672",
+      VulkanPredicate.ViewportRelativeDecoration(Vec(
+        ExecutionModel.Vertex.toLong,
+        ExecutionModel.TessellationEvaluation.toLong,
+        ExecutionModel.Geometry.toLong
+      )),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-ViewportRelativeNV-04672: \"The ViewportRelativeNV decoration must only be used on a variable decorated with Layer in the vertex, tessellation evaluation, or geometry shader stages\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-ViewportRelativeNV-04673",
+      VulkanPredicate.ViewportRelativeCompanion(Vec(BuiltIn.ViewportIndex.toLong, BuiltIn.ViewportMaskNV.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-ViewportRelativeNV-04673: \"The ViewportRelativeNV decoration must not be used unless a variable decorated with one of ViewportIndex or ViewportMaskNV is also statically used by the same OpEntryPoint\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-Input-09557",
+      VulkanPredicate.InterfaceNoPointerStorage(
+        Vec(StorageClass.Input.toLong, StorageClass.Output.toLong),
+        Vec(StorageClass.PhysicalStorageBuffer.toLong)
+      ),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-Input-09557: \"The pointers of any Input or Output Interface user-defined variables must not contain any PhysicalStorageBuffer Storage Class pointers\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-OpTypeForwardPointer-04711",
+      VulkanPredicate.ForwardPointerStorage(Vec(StorageClass.PhysicalStorageBuffer.toLong)),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-OpTypeForwardPointer-04711: \"OpTypeForwardPointer must have a Storage Class of PhysicalStorageBuffer\""
+    ),
+    VulkanCheck.VulkanRule(
+      "VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710",
+      VulkanPredicate.PointerConversionWidth(64L),
+      Environments.of(Validation.Environment.VulkanCompute, Validation.Environment.VulkanGraphics),
+      "Vulkan 1.4.341 SPIR-V environment appendix, VUID-StandaloneSpirv-PhysicalStorageBuffer64-04710: \"If the PhysicalStorageBuffer64 addressing model is enabled, OpConvertUToPtr and OpConvertPtrToU must use an integer type whose Width is 64\""
     )
   )
 

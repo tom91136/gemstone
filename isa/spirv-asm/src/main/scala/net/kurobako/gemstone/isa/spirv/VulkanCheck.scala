@@ -138,6 +138,20 @@ private[spirv] enum VulkanPredicate derives CanEqual {
   case VectorComponentCount(feature: String, limit: Long)
   case UniformRuntimeArrayLastMember(feature: String)
   case BitOperationBaseWidth(feature: String)
+  case CapabilityStageOnly(capability: Long, models: Vec[Long])
+  case ExecutionModeStageOnly(mode: Long, models: Vec[Long])
+  case ExecutionModeRequiresCapability(mode: Long, capability: Long)
+  case ExecutionModeExcludesModes(mode: Long, excluded: Vec[Long])
+  case StorageClassRequiresCapability(storageClass: Long, capability: Long)
+  case StorageClassImageDim(storageClass: Long, dim: Long)
+  case StorageClassImageSampled(storageClass: Long, sampled: Vec[Long])
+  case StorageClassDecorations(storageClass: Long, required: Vec[Long], forbidden: Vec[Long])
+  case ImageQueryNotConsumed(storageClass: Long)
+  case ViewportRelativeDecoration(models: Vec[Long])
+  case ViewportRelativeCompanion(companions: Vec[Long])
+  case InterfaceNoPointerStorage(storageClasses: Vec[Long], pointerStorage: Vec[Long])
+  case ForwardPointerStorage(values: Vec[Long])
+  case PointerConversionWidth(width: Long)
 }
 
 private[spirv] object VulkanCheck {
@@ -1725,6 +1739,226 @@ private[spirv] object VulkanCheck {
                 s"the Base operand of ${instruction.definition.opcode.raw} needs the $feature feature for a non-32-bit integer type"
               )
           }
+      case VulkanPredicate.CapabilityStageOnly(capability, models) =>
+        if (!facts.facts.hasCapability(capability)) Vec.empty
+        else
+          facts.entryPoints.collect {
+            case entry if !models.contains(entry.executionModel) =>
+              Finding(
+                entry.instruction,
+                s"capability ${capabilityName(capability)} is not allowed in ${executionModelName(entry.executionModel)}"
+              )
+          }
+      case VulkanPredicate.ExecutionModeStageOnly(mode, models) =>
+        facts.executionModes.values.flatten.flatMap { record =>
+          if (record.mode != mode) Vec.empty
+          else {
+            val entryModels = facts.entryPoints.filter(_.function == record.entryPoint).map(_.executionModel)
+            if (entryModels.isEmpty || entryModels.forall(models.contains)) Vec.empty
+            else
+              Vec(
+                Finding(
+                  record.instruction,
+                  s"execution mode ${executionModeName(mode)} is only allowed in ${models.map(executionModelName).mkString(", ")}"
+                )
+              )
+          }
+        }
+      case VulkanPredicate.ExecutionModeRequiresCapability(mode, capability) =>
+        if (facts.facts.hasCapability(capability)) Vec.empty
+        else
+          facts.executionModes.values.flatten.collect {
+            case record if record.mode == mode =>
+              Finding(
+                record.instruction,
+                s"execution mode ${executionModeName(mode)} needs capability ${capabilityName(capability)}"
+              )
+          }
+      case VulkanPredicate.ExecutionModeExcludesModes(mode, excluded) =>
+        facts.executionModes.values.flatten.flatMap { record =>
+          if (record.mode != mode) Vec.empty
+          else {
+            val conflicts = facts.entryPointModes(record.entryPoint).filter(other => excluded.contains(other.mode))
+            if (conflicts.isEmpty) Vec.empty
+            else
+              Vec(
+                Finding(
+                  record.instruction,
+                  s"execution mode ${executionModeName(mode)} excludes ${conflicts.map(other =>
+                      executionModeName(other.mode)
+                    ).distinct.mkString(", ")}"
+                )
+              )
+          }
+        }
+      case VulkanPredicate.StorageClassRequiresCapability(storageClass, capability) =>
+        if (facts.facts.hasCapability(capability)) Vec.empty
+        else
+          facts.storageClassOperands.collect {
+            case (instruction, value) if value == storageClass =>
+              Finding(
+                instruction,
+                s"storage class ${storageClassName(value)} needs capability ${capabilityName(capability)}"
+              )
+          }
+      case VulkanPredicate.StorageClassImageDim(storageClass, dim) =>
+        facts.variables.collect {
+          case variable
+              if variable.storageClass == storageClass &&
+                imageType(facts, facts.dataType(variable)).exists(_.dim != dim) =>
+            Finding(
+              variable.instruction,
+              s"an image in storage class ${storageClassName(storageClass)} must have Dim ${imageDimName(dim)}"
+            )
+        }
+      case VulkanPredicate.StorageClassImageSampled(storageClass, sampled) =>
+        facts.variables.collect {
+          case variable
+              if variable.storageClass == storageClass &&
+                imageType(facts, facts.dataType(variable)).exists(image => !sampled.contains(image.sampled)) =>
+            Finding(
+              variable.instruction,
+              s"an image in storage class ${storageClassName(storageClass)} must have Sampled ${sampled.mkString(" or ")}"
+            )
+        }
+      case VulkanPredicate.StorageClassDecorations(storageClass, required, forbidden) =>
+        facts.variables.collect {
+          case variable
+              if variable.storageClass == storageClass &&
+                (required.exists(decoration => !facts.hasDecoration(variable.id, decoration)) ||
+                  forbidden.exists(decoration => facts.hasDecoration(variable.id, decoration))) =>
+            Finding(
+              variable.instruction,
+              s"a variable in storage class ${storageClassName(storageClass)} has a wrong decoration"
+            )
+        }
+      case VulkanPredicate.ImageQueryNotConsumed(storageClass) =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (instruction, index) if instruction.definition.opcode.raw.startsWith("OpImageQuery") =>
+            imageOperand(instruction) match {
+              case Some(image) =>
+                facts.variable(facts.pointerBase(Operand.id(image))) match {
+                  case Some(variable) if variable.storageClass == storageClass =>
+                    Vec(
+                      Finding(
+                        index,
+                        s"an image in storage class ${storageClassName(storageClass)} must not be queried"
+                      )
+                    )
+                  case _ => Vec.empty[Finding]
+                }
+              case None => Vec.empty[Finding]
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.ViewportRelativeDecoration(models) =>
+        decorationRows(facts).flatMap { case (instruction, target, decoration, _) =>
+          if (decoration != Decoration.ViewportRelativeNV.toLong) Vec.empty
+          else
+            facts.variable(target) match {
+              case None           => Vec.empty
+              case Some(variable) =>
+                val layer = facts.builtInsInTypeGraph(variable).contains(BuiltIn.Layer.toLong)
+                val users = facts.entryPoints.filter(entry => entryVariables(facts, entry).exists(_.id == variable.id))
+                val bad   = users.filter(entry => !models.contains(entry.executionModel))
+                if (layer && bad.isEmpty) Vec.empty
+                else
+                  Vec(
+                    Finding(
+                      instruction,
+                      if (!layer) "ViewportRelativeNV needs a variable decorated with Layer"
+                      else s"ViewportRelativeNV is not allowed in ${bad.map(entry =>
+                          executionModelName(entry.executionModel)
+                        ).distinct.mkString(", ")}"
+                    )
+                  )
+            }
+        }
+      case VulkanPredicate.ViewportRelativeCompanion(companions) =>
+        val relative = decorationRows(facts).collect {
+          case (instruction, target, decoration, _) if decoration == Decoration.ViewportRelativeNV.toLong =>
+            (instruction, target)
+        }
+        if (relative.isEmpty) Vec.empty
+        else
+          facts.entryPoints.flatMap { entry =>
+            val used = entryVariables(facts, entry)
+            val uses = relative.filter((_, target) => used.exists(_.id == target))
+            if (uses.isEmpty) Vec.empty
+            else {
+              val companion = used.exists(variable =>
+                facts.builtInsInTypeGraph(variable).exists(builtIn => companions.contains(builtIn))
+              )
+              if (companion) Vec.empty
+              else
+                uses.map((instruction, _) =>
+                  Finding(
+                    instruction,
+                    "ViewportRelativeNV needs a companion variable decorated with one of the required BuiltIns in the same entry point"
+                  )
+                )
+            }
+          }
+      case VulkanPredicate.InterfaceNoPointerStorage(storageClasses, pointerStorage) =>
+        facts.entryPoints.flatMap { entry =>
+          entry.interface.flatMap { id =>
+            facts.variable(id) match {
+              case Some(variable)
+                  if storageClasses.contains(variable.storageClass) &&
+                    facts.typeContains(
+                      facts.dataType(variable),
+                      candidate =>
+                        facts.typeOf(candidate) match {
+                          case SPIRVType.Pointer(storageClass, _) => pointerStorage.contains(storageClass)
+                          case _                                  => false
+                        }
+                    ) =>
+                Vec(
+                  Finding(
+                    variable.instruction,
+                    s"an interface variable must not contain a ${pointerStorage.map(storageClassName).mkString(" or ")} pointer"
+                  )
+                )
+              case _ => Vec.empty[Finding]
+            }
+          }
+        }
+      case VulkanPredicate.ForwardPointerStorage(values) =>
+        facts.facts.instructions.zipWithIndex.collect {
+          case (Instruction.TypeForwardPointer(_, storageClass), index)
+              if !values.contains(Operand.unsigned(storageClass)) =>
+            Finding(
+              index,
+              s"OpTypeForwardPointer must have a Storage Class of ${values.map(storageClassName).mkString(" or ")}"
+            )
+        }
+      case VulkanPredicate.PointerConversionWidth(width) =>
+        if (facts.facts.addressingModel != AddressingModel.PhysicalStorageBuffer64) Vec.empty
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (Instruction.ConvertUToPtr(_, _, value), index)
+                if integerWidth(facts, Operand.id(value)).exists(_ != width) =>
+              Finding(index, s"OpConvertUToPtr must use a $width-bit integer type")
+            case (Instruction.ConvertPtrToU(resultType, _, _), index)
+                if integerWidth(facts, Operand.id(resultType)).exists(_ != width) =>
+              Finding(index, s"OpConvertPtrToU must use a $width-bit integer type")
+          }
+    }
+
+    private def imageOperand(instruction: Instruction): Option[Operand] = instruction match {
+      case Instruction.ImageQueryFormat(_, _, image)     => Some(image)
+      case Instruction.ImageQueryOrder(_, _, image)      => Some(image)
+      case Instruction.ImageQuerySizeLod(_, _, image, _) => Some(image)
+      case Instruction.ImageQuerySize(_, _, image)       => Some(image)
+      case Instruction.ImageQueryLod(_, _, image, _)     => Some(image)
+      case Instruction.ImageQueryLevels(_, _, image)     => Some(image)
+      case Instruction.ImageQuerySamples(_, _, image)    => Some(image)
+      case _                                             => None
+    }
+
+    private def integerWidth(facts: VulkanFacts, id: Int): Option[Long] = facts.typeOf(id) match {
+      case SPIRVType.Integer(width, _) => Some(width)
+      case _                           => None
     }
 
     private def bitOperationBase(instruction: Instruction): Option[Int] = instruction match {
