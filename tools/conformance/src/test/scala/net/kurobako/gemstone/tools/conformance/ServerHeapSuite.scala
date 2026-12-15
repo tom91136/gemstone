@@ -11,6 +11,13 @@ class ServerHeapSuite extends munit.FunSuite {
   private val workstation = 123L << 30
   private val reserved    = CLI.reservedMegabytes(512L)
 
+  test("the runner memory can be given explicitly") {
+    assertEquals(CLI.runnerMegabytes(Some("15983"), 64L << 30), 15983L)
+    assertEquals(CLI.runnerMegabytes(None, 64L << 30), 65536L)
+    assertEquals(CLI.runnerMegabytes(Some("nonsense"), 64L << 30), 65536L)
+    assertEquals(CLI.runnerMegabytes(Some("-1"), 64L << 30), 65536L)
+  }
+
   test("the reserve follows what the driver JVM holds") {
     assertEquals(reserved, 512L + CLI.OverheadMegabytes)
     assert(CLI.reservedMegabytes(2L << 10) > reserved)

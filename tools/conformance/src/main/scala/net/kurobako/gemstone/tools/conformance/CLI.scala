@@ -54,6 +54,10 @@ object CLI {
   private[conformance] val ServerHeapMegabytes  = 5120L
   private[conformance] val OverheadMegabytes    = 256L
   private[conformance] val MinimumHeapMegabytes = 4096L
+  private[conformance] val RunnerMegabytes      = "CONFORMANCE_RUNNER_MEGABYTES"
+
+  private[conformance] def runnerMegabytes(configured: Option[String], detected: Long): Long =
+    configured.flatMap(_.toLongOption).filter(_ > 0).getOrElse(detected >> 20)
 
   private[conformance] def residentMegabytes(status: Path): Option[Long] =
     if (!Files.isRegularFile(status)) None
@@ -357,10 +361,11 @@ object CLI {
     val processors = positive(environment.ThreadCount, sys.runtime.availableProcessors())
     val jobs       = positive(conformanceEnvironment.JobCount, math.max(1, math.min(16, processors / 2)))
     // the JVM reports the container's limit
-    val memory = ManagementFactory.getOperatingSystemMXBean match {
+    val detected = ManagementFactory.getOperatingSystemMXBean match {
       case system: OperatingSystemMXBean => system.getTotalMemorySize
       case _                             => Long.MaxValue
     }
+    val memory    = runnerMegabytes(sys.env.get(RunnerMegabytes), detected) << 20
     val committed = {
       val bean = ManagementFactory.getMemoryMXBean
       bean.getHeapMemoryUsage.getCommitted + bean.getNonHeapMemoryUsage.getCommitted
@@ -403,7 +408,7 @@ object CLI {
       val listen       =
         emulation.server.listen.getOrElse(s"unix://${session.resolve("rpc.sock").toUri.getRawPath}")
       val script = session.resolve("launcher.sh")
-      Console.println(s"Conformance server: $jobs concurrent case(s), $heap, ${reserved}m reserved")
+      Console.println(s"Conformance server: $jobs concurrent case(s), $heap, ${reserved}m reserved of ${memory >> 20}m")
       recording.foreach(file => Console.println(s"Conformance JFR recording: $file"))
       val process = Process(
         gemstone(serverJvm, "serve", "--listen", listen, "--endpoint-file", s"$endpointFile"),
