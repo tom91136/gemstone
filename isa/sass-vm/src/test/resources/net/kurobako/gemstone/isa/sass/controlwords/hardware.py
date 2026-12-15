@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# usage: python3 -I hardware.py <regenerated dir> <output.tsv>
+# usage: python3 -I hardware.py <regenerated dir> <output.tsv> [<target>]
 # runs every launch of hardware-spec.tsv on the card from the cubins beside this script and from the copies in
 # <regenerated dir> (sbt "semanticsCheck/runMain net.kurobako.gemstone.isa.check.RegeneratedCubinRunner <dir> <cubins>"),
 # requires the same bytes from both, and writes the hardware.tsv rows; needs clang++-19 and cuda.h ($CUDA_INCLUDE)
@@ -11,6 +11,7 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 SETS, REPEATS, SEED = 4, 10, 103
 CUDA_INCLUDE = os.environ.get("CUDA_INCLUDE", os.path.join(os.environ.get("CUDA_HOME", "/usr/local/cuda"), "include"))
+CXX = os.environ.get("CXX", "clang++-19")
 
 
 def busy():
@@ -33,9 +34,10 @@ def launch(binary, cubin, kernel, block, grid, arguments):
 
 def main():
     regenerated, output = sys.argv[1], sys.argv[2]
+    target = sys.argv[3] if len(sys.argv) > 3 else "sm_89"
     with tempfile.TemporaryDirectory() as work:
         binary = os.path.join(work, "launch")
-        subprocess.run(["clang++-19", "-std=c++17", "-O1", f"-I{CUDA_INCLUDE}", os.path.join(HERE, "launch.cpp"), "-o", binary,
+        subprocess.run([CXX, "-std=c++17", "-O1", f"-I{CUDA_INCLUDE}", os.path.join(HERE, "launch.cpp"), "-o", binary,
                         "-lcuda"], check=True)
         rows = []
         for line in open(os.path.join(HERE, "hardware-spec.tsv")):
@@ -45,7 +47,7 @@ def main():
             while busy():
                 print("waiting for", busy(), flush=True)
                 subprocess.run(["sleep", "5"])
-            cubin = f"{source}.sm_89.cubin"
+            cubin = f"{source}.{target}.cubin"
             card = launch(binary, os.path.join(HERE, cubin), kernel, block, grid, arguments)
             ours = launch(binary, os.path.join(regenerated, cubin), kernel, block, grid, arguments)
             if card != ours or any(agree != f"{REPEATS}/{REPEATS}" for _, _, agree in card):

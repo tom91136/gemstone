@@ -40,16 +40,27 @@ class ControlWordHardwareSuite extends Suite {
   private def unhex(text: String): Vec[Byte] =
     Vec.from(text.grouped(2).map(Integer.parseInt(_, 16).toByte))
 
-  private def regenerated(source: String): Vec[Byte] =
-    RegeneratedCubin(resource(source), table).fold(error => fail(s"$source: $error"), identity)
+  private def regenerated(source: String): Vec[Byte] = {
+    val image = resource(source)
+    val table = Cubin.decode(image).fold(
+      error => fail(s"$source: $error"),
+      module =>
+        ControlWords.tables.getOrElse(s"sm_${module.sm}", fail(s"no sm_${module.sm} table"))
+    )
+    RegeneratedCubin(image, table).fold(error => fail(s"$source: $error"), identity)
+  }
 
   private case class Launch(source: String, kernel: String, block: Int, grid: Int, arguments: Vec[String], card: String)
 
-  private lazy val launches: Vec[Launch] = lines("hardware.tsv").map {
+  private def launchesOf(name: String): Vec[Launch] = lines(name).map {
     case Vec(source, kernel, block, grid, arguments, card) =>
       Launch(source, kernel, block.toInt, grid.toInt, Vec.from(arguments.split(' ')), card)
     case other => fail(s"malformed launch $other")
   }
+
+  private lazy val launches: Vec[Launch] = launchesOf("hardware.tsv")
+
+  private lazy val launchesSm86: Vec[Launch] = launchesOf("hardware-sm86.tsv")
 
   private def run(image: Vec[Byte], launch: Launch): String =
     Using.resource(ExecutionSession(List(CubinBackend(text = Harness.text)), layout = AddressLayout.Host)) { service =>
@@ -85,8 +96,8 @@ class ControlWordHardwareSuite extends Suite {
       ).mkString("|")
     }
 
-  test("the regenerated images are the ones that ran on the card") {
-    val recorded = lines("regenerated.sha256").map(line =>
+  private def digests(name: String): Unit = {
+    val recorded = lines(name).map(line =>
       line.head.split("  ").toSeq match {
         case Seq(digest, source) => source -> digest
         case other               => fail(s"malformed digest $other")
@@ -102,10 +113,25 @@ class ControlWordHardwareSuite extends Suite {
     )
   }
 
+  test("the regenerated images are the ones that ran on the card") {
+    digests("regenerated.sha256")
+    digests("regenerated-sm86.sha256")
+  }
+
   test("the original and the regenerated cubin compute in the SASS VM what both computed on the card") {
     assertEquals(launches.map(_.kernel).distinct.size, 36)
     val images = launches.map(_.source).distinct.map(source => source -> regenerated(source)).toMap
     launches.foreach { launch =>
+      val name = s"${launch.kernel} ${launch.arguments.mkString(" ")}"
+      assertEquals(run(resource(launch.source), launch), launch.card, s"original $name")
+      assertEquals(run(images(launch.source), launch), launch.card, s"regenerated $name")
+    }
+  }
+
+  test("the sm_86 original and regenerated cubins compute in the SASS VM what both computed on the card") {
+    assertEquals(launchesSm86.map(_.kernel).distinct.size, 36)
+    val images = launchesSm86.map(_.source).distinct.map(source => source -> regenerated(source)).toMap
+    launchesSm86.foreach { launch =>
       val name = s"${launch.kernel} ${launch.arguments.mkString(" ")}"
       assertEquals(run(resource(launch.source), launch), launch.card, s"original $name")
       assertEquals(run(images(launch.source), launch), launch.card, s"regenerated $name")
