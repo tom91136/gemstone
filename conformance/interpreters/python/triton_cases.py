@@ -13,6 +13,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import traceback
 
 import numpy as np
@@ -45,6 +46,45 @@ def classify(text):
 
 def report(kind):
     print(f"conformance-classification: {kind}")
+
+
+class UnsupportedTarget(Exception):
+    pass
+
+
+def unsupported_target(text):
+    try:
+        arch = triton.runtime.driver.active.get_current_target().arch
+    except Exception:
+        return None
+    match = re.search(rf"unsupported target: '{re.escape(arch)}'", text)
+    return match.group(0) if match else None
+
+
+def run_captured(call):
+    with tempfile.TemporaryFile() as handle:
+        saved = os.dup(2)
+        os.dup2(handle.fileno(), 2)
+        try:
+            call()
+            failure = None
+        except BaseException as error:
+            failure = error
+        finally:
+            os.dup2(saved, 2)
+            os.close(saved)
+        handle.seek(0)
+        return handle.read().decode(errors="replace"), failure
+
+
+def run_tutorial(name, backend):
+    errors, failure = run_captured(lambda: TUTORIALS[name](backend))
+    sys.stderr.write(errors)
+    gap = unsupported_target(errors)
+    if gap:
+        raise UnsupportedTarget(gap)
+    if failure is not None:
+        raise failure
 
 
 def triton_dtype(dtype):
@@ -396,6 +436,9 @@ def run_pytest(identity):
         if outcomes.get("skipped", 0) > 0 and outcomes.get("passed", 0) == 0:
             raise SystemExit(SKIP_STATUS)
         raise SystemExit(0)
+    if unsupported_target(completed.stdout):
+        report("package mismatch")
+        raise SystemExit(SKIP_STATUS)
     report(classify(completed.stdout))
     raise SystemExit(1)
 
@@ -475,9 +518,13 @@ def main():
         if arguments.case == "inventory":
             inventory(arguments.backend)
         elif arguments.case in TUTORIALS:
-            TUTORIALS[arguments.case](arguments.backend)
+            run_tutorial(arguments.case, arguments.backend)
         else:
             run_pytest(arguments.case)
+    except UnsupportedTarget as gap:
+        print(f"capability gap: {gap}")
+        report("package mismatch")
+        raise SystemExit(SKIP_STATUS)
     except SystemExit:
         raise
     except Exception:

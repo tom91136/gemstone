@@ -1,0 +1,116 @@
+import importlib.util
+import os
+import subprocess
+import sys
+import tempfile
+import textwrap
+import types
+import unittest
+from unittest import mock
+
+SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "interpreters", "python", "triton_cases.py")
+
+FAKE_TRITON = """
+import types
+
+
+def jit(function):
+    return function
+
+
+def next_power_of_2(value):
+    return 1 << (value - 1).bit_length()
+
+
+knobs = types.SimpleNamespace(cache=types.SimpleNamespace(dir="/nonexistent"))
+runtime = types.SimpleNamespace(
+    driver=types.SimpleNamespace(
+        active=types.SimpleNamespace(get_current_target=lambda: types.SimpleNamespace(arch="gfx1012"))))
+"""
+
+
+class TritonCases(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.directory = tempfile.TemporaryDirectory()
+        root = cls.directory.name
+        for relative, content in (
+            ("triton/__init__.py", FAKE_TRITON),
+            ("triton/language/__init__.py", "constexpr = object()\n"),
+            ("triton/runtime/__init__.py", ""),
+        ):
+            path = os.path.join(root, relative)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as handle:
+                handle.write(textwrap.dedent(content))
+        spec = importlib.util.spec_from_file_location("triton_cases", SCRIPT)
+        cls.cases = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, root)
+        try:
+            spec.loader.exec_module(cls.cases)
+        finally:
+            sys.path.remove(root)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.directory.cleanup()
+
+    def test_the_packages_own_verdict_on_the_current_target_is_the_capability_gap(self):
+        self.assertEqual(self.cases.unsupported_target("error: unsupported target: 'gfx1012'\n"),
+                         "unsupported target: 'gfx1012'")
+        self.assertIsNone(self.cases.unsupported_target("error: unsupported target: 'gfx90a'\n"))
+        self.assertIsNone(self.cases.unsupported_target("RuntimeError: PassManager::run failed\n"))
+
+    def test_captured_errors_are_returned_and_the_stderr_is_restored(self):
+        def call():
+            os.write(2, b"error: unsupported target: 'gfx1012'\n")
+            raise RuntimeError("PassManager::run failed")
+
+        before = os.readlink("/proc/self/fd/2")
+        errors, failure = self.cases.run_captured(call)
+        self.assertEqual(errors, "error: unsupported target: 'gfx1012'\n")
+        self.assertIsInstance(failure, RuntimeError)
+        self.assertEqual(os.readlink("/proc/self/fd/2"), before)
+
+    def test_a_pytest_case_the_package_cannot_build_is_a_capability_skip(self):
+        completed = subprocess.CompletedProcess(args=[], returncode=1,
+                                               stdout="error: unsupported target: 'gfx1012'\n")
+        with mock.patch.object(self.cases.subprocess, "run", return_value=completed):
+            with self.assertRaises(SystemExit) as exit:
+                self.cases.run_pytest("unit/language/test_compile_only.py::test_signature_ordering")
+        self.assertEqual(exit.exception.code, self.cases.SKIP_STATUS)
+
+    def test_a_pytest_case_that_fails_otherwise_stays_a_failure(self):
+        completed = subprocess.CompletedProcess(args=[], returncode=1, stdout="E   assert 1 == 2\n")
+        with mock.patch.object(self.cases.subprocess, "run", return_value=completed):
+            with self.assertRaises(SystemExit) as exit:
+                self.cases.run_pytest("unit/language/test_compile_only.py::test_signature_ordering")
+        self.assertEqual(exit.exception.code, 1)
+
+    def test_a_tutorial_the_package_cannot_build_is_a_capability_skip(self):
+        def tutorial(backend):
+            os.write(2, b"error: unsupported target: 'gfx1012'\n")
+            raise RuntimeError("PassManager::run failed")
+
+        with mock.patch.dict(self.cases.TUTORIALS, {"tutorial/probe": tutorial}):
+            with self.assertRaises(self.cases.UnsupportedTarget):
+                self.cases.run_tutorial("tutorial/probe", "amd")
+
+    def test_a_tutorial_that_fails_otherwise_stays_a_failure(self):
+        def tutorial(backend):
+            raise RuntimeError("emulator defect")
+
+        with mock.patch.dict(self.cases.TUTORIALS, {"tutorial/probe": tutorial}):
+            with self.assertRaises(RuntimeError):
+                self.cases.run_tutorial("tutorial/probe", "amd")
+
+    def test_a_tutorial_that_passes_returns(self):
+        def tutorial(backend):
+            return None
+
+        with mock.patch.dict(self.cases.TUTORIALS, {"tutorial/probe": tutorial}):
+            self.cases.run_tutorial("tutorial/probe", "amd")
+
+
+if __name__ == "__main__":
+    unittest.main()
