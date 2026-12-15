@@ -49,6 +49,11 @@ private[isa] object BufferResource {
 
   inline def numRecords(word2: Long): Long = word2 & 0xffffffffL
 
+  def unbound(generation: ResourceGeneration, word3: Long): Boolean = generation match {
+    case GFX8 | GFX9 => false
+    case _           => !format(generation, word3).valid && !addThread(word3) && outOfBoundsSelect(word3) != 3
+  }
+
   /** The bytes a swizzled element spans, or zero where swizzling is off. */
   def element(generation: ResourceGeneration, word1: Long, word3: Long): Int = generation match {
     case GFX8          => if (Bits.isSet(word1, 31)) 2 << ((word3 >>> 19).toInt & 3) else 0
@@ -159,36 +164,38 @@ private[isa] object BufferResource {
       scalarOffset: Long,
       bytes: Int,
       component: Int
-  ): Int = {
-    val records = numRecords(word2)
-    // the leading components whose end, from `start`, stays within `limit`
-    def within(start: Long, limit: Long): Int =
-      if (start + component > limit) 0 else Math.min(bytes.toLong, (limit - start) / component * component).toInt
-    // the leading components that start below `limit`
-    def starting(start: Long, limit: Long): Int =
-      if (start >= limit) 0 else Math.min(bytes.toLong, (limit - start + component - 1) / component * component).toInt
-    def structured: Int = if (index >= records) 0 else within(offset, stride)
-    generation match {
-      case GFX8 =>
-        if (addThread(word3) && !indexed) bytes
-        else if (element != 0 && stride != 0L) if (index >= records || offset >= stride) 0 else bytes
-        else starting(index * stride + offset + scalarOffset, records)
-      case GFX9 =>
-        if (addThread(word3) && !indexed) bytes
-        else if (indexed && stride != 0L) if (index >= records) 0 else bytes
-        // the scalar offset counts, unlike the ISA documents say: Tensile's CDNA kernels need it to zero K's tail
-        else starting(offset + scalarOffset, records)
-      case _ =>
-        outOfBoundsSelect(word3) match {
-          case 0 => structured
-          case 1 => if (index >= records) 0 else bytes
-          case 2 => if (records == 0L) 0 else bytes
-          case _ =>
-            if (element != 0 && stride != 0L) structured
-            else within(offset + scalarOffset, records)
-        }
+  ): Int =
+    if (unbound(generation, word3)) 0
+    else {
+      val records = numRecords(word2)
+      // the leading components whose end, from `start`, stays within `limit`
+      def within(start: Long, limit: Long): Int =
+        if (start + component > limit) 0 else Math.min(bytes.toLong, (limit - start) / component * component).toInt
+      // the leading components that start below `limit`
+      def starting(start: Long, limit: Long): Int =
+        if (start >= limit) 0 else Math.min(bytes.toLong, (limit - start + component - 1) / component * component).toInt
+      def structured: Int = if (index >= records) 0 else within(offset, stride)
+      generation match {
+        case GFX8 =>
+          if (addThread(word3) && !indexed) bytes
+          else if (element != 0 && stride != 0L) if (index >= records || offset >= stride) 0 else bytes
+          else starting(index * stride + offset + scalarOffset, records)
+        case GFX9 =>
+          if (addThread(word3) && !indexed) bytes
+          else if (indexed && stride != 0L) if (index >= records) 0 else bytes
+          // the scalar offset counts, unlike the ISA documents say: Tensile's CDNA kernels need it to zero K's tail
+          else starting(offset + scalarOffset, records)
+        case _ =>
+          outOfBoundsSelect(word3) match {
+            case 0 => structured
+            case 1 => if (index >= records) 0 else bytes
+            case 2 => if (records == 0L) 0 else bytes
+            case _ =>
+              if (element != 0 && stride != 0L) structured
+              else within(offset + scalarOffset, records)
+          }
+      }
     }
-  }
 
   /** The destination select dword 3 holds for `component`, as [[TexelFormat.select]]. */
   def destination(word3: UInt[32], component: Int): UInt[32] =

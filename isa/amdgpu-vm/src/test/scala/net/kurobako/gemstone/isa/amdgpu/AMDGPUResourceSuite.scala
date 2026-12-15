@@ -124,6 +124,30 @@ class AMDGPUResourceSuite extends Suite {
     assertEquals(lane(wide, 3), Vec(0x1003, 0x1004, 0, 0))
   }
 
+  test("RDNA2 unbound buffers read zero for vector loads") {
+    val gfx1030                                                                    = Target("gfx1030")
+    def descriptorAt(base: Long, stride: Long, records: Long, word3: Long): String =
+      f"""s_mov_b32 s8, 0x${base & 0xffffffffL}%x
+         |s_mov_b32 s9, 0x${((base >>> 32) & 0xffffL) | (stride << 16)}%x
+         |s_mov_b32 s10, 0x$records%x
+         |s_mov_b32 s11, 0x$word3%x
+         |s_mov_b32 s14, 0x${address(2L) & 0xffffffffL}%x
+         |s_mov_b32 s15, 0x${address(2L) >>> 32}%x
+         |""".stripMargin
+    val load           = assemble(gfx1030, "buffer_load_dword v2, v1, s[8:11], 0 offen")
+    val (_, validBase) =
+      run(
+        gfx1030,
+        4,
+        ascending,
+        program(gfx1030, descriptorAt(address(1L), 4, 16, 0) + clear + "v_mov_b32 v1, 0\n", load)
+      )
+    assertEquals((0 until 4).map(lane(validBase, _, 1).head), Seq(0, 0, 0, 0))
+    val (_, unmapped) =
+      run(gfx1030, 4, ascending, program(gfx1030, descriptorAt(0x10L, 4, 4, 0) + clear + "v_mov_b32 v1, 0\n", load))
+    assertEquals((0 until 4).map(lane(unmapped, _, 1).head), Seq(0, 0, 0, 0))
+  }
+
   test("RDNA2 structured buffers check the index and offset plus size against the stride") {
     val gfx1030 = Target("gfx1030")
     // buffer_load_dword v2, v[0:1], s[8:11], s12 idxen offen over 5 records of 8 bytes
