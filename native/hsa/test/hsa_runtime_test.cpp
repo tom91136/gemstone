@@ -7,11 +7,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <thread>
 #include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+  #include <io.h>
+#else
+  #include <fcntl.h>
+  #include <unistd.h>
+#endif
 
 #include <hsa.h>
 #include <hsa_ext_amd.h>
@@ -23,6 +32,7 @@
 #include "gemstone/hsa/global.hpp"
 #include "gemstone/hsa/memory_copy.hpp"
 #include <gemstone/child_test.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 #include <gemstone_device_presets.hpp>
 
@@ -854,6 +864,55 @@ struct MemoryLockSession {
   ~MemoryLockSession() { (void)hsa_shut_down(); }
 };
 } // namespace
+
+namespace {
+int openDescriptor(const std::string &path) {
+#ifdef _WIN32
+  return _wopen(std::filesystem::path(path).c_str(), _O_RDONLY | _O_BINARY);
+#else
+  return ::open(path.c_str(), O_RDONLY);
+#endif
+}
+
+void closeDescriptor(int descriptor) {
+#ifdef _WIN32
+  (void)_close(descriptor);
+#else
+  (void)::close(descriptor);
+#endif
+}
+} // namespace
+
+TEST_CASE("a code object read from a file names the path it opened", "[hsa][runtime]") {
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hsa_init() == HSA_STATUS_SUCCESS));
+  const auto gpu = gpuAgent();
+  const auto directory = gemstone::platform::createTemporaryDirectory("gemstone-path-\xc3\xa9-XXXXXX");
+  REQUIRE((!directory.empty()));
+  const auto path = directory + "/kernel.hsaco";
+  const auto image = gemstone::hsa::test::codeObjectFixture();
+  {
+    std::ofstream file{std::filesystem::path(path), std::ios::binary};
+    REQUIRE((file.good()));
+    file.write(reinterpret_cast<const char *>(image.data()), static_cast<std::streamsize>(image.size()));
+    REQUIRE((file.good()));
+  }
+  const int descriptor = openDescriptor(path);
+  REQUIRE((descriptor >= 0));
+  hsa_code_object_reader_t reader{};
+  REQUIRE((hsa_code_object_reader_create_from_file(descriptor, &reader) == HSA_STATUS_SUCCESS));
+  closeDescriptor(descriptor);
+  hsa_executable_t executable{};
+  REQUIRE((hsa_executable_create_alt(HSA_PROFILE_BASE, HSA_DEFAULT_FLOAT_ROUNDING_MODE_NEAR, nullptr, &executable) == HSA_STATUS_SUCCESS));
+  REQUIRE((hsa_executable_load_agent_code_object(executable, gpu, reader, nullptr, nullptr) == HSA_STATUS_SUCCESS));
+  CHECK((fixture.lastProgramSource() == std::filesystem::weakly_canonical(std::filesystem::path(path)).string()));
+  REQUIRE((hsa_executable_destroy(executable) == HSA_STATUS_SUCCESS));
+  REQUIRE((hsa_code_object_reader_destroy(reader) == HSA_STATUS_SUCCESS));
+  REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
+  std::error_code error;
+  std::filesystem::remove_all(directory, error);
+}
 
 TEST_CASE("HSA failed dispatch notifies the queue callback", "[hsa][queue-error]") {
   MemoryLockSession const session;

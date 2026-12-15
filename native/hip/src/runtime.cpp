@@ -30,7 +30,6 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
 #include <elf.h>
 #include <hsa.h>
 #include <hsa_ext_amd.h>
@@ -67,6 +66,7 @@
 #include <gemstone/export.h>
 #include <gemstone/graph.hpp>
 #include <gemstone/memory.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/trace.hpp>
 #include <gemstone/virtual_memory.hpp>
 #include <gemstone/zstd.hpp>
@@ -74,7 +74,6 @@
 #include <amdgpu_generic_families.hpp>
 #include <bundle_families.hpp>
 #include <environment_keys.hpp>
-#include <sys/mman.h>
 
 namespace {
 
@@ -1113,14 +1112,12 @@ extern "C" hipError_t hipGetProcAddress(const char *symbol, void **pfn, int hipV
   if (!symbol || !pfn) return remember(hipErrorInvalidValue);
   *pfn = nullptr;
   if (symbolStatus) *symbolStatus = HIP_GET_PROC_ADDRESS_SYMBOL_NOT_FOUND;
-  Dl_info info{};
-  if (!dladdr(reinterpret_cast<void *>(&hipGetProcAddress), &info) || !info.dli_fname) return remember(hipErrorNotFound);
-  void *library = dlopen(info.dli_fname, RTLD_NOW | RTLD_NOLOAD);
+  const auto library = gemstone::platform::ownLibrary();
   if (!library) return remember(hipErrorNotFound);
   void *address = nullptr;
-  if (hipVersion >= VersionedRevisionVersion) address = dlsym(library, (std::string(symbol) + VersionedRevisionSuffix).c_str());
-  if (!address) address = dlsym(library, symbol);
-  dlclose(library);
+  if (hipVersion >= VersionedRevisionVersion)
+    address = gemstone::platform::librarySymbol(library, std::string(symbol) + VersionedRevisionSuffix);
+  if (!address) address = gemstone::platform::librarySymbol(library, symbol);
   if (!address) return remember(hipErrorNotFound);
   *pfn = address;
   if (symbolStatus) *symbolStatus = HIP_GET_PROC_ADDRESS_SUCCESS;
@@ -1411,7 +1408,7 @@ void releaseHipVirtualMemory() {
     (void)hsa_memory_deregister(reinterpret_cast<void *>(address), size);
   hipVirtualRegistrations.clear();
   for (auto &[address, reservation] : hipVirtualMemory.reservations)
-    (void)::munmap(reinterpret_cast<void *>(address), reservation.size);
+    gemstone::platform::unmapRange(address, reservation.size);
   hipVirtualMemory.reservations.clear();
   hipVirtualMemory.physicals.clear();
   hipVirtualProperties.clear();

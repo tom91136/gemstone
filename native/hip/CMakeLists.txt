@@ -10,8 +10,12 @@ set_target_properties(gemstone_hip_runtime PROPERTIES
   SOVERSION 7
   BUILD_WITH_INSTALL_RPATH ON
   INSTALL_RPATH "$ORIGIN")
+gemstone_shim_output_name(gemstone_hip_runtime hip)
 target_include_directories(gemstone_hip_runtime SYSTEM PRIVATE ${HIP_INCLUDE_DIR} ${HSA_INCLUDE_DIR})
 target_include_directories(gemstone_hip_runtime PRIVATE ../hsa/include ../generated/hip "${CMAKE_CURRENT_BINARY_DIR}/generated")
+if(APPLE OR WIN32)
+  target_include_directories(gemstone_hip_runtime PRIVATE ../hsa/include/host)
+endif()
 target_compile_definitions(gemstone_hip_runtime PRIVATE __HIP_PLATFORM_AMD__=1)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/HipBundleFamilies.cmake")
@@ -28,7 +32,9 @@ target_link_libraries(gemstone_hip_runtime PRIVATE
   gemstone_zstd
   gemstone_hsa_runtime_embedded
   gemstone_hsa_core)
-target_link_options(gemstone_hip_runtime PRIVATE "-Wl,-Bsymbolic")
+if(NOT APPLE AND NOT WIN32)
+  target_link_options(gemstone_hip_runtime PRIVATE "-Wl,-Bsymbolic")
+endif()
 gemstone_require_abi_implementations(
   TARGET gemstone_hip_runtime
   PLATFORM hip

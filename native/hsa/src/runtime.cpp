@@ -20,7 +20,7 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
+#include <fcntl.h>
 #include <hsa.h>
 #include <hsa_ext_amd.h>
 #include <hsa_ext_image.h>
@@ -41,6 +41,7 @@
 #include "gemstone/hsa/device_model.hpp"
 #include "gemstone/hsa/doorbell_monitor.hpp"
 #include "gemstone/hsa/executable_metadata.hpp"
+#include "gemstone/hsa/host_path.hpp"
 #include "gemstone/hsa/hostcall.hpp"
 #include "gemstone/hsa/images.hpp"
 #include "gemstone/hsa/target.hpp"
@@ -48,6 +49,7 @@
 #include "gemstone_execution_rpc.hpp"
 #include <gemstone/bytes.hpp>
 #include <gemstone/memory.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/trace.hpp>
 
 #include "connection.hpp"
@@ -56,6 +58,11 @@
 #include <amdgpu_generic_families.hpp>
 #include <environment_keys.hpp>
 #include <sys/stat.h>
+
+#if defined(_WIN32)
+  #include <io.h>
+  #include <malloc.h>
+#endif
 
 namespace {
 
@@ -81,6 +88,23 @@ constexpr uint32_t QueueMinimum = 1;
 constexpr uint32_t QueueMaximum = 4096;
 uint64_t deviceMemoryBytes() { return gemstone::hsa::deviceModel().globalMemoryBytes; }
 constexpr uint32_t AllocationGranule = 4096;
+
+void *alignedAllocate(size_t alignment, size_t size) {
+#if defined(_WIN32)
+  return _aligned_malloc(size, alignment);
+#else
+  void *memory = nullptr;
+  return posix_memalign(&memory, alignment, size) == 0 ? memory : nullptr;
+#endif
+}
+
+void alignedRelease(void *memory) {
+#if defined(_WIN32)
+  _aligned_free(memory);
+#else
+  std::free(memory);
+#endif
+}
 constexpr uint32_t TransferBatch = 64U * 1024U;
 // GCC stack spills form many short dirty intervals; bound extra reads between them.
 constexpr uint64_t DirtyReadMaximumGap = 256;
@@ -183,7 +207,7 @@ struct Queue {
 
   ~Queue() {
     aql.reset();
-    std::free(ring);
+    alignedRelease(ring);
   }
 };
 using QueueRef = std::shared_ptr<Queue>;
@@ -484,7 +508,9 @@ int upload(RuntimeState &runtime, const AllocationRef &allocation, size_t offset
   if (allocation->pool == CpuPool) return 0;
   const bool trace = traceMemory();
   if (trace) {
-    std::fprintf(stderr, "Gemstone HSA upload begin allocation=%lu offset=%zu size=%zu sample=", allocation->id, offset, size);
+    std::fprintf(stderr,
+                 "Gemstone HSA upload begin allocation=%llu offset=%zu size=%zu sample=", static_cast<unsigned long long>(allocation->id),
+                 offset, size);
     const auto *sample = static_cast<const uint8_t *>(allocation->base) + offset;
     for (size_t index = 0; index < std::min<size_t>(16, size); ++index)
       std::fprintf(stderr, "%02x", sample[index]);
@@ -496,11 +522,13 @@ int upload(RuntimeState &runtime, const AllocationRef &allocation, size_t offset
   if (!uploadAllocation(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, offset, relocated.data(), size,
                         TransferBatch)) {
     if (trace)
-      std::fprintf(stderr, "Gemstone HSA upload failed allocation=%lu offset=%zu size=%zu error=%s\n", allocation->id, offset, size,
-                   runtime.client->error().c_str());
+      std::fprintf(stderr, "Gemstone HSA upload failed allocation=%llu offset=%zu size=%zu error=%s\n",
+                   static_cast<unsigned long long>(allocation->id), offset, size, runtime.client->error().c_str());
     return -1;
   }
-  if (trace) std::fprintf(stderr, "Gemstone HSA upload end allocation=%lu offset=%zu size=%zu\n", allocation->id, offset, size);
+  if (trace)
+    std::fprintf(stderr, "Gemstone HSA upload end allocation=%llu offset=%zu size=%zu\n", static_cast<unsigned long long>(allocation->id),
+                 offset, size);
   return 0;
 }
 
@@ -509,14 +537,16 @@ int download(RuntimeState &runtime, const AllocationRef &allocation, size_t offs
   std::scoped_lock const transfer(allocation->transferLock);
   if (allocation->retired) return -1;
   const bool trace = traceMemory();
-  if (trace) std::fprintf(stderr, "Gemstone HSA download begin allocation=%lu offset=%zu size=%zu\n", allocation->id, offset, size);
+  if (trace)
+    std::fprintf(stderr, "Gemstone HSA download begin allocation=%llu offset=%zu size=%zu\n",
+                 static_cast<unsigned long long>(allocation->id), offset, size);
   if (!downloadAllocation(*runtime.client, AllocationId{static_cast<int64_t>(allocation->id)}, offset,
                           static_cast<uint8_t *>(allocation->base) + offset, size, TransferBatch))
     return -1;
   restoreGlobalPointers(runtime, allocation, offset, size);
   if (trace) {
     const auto *sample = static_cast<const uint8_t *>(allocation->base) + offset;
-    std::fprintf(stderr, "Gemstone HSA download end allocation=%lu sample=", allocation->id);
+    std::fprintf(stderr, "Gemstone HSA download end allocation=%llu sample=", static_cast<unsigned long long>(allocation->id));
     for (size_t index = 0; index < std::min<size_t>(16, size); ++index)
       std::fprintf(stderr, "%02x", sample[index]);
     std::fprintf(stderr, "\n");
@@ -821,7 +851,7 @@ hsa_status_t registerRemoteAllocation(RuntimeState &runtime, void *base, size_t 
   }
   const auto id = static_cast<uint64_t>(registered->value);
   const auto releaseRemote = [&] {
-    if (traceMemory()) std::fprintf(stderr, "Gemstone HSA release request allocation=%lu\n", id);
+    if (traceMemory()) std::fprintf(stderr, "Gemstone HSA release request allocation=%llu\n", static_cast<unsigned long long>(id));
     (void)runtime.client->call(ReleaseAllocation{*registered});
     release();
   };
@@ -866,12 +896,13 @@ hsa_status_t allocate(RuntimeState &runtime, uint64_t pool, size_t requested, vo
   // base back by a vector and read the bytes before it.
   const size_t size = AllocationGranule + rounded + (size_t{2} * AllocationGranule);
   void *memory = nullptr;
-  if (posix_memalign(&memory, AllocationGranule, size) != 0 || !memory) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
+  memory = alignedAllocate(AllocationGranule, size);
+  if (!memory) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
   std::memset(memory, 0, size);
   void *start = static_cast<uint8_t *>(memory) + AllocationGranule;
   const uint64_t charged = owned && pool == GpuPool ? requested : 0;
   const auto status = registerRemoteAllocation(runtime, memory, size, start, pool, owned, pool == CpuPool, device, charged,
-                                               [memory] { std::free(memory); });
+                                               [memory] { alignedRelease(memory); });
   if (status != HSA_STATUS_SUCCESS) {
     if (traceMemory())
       std::fprintf(stderr, "Gemstone HSA allocation alias failed size=%zu error=%s\n", size, runtime.client->error().c_str());
@@ -926,7 +957,8 @@ hsa_status_t freeAllocation(RuntimeState &runtime, void *pointer, bool requireOw
       std::scoped_lock const transfer(allocation->transferLock);
       allocation->freeing = false;
       if (traceMemory())
-        std::fprintf(stderr, "Gemstone HSA release allocation=%lu failed: %s\n", allocation->id, released.error().detail.c_str());
+        std::fprintf(stderr, "Gemstone HSA release allocation=%llu failed: %s\n", static_cast<unsigned long long>(allocation->id),
+                     released.error().detail.c_str());
       return HSA_STATUS_ERROR;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -942,7 +974,7 @@ hsa_status_t freeAllocation(RuntimeState &runtime, void *pointer, bool requireOw
     runtime.ledger.refund(allocation->device, allocation->charged);
   }
   runtime.aql->unregisterAllocation(reinterpret_cast<uint64_t>(allocation->base));
-  if (allocation->owned) std::free(allocation->base);
+  if (allocation->owned) alignedRelease(allocation->base);
   return HSA_STATUS_SUCCESS;
 }
 
@@ -1625,11 +1657,11 @@ void *acquireSignalSlot(RuntimeState &runtime) {
       return slot;
     }
   }
-  auto *slab = std::aligned_alloc(SignalSlabBytes, SignalSlabBytes);
+  auto *slab = alignedAllocate(SignalSlabBytes, SignalSlabBytes);
   if (!slab) return nullptr;
   std::memset(slab, 0, SignalSlabBytes);
   if (registerHostView(runtime, slab, SignalSlabBytes, false) != HSA_STATUS_SUCCESS) {
-    std::free(slab);
+    alignedRelease(slab);
     return nullptr;
   }
   std::scoped_lock const guard(runtime.signalSlotLock);
@@ -1658,7 +1690,7 @@ void releaseSignalSlabs(RuntimeState &runtime) {
   }
   for (auto *slab : slabs) {
     (void)releaseHostView(runtime, slab, SignalSlabBytes);
-    std::free(slab);
+    alignedRelease(slab);
   }
 }
 
@@ -1851,8 +1883,9 @@ extern "C" void hsa_signal_store_screlease(hsa_signal_t signal, hsa_signal_value
   std::scoped_lock const guard(runtime.lock);
   const auto target = findSignal(runtime, signal);
   if (tracePackets())
-    std::fprintf(stderr, "Gemstone HSA signal store handle=%lu value=%ld found=%d doorbell=%p\n", signal.handle,
-                 static_cast<int64_t>(value), target ? 1 : 0, target ? static_cast<void *>(target->doorbell) : nullptr);
+    std::fprintf(stderr, "Gemstone HSA signal store handle=%llu value=%lld found=%d doorbell=%p\n",
+                 static_cast<unsigned long long>(signal.handle), static_cast<long long>(static_cast<int64_t>(value)), target ? 1 : 0,
+                 target ? static_cast<void *>(target->doorbell) : nullptr);
   if (!target) return;
   __atomic_store_n(&target->value, value, __ATOMIC_RELEASE);
   if (target->doorbell) __atomic_store_n(target->doorbell, static_cast<uint64_t>(value), __ATOMIC_RELEASE);
@@ -1986,7 +2019,8 @@ extern "C" hsa_status_t hsa_queue_create(hsa_agent_t agent, uint32_t size, hsa_q
   try {
     const auto queue = std::make_shared<Queue>();
     queue->ringBytes = static_cast<size_t>(size) * gemstone::hsa::AqlPacketSize;
-    if (posix_memalign(&queue->ring, 64, queue->ringBytes) != 0 || !queue->ring) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
+    queue->ring = alignedAllocate(64, queue->ringBytes);
+    if (!queue->ring) return HSA_STATUS_ERROR_OUT_OF_RESOURCES;
     std::memset(queue->ring, 0, queue->ringBytes);
     for (uint32_t index = 0; index < size; ++index)
       *reinterpret_cast<uint16_t *>(static_cast<uint8_t *>(queue->ring) + (static_cast<size_t>(index) * gemstone::hsa::AqlPacketSize)) =
@@ -2014,9 +2048,10 @@ extern "C" hsa_status_t hsa_queue_create(hsa_agent_t agent, uint32_t size, hsa_q
       runtime.queues.emplace(&queue->value, queue);
       *result = &queue->value;
       if (tracePackets())
-        std::fprintf(stderr, "Gemstone HSA queue create queue=%p id=%lu ring=%p read=%p write=%p doorbell=%p signal=%lu\n",
-                     static_cast<void *>(&queue->value), queue->aql->id(), queue->ring, static_cast<void *>(queue->aql->readIndex()),
-                     static_cast<void *>(queue->aql->writeIndex()), static_cast<void *>(queue->aql->doorbell()), signalHandle);
+        std::fprintf(stderr, "Gemstone HSA queue create queue=%p id=%llu ring=%p read=%p write=%p doorbell=%p signal=%llu\n",
+                     static_cast<void *>(&queue->value), static_cast<unsigned long long>(queue->aql->id()), queue->ring,
+                     static_cast<void *>(queue->aql->readIndex()), static_cast<void *>(queue->aql->writeIndex()),
+                     static_cast<void *>(queue->aql->doorbell()), static_cast<unsigned long long>(signalHandle));
     }
     return HSA_STATUS_SUCCESS;
   } catch (...) {
@@ -2078,13 +2113,15 @@ extern "C" uint64_t hsa_queue_add_write_index_relaxed(const hsa_queue_t *queue, 
   const auto found = runtime.queues.find(queue);
   if (found == runtime.queues.end()) {
     if (tracePackets())
-      std::fprintf(stderr, "Gemstone HSA queue reserve queue=%p found=0 increment=%lu\n", static_cast<const void *>(queue), value);
+      std::fprintf(stderr, "Gemstone HSA queue reserve queue=%p found=0 increment=%llu\n", static_cast<const void *>(queue),
+                   static_cast<unsigned long long>(value));
     return 0;
   }
   const uint64_t previous = __atomic_fetch_add(found->second->aql->writeIndex(), value, __ATOMIC_RELAXED);
   if (tracePackets())
-    std::fprintf(stderr, "Gemstone HSA queue reserve queue=%p found=1 previous=%lu next=%lu write=%p\n", static_cast<const void *>(queue),
-                 previous, previous + value, static_cast<void *>(found->second->aql->writeIndex()));
+    std::fprintf(stderr, "Gemstone HSA queue reserve queue=%p found=1 previous=%llu next=%llu write=%p\n", static_cast<const void *>(queue),
+                 static_cast<unsigned long long>(previous), static_cast<unsigned long long>(previous + value),
+                 static_cast<void *>(found->second->aql->writeIndex()));
   return previous;
 }
 extern "C" uint64_t hsa_queue_add_write_index_scacquire(const hsa_queue_t *queue, uint64_t value) {
@@ -2163,16 +2200,23 @@ extern "C" void hsa_queue_store_write_index_screlease(const hsa_queue_t *queue, 
 namespace {
 
 std::optional<std::string> imageModule(const void *image) {
-  Dl_info info{};
-  if (image && dladdr(image, &info) && info.dli_fname && *info.dli_fname) return std::string(info.dli_fname);
-  return std::nullopt;
+  const auto path = gemstone::platform::libraryPath(image);
+  return path.empty() ? std::nullopt : std::make_optional(path);
 }
 
 std::optional<std::string> fileSource(int file) {
+#if defined(__APPLE__)
+  std::array<char, 4096> path{};
+  if (fcntl(file, F_GETPATH, path.data()) != 0) return std::nullopt;
+  return std::string(path.data());
+#elif defined(_WIN32)
+  return gemstone::hsa::hostFilePath(file);
+#else
   std::array<char, 4096> path{};
   const auto length = readlink(("/proc/self/fd/" + std::to_string(file)).c_str(), path.data(), path.size() - 1);
   if (length <= 0) return std::nullopt;
   return std::string(path.data(), static_cast<size_t>(length));
+#endif
 }
 
 hsa_status_t createCodeObject(const void *object, size_t size, uint64_t *result, bool legacy,
@@ -2214,7 +2258,12 @@ extern "C" hsa_status_t hsa_code_object_reader_create_from_file(hsa_file_t file,
   std::vector<uint8_t> bytes(static_cast<size_t>(info.st_size));
   size_t offset = 0;
   while (offset != bytes.size()) {
+#if defined(_WIN32)
+    const auto read = _read(file, bytes.data() + offset,
+                            static_cast<unsigned>(std::min<size_t>(bytes.size() - offset, std::numeric_limits<unsigned>::max())));
+#else
     const auto read = pread(file, bytes.data() + offset, bytes.size() - offset, static_cast<int64_t>(offset));
+#endif
     if (read <= 0) return HSA_STATUS_ERROR_INVALID_FILE;
     offset += static_cast<size_t>(read);
   }
@@ -2844,9 +2893,10 @@ extern "C" hsa_status_t hsa_amd_memory_async_copy(void *dst, hsa_agent_t dstAgen
     if (!findSignal(runtime, completion)) return HSA_STATUS_ERROR_INVALID_SIGNAL;
   }
   if (traceMemory())
-    std::fprintf(stderr, "Gemstone HSA async copy dst=%p src=%p size=%zu dst_alloc=%lu src_alloc=%lu dst_agent=%lu src_agent=%lu\n", dst,
-                 src, size, destination ? destination->id : 0, sourceAllocation ? sourceAllocation->id : 0, dstAgent.handle,
-                 srcAgent.handle);
+    std::fprintf(stderr, "Gemstone HSA async copy dst=%p src=%p size=%zu dst_alloc=%llu src_alloc=%llu dst_agent=%llu src_agent=%llu\n",
+                 dst, src, size, static_cast<unsigned long long>(destination ? destination->id : 0),
+                 static_cast<unsigned long long>(sourceAllocation ? sourceAllocation->id : 0),
+                 static_cast<unsigned long long>(dstAgent.handle), static_cast<unsigned long long>(srcAgent.handle));
   // A device-to-host copy may be submitted while an earlier dispatch is still
   // executing. The queue's read index advances only after its writes have
   // been mirrored into native storage.

@@ -6,7 +6,6 @@
 #include <condition_variable>
 #include <cstdint>
 #include <cstring>
-#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -14,6 +13,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 namespace {
@@ -152,12 +152,7 @@ void queuesShareWorkerAndUnregisterIsQuiescent(DoorbellMonitor &monitor) {
   REQUIRE((!waitFor(first.captures, 2, std::chrono::milliseconds(10))));
 }
 
-unsigned threadCount() {
-  std::ifstream status("/proc/self/status");
-  for (std::string line; std::getline(status, line);)
-    if (line.starts_with("Threads:")) return static_cast<unsigned>(std::stoul(line.substr(8)));
-  return 0;
-}
+unsigned threadCount() { return static_cast<unsigned>(gemstone::platform::threadCount()); }
 
 } // namespace
 

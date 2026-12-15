@@ -12,8 +12,6 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
-
 #include <aspartame/unordered_map.hpp>
 #include <aspartame/vector.hpp>
 #include <aspartame/view.hpp>
@@ -21,6 +19,7 @@
 #include "gemstone/environment.hpp"
 #include "gemstone_execution_rpc.hpp"
 #include <gemstone/bytes.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/trace.hpp>
 
 #include "completion.hpp"
@@ -137,9 +136,8 @@ bool AqlRuntime::installCodeObject(std::span<const uint8_t> image, std::span<con
   auto *connection = launchClient();
   if (!connection) return false;
   if (trace) std::fprintf(stderr, "Gemstone loading HSA code object bytes=%zu\n", image.size());
-  Dl_info info{};
-  const auto source =
-      dladdr(image.data(), &info) && info.dli_fname && *info.dli_fname ? std::optional<std::string>(info.dli_fname) : std::nullopt;
+  const auto path = gemstone::platform::libraryPath(image.data());
+  const std::optional<std::string> source = path.empty() ? std::nullopt : std::make_optional(path);
   const auto program = connection->call(
       LoadProgram{.encoding = ProgramEncoding::HSACodeObject, .image = std::vector<uint8_t>(image.begin(), image.end()), .source = source});
   if (!program) {
@@ -358,11 +356,13 @@ PacketResult AqlRuntime::barrier(const AqlPacket &packet) {
   }
   const bool ready = any ? hasDependency && anySatisfied : allSatisfied;
   if (trace) {
-    std::fprintf(stderr, "Gemstone observed AQL barrier=%s state=%s completion=%lu dependencies=", any ? "or" : "and",
-                 barrierState(readable, ready), packet.completionSignal);
+    std::fprintf(stderr, "Gemstone observed AQL barrier=%s state=%s completion=%llu dependencies=", any ? "or" : "and",
+                 barrierState(readable, ready), static_cast<unsigned long long>(packet.completionSignal));
     for (uint64_t const signal : packet.dependencySignals) {
       int64_t value = 0;
-      if (signal != 0) std::fprintf(stderr, "%lu:%s%ld ", signal, signals->load(signal, value) ? "" : "error/", value);
+      if (signal != 0)
+        std::fprintf(stderr, "%llu:%s%lld ", static_cast<unsigned long long>(signal), signals->load(signal, value) ? "" : "error/",
+                     static_cast<long long>(value));
     }
     std::fprintf(stderr, "\n");
   }
@@ -487,7 +487,9 @@ PacketResult AqlRuntime::consume(const void *packet, bool cooperative, uint32_t 
     return failPacket(decoded.completionSignal, decodeFailure(status), describe(status));
   }
   if (decoded.type == PacketType::VendorSpecific) {
-    if (trace) std::fprintf(stderr, "Gemstone observed AQL PM4-IB synchronisation packet completion=%lu\n", decoded.completionSignal);
+    if (trace)
+      std::fprintf(stderr, "Gemstone observed AQL PM4-IB synchronisation packet completion=%llu\n",
+                   static_cast<unsigned long long>(decoded.completionSignal));
     if (decoded.completionSignal != 0 && !signals->complete(decoded.completionSignal)) return PacketResult::Fatal;
     return PacketResult::Accepted;
   }

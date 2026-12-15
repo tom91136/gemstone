@@ -18,9 +18,6 @@
 #include <utility>
 #include <vector>
 
-#include <dlfcn.h>
-#include <unistd.h>
-
 #include <catch2/catch_test_macros.hpp>
 #include <hip/hip_ext.h>
 #include <hip/hip_runtime_api.h>
@@ -29,6 +26,7 @@
 #include <gemstone/child_test.hpp>
 #include <gemstone/hsa/device_model.hpp>
 #include <gemstone/hsa/target.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/test_support.hpp>
 
 #include "../../generated/rpc/gemstone_execution_rpc.hpp"
@@ -47,7 +45,10 @@ void *const LaunchParamEnd = std::bit_cast<void *>(uintptr_t{0x03});
 
 TEST_CASE("HIP legacy device properties symbol", "[hip]") {
   using LegacyProperties = hipError_t (*)(void *, int);
-  const auto query = reinterpret_cast<LegacyProperties>(dlsym(RTLD_DEFAULT, "hipGetDeviceProperties"));
+  const auto library =
+      gemstone::platform::openLibrary(gemstone::platform::libraryPath(reinterpret_cast<void *>(&hipGetDevicePropertiesR0600)));
+  REQUIRE((library != gemstone::platform::InvalidLibrary));
+  const auto query = reinterpret_cast<LegacyProperties>(gemstone::platform::librarySymbol(library, "hipGetDeviceProperties"));
   REQUIRE((query != nullptr));
   const gemstone_test::Environment target(gemstone::environment::TargetArch, "gfx1036");
   std::array<unsigned char, 792> properties{};
@@ -1338,7 +1339,9 @@ TEST_CASE("HIP module loads a code object from a file", "[hip]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
   const auto image = gemstone::hsa::test::codeObjectFixture(1, true, true);
-  const auto path = (std::filesystem::temp_directory_path() / ("gemstone_hip_module_" + std::to_string(getpid()) + ".co")).string();
+  const auto path =
+      (std::filesystem::temp_directory_path() / ("gemstone_hip_module_" + std::to_string(gemstone::platform::processId()) + ".co"))
+          .string();
   {
     std::ofstream file(path, std::ios::binary);
     file.write(reinterpret_cast<const char *>(image.data()), static_cast<std::streamsize>(image.size()));

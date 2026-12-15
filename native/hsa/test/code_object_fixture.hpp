@@ -92,7 +92,10 @@ inline std::vector<uint8_t> codeObjectFixture(uint32_t metadataNoteCount = 1, bo
   std::vector<uint8_t> image(sectionOffset + (2 * sizeof(Elf64_Shdr)));
 
   Elf64_Ehdr header{};
-  std::memcpy(header.e_ident, ELFMAG, SELFMAG);
+  header.e_ident[EI_MAG0] = ELFMAG0;
+  header.e_ident[EI_MAG1] = ELFMAG1;
+  header.e_ident[EI_MAG2] = ELFMAG2;
+  header.e_ident[EI_MAG3] = ELFMAG3;
   header.e_ident[EI_CLASS] = ELFCLASS64;
   header.e_ident[EI_DATA] = ELFDATA2LSB;
   header.e_ident[EI_VERSION] = EV_CURRENT;
@@ -133,7 +136,10 @@ inline std::vector<uint8_t> variableObjectFixture() {
   constexpr size_t dataOffset = symbolsOffset + (6 * sizeof(Elf64_Sym));
   std::vector<uint8_t> bytes(dataOffset + 16, 0);
   Elf64_Ehdr header{};
-  std::memcpy(header.e_ident, ELFMAG, SELFMAG);
+  header.e_ident[EI_MAG0] = ELFMAG0;
+  header.e_ident[EI_MAG1] = ELFMAG1;
+  header.e_ident[EI_MAG2] = ELFMAG2;
+  header.e_ident[EI_MAG3] = ELFMAG3;
   header.e_ident[EI_CLASS] = ELFCLASS64;
   header.e_ident[EI_DATA] = ELFDATA2LSB;
   header.e_ident[EI_VERSION] = EV_CURRENT;
@@ -185,7 +191,6 @@ inline std::vector<uint8_t> variableObjectFixture() {
   symbols[4].st_shndx = 4;
   symbols[4].st_value = 0x2020;
   symbols[4].st_size = 0;
-  symbols[5].st_shndx = SHN_UNDEF;
   std::memcpy(bytes.data() + symbolsOffset, symbols, sizeof(symbols));
   for (uint8_t index = 0; index < 16; ++index)
     bytes[dataOffset + index] = index + 1;
