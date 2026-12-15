@@ -1,3 +1,4 @@
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -571,4 +572,353 @@ TEST_CASE("HIP legacy instantiate forwards to graph instantiation", "[hip][graph
   REQUIRE((hipGraphDestroy(graph) == hipSuccess));
   REQUIRE((hipStreamDestroy(stream) == hipSuccess));
   REQUIRE((hipFree(target) == hipSuccess));
+}
+
+TEST_CASE("HIP graph memory nodes allocate a fixed address that the graph frees", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 4096;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  REQUIRE((params.dptr != nullptr));
+  hipMemAllocNodeParams readback{};
+  REQUIRE((hipGraphMemAllocNodeGetParams(allocNode, &readback) == hipSuccess));
+  CHECK((readback.dptr == params.dptr));
+  CHECK((readback.bytesize == 4096));
+  hipGraphNode_t freeNode = nullptr;
+  REQUIRE((hipGraphAddMemFreeNode(&freeNode, graph, &allocNode, 1, params.dptr) == hipSuccess));
+  void *freed = nullptr;
+  REQUIRE((hipGraphMemFreeNodeGetParams(freeNode, &freed) == hipSuccess));
+  CHECK((freed == params.dptr));
+  CHECK((hipGraphMemFreeNodeGetParams(allocNode, &freed) == hipErrorInvalidValue));
+  CHECK((hipGraphMemAllocNodeGetParams(freeNode, &readback) == hipErrorInvalidValue));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("HIP graph memory nodes reject a second free and block cloning", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 4096;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  hipGraphNode_t freeNode = nullptr;
+  REQUIRE((hipGraphAddMemFreeNode(&freeNode, graph, &allocNode, 1, params.dptr) == hipSuccess));
+  CHECK((hipGraphAddMemFreeNode(&freeNode, graph, nullptr, 0, params.dptr) == hipErrorInvalidValue));
+  hipGraph_t clone = nullptr;
+  CHECK((hipGraphClone(&clone, graph) == hipErrorNotSupported));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+}
+
+TEST_CASE("HIP graph memory attributes count allocations and reset high watermarks", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  unsigned long long currentBefore = 0;
+  unsigned long long reservedBefore = 0;
+  unsigned long long highBefore = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemCurrent, &currentBefore) == hipSuccess));
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrReservedMemCurrent, &reservedBefore) == hipSuccess));
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &highBefore) == hipSuccess));
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 1 << 20;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  unsigned long long currentAfterAdd = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemCurrent, &currentAfterAdd) == hipSuccess));
+  CHECK((currentAfterAdd == currentBefore));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  uint64_t currentAfterLaunch = 0;
+  uint64_t reservedAfterLaunch = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemCurrent, &currentAfterLaunch) == hipSuccess));
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrReservedMemCurrent, &reservedAfterLaunch) == hipSuccess));
+  CHECK((currentAfterLaunch == currentBefore + params.bytesize));
+  CHECK((reservedAfterLaunch == reservedBefore + params.bytesize));
+  uint64_t highAfterAdd = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &highAfterAdd) == hipSuccess));
+  CHECK((highAfterAdd >= currentAfterLaunch));
+  unsigned long long zero = 0;
+  REQUIRE((hipDeviceSetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &zero) == hipSuccess));
+  unsigned long long nonzero = 1;
+  CHECK((hipDeviceSetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &nonzero) == hipErrorInvalidValue));
+  CHECK((hipDeviceSetGraphMemAttribute(0, hipGraphMemAttrUsedMemCurrent, &zero) == hipErrorInvalidValue));
+  CHECK((hipDeviceSetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, nullptr) == hipErrorInvalidValue));
+  CHECK((hipDeviceSetGraphMemAttribute(-1, hipGraphMemAttrUsedMemHigh, &zero) == hipErrorInvalidDevice));
+  CHECK((hipDeviceGraphMemTrim(-1) == hipErrorInvalidDevice));
+  REQUIRE((hipDeviceGraphMemTrim(0) == hipSuccess));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  unsigned long long currentAfterDestroy = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemCurrent, &currentAfterDestroy) == hipSuccess));
+  CHECK((currentAfterDestroy == currentBefore + params.bytesize));
+  REQUIRE((hipFree(params.dptr) == hipSuccess));
+  unsigned long long currentAfterFree = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemCurrent, &currentAfterFree) == hipSuccess));
+  CHECK((currentAfterFree == currentBefore));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("a HIP graph allocation cannot launch after hipFree", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 4096;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipFree(params.dptr) == hipSuccess));
+  CHECK((hipGraphLaunch(exec, stream) == hipErrorInvalidValue));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("destroying a HIP graph leaves its exec launchable", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 4096;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  hipMemsetParams setParams{};
+  setParams.dst = params.dptr;
+  setParams.elementSize = 1;
+  setParams.width = 16;
+  setParams.height = 1;
+  setParams.value = 0x11;
+  hipGraphNode_t setNode = nullptr;
+  REQUIRE((hipGraphAddMemsetNode(&setNode, graph, &allocNode, 1, &setParams) == hipSuccess));
+  hipGraphNode_t freeNode = nullptr;
+  REQUIRE((hipGraphAddMemFreeNode(&freeNode, graph, &setNode, 1, params.dptr) == hipSuccess));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  for (int launch = 0; launch < 2; ++launch) {
+    REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+    REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  }
+  uint64_t current = 1;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemCurrent, &current) == hipSuccess));
+  CHECK((current == 0));
+  uint64_t high = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &high) == hipSuccess));
+  CHECK((high >= 4096));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("two HIP launches without a wait are refused", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 4096;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  CHECK((hipGraphLaunch(exec, stream) == hipErrorInvalidValue));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipFree(params.dptr) == hipSuccess));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("HIP high watermarks reset separately", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 1 << 20;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  uint64_t zero = 0;
+  REQUIRE((hipDeviceSetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &zero) == hipSuccess));
+  uint64_t usedHigh = 1;
+  uint64_t reservedHigh = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &usedHigh) == hipSuccess));
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrReservedMemHigh, &reservedHigh) == hipSuccess));
+  CHECK((usedHigh == 0));
+  CHECK((reservedHigh >= params.bytesize));
+  REQUIRE((hipDeviceSetGraphMemAttribute(0, hipGraphMemAttrReservedMemHigh, &zero) == hipSuccess));
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrReservedMemHigh, &reservedHigh) == hipSuccess));
+  CHECK((reservedHigh == 0));
+  REQUIRE((hipFree(params.dptr) == hipSuccess));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("a HIP trim does not release graph memory a launch can use", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 4096;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  hipMemsetParams setParams{};
+  setParams.dst = params.dptr;
+  setParams.elementSize = 1;
+  setParams.width = 64;
+  setParams.height = 1;
+  setParams.value = 0xab;
+  hipGraphNode_t setNode = nullptr;
+  REQUIRE((hipGraphAddMemsetNode(&setNode, graph, &allocNode, 1, &setParams) == hipSuccess));
+  std::array<uint8_t, 64> readback{};
+  hipGraphNode_t copyNode = nullptr;
+  REQUIRE((hipGraphAddMemcpyNode1D(&copyNode, graph, &setNode, 1, readback.data(), params.dptr, readback.size(), hipMemcpyDeviceToHost)
+           == hipSuccess));
+  hipGraphNode_t freeNode = nullptr;
+  REQUIRE((hipGraphAddMemFreeNode(&freeNode, graph, &copyNode, 1, params.dptr) == hipSuccess));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  CHECK((readback[0] == 0xab));
+  REQUIRE((hipDeviceGraphMemTrim(0) == hipSuccess));
+  readback.fill(0);
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  CHECK((readback[0] == 0xab));
+  uint64_t high = 0;
+  REQUIRE((hipDeviceGetGraphMemAttribute(0, hipGraphMemAttrUsedMemHigh, &high) == hipSuccess));
+  CHECK((high >= params.bytesize));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("a HIP trim before the first launch keeps graph memory", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+  hipMemAllocNodeParams params{};
+  params.poolProps.allocType = hipMemAllocationTypePinned;
+  params.poolProps.location.type = hipMemLocationTypeDevice;
+  params.poolProps.location.id = 0;
+  params.bytesize = 4096;
+  hipGraphNode_t allocNode = nullptr;
+  REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+  hipMemsetParams setParams{};
+  setParams.dst = params.dptr;
+  setParams.elementSize = 1;
+  setParams.width = 64;
+  setParams.height = 1;
+  setParams.value = 0xcd;
+  hipGraphNode_t setNode = nullptr;
+  REQUIRE((hipGraphAddMemsetNode(&setNode, graph, &allocNode, 1, &setParams) == hipSuccess));
+  std::array<uint8_t, 64> readback{};
+  hipGraphNode_t copyNode = nullptr;
+  REQUIRE((hipGraphAddMemcpyNode1D(&copyNode, graph, &setNode, 1, readback.data(), params.dptr, readback.size(), hipMemcpyDeviceToHost)
+           == hipSuccess));
+  hipGraphNode_t freeNode = nullptr;
+  REQUIRE((hipGraphAddMemFreeNode(&freeNode, graph, &copyNode, 1, params.dptr) == hipSuccess));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  REQUIRE((hipDeviceGraphMemTrim(0) == hipSuccess));
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  CHECK((readback[0] == 0xcd));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("a captured HIP graph stays reachable after its exec is destroyed", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreateWithFlags(&stream, hipStreamNonBlocking) == hipSuccess));
+  REQUIRE((hipStreamBeginCapture(stream, hipStreamCaptureModeGlobal) == hipSuccess));
+  void *pointer = nullptr;
+  REQUIRE((hipMallocAsync(&pointer, 4096, stream) == hipSuccess));
+  REQUIRE((hipFreeAsync(pointer, stream) == hipSuccess));
+  hipGraph_t graph = nullptr;
+  REQUIRE((hipStreamEndCapture(stream, &graph) == hipSuccess));
+  hipGraphExec_t exec = nullptr;
+  REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+  REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+  REQUIRE((hipDeviceGraphMemTrim(0) == hipSuccess));
+  hipGraphExec_t second = nullptr;
+  REQUIRE((hipGraphInstantiate(&second, graph, nullptr, nullptr, 0) == hipSuccess));
+  REQUIRE((hipGraphLaunch(second, stream) == hipSuccess));
+  REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+  REQUIRE((hipGraphExecDestroy(second) == hipSuccess));
+  REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
 }

@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <any>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -19,6 +20,7 @@
 #include <mutex>
 #include <new>
 #include <optional>
+#include <set>
 #include <source_location>
 #include <string>
 #include <string_view>
@@ -325,6 +327,7 @@ struct MemoryPool {
   bool eventDependencies = true;
   bool opportunistic = true;
   bool internalDependencies = true;
+  std::map<int, hipMemAccessFlags> access;
 };
 
 struct State {
@@ -341,6 +344,8 @@ struct State {
   std::unordered_map<hipStream_t, int> streamDevices;
   std::unordered_map<hipStream_t, int> streamPriorities;
   std::unordered_map<hipStream_t, unsigned int> streamFlags;
+  std::unordered_map<hipStream_t, hipLaunchAttributeValue> streamAttributes;
+  hipLaunchAttributeValue defaultStreamAttributes{};
   std::unordered_map<void **, std::shared_ptr<Module>> modules;
   std::vector<std::weak_ptr<Module>> driverModules;
   std::unordered_map<const void *, FunctionBinding> kernels;
@@ -1824,6 +1829,44 @@ extern "C" hipError_t hipMemPoolTrimTo(hipMemPool_t pool, size_t minBytesToKeep)
   return remember(hipSuccess);
 }
 
+extern "C" hipError_t hipMemPoolGetAccess(hipMemAccessFlags *flags, hipMemPool_t pool, hipMemLocation *location) {
+  if (!flags || !pool || !location) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  const auto *found = memoryPool(runtime, pool);
+  if (!found) return remember(hipErrorInvalidValue);
+  if (location->type != hipMemLocationTypeDevice || !validDevice(location->id)) return remember(hipErrorInvalidValue);
+  if (const auto entry = found->access.find(location->id); entry != found->access.end()) {
+    *flags = entry->second;
+    return remember(hipSuccess);
+  }
+  *flags = location->id == found->device ? hipMemAccessFlagsProtReadWrite : hipMemAccessFlagsProtNone;
+  return remember(hipSuccess);
+}
+
+extern "C" hipError_t hipMemPoolSetAccess(hipMemPool_t pool, const hipMemAccessDesc *descList, size_t count) {
+  if (!pool || !descList || count == 0) return remember(hipErrorInvalidValue);
+  if (!ensureInitialised()) return remember(hipErrorNoDevice);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  auto *found = memoryPool(runtime, pool);
+  if (!found) return remember(hipErrorInvalidValue);
+  for (size_t index = 0; index < count; ++index) {
+    if (descList[index].flags != hipMemAccessFlagsProtNone && descList[index].flags != hipMemAccessFlagsProtRead
+        && descList[index].flags != hipMemAccessFlagsProtReadWrite)
+      return remember(hipErrorInvalidValue);
+    if (descList[index].location.type != hipMemLocationTypeDevice || !validDevice(descList[index].location.id))
+      return remember(hipErrorInvalidValue);
+    if (descList[index].location.id != found->device) return remember(hipErrorNotSupported);
+  }
+  for (size_t index = 0; index < count; ++index) {
+    if (descList[index].flags == hipMemAccessFlagsProtNone) return remember(hipErrorInvalidDevice);
+    if (descList[index].flags == hipMemAccessFlagsProtReadWrite) found->access[descList[index].location.id] = descList[index].flags;
+  }
+  return remember(hipSuccess);
+}
+
 extern "C" hipError_t hipDeviceGetAttribute(int *value, hipDeviceAttribute_t attribute, int device) {
   if (!environmentAccepted()) return remember(hipErrorNotInitialized);
   if (!value || !validDevice(device)) return remember(hipErrorInvalidValue);
@@ -2056,8 +2099,13 @@ extern "C" hipError_t hipExtMallocWithFlags(void **pointer, size_t sizeBytes, un
   }
 }
 
+namespace {
+std::optional<hipError_t> hipGraphMemoryFree(void *pointer);
+}
+
 extern "C" hipError_t hipFree(void *pointer) {
   if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
+  if (const auto graph = hipGraphMemoryFree(pointer)) return remember(*graph);
   return releaseDeviceMemory(pointer);
 }
 
@@ -2707,6 +2755,7 @@ extern "C" hipError_t hipStreamDestroy(hipStream_t stream) {
     state().streamDevices.erase(stream);
     state().streamPriorities.erase(stream);
     state().streamFlags.erase(stream);
+    state().streamAttributes.erase(stream);
   }
   return remember(hipSuccess);
 }
@@ -2763,6 +2812,47 @@ extern "C" hipError_t hipStreamGetFlags(hipStream_t stream, unsigned int *flags)
 }
 extern "C" int hipGetStreamDeviceId(hipStream_t stream) { return stream && !sentinelStream(stream) ? streamDevice(stream) : currentDevice; }
 
+extern "C" hipError_t hipStreamGetAttribute(hipStream_t stream, hipStreamAttrID attr, hipStreamAttrValue *valueOut) {
+  if (!valueOut) return remember(hipErrorInvalidValue);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  if (stream && !sentinelStream(stream) && !validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+  const auto found = stream && !sentinelStream(stream) ? runtime.streamAttributes.find(stream) : runtime.streamAttributes.end();
+  const auto &attributes = found == runtime.streamAttributes.end() ? runtime.defaultStreamAttributes : found->second;
+  switch (attr) {
+    case hipLaunchAttributeSynchronizationPolicy: valueOut->syncPolicy = attributes.syncPolicy; return remember(hipSuccess);
+    case hipLaunchAttributeAccessPolicyWindow: valueOut->accessPolicyWindow = attributes.accessPolicyWindow; return remember(hipSuccess);
+    case hipLaunchAttributePriority: valueOut->priority = attributes.priority; return remember(hipSuccess);
+    default: return remember(hipErrorInvalidValue);
+  }
+}
+
+extern "C" hipError_t hipStreamSetAttribute(hipStream_t stream, hipStreamAttrID attr, const hipStreamAttrValue *value) {
+  if (!value) return remember(hipErrorInvalidValue);
+  auto &runtime = state();
+  std::scoped_lock const guard(runtime.lock);
+  if (stream && !sentinelStream(stream) && !validStream(stream)) return remember(hipErrorInvalidResourceHandle);
+  if (attr != hipLaunchAttributeSynchronizationPolicy && attr != hipLaunchAttributeAccessPolicyWindow && attr != hipLaunchAttributePriority)
+    return remember(hipErrorInvalidValue);
+  auto &attributes = stream && !sentinelStream(stream) ? runtime.streamAttributes[stream] : runtime.defaultStreamAttributes;
+  switch (attr) {
+    case hipLaunchAttributeSynchronizationPolicy:
+      if (value->syncPolicy != hipSyncPolicyAuto && value->syncPolicy != hipSyncPolicySpin && value->syncPolicy != hipSyncPolicyYield
+          && value->syncPolicy != hipSyncPolicyBlockingSync)
+        return remember(hipErrorInvalidValue);
+      attributes.syncPolicy = value->syncPolicy;
+      return remember(hipSuccess);
+    case hipLaunchAttributeAccessPolicyWindow: {
+      const auto &window = value->accessPolicyWindow;
+      if (window.hitRatio < 0.0F || window.hitRatio > 1.0F) return remember(hipErrorInvalidValue);
+      attributes.accessPolicyWindow = window;
+      return remember(hipSuccess);
+    }
+    case hipLaunchAttributePriority: attributes.priority = value->priority; return remember(hipSuccess);
+    default: return remember(hipErrorInvalidValue);
+  }
+}
+
 namespace {
 
 using gemstone::graph::Kind;
@@ -2773,8 +2863,8 @@ gemstone::graph::Graph *graphOf(hipGraph_t graph) { return reinterpret_cast<gems
 gemstone::graph::Exec *execOf(hipGraphExec_t exec) { return reinterpret_cast<gemstone::graph::Exec *>(exec); }
 
 hipError_t addNode(hipGraph_t graph, hipGraphNode_t *node, Kind kind, const hipGraphNode_t *dependencies, size_t count,
-                   gemstone::graph::Work work) {
-  return graphResult(gemstone::graph::add(graphOf(graph), node, kind, dependencies, count, std::move(work)));
+                   gemstone::graph::Work work, std::any parameters = {}) {
+  return graphResult(gemstone::graph::add(graphOf(graph), node, kind, dependencies, count, std::move(work), std::move(parameters)));
 }
 
 hipError_t recordKernel(const hipKernelNodeParams &params, gemstone::graph::Work &work) {
@@ -2822,6 +2912,135 @@ hipError_t captureInfo(hipStream_t stream, hipStreamCaptureStatus *status, unsig
   return hipSuccess;
 }
 
+struct HipGraphAllocation {
+  void *pointer{};
+  size_t bytesize{};
+  int device{};
+  hipGraph_t graph{};
+  hipGraphNode_t node{};
+  bool live{};
+  bool pendingLive{};
+  bool hasFreeNode{};
+  bool released{};
+  bool cached{};
+  hipMemPoolProps poolProps{};
+  std::vector<hipMemAccessDesc> accessDescs;
+};
+
+struct HipMemAllocNodeParameters {
+  void *pointer{};
+  size_t bytesize{};
+  hipMemPoolProps poolProps{};
+  std::vector<hipMemAccessDesc> accessDescs;
+  std::shared_ptr<HipGraphAllocation> allocation;
+};
+
+struct HipMemFreeNodeParameters {
+  void *pointer{};
+  std::shared_ptr<HipGraphAllocation> allocation;
+};
+
+struct HipGraphAccounting {
+  uint64_t usedCurrent{};
+  uint64_t usedHigh{};
+  uint64_t reservedHigh{};
+  uint64_t deferredCurrent{};
+};
+
+std::mutex hipGraphMemoryMutex;
+std::map<void *, std::shared_ptr<HipGraphAllocation>> hipGraphMemoryAllocations;
+std::map<hipGraphExec_t, bool> hipGraphExecAutoFree;
+std::set<hipGraph_t> hipGraphHandles;
+std::array<HipGraphAccounting, gemstone::MaximumDeviceCount> hipGraphAccounting;
+
+HipGraphAccounting &hipGraphAccount(int device) {
+  return hipGraphAccounting[static_cast<size_t>(std::clamp(device, 0, static_cast<int>(gemstone::MaximumDeviceCount) - 1))];
+}
+
+void hipRegisterGraph(hipGraph_t graph) {
+  std::scoped_lock const guard{hipGraphMemoryMutex};
+  hipGraphHandles.insert(graph);
+}
+
+std::set<const HipGraphAllocation *> hipGraphReachable() {
+  std::set<const HipGraphAllocation *> reachable;
+  for (auto *const graph : hipGraphHandles)
+    for (const auto &node : graphOf(graph)->nodes) {
+      const auto *parameters = std::any_cast<std::shared_ptr<HipMemAllocNodeParameters>>(&node->parameters);
+      if (parameters && *parameters && (*parameters)->allocation) reachable.insert((*parameters)->allocation.get());
+    }
+  for (const auto &[exec, autoFree] : hipGraphExecAutoFree)
+    for (const auto &step : execOf(exec)->steps) {
+      const auto *parameters = std::any_cast<std::shared_ptr<HipMemAllocNodeParameters>>(&step.parameters);
+      if (parameters && *parameters && (*parameters)->allocation) reachable.insert((*parameters)->allocation.get());
+    }
+  return reachable;
+}
+
+void hipGraphReleaseUnreachable() {
+  std::vector<std::shared_ptr<HipGraphAllocation>> releasable;
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    const auto reachable = hipGraphReachable();
+    for (auto &[pointer, allocation] : hipGraphMemoryAllocations)
+      if (allocation->cached && !allocation->live && !allocation->released && !reachable.contains(allocation.get()))
+        releasable.push_back(allocation);
+  }
+  for (const auto &allocation : releasable) {
+    (void)releaseDeviceMemory(allocation->pointer);
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    allocation->released = true;
+    if (const auto found = hipGraphMemoryAllocations.find(allocation->pointer);
+        found != hipGraphMemoryAllocations.end() && found->second == allocation)
+      hipGraphMemoryAllocations.erase(found);
+  }
+}
+
+hipError_t hipGraphMemoryAllocateStep(const std::shared_ptr<HipGraphAllocation> &allocation) {
+  std::scoped_lock const guard{hipGraphMemoryMutex};
+  if (allocation->live) return hipErrorInvalidValue;
+  allocation->live = true;
+  allocation->cached = false;
+  auto &account = hipGraphAccount(allocation->device);
+  account.usedCurrent += allocation->bytesize;
+  account.usedHigh = std::max(account.usedHigh, account.usedCurrent);
+  account.reservedHigh = std::max(account.reservedHigh, account.usedCurrent + account.deferredCurrent);
+  return hipSuccess;
+}
+
+hipError_t hipGraphMemoryFreeStep(const std::shared_ptr<HipGraphAllocation> &allocation) {
+  std::scoped_lock const guard{hipGraphMemoryMutex};
+  if (allocation->live) hipGraphAccount(allocation->device).usedCurrent -= allocation->bytesize;
+  allocation->live = false;
+  allocation->pendingLive = false;
+  allocation->cached = true;
+  return hipSuccess;
+}
+
+std::optional<hipError_t> hipGraphMemoryFree(void *pointer) {
+  std::shared_ptr<HipGraphAllocation> allocation;
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    const auto found = hipGraphMemoryAllocations.find(pointer);
+    if (found == hipGraphMemoryAllocations.end()) return std::nullopt;
+    if (found->second->hasFreeNode) return hipErrorInvalidValue;
+    allocation = found->second;
+    auto &account = hipGraphAccount(allocation->device);
+    if (allocation->live) account.usedCurrent -= allocation->bytesize;
+    allocation->live = false;
+    allocation->pendingLive = false;
+    account.deferredCurrent += allocation->bytesize;
+    account.reservedHigh = std::max(account.reservedHigh, account.usedCurrent + account.deferredCurrent);
+  }
+  const auto status = releaseDeviceMemory(pointer);
+  if (status != hipSuccess) return status;
+  std::scoped_lock const guard{hipGraphMemoryMutex};
+  allocation->released = true;
+  if (const auto found = hipGraphMemoryAllocations.find(pointer); found != hipGraphMemoryAllocations.end() && found->second == allocation)
+    hipGraphMemoryAllocations.erase(found);
+  return hipSuccess;
+}
+
 } // namespace
 
 extern "C" hipError_t hipStreamBeginCapture(hipStream_t stream, hipStreamCaptureMode mode) {
@@ -2836,6 +3055,7 @@ extern "C" hipError_t hipStreamEndCapture(hipStream_t stream, hipGraph_t *graph)
   gemstone::graph::Graph *captured = nullptr;
   if (const auto outcome = captures.end(stream, captured); outcome != Outcome::Ok) return remember(graphResult(outcome));
   *graph = reinterpret_cast<hipGraph_t>(captured);
+  hipRegisterGraph(*graph);
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipStreamIsCapturing(hipStream_t stream, hipStreamCaptureStatus *status) {
@@ -2865,15 +3085,24 @@ extern "C" hipError_t hipLaunchHostFunc(hipStream_t stream, hipHostFn_t fn, void
 extern "C" hipError_t hipGraphCreate(hipGraph_t *graph, unsigned int flags) {
   if (!graph || flags != 0) return remember(hipErrorInvalidValue);
   *graph = reinterpret_cast<hipGraph_t>(std::make_unique<gemstone::graph::Graph>().release());
+  hipRegisterGraph(*graph);
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipGraphDestroy(hipGraph_t graph) {
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    hipGraphHandles.erase(graph);
+  }
   delete graphOf(graph);
+  hipGraphReleaseUnreachable();
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipGraphClone(hipGraph_t *clone, hipGraph_t original) {
   if (!clone || !original) return remember(hipErrorInvalidValue);
+  for (const auto &node : graphOf(original)->nodes)
+    if (node->kind == Kind::MemAlloc || node->kind == Kind::MemFree) return remember(hipErrorNotSupported);
   *clone = reinterpret_cast<hipGraph_t>(std::make_unique<gemstone::graph::Graph>(graphOf(original)->clone()).release());
+  hipRegisterGraph(*clone);
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipGraphAddKernelNode(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count,
@@ -2915,6 +3144,132 @@ extern "C" hipError_t hipGraphAddHostNode(hipGraphNode_t *node, hipGraph_t graph
 extern "C" hipError_t hipGraphAddEmptyNode(hipGraphNode_t *node, hipGraph_t graph, const hipGraphNode_t *dependencies, size_t count) {
   return remember(addNode(graph, node, Kind::Empty, dependencies, count, [] { return hipSuccess; }));
 }
+extern "C" hipError_t hipGraphAddMemAllocNode(hipGraphNode_t *pGraphNode, hipGraph_t graph, const hipGraphNode_t *pDependencies,
+                                              size_t numDependencies, hipMemAllocNodeParams *pNodeParams) {
+  if (!pGraphNode || !graph || !pNodeParams) return remember(hipErrorInvalidValue);
+  if (numDependencies && !pDependencies) return remember(hipErrorInvalidValue);
+  if (pNodeParams->poolProps.allocType != hipMemAllocationTypePinned) return remember(hipErrorInvalidValue);
+  if (pNodeParams->poolProps.location.type != hipMemLocationTypeDevice || !validDevice(pNodeParams->poolProps.location.id))
+    return remember(hipErrorInvalidValue);
+  if (pNodeParams->bytesize == 0) return remember(hipErrorInvalidValue);
+  const auto parameters = std::make_shared<HipMemAllocNodeParameters>();
+  parameters->bytesize = pNodeParams->bytesize;
+  parameters->poolProps = pNodeParams->poolProps;
+  if (pNodeParams->accessDescCount && pNodeParams->accessDescs)
+    parameters->accessDescs.assign(pNodeParams->accessDescs, pNodeParams->accessDescs + pNodeParams->accessDescCount);
+  const auto allocation = std::make_shared<HipGraphAllocation>();
+  allocation->bytesize = pNodeParams->bytesize;
+  allocation->device = pNodeParams->poolProps.location.id;
+  allocation->graph = graph;
+  allocation->poolProps = pNodeParams->poolProps;
+  allocation->accessDescs = parameters->accessDescs;
+  if (const auto status = allocateDeviceMemory(&allocation->pointer, allocation->bytesize, allocation->device, nullptr);
+      status != hipSuccess)
+    return remember(status);
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    hipGraphMemoryAllocations[allocation->pointer] = allocation;
+  }
+  parameters->allocation = allocation;
+  parameters->pointer = allocation->pointer;
+  const auto work = [allocation] { return hipGraphMemoryAllocateStep(allocation); };
+  if (const auto status = addNode(graph, pGraphNode, Kind::MemAlloc, pDependencies, numDependencies, work, parameters);
+      status != hipSuccess) {
+    {
+      std::scoped_lock const guard{hipGraphMemoryMutex};
+      if (const auto found = hipGraphMemoryAllocations.find(allocation->pointer);
+          found != hipGraphMemoryAllocations.end() && found->second == allocation)
+        hipGraphMemoryAllocations.erase(found);
+    }
+    (void)releaseDeviceMemory(allocation->pointer);
+    return remember(status);
+  }
+  allocation->node = *pGraphNode;
+  pNodeParams->dptr = allocation->pointer;
+  return remember(hipSuccess);
+}
+extern "C" hipError_t hipGraphMemAllocNodeGetParams(hipGraphNode_t node, hipMemAllocNodeParams *pNodeParams) {
+  if (!node || !pNodeParams) return remember(hipErrorInvalidValue);
+  const auto *target = reinterpret_cast<gemstone::graph::Node *>(node);
+  if (target->kind != Kind::MemAlloc) return remember(hipErrorInvalidValue);
+  const auto *kept = std::any_cast<std::shared_ptr<HipMemAllocNodeParameters>>(&target->parameters);
+  if (!kept || !*kept) return remember(hipErrorInvalidValue);
+  *pNodeParams = {};
+  pNodeParams->bytesize = (*kept)->bytesize;
+  pNodeParams->dptr = (*kept)->pointer;
+  pNodeParams->poolProps = (*kept)->poolProps;
+  pNodeParams->accessDescs = (*kept)->accessDescs.data();
+  pNodeParams->accessDescCount = (*kept)->accessDescs.size();
+  return remember(hipSuccess);
+}
+extern "C" hipError_t hipGraphAddMemFreeNode(hipGraphNode_t *pGraphNode, hipGraph_t graph, const hipGraphNode_t *pDependencies,
+                                             size_t numDependencies, void *devPtr) {
+  if (!pGraphNode || !graph) return remember(hipErrorInvalidValue);
+  if (numDependencies && !pDependencies) return remember(hipErrorInvalidValue);
+  std::shared_ptr<HipGraphAllocation> allocation;
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    const auto found = hipGraphMemoryAllocations.find(devPtr);
+    if (found == hipGraphMemoryAllocations.end()) return remember(hipErrorInvalidValue);
+    allocation = found->second;
+    if (allocation->hasFreeNode || allocation->released) return remember(hipErrorInvalidValue);
+  }
+  const auto parameters = std::make_shared<HipMemFreeNodeParameters>();
+  parameters->pointer = devPtr;
+  parameters->allocation = allocation;
+  const auto work = [allocation] { return hipGraphMemoryFreeStep(allocation); };
+  if (const auto status = addNode(graph, pGraphNode, Kind::MemFree, pDependencies, numDependencies, work, parameters); status != hipSuccess)
+    return remember(status);
+  std::scoped_lock const guard{hipGraphMemoryMutex};
+  allocation->hasFreeNode = true;
+  return remember(hipSuccess);
+}
+extern "C" hipError_t hipGraphMemFreeNodeGetParams(hipGraphNode_t node, void *devPtr) {
+  if (!node || !devPtr) return remember(hipErrorInvalidValue);
+  const auto *target = reinterpret_cast<gemstone::graph::Node *>(node);
+  if (target->kind != Kind::MemFree) return remember(hipErrorInvalidValue);
+  const auto *kept = std::any_cast<std::shared_ptr<HipMemFreeNodeParameters>>(&target->parameters);
+  if (!kept || !*kept) return remember(hipErrorInvalidValue);
+  *static_cast<void **>(devPtr) = (*kept)->pointer;
+  return remember(hipSuccess);
+}
+extern "C" hipError_t hipDeviceGetGraphMemAttribute(int device, hipGraphMemAttributeType attr, void *value) {
+  if (!value) return remember(hipErrorInvalidValue);
+  if (!validDevice(device)) return remember(hipErrorInvalidDevice);
+  std::scoped_lock const guard{hipGraphMemoryMutex};
+  const auto &account = hipGraphAccount(device);
+  switch (attr) {
+    case hipGraphMemAttrUsedMemCurrent: *static_cast<uint64_t *>(value) = account.usedCurrent; break;
+    case hipGraphMemAttrReservedMemCurrent: *static_cast<uint64_t *>(value) = account.usedCurrent + account.deferredCurrent; break;
+    case hipGraphMemAttrUsedMemHigh: *static_cast<uint64_t *>(value) = account.usedHigh; break;
+    case hipGraphMemAttrReservedMemHigh: *static_cast<uint64_t *>(value) = account.reservedHigh; break;
+    default: return remember(hipErrorInvalidValue);
+  }
+  return remember(hipSuccess);
+}
+extern "C" hipError_t hipDeviceSetGraphMemAttribute(int device, hipGraphMemAttributeType attr, void *value) {
+  if (!value) return remember(hipErrorInvalidValue);
+  if (!validDevice(device)) return remember(hipErrorInvalidDevice);
+  if (*static_cast<uint64_t *>(value) != 0) return remember(hipErrorInvalidValue);
+  std::scoped_lock const guard{hipGraphMemoryMutex};
+  auto &account = hipGraphAccount(device);
+  switch (attr) {
+    case hipGraphMemAttrUsedMemHigh: account.usedHigh = 0; break;
+    case hipGraphMemAttrReservedMemHigh: account.reservedHigh = 0; break;
+    default: return remember(hipErrorInvalidValue);
+  }
+  return remember(hipSuccess);
+}
+extern "C" hipError_t hipDeviceGraphMemTrim(int device) {
+  if (!validDevice(device)) return remember(hipErrorInvalidDevice);
+  if (const auto pending = waitCommands(); pending != hipSuccess) return remember(pending);
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    hipGraphAccount(device).deferredCurrent = 0;
+  }
+  hipGraphReleaseUnreachable();
+  return remember(hipSuccess);
+}
 extern "C" hipError_t hipGraphAddDependencies(hipGraph_t graph, const hipGraphNode_t *from, const hipGraphNode_t *to, size_t count) {
   return remember(graphResult(gemstone::graph::connect(graphOf(graph), from, to, count)));
 }
@@ -2933,6 +3288,10 @@ extern "C" hipError_t hipGraphInstantiateWithFlags(hipGraphExec_t *exec, hipGrap
   if ((flags & ~inert) != 0) return remember(hipErrorNotSupported);
   *exec = reinterpret_cast<hipGraphExec_t>(
       std::make_unique<gemstone::graph::Exec>(gemstone::graph::Exec::instantiate(*graphOf(graph))).release());
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    hipGraphExecAutoFree.emplace(*exec, (flags & hipGraphInstantiateFlagAutoFreeOnLaunch) != 0);
+  }
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipGraphInstantiate(hipGraphExec_t *exec, hipGraph_t graph, hipGraphNode_t *errorNode, char *log, size_t logSize) {
@@ -2946,12 +3305,59 @@ extern "C" hipError_t hipGraphInstantiate(hipGraphExec_t *exec, hipGraph_t graph
 extern "C" hipError_t hipGraphLaunch(hipGraphExec_t exec, hipStream_t stream) {
   if (!exec) return remember(hipErrorInvalidValue);
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  for (const auto &step : execOf(exec)->steps)
+  bool autoFree = false;
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    const auto found = hipGraphExecAutoFree.find(exec);
+    autoFree = found != hipGraphExecAutoFree.end() && found->second;
+  }
+  const auto &steps = execOf(exec)->steps;
+  std::set<void *> freedInExec;
+  for (const auto &step : steps)
+    if (step.kind == Kind::MemFree)
+      if (const auto *parameters = std::any_cast<std::shared_ptr<HipMemFreeNodeParameters>>(&step.parameters); parameters && *parameters)
+        freedInExec.insert((*parameters)->pointer);
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    for (const auto &step : steps) {
+      if (step.kind != Kind::MemAlloc) continue;
+      const auto *parameters = std::any_cast<std::shared_ptr<HipMemAllocNodeParameters>>(&step.parameters);
+      if (!parameters || !*parameters) continue;
+      const auto &allocated = **parameters;
+      if (!allocated.allocation) continue;
+      const bool freed = freedInExec.contains(allocated.pointer);
+      if (!freed && (allocated.allocation->pendingLive || allocated.allocation->released)) return remember(hipErrorInvalidValue);
+      if (!freed) allocated.allocation->pendingLive = true;
+    }
+  }
+  for (const auto &step : steps)
     if (const auto status = enqueueCommand(stream, step.work); status != hipSuccess) return remember(status);
+  if (!autoFree) return remember(hipSuccess);
+  for (const auto &step : steps) {
+    if (step.kind != Kind::MemAlloc) continue;
+    const auto *parameters = std::any_cast<std::shared_ptr<HipMemAllocNodeParameters>>(&step.parameters);
+    if (!parameters || !*parameters) continue;
+    const auto &allocated = **parameters;
+    if (!allocated.allocation) continue;
+    {
+      std::scoped_lock const guard{hipGraphMemoryMutex};
+      if (freedInExec.contains(allocated.pointer)) continue;
+      if (!allocated.allocation->pendingLive) continue;
+      allocated.allocation->pendingLive = false;
+    }
+    const auto allocation = allocated.allocation;
+    if (const auto status = enqueueCommand(stream, [allocation] { return hipGraphMemoryFreeStep(allocation); }); status != hipSuccess)
+      return remember(status);
+  }
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipGraphExecDestroy(hipGraphExec_t exec) {
+  {
+    std::scoped_lock const guard{hipGraphMemoryMutex};
+    hipGraphExecAutoFree.erase(exec);
+  }
   delete execOf(exec);
+  hipGraphReleaseUnreachable();
   return remember(hipSuccess);
 }
 extern "C" hipError_t hipGraphExecKernelNodeSetParams(hipGraphExec_t exec, hipGraphNode_t node, const hipKernelNodeParams *params) {

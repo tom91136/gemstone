@@ -104,6 +104,10 @@ hipError_t gemstone_boundary_hipDeviceGetDefaultMemPool(hipMemPool_t * p0, int p
   try { return hipDeviceGetDefaultMemPool(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipDeviceGetGraphMemAttribute(int p0, hipGraphMemAttributeType p1, void * p2) noexcept {
+  try { return hipDeviceGetGraphMemAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipDeviceGetLimit(size_t * p0, enum hipLimit_t p1) noexcept {
   try { return hipDeviceGetLimit(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
@@ -132,6 +136,10 @@ hipError_t gemstone_boundary_hipDeviceGetUuid(hipUUID * p0, hipDevice_t p1) noex
   try { return hipDeviceGetUuid(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipDeviceGraphMemTrim(int p0) noexcept {
+  try { return hipDeviceGraphMemTrim(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipDevicePrimaryCtxGetState(hipDevice_t p0, unsigned int * p1, int * p2) noexcept {
   try { return hipDevicePrimaryCtxGetState(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
@@ -146,6 +154,10 @@ hipError_t gemstone_boundary_hipDevicePrimaryCtxRetain(hipCtx_t * p0, hipDevice_
 
 hipError_t gemstone_boundary_hipDeviceReset() noexcept {
   try { return hipDeviceReset(); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipDeviceSetGraphMemAttribute(int p0, hipGraphMemAttributeType p1, void * p2) noexcept {
+  try { return hipDeviceSetGraphMemAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipDeviceSetLimit(enum hipLimit_t p0, size_t p1) noexcept {
@@ -320,6 +332,14 @@ hipError_t gemstone_boundary_hipGraphAddKernelNode(hipGraphNode_t * p0, hipGraph
   try { return hipGraphAddKernelNode(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipGraphAddMemAllocNode(hipGraphNode_t * p0, hipGraph_t p1, const hipGraphNode_t * p2, size_t p3, hipMemAllocNodeParams * p4) noexcept {
+  try { return hipGraphAddMemAllocNode(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipGraphAddMemFreeNode(hipGraphNode_t * p0, hipGraph_t p1, const hipGraphNode_t * p2, size_t p3, void * p4) noexcept {
+  try { return hipGraphAddMemFreeNode(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipGraphAddMemcpyNode(hipGraphNode_t * p0, hipGraph_t p1, const hipGraphNode_t * p2, size_t p3, const hipMemcpy3DParms * p4) noexcept {
   try { return hipGraphAddMemcpyNode(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
@@ -374,6 +394,14 @@ hipError_t gemstone_boundary_hipGraphInstantiateWithFlags(hipGraphExec_t * p0, h
 
 hipError_t gemstone_boundary_hipGraphLaunch(hipGraphExec_t p0, hipStream_t p1) noexcept {
   try { return hipGraphLaunch(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipGraphMemAllocNodeGetParams(hipGraphNode_t p0, hipMemAllocNodeParams * p1) noexcept {
+  try { return hipGraphMemAllocNodeGetParams(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipGraphMemFreeNodeGetParams(hipGraphNode_t p0, void * p1) noexcept {
+  try { return hipGraphMemFreeNodeGetParams(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipHostAlloc(void ** p0, size_t p1, unsigned int p2) noexcept {
@@ -508,8 +536,16 @@ hipError_t gemstone_boundary_hipMemPoolDestroy(hipMemPool_t p0) noexcept {
   try { return hipMemPoolDestroy(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipMemPoolGetAccess(hipMemAccessFlags * p0, hipMemPool_t p1, hipMemLocation * p2) noexcept {
+  try { return hipMemPoolGetAccess(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipMemPoolGetAttribute(hipMemPool_t p0, hipMemPoolAttr p1, void * p2) noexcept {
   try { return hipMemPoolGetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipMemPoolSetAccess(hipMemPool_t p0, const hipMemAccessDesc * p1, size_t p2) noexcept {
+  try { return hipMemPoolSetAccess(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipMemPoolSetAttribute(hipMemPool_t p0, hipMemPoolAttr p1, void * p2) noexcept {
@@ -776,6 +812,10 @@ hipError_t gemstone_boundary_hipStreamEndCapture(hipStream_t p0, hipGraph_t * p1
   try { return hipStreamEndCapture(p0, p1); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
+hipError_t gemstone_boundary_hipStreamGetAttribute(hipStream_t p0, hipLaunchAttributeID p1, hipLaunchAttributeValue * p2) noexcept {
+  try { return hipStreamGetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
 hipError_t gemstone_boundary_hipStreamGetCaptureInfo(hipStream_t p0, hipStreamCaptureStatus * p1, unsigned long long * p2) noexcept {
   try { return hipStreamGetCaptureInfo(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
@@ -802,6 +842,10 @@ hipError_t gemstone_boundary_hipStreamIsCapturing(hipStream_t p0, hipStreamCaptu
 
 hipError_t gemstone_boundary_hipStreamQuery(hipStream_t p0) noexcept {
   try { return hipStreamQuery(p0); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
+}
+
+hipError_t gemstone_boundary_hipStreamSetAttribute(hipStream_t p0, hipLaunchAttributeID p1, const hipLaunchAttributeValue * p2) noexcept {
+  try { return hipStreamSetAttribute(p0, p1, p2); } catch (...) { return gemstone::boundary::failure<hipError_t>(hipErrorOutOfMemory, hipErrorUnknown); }
 }
 
 hipError_t gemstone_boundary_hipStreamSynchronize(hipStream_t p0) noexcept {

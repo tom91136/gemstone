@@ -2464,3 +2464,112 @@ TEST_CASE("HIP reports virtual memory management support", "[hip][memory][virtua
   REQUIRE((hipDeviceGetAttribute(&supported, hipDeviceAttributeVirtualMemoryManagementSupported, 0) == hipSuccess));
   CHECK(supported == 1);
 }
+
+TEST_CASE("HIP memory pool access reports read-write on the owning device", "[hip][memory-pool]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipMemPool_t pool = nullptr;
+  hipMemPoolProps props{};
+  props.allocType = hipMemAllocationTypePinned;
+  props.location.type = hipMemLocationTypeDevice;
+  props.location.id = 0;
+  REQUIRE((hipMemPoolCreate(&pool, &props) == hipSuccess));
+  hipMemLocation location{};
+  location.type = hipMemLocationTypeDevice;
+  location.id = 0;
+  hipMemAccessFlags flags = static_cast<hipMemAccessFlags>(42);
+  REQUIRE((hipMemPoolGetAccess(&flags, pool, &location) == hipSuccess));
+  CHECK((flags == hipMemAccessFlagsProtReadWrite));
+  CHECK((hipMemPoolGetAccess(nullptr, pool, &location) == hipErrorInvalidValue));
+  CHECK((hipMemPoolGetAccess(&flags, nullptr, &location) == hipErrorInvalidValue));
+  CHECK((hipMemPoolGetAccess(&flags, pool, nullptr) == hipErrorInvalidValue));
+  hipMemLocation badLocation = location;
+  badLocation.id = 42;
+  CHECK((hipMemPoolGetAccess(&flags, pool, &badLocation) == hipErrorInvalidValue));
+  hipMemAccessDesc descriptor{};
+  descriptor.location = location;
+  descriptor.flags = hipMemAccessFlagsProtRead;
+  REQUIRE((hipMemPoolSetAccess(pool, &descriptor, 1) == hipSuccess));
+  REQUIRE((hipMemPoolGetAccess(&flags, pool, &location) == hipSuccess));
+  CHECK((flags == hipMemAccessFlagsProtReadWrite));
+  descriptor.flags = hipMemAccessFlagsProtNone;
+  CHECK((hipMemPoolSetAccess(pool, &descriptor, 1) == hipErrorInvalidDevice));
+  descriptor.flags = hipMemAccessFlagsProtReadWrite;
+  REQUIRE((hipMemPoolSetAccess(pool, &descriptor, 1) == hipSuccess));
+  CHECK((hipMemPoolSetAccess(pool, nullptr, 0) == hipErrorInvalidValue));
+  CHECK((hipMemPoolSetAccess(nullptr, &descriptor, 1) == hipErrorInvalidValue));
+  descriptor.flags = static_cast<hipMemAccessFlags>(42);
+  CHECK((hipMemPoolSetAccess(pool, &descriptor, 1) == hipErrorInvalidValue));
+  REQUIRE((hipMemPoolDestroy(pool) == hipSuccess));
+}
+
+TEST_CASE("HIP stream attributes store the synchronisation policy", "[hip][stream]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  hipStream_t stream = nullptr;
+  REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+  hipStreamAttrValue value{};
+  value.syncPolicy = hipSyncPolicySpin;
+  REQUIRE((hipStreamSetAttribute(stream, hipLaunchAttributeSynchronizationPolicy, &value) == hipSuccess));
+  hipStreamAttrValue read{};
+  REQUIRE((hipStreamGetAttribute(stream, hipLaunchAttributeSynchronizationPolicy, &read) == hipSuccess));
+  CHECK((read.syncPolicy == hipSyncPolicySpin));
+  value.syncPolicy = hipSyncPolicyBlockingSync;
+  REQUIRE((hipStreamSetAttribute(stream, hipLaunchAttributeSynchronizationPolicy, &value) == hipSuccess));
+  REQUIRE((hipStreamGetAttribute(stream, hipLaunchAttributeSynchronizationPolicy, &read) == hipSuccess));
+  CHECK((read.syncPolicy == hipSyncPolicyBlockingSync));
+  value.syncPolicy = static_cast<hipSynchronizationPolicy>(99);
+  CHECK((hipStreamSetAttribute(stream, hipLaunchAttributeSynchronizationPolicy, &value) == hipErrorInvalidValue));
+  CHECK((hipStreamSetAttribute(stream, hipLaunchAttributeSynchronizationPolicy, nullptr) == hipErrorInvalidValue));
+  CHECK((hipStreamGetAttribute(stream, hipLaunchAttributeSynchronizationPolicy, nullptr) == hipErrorInvalidValue));
+  CHECK((hipStreamGetAttribute(stream, static_cast<hipStreamAttrID>(99), &read) == hipErrorInvalidValue));
+  REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+}
+
+TEST_CASE("HIP graph memory high watermarks are per device", "[hip][graph][memory]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  const gemstone_test::Environment deviceCount(gemstone::environment::DeviceCount, "2");
+  int count = 0;
+  REQUIRE((hipGetDeviceCount(&count) == hipSuccess));
+  REQUIRE((count == 2));
+  uint64_t zero = 0;
+  for (int device = 0; device < count; ++device) {
+    REQUIRE((hipDeviceSetGraphMemAttribute(device, hipGraphMemAttrUsedMemHigh, &zero) == hipSuccess));
+    REQUIRE((hipDeviceSetGraphMemAttribute(device, hipGraphMemAttrReservedMemHigh, &zero) == hipSuccess));
+  }
+  constexpr size_t bytes = 1 << 20;
+  std::array<void *, 2> pointers{};
+  for (int device = 0; device < count; ++device) {
+    REQUIRE((hipSetDevice(device) == hipSuccess));
+    hipGraph_t graph = nullptr;
+    REQUIRE((hipGraphCreate(&graph, 0) == hipSuccess));
+    hipMemAllocNodeParams params{};
+    params.poolProps.allocType = hipMemAllocationTypePinned;
+    params.poolProps.location.type = hipMemLocationTypeDevice;
+    params.poolProps.location.id = device;
+    params.bytesize = bytes;
+    hipGraphNode_t allocNode = nullptr;
+    REQUIRE((hipGraphAddMemAllocNode(&allocNode, graph, nullptr, 0, &params) == hipSuccess));
+    pointers[static_cast<size_t>(device)] = params.dptr;
+    hipGraphExec_t exec = nullptr;
+    REQUIRE((hipGraphInstantiate(&exec, graph, nullptr, nullptr, 0) == hipSuccess));
+    hipStream_t stream = nullptr;
+    REQUIRE((hipStreamCreate(&stream) == hipSuccess));
+    REQUIRE((hipGraphLaunch(exec, stream) == hipSuccess));
+    REQUIRE((hipStreamSynchronize(stream) == hipSuccess));
+    REQUIRE((hipGraphExecDestroy(exec) == hipSuccess));
+    REQUIRE((hipGraphDestroy(graph) == hipSuccess));
+    REQUIRE((hipStreamDestroy(stream) == hipSuccess));
+  }
+  for (int device = 0; device < count; ++device) {
+    uint64_t high = 0;
+    REQUIRE((hipDeviceGetGraphMemAttribute(device, hipGraphMemAttrUsedMemHigh, &high) == hipSuccess));
+    CHECK((high == bytes));
+  }
+  for (int device = 0; device < count; ++device) {
+    REQUIRE((hipSetDevice(device) == hipSuccess));
+    REQUIRE((hipFree(pointers[static_cast<size_t>(device)]) == hipSuccess));
+  }
+  REQUIRE((hipSetDevice(0) == hipSuccess));
+}

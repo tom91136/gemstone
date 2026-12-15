@@ -50,7 +50,7 @@ hipDeviceGetAttribute	boundary
 hipDeviceGetByPCIBusId	boundary
 hipDeviceGetCacheConfig	stub
 hipDeviceGetDefaultMemPool	boundary
-hipDeviceGetGraphMemAttribute	stub
+hipDeviceGetGraphMemAttribute	boundary
 hipDeviceGetLimit	boundary
 hipDeviceGetMemPool	boundary
 hipDeviceGetName	boundary
@@ -60,7 +60,7 @@ hipDeviceGetSharedMemConfig	stub
 hipDeviceGetStreamPriorityRange	boundary
 hipDeviceGetTexture1DLinearMaxWidth	stub
 hipDeviceGetUuid	boundary
-hipDeviceGraphMemTrim	stub
+hipDeviceGraphMemTrim	boundary
 hipDevicePrimaryCtxGetState	boundary
 hipDevicePrimaryCtxRelease	boundary
 hipDevicePrimaryCtxReset	stub
@@ -68,7 +68,7 @@ hipDevicePrimaryCtxRetain	boundary
 hipDevicePrimaryCtxSetFlags	stub
 hipDeviceReset	boundary
 hipDeviceSetCacheConfig	stub
-hipDeviceSetGraphMemAttribute	stub
+hipDeviceSetGraphMemAttribute	boundary
 hipDeviceSetLimit	boundary
 hipDeviceSetMemPool	boundary
 hipDeviceSetSharedMemConfig	stub
@@ -150,8 +150,8 @@ hipGraphAddExternalSemaphoresSignalNode	stub
 hipGraphAddExternalSemaphoresWaitNode	stub
 hipGraphAddHostNode	boundary
 hipGraphAddKernelNode	boundary
-hipGraphAddMemAllocNode	stub
-hipGraphAddMemFreeNode	stub
+hipGraphAddMemAllocNode	boundary
+hipGraphAddMemFreeNode	boundary
 hipGraphAddMemcpyNode	boundary
 hipGraphAddMemcpyNode1D	boundary
 hipGraphAddMemcpyNodeFromSymbol	stub
@@ -206,8 +206,8 @@ hipGraphKernelNodeSetAttribute	stub
 hipGraphKernelNodeSetParams	stub
 hipGraphLaunch	boundary
 hipGraphLaunch_spt	stub
-hipGraphMemAllocNodeGetParams	stub
-hipGraphMemFreeNodeGetParams	stub
+hipGraphMemAllocNodeGetParams	boundary
+hipGraphMemFreeNodeGetParams	boundary
 hipGraphMemcpyNodeGetParams	stub
 hipGraphMemcpyNodeSetParams	stub
 hipGraphMemcpyNodeSetParams1D	stub
@@ -301,11 +301,11 @@ hipMemPoolCreate	boundary
 hipMemPoolDestroy	boundary
 hipMemPoolExportPointer	stub
 hipMemPoolExportToShareableHandle	stub
-hipMemPoolGetAccess	stub
+hipMemPoolGetAccess	boundary
 hipMemPoolGetAttribute	boundary
 hipMemPoolImportFromShareableHandle	stub
 hipMemPoolImportPointer	stub
-hipMemPoolSetAccess	stub
+hipMemPoolSetAccess	boundary
 hipMemPoolSetAttribute	boundary
 hipMemPoolTrimTo	boundary
 hipMemPrefetchAsync	stub
@@ -444,7 +444,7 @@ hipStreamCreateWithPriority	boundary
 hipStreamDestroy	boundary
 hipStreamEndCapture	boundary
 hipStreamEndCapture_spt	stub
-hipStreamGetAttribute	stub
+hipStreamGetAttribute	boundary
 hipStreamGetCaptureInfo	boundary
 hipStreamGetCaptureInfo_spt	stub
 hipStreamGetCaptureInfo_v2	boundary
@@ -459,7 +459,7 @@ hipStreamIsCapturing	boundary
 hipStreamIsCapturing_spt	stub
 hipStreamQuery	boundary
 hipStreamQuery_spt	stub
-hipStreamSetAttribute	stub
+hipStreamSetAttribute	boundary
 hipStreamSynchronize	boundary
 hipStreamSynchronize_spt	stub
 hipStreamUpdateCaptureDependencies	stub
