@@ -98,6 +98,7 @@ private object VMLowering {
     "image access and sampling"                             -> ImageLowering.lower,
     "OpenCL pipes"                                          -> PipeLowering.lower,
     "device-side enqueue"                                   -> DeviceEnqueueLowering.lower,
+    "work graph node payloads"                              -> WorkGraphLowering.lower,
     "integer dot products"                                  -> IntegerDotOps.lower(site),
     "Intel and VALVE vendor arithmetic"                     -> IntelArithmeticOps.lower(using site),
     "cooperative matrix loads, stores and products"         -> CooperativeMatrixOps.lower(using site),

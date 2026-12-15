@@ -152,16 +152,39 @@ private object VMInterpreter {
       addressConstants <- program.addressConstants(placed)
       samplers         <- placeSamplers(program, globalLayout)
       initialGlobals = placed ++ addressConstants ++ samplers
+      storage        = Storage(
+        memory,
+        dispatch.pointerRelocations,
+        globalLayout.result(),
+        context.handler,
+        if (program.workGraph.isEmpty) 0 else WorkGraph.Capacity
+      )
+      payloadVariables = if (shader) nodePayloadVariables(program, dispatch.kernelName) else Vec.empty[Int]
+      descriptors      = arguments.take(arguments.size - payloadVariables.size)
       globalValues <-
         if (!shader) Right(initialGlobals)
-        else descriptorValues(program, memory, arguments.zip(dispatch.arguments), initialGlobals)
-      storage  = Storage(memory, dispatch.pointerRelocations, globalLayout.result(), context.handler)
+        else descriptorValues(program, memory, descriptors.zip(dispatch.arguments), initialGlobals)
+      payloadValues <-
+        if (payloadVariables.isEmpty) Right(Map.empty[Int, VMValue])
+        else nodePayloadArguments(
+          program,
+          dispatch,
+          memory,
+          storage,
+          payloadVariables.zip(dispatch.arguments.drop(descriptors.size))
+        )
       launcher = Launcher(program, ops, launch, globalValues, storage)
-      _ <- launcher.launch(function, dispatch, shader) { (workgroupLayout, privateLayout) =>
+      rootNode = program.workGraph.nodes.get(dispatch.kernelName)
+      _ <- rootNode.filterNot(_.apiEntry).fold[Either[Fault, Unit]](Right(()))(_ =>
+        Left(Fault.InvalidRequest(s"SPIR-V node ${dispatch.kernelName} cannot be dispatched from the API"))
+      )
+      _ = rootNode.foreach(node => storage.payloads.begin(node, 0L))
+      _ <- launcher.launch(function, dispatch, shader, payloadValues) { (workgroupLayout, privateLayout) =>
         if (shader) Right(Map.empty[Int, VMValue])
         else bindParameters(program, function, dispatch, memory, workgroupLayout, privateLayout)
       }
-      _ <- if (shader) Right(()) else launcher.drain()
+      _ = rootNode.foreach(_ => storage.payloads.end())
+      _ <- if (shader) launcher.drainWorkGraph() else launcher.drain().flatMap(_ => launcher.drainWorkGraph())
     } yield ()
   }
 
@@ -178,7 +201,12 @@ private object VMInterpreter {
     private val memory       = root.context.memory
     private lazy val entries = program.entryPoints.map(_.swap)
 
-    def launch(function: Function, dispatch: KernelTask, shader: Boolean)(
+    def launch(
+        function: Function,
+        dispatch: KernelTask,
+        shader: Boolean,
+        payload: Map[Int, VMValue] = Map.empty
+    )(
         parameters: (Layout, Layout) => Either[Fault, Map[Int, VMValue]]
     ): Either[Fault, Unit] = {
       val workgroupLayout = Layout(WorkgroupAperture)
@@ -190,7 +218,7 @@ private object VMInterpreter {
         bound            <- parameters(workgroupLayout, privateLayout)
         template = InvocationValues.registers(
           program,
-          globalValues ++ privateGlobals ++ workgroupGlobals ++ privateBuiltins.map(_._1) ++ bound
+          globalValues ++ privateGlobals ++ workgroupGlobals ++ privateBuiltins.map(_._1) ++ bound ++ payload
         )
         _ <- run(
           program,
@@ -287,6 +315,156 @@ private object VMInterpreter {
         ).leftMap(detail => Fault.InvalidRequest(detail))
       } yield task
     }
+
+    @tailrec final def drainWorkGraph(): Either[Fault, Unit] =
+      storage.payloads.next() match {
+        case None         => Right(())
+        case Some(queued) =>
+          program.workGraph.nodes.get(queued.node) match {
+            case None       => Left(Fault.InvalidRequest(s"node '${queued.node}' is not declared"))
+            case Some(node) =>
+              storage.payloads.begin(node, queued.depth)
+              val ran = dispatchNode(node, queued)
+              storage.payloads.end()
+              ran.flatMap(_ => drain()) match {
+                case Left(error) => Left(error)
+                case Right(())   => drainWorkGraph()
+              }
+          }
+      }
+
+    private def dispatchNode(node: WorkGraph.Node, queued: WorkGraph.Dispatch): Either[Fault, Unit] =
+      for {
+        function <- program.functions.get(node.function).toRight(
+          Fault.InvalidRequest(s"node '${node.name}' has no function body")
+        )
+        local = program.workGroupSizes.getOrElse(node.function, LaunchGeometry.Dimensions.One)
+        groups <- nodeGroups(node, queued)
+        task   <- KernelTask.validated(node.name, local, groups, Vec.empty)
+          .leftMap(detail => Fault.InvalidRequest(detail))
+        payload <- inputPayload(node, queued, groups)
+        _       <- launch(function, task, shader = true, payload)((_, _) => Right(Map.empty[Int, VMValue]))
+      } yield ()
+
+    private def nodeGroups(
+        node: WorkGraph.Node,
+        queued: WorkGraph.Dispatch
+    ): Either[Fault, LaunchGeometry.Dimensions] = {
+      def dimensions(counts: (Long, Long, Long)): Either[Fault, LaunchGeometry.Dimensions] = {
+        val (x, y, z) = counts
+        for {
+          dx <- x.refine[Long in 1L ~ 2147483647L].left.map(_ =>
+            Fault.InvalidRequest(s"node '${node.name}' workgroup count $x is invalid")
+          )
+          dy <- y.refine[Long in 1L ~ 2147483647L].left.map(_ =>
+            Fault.InvalidRequest(s"node '${node.name}' workgroup count $y is invalid")
+          )
+          dz <- z.refine[Long in 1L ~ 2147483647L].left.map(_ =>
+            Fault.InvalidRequest(s"node '${node.name}' workgroup count $z is invalid")
+          )
+        } yield LaunchGeometry.Dimensions(
+          dx.toIntExact.widen[Int > 0],
+          dy.toIntExact.widen[Int > 0],
+          dz.toIntExact.widen[Int > 0]
+        )
+      }
+      val requested = node.staticWorkgroups match {
+        case Some(counts) => dimensions(counts)
+        case None         => payloadWorkgroups(node, queued).flatMap(_.fold[Either[Fault, LaunchGeometry.Dimensions]](
+            Right(LaunchGeometry.Dimensions.One)
+          )(dimensions))
+      }
+      requested.flatMap(size =>
+        node.maxWorkgroups match {
+          case Some((x, y, z)) if size.x.toLong > x || size.y.toLong > y || size.z.toLong > z =>
+            Left(Fault.InvalidRequest(
+              s"node '${node.name}' dispatches ${size.x}x${size.y}x${size.z} workgroups, past " +
+                s"MaxNumWorkgroupsAMDX $x x $y x $z"
+            ))
+          case _ => Right(size)
+        }
+      )
+    }
+
+    private def payloadWorkgroups(
+        node: WorkGraph.Node,
+        queued: WorkGraph.Dispatch
+    ): Either[Fault, Option[(Long, Long, Long)]] =
+      payloadVariable(node) match {
+        case None                  => Right(None)
+        case Some((_, _, element)) =>
+          program.workGraph.dispatchIndirect.get(element) match {
+            case None        => Right(None)
+            case Some(index) =>
+              program.runtimeType(element) match {
+                case Some(RuntimeType.Structure(members)) if index >= 0 && index < members.size =>
+                  val member = members(index)
+                  val offset = program.structMemberOffset(element, members, index)
+                  val size   = program.typeSize(member)
+                  if (offset + size > queued.payloads.length)
+                    Left(Fault.InvalidRequest("PayloadDispatchIndirectAMDX member is outside the payload"))
+                  else
+                    program.decode(member, java.util.Arrays.copyOfRange(queued.payloads, offset, offset + size))
+                      .map {
+                        case VMValue.Bits(_, lanes) if lanes.nonEmpty =>
+                          Some((lanes(0), lanes.lift(1).getOrElse(1L), lanes.lift(2).getOrElse(1L)))
+                        case _ => None
+                      }
+                case _ =>
+                  Left(Fault.InvalidRequest(
+                    s"PayloadDispatchIndirectAMDX decorates member $index of %$element, which is not a structure member"
+                  ))
+              }
+          }
+      }
+
+    private def payloadVariable(node: WorkGraph.Node): Option[(Int, Int, Int)] = {
+      val interface = program.entryPointInterfaces.getOrElse(node.name, Set.empty)
+      program.globals.collectFirst {
+        case (variable, global)
+            if global.storageClass == StorageClass.NodePayloadAMDX && interface.contains(variable) =>
+          (variable, global.pointerType, program.pointerPointee(global.pointerType))
+      }.flatMap { case (variable, pointerType, arrayType) =>
+        program.runtimeType(arrayType).collect { case RuntimeType.Array(element, _) =>
+          (variable, pointerType, element)
+        }
+      }
+    }
+
+    private def inputPayload(
+        node: WorkGraph.Node,
+        queued: WorkGraph.Dispatch,
+        groups: LaunchGeometry.Dimensions
+    ): Either[Fault, Map[Int, VMValue]] =
+      payloadVariable(node) match {
+        case None                                   => Right(Map.empty)
+        case Some((variable, pointerType, element)) =>
+          for {
+            elementBytes <- program.typeSize(element).refine[Int > 0].left.map(_ =>
+              Fault.InvalidRequest(s"SPIR-V payload type %$element has no size")
+            )
+            total <- (elementBytes.raw.toLong * queued.count).refine[Long in 0L ~ 2147483647L].left.map(_ =>
+              Fault.InvalidRequest(s"SPIR-V payload array of ${queued.count} elements is too large")
+            )
+            writers <- groups.volume.leftMap(detail => Fault.InvalidRequest(detail))
+            info = WorkGraph.ArrayInfo(queued.count, elementBytes.raw, Some(node.name))
+            _    =
+              if (program.workGraph.trackFinishWriting.contains(element)) info.expectedWriters = writers.toInt
+            offset <- storage.payloads.allocate(total.toIntExact, program.typeAlignment(element), info)
+          } yield {
+            val start = apertureAddress(GlobalAperture, storage.payloads.base + offset)
+            Array.copy(queued.payloads, 0, storage.globals, storage.payloads.base + offset, total.toIntExact)
+            Map(variable -> VMValue.Address(
+              pointerType,
+              Pointer(
+                start,
+                program.pointerPointee(pointerType),
+                StorageClass.NodePayloadAMDX,
+                Some(start -> (start + total.toIntExact))
+              )
+            ))
+          }
+      }
   }
 
   /** Vulkan descriptor variables address their bound ranges; arrayed bindings collect one element per argument. */
@@ -317,6 +495,62 @@ private object VMInterpreter {
           values.updated(variable, VMValue.Address(global.pointerType, pointer))
         }
       case (_, (variable, _)) => Left(Fault.InvalidRequest(s"SPIR-V descriptor %$variable requires a memory argument"))
+    }
+
+  private def nodePayloadArguments(
+      program: VMProgram,
+      dispatch: KernelTask,
+      memory: AddressSpace,
+      storage: Storage,
+      variables: Vec[(Int, KernelTask.Argument)]
+  ): Either[Fault, Map[Int, VMValue]] =
+    variables.foldLeft[Either[Fault, Map[Int, VMValue]]](Right(Map.empty)) {
+      case (result, (variable, argument)) =>
+        result.flatMap { values =>
+          for {
+            global <- program.globals.get(variable).toRight(
+              Fault.InvalidRequest(s"SPIR-V payload variable %$variable has no declaration")
+            )
+            arrayType <- program.runtimeType(global.pointerType).collect {
+              case RuntimeType.Pointer(_, pointee) => pointee
+            }.toRight(Fault.InvalidRequest(s"SPIR-V payload variable %$variable is not a pointer"))
+            element <- program.runtimeType(arrayType).collect { case RuntimeType.Array(element, _) => element }
+              .toRight(Fault.InvalidRequest(s"SPIR-V payload variable %$variable does not address a payload array"))
+            elementBytes <- program.typeSize(element).refine[Int > 0].left.map(_ =>
+              Fault.InvalidRequest(s"SPIR-V payload type %$element has no size")
+            )
+            located <- argument match {
+              case KernelTask.Argument.Memory(region, offset, Some(range)) => Right((region, offset, range))
+              case KernelTask.Argument.Memory(_, _, None)                  =>
+                Left(Fault.InvalidRequest(s"SPIR-V payload argument for %$variable needs an explicit size"))
+              case other => Left(Fault.InvalidRequest(s"SPIR-V payload variable %$variable cannot bind $other"))
+            }
+            (region, offset, range) = located
+            total <- range.refine[Long in 0L ~ 2147483647L].map(_.toIntExact).left.map(_ =>
+              Fault.InvalidRequest(s"SPIR-V payload argument of $range bytes is too large")
+            )
+            bytes <- memory.read(region, offset, total)
+            _     <- Either.cond(
+              total.raw % elementBytes.raw == 0,
+              (),
+              Fault.InvalidRequest(s"SPIR-V payload argument of $total bytes is not whole $elementBytes-byte payloads")
+            )
+            info = WorkGraph.ArrayInfo(
+              total.raw / elementBytes.raw,
+              elementBytes.raw,
+              program.workGraph.payloadTypes.get(arrayType).flatMap(_.node)
+            )
+            start <- storage.payloads.allocate(total, program.typeAlignment(element), info)
+            at = apertureAddress(GlobalAperture, storage.payloads.base + start)
+            _  = Array.copy(Vec.toArray(bytes), 0, storage.globals, storage.payloads.base + start, total)
+          } yield values.updated(
+            variable,
+            VMValue.Address(
+              global.pointerType,
+              Pointer(at, arrayType, StorageClass.NodePayloadAMDX, Some(at -> (at + total)))
+            )
+          )
+        }
     }
 
   /** Builtins visible to the entry that no stage record backs; each invocation writes them into private storage. */
@@ -745,7 +979,7 @@ private object VMInterpreter {
     while (builtin < builtins.size) {
       val PrivateBuiltin(offset, typeId, kind) = builtins(builtin)
       builtin += 1
-      builtinValue(program, typeId, kind, invocation) match {
+      builtinValue(program, typeId, kind, invocation, memory.payloads) match {
         case Left(error)                   => return Left(error)
         case Right(VMValue.Bits(_, lanes)) => program.writeLeaves(typeId, lanes, execution.storage.bytes, offset)
         case Right(VMValue.Address(_, _))  => return Left(Fault.InvalidRequest("SPIR-V builtin is not numeric"))
@@ -1208,7 +1442,8 @@ private object VMInterpreter {
       program: VMProgram,
       typeId: Int,
       builtin: Int,
-      invocation: Invocation
+      invocation: Invocation,
+      payloads: WorkGraph.Runtime
   ): Either[Fault, VMValue] = {
     val lanes: Either[Fault, Array[Long]] = builtin match {
       case BuiltIn.NumWorkgroups                 => Right(invocation.vector(invocation.numWorkgroups(_)))
@@ -1261,6 +1496,8 @@ private object VMInterpreter {
       case BuiltIn.NumEnqueuedSubgroups          => Right(Array(invocation.enqueuedSubgroups))
       case BuiltIn.SubgroupId                    => Right(Array(invocation.subgroupIndex.toLong))
       case BuiltIn.SubgroupLocalInvocationId     => Right(Array(invocation.subgroupLocal.toLong))
+      case BuiltIn.RemainingRecursionLevelsAMDX  => Right(Array(payloads.remainingRecursion))
+      case BuiltIn.ShaderIndexAMDX               => Right(Array(payloads.shaderIndex))
       case value                                 => Left(Fault.Unsupported(s"SPIR-V BuiltIn $value is not implemented"))
     }
     lanes.flatMap(values =>

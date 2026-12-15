@@ -14,6 +14,7 @@ object StrictMonitor {
     case MaskMismatch          extends Kind("warp mask does not match the arriving lanes")
     case BarrierDivergence     extends Kind("barrier not executed by every invocation")
     case Misaligned            extends Kind("misaligned memory access")
+    case Undefined             extends Kind("undefined behaviour")
   }
 
   /** One finding. `instruction` is the ISA's own instruction address within `function`, or within the kernel when no

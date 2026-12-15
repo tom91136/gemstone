@@ -44,7 +44,15 @@ private object VMShaderInterface {
       case (variable, global)
           if global.storageClass == StorageClass.PushConstant &&
             (program.module.header.version.minor < 4 || declared.contains(variable)) => variable
-    }.sorted) ++ stageInterfaceVariables(program, name)
+    }.sorted) ++ nodePayloadVariables(program, name) ++ stageInterfaceVariables(program, name)
+  }
+
+  def nodePayloadVariables(program: Program, name: NonEmpty[String]): Vec[Int] = {
+    val declared = program.entryPointInterfaces.getOrElse(name, Set.empty)
+    Vec.from(program.globals.collect {
+      case (variable, global)
+          if global.storageClass == StorageClass.NodePayloadAMDX && declared.contains(variable) => variable
+    }.toSeq.sorted)
   }
 
   def metadata(program: Program, name: NonEmpty[String]): Either[Fault, KernelMetadata] =

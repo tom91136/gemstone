@@ -168,8 +168,9 @@ private object VMMemory {
   class Storage(
       val memory: AddressSpace,
       relocations: Vec[KernelTask.PointerRelocation],
-      val globals: Array[Byte],
-      val handler: Event => Either[Fault, Unit]
+      declaredGlobals: Array[Byte],
+      val handler: Event => Either[Fault, Unit],
+      payloadCapacity: Int = 0
   ) {
     val lock: ReentrantLock      = ReentrantLock()
     val deviceQueue: DeviceQueue = DeviceQueue()
@@ -189,6 +190,10 @@ private object VMMemory {
           Event.PrintStream.Stderr
         ))
       }
+
+    val globals: Array[Byte] = java.util.Arrays.copyOf(declaredGlobals, declaredGlobals.length + payloadCapacity)
+
+    val payloads: WorkGraph.Runtime = WorkGraph.Runtime(declaredGlobals.length)
 
     // Client pointers stored in allocations without native pointer bytes; a pointer store replaces its entry.
     val pointers: ConcurrentHashMap[(AllocationId, Long), (AllocationId, Long)] = {
@@ -252,6 +257,7 @@ private object VMMemory {
     private val memory                        = shared.memory
     def handler: Event => Either[Fault, Unit] = shared.handler
     def deviceQueue: DeviceQueue              = shared.deviceQueue
+    def payloads: WorkGraph.Runtime           = shared.payloads
     def flushHostReads(): Either[Fault, Unit] = memory.flushHostReads()
     def readStamp: Long                       = memory.readStamp
     // the stamp of the executing invocation's pending read

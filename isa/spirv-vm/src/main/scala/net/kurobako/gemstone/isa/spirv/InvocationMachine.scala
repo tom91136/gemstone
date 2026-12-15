@@ -2725,6 +2725,8 @@ private class InvocationMachine(val execution: InvocationState) extends AnyVal
 
   inline def deviceEnqueue(instruction: Instruction): Flow[Unit] = DeviceEnqueueOps.execute(execution, instruction)
 
+  inline def workGraph(instruction: Instruction): Flow[Unit] = WorkGraphOps.execute(execution, instruction)
+
   inline def tensorAddressing(instruction: Instruction): Flow[Unit] =
     TensorAddressingOps.execute(execution, instruction)
 }

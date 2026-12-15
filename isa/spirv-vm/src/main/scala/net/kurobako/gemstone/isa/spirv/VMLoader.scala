@@ -14,8 +14,36 @@ import scala.collection.mutable
 private object VMLoader {
   import Operand.*
 
+  private object Decorated {
+    def unapply(instruction: Instruction): Option[(Operand, Operand)] = instruction match {
+      case Instruction.Decorate(target, decoration)   => Some((target, decoration))
+      case Instruction.DecorateId(target, decoration) => Some((target, decoration))
+      case _                                          => None
+    }
+  }
+
   /** The SPIR-V universal limit on the result id bound. */
   private val IdLimit: Int = 4194303
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private final class PayloadDeclaration {
+    var element: Int                  = -1
+    var nodeName: Option[Int]         = None
+    var maxPayloads: Option[Int]      = None
+    var baseIndex: Option[Int]        = None
+    var arraySize: Option[Int]        = None
+    var sparse: Boolean               = false
+    var sharesLimitsWith: Option[Int] = None
+  }
+
+  private val nodeExecutionModes: Set[Long] = Set(
+    ExecutionMode.IsApiEntryAMDX.toLong,
+    ExecutionMode.MaxNodeRecursionAMDX.toLong,
+    ExecutionMode.StaticNumWorkgroupsAMDX.toLong,
+    ExecutionMode.MaxNumWorkgroupsAMDX.toLong,
+    ExecutionMode.ShaderIndexAMDX.toLong,
+    ExecutionMode.SharesInputWithAMDX.toLong
+  )
 
   // The tables stay locals: held as fields of a per-call object, they crash the Scala Native tests in HashMap lookups.
   @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.return"))
@@ -37,6 +65,11 @@ private object VMLoader {
     val extendedInstructionSets = mutable.HashMap.empty[Int, NonEmpty[String]]
     val entryPoints             = mutable.LinkedHashMap.empty[NonEmpty[String], Int]
     val entryPointInterfaces    = mutable.HashMap.empty[NonEmpty[String], Set[Int]]
+    val strings                 = mutable.HashMap.empty[Int, String]
+    val payloadDecls            = mutable.HashMap.empty[Int, PayloadDeclaration]
+    val nodeModes               = mutable.ArrayBuffer.empty[(Int, Operand)]
+    val dispatchIndirect        = mutable.HashMap.empty[Int, Int]
+    val trackFinishWriting      = mutable.HashSet.empty[Int]
     val vulkanEntries           = mutable.HashSet.empty[NonEmpty[String]]
     val graphicsEntries         = mutable.HashSet.empty[NonEmpty[String]]
     val subgroupSizes           = mutable.HashMap.empty[Int, Int > 0]
@@ -133,6 +166,11 @@ private object VMLoader {
           }
         // A zero count marks an unsized descriptor array; accesses use the external allocation's bounds.
         case Instruction.TypeRuntimeArray(dest, element) => types.update(id(dest), RuntimeType.Array(id(element), 0L))
+        case Instruction.TypeNodePayloadArrayAMDX(dest, payload) =>
+          types.update(id(dest), RuntimeType.Array(id(payload), 0L))
+          payloadDeclaration(id(dest)).element = id(payload)
+        case Instruction.ConstantStringAMDX(dest, string)     => strings.update(id(dest), LiteralString.decode(string))
+        case Instruction.SpecConstantStringAMDX(dest, string) => strings.update(id(dest), LiteralString.decode(string))
         case Instruction.TypeStruct(dest, members) => types.update(id(dest), RuntimeType.Structure(members.map(id(_))))
         case Instruction.TypePointer(dest, storageClass, dataType) =>
           types.update(id(dest), RuntimeType.Pointer(id(storageClass), id(dataType)))
@@ -360,6 +398,9 @@ private object VMLoader {
     def global(resultType: Operand, dest: Operand, storageClass: Operand, initialiser: Option[Operand]): Unit =
       globals.update(id(dest), Global(id(resultType), id(storageClass), initialiser.map(id(_))))
 
+    def payloadDeclaration(typeId: Int): PayloadDeclaration =
+      payloadDecls.getOrElseUpdate(typeId, PayloadDeclaration())
+
     def zero(ids: ResultIds, opcode: String): Option[Fault] =
       zeroValue(types, ids.resultType, ids.dest, opcode) match {
         case Left(error)  => Some(error)
@@ -378,7 +419,7 @@ private object VMLoader {
     // Decorations that the tables record per id or structure member.
     def decorate(instruction: Instruction): Either[Fault, Unit] = {
       instruction match {
-        case Instruction.Decorate(target, decoration) if decoration.words.length >= 2 =>
+        case Decorated(target, decoration) if decoration.words.length >= 2 =>
           val argument = decoration.words(1)
           unsigned(decoration) match {
             case Decoration.BuiltIn                                      => builtins.update(id(target), argument.raw)
@@ -405,19 +446,33 @@ private object VMLoader {
               roundingModes.update(id(target), argument.raw)
             case value if hostAccessDecorations.contains(value) && decoration.words.length >= 3 =>
               names.update(id(target), LiteralString.decode(decoration.words.drop(2)))
+            case Decoration.NodeMaxPayloadsAMDX =>
+              payloadDeclaration(id(target)).maxPayloads = Some(argument.raw)
+            case Decoration.PayloadNodeNameAMDX =>
+              payloadDeclaration(id(target)).nodeName = Some(argument.raw)
+            case Decoration.PayloadNodeBaseIndexAMDX =>
+              payloadDeclaration(id(target)).baseIndex = Some(argument.raw)
+            case Decoration.PayloadNodeArraySizeAMDX =>
+              payloadDeclaration(id(target)).arraySize = Some(argument.raw)
+            case Decoration.NodeSharesPayloadLimitsWithAMDX =>
+              payloadDeclaration(id(target)).sharesLimitsWith = Some(argument.raw)
             case _ => ()
           }
-        case Instruction.Decorate(target, decoration) =>
+        case Decorated(target, decoration) =>
           unsigned(decoration) match {
-            case Decoration.CPacked             => val _ = packedStructures.add(id(target))
-            case Decoration.SaturatedConversion => val _ = saturatedConversions.add(id(target))
-            case Decoration.FPRoundingMode      =>
+            case Decoration.CPacked                    => val _ = packedStructures.add(id(target))
+            case Decoration.SaturatedConversion        => val _ = saturatedConversions.add(id(target))
+            case Decoration.PayloadNodeSparseArrayAMDX => payloadDeclaration(id(target)).sparse = true
+            case Decoration.TrackFinishWritingAMDX     => val _ = trackFinishWriting.add(id(target))
+            case Decoration.FPRoundingMode             =>
               return Left(Fault.InvalidRequest("FPRoundingMode requires RTE, RTZ, RTP or RTN"))
             case _ => ()
           }
         case Instruction.MemberDecorate(structureType, member, decoration) =>
           val key = id(structureType) -> id(member)
           unsigned(decoration) match {
+            case Decoration.PayloadDispatchIndirectAMDX =>
+              dispatchIndirect.update(id(structureType), id(member))
             case Decoration.MatrixStride if decoration.words.length >= 2 =>
               decoration.words(1).raw.refine[Int > 0] match {
                 case Right(stride) => matrixStrides.update(key, stride)
@@ -473,10 +528,13 @@ private object VMLoader {
             case size @ (ExecutionMode.LocalSize | ExecutionMode.LocalSizeHint) if mode.words.length >= 4 =>
               val table = if (size == ExecutionMode.LocalSize) workGroupSizes else workGroupSizeHints
               localSize(mode.words(1), mode.words(2), mode.words(3)).foreach(table.update(id(entryPoint), _))
-            case _ => localSizeIds += id(entryPoint) -> mode
+            case ExecutionMode.CoalescingAMDX => nodeModes += id(entryPoint)    -> mode
+            case _                            => localSizeIds += id(entryPoint) -> mode
           }
-        case Instruction.ExecutionModeId(entryPoint, mode) => localSizeIds += id(entryPoint) -> mode
-        case _                                             => ()
+        case Instruction.ExecutionModeId(entryPoint, mode) =>
+          if (nodeExecutionModes.contains(unsigned(mode))) nodeModes += id(entryPoint) -> mode
+          else localSizeIds += id(entryPoint)                                          -> mode
+        case _ => ()
       }
       Right(())
     }
@@ -666,6 +724,68 @@ private object VMLoader {
     }
     if (invalidDescriptorArray)
       return Left(Fault.Unsupported("descriptor arrays require one fixed dimension of at most 4096 elements"))
+    def payloadConstant(id: Option[Int]): Option[Long]             = id.flatMap(constants.get).flatMap(scalarBits)
+    val resolvedPayloadTypes: Map[Int, WorkGraph.PayloadArrayType] = payloadDecls.toMap.map { case (typeId, decl) =>
+      typeId -> WorkGraph.PayloadArrayType(
+        element = decl.element,
+        nodeName = decl.nodeName,
+        node = decl.nodeName.flatMap(strings.get).flatMap(_.refine[NonEmpty[String]].toOption),
+        maxPayloads = payloadConstant(decl.maxPayloads).getOrElse(0L),
+        baseIndex = payloadConstant(decl.baseIndex).getOrElse(0L),
+        arraySize = payloadConstant(decl.arraySize),
+        sparse = decl.sparse,
+        sharesLimitsWith = decl.sharesLimitsWith
+      )
+    }
+    val modesByFunction = nodeModes.toSeq.groupBy(_._1).view.mapValues(_.map(_._2)).toMap
+    val declaresEnqueue = module.instructions.exists {
+      case Instruction.Capability(capability) => unsigned(capability) == Capability.ShaderEnqueueAMDX
+      case _                                  => false
+    }
+    def modeIds(mode: Operand): Seq[Int]                   = mode.words.toSeq.drop(1).map(_.raw)
+    def modeConstant(mode: Operand, at: Int): Option[Long] =
+      modeIds(mode).lift(at).flatMap(constants.get).flatMap(scalarBits)
+    def modeTriple(mode: Operand): Option[(Long, Long, Long)] =
+      for {
+        x <- modeConstant(mode, 0)
+        y <- modeConstant(mode, 1)
+        z <- modeConstant(mode, 2)
+      } yield (x, y, z)
+    val nodes: Map[NonEmpty[String], WorkGraph.Node] =
+      if (!declaresEnqueue && modesByFunction.isEmpty) Map.empty
+      else entryPoints.toSeq.map { case (name, function) =>
+        val node = modesByFunction.getOrElse(function, Seq.empty).foldLeft(WorkGraph.Node(name, function)) {
+          (node, mode) =>
+            unsigned(mode) match {
+              case ExecutionMode.CoalescingAMDX       => node.copy(coalescing = true)
+              case ExecutionMode.IsApiEntryAMDX       => node.copy(apiEntry = modeConstant(mode, 0).forall(_ != 0L))
+              case ExecutionMode.MaxNodeRecursionAMDX => node.copy(maxRecursion = modeConstant(mode, 0).getOrElse(0L))
+              case ExecutionMode.StaticNumWorkgroupsAMDX => node.copy(staticWorkgroups = modeTriple(mode))
+              case ExecutionMode.MaxNumWorkgroupsAMDX    => node.copy(maxWorkgroups = modeTriple(mode))
+              case ExecutionMode.ShaderIndexAMDX     => node.copy(shaderIndex = modeConstant(mode, 0).getOrElse(-1L))
+              case ExecutionMode.SharesInputWithAMDX => node.copy(sharesInputWith = modeIds(mode).headOption)
+              case _                                 => node
+            }
+        }
+        name -> node
+      }.toMap
+    val nodesByIndex = nodes.toSeq
+      .collect { case (name, node) if node.shaderIndex >= 0 => (node.shaderIndex, name) }
+      .foldLeft[Map[Long, NonEmpty[String]]](Map.empty) { case (byIndex, (index, name)) =>
+        byIndex.get(index) match {
+          case Some(other) =>
+            return Left(Fault.InvalidRequest(s"SPIR-V nodes '$other' and '$name' share ShaderIndexAMDX $index"))
+          case None => byIndex.updated(index, name)
+        }
+      }
+    val workGraph = WorkGraph.Module(
+      nodes = nodes,
+      byIndex = nodesByIndex,
+      payloadTypes = resolvedPayloadTypes,
+      strings = strings.toMap,
+      dispatchIndirect = dispatchIndirect.toMap,
+      trackFinishWriting = trackFinishWriting.toSet
+    )
     val definedNames     = names.toMap
     val recursive        = recursiveFunctions(module, functions.toMap)
     val definedFunctions = functions.toMap.view.mapValues { function =>
@@ -706,6 +826,7 @@ private object VMLoader {
       collectiveFunctions = collectiveFunctions(module, definedFunctions, definedNames),
       valueTypes = valueTypes.toMap,
       untypedPointee = untypedPointee,
+      workGraph = workGraph,
       idBound = largestId + 1
     ))
   }

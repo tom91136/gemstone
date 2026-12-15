@@ -64,7 +64,7 @@ object SPIRVLowering {
         program =>
           result >= 0 && {
             val defined = Operand.id(moved.operands(result))
-            program.runtimeType(defined).nonEmpty || program.constants.contains(defined)
+            program.declares(defined)
           }
       )
     }

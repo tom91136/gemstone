@@ -168,6 +168,7 @@ private object VMProgram {
       collectiveFunctions: Set[Int],
       valueTypes: Map[Int, Int],
       untypedPointee: Int,
+      workGraph: WorkGraph.Module,
       idBound: Int
   )
 
@@ -829,6 +830,8 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   def scalarSlot(id: Int): Boolean = id >= 0 && id < idBound && scalarSlots(id)
 
   val constants: Map[Int, VMValue] = constantData.view.mapValues(_.value).toMap
+
+  def declares(id: Int): Boolean = runtimeType(id).nonEmpty || constants.contains(id) || workGraph.strings.contains(id)
 
   lazy val functionPointerConstants: Vector[(Int, Int, Long)] =
     constantData.collect { case (id, Constant.FunctionPointer(typeId, function)) => (id, typeId, function.toLong) }

@@ -22,6 +22,8 @@ private object SPIRVMachineRender {
   val Fragment: (contextType: String, context: String) = ("net.kurobako.gemstone.isa.spirv.Fragments", "fragments")
   val Pipe: (contextType: String, context: String)     = ("net.kurobako.gemstone.isa.spirv.Pipes", "pipes")
   val Enqueue: (contextType: String, context: String) = ("net.kurobako.gemstone.isa.spirv.DeviceQueues", "deviceQueues")
+  val WorkGraphs: (contextType: String, context: String) =
+    ("net.kurobako.gemstone.isa.spirv.WorkGraphs", "workGraphs")
   val Tensors: (contextType: String, context: String) = ("net.kurobako.gemstone.isa.spirv.TensorAddressing", "tensors")
 }
 
@@ -1270,6 +1272,21 @@ private class SPIRVMachineRender(scope: Scope[Int])
         valued(Enqueue, "kernelNDrangeSubGroupCount", d, operands(range, invoke, param, size, alignment))
       case Instruction.GetKernelNDrangeMaxSubGroupSize(_, d, range, invoke, param, size, alignment) =>
         valued(Enqueue, "kernelNDrangeMaxSubGroupSize", d, operands(range, invoke, param, size, alignment))
+      case _ => Term.Steps.empty
+    }
+
+  inline def workGraph(instruction: Instruction): Term.Steps =
+    instruction match {
+      case Instruction.AllocateNodePayloadsAMDX(_, d, visibility, payloadCount, nodeIndex) =>
+        valued(WorkGraphs, "allocate", d, operands(visibility, payloadCount, nodeIndex))
+      case Instruction.EnqueueNodePayloadsAMDX(payload) =>
+        effect(WorkGraphs, "enqueue", operands(payload))
+      case Instruction.NodePayloadArrayLengthAMDX(_, d, array) =>
+        valued(WorkGraphs, "length", d, operands(array))
+      case Instruction.IsNodePayloadValidAMDX(_, d, payloadType, nodeIndex) =>
+        valued(WorkGraphs, "valid", d, operands(payloadType, nodeIndex))
+      case Instruction.FinishWritingNodePayloadAMDX(_, d, payload) =>
+        valued(WorkGraphs, "finishWriting", d, operands(payload))
       case _ => Term.Steps.empty
     }
 

@@ -796,7 +796,8 @@ object MachineSemantics {
   private lazy val forms: Vec[Form] = controlForms ++ memoryForms ++ compositeForms ++ pointerForms ++ barrierForms ++
     reductionForms ++ voteForms ++ shuffleForms ++ ballotForms ++ clockForms ++ matrixForms ++ lineForms ++
     variableForms ++ extendedForms ++ imageForms ++ cooperativeForms ++ cooperativeCallForms ++ pipeForms ++
-    deviceForms ++ tensorForms ++ tensorArmForms ++ vendorForms ++ untypedForms ++ intelBlockForms
+    deviceForms ++ workGraphForms ++ tensorForms ++ tensorArmForms ++ vendorForms ++ untypedForms ++
+    intelBlockForms
 
   private lazy val deviceForms: Vec[Form] = {
     val ndrange: Shape = Shape.Structure(Vec(u32, u64x3, u64x3, u64x3))
@@ -875,6 +876,29 @@ object MachineSemantics {
       ndrangeQuery("OpGetKernelNDrangeMaxSubGroupSize")
     ) ++ Vec.from((13 to 16).map(arity => enqueueKernel(arity)))
   }
+
+  private lazy val workGraphForms: Vec[Form] = Vec(
+    form("OpAllocateNodePayloadsAMDX", Vec.from(1 to 5))(2 -> u64, 3 -> u32, 4 -> u32, 5 -> u32)(
+      2 -> "result",
+      3 -> "visibility",
+      4 -> "payloadCount",
+      5 -> "nodeIndex"
+    ),
+    form("OpEnqueueNodePayloadsAMDX", Vec(1))(1 -> u64)(1 -> "payloadArray"),
+    form("OpNodePayloadArrayLengthAMDX", Vec.from(1 to 3))(2 -> u32, 3 -> u64)(
+      2 -> "result",
+      3 -> "payloadArray"
+    ),
+    form("OpIsNodePayloadValidAMDX", Vec.from(1 to 4))(2 -> bool, 3 -> u32, 4 -> u32)(
+      2 -> "result",
+      3 -> "payloadType",
+      4 -> "nodeIndex"
+    ),
+    form("OpFinishWritingNodePayloadAMDX", Vec.from(1 to 3))(2 -> bool, 3 -> u64)(
+      2 -> "result",
+      3 -> "payload"
+    )
+  )
 
   private lazy val tensorForms: Vec[Form] = {
     def operation(opcode: String, words: Vec[Int], operands: (Int, String, Shape)*): Form =
@@ -1207,6 +1231,7 @@ object MachineSemantics {
           .orElse(ImageSemantics.render(decoded, machine))
           .orElse(PipeSemantics.render(decoded, machine))
           .orElse(DeviceEnqueueSemantics.render(decoded, machine))
+          .orElse(WorkGraphSemantics.render(decoded, machine))
           .orElse(TensorAddressingSemantics.render(decoded, machine))
           .orElse(TensorArmSemantics.render(decoded, machine, found.dims.rows, found.bytes))
           .orElse(CooperativeSemantics.render(decoded, machine, found.dims.rows, found.dims.columns, found.use))
