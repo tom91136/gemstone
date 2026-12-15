@@ -115,10 +115,11 @@ ThisBuild / scmInfo              :=
 ThisBuild / developers := List(
   Developer("tom91136", "Tom Lin", "tom91136@gmail.com", uri("https://github.com/tom91136"))
 )
-ThisBuild / scalaVersion      := scala3Version
-ThisBuild / semanticdbEnabled := true
-ThisBuild / semanticdbVersion := scalafixSemanticdb.revision
-ThisBuild / scalafixConfig    := Bonsai.scalafixConfig((LocalRootProject / baseDirectory).value.toPath)
+ThisBuild / scalaVersion           := scala3Version
+ThisBuild / semanticdbEnabled      := true
+ThisBuild / semanticdbVersion      := scalafixSemanticdb.revision
+ThisBuild / semanticdbIncludeInJar := true
+ThisBuild / scalafixConfig         := Bonsai.scalafixConfig((LocalRootProject / baseDirectory).value.toPath)
 
 lazy val offlineMode             = settingKey[Boolean]("Require cached dependencies and forbid network fetches.")
 lazy val conformanceDirectory    = settingKey[Path]("Conformance build, work, artifact, and report root.")
