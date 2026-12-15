@@ -20,6 +20,9 @@ ARG CMAKE_VERSION=3.31.10
 ARG CMAKE_LINUX_X86_64_SHA256=3cb3dd247b6a1de2d0f4b20c6fd4326c9024e894cebc9dc8699758887e566ca7
 ARG CMAKE_LINUX_AARCH64_SHA256=a343c6294f770742904e6a6792e0956b5ff8212abfb63cac99237de2e210fa0f
 ARG TARGET_ARCH=x86_64
+ARG TRANSLATOR_LLVM_STAGE=llvm
+ARG NATIVE_TOOLCHAIN_SYSROOT=""
+ARG NATIVE_TOOLCHAIN_LINKER_FLAGS=""
 ARG ROCM_VERSION
 ARG ROCM_DISTRIBUTION=noble
 
@@ -141,6 +144,42 @@ RUN cd /opt/sysroot/usr/lib64 \
 RUN ln -sfn "${RHEL_TRIPLE}" "/opt/sysroot/usr/lib/gcc/${GNU_TRIPLE}" \
  && ln -sfn "${RHEL_TRIPLE}" "/opt/sysroot/usr/include/c++/8/${GNU_TRIPLE}"
 RUN chmod -R u+rwX /opt/sysroot
+
+FROM ubuntu-build-base AS llvm-ppc64le
+ARG LLVM_TOOLS_RELEASE
+ARG LLVM_TOOLS_SOURCE_SHA256
+COPY --from=sysroot /opt/sysroot /opt/sysroot
+RUN apt-install xz-utils curl
+RUN for attempt in 1 2 3 4 5 6 7 8; do \
+      curl -fsSL -C - --retry 0 "https://github.com/llvm/llvm-project/releases/download/llvmorg-${LLVM_TOOLS_RELEASE}/llvm-project-${LLVM_TOOLS_RELEASE}.src.tar.xz" \
+        -o /tmp/llvm-src.tar.xz && break; \
+      sleep 15; \
+    done \
+    && echo "${LLVM_TOOLS_SOURCE_SHA256}  /tmp/llvm-src.tar.xz" | sha256sum --check --strict \
+    && mkdir /tmp/llvm-src \
+    && tar -xJf /tmp/llvm-src.tar.xz --strip-components=1 -C /tmp/llvm-src \
+    && rm /tmp/llvm-src.tar.xz
+RUN for directory in /opt/sysroot/usr/lib64 /opt/sysroot/opt/rh/gcc-toolset-15/root/usr/lib64; do \
+      for library in libmpfr.so.4 libopcodes-*.so libbfd-*.so libsframe.so libctf.so; do \
+        for file in "${directory}"/${library}*; do [ -e "$file" ] && cp -a "$file" /usr/local/lib/; done; \
+      done; \
+    done; ldconfig \
+    && cmake -S /tmp/llvm-src/llvm -B /tmp/llvm-ppc64le-build -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_C_COMPILER=/opt/sysroot/opt/rh/gcc-toolset-15/root/usr/bin/gcc \
+      -DCMAKE_CXX_COMPILER=/opt/sysroot/opt/rh/gcc-toolset-15/root/usr/bin/g++ \
+      -DCMAKE_SYSROOT=/opt/sysroot \
+
+      -DLLVM_ENABLE_PROJECTS=clang \
+      -DLLVM_TARGETS_TO_BUILD="PowerPC;SPIRV" \
+      -DLLVM_ENABLE_ASSERTIONS=OFF \
+      -DLLVM_INCLUDE_TESTS=OFF -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF -DLLVM_INCLUDE_DOCS=OFF \
+      -DLLVM_ENABLE_TERMINFO=OFF -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+      -DCLANG_ENABLE_STATIC_ANALYZER=OFF -DCLANG_ENABLE_ARCMT=OFF -DCLANG_INCLUDE_TESTS=OFF \
+      -DLLVM_STATIC_LINK_CXX_STDLIB=ON \
+      -DCMAKE_INSTALL_PREFIX=/opt/llvm \
+    && ninja -C /tmp/llvm-ppc64le-build -j"$(nproc)" install \
+    && rm -rf /tmp/llvm-src /tmp/llvm-ppc64le-build
 
 # The release archive carries libomp but no offload runtime. Build libomptarget, its CUDA plugin and the NVPTX device
 # runtime from the matching source release against the sysroot; only LLVM's support libraries are built besides them.
@@ -785,9 +824,11 @@ ENV NVHPC_ROOT="/opt/nvidia/hpc_sdk/Linux_x86_64/${NVHPC_VERSION}" \
 COPY --from=jobserver-ninja /tmp/ninja-build/ninja /usr/local/bin/ninja
 COPY --from=jobserver-ninja /tmp/ninja-src/COPYING /usr/local/share/licenses/ninja/COPYING
 
-FROM llvm AS spirv-llvm-translator
-RUN mkdir -p /opt/llvm \
-    && tar -xJf /tmp/llvm.tar.xz --strip-components=1 -C /opt/llvm
+FROM ${TRANSLATOR_LLVM_STAGE} AS spirv-llvm-translator
+RUN if [ -f /tmp/llvm.tar.xz ]; then \
+      mkdir -p /opt/llvm \
+      && tar -xJf /tmp/llvm.tar.xz --strip-components=1 -C /opt/llvm; \
+    fi
 ARG SPIRV_LLVM_TRANSLATOR_RELEASE
 ARG SPIRV_LLVM_TRANSLATOR_SHA256
 ARG SPIRV_HEADERS_COMMIT
@@ -807,6 +848,8 @@ RUN apt-install zlib1g-dev libzstd-dev patch \
     && cmake -S /tmp/translator -B /tmp/translator-build -G Ninja \
        -DCMAKE_BUILD_TYPE=Release \
        -DCMAKE_C_COMPILER=/opt/llvm/bin/clang -DCMAKE_CXX_COMPILER=/opt/llvm/bin/clang++ \
+       -DCMAKE_C_FLAGS="${NATIVE_TOOLCHAIN_SYSROOT}" -DCMAKE_CXX_FLAGS="${NATIVE_TOOLCHAIN_SYSROOT}" \
+       -DCMAKE_EXE_LINKER_FLAGS="${NATIVE_TOOLCHAIN_LINKER_FLAGS}" \
        -DLLVM_DIR=/opt/llvm/lib/cmake/llvm \
        -DLLVM_EXTERNAL_SPIRV_HEADERS_SOURCE_DIR=/tmp/spirv-headers \
        -DLLVM_SPIRV_INCLUDE_TESTS=OFF -DLLVM_LINK_LLVM_DYLIB=OFF \
@@ -822,9 +865,22 @@ COPY --from=llvm /llvm/usr/lib/llvm-${LLVM_VERSION}/lib/clang /opt/llvm/lib/clan
 COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/llvm/bin/llvm-link
 COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/spirv-llvm-translator/bin/llvm-spirv
 
+FROM opencl-base AS toolchain-opencl-ppc64le
+COPY --from=llvm-ppc64le /opt/llvm/bin/clang /opt/llvm/bin/clang
+COPY --from=llvm-ppc64le /opt/llvm/lib/clang /opt/llvm/lib/clang
+COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/llvm/bin/llvm-link
+COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/spirv-llvm-translator/bin/llvm-spirv
+
 FROM native-toolchain-aarch64 AS native-toolchain-aarch64-opencl
 COPY --from=native-toolchain-aarch64 /opt/llvm/bin/clang /opt/opencl-compiler/bin/compiler/clang
 COPY --from=native-toolchain-aarch64 /opt/llvm/lib/clang /opt/opencl-compiler/bin/lib/clang
+COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/opencl-compiler/bin/compiler/llvm-link
+COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/opencl-compiler/bin/compiler/llvm-spirv
+
+FROM llvm-ppc64le AS native-toolchain-ppc64le-opencl
+RUN mkdir -p /opt/opencl-compiler/bin/compiler /opt/opencl-compiler/bin/lib \
+    && cp /opt/llvm/bin/clang /opt/opencl-compiler/bin/compiler/clang \
+    && cp -r /opt/llvm/lib/clang /opt/opencl-compiler/bin/lib/clang
 COPY --from=spirv-llvm-translator /opt/llvm-link/bin/llvm-link /opt/opencl-compiler/bin/compiler/llvm-link
 COPY --from=spirv-llvm-translator /opt/spirv-llvm-translator/bin/llvm-spirv /opt/opencl-compiler/bin/compiler/llvm-spirv
 

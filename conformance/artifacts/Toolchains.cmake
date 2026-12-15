@@ -77,6 +77,8 @@ if(conformance_native_processor MATCHES "^(x86_64|amd64)$")
   set(conformance_native_architecture x86_64)
 elseif(conformance_native_processor MATCHES "^(aarch64|arm64)$")
   set(conformance_native_architecture aarch64)
+elseif(conformance_native_processor MATCHES "^(ppc64le|powerpc64le)$")
+  set(conformance_native_architecture ppc64le)
 else()
   message(FATAL_ERROR "The native toolchain has no support for host architecture '${CMAKE_HOST_SYSTEM_PROCESSOR}'")
 endif()
@@ -90,6 +92,16 @@ if(conformance_native_architecture STREQUAL "aarch64")
   set(conformance_native_cuda_repository_arch sbsa)
   set(conformance_native_ubuntu_image
     "docker.io/library/ubuntu@sha256:0441d7a15b4d567b3e581c598cea45bd2f38cb2834c3b706550c8bebf075064f")
+elseif(conformance_native_architecture STREQUAL "ppc64le")
+  set(conformance_native_sysroot_rhel_triple ppc64le-redhat-linux)
+  set(conformance_native_sysroot_gnu_triple powerpc64le-linux-gnu)
+  set(conformance_native_llvm_archive "")
+  set(conformance_native_llvm_target_triple powerpc64le-unknown-linux-gnu)
+  set(conformance_native_llvm_host_target PowerPC)
+  set(conformance_native_cuda_target_triple ppc64le-linux)
+  set(conformance_native_cuda_repository_arch ppc64le)
+  set(conformance_native_ubuntu_image
+    "docker.io/library/ubuntu@sha256:3d66301c2762bbc7241f5cb77c66bcc1f7095dbe1cacb9b6864118c1d2d7d28f")
 else()
   set(conformance_native_sysroot_rhel_triple x86_64-redhat-linux)
   set(conformance_native_sysroot_gnu_triple x86_64-linux-gnu)
@@ -99,6 +111,14 @@ else()
   set(conformance_native_cuda_target_triple x86_64-linux)
   set(conformance_native_cuda_repository_arch x86_64)
   set(conformance_native_ubuntu_image "")
+endif()
+if(conformance_native_architecture STREQUAL "ppc64le")
+  set(conformance_ppc64le_toolchain_arguments
+    --build-arg "TRANSLATOR_LLVM_STAGE=llvm-ppc64le"
+    --build-arg "NATIVE_TOOLCHAIN_SYSROOT=--sysroot=/opt/sysroot --gcc-toolchain=/opt/sysroot/opt/rh/gcc-toolset-15/root/usr"
+    --build-arg "NATIVE_TOOLCHAIN_LINKER_FLAGS=--sysroot=/opt/sysroot -static-libstdc++ -static-libgcc")
+else()
+  set(conformance_ppc64le_toolchain_arguments)
 endif()
 set(conformance_clang_build_arguments
   --build-arg "LLVM_VERSION=${conformance_clang_version}"
@@ -125,18 +145,20 @@ if(NOT conformance_native_architecture STREQUAL "x86_64")
     --build-arg "TARGET_ARCH=${conformance_native_architecture}"
     --build-arg "RHEL_TRIPLE=${conformance_native_sysroot_rhel_triple}"
     --build-arg "GNU_TRIPLE=${conformance_native_sysroot_gnu_triple}"
-    --build-arg "LLVM_ARCHIVE=${conformance_native_llvm_archive}"
     --build-arg "LLVM_HOST_TARGET=${conformance_native_llvm_host_target}"
     --build-arg "CUDA_TARGET_TRIPLE=${conformance_native_cuda_target_triple}"
     --build-arg "CUDA_REPOSITORY_ARCH=${conformance_native_cuda_repository_arch}")
+  if(conformance_native_llvm_archive)
+    list(APPEND conformance_platform_build_arguments --build-arg "LLVM_ARCHIVE=${conformance_native_llvm_archive}")
+  endif()
 endif()
 
-set(conformance_vendor_platforms_cuda x86_64 aarch64)
+set(conformance_vendor_platforms_cuda x86_64 aarch64 ppc64le)
 set(conformance_vendor_platforms_rocm x86_64)
 set(conformance_vendor_platforms_oneapi x86_64)
 set(conformance_vendor_platforms_nvhpc x86_64)
 set(conformance_vendor_platforms_vulkan x86_64 aarch64)
-set(conformance_vendor_platforms_opencl x86_64 aarch64)
+set(conformance_vendor_platforms_opencl x86_64 aarch64 ppc64le)
 
 function(conformance_backend_vendor backend output)
   if(backend STREQUAL "cuda")
@@ -178,14 +200,15 @@ set(conformance_bitwuzla_release 0.9.1)
 set(conformance_bitwuzla_release_sha256_x86_64 057f1546ae2068df57beb178f3eeab1678f0e5f0c378787a05b7bb294617c9c6)
 set(conformance_bitwuzla_release_sha256_arm64 f2e9f77b5f5c5d6a7bbb2c0fbea096952f61f9fd5d387f0a06fd235f2ec0d3a1)
 set(conformance_bitwuzla_release_sha256_macos_arm64 86a6fb1af2b7cdaf3f7807662ab679088113bbf3e55d243597f98d826bcb7511)
-if(conformance_native_architecture STREQUAL "aarch64")
-  set(conformance_native_toolchain_stage native-toolchain-aarch64-opencl)
+if(conformance_native_architecture MATCHES "^(aarch64|ppc64le)$")
+  set(conformance_native_toolchain_stage "native-toolchain-${conformance_native_architecture}-opencl")
   list(APPEND conformance_native_toolchain_build_arguments
     ${conformance_clang_build_arguments}
     --build-arg "SPIRV_LLVM_TRANSLATOR_RELEASE=${conformance_spirv_llvm_translator_release}"
     --build-arg "SPIRV_LLVM_TRANSLATOR_SHA256=${conformance_spirv_llvm_translator_sha256}"
     --build-arg "SPIRV_HEADERS_COMMIT=${conformance_spirv_headers_commit}"
     --build-arg "SPIRV_HEADERS_SHA256=${conformance_spirv_headers_sha256}")
+  list(APPEND conformance_native_toolchain_build_arguments ${conformance_ppc64le_toolchain_arguments})
 else()
   set(conformance_native_toolchain_stage "native-toolchain-${conformance_native_architecture}")
 endif()
@@ -323,7 +346,7 @@ function(conformance_toolchain_definition backend architecture compiler lint
     set(stage "toolchain-cuda-11.8-aarch64")
   endif()
   if(NOT lint AND backend STREQUAL "opencl" AND NOT conformance_native_architecture STREQUAL "x86_64")
-    set(stage "toolchain-opencl-aarch64")
+    set(stage "toolchain-opencl-${conformance_native_architecture}")
   endif()
   set(build_arguments)
   if(lint)
@@ -355,6 +378,7 @@ function(conformance_toolchain_definition backend architecture compiler lint
     endif()
     if(backend STREQUAL "opencl" AND NOT lint AND NOT conformance_native_architecture STREQUAL "x86_64")
       list(APPEND build_arguments ${conformance_clang_build_arguments}
+        ${conformance_ppc64le_toolchain_arguments}
         --build-arg "SPIRV_LLVM_TRANSLATOR_RELEASE=${conformance_spirv_llvm_translator_release}"
         --build-arg "SPIRV_LLVM_TRANSLATOR_SHA256=${conformance_spirv_llvm_translator_sha256}"
         --build-arg "SPIRV_HEADERS_COMMIT=${conformance_spirv_headers_commit}"
