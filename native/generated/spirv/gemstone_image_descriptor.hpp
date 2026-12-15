@@ -25,7 +25,8 @@ inline constexpr uint32_t LevelTable = 2147483648u;
 inline constexpr uint32_t Volume = 1073741824u;
 inline constexpr uint32_t Swizzle = 536870912u;
 inline constexpr uint32_t Pitched = 268435456u;
-inline constexpr uint32_t FormatMask = 268435455u;
+inline constexpr uint32_t Sparse = 134217728u;
+inline constexpr uint32_t FormatMask = 134217727u;
 } // namespace Flags
 
 namespace SamplerWord {
@@ -62,6 +63,8 @@ inline constexpr uint32_t LevelOffset = 8u;
 inline constexpr uint32_t SwizzleBytes = 16u;
 inline constexpr uint32_t PitchBytes = 8u;
 inline constexpr uint32_t InlineHeaderBytes = 16u;
+inline constexpr uint32_t ResidencyBytes = 4u;
+inline constexpr uint32_t ResidencyMap = 0u;
 } // namespace Layout
 
 namespace CompareOp {

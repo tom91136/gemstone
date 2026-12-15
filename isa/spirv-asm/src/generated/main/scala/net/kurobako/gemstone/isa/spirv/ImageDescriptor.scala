@@ -26,7 +26,8 @@ object ImageDescriptor {
     inline val Volume = 1073741824L
     inline val Swizzle = 536870912L
     inline val Pitched = 268435456L
-    inline val FormatMask = 268435455L
+    inline val Sparse = 134217728L
+    inline val FormatMask = 134217727L
   }
 
   object SamplerWord {
@@ -63,6 +64,8 @@ object ImageDescriptor {
     inline val SwizzleBytes = 16
     inline val PitchBytes = 8
     inline val InlineHeaderBytes = 16
+    inline val ResidencyBytes = 4
+    inline val ResidencyMap = 0
   }
 
   object CompareOp {

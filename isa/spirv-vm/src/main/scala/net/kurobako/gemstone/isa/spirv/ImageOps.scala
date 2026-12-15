@@ -80,85 +80,14 @@ private object ImageOps {
         }
       case Instruction.ImageFetch(t, d, i, c, mods) =>
         sampling { (_, memory, values) =>
-          for {
-            image     <- address(values, id(i))
-            imageType <- program.runtimeType(image.pointee) match {
-              case Some(RuntimeType.Texture(dimensions, buffer, arrayed)) =>
-                Right((dimensions, buffer, false, arrayed))
-              case Some(RuntimeType.MultisampledTexture(arrayed)) => Right((2, false, true, arrayed))
-              case _ => Left(Fault.InvalidRequest("texel fetch requires a sampled image"))
-            }
-            operands      = mods.fold(Array(0))(_.words.toVector.map(_.raw).toArray)
-            mask          = operands.headOption.getOrElse(-1)
-            selectionMask = if (imageType._3) ImageOperands.Sample else ImageOperands.Lod
-            hasSelection  = (mask & selectionMask) != 0
-            hasOffset     = (mask & ImageOperands.ConstOffset) != 0
-            _ <- Either.cond(
-              (mask &
-                ~(selectionMask | (ImageOperands.SignExtend | ImageOperands.ZeroExtend) |
-                  (if (imageType._2 || imageType._3) 0
-                   else
-                     ImageOperands.ConstOffset))) == 0 &&
-                (mask & (ImageOperands.SignExtend | ImageOperands.ZeroExtend)) !=
-                (ImageOperands.SignExtend | ImageOperands.ZeroExtend) &&
-                (!imageType._3 || hasSelection) &&
-                (!imageType._2 || (mask & ~(ImageOperands.SignExtend | ImageOperands.ZeroExtend)) == 0),
-              (),
-              Fault.Unsupported("texel fetch requires matching Lod or Sample with optional ConstOffset")
-            )
-            _ <- Either.cond(
-              operands.length == 1 + (if (hasSelection) 1 else 0) + (if (hasOffset) 1 else 0),
-              (),
-              Fault.InvalidRequest("invalid texel fetch operand count")
-            )
-            operand <- if (!hasSelection) Right(0)
-            else values.get(operands(1)) match {
-              case Some(VMValue.Bits(_, lanes)) if lanes.length == 1 => Right(lanes(0).toInt)
-              case _ => Left(Fault.InvalidRequest("texel fetch LOD or sample is not scalar"))
-            }
-            offset <- if (!hasOffset) Right(imageZeroOffset)
-            else imageConstOffset(values, operands(if (hasSelection) 2 else 1), imageType._1)
-            data <- imageLevel(memory, image, if (imageType._3) 0 else operand, texelBuffer = imageType._2)
-            _    <- Either.cond(
-              imageType._3 || data.samples == 1,
-              (),
-              Fault.InvalidRequest("multisample image needs a multisampled texture type")
-            )
-            coords <- bits(values, id(c))
-            _      <- Either.cond(
-              coords.length == imageType._1 + (if (imageType._4) 1 else 0),
-              (),
-              Fault.InvalidRequest("texel fetch coordinate dimensionality does not match")
-            )
-            x      = coords(0).toInt.toLong + offset(0)
-            y      = if (imageType._1 == 1) 0L else coords(1).toInt.toLong + offset(1)
-            z      = if (imageType._1 == 3) coords(2).toInt.toLong + offset(2) else 0L
-            sample = if (imageType._3) operand else 0
-            layer  = if (imageType._4) coords(imageType._1).toInt.toLong else 0L
-            texel <-
-              if (
-                x < 0 || y < 0 || x >= data.width || y >= data.height || z < 0 || z >= data.depth || sample < 0 ||
-                sample >= data.samples || layer < 0 || layer >= data.layers
-              )
-                Right(Array.fill(4)(0.0))
-              else sampleTexel(
-                memory,
-                data.pixels,
-                data.format,
-                data.stride * data.samples,
-                x * data.samples + sample,
-                (layer * data.depth + z) * data.height + y
-              )
-            swizzled <- swizzleImage(memory, image, texel)
-          } yield values.update(
-            id(d),
-            VMValue.Bits(
-              id(t),
-              swizzled.map(v =>
-                if (imageIsInteger(data.format)) v.toLong & 0xffffffffL
-                else IEEE754.floatToBinary32(v.toFloat).raw & 0xffffffffL
-              )
-            )
+          fetched(memory, values, i, c, mods).map((lanes, _) =>
+            values.update(id(d), VMValue.Bits(id(t), lanes))
+          )
+        }
+      case Instruction.ImageSparseFetch(t, d, i, c, mods) =>
+        sampling { (_, memory, values) =>
+          fetched(memory, values, i, c, mods).map((lanes, resident) =>
+            values.update(id(d), VMValue.Bits(id(t), (if (resident) 0L else 2L) +: lanes))
           )
         }
       case Instruction.ImageRead(resultType, dest, image, coordinate, mods) =>
@@ -177,41 +106,24 @@ private object ImageOps {
             for {
               _     <- hinted(mods, "unsupported storage image read operands")
               texel <- imageTexel(memory, values, image, coordinate)
-              lanes <- {
-                val (pointer, format) = texel
-                val valid             = pointer.bounds.exists { case (_, end) => pointer.address < end }
-                val components        = wordComponents(format)
-                def binary32(texel: AddressSpace.ReadResult[Array[Double]]) =
-                  texel.map(_.map(value => IEEE754.floatToBinary32(value.toFloat).raw & 0xffffffffL))
-                if (ImageFormats.integer(format).isDefined)
-                  readIntegerTexel(memory, pointer, ImageFormats.integer(format).get, valid)
-                else if (ImageFormats.narrow(format).isDefined)
-                  binary32(readNarrowTexel(memory, pointer, ImageFormats.narrow(format).get, valid))
-                else if (ImageFormats.normalised(format).isDefined)
-                  binary32(readNormalisedTexel(memory, pointer, ImageFormats.normalised(format).get, valid))
-                else if (components != 0) {
-                  val initial = Array(0L, 0L, 0L, if (valid) 0x3f800000L else 0L)
-                  (0 until components).foldLeft[AddressSpace.ReadResult[Array[Long]]](Right(initial)) { (result, lane) =>
-                    for {
-                      data <- result
-                      word <- memory.readScalar(pointer.copy(address = pointer.address + lane * 4), 4)
-                    } yield { data(lane) = word; data }
-                  }
-                } else Left(Fault.Unsupported(s"storage image format $format has no texel decoding"))
-              }
-            } yield {
-              // read_imageh narrows the float result to binary16; depth images read a scalar.
-              val half   = program.floatingShape(id(resultType)).exists((width, _) => width == 16)
-              val result = if (program.floatingShape(id(resultType)).exists(_._2 == 1)) lanes.take(1) else lanes
-              values.update(
-                id(dest),
-                VMValue.Bits(
-                  id(resultType),
-                  if (!half) result
-                  else result.map(lane => IEEE754.fromDouble(IEEE754.binary32ToFloat(Binary32.low(lane)).toDouble, 16))
-                )
-              )
-            }
+              lanes <- readTexel(values.program, memory, texel._1, texel._2, id(resultType))
+            } yield values.update(id(dest), VMValue.Bits(id(resultType), lanes))
+        }
+      case Instruction.ImageSparseRead(resultType, dest, image, coordinate, mods) =>
+        imaging { (_, memory, values) =>
+          for {
+            _     <- hinted(mods, "unsupported storage image read operands")
+            texel <- imageTexel(memory, values, image, coordinate)
+            member = values.program.runtimeType(id(resultType)).collect {
+              case RuntimeType.Structure(members) if members.size == 2 => members(1)
+            }.getOrElse(id(resultType))
+            lanes <-
+              if (texel._3) readTexel(values.program, memory, texel._1, texel._2, member)
+              else Right(Array.fill(lanesOf(values.program, member))(0L))
+          } yield values.update(
+            id(dest),
+            VMValue.Bits(id(resultType), (if (texel._3) 0L else 2L) +: lanes)
+          )
         }
       case Instruction.ImageBoxFilterQCOM(resultType, dest, texture, coordinate, boxSize) =>
         sampling { (_, memory, values) =>
@@ -362,6 +274,12 @@ private object ImageOps {
               Fault.Unsupported("image atomics require R32ui or R32i")
             )
           } yield values.update(id(dest), VMValue.Address(id(resultType), target._1))
+        }
+      case Instruction.ImageSparseTexelsResident(resultType, dest, code) =>
+        imaging { (_, _, values) =>
+          scalar(values, id(code)).map(resident =>
+            values.update(id(dest), VMValue.Bits(id(resultType), Array(if (resident == 0L) 1L else 0L)))
+          )
         }
       case Instruction.ImageQuerySize(resultType, dest, image) =>
         imaging { (_, memory, values) =>
@@ -585,22 +503,20 @@ private object ImageOps {
       if ((format & ImageDescriptor.Flags.Swizzle) == 0) Right(values)
       else for {
         levels <- imageLevels(memory, image)
-        _      <- descriptorSpan(
+        table = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
+          (if ((format & ImageDescriptor.Flags.Sparse) != 0) levels * ImageDescriptor.Layout.ResidencyBytes
+           else 0)
+        _ <- descriptorSpan(
           image,
-          ImageDescriptor.Layout.LevelTable + ImageDescriptor.Layout.SwizzleBytes +
-            levels * ImageDescriptor.Layout.LevelBytes,
+          table + ImageDescriptor.Layout.SwizzleBytes,
           "image swizzle exceeds descriptor"
         )
         result <- (0 until 4).foldLeft[AddressSpace.ReadResult[Array[Double]]](Right(Array.ofDim[Double](4))) {
           (result, lane) =>
             for {
               out       <- result
-              component <- memory.descriptor(
-                image,
-                ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes + lane * 4,
-                4
-              )
-              _ <- Either.cond(
+              component <- memory.descriptor(image, table + lane * 4, 4)
+              _         <- Either.cond(
                 component <= ImageDescriptor.Swizzle.A,
                 (),
                 Fault.InvalidRequest("invalid image component swizzle")
@@ -646,12 +562,11 @@ private object ImageOps {
         (),
         Fault.InvalidRequest(s"invalid image level $level of $levels or format $format (expected $expectedFormat)")
       )
-      table = ImageDescriptor.Layout.LevelTable + level * ImageDescriptor.Layout.LevelBytes
-      _ <- descriptorSpan(
-        image,
-        ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes,
-        "image level table exceeds descriptor"
-      )
+      table      = ImageDescriptor.Layout.LevelTable + level * ImageDescriptor.Layout.LevelBytes
+      sparse     = (rawFormat & ImageDescriptor.Flags.Sparse) != 0
+      residency  = if (sparse) levels * ImageDescriptor.Layout.ResidencyBytes else 0
+      levelTable = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes + residency
+      _    <- descriptorSpan(image, levelTable, "image level table exceeds descriptor")
       size <- memory.descriptor(image, ImageDescriptor.Layout.TexelBytes, 8)
       base <- memory.descriptorPointer(
         image.copy(address = image.address + ImageDescriptor.Layout.Texels),
@@ -663,8 +578,13 @@ private object ImageOps {
       offset     <- memory.descriptor(image, table + ImageDescriptor.Layout.LevelOffset, 8)
       slices     <- memory.descriptor(image, ImageDescriptor.Layout.Slices, 4)
       rawSamples <- memory.descriptor(image, ImageDescriptor.Layout.Samples, 4)
+      residencyAt = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
+        level * ImageDescriptor.Layout.ResidencyBytes
+      resident <-
+        if (sparse) memory.descriptor(image, residencyAt + ImageDescriptor.Layout.ResidencyMap, 4)
+        else Right(0xffffffffL)
       pitched = (rawFormat & ImageDescriptor.Flags.Pitched) != 0
-      pitchAt = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
+      pitchAt = levelTable +
         (if ((rawFormat & ImageDescriptor.Flags.Swizzle) != 0) ImageDescriptor.Layout.SwizzleBytes else 0)
       _ <-
         if (pitched)
@@ -706,15 +626,155 @@ private object ImageOps {
       samples,
       layers,
       depth,
-      stride
+      stride,
+      resident
     )
+
+  /** The components of the texel `coordinate` selects from the sampled `image`, and whether its subresource is
+    * resident. A texel of a non-resident subresource reads as zero.
+    */
+  private def fetched(
+      memory: MemoryState,
+      values: InvocationValues,
+      image: Operand,
+      coordinate: Operand,
+      mods: Option[Operand]
+  ): AddressSpace.ReadResult[(Array[Long], Boolean)] = {
+    val program = values.program
+    for {
+      view      <- address(values, id(image))
+      imageType <- program.runtimeType(view.pointee) match {
+        case Some(RuntimeType.Texture(dimensions, buffer, arrayed)) =>
+          Right((dimensions, buffer, false, arrayed))
+        case Some(RuntimeType.MultisampledTexture(arrayed)) => Right((2, false, true, arrayed))
+        case _ => Left(Fault.InvalidRequest("texel fetch requires a sampled image"))
+      }
+      operands      = mods.fold(Array(0))(_.words.toVector.map(_.raw).toArray)
+      mask          = operands.headOption.getOrElse(-1)
+      selectionMask = if (imageType._3) ImageOperands.Sample else ImageOperands.Lod
+      hasSelection  = (mask & selectionMask) != 0
+      hasOffset     = (mask & ImageOperands.ConstOffset) != 0
+      _ <- Either.cond(
+        (mask &
+          ~(selectionMask | (ImageOperands.SignExtend | ImageOperands.ZeroExtend) |
+            (if (imageType._2 || imageType._3) 0
+             else
+               ImageOperands.ConstOffset))) == 0 &&
+          (mask & (ImageOperands.SignExtend | ImageOperands.ZeroExtend)) !=
+          (ImageOperands.SignExtend | ImageOperands.ZeroExtend) &&
+          (!imageType._3 || hasSelection) &&
+          (!imageType._2 || (mask & ~(ImageOperands.SignExtend | ImageOperands.ZeroExtend)) == 0),
+        (),
+        Fault.Unsupported("texel fetch requires matching Lod or Sample with optional ConstOffset")
+      )
+      _ <- Either.cond(
+        operands.length == 1 + (if (hasSelection) 1 else 0) + (if (hasOffset) 1 else 0),
+        (),
+        Fault.InvalidRequest("invalid texel fetch operand count")
+      )
+      operand <- if (!hasSelection) Right(0)
+      else values.get(operands(1)) match {
+        case Some(VMValue.Bits(_, lanes)) if lanes.length == 1 => Right(lanes(0).toInt)
+        case _ => Left(Fault.InvalidRequest("texel fetch LOD or sample is not scalar"))
+      }
+      offset <- if (!hasOffset) Right(imageZeroOffset)
+      else imageConstOffset(values, operands(if (hasSelection) 2 else 1), imageType._1)
+      data <- imageLevel(memory, view, if (imageType._3) 0 else operand, texelBuffer = imageType._2)
+      _    <- Either.cond(
+        imageType._3 || data.samples == 1,
+        (),
+        Fault.InvalidRequest("multisample image needs a multisampled texture type")
+      )
+      coords <- bits(values, id(coordinate))
+      _      <- Either.cond(
+        coords.length == imageType._1 + (if (imageType._4) 1 else 0),
+        (),
+        Fault.InvalidRequest("texel fetch coordinate dimensionality does not match")
+      )
+      x        = coords(0).toInt.toLong + offset(0)
+      y        = if (imageType._1 == 1) 0L else coords(1).toInt.toLong + offset(1)
+      z        = if (imageType._1 == 3) coords(2).toInt.toLong + offset(2) else 0L
+      sample   = if (imageType._3) operand else 0
+      layer    = if (imageType._4) coords(imageType._1).toInt.toLong else 0L
+      resident = data.resident(layer, x, z * data.height + y)
+      texel <-
+        if (
+          !resident || x < 0 || y < 0 || x >= data.width || y >= data.height || z < 0 || z >= data.depth ||
+          sample < 0 ||
+          sample >= data.samples || layer < 0 || layer >= data.layers
+        )
+          Right(Array.fill(4)(0.0))
+        else sampleTexel(
+          memory,
+          data.pixels,
+          data.format,
+          data.stride * data.samples,
+          x * data.samples + sample,
+          (layer * data.depth + z) * data.height + y
+        )
+      swizzled <- if (resident) swizzleImage(memory, view, texel) else Right(Array.fill(4)(0.0))
+    } yield (
+      swizzled.map(v =>
+        if (imageIsInteger(data.format)) v.toLong & 0xffffffffL
+        else IEEE754.floatToBinary32(v.toFloat).raw & 0xffffffffL
+      ),
+      resident
+    )
+  }
+
+  /** The components of the texel at `pointer`, of `format`, as `resultType` reads them: a half floating type narrows,
+    * and a one-component type reads one lane.
+    */
+  private def readTexel(
+      program: VMProgram,
+      memory: MemoryState,
+      pointer: Pointer,
+      format: Int,
+      resultType: Int
+  ): AddressSpace.ReadResult[Array[Long]] = {
+    val valid      = pointer.bounds.exists { case (_, end) => pointer.address < end }
+    val components = wordComponents(format)
+    def binary32(texel: AddressSpace.ReadResult[Array[Double]]) =
+      texel.map(_.map(value => IEEE754.floatToBinary32(value.toFloat).raw & 0xffffffffL))
+    val lanes: AddressSpace.ReadResult[Array[Long]] =
+      if (ImageFormats.integer(format).isDefined)
+        readIntegerTexel(memory, pointer, ImageFormats.integer(format).get, valid)
+      else if (ImageFormats.narrow(format).isDefined)
+        binary32(readNarrowTexel(memory, pointer, ImageFormats.narrow(format).get, valid))
+      else if (ImageFormats.normalised(format).isDefined)
+        binary32(readNormalisedTexel(memory, pointer, ImageFormats.normalised(format).get, valid))
+      else if (components != 0) {
+        val initial = Array(0L, 0L, 0L, if (valid) 0x3f800000L else 0L)
+        (0 until components).foldLeft[AddressSpace.ReadResult[Array[Long]]](Right(initial)) { (result, lane) =>
+          for {
+            data <- result
+            word <- memory.readScalar(pointer.copy(address = pointer.address + lane * 4), 4)
+          } yield { data(lane) = word; data }
+        }
+      } else Left(Fault.Unsupported(s"storage image format $format has no texel decoding"))
+    lanes.map { found =>
+      val half   = program.floatingShape(resultType).exists((width, _) => width == 16)
+      val result = if (program.floatingShape(resultType).exists(_._2 == 1)) found.take(1) else found
+      if (!half) result
+      else result.map(lane => IEEE754.fromDouble(IEEE754.binary32ToFloat(Binary32.low(lane)).toDouble, 16))
+    }
+  }
+
+  /** The number of leaves a value of `typeId` holds. */
+  private def lanesOf(program: VMProgram, typeId: Int): Int = program.runtimeType(typeId) match {
+    case Some(RuntimeType.VectorType(_, count)) => count.raw
+    case Some(RuntimeType.Structure(members))   =>
+      members.foldLeft(0)((count, member) => count + lanesOf(program, member))
+    case _ => 1
+  }
+
   private def imageTexel(
       memory: MemoryState,
       values: InvocationValues,
       image: Operand,
       coordinate: Operand,
       declared: Option[Int] = None
-  ): AddressSpace.ReadResult[(Pointer, Int)] =
+  ): AddressSpace.ReadResult[(Pointer, Int, Boolean)] =
     for {
       source <-
         address(values, id(image)).map(pointer => declared.fold(pointer)(value => pointer.copy(pointee = value)))
@@ -755,7 +815,8 @@ private object ImageOps {
           bounds = Some(begin -> end)
         ),
         // OpenCL depth images store UNORM_INT16 depths as R16 texels
-        if (!values.program.vulkan && data.format == ImageDescriptor.Format.D16Unorm) ImageFormat.R16 else data.format
+        if (!values.program.vulkan && data.format == ImageDescriptor.Format.D16Unorm) ImageFormat.R16 else data.format,
+        data.resident(layer, x, z * height + y)
       )
     }
 

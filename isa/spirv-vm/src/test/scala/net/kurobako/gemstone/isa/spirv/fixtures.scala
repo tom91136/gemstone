@@ -167,9 +167,11 @@ private object fixtures extends munit.Assertions {
       volume: Boolean = false,
       samples: Int = 1,
       swizzle: Option[Vec[Int]] = None,
-      rowPitch: Option[Long] = None
+      rowPitch: Option[Long] = None,
+      residency: Option[Vec[Long]] = None
   ) {
     def size: Int = ImageDescriptor.Layout.LevelTable + levels.size * ImageDescriptor.Layout.LevelBytes +
+      residency.fold(0)(_.size * ImageDescriptor.Layout.ResidencyBytes) +
       swizzle.fold(0)(_ => ImageDescriptor.Layout.SwizzleBytes) +
       rowPitch.fold(0)(_ => ImageDescriptor.Layout.PitchBytes)
   }
@@ -191,7 +193,8 @@ private object fixtures extends munit.Assertions {
     put(
       Layout.Format,
       view.format.toLong | Flags.LevelTable | (if (view.volume) Flags.Volume else 0L) |
-        (if (view.swizzle.nonEmpty) Flags.Swizzle else 0L) | (if (view.rowPitch.nonEmpty) Flags.Pitched else 0L)
+        (if (view.swizzle.nonEmpty) Flags.Swizzle else 0L) | (if (view.rowPitch.nonEmpty) Flags.Pitched else 0L) |
+        (if (view.residency.nonEmpty) Flags.Sparse else 0L)
     )
     put(Layout.Texels, memory.address(texels, texelOffset).toOption.get.raw, 8)
     put(Layout.TexelBytes, view.texelBytes, 8)
@@ -204,8 +207,12 @@ private object fixtures extends munit.Assertions {
       put(base + Layout.LevelOffset, level.offset, 8)
     }
     val table = Layout.LevelTable + view.levels.size * Layout.LevelBytes
-    view.swizzle.foreach(_.zipWithIndex.foreach((component, lane) => put(table + lane * 4, component.toLong)))
-    view.rowPitch.foreach(put(table + view.swizzle.fold(0)(_ => Layout.SwizzleBytes), _, 8))
+    view.residency.foreach(_.zipWithIndex.foreach((map, index) =>
+      put(table + index * Layout.ResidencyBytes + Layout.ResidencyMap, map)
+    ))
+    val tail = table + view.residency.fold(0)(_.size * Layout.ResidencyBytes)
+    view.swizzle.foreach(_.zipWithIndex.foreach((component, lane) => put(tail + lane * 4, component.toLong)))
+    view.rowPitch.foreach(put(tail + view.swizzle.fold(0)(_ => Layout.SwizzleBytes), _, 8))
   }
 
   def writeTensor(

@@ -344,9 +344,6 @@ SPIRV	.*	(OpImageBlockMatchGatherSADQCOM|OpImageBlockMatchGatherSSDQCOM|OpImageB
 SPIRV	.*	OpImageGatherQCOM	.*	NotModelled	requires ImageGatherLinearQCOM or ImageGatherExtendedModesQCOM: graphics image and texture extensions
 SPIRV	.*	OpImageSampleFootprintNV	.*	NotModelled	requires ImageFootprintNV: graphics image and texture extensions
 SPIRV	.*	OpImageSampleWeightedQCOM	.*	NotModelled	requires TextureSampleWeightedQCOM: graphics image and texture extensions
-SPIRV	.*	(OpImageSparseDrefGather|OpImageSparseFetch|OpImageSparseGather|OpImageSparseRead|OpImageSparseSampleDrefExplicitLod|OpImageSparseSampleDrefImplicitLod)	.*	NotModelled	requires SparseResidency: graphics image and texture extensions
-SPIRV	.*	(OpImageSparseSampleExplicitLod|OpImageSparseSampleImplicitLod|OpImageSparseSampleProjDrefExplicitLod|OpImageSparseSampleProjDrefImplicitLod)	.*	NotModelled	requires SparseResidency: graphics image and texture extensions
-SPIRV	.*	(OpImageSparseSampleProjExplicitLod|OpImageSparseSampleProjImplicitLod|OpImageSparseTexelsResident)	.*	NotModelled	requires SparseResidency: graphics image and texture extensions
 SPIRV	.*	(OpRayQueryConfirmIntersectionKHR|OpRayQueryGenerateIntersectionKHR|OpRayQueryGetIntersectionBarycentricsKHR|OpRayQueryGetIntersectionCandidateAABBOpaqueKHR)	.*	NotModelled	requires RayQueryKHR: ray tracing
 SPIRV	.*	(OpRayQueryGetIntersectionFrontFaceKHR|OpRayQueryGetIntersectionGeometryIndexKHR|OpRayQueryGetIntersectionInstanceCustomIndexKHR)	.*	NotModelled	requires RayQueryKHR: ray tracing
 SPIRV	.*	(OpRayQueryGetIntersectionInstanceIdKHR|OpRayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR|OpRayQueryGetIntersectionObjectRayDirectionKHR)	.*	NotModelled	requires RayQueryKHR: ray tracing

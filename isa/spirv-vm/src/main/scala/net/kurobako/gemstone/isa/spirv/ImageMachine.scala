@@ -100,6 +100,33 @@ private object ImageMachine {
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  /** The texel at column `x` of row `row` of `layer` in the bound level, decoded to four doubles from `into` when the
+    * level is resident there and zero otherwise; partial `residency` counts the accesses and `residency + 1` those that
+    * were not resident.
+    */
+  def sparseTexel(
+      execution: InvocationState,
+      layer: Long,
+      x: Long,
+      row: Long,
+      into: Int,
+      residency: Int
+  ): Flow[Unit] = {
+    val data = execution.texels.get
+    execution.partials(residency) += 1L
+    if (data.resident(layer, x, row)) texel(execution, layer, x, row, into)
+    else {
+      execution.partials(residency + 1) += 1L
+      var lane = 0
+      while (lane < 4) {
+        execution.partials(into + lane) = 0L
+        lane += 1
+      }
+      Done
+    }
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   /** The texel in the four doubles from `from` has the swizzle of the view `image` names applied. */
   def swizzle(execution: InvocationState, image: Int, from: Long): Flow[Unit] =
     address(execution.values, image).flatMap { pointer =>

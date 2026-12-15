@@ -32,7 +32,20 @@ private object ImageSemantics {
     "OpUntypedImageTexelPointerEXT",
     "OpImageBoxFilterQCOM",
     "OpImageBlockMatchSADQCOM",
-    "OpImageBlockMatchSSDQCOM"
+    "OpImageBlockMatchSSDQCOM",
+    "OpImageSparseSampleImplicitLod",
+    "OpImageSparseSampleExplicitLod",
+    "OpImageSparseSampleDrefImplicitLod",
+    "OpImageSparseSampleDrefExplicitLod",
+    "OpImageSparseSampleProjImplicitLod",
+    "OpImageSparseSampleProjExplicitLod",
+    "OpImageSparseSampleProjDrefImplicitLod",
+    "OpImageSparseSampleProjDrefExplicitLod",
+    "OpImageSparseFetch",
+    "OpImageSparseGather",
+    "OpImageSparseDrefGather",
+    "OpImageSparseRead",
+    "OpImageSparseTexelsResident"
   )
 
   def handles(instruction: Instruction): Boolean = opcodes(instruction.opcode.raw)

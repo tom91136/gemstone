@@ -525,6 +525,12 @@ private trait SPIRVMachine[V, D, F[_]] extends Any with MachineAlgebra[V, Int, I
     */
   inline def texel(layer: V, x: V, row: V, into: Int)(inline next: => F[Unit]): F[Unit]
 
+  /** The texel at column `x` of row `row` of `layer` in the bound level is decoded to four partial results from `into`
+    * as doubles when the level is resident there, and to zero otherwise; partial result `residency` counts the accesses
+    * and `residency + 1` those that were not resident, then `next`.
+    */
+  inline def sparseTexel(layer: V, x: V, row: V, into: Int, residency: Int)(inline next: => F[Unit]): F[Unit]
+
   /** The swizzle of the image is applied to the four partial results from `from`, then `next`. */
   inline def swizzle(image: Int, from: V)(inline next: => F[Unit]): F[Unit]
 

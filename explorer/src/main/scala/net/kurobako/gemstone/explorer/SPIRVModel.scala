@@ -264,7 +264,6 @@ object SPIRVModel extends Model {
     "graphics image and texture extensions" ->
       (name =>
         Vec(
-          "Sparse",
           "MinLod",
           "BindlessTexture",
           "DescriptorHeap",

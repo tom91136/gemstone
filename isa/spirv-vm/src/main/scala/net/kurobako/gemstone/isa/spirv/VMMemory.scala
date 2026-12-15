@@ -36,7 +36,10 @@ private object VMMemory {
       matrixLayout: Option[MatrixLayout] = None
   )
 
-  /** `stride` is the distance between rows in texels, which a row pitch may widen beyond `width`. */
+  /** `stride` is the distance between rows in texels, which a row pitch may widen beyond `width`. A sparse level's
+    * residency map has one bit per page of 32 equal parts of its texels in row-major order; every page of a level that
+    * is not sparse is resident.
+    */
   case class ImageLevel(
       pixels: Pointer,
       width: Long,
@@ -45,8 +48,16 @@ private object VMMemory {
       samples: Int = 1,
       layers: Long = 1,
       depth: Long = 1,
-      stride: Long
-  )
+      stride: Long,
+      residency: Long = 0xffffffffL
+  ) {
+    def resident(layer: Long, x: Long, row: Long): Boolean = {
+      val texels = width * height * depth * layers
+      val index  = (layer * depth * height + row) * width + x
+      if (texels <= 0L || index < 0L || index >= texels) true
+      else ((residency >>> ((index * 32L) / texels).toInt) & 1L) != 0L
+    }
+  }
 
   private inline val ApertureShift       = AddressLayout.SpirvApertureShift.toInt
   private inline val OffsetMask          = (1L << ApertureShift) - 1L

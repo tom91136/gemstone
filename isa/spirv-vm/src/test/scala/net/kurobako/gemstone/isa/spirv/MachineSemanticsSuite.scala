@@ -811,7 +811,7 @@ class MachineSemanticsSuite extends Suite {
         |  fragments.setPartial(UInt[64](52), Sampling.selected(fragments.partial(UInt[64](50)), v5))
         |  fragments.setPartial(UInt[64](53), UInt[64](if (fragments.partial(UInt[64](11)) == UInt[64](0)) 1 else 2))
         |  machine.require(fragments.partial(UInt[64](51)) == UInt[64](0) || fragments.partial(UInt[64](51)) == UInt[64](1), "sample filter")
-        |  machine.require(fragments.partial(UInt[64](51)) == UInt[64](0) || Sampling.integral(v4.to[UInt[28]].to[UInt[64]]) == UInt[64](0), "integer filter")
+        |  machine.require(fragments.partial(UInt[64](51)) == UInt[64](0) || Sampling.integral(v4.to[UInt[27]].to[UInt[64]]) == UInt[64](0), "integer filter")
         |  machine.require((images.vulkan() | (UInt[1](0) == (fragments.partial(UInt[64](5)) != UInt[64](0)).to[UInt[1]]).to[UInt[1]].to[UInt[64]]) != UInt[64](0), "depth comparison")
         |  machine.require((v3 | ((v5 == UInt[64](1)).to[UInt[1]].to[UInt[64]] | Sampling.fixed(fragments.partial(UInt[64](9)), fragments.partial(UInt[64](10))))) != UInt[64](0), "implicit mip selection")
         |  for (t9 <- fragments.indices(UInt[64](if (fragments.partial(UInt[64](53)) == UInt[64](2)) 2 else 1))) {
@@ -819,7 +819,7 @@ class MachineSemanticsSuite extends Suite {
         |    fragments.setPartial(UInt[64](108), Sampling.texelSpace(if (v2 != UInt[64](0)) fragments.partial(UInt[64](28)) else fragments.partial(UInt[64](24)), fragments.partial(UInt[64](56)), fragments.partial(UInt[64](37)), fragments.partial(UInt[64](4))))
         |    fragments.setPartial(UInt[64](109), if (v0 == UInt[64](1)) UInt[64](0x3fe0000000000000L) else Sampling.texelSpace(if (v2 != UInt[64](0)) fragments.partial(UInt[64](29)) else fragments.partial(UInt[64](25)), fragments.partial(UInt[64](57)), fragments.partial(UInt[64](38)), fragments.partial(UInt[64](4))))
         |    fragments.setPartial(UInt[64](110), if (v0 == UInt[64](3) && v2 == UInt[64](0)) Sampling.texelSpace(fragments.partial(UInt[64](26)), fragments.partial(UInt[64](58)), fragments.partial(UInt[64](39)), fragments.partial(UInt[64](4))) else UInt[64](0x3fe0000000000000L))
-        |    fragments.setPartial(UInt[64](114), Sampling.components(v4.to[UInt[28]].to[UInt[64]]))
+        |    fragments.setPartial(UInt[64](114), Sampling.components(v4.to[UInt[27]].to[UInt[64]]))
         |    fragments.setPartial(UInt[64](115), if (v1 != UInt[64](0)) Sampling.layer(fragments.partial(UInt[64](16) + v0), if (v2 != UInt[64](0)) fragments.partial(UInt[64](59)) / 6 else fragments.partial(UInt[64](59))) else UInt[64](0))
         |    fragments.setPartial(UInt[64](111), if (fragments.partial(UInt[64](51)) == UInt[64](0)) Sampling.nearest(fragments.partial(UInt[64](108))) else Sampling.lowest(fragments.partial(UInt[64](108))))
         |    fragments.setPartial(UInt[64](112), if (fragments.partial(UInt[64](51)) == UInt[64](0)) Sampling.nearest(fragments.partial(UInt[64](109))) else Sampling.lowest(fragments.partial(UInt[64](109))))
@@ -857,10 +857,10 @@ class MachineSemanticsSuite extends Suite {
         |    fragments.setPartial(UInt[64](100) + t16, Sampling.mixed(fragments.partial(UInt[64](100) + t16), fragments.partial(UInt[64](104) + t16), if (fragments.partial(UInt[64](53)) == UInt[64](2)) Sampling.between(fragments.partial(UInt[64](52))) else UInt[64](0)))
         |  }
         |  images.swizzle(image, UInt[64](100))
-        |  val v6 = Sampling.packed(Sampling.integral(v4.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](100)))
-        |  val v7 = Sampling.packed(Sampling.integral(v4.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](101)))
-        |  val v8 = Sampling.packed(Sampling.integral(v4.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](102)))
-        |  val v9 = Sampling.packed(Sampling.integral(v4.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](103)))
+        |  val v6 = Sampling.packed(Sampling.integral(v4.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](100)))
+        |  val v7 = Sampling.packed(Sampling.integral(v4.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](101)))
+        |  val v8 = Sampling.packed(Sampling.integral(v4.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](102)))
+        |  val v9 = Sampling.packed(Sampling.integral(v4.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](103)))
         |  (
         |    result_0 = v6.to[UInt[32]].asFloat,
         |    result_1 = v7.to[UInt[32]].asFloat,
@@ -907,14 +907,14 @@ class MachineSemanticsSuite extends Suite {
         |  fragments.setPartial(UInt[64](52), Sampling.selected(fragments.partial(UInt[64](50)), v4))
         |  fragments.setPartial(UInt[64](53), UInt[64](if (fragments.partial(UInt[64](11)) == UInt[64](0)) 1 else 2))
         |  machine.require(fragments.partial(UInt[64](51)) == UInt[64](0) || fragments.partial(UInt[64](51)) == UInt[64](1), "sample filter")
-        |  machine.require(fragments.partial(UInt[64](51)) == UInt[64](0) || Sampling.integral(v3.to[UInt[28]].to[UInt[64]]) == UInt[64](0), "integer filter")
+        |  machine.require(fragments.partial(UInt[64](51)) == UInt[64](0) || Sampling.integral(v3.to[UInt[27]].to[UInt[64]]) == UInt[64](0), "integer filter")
         |  machine.require((images.vulkan() | (UInt[1](1) == (fragments.partial(UInt[64](5)) != UInt[64](0)).to[UInt[1]]).to[UInt[1]].to[UInt[64]]) != UInt[64](0), "depth comparison")
         |  for (t8 <- fragments.indices(UInt[64](if (fragments.partial(UInt[64](53)) == UInt[64](2)) 2 else 1))) {
         |    images.level(image, Sampling.level(fragments.partial(UInt[64](52)), v4, fragments.partial(UInt[64](53)), t8), 56)
         |    fragments.setPartial(UInt[64](108), Sampling.texelSpace(if (v2 != UInt[64](0)) fragments.partial(UInt[64](28)) else fragments.partial(UInt[64](24)), fragments.partial(UInt[64](56)), fragments.partial(UInt[64](37)), fragments.partial(UInt[64](4))))
         |    fragments.setPartial(UInt[64](109), if (v0 == UInt[64](1)) UInt[64](0x3fe0000000000000L) else Sampling.texelSpace(if (v2 != UInt[64](0)) fragments.partial(UInt[64](29)) else fragments.partial(UInt[64](25)), fragments.partial(UInt[64](57)), fragments.partial(UInt[64](38)), fragments.partial(UInt[64](4))))
         |    fragments.setPartial(UInt[64](110), if (v0 == UInt[64](3) && v2 == UInt[64](0)) Sampling.texelSpace(fragments.partial(UInt[64](26)), fragments.partial(UInt[64](58)), fragments.partial(UInt[64](39)), fragments.partial(UInt[64](4))) else UInt[64](0x3fe0000000000000L))
-        |    fragments.setPartial(UInt[64](114), Sampling.components(v3.to[UInt[28]].to[UInt[64]]))
+        |    fragments.setPartial(UInt[64](114), Sampling.components(v3.to[UInt[27]].to[UInt[64]]))
         |    fragments.setPartial(UInt[64](115), if (v1 != UInt[64](0)) Sampling.layer(fragments.partial(UInt[64](16) + v0), if (v2 != UInt[64](0)) fragments.partial(UInt[64](59)) / 6 else fragments.partial(UInt[64](59))) else UInt[64](0))
         |    fragments.setPartial(UInt[64](111), if (fragments.partial(UInt[64](51)) == UInt[64](0)) Sampling.nearest(fragments.partial(UInt[64](108))) else Sampling.lowest(fragments.partial(UInt[64](108))))
         |    fragments.setPartial(UInt[64](112), if (fragments.partial(UInt[64](51)) == UInt[64](0)) Sampling.nearest(fragments.partial(UInt[64](109))) else Sampling.lowest(fragments.partial(UInt[64](109))))
@@ -940,7 +940,7 @@ class MachineSemanticsSuite extends Suite {
         |          images.texel(if (v2 != UInt[64](0)) fragments.partial(UInt[64](115)) * 6 + Sampling.cubeFace(fragments.partial(UInt[64](27)), fragments.partial(UInt[64](116)), fragments.partial(UInt[64](117)), fragments.partial(UInt[64](56)), (fragments.partial(UInt[64](51)) == UInt[64](1)).to[UInt[64]], t11) else fragments.partial(UInt[64](115)), if (v2 != UInt[64](0)) Sampling.cubeX(fragments.partial(UInt[64](27)), fragments.partial(UInt[64](116)), fragments.partial(UInt[64](117)), fragments.partial(UInt[64](56)), (fragments.partial(UInt[64](51)) == UInt[64](1)).to[UInt[64]], t11) else fragments.partial(UInt[64](119)), if (v2 != UInt[64](0)) Sampling.cubeY(fragments.partial(UInt[64](27)), fragments.partial(UInt[64](116)), fragments.partial(UInt[64](117)), fragments.partial(UInt[64](56)), (fragments.partial(UInt[64](51)) == UInt[64](1)).to[UInt[64]], t11) else fragments.partial(UInt[64](121)) * fragments.partial(UInt[64](57)) + fragments.partial(UInt[64](120)), 64)
         |        }
         |        for (t13 <- fragments.indices(UInt[64](1))) {
-        |          fragments.setPartial(UInt[64](68) + (t9 * 4 + t13), Sampling.accumulated(fragments.partial(UInt[64](68) + (t9 * 4 + t13)), Sampling.compared(fragments.partial(UInt[64](6)), fragments.partial(UInt[64](49)), fragments.partial(UInt[64](64) + t13), v3.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](123)), v2))
+        |          fragments.setPartial(UInt[64](68) + (t9 * 4 + t13), Sampling.accumulated(fragments.partial(UInt[64](68) + (t9 * 4 + t13)), Sampling.compared(fragments.partial(UInt[64](6)), fragments.partial(UInt[64](49)), fragments.partial(UInt[64](64) + t13), v3.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](123)), v2))
         |        }
         |      }
         |    }
@@ -1006,7 +1006,7 @@ class MachineSemanticsSuite extends Suite {
         |    fragments.setPartial(UInt[64](108), Sampling.texelSpace(if (v2 != UInt[64](0)) fragments.partial(UInt[64](28)) else fragments.partial(UInt[64](24)), fragments.partial(UInt[64](56)), fragments.partial(UInt[64](37)), fragments.partial(UInt[64](4))))
         |    fragments.setPartial(UInt[64](109), if (v0 == UInt[64](1)) UInt[64](0x3fe0000000000000L) else Sampling.texelSpace(if (v2 != UInt[64](0)) fragments.partial(UInt[64](29)) else fragments.partial(UInt[64](25)), fragments.partial(UInt[64](57)), fragments.partial(UInt[64](38)), fragments.partial(UInt[64](4))))
         |    fragments.setPartial(UInt[64](110), if (v0 == UInt[64](3) && v2 == UInt[64](0)) Sampling.texelSpace(fragments.partial(UInt[64](26)), fragments.partial(UInt[64](58)), fragments.partial(UInt[64](39)), fragments.partial(UInt[64](4))) else UInt[64](0x3fe0000000000000L))
-        |    fragments.setPartial(UInt[64](114), Sampling.components(v3.to[UInt[28]].to[UInt[64]]))
+        |    fragments.setPartial(UInt[64](114), Sampling.components(v3.to[UInt[27]].to[UInt[64]]))
         |    fragments.setPartial(UInt[64](115), if (v1 != UInt[64](0)) Sampling.layer(fragments.partial(UInt[64](16) + v0), if (v2 != UInt[64](0)) fragments.partial(UInt[64](59)) / 6 else fragments.partial(UInt[64](59))) else UInt[64](0))
         |    fragments.setPartial(UInt[64](111), if (fragments.partial(UInt[64](51)) == UInt[64](0)) Sampling.nearest(fragments.partial(UInt[64](108))) else Sampling.lowest(fragments.partial(UInt[64](108))))
         |    fragments.setPartial(UInt[64](112), if (fragments.partial(UInt[64](51)) == UInt[64](0)) Sampling.nearest(fragments.partial(UInt[64](109))) else Sampling.lowest(fragments.partial(UInt[64](109))))
@@ -1044,10 +1044,10 @@ class MachineSemanticsSuite extends Suite {
         |  for (t15 <- fragments.indices(UInt[64](4))) {
         |    fragments.setPartial(UInt[64](100) + t15, Sampling.mixed(fragments.partial(UInt[64](100) + t15), fragments.partial(UInt[64](104) + t15), if (fragments.partial(UInt[64](53)) == UInt[64](2)) Sampling.between(fragments.partial(UInt[64](52))) else UInt[64](0)))
         |  }
-        |  val v5 = Sampling.packed(Sampling.integral(v3.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](100)))
-        |  val v6 = Sampling.packed(Sampling.integral(v3.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](101)))
-        |  val v7 = Sampling.packed(Sampling.integral(v3.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](102)))
-        |  val v8 = Sampling.packed(Sampling.integral(v3.to[UInt[28]].to[UInt[64]]), fragments.partial(UInt[64](103)))
+        |  val v5 = Sampling.packed(Sampling.integral(v3.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](100)))
+        |  val v6 = Sampling.packed(Sampling.integral(v3.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](101)))
+        |  val v7 = Sampling.packed(Sampling.integral(v3.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](102)))
+        |  val v8 = Sampling.packed(Sampling.integral(v3.to[UInt[27]].to[UInt[64]]), fragments.partial(UInt[64](103)))
         |  (
         |    result_0 = v5.to[UInt[32]].asFloat,
         |    result_1 = v6.to[UInt[32]].asFloat,
@@ -1679,5 +1679,55 @@ class MachineSemanticsSuite extends Suite {
         |  ()
         |}""".stripMargin
     )
+  }
+
+  test("sparse fetch, read and texels resident render their residency code before the texel") {
+    assertEquals(
+      shown("OpImageSparseFetch"),
+      """def OpImageSparseFetch(image: UInt[64], coordinate_0: UInt[32], coordinate_1: UInt[32])(using images: Images): (result_0: UInt[32], result_1_0: Float32, result_1_1: Float32, result_1_2: Float32, result_1_3: Float32) =
+        |  (
+        |    result_0 = images.residency(image, coordinate_0, coordinate_1).to[UInt[32]],
+        |    result_1_0 = images.fetch(0, image, coordinate_0, coordinate_1),
+        |    result_1_1 = images.fetch(1, image, coordinate_0, coordinate_1),
+        |    result_1_2 = images.fetch(2, image, coordinate_0, coordinate_1),
+        |    result_1_3 = images.fetch(3, image, coordinate_0, coordinate_1)
+        |  )""".stripMargin
+    )
+    assertEquals(
+      shown("OpImageSparseRead"),
+      """def OpImageSparseRead(image: UInt[64], coordinate_0: UInt[32], coordinate_1: UInt[32])(using images: Images): (result_0: UInt[32], result_1_0: Float32, result_1_1: Float32, result_1_2: Float32, result_1_3: Float32) =
+        |  (
+        |    result_0 = images.residency(image, coordinate_0, coordinate_1).to[UInt[32]],
+        |    result_1_0 = images.read(0, image, coordinate_0, coordinate_1),
+        |    result_1_1 = images.read(1, image, coordinate_0, coordinate_1),
+        |    result_1_2 = images.read(2, image, coordinate_0, coordinate_1),
+        |    result_1_3 = images.read(3, image, coordinate_0, coordinate_1)
+        |  )""".stripMargin
+    )
+    assertEquals(
+      shown("OpImageSparseTexelsResident"),
+      """def OpImageSparseTexelsResident(residentCode: UInt[32])(using images: Images): (result: Bool) = {
+        |  val v0 = images.texelsResident(residentCode)
+        |  (result = v0)
+        |}""".stripMargin
+    )
+  }
+
+  test("every sparse sample and gather renders its residency code and filtered texel") {
+    Vec(
+      "OpImageSparseSampleImplicitLod",
+      "OpImageSparseSampleExplicitLod",
+      "OpImageSparseSampleDrefImplicitLod",
+      "OpImageSparseSampleDrefExplicitLod",
+      "OpImageSparseSampleProjImplicitLod",
+      "OpImageSparseSampleProjExplicitLod",
+      "OpImageSparseSampleProjDrefImplicitLod",
+      "OpImageSparseSampleProjDrefExplicitLod",
+      "OpImageSparseGather",
+      "OpImageSparseDrefGather"
+    ).foreach { opcode =>
+      assertEquals(MachineSemantics.machine(opcode).size, 1, opcode)
+      assert(MachineSemantics.machine(opcode).forall(_.outcome.isRight), opcode)
+    }
   }
 }

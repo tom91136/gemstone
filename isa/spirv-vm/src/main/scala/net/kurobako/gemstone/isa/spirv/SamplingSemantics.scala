@@ -21,7 +21,7 @@ private object SamplingSemantics {
     case Component(operand: Int)
   }
 
-  /** The operands of a sample or gather. */
+  /** The operands of a sample or gather. A sparse sample writes a residency code before its texel. */
   case class Sample(
       resultType: Int,
       dest: Int,
@@ -31,7 +31,8 @@ private object SamplingSemantics {
       explicit: Boolean,
       modifiers: Option[Operand],
       projective: Boolean,
-      gather: Gather
+      gather: Gather,
+      sparse: Boolean = false
   )
 
   /** The operands of a level of detail query. */
@@ -40,6 +41,7 @@ private object SamplingSemantics {
   /** The partial results a sample works in. */
   object Registers {
     inline val Sampler    = 0
+    inline val Residency  = 13
     inline val Coords     = 16
     inline val Direction  = 24
     inline val Face       = 27
@@ -93,7 +95,8 @@ private object SamplingSemantics {
       dref: Option[Operand] = None,
       explicit: Boolean = false,
       projective: Boolean = false,
-      gather: Gather = Gather.Off
+      gather: Gather = Gather.Off,
+      sparse: Boolean = false
   ): Option[Sample] = Some(
     Sample(
       resultType = id(t),
@@ -104,7 +107,8 @@ private object SamplingSemantics {
       explicit = explicit,
       modifiers = mods,
       projective = projective,
-      gather = gather
+      gather = gather,
+      sparse = sparse
     )
   )
 
@@ -124,7 +128,27 @@ private object SamplingSemantics {
     case Instruction.ImageGather(t, d, i, c, component, m) =>
       form(t, d, i, c, m, gather = Gather.Component(id(component)))
     case Instruction.ImageDrefGather(t, d, i, c, r, m) => form(t, d, i, c, m, dref = Some(r), gather = Gather.Depth)
-    case _                                             => None
+    case Instruction.ImageSparseSampleImplicitLod(t, d, i, c, m) =>
+      form(t, d, i, c, m, sparse = true)
+    case Instruction.ImageSparseSampleExplicitLod(t, d, i, c, m) =>
+      form(t, d, i, c, Some(m), explicit = true, sparse = true)
+    case Instruction.ImageSparseSampleDrefImplicitLod(t, d, i, c, r, m) =>
+      form(t, d, i, c, m, dref = Some(r), sparse = true)
+    case Instruction.ImageSparseSampleDrefExplicitLod(t, d, i, c, r, m) =>
+      form(t, d, i, c, Some(m), dref = Some(r), explicit = true, sparse = true)
+    case Instruction.ImageSparseSampleProjImplicitLod(t, d, i, c, m) =>
+      form(t, d, i, c, m, projective = true, sparse = true)
+    case Instruction.ImageSparseSampleProjExplicitLod(t, d, i, c, m) =>
+      form(t, d, i, c, Some(m), explicit = true, projective = true, sparse = true)
+    case Instruction.ImageSparseSampleProjDrefImplicitLod(t, d, i, c, r, m) =>
+      form(t, d, i, c, m, dref = Some(r), projective = true, sparse = true)
+    case Instruction.ImageSparseSampleProjDrefExplicitLod(t, d, i, c, r, m) =>
+      form(t, d, i, c, Some(m), dref = Some(r), explicit = true, projective = true, sparse = true)
+    case Instruction.ImageSparseGather(t, d, i, c, component, m) =>
+      form(t, d, i, c, m, gather = Gather.Component(id(component)), sparse = true)
+    case Instruction.ImageSparseDrefGather(t, d, i, c, r, m) =>
+      form(t, d, i, c, m, dref = Some(r), gather = Gather.Depth, sparse = true)
+    case _ => None
   }
 
   def queryOf(instruction: Instruction): Option[Query] = instruction match {
@@ -418,9 +442,8 @@ private object SamplingSemantics {
                                 )
                               )(
                                 machine.when(algebra.or(cube, algebra.equal(outside, lit(0L))))(
-                                  machine.texel(
-                                    slice,
-                                    algebra.select(
+                                  if (sample.sparse) {
+                                    val tx = algebra.select(
                                       cube,
                                       algebra.primitive(face, x, y, width, linear, sub)(
                                         Sampling.cubeX(
@@ -433,8 +456,8 @@ private object SamplingSemantics {
                                         )
                                       ),
                                       ix
-                                    ),
-                                    algebra.select(
+                                    )
+                                    val ty = algebra.select(
                                       cube,
                                       algebra.primitive(face, x, y, width, linear, sub)(
                                         Sampling.cubeY(
@@ -447,9 +470,41 @@ private object SamplingSemantics {
                                         )
                                       ),
                                       algebra.add(algebra.multiply(iz, height), iy)
-                                    ),
-                                    Texel
-                                  )(machine.done)
+                                    )
+                                    machine.sparseTexel(slice, tx, ty, Texel, Residency)(machine.done)
+                                  } else
+                                    machine.texel(
+                                      slice,
+                                      algebra.select(
+                                        cube,
+                                        algebra.primitive(face, x, y, width, linear, sub)(
+                                          Sampling.cubeX(
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64]
+                                          )
+                                        ),
+                                        ix
+                                      ),
+                                      algebra.select(
+                                        cube,
+                                        algebra.primitive(face, x, y, width, linear, sub)(
+                                          Sampling.cubeY(
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64],
+                                            _: UInt[64]
+                                          )
+                                        ),
+                                        algebra.add(algebra.multiply(iz, height), iy)
+                                      ),
+                                      Texel
+                                    )(machine.done)
                                 )(
                                   machine.repeat(lit(if (sample.dref.isDefined) 1L else 4L)) { lane =>
                                     val at       = algebra.add(first, lane)
@@ -565,7 +620,9 @@ private object SamplingSemantics {
     }
   }
 
-  /** The levels are weighted into the result, which is swizzled and written as integers or floats. */
+  /** The levels are weighted into the result, which is swizzled and written as integers or floats. A sparse sample
+    * writes its residency code before the texel.
+    */
   private inline def finished[V, D, F[_]](inline algebra: Algebra[V], inline machine: SPIRVMachine[V, D, F])(
       sample: Sample,
       format: V,
@@ -573,7 +630,8 @@ private object SamplingSemantics {
       selected: V
   ): F[Unit] = {
     val gathering = sample.gather != Gather.Off
-    val count     = if (gathering || sample.dref.isEmpty) 4 else 1
+    val texels    = if (gathering || sample.dref.isEmpty) 4 else 1
+    val count     = texels + (if (sample.sparse) 1 else 0)
     val integral  =
       if (sample.dref.isDefined) algebra.literal(0L) else algebra.primitive(format)(Sampling.integral(_: UInt[64]))
     val fraction = algebra.select(
@@ -581,12 +639,24 @@ private object SamplingSemantics {
       algebra.primitive(selected)(Sampling.between(_: UInt[64])),
       algebra.literal(0L)
     )
-    def written(): F[Unit] = machine.eachLeaf(Array.empty[Int], count, sample.dest, sample.resultType)(lane =>
-      algebra.primitive(integral, regAt(algebra, machine)(Results, algebra.literal(lane.toLong)))(
-        Sampling.packed(_: UInt[64], _: UInt[64])
+    def code(): V = {
+      val total  = reg(algebra, machine)(Residency)
+      val missed = regAt(algebra, machine)(Residency, algebra.literal(1L))
+      algebra.select(
+        algebra.equal(missed, algebra.literal(0L)),
+        algebra.literal(0L),
+        algebra.select(algebra.equal(missed, total), algebra.literal(2L), algebra.literal(1L))
       )
+    }
+    def written(): F[Unit] = machine.eachLeaf(Array.empty[Int], count, sample.dest, sample.resultType)(lane =>
+      if (sample.sparse && lane == 0) code()
+      else
+        algebra.primitive(
+          integral,
+          regAt(algebra, machine)(Results, algebra.literal((if (sample.sparse) lane - 1 else lane).toLong))
+        )(Sampling.packed(_: UInt[64], _: UInt[64]))
     )(machine.advance)
-    machine.repeat(algebra.literal(count.toLong))(lane =>
+    machine.repeat(algebra.literal(texels.toLong))(lane =>
       storeAt(algebra, machine)(
         Results,
         lane,

@@ -33,7 +33,8 @@ object ImageDescriptorABI {
         "Volume"     -> 0x40000000L,
         "Swizzle"    -> 0x20000000L,
         "Pitched"    -> 0x10000000L,
-        "FormatMask" -> 0x0fffffffL
+        "Sparse"     -> 0x08000000L,
+        "FormatMask" -> 0x07ffffffL
       )
     ),
     (
@@ -75,7 +76,9 @@ object ImageDescriptorABI {
         "LevelOffset"       -> 8L,
         "SwizzleBytes"      -> 16L,
         "PitchBytes"        -> 8L,
-        "InlineHeaderBytes" -> 16L
+        "InlineHeaderBytes" -> 16L,
+        "ResidencyBytes"    -> 4L,
+        "ResidencyMap"      -> 0L
       )
     )
   ) ++ GraphicsEnums.descriptorGroups

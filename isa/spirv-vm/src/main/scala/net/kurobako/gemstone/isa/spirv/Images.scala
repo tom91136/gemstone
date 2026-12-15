@@ -34,6 +34,9 @@ private[isa] trait Images {
   def levelCount(image: Any): UInt[64]
   def level(image: Any, level: Any, into: Int): Unit
   def texel(layer: Any, x: Any, row: Any, into: Int): Unit
+  def sparseTexel(layer: Any, x: Any, row: Any, into: Int, residency: Int): Unit
+  def residency(operands: Any*): UInt[32]
+  def texelsResident[T](lane: Int, operands: Any*): T
   def swizzle(image: Any, from: Any): Unit
   def gradients(from: Int, count: Any, into: Int): UInt[64]
   def loadLevel(offset: Any, bytes: Any): UInt[64]

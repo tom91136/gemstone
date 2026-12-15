@@ -859,6 +859,13 @@ private class SPIRVMachineRender(scope: Scope[Int])
   inline def texel(layer: Term, x: Term, row: Term, into: Int)(inline next: => Term.Steps): Term.Steps =
     statement(Images, MachineCall("texel", Vec.empty, Vec(word(layer), word(x), word(row), literal(into)))) ++ next
 
+  inline def sparseTexel(layer: Term, x: Term, row: Term, into: Int, residency: Int)(
+      inline next: => Term.Steps
+  ): Term.Steps = statement(
+    Images,
+    MachineCall("sparseTexel", Vec.empty, Vec(word(layer), word(x), word(row), literal(into), literal(residency)))
+  ) ++ next
+
   inline def swizzle(image: Int, from: Term)(inline next: => Term.Steps): Term.Steps =
     statement(Images, MachineCall("swizzle", Vec.empty, Vec(pointed(image), word(from)))) ++ next
 
@@ -1387,6 +1394,19 @@ private class SPIRVMachineRender(scope: Scope[Int])
     )
   )
 
+  private def sparse(dest: Operand, method: String, arguments: Vec[Term]): Term.Steps = {
+    val found = scope.operands(Operand.id(dest))
+    binding(
+      found.head.name,
+      imaged("residency", arguments.map(argument => (argument, Option.empty[Type])))
+    ) ++ Term.Steps.concat(found.tail.zipWithIndex.map((component, lane) =>
+      binding(
+        component.name,
+        call(Images, ContextCall(method, Term.Literal(lane.toLong) +: arguments, Some(component.tpe)))
+      )
+    ))
+  }
+
   private def renderImage(instruction: Instruction): Term.Steps = {
     import Operand.*
     def read(method: String, dest: Operand, arguments: Vec[Term]) = lanewise(Images, method, id(dest), arguments)
@@ -1429,7 +1449,10 @@ private class SPIRVMachineRender(scope: Scope[Int])
         read("blockMatch", d, operands(t, tc, r, rc, b))
       case Instruction.ImageBlockMatchSSDQCOM(_, d, t, tc, r, rc, b) =>
         read("blockMatch", d, operands(t, tc, r, rc, b))
-      case Instruction.ImageWrite(i, c, texel, m) =>
+      case Instruction.ImageSparseFetch(_, d, i, c, m)       => sparse(d, "fetch", operands(i, c) ++ modifiers(m))
+      case Instruction.ImageSparseRead(_, d, i, c, m)        => sparse(d, "read", operands(i, c) ++ modifiers(m))
+      case Instruction.ImageSparseTexelsResident(_, d, code) => valued(Images, "texelsResident", d, operands(code))
+      case Instruction.ImageWrite(i, c, texel, m)             =>
         effect(Images, "write", operands(i, c, texel) ++ modifiers(m))
       case _ => Term.Steps.empty
     }

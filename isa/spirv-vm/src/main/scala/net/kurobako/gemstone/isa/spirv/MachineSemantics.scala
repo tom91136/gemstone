@@ -565,7 +565,7 @@ object MachineSemantics {
       form(opcode, Vec.from(Seq(1, 2, 3) ++ extra.map(_ => 4)))(
         (Seq(2 -> result, 3 -> u64) ++ extra.map(4 -> _._2))*
       )((Seq(2 -> "result", image) ++ extra.map(4 -> _._1))*)
-    Vec(
+    val common = Vec(
       form("OpSampledImage", Vec(1, 2, 3, 4))(2 -> u64, 3 -> u64, 4 -> u64)(
         2 -> "result",
         image,
@@ -654,6 +654,40 @@ object MachineSemantics {
         6 -> "referenceCoordinate",
         7 -> "blockSize"
       )
+    )
+    def sparse(texel: Shape): Shape = Shape.Structure(Vec(u32, texel))
+    common ++ Vec(
+      sampling("OpImageSparseSampleImplicitLod", f32x2, explicit = false, dref = false, sparse(f32x4)),
+      sampling("OpImageSparseSampleExplicitLod", f32x2, explicit = true, dref = false, sparse(f32x4)),
+      sampling("OpImageSparseSampleDrefImplicitLod", f32x2, explicit = false, dref = true, sparse(f32)),
+      sampling("OpImageSparseSampleDrefExplicitLod", f32x2, explicit = true, dref = true, sparse(f32)),
+      sampling("OpImageSparseSampleProjImplicitLod", f32x3, explicit = false, dref = false, sparse(f32x4)),
+      sampling("OpImageSparseSampleProjExplicitLod", f32x3, explicit = true, dref = false, sparse(f32x4)),
+      sampling("OpImageSparseSampleProjDrefImplicitLod", f32x3, explicit = false, dref = true, sparse(f32)),
+      sampling("OpImageSparseSampleProjDrefExplicitLod", f32x3, explicit = true, dref = true, sparse(f32)),
+      form("OpImageSparseFetch", Vec(1, 2, 3, 4))(2 -> sparse(f32x4), 3 -> u64, 4 -> u32x2)(
+        2 -> "result",
+        image,
+        4 -> "coordinate"
+      ),
+      form("OpImageSparseGather", Vec(1, 2, 3, 4, 5))(2 -> sparse(f32x4), 3 -> u64, 4 -> f32x2, 5 -> u32)(
+        2 -> "result",
+        image,
+        4 -> "coordinate",
+        5 -> "component"
+      ),
+      form("OpImageSparseDrefGather", Vec(1, 2, 3, 4, 5))(2 -> sparse(f32x4), 3 -> u64, 4 -> f32x2, 5 -> f32)(
+        2 -> "result",
+        image,
+        4 -> "coordinate",
+        5 -> "reference"
+      ),
+      form("OpImageSparseRead", Vec(1, 2, 3, 4))(2 -> sparse(f32x4), 3 -> u64, 4 -> u32x2)(
+        2 -> "result",
+        image,
+        4 -> "coordinate"
+      ),
+      form("OpImageSparseTexelsResident", Vec(1, 2, 3))(2 -> bool, 3 -> u32)(2 -> "result", 3 -> "residentCode")
     )
   }
 

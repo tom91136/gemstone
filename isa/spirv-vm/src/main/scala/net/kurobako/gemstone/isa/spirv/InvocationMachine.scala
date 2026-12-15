@@ -2657,6 +2657,13 @@ private class InvocationMachine(val execution: InvocationState) extends AnyVal
       case _           => next
     }
 
+  inline def sparseTexel(layer: Long, x: Long, row: Long, into: Int, residency: Int)(
+      inline next: => Flow[Unit]
+  ): Flow[Unit] = ImageMachine.sparseTexel(execution, layer, x, row, into, residency) match {
+    case Left(error) => Left(error)
+    case _           => next
+  }
+
   inline def swizzle(image: Int, from: Long)(inline next: => Flow[Unit]): Flow[Unit] =
     ImageMachine.swizzle(execution, image, from) match {
       case Left(error) => Left(error)
