@@ -50,6 +50,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 18 | Julia KernelInterface sub-group width failures | `isa/spirv-vm` | M | done 2026-12-14: the case passes with the in-step rule and batched rounds |
 | 19 | Julia oneMKL trmm!/trsm! mismatches | `isa/spirv-vm`, `native/levelzero` | M | open; architecture report explained |
 | 21 | Lanes in step for a fixed subgroup size | `isa/spirv-vm` | M | done; models instructions, not hardware timing |
+| 22 | OpenCL CTS bruteforce and select | `conformance/cts/opencl`, `native/opencl`, `isa/spirv-asm` | L | done 2026-12-15: both pass the driver's default sweep; non-wimpy sweep open |
 
 ## 1. Level Zero `all` tier
 
@@ -178,3 +179,23 @@ A module whose entry point declares `OpExecutionMode ... SubgroupSize S` assumes
 The rule models lanes in step at instructions, not the hardware's timing. It drains diverged paths in program-counter order, and orders the memory operations of one instruction by lane index where the hardware issues them in the same cycle; it does not model the hardware's choice of which diverged path runs first, nor the order between subgroups. Invocations waiting at a barrier or a subgroup operation leave the step and rejoin when the collective releases them, and the race check still reports an unsynchronised exchange.
 
 Measured on the emulated Level Zero route: `potrf_batched` for Float32 sizes 2 to 35 matches the CPU reference (LAPACK), with a factor relative error of at most 7.4e-7 and a solve relative error of at most 3.2e-6. Of the 24 HeCBench SYCL programs, four declare a SubgroupSize in their embedded SPIR-V (`jaccard`, `logprob` and `segsort` 32, `sort` 16), so those are the ones whose results could change; none of them changed its verdict. 2026-12-14: the full `onemkl` case from main b54d16041 on the emulated Level Zero route (job 11813) ran past `potrf_batch` with no abort, and its LAPACK (240 cases) and Batch Primitives (194 cases) testsets pass. 2026-12-14: the `kernelinterface` case passes under the rule, Overall 8930 of 8930 in 43m32.8s, the case in 2634.8 s of its 4800 s limit. It first hit the limit with each in-step resume charged a full slice; batched rounds bring the cost down. In a 32-lane 20000-trip ALU benchmark the warmed in-step run takes 132 ms against 42 ms without a fixed size, where the first, cold run takes 938 ms.
+
+## 22. OpenCL CTS bruteforce and select
+
+The two OpenCL CTS release programs had no recorded run: the `xlong` workload CI runs ends with `~[release]`, so only the `all` tier selects them, and no OpenCL `all` run was recorded. On 2026-12-15 they ran on the emulated `opencl` route (the `soraws-uk` profile) at 7b8d41275 (base) and at 1f16c3cb4 (head), in 8-CPU Slurm jobs:
+
+- `select` whole: 22 cases, 22 passed at base (362.9 s) and 22 passed at head (241.8 s). No defect was found in it.
+- `bruteforce` whole (106 cases: one per math builtin plus `math_edge_cases`), every type and vector width, with `--wimpy` and the 600 s case timeout as the driver passes them: at base 3 passed and 103 failed; at head 106 passed, 0 failed, 0 time limit (1929.6 s).
+
+What the base run showed, and what fixed it:
+
+- 103 cases failed before running a kernel. The CTS's vector-width-3 kernel calls `vload3(0, in1 + 3 * i)`, and `makeGlobalMemoryVolatile` (`native/opencl/src/compiler.cpp`) adds `volatile` to `__global` declarations whenever the source has a vector component swizzle. It already exempts the pointer argument of `vload3`/`vstore3`, but only when that argument is a bare identifier, not an expression, and clang cannot choose between the `vload3` overloads for a volatile pointer. Fixed in 1382c2efe by collecting every identifier of the pointer expression.
+- `fdim(x, y)` was `max(x - y, 0)`, which is NaN for x = y = +-inf. The OpenCL definition is x - y when x > y and +0 otherwise. Fixed in 5d767dcd7.
+- `pow(1, y)` and `pow(-1, +-inf)` returned NaN from `Math.pow`, which does not follow C99 there; both are 1. Fixed in ffb052a12.
+- `rootn(-max, 3)` was 75 ulp from the correctly rounded cube root, because `pow(x, 1/3)` rounds the exponent 1/3 first. n = +-3 uses `cbrt` now (1f16c3cb4); the CTS tolerance is 16 ulp.
+
+Still open:
+
+- Wimpy mode is the CTS's reduced sweep and the CTS says it is "not sufficient to verify correctness". A non-wimpy sweep of both programs would cost about 32 times the wimpy case time (about 17 hours wall at 8 concurrent cases), beyond the 10 node-hour budget; the wimpy sweep found no wrong results at the head.
+- The conformance driver passes `CONFORMANCE_OPENCL_CTS_ELEMENT_COUNT` (256) as a bare argument to `bruteforce`, where upstream reads a bare number as a test-number range and skips every function. Runs of this program need that variable empty. The adapter could stop passing it for this program, but the variable is shared with the other OpenCL CTS programs.
+- Only n = +-3 was made accurate in `rootn`; other powers still compute `pow(x, 1/n)`. The rootn case passes at the head, so the sweep showed no other n outside the tolerance, but their accuracy outside it is not proven.
