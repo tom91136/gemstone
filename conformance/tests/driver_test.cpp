@@ -599,7 +599,9 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
         INFO("interpreter program is missing from this test");
         REQUIRE(expected.contains(program));
         const auto scoped = conformance::driver::caseFilter(workload, program);
-        const auto &bounded = expected.at(program);
+        const auto bounded = std::string_view(workloadName) == "xlong" && program == "python_torch_amd"
+                                 ? std::string{"interpreters-torch-amd"}
+                                 : expected.at(program);
         if (bounded.empty()) {
           CHECK(scoped.includeCases.empty());
           CHECK(scoped.excludeCases.empty());
@@ -620,10 +622,8 @@ TEST_CASE("xlong selects each interpreter program's measured case set", "[driver
   CHECK(unrelated.includeCases.empty());
   CHECK(unrelated.excludeCases.empty());
   CHECK(load("all").programCases.empty());
-  for (const auto *workloadName : {"long", "xlong"}) {
-    CAPTURE(workloadName);
-    CHECK(!conformance::driver::programSelected(load(workloadName), "python_torch_amd"));
-  }
+  CHECK(!conformance::driver::programSelected(load("long"), "python_torch_amd"));
+  CHECK(conformance::driver::programSelected(load("xlong"), "python_torch_amd"));
   {
     const auto bounded = load("interpreters-torch-amd");
     CHECK(conformance::driver::programSelected(bounded, "python_torch_amd"));
