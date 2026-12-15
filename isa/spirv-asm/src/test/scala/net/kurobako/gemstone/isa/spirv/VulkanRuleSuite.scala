@@ -5141,16 +5141,6 @@ class VulkanRuleSuite extends Suite {
     }
   )
 
-  test("debug pointer conversion facts") {
-    val module     = assemble(convertUToPtr32)
-    val facts      = ModuleFacts.of(module)
-    val conversion = module.instructions.collectFirst { case Instruction.ConvertUToPtr(_, _, value) => value }
-    assertEquals(facts.addressingModel, AddressingModel.PhysicalStorageBuffer64)
-    assert(conversion.isDefined, "no OpConvertUToPtr")
-    val value = conversion.get
-    assertEquals(facts.typeOf(Operand.id(value)), SPIRVType.Integer(32, 0L))
-  }
-
   test("every Vulkan rule has a broken and an accepted case") {
     val brokenRules     = (brokenCases ++ deviceBrokenCases).flatMap(_.expected).toSet
     val acceptedRules   = (acceptedCases ++ deviceAcceptedCases).map(_.rule).toSet

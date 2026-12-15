@@ -1976,7 +1976,7 @@ private[spirv] object VulkanCheck {
       case _                                               => None
     }
 
-    private def isInt32OrVector(facts: VulkanFacts, id: Int): Boolean = facts.typeOf(id) match {
+    private def isInt32OrVector(facts: VulkanFacts, id: Int): Boolean = facts.typeOf(resultTypeOf(facts, id)) match {
       case SPIRVType.Integer(32, _)       => true
       case SPIRVType.Vector(component, _) => facts.typeOf(component) match {
           case SPIRVType.Integer(32, _) => true
