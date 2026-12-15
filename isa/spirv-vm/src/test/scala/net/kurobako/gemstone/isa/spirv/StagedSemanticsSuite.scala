@@ -4,6 +4,7 @@ import StagedTesting.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.binary.Bits.*
 import net.kurobako.gemstone.binary.Widths.*
+import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.testing.*
@@ -306,13 +307,11 @@ class StagedSemanticsSuite extends Suite {
   private def representable(value: Double, width: Int in 1 ~ 64): Boolean =
     value > -1.0 && value < Math.scalb(1.0, width)
 
-  // the unsigned conversion this replaces, with its saturation and Vulkan flags
-  private def unsignedReference(value: Double, width: Int in 1 ~ 64, saturate: Boolean): Long =
-    if (saturate && (value.isNaN || value <= 0.0)) 0L
-    else if (saturate && value >= Math.scalb(1.0, width)) mask(width)
-    else if (representable(value, width)) BigDecimal.exact(value).toBigInt.toLong & mask(width)
-    else if (value.isNaN || value <= 0.0) 0L
-    else mask(width)
+  // the unsigned conversion this replaces: clamped where the value has a representation, else its fixed undefined value
+  private def unsignedReference(value: Double, width: Int in 1 ~ 64): Long =
+    if (representable(value, width)) BigDecimal.exact(value).toBigInt.toLong & mask(width)
+    else if (width.raw > 32) 0L
+    else IEEE754.toIntegerSaturated(value, 32, signed = false, IEEE754.Rounding.TowardZero) & mask(width)
 
   // binary32 inputs and their OpQuantizeToF16 results: rounding to nearest even, overflow to infinity, and magnitudes
   // below the least normal binary16 flushed to a zero of their sign
@@ -415,15 +414,14 @@ class StagedSemanticsSuite extends Suite {
           Vector.empty
         )
       val unsigned = ConversionSemantics.toUnsigned(Execute, Closures, width, result, mode)(OperandIds.none).asUnary
-      for (saturate <- booleans)
-        assertEquals(
-          mismatches(
-            values,
-            unsigned,
-            raw => unsignedReference(IEEE754.integral(IEEE754.toDouble(raw, width), mode), result, saturate)
-          ),
-          Vector.empty
-        )
+      assertEquals(
+        mismatches(
+          values,
+          unsigned,
+          raw => unsignedReference(IEEE754.integral(IEEE754.toDouble(raw, width), mode), result)
+        ),
+        Vector.empty
+      )
       assertEquals(
         mismatches(
           values,
@@ -482,6 +480,65 @@ class StagedSemanticsSuite extends Suite {
           .asUnary(IEEE754.fromDouble(value, 32)),
         want,
         s"$value to $result bits"
+      )
+    }
+  }
+
+  private def unsignedKernel(resultWidth: Int): String = s"""
+    OpCapability Addresses
+    OpCapability Kernel
+    OpMemoryModel Physical64 OpenCL
+    OpEntryPoint Kernel %main "convert"
+    %void = OpTypeVoid
+    %float = OpTypeFloat 32
+    %result = OpTypeInt $resultWidth 0
+    %out_ptr = OpTypePointer CrossWorkgroup %result
+    %fn = OpTypeFunction %void %out_ptr %float
+    %main = OpFunction %void None %fn
+    %out = OpFunctionParameter %out_ptr
+    %input = OpFunctionParameter %float
+    %entry = OpLabel
+    %converted = OpConvertFToU %result %input
+    OpStore %out %converted
+    OpReturn
+    OpFunctionEnd
+  """
+
+  test("float-to-unsigned conversions resolve unrepresentable inputs in the VM and the definition") {
+    val cases = Seq(
+      (Double.PositiveInfinity, Seq(0xffL, 0xffffL, 0xffffffffL, 0L)),
+      (Double.NegativeInfinity, Seq(0L, 0L, 0L, 0L)),
+      (Double.NaN, Seq(0L, 0L, 0L, 0L)),
+      (-Double.MaxValue, Seq(0L, 0L, 0L, 0L)),
+      (Double.MaxValue, Seq(0xffL, 0xffffL, 0xffffffffL, 0L)),
+      (300.0, Seq(44L, 300L, 300L, 300L))
+    )
+    val source = 32.unsafe[Int in (16, 32, 64)]
+    for {
+      (value, expected) <- cases
+      (want, index)     <- expected.zipWithIndex
+    } {
+      val result   = integerWidths(index)
+      val bits     = IEEE754.fromDouble(value, source)
+      val size     = result.raw / 8
+      val executed = SPIRVSandbox
+        .run(
+          unsignedKernel(result.raw),
+          "convert",
+          allocations = Vec(Vec.fill(size)(0.toByte)),
+          scalars = Vec(LittleEndian.toVec(bits, 4.unsafe[Int in 0 ~ 8]))
+        )
+        .fold(
+          fault => fail(s"$value to $result bits does not execute: ${fault.description.raw}"),
+          sandbox => LittleEndian.decode(sandbox.bytes(0), 0, size.unsafe[Int in 0 ~ 8])
+        )
+      assertEquals(executed, want, s"VM, $value to $result bits")
+      assertEquals(
+        ConversionSemantics
+          .toUnsigned(Execute, Closures, source, result, IEEE754.Rounding.TowardZero)(OperandIds.none)
+          .asUnary(bits),
+        want,
+        s"definition, $value to $result bits"
       )
     }
   }

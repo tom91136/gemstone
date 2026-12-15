@@ -18,7 +18,8 @@ object IdRenderer {
       names: Map[Int, String],
       shapes: Map[Int, Shape],
       roundings: Map[Int, IEEE754.Rounding] = Map.empty,
-      saturated: Set[Int] = Set.empty
+      saturated: Set[Int] = Set.empty,
+      vulkan: Boolean = false
   ) extends Naming[Int] {
 
     /** The shape of `id`; a negative id is a member or pointee of another id's shape, as [[IdRenderer.memberType]]
@@ -100,7 +101,7 @@ class IdRenderer(instance: IdRenderer.Instance, declarations: Scope[Int])
 
   def rounding(result: Int, default: IEEE754.Rounding): IEEE754.Rounding = instance.roundings.getOrElse(result, default)
 
-  def saturates(result: Int): Boolean = saturatedConversion(result)
+  def saturates(result: Int): Boolean = saturatedConversion(result) || instance.vulkan
 
   def saturatedConversion(result: Int): Boolean = instance.saturated.contains(result)
 

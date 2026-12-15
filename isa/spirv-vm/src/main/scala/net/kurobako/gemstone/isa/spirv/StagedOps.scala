@@ -447,9 +447,6 @@ private[isa] object StagedOps {
       )
     }
 
-    def fixed(raw: Long): Long =
-      ConversionSemantics.undefinedInteger(IEEE754.toDouble(raw, width), resultWidth, signed, mode)
-
     inline def apply(
         inline representable: Long => Long,
         inline kernel: Long => Long,

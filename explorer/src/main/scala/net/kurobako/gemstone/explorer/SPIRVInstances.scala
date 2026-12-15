@@ -250,6 +250,9 @@ object SPIRVInstances {
         modes.map(sig(s(32), f(32)).rounded(_))),
     "OpConvertFToU" ->
       (floats.flatMap(width => integers.map(result => shader(sig(u(result), f(width))))) ++
+        Vec((8, 32), (16, 32), (64, 32)).map((result, width) =>
+          sig(u(result).vector(2), f(width).vector(2))
+        ) ++
         modes.map(shader(sig(u(32), f(32))).rounded(_))),
     "OpFConvert" ->
       (pairs(floats, floats).map((width, result) => sig(f(result), f(width))) ++
@@ -629,7 +632,8 @@ object SPIRVInstances {
           (shapes.keys ++ grammar.keys).map(id => id -> names(id).orElse(grammar.get(id)).getOrElse(s"%$id")).toMap,
           shapes,
           signature.rounding.map(ResultId -> _).toMap,
-          if (signature.saturated) Set(ResultId) else Set.empty
+          if (signature.saturated) Set(ResultId) else Set.empty,
+          signature.shader
         ),
         signature
       )

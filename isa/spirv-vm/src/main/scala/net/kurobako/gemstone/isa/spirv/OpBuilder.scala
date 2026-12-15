@@ -282,7 +282,7 @@ private class OpBuilder(site: Site, opcode: String) extends SPIRVSinks[Long, Op]
         rounding(ids.result, IEEE754.Rounding.TowardZero),
         signed = false
       )
-      conversion(representable, kernel, raw => conversion.fixed(raw))
+      conversion(representable, kernel, kernel)
     }
 
   inline def signedConversion(ids: OperandIds)(

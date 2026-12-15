@@ -163,8 +163,8 @@ object ConversionSemantics {
       inline function: Float64 => UInt[64]
   )(ids: OperandIds): R = sinks.unary(ids)(a => algebra.primitive(widened(algebra, a, bits))(function))
 
-  /** OpConvertFToU: a value outside the range clamps, NaN and negative values to zero, unless the sink faults on lanes
-    * it cannot represent.
+  /** OpConvertFToU: a value outside the range clamps when the sink saturates, and is otherwise the fixed value of an
+    * undefined result, which the sink may fault on instead.
     */
   inline def toUnsigned[V, R](
       inline algebra: Algebra[V],
@@ -184,10 +184,18 @@ object ConversionSemantics {
       inline bits: Int,
       resultWidth: Int in 1 ~ 64,
       mode: IEEE754.Rounding
-  )(ids: OperandIds): R = sinks.unsignedConversion(ids)(
-    a => algebra.primitive(widened(algebra, a, bits))((x: Float64) => unsignedRepresentable(x, resultWidth, mode)),
-    a => algebra.primitive(widened(algebra, a, bits))((x: Float64) => floatToUnsigned(x, resultWidth, mode))
-  )
+  )(ids: OperandIds): R =
+    if (sinks.saturates(ids.result))
+      sinks.unsignedConversion(ids)(
+        a => algebra.primitive(widened(algebra, a, bits))((x: Float64) => unsignedRepresentable(x, resultWidth, mode)),
+        a =>
+          algebra.primitive(widened(algebra, a, bits))((x: Float64) => floatToUnsignedSaturated(x, resultWidth, mode))
+      )
+    else
+      sinks.unsignedConversion(ids)(
+        a => algebra.primitive(widened(algebra, a, bits))((x: Float64) => unsignedRepresentable(x, resultWidth, mode)),
+        a => algebra.primitive(widened(algebra, a, bits))((x: Float64) => floatToUnsigned(x, resultWidth, mode))
+      )
 
   /** OpenCL vload_half: halves converted to binary32. */
   inline def halfLoad[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], aligned: Boolean)(
@@ -286,8 +294,15 @@ object ConversionSemantics {
   def floatToSignedSaturated(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): UInt[64] =
     UInt[64](IEEE754.toIntegerSaturated(x.toDouble, width, signed = true, mode))
 
-  /** `x` rounded to an integer in `mode` and clamped to the unsigned `width`-bit range, NaN to 0. */
   def floatToUnsigned(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): UInt[64] =
+    if (unsignedRepresentable(x, width, mode)) clampedUnsigned(x, width, mode)
+    else UInt[64](undefinedInteger(x.toDouble, width, signed = false, mode))
+
+  /** `x` rounded to an integer in `mode` and clamped to the unsigned `width`-bit range, NaN to 0. */
+  def floatToUnsignedSaturated(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): UInt[64] =
+    clampedUnsigned(x, width, mode)
+
+  private def clampedUnsigned(x: Float64, width: Int in 1 ~ 64, mode: IEEE754.Rounding): UInt[64] =
     UInt[64](unsigned(integral(x.toDouble, mode), width))
 
   /** Whether `x` rounded to an integer in `mode` has an unsigned `width`-bit representation. */
