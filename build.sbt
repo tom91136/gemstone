@@ -912,12 +912,14 @@ def darwinNativeBuildArguments(root: Path, openClCompiler: Option[Path]): Seq[St
     s"-DHIP_INCLUDE_DIR=${references / "api-native/amd/hip/include"}",
     s"-DHSA_INCLUDE_DIR=${references / "api-native/amd/hsa/runtime/hsa-runtime/inc"}",
     s"-DHSAKMT_INCLUDE_DIR=${references / "api-native/amd/hsa/libhsakmt/include"}",
+    s"-DLEVEL_ZERO_INCLUDE_DIR=${references / "api-native/oneapi/level-zero/include"}",
+    s"-DLEVEL_ZERO_SOURCE_DIR=${references / "level-zero"}",
     "-DGEMSTONE_ENABLE_CUDA=ON",
     "-DGEMSTONE_ENABLE_HSA=ON",
     "-DGEMSTONE_ENABLE_HIP=ON",
     "-DGEMSTONE_ENABLE_OPENCL=ON",
     "-DGEMSTONE_ENABLE_VULKAN=ON",
-    "-DGEMSTONE_ENABLE_LEVEL_ZERO=OFF",
+    "-DGEMSTONE_ENABLE_LEVEL_ZERO=ON",
     "-DGEMSTONE_ENABLE_NVML=OFF",
     "-DGEMSTONE_ENABLE_ROCM_SMI=OFF",
     "-DGEMSTONE_ENABLE_AMD_SMI=OFF"
@@ -985,8 +987,7 @@ lazy val native = project.in(file("native"))
         codegenProject,
         s"$rootPackage.codegen.Codegen",
         Def.task(
-          Seq("prepare", "--root", s"${(LocalRootProject / baseDirectory).value}") ++
-            (if (hostDarwin) Seq("api-native") else Seq("api-native", "level-zero"))
+          Seq("prepare", "--root", s"${(LocalRootProject / baseDirectory).value}", "api-native", "level-zero")
         )
       ).value
       CMake.build(

@@ -1,15 +1,13 @@
 #include <cstdint>
 #include <cstdlib>
-#include <filesystem>
-#include <iterator>
-
-#include <dlfcn.h>
 
 #include <ze_api.h>
 
+#include <gemstone/platform.hpp>
+
 namespace {
 
-auto threads() { return std::distance(std::filesystem::directory_iterator("/proc/self/task"), {}); }
+auto threads() { return gemstone::platform::threadCount(); }
 
 ze_context_handle_t context = nullptr;
 ze_device_handle_t device = nullptr;
@@ -46,7 +44,7 @@ void teardown() {
 int main() {
   // The loader loads every installed driver, including in processes that never use this one.
   const auto before = threads();
-  if (!dlopen(GEMSTONE_LEVEL_ZERO_DRIVER, RTLD_NOW | RTLD_LOCAL) || threads() != before) return EXIT_FAILURE;
+  if (!gemstone::platform::openLibrary(GEMSTONE_LEVEL_ZERO_DRIVER) || threads() != before) return EXIT_FAILURE;
   if (std::atexit(teardown) != 0) return EXIT_FAILURE;
   if (zeInit(ZE_INIT_FLAG_GPU_ONLY) != ZE_RESULT_SUCCESS) return EXIT_FAILURE;
   uint32_t count = 1;

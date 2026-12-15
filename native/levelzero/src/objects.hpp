@@ -40,7 +40,7 @@ enum class Kind : uint32_t {
   Sampler
 };
 
-inline gemstone::LiveHandles<Kind> liveHandles;
+inline gemstone::LiveHandles<Kind> &liveHandles = *new gemstone::LiveHandles<Kind>;
 
 struct QueueGroup {
   ze_command_queue_group_property_flags_t flags;

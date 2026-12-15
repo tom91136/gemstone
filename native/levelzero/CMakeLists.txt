@@ -20,19 +20,31 @@ set_target_properties(gemstone_levelzero PROPERTIES
   VISIBILITY_INLINES_HIDDEN YES
 )
 
+if(APPLE)
+  set(gemstone_test_rpath "@loader_path")
+else()
+  set(gemstone_test_rpath "$ORIGIN")
+endif()
+
 if(BUILD_TESTING)
   gemstone_boundary_test(PLATFORM levelzero CASES levelzeroCases INCLUDE_DIRECTORIES "${LEVEL_ZERO_INCLUDE_DIR}")
+  add_executable(gemstone_levelzero_spirv_resources test/spirv_resources_test.cpp)
+  gemstone_test_target(gemstone_levelzero_spirv_resources)
+  gemstone_discover_tests(gemstone_levelzero_spirv_resources TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST)
+
   include("${CMAKE_CURRENT_LIST_DIR}/../cmake/LevelZeroLoader.cmake")
   gemstone_add_level_zero_loader()
 
   gemstone_memory_client(levelzero gemstone_levelzero)
-  set_target_properties(gemstone_memory_levelzero PROPERTIES BUILD_RPATH "$ORIGIN")
+  if(TARGET gemstone_memory_levelzero)
+    set_target_properties(gemstone_memory_levelzero PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
+  endif()
 
   add_executable(gemstone_levelzero_smoke test/levelzero_smoke.cpp)
   target_include_directories(gemstone_levelzero_smoke SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
   target_link_libraries(gemstone_levelzero_smoke PRIVATE ze_loader)
   add_dependencies(gemstone_levelzero_smoke level_zero_loader)
-  set_target_properties(gemstone_levelzero_smoke PROPERTIES BUILD_RPATH "$ORIGIN")
+  set_target_properties(gemstone_levelzero_smoke PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
   gemstone_test_target(gemstone_levelzero_smoke)
   gemstone_discover_tests(gemstone_levelzero_smoke TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST
     PROPERTIES ENVIRONMENT "ZE_ENABLE_ALT_DRIVERS=$<TARGET_FILE:gemstone_levelzero>")
@@ -61,7 +73,7 @@ if(BUILD_TESTING)
   target_include_directories(gemstone_levelzero_rpc_test SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
   target_link_libraries(gemstone_levelzero_rpc_test PRIVATE ze_loader pthread)
   add_dependencies(gemstone_levelzero_rpc_test level_zero_loader)
-  set_target_properties(gemstone_levelzero_rpc_test PROPERTIES BUILD_RPATH "$ORIGIN")
+  set_target_properties(gemstone_levelzero_rpc_test PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
   gemstone_test_target(gemstone_levelzero_rpc_test)
   gemstone_discover_tests(gemstone_levelzero_rpc_test TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST
     PROPERTIES TIMEOUT 30
@@ -71,23 +83,20 @@ if(BUILD_TESTING)
   target_include_directories(gemstone_levelzero_multi_device_test SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
   target_link_libraries(gemstone_levelzero_multi_device_test PRIVATE ze_loader pthread)
   add_dependencies(gemstone_levelzero_multi_device_test level_zero_loader)
-  set_target_properties(gemstone_levelzero_multi_device_test PROPERTIES BUILD_RPATH "$ORIGIN")
+  set_target_properties(gemstone_levelzero_multi_device_test PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
   gemstone_test_target(gemstone_levelzero_multi_device_test)
   gemstone_discover_tests(gemstone_levelzero_multi_device_test TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST
     PROPERTIES TIMEOUT 30
     ENVIRONMENT "ZE_ENABLE_ALT_DRIVERS=$<TARGET_FILE:gemstone_levelzero>")
 
-  add_executable(gemstone_levelzero_spirv_resources test/spirv_resources_test.cpp)
-  gemstone_test_target(gemstone_levelzero_spirv_resources)
-  gemstone_discover_tests(gemstone_levelzero_spirv_resources TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST)
-
   add_executable(gemstone_levelzero_process_exit test/process_exit.cpp)
   gemstone_project_target(gemstone_levelzero_process_exit)
   target_include_directories(gemstone_levelzero_process_exit SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
+  target_include_directories(gemstone_levelzero_process_exit PRIVATE "${GEMSTONE_NATIVE_INCLUDE_DIRECTORY}")
   target_compile_definitions(gemstone_levelzero_process_exit PRIVATE GEMSTONE_LEVEL_ZERO_DRIVER="$<TARGET_FILE:gemstone_levelzero>")
-  target_link_libraries(gemstone_levelzero_process_exit PRIVATE ze_loader ${CMAKE_DL_LIBS})
+  target_link_libraries(gemstone_levelzero_process_exit PRIVATE ze_loader gemstone_execution_client ${CMAKE_DL_LIBS})
   add_dependencies(gemstone_levelzero_process_exit level_zero_loader gemstone_levelzero)
-  set_target_properties(gemstone_levelzero_process_exit PROPERTIES BUILD_RPATH "$ORIGIN")
+  set_target_properties(gemstone_levelzero_process_exit PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
   add_test(NAME level-zero/process-exit COMMAND gemstone_levelzero_process_exit)
   gemstone_set_tests_properties(level-zero/process-exit PROPERTIES TIMEOUT 10
     ENVIRONMENT "ZE_ENABLE_ALT_DRIVERS=$<TARGET_FILE:gemstone_levelzero>")

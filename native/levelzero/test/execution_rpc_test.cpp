@@ -125,7 +125,7 @@ private:
         REQUIRE(gemstone_test::wire::readBigEndian<uint32_t>(sizeBytes.data()) == Schema.size());
         std::string schema(Schema.size(), '\0');
         receiveAll(connection, schema.data(), schema.size());
-        REQUIRE(schema == Schema);
+        REQUIRE(schema == std::string(Schema));
         std::vector<uint8_t> accepted;
         gemstone_test::wire::appendBigEndian<uint32_t>(accepted, HelloResponseMagic);
         gemstone_test::wire::appendBigEndian<uint32_t>(accepted, 0);

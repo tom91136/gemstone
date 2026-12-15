@@ -388,7 +388,7 @@ TEST_CASE("Sysman reports the preset identity, memory, and engines", "[level-zer
     extended.stype = ZES_STRUCTURE_TYPE_DEVICE_EXT_PROPERTIES;
     properties.pNext = &extended;
     REQUIRE(zesDeviceGetProperties(sysmanDevices[index], &properties) == ZE_RESULT_SUCCESS);
-    CHECK(std::string_view(properties.modelName) == preset->name);
+    CHECK(std::string(properties.modelName) == std::string(preset->name));
     CHECK(std::string(properties.serialNumber) == uuidText(index));
     CHECK(std::string(properties.boardNumber) == gemstone::devicePciBusId(index));
 

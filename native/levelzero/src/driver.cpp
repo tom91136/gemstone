@@ -46,6 +46,7 @@
 #include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
 #include <gemstone/memory.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/program_binary.hpp>
 #include <gemstone/trace.hpp>
 #include <gemstone/virtual_memory.hpp>
@@ -966,7 +967,7 @@ ze_result_t ZE_APICALL contextDestroy(ze_context_handle_t handle) {
     for (const auto base : reservations) {
       const auto found = virtualMemory.reservations.find(base);
       if (found == virtualMemory.reservations.end()) continue;
-      (void)::munmap(reinterpret_cast<void *>(base), found->second.size);
+      gemstone::platform::unmapRange(base, found->second.size);
       virtualMemory.reservations.erase(found);
     }
     for (auto entry = virtualMemory.physicals.begin(); entry != virtualMemory.physicals.end();) {
@@ -2568,7 +2569,7 @@ ze_result_t ZE_APICALL virtualFree(ze_context_handle_t contextHandle, const void
     if (virtualMemory.unmap(owner, mapping->first, mapping->second.size, nullptr) != gemstone::vm::Status::Success)
       return ZE_RESULT_ERROR_UNKNOWN;
   }
-  if (::munmap(gemstone::apiAddress(pointer), size) != 0) return ZE_RESULT_ERROR_UNKNOWN;
+  gemstone::platform::unmapRange(reinterpret_cast<uintptr_t>(gemstone::apiAddress(pointer)), size);
   {
     std::scoped_lock const allocationLock(allocationsMutex);
     if (const auto allocation = allocations.find(pointer); allocation != allocations.end()) allocations.erase(allocation);
@@ -4141,7 +4142,7 @@ template <class T> ze_result_t emptyTable(ze_api_version_t version, T *table) {
 gemstone::CommandQueue &gemstone::levelzero::commandQueue() { return scheduler(); }
 
 gemstone::levelzero::Engine &gemstone::levelzero::engineFor(uint32_t ordinal, uint32_t index) {
-  static std::mutex mutex;
+  static auto &mutex = *new std::mutex;
   // Never destroyed: workers stopped by the scheduler shutdown may still release their engine.
   static auto *const engines = new std::map<std::pair<uint32_t, uint32_t>, Engine *>();
   std::scoped_lock const lock(mutex);

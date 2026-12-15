@@ -1,0 +1,60 @@
+--- a/source/inc/ze_util.h
++++ b/source/inc/ze_util.h
+@@ -41,7 +41,9 @@
+ #  define putenv_safe _putenv
+ #  define strdup_safe _strdup
+ #else
+-#  include <link.h>
++#  if !defined(__APPLE__)
++#    include <link.h>
++#  endif
+ #  include <dlfcn.h>
+ #  define HMODULE void*
+ #  define LOAD_DRIVER_LIBRARY(NAME) dlopen(NAME, RTLD_LAZY|RTLD_LOCAL)
+--- a/source/loader/ze_loader.cpp
++++ b/source/loader/ze_loader.cpp
+@@ -579,7 +579,7 @@
+             if( NULL != handle )
+             {
+                 if (debugTraceEnabled) {
+-#if !defined(_WIN32) && !defined(ANDROID)
++#if !defined(_WIN32) && !defined(ANDROID) && !defined(__APPLE__)
+                     struct link_map *dlinfo_map;
+                     if (dlinfo(handle, RTLD_DI_LINKMAP, &dlinfo_map) == 0) {
+                         debug_trace_message("init driver " + driver.name + " resolved path: ", std::string(dlinfo_map->l_name));
+@@ -780,7 +780,7 @@
+             if( NULL != handle )
+             {
+                 if (debugTraceEnabled && debugTraceAdvanced) {
+-#if !defined(_WIN32) && !defined(ANDROID)
++#if !defined(_WIN32) && !defined(ANDROID) && !defined(__APPLE__)
+                     struct link_map *dlinfo_map;
+                     if (dlinfo(handle, RTLD_DI_LINKMAP, &dlinfo_map) == 0) {
+                         debug_trace_message("Null Driver Library Path (resolved): ", std::string(dlinfo_map->l_name));
+@@ -811,7 +811,7 @@
+                 {
+                     if (debugTraceEnabled) {
+                         std::string message = "Loading Driver " + driverInfo.path + " succeeded";
+-#if !defined(_WIN32) && !defined(ANDROID)
++#if !defined(_WIN32) && !defined(ANDROID) && !defined(__APPLE__)
+                         // TODO: implement same message for windows, move dlinfo to ze_util.h as a macro
+                         struct link_map *dlinfo_map;
+                         if (dlinfo(handle, RTLD_DI_LINKMAP, &dlinfo_map) == 0) {
+@@ -860,7 +860,7 @@
+             if(validationLayer)
+             {
+                 if (debugTraceEnabled && debugTraceAdvanced) {
+-#if !defined(_WIN32) && !defined(ANDROID)
++#if !defined(_WIN32) && !defined(ANDROID) && !defined(__APPLE__)
+                     struct link_map *dlinfo_map;
+                     if (dlinfo(validationLayer, RTLD_DI_LINKMAP, &dlinfo_map) == 0) {
+                         debug_trace_message("Validation Layer Library Path (resolved): ", std::string(dlinfo_map->l_name));
+@@ -907,7 +907,7 @@
+         if(tracingLayer)
+         {
+             if (debugTraceEnabled && debugTraceAdvanced) {
+-#if !defined(_WIN32) && !defined(ANDROID)
++#if !defined(_WIN32) && !defined(ANDROID) && !defined(__APPLE__)
+                 struct link_map *dlinfo_map;
+                 if (dlinfo(tracingLayer, RTLD_DI_LINKMAP, &dlinfo_map) == 0) {
+                     debug_trace_message("Tracing Layer Library Path (resolved): ", std::string(dlinfo_map->l_name));
