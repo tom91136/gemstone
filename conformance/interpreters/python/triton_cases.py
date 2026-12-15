@@ -462,10 +462,16 @@ class CaseMarkers:
         elif report.passed and report.when == "call":
             self.passed = True
         if report.when == "teardown":
+            message = chr(10).join(self.text)
+            gap = unsupported_target(message) if self.failed else None
             if self.failed:
-                self.emit(f"conformance-classification: {classify(chr(10).join(self.text))}")
+                kind = "package mismatch" if gap else classify(message)
+                self.emit(f"conformance-classification: {kind}")
             status = 1 if self.failed else SKIP_STATUS if self.skipped and not self.passed else 0
-            if self.failed:
+            if gap:
+                self.emit(f"capability gap: {gap}")
+                status = SKIP_STATUS
+            elif self.failed:
                 self.session.shouldstop = "a failed case can leave the device context unusable"
             self.emit(f"conformance-case-end: {status}")
 

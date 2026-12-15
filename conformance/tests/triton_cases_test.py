@@ -103,6 +103,29 @@ class TritonCases(unittest.TestCase):
                 self.cases.run_pytest("unit/language/test_compile_only.py::test_signature_ordering")
         self.assertEqual(exit.exception.code, 1)
 
+    def batch(self, longreprtext):
+        import io
+
+        stream = io.StringIO()
+        plugin = self.cases.CaseMarkers(stream)
+        plugin.pytest_sessionstart(types.SimpleNamespace(shouldstop=False))
+        plugin.pytest_runtest_logstart("unit/language/test_compile_only.py::test_signature_ordering", None)
+        plugin.pytest_runtest_logreport(types.SimpleNamespace(when="call", failed=True, skipped=False, passed=False,
+                                                             longreprtext=longreprtext, sections=[]))
+        plugin.pytest_runtest_logreport(types.SimpleNamespace(when="teardown", failed=False, skipped=False,
+                                                             passed=False, longreprtext="", sections=[]))
+        return stream.getvalue(), plugin.session.shouldstop
+
+    def test_a_batched_case_the_package_cannot_build_is_a_capability_skip(self):
+        output, shouldstop = self.batch("error: unsupported target: 'gfx1012'")
+        self.assertIn("conformance-case-end: 4", output)
+        self.assertFalse(shouldstop)
+
+    def test_a_batched_case_that_fails_otherwise_stays_a_failure(self):
+        output, shouldstop = self.batch("E   assert 1 == 2")
+        self.assertIn("conformance-case-end: 1", output)
+        self.assertTrue(shouldstop)
+
     def test_a_tutorial_the_package_cannot_build_is_a_capability_skip(self):
         def tutorial(backend):
             os.write(2, b"error: unsupported target: 'gfx1012'\n")
