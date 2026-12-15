@@ -3779,7 +3779,7 @@ CUresult toolsDeviceInfo(ToolsDeviceInfoRequest *request) {
 
 std::mutex toolsHandleMutex;
 
-struct ToolsDeviceObject {
+struct alignas(256) ToolsDeviceObject {
   std::array<uint32_t, 9> header{};
   uint32_t profilingClass = 0;
   std::array<uint32_t, 4> reserved{};
@@ -3843,6 +3843,30 @@ CUresult toolsDeviceProfilingState(ToolsDeviceRequest *request) {
   if (!object) return ToolsStatusBadParameter;
   const bool prepared = object->prepared && object->profilingClass == ToolsProfilingClass && object->deviceId == ToolsProfilingDevice;
   return prepared ? ToolsStatusUnsupported : ToolsStatusBadDevice;
+}
+
+struct ToolsDeviceQuery {
+  uint32_t size;
+  uint32_t reserved;
+  uint64_t object;
+  uint64_t answer;
+};
+
+CUresult toolsDeviceQueryHandle(ToolsDeviceQuery *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (request->size < sizeof(ToolsDeviceQuery)) return ToolsStatusBadParameter;
+  auto *const object = toolsDeviceObject(request->object);
+  if (!object) return ToolsStatusBadParameter;
+  request->answer = reinterpret_cast<uintptr_t>(object);
+  return CUDA_SUCCESS;
+}
+
+CUresult toolsDeviceQueryValue(ToolsDeviceQuery *request) {
+  if (!request) return CUDA_ERROR_INVALID_VALUE;
+  if (request->size < sizeof(ToolsDeviceQuery)) return ToolsStatusBadParameter;
+  if (!toolsDeviceObject(request->object)) return ToolsStatusBadParameter;
+  request->answer = 0;
+  return CUDA_SUCCESS;
 }
 
 struct TextureCluster {
@@ -4248,7 +4272,9 @@ const std::map<std::string_view, std::vector<std::pair<size_t, const void *>>> T
       {37, slotFunction(toolsDeviceProfilingSetup)},
       {39, slotFunction(toolsDeviceProfilingState)},
       {46, slotFunction(toolsTopology)},
+      {48, slotFunction(toolsDeviceQueryHandle)},
       {55, slotFunction(toolsMultiprocessorPlacement)},
+      {56, slotFunction(toolsDeviceQueryValue)},
       {58, slotFunction(toolsMemoryPartitions)},
       {62, slotFunction(toolsRequestAccepted)},
       {65, slotFunction(toolsRequestAccepted)},

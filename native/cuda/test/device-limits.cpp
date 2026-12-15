@@ -1582,6 +1582,30 @@ TEST_CASE("CUDA tools device profiling setup classifies the driver object once",
   CHECK(state(nullptr) == CUDA_ERROR_INVALID_VALUE);
 }
 
+TEST_CASE("CUDA tools device capability queries answer what the probed driver answers", "[cuda][limits]") {
+  createContext();
+  const auto *const interface = toolsDeviceInterface();
+  REQUIRE(interface != nullptr);
+  struct ToolsDeviceQuery {
+    uint32_t size = 0x18;
+    uint32_t reserved = 0;
+    uint64_t object = 0;
+    uint64_t answer = 0x5555555555555555;
+    uint64_t detail = 0x5555555555555555;
+  };
+  for (const size_t slot : {48, 56}) {
+    CAPTURE(slot);
+    ToolsDeviceQuery missing;
+    CHECK(toolsCall(interface, slot, missing) == 5);
+    CHECK(missing.answer == 0x5555555555555555);
+    CHECK(missing.detail == 0x5555555555555555);
+    ToolsDeviceQuery request{.object = toolsHandle(interface)};
+    CHECK(toolsCall(interface, slot, request) == CUDA_SUCCESS);
+    CHECK((request.answer & 0xff) == 0);
+    CHECK(request.detail == 0x5555555555555555);
+  }
+}
+
 TEST_CASE("CUDA tools attribute table fills the versioned device record up to the requested size", "[cuda][limits]") {
   createContext();
   const auto *const table = toolsTable(ToolsAttributeId);
