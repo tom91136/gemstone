@@ -127,6 +127,17 @@ private[spirv] enum VulkanPredicate derives CanEqual {
   case StorageImageFormatDecorated(write: Boolean)
   case SubpassDataInputAttachmentIndex
   case SubgroupSupportedStage
+  case LocalSizeMultiple(mode: Long, axes: Vec[Long], divisor: Long)
+  case InstructionScopeLimited(opcode: String, values: Vec[Long])
+  case CooperativeMatrixPointerStorage(values: Vec[Long])
+  case ExecutionModeRequiresFeature(modes: Vec[Long], feature: String)
+  case RotateClusterSize(feature: String)
+  case InitializerRequiresFeature(storageClass: Long, feature: String)
+  case ImageOffsetOperand(feature: String)
+  case StorageWidthForbidden(storageClasses: Vec[Long], widths: Vec[Long])
+  case VectorComponentCount(feature: String, limit: Long)
+  case UniformRuntimeArrayLastMember(feature: String)
+  case BitOperationBaseWidth(feature: String)
 }
 
 private[spirv] object VulkanCheck {
@@ -177,7 +188,11 @@ private[spirv] object VulkanCheck {
           VulkanPredicate.StorageWidth(_, _, _, _, _, _) | VulkanPredicate.GroupSubgroupExtendedTypes |
           VulkanPredicate.AtomicWidth(_, _) | VulkanPredicate.MemoryScopeFeature(_, _, _) |
           VulkanPredicate.ReadClockScopeFeature(_, _) | VulkanPredicate.StorageImageFormatDecorated(_) |
-          VulkanPredicate.SubpassDataInputAttachmentIndex | VulkanPredicate.SubgroupSupportedStage =>
+          VulkanPredicate.SubpassDataInputAttachmentIndex | VulkanPredicate.SubgroupSupportedStage |
+          VulkanPredicate.ExecutionModeRequiresFeature(_, _) | VulkanPredicate.RotateClusterSize(_) |
+          VulkanPredicate.InitializerRequiresFeature(_, _) | VulkanPredicate.ImageOffsetOperand(_) |
+          VulkanPredicate.VectorComponentCount(_, _) | VulkanPredicate.UniformRuntimeArrayLastMember(_) |
+          VulkanPredicate.BitOperationBaseWidth(_) =>
         true
       case _ => false
     }
@@ -1565,7 +1580,183 @@ private[spirv] object VulkanCheck {
               }
             }
         }
+      case VulkanPredicate.LocalSizeMultiple(mode, axes, divisor) =>
+        facts.entryPoints
+          .filter(_.executionModel == ExecutionModel.GLCompute.toLong)
+          .flatMap { entry =>
+            val declared = facts.entryPointModes(entry.function).filter(_.mode == mode)
+            val sizes    = workGroupSize(facts, entry)
+            if (declared.isEmpty || sizes.isEmpty) Vec.empty[Finding]
+            else {
+              val (x, y, z) = sizes.get
+              val values    = Vector(x, y, z)
+              val axisFails = axes.exists(axis =>
+                axis >= 0 && axis < values.length && values(axis.toInt) % divisor != 0
+              )
+              val productFails =
+                (x % divisor) * (y % divisor) * (z % divisor) % divisor != 0
+              if (axisFails || productFails)
+                declared.map(mode =>
+                  Finding(
+                    mode.instruction,
+                    s"${executionModeName(mode.mode)} needs a local workgroup size divisible by $divisor"
+                  )
+                )
+              else Vec.empty[Finding]
+            }
+          }
+      case VulkanPredicate.InstructionScopeLimited(opcode, values) =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (instruction, index) if instruction.definition.opcode.raw == opcode =>
+            instruction.operands.flatMap { operand =>
+              if (operand.kind != OperandKind.IdScope) Vec.empty[Finding]
+              else
+                facts.constant(Operand.id(operand)) match {
+                  case Some(scope) if !values.contains(scope) =>
+                    Vec(Finding(index, s"scope ${scopeName(scope)} is not allowed for $opcode"))
+                  case _ => Vec.empty[Finding]
+                }
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.CooperativeMatrixPointerStorage(values) =>
+        facts.facts.instructions.zipWithIndex.flatMap {
+          case (Instruction.CooperativeMatrixLoadKHR(_, _, pointer, _, _, _), index) =>
+            pointerStorageClass(facts, Operand.id(pointer)) match {
+              case Some(storageClass) if !values.contains(storageClass) =>
+                Vec(Finding(
+                  index,
+                  s"storage class $storageClass is not allowed for the Pointer of OpCooperativeMatrixLoadKHR"
+                ))
+              case _ => Vec.empty[Finding]
+            }
+          case (Instruction.CooperativeMatrixStoreKHR(pointer, _, _, _, _), index) =>
+            pointerStorageClass(facts, Operand.id(pointer)) match {
+              case Some(storageClass) if !values.contains(storageClass) =>
+                Vec(Finding(
+                  index,
+                  s"storage class $storageClass is not allowed for the Pointer of OpCooperativeMatrixStoreKHR"
+                ))
+              case _ => Vec.empty[Finding]
+            }
+          case _ => Vec.empty[Finding]
+        }
+      case VulkanPredicate.ExecutionModeRequiresFeature(modes, feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty
+        else
+          Vec.from(facts.executionModes.values.flatten.collect {
+            case mode if modes.contains(mode.mode) =>
+              Finding(mode.instruction, s"execution mode ${executionModeName(mode.mode)} needs the $feature feature")
+          })
+      case VulkanPredicate.RotateClusterSize(feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (Instruction.GroupNonUniformRotateKHR(_, _, _, _, _, Some(_)), index) =>
+              Finding(index, s"the ClusterSize operand needs the $feature feature")
+          }
+      case VulkanPredicate.InitializerRequiresFeature(storageClass, feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty
+        else
+          facts.variables.collect {
+            case variable if variable.storageClass == storageClass && variable.initializer.isDefined =>
+              Finding(
+                variable.instruction,
+                s"an initializer in storage class ${storageClassName(storageClass)} needs the $feature feature"
+              )
+          }
+      case VulkanPredicate.ImageOffsetOperand(feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (instruction, index)
+                if (imageOperandsMask(instruction).getOrElse(0L) & ImageOperands.Offset.toLong) != 0L &&
+                  !instruction.definition.opcode.raw.contains("Gather") =>
+              Finding(index, s"the Offset image operand is only allowed with OpImage*Gather unless $feature is enabled")
+          }
+      case VulkanPredicate.StorageWidthForbidden(storageClasses, widths) =>
+        facts.variables.collect {
+          case variable
+              if storageClasses.contains(variable.storageClass) &&
+                widths.exists(width => containsWidth(facts, facts.dataType(variable), width)) =>
+            Finding(
+              variable.instruction,
+              s"an object containing a ${widths.mkString(" or ")}-bit element must not have storage class ${storageClassName(variable.storageClass)}"
+            )
+        }
+      case VulkanPredicate.VectorComponentCount(feature, limit) =>
+        if (deviceFeature(facts, feature)) Vec.empty
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (Instruction.TypeVector(_, _, count), index)
+                if Operand.unsigned(count) > limit || Operand.unsigned(count) <= 1 =>
+              Finding(index, s"a vector Component Count needs the $feature feature above $limit components")
+          }
+      case VulkanPredicate.UniformRuntimeArrayLastMember(feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty
+        else
+          facts.variables.flatMap { variable =>
+            if (variable.storageClass != StorageClass.Uniform.toLong) Vec.empty[Finding]
+            else {
+              val structure = facts.peelArrays(facts.dataType(variable))
+              facts.typeOf(structure) match {
+                case SPIRVType.Struct(members)
+                    if members.nonEmpty && facts.hasDecoration(structure, Decoration.Block.toLong) &&
+                      (facts.typeOf(members.last) match {
+                        case SPIRVType.RuntimeArray(_) => true
+                        case _                         => false
+                      }) =>
+                  Vec(Finding(
+                    variable.instruction,
+                    s"an unsized array as the last Block member needs the $feature feature"
+                  ))
+                case _ => Vec.empty[Finding]
+              }
+            }
+          }
+      case VulkanPredicate.BitOperationBaseWidth(feature) =>
+        if (deviceFeature(facts, feature)) Vec.empty
+        else
+          facts.facts.instructions.zipWithIndex.collect {
+            case (instruction, index)
+                if bitOperationBase(instruction).exists(base => !isInt32OrVector(facts, base)) =>
+              Finding(
+                index,
+                s"the Base operand of ${instruction.definition.opcode.raw} needs the $feature feature for a non-32-bit integer type"
+              )
+          }
     }
+
+    private def bitOperationBase(instruction: Instruction): Option[Int] = instruction match {
+      case Instruction.BitCount(_, _, base)                => Some(Operand.id(base))
+      case Instruction.BitReverse(_, _, base)              => Some(Operand.id(base))
+      case Instruction.BitFieldInsert(_, _, base, _, _, _) => Some(Operand.id(base))
+      case Instruction.BitFieldSExtract(_, _, base, _, _)  => Some(Operand.id(base))
+      case Instruction.BitFieldUExtract(_, _, base, _, _)  => Some(Operand.id(base))
+      case _                                               => None
+    }
+
+    private def isInt32OrVector(facts: VulkanFacts, id: Int): Boolean = facts.typeOf(id) match {
+      case SPIRVType.Integer(32, _)       => true
+      case SPIRVType.Vector(component, _) => facts.typeOf(component) match {
+          case SPIRVType.Integer(32, _) => true
+          case _                        => false
+        }
+      case _ => false
+    }
+
+    private def workGroupSize(facts: VulkanFacts, entry: VulkanFacts.EntryPoint): Option[(Long, Long, Long)] =
+      facts.entryPointModes(entry.function).flatMap { mode =>
+        if (mode.mode == ExecutionMode.LocalSize.toLong && mode.parameters.length >= 3)
+          Some((mode.parameters(0), mode.parameters(1), mode.parameters(2)))
+        else if (mode.mode == ExecutionMode.LocalSizeId.toLong) {
+          val values = facts.facts.instructions(mode.instruction).operands
+            .filter(_.kind.category == OperandKind.Category.Id)
+            .drop(2)
+            .flatMap(operand => facts.constant(Operand.id(operand)))
+          if (values.length >= 3) Some((values(0), values(1), values(2))) else None
+        } else None
+      }.headOption
 
     private def decorationRows(facts: VulkanFacts): Vec[(Int, Int, Long, Vec[Long])] = {
       val rows = Vec.newBuilder[(Int, Int, Long, Vec[Long])]

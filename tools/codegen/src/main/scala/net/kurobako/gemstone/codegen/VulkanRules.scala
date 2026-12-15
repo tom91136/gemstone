@@ -126,6 +126,17 @@ object VulkanRules {
     case StorageImageFormatDecorated(write: Boolean)
     case SubpassDataInputAttachmentIndex
     case SubgroupSupportedStage
+    case LocalSizeMultiple(mode: String, axes: Vector[Long], divisor: Long)
+    case InstructionScopeLimited(opcode: String, values: Vector[String])
+    case CooperativeMatrixPointerStorage(values: Vector[String])
+    case ExecutionModeRequiresFeature(modes: Vector[String], feature: String)
+    case RotateClusterSize(feature: String)
+    case InitializerRequiresFeature(storageClass: String, feature: String)
+    case ImageOffsetOperand(feature: String)
+    case StorageWidthForbidden(storageClasses: Vector[String], widths: Vector[Long])
+    case VectorComponentCount(feature: String, limit: Long)
+    case UniformRuntimeArrayLastMember(feature: String)
+    case BitOperationBaseWidth(feature: String)
   }
 
   case class Rule(vuid: String, predicate: Predicate, environments: Vector[String], citation: SPIRVRules.Citation)

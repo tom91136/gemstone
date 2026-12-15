@@ -2432,6 +2432,137 @@ class VulkanRuleSuite extends Suite {
         body = "%value = OpAtomicLoad %ulong %var %scope %sem"
       )
 
+  private def derivativeCompute(mode: String, capability: String, localSize: String): String =
+    s"""${vulkanWith(s"OpCapability $capability")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main $localSize
+       |OpExecutionMode %main $mode
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def fragmentMode(mode: String, modes: String*): String =
+    s"""$vulkan
+       |OpEntryPoint Fragment %main "main"
+       |OpExecutionMode %main OriginUpperLeft
+       |${(mode +: modes).map(mode => s"OpExecutionMode %main $mode").mkString("\n")}
+       |%void = OpTypeVoid
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private def cooperativeMatrix(scope: Long): String =
+    s"""${vulkanWith("OpCapability CooperativeMatrixKHR")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%float = OpTypeFloat 32
+       |%scope = OpConstant %uint $scope
+       |%one = OpConstant %uint 1
+       |%zero = OpConstant %uint 0
+       |%mat = OpTypeCooperativeMatrixKHR %float %scope %one %one %zero
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val cooperativeMatrixPrelude =
+    s"""${vulkanWith("OpCapability CooperativeMatrixKHR")}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%float = OpTypeFloat 32
+       |%scope = OpConstant %uint 3
+       |%one = OpConstant %uint 1
+       |%zero = OpConstant %uint 0
+       |%layout = OpConstant %uint 0
+       |%mat = OpTypeCooperativeMatrixKHR %float %scope %one %one %zero""".stripMargin
+
+  private val cooperativeMatrixLoadFunction =
+    s"""$cooperativeMatrixPrelude
+       |%ptrMat = OpTypePointer Function %mat
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%ptr = OpVariable %ptrMat Function
+       |%loaded = OpCooperativeMatrixLoadKHR %mat %ptr %layout
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val cooperativeMatrixLoadWorkgroup =
+    s"""$cooperativeMatrixPrelude
+       |%ptrMat = OpTypePointer Workgroup %mat
+       |%ptr = OpVariable %ptrMat Workgroup
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%loaded = OpCooperativeMatrixLoadKHR %mat %ptr %layout
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val rotateCluster =
+    s"""${vulkanWith(
+        "OpCapability GroupNonUniform\nOpCapability GroupNonUniformRotateKHR",
+        "OpExtension \"SPV_KHR_subgroup_rotate\""
+      )}
+       |OpEntryPoint GLCompute %main "main"
+       |OpExecutionMode %main LocalSize 1 1 1
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%subgroup = OpConstant %uint 3
+       |%one = OpConstant %uint 1
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%r = OpGroupNonUniformRotateKHR %uint %subgroup %one %one %one
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val workgroupZeroInitializer = computeWith(
+    types = """|%uint = OpTypeInt 32 0
+               |%null = OpConstantNull %uint
+               |%ptr = OpTypePointer Workgroup %uint
+               |%var = OpVariable %ptr Workgroup %null""".stripMargin,
+    interface = " %var"
+  )
+
+  private val uniformUnsizedArray =
+    s"""$vulkan
+       |OpEntryPoint GLCompute %main "main" %var
+       |OpExecutionMode %main LocalSize 1 1 1
+       |OpDecorate %block Block
+       |OpDecorate %rta ArrayStride 4
+       |OpMemberDecorate %block 0 Offset 0
+       |OpDecorate %var DescriptorSet 0
+       |OpDecorate %var Binding 0
+       |%void = OpTypeVoid
+       |%uint = OpTypeInt 32 0
+       |%rta = OpTypeRuntimeArray %uint
+       |%block = OpTypeStruct %rta
+       |%ptr = OpTypePointer Uniform %block
+       |%var = OpVariable %ptr Uniform
+       |%fn = OpTypeFunction %void
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |OpReturn
+       |OpFunctionEnd""".stripMargin
+
+  private val bitCount64 = computeWith(
+    capabilities = "OpCapability Int64",
+    types = "%ulong = OpTypeInt 64 0\n%value = OpConstant %ulong 1",
+    body = "%count = OpBitCount %ulong %value"
+  )
+
+  private val longVector = computeWith(types = "%float = OpTypeFloat 32\n%v8 = OpTypeVector %float 8")
+
   private val groupOperation =
     s"""${vulkanWith("OpCapability GroupNonUniform")}
        |OpEntryPoint GLCompute %main "main"
@@ -3437,6 +3568,42 @@ class VulkanRuleSuite extends Suite {
       unknownBuiltIn,
       Vector("VUID-StandaloneSpirv-BuiltIn-04668"),
       graphicsEnvironment
+    ),
+    Broken(
+      "a Workgroup clock scope breaks 04652",
+      readClock(2L),
+      Vector("VUID-StandaloneSpirv-OpReadClockKHR-04652"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Quad derivative mode with an odd local size breaks 10151",
+      derivativeCompute("DerivativeGroupQuadsKHR", "ComputeDerivativeGroupQuadsKHR", "LocalSize 1 2 1"),
+      Vector("VUID-StandaloneSpirv-DerivativeGroupQuadsKHR-10151"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Linear derivative mode with a local size not divisible by four breaks 10152",
+      derivativeCompute("DerivativeGroupLinearKHR", "ComputeDerivativeGroupLinearKHR", "LocalSize 3 1 1"),
+      Vector("VUID-StandaloneSpirv-DerivativeGroupLinearKHR-10152"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Device scope in OpTypeCooperativeMatrixKHR breaks 12243",
+      cooperativeMatrix(1L),
+      Vector("VUID-StandaloneSpirv-Scope-12243"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "a Function pointer to OpCooperativeMatrixLoadKHR breaks 08973",
+      cooperativeMatrixLoadFunction,
+      Vector("VUID-StandaloneSpirv-Pointer-08973"),
+      Validation.Environment.VulkanCompute
+    ),
+    Broken(
+      "an 8-bit Input element breaks 10980",
+      storageElement("Input", 8, extra = "OpCapability Int8"),
+      Vector("VUID-RuntimeSpirv-None-10980"),
+      Validation.Environment.VulkanCompute
     )
   )
 
@@ -4027,6 +4194,31 @@ class VulkanRuleSuite extends Suite {
       "Invariant on an Input is accepted",
       invariantInput,
       graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpReadClockKHR-04652",
+      "a Subgroup clock scope is accepted",
+      readClock(3L)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-DerivativeGroupQuadsKHR-10151",
+      "a Quad derivative mode with an even local size is accepted",
+      derivativeCompute("DerivativeGroupQuadsKHR", "ComputeDerivativeGroupQuadsKHR", "LocalSize 2 2 1")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-DerivativeGroupLinearKHR-10152",
+      "a Linear derivative mode with a local size divisible by four is accepted",
+      derivativeCompute("DerivativeGroupLinearKHR", "ComputeDerivativeGroupLinearKHR", "LocalSize 2 2 1")
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Scope-12243",
+      "a Subgroup scope in OpTypeCooperativeMatrixKHR is accepted",
+      cooperativeMatrix(3L)
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-Pointer-08973",
+      "a Workgroup pointer to OpCooperativeMatrixLoadKHR is accepted",
+      cooperativeMatrixLoadWorkgroup
     )
   )
 
@@ -4201,6 +4393,71 @@ class VulkanRuleSuite extends Suite {
       Vector("VUID-RuntimeSpirv-None-09558"),
       graphicsEnvironment,
       Some(withoutFeature("dynamicRenderingLocalRead"))
+    ),
+    Broken(
+      "early and late fragment test modes without the feature break 06767 to 06773",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsEXT",
+        "StencilRefUnchangedFrontEXT",
+        "StencilRefUnchangedBackEXT",
+        "StencilRefGreaterFrontEXT",
+        "StencilRefGreaterBackEXT",
+        "StencilRefLessFrontEXT",
+        "StencilRefLessBackEXT"
+      ),
+      Vector(
+        "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767",
+        "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06768",
+        "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06769",
+        "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06770",
+        "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06771",
+        "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06772",
+        "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06773"
+      ),
+      graphicsEnvironment,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a ClusterSize without the feature breaks 09566",
+      rotateCluster,
+      Vector("VUID-RuntimeSpirv-shaderSubgroupRotateClustered-09566"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a Workgroup initializer without the feature breaks 06372",
+      workgroupZeroInitializer,
+      Vector("VUID-RuntimeSpirv-shaderZeroInitializeWorkgroupMemory-06372"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "an Offset on a non-gather image instruction without maintenance8 breaks 10213",
+      imageOffsetSampled,
+      Vector("VUID-RuntimeSpirv-Offset-10213"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "an eight-component vector without longVector breaks 12295",
+      longVector,
+      Vector("VUID-RuntimeSpirv-None-12295"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "an unsized array as the last Uniform Block member without the feature breaks 11806",
+      uniformUnsizedArray,
+      Vector("VUID-RuntimeSpirv-shaderUniformBufferUnsizedArray-11806"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
+    ),
+    Broken(
+      "a 64-bit bit count without maintenance9 breaks 10824",
+      bitCount64,
+      Vector("VUID-RuntimeSpirv-None-10824"),
+      Validation.Environment.VulkanCompute,
+      Some(vulkanDevice())
     )
   )
 
@@ -4364,6 +4621,57 @@ class VulkanRuleSuite extends Suite {
       subpassImage + "\nOpDecorate %var InputAttachmentIndex 0",
       graphicsEnvironment,
       device = Some(withoutFeature("dynamicRenderingLocalRead"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767",
+      "early and late fragment test modes with the feature are accepted",
+      fragmentMode(
+        "EarlyAndLateFragmentTestsEXT",
+        "StencilRefUnchangedFrontEXT",
+        "StencilRefUnchangedBackEXT",
+        "StencilRefGreaterFrontEXT",
+        "StencilRefGreaterBackEXT",
+        "StencilRefLessFrontEXT",
+        "StencilRefLessBackEXT"
+      ),
+      graphicsEnvironment,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderEarlyAndLateFragmentTests"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderSubgroupRotateClustered-09566",
+      "a ClusterSize with the feature is accepted",
+      rotateCluster,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderSubgroupRotateClustered"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderZeroInitializeWorkgroupMemory-06372",
+      "a Workgroup initializer with the feature is accepted",
+      workgroupZeroInitializer,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderZeroInitializeWorkgroupMemory"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-Offset-10213",
+      "an Offset on a non-gather instruction with maintenance8 is accepted",
+      imageOffsetSampled,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "maintenance8"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-None-12295",
+      "an eight-component vector with longVector is accepted",
+      longVector,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "longVector"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-shaderUniformBufferUnsizedArray-11806",
+      "an unsized array as the last Uniform Block member with the feature is accepted",
+      uniformUnsizedArray,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "shaderUniformBufferUnsizedArray"))
+    ),
+    accepted(
+      "VUID-RuntimeSpirv-None-10824",
+      "a 64-bit bit count with maintenance9 is accepted",
+      bitCount64,
+      device = Some(vulkanDevice(features = deviceFeatures :+ "maintenance9"))
     )
   )
 

@@ -867,6 +867,111 @@ object VulkanEnvironmentRules {
       "VUID-RuntimeSpirv-None-06343",
       Predicate.SubgroupSupportedStage,
       "Group operations with subgroup scope must not be used if the shader stage is not in subgroupSupportedStages"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-DerivativeGroupQuadsNV-04684",
+      Predicate.LocalSizeMultiple("DerivativeGroupQuadsNV", Vector(0L, 1L), 2L),
+      "For compute shaders using the DerivativeGroupQuadsNV execution mode, the first two dimensions of the local workgroup size must be a multiple of two"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-DerivativeGroupLinearNV-04778",
+      Predicate.LocalSizeMultiple("DerivativeGroupLinearNV", Vector.empty, 4L),
+      "For compute shaders using the DerivativeGroupLinearNV execution mode, the product of the dimensions of the local workgroup size must be a multiple of four"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-DerivativeGroupQuadsKHR-10151",
+      Predicate.LocalSizeMultiple("DerivativeGroupQuadsKHR", Vector(0L, 1L), 2L),
+      "For compute, mesh, or task shaders using the DerivativeGroupQuadsKHR execution mode, the first two dimensions of the local workgroup size must be a multiple of two"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-DerivativeGroupLinearKHR-10152",
+      Predicate.LocalSizeMultiple("DerivativeGroupLinearKHR", Vector.empty, 4L),
+      "For compute, mesh, or task shaders using the DerivativeGroupLinearKHR execution mode, the product of the dimensions of the local workgroup size must be a multiple of four"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Scope-12243",
+      Predicate.InstructionScopeLimited("OpTypeCooperativeMatrixKHR", Vector("Workgroup", "Subgroup")),
+      "The Scope operand of OpTypeCooperativeMatrixKHR must be limited to Workgroup or Subgroup"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-OpReadClockKHR-04652",
+      Predicate.ScopeLimited("Clock", Vector("Subgroup", "Device")),
+      "Scope for OpReadClockKHR must be limited to Subgroup or Device"
+    ),
+    rule(
+      "VUID-StandaloneSpirv-Pointer-08973",
+      Predicate.CooperativeMatrixPointerStorage(Vector("Workgroup", "StorageBuffer", "PhysicalStorageBuffer")),
+      "The Storage Class of the Pointer operand to OpCooperativeMatrixLoadKHR or OpCooperativeMatrixStoreKHR must be limited to Workgroup, StorageBuffer, or PhysicalStorageBuffer"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06767",
+      Predicate.ExecutionModeRequiresFeature(Vector("EarlyAndLateFragmentTestsEXT"), "shaderEarlyAndLateFragmentTests"),
+      "If the shaderEarlyAndLateFragmentTests feature is not enabled, the EarlyAndLateFragmentTestsEXT Execution Mode must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06768",
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefUnchangedFrontEXT"), "shaderEarlyAndLateFragmentTests"),
+      "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefUnchangedFrontEXT Execution Mode must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06769",
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefUnchangedBackEXT"), "shaderEarlyAndLateFragmentTests"),
+      "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefUnchangedBackEXT Execution Mode must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06770",
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefGreaterFrontEXT"), "shaderEarlyAndLateFragmentTests"),
+      "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefGreaterFrontEXT Execution Mode must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06771",
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefGreaterBackEXT"), "shaderEarlyAndLateFragmentTests"),
+      "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefGreaterBackEXT Execution Mode must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06772",
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefLessFrontEXT"), "shaderEarlyAndLateFragmentTests"),
+      "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefLessFrontEXT Execution Mode must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderEarlyAndLateFragmentTests-06773",
+      Predicate.ExecutionModeRequiresFeature(Vector("StencilRefLessBackEXT"), "shaderEarlyAndLateFragmentTests"),
+      "If the shaderEarlyAndLateFragmentTests feature is not enabled, the StencilRefLessBackEXT Execution Mode must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderSubgroupRotateClustered-09566",
+      Predicate.RotateClusterSize("shaderSubgroupRotateClustered"),
+      "If shaderSubgroupRotateClustered is VK_FALSE, then the ClusterSize operand to OpGroupNonUniformRotateKHR must not be used"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderZeroInitializeWorkgroupMemory-06372",
+      Predicate.InitializerRequiresFeature("Workgroup", "shaderZeroInitializeWorkgroupMemory"),
+      "If the shaderZeroInitializeWorkgroupMemory feature is not enabled, any variable with Workgroup as its Storage Class must not have an Initializer operand"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-Offset-10213",
+      Predicate.ImageOffsetOperand("maintenance8"),
+      "If the maintenance8 feature is not enabled, image operand Offset must only be used with OpImage*Gather instructions"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-10980",
+      Predicate.StorageWidthForbidden(Vector("Input", "Output"), Vector(8L)),
+      "Objects containing 8-bit integer or 8-bit floating-point elements must not have storage class of Input or Output"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-12295",
+      Predicate.VectorComponentCount("longVector", 4L),
+      "If the longVector feature is not enabled, the Component Count of any vector type must be less than or equal to 4 and greater than 1"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-shaderUniformBufferUnsizedArray-11806",
+      Predicate.UniformRuntimeArrayLastMember("shaderUniformBufferUnsizedArray"),
+      "If the shaderUniformBufferUnsizedArray feature is not enabled, OpTypeRuntimeArray must not be used for the last member of a Block-decorated OpTypeStruct in the Uniform storage Storage Class"
+    ),
+    rule(
+      "VUID-RuntimeSpirv-None-10824",
+      Predicate.BitOperationBaseWidth("maintenance9"),
+      "If the maintenance9 feature is not enabled, the Base operand of any OpBitCount, OpBitReverse, OpBitFieldInsert, OpBitFieldSExtract, or OpBitFieldUExtract instruction must be a 32-bit integer scalar or a vector of 32-bit integers"
     )
   )
 }

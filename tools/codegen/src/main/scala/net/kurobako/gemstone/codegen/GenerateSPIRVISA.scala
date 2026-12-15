@@ -1152,8 +1152,32 @@ object GenerateSPIRVISA {
         s"VulkanPredicate.ReadClockScopeFeature(Scope.$scope.toLong, ${Emission.literal(feature)})"
       case P.StorageImageFormatDecorated(write) =>
         s"VulkanPredicate.StorageImageFormatDecorated(write = $write)"
-      case P.SubpassDataInputAttachmentIndex => "VulkanPredicate.SubpassDataInputAttachmentIndex"
-      case P.SubgroupSupportedStage          => "VulkanPredicate.SubgroupSupportedStage"
+      case P.SubpassDataInputAttachmentIndex        => "VulkanPredicate.SubpassDataInputAttachmentIndex"
+      case P.SubgroupSupportedStage                 => "VulkanPredicate.SubgroupSupportedStage"
+      case P.LocalSizeMultiple(mode, axes, divisor) =>
+        s"VulkanPredicate.LocalSizeMultiple(ExecutionMode.$mode.toLong, Vec(${axes.map(axis => s"${axis}L").mkString(", ")}), ${divisor}L)"
+      case P.InstructionScopeLimited(opcode, values) =>
+        s"VulkanPredicate.InstructionScopeLimited(${Emission.literal(opcode)}, ${longs(values, "Scope")})"
+      case P.CooperativeMatrixPointerStorage(values) =>
+        s"VulkanPredicate.CooperativeMatrixPointerStorage(${longs(values, "StorageClass")})"
+      case P.ExecutionModeRequiresFeature(modes, feature) =>
+        s"VulkanPredicate.ExecutionModeRequiresFeature(${longs(modes, "ExecutionMode")}, ${Emission.literal(feature)})"
+      case P.RotateClusterSize(feature) =>
+        s"VulkanPredicate.RotateClusterSize(${Emission.literal(feature)})"
+      case P.InitializerRequiresFeature(storageClass, feature) =>
+        s"VulkanPredicate.InitializerRequiresFeature(StorageClass.$storageClass.toLong, ${Emission.literal(feature)})"
+      case P.ImageOffsetOperand(feature) =>
+        s"VulkanPredicate.ImageOffsetOperand(${Emission.literal(feature)})"
+      case P.StorageWidthForbidden(storageClasses, widths) =>
+        s"VulkanPredicate.StorageWidthForbidden(${longs(storageClasses, "StorageClass")}, Vec(${widths.map(width =>
+            s"${width}L"
+          ).mkString(", ")}))"
+      case P.VectorComponentCount(feature, limit) =>
+        s"VulkanPredicate.VectorComponentCount(${Emission.literal(feature)}, ${limit}L)"
+      case P.UniformRuntimeArrayLastMember(feature) =>
+        s"VulkanPredicate.UniformRuntimeArrayLastMember(${Emission.literal(feature)})"
+      case P.BitOperationBaseWidth(feature) =>
+        s"VulkanPredicate.BitOperationBaseWidth(${Emission.literal(feature)})"
     }
   }
 
