@@ -12,6 +12,7 @@ inline constexpr char CudaNvjitlinkLibraryFile[] = "GEMSTONE_CUDA_NVJITLINK_LIBR
 inline constexpr char Device[] = "GEMSTONE_DEVICE";
 inline constexpr char DeviceCount[] = "GEMSTONE_DEVICE_COUNT";
 inline constexpr uint64_t DeviceCountDefault = 1;
+inline constexpr char DeviceMemoryBytes[] = "GEMSTONE_DEVICE_MEMORY_BYTES";
 inline constexpr char ExecutionMaxInstructionCount[] = "GEMSTONE_EXECUTION_MAX_INSTRUCTION_COUNT";
 inline constexpr char ExecutionThreadCount[] = "GEMSTONE_EXECUTION_THREAD_COUNT";
 inline constexpr char FixtureCuda11889Dir[] = "GEMSTONE_FIXTURE_CUDA_11_8_89_DIR";

@@ -49,6 +49,7 @@ object GenerateEnvironment {
       "GEMSTONE_CUDA_NVJITLINK_LIBRARY_FILE"     -> "",
       "GEMSTONE_DEVICE"                          -> "",
       "GEMSTONE_DEVICE_COUNT"                    -> "1",
+      "GEMSTONE_DEVICE_MEMORY_BYTES"             -> "",
       "GEMSTONE_EXECUTION_MAX_INSTRUCTION_COUNT" -> "",
       "GEMSTONE_EXECUTION_THREAD_COUNT"          -> "",
       "GEMSTONE_FIXTURE_CUDA_11_8_89_DIR"        -> "",

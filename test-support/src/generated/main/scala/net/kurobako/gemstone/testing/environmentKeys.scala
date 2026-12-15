@@ -10,6 +10,7 @@ private object environmentKeys {
   val Device: String = "GEMSTONE_DEVICE"
   val DeviceCount: String = "GEMSTONE_DEVICE_COUNT"
   val DeviceCountDefault: Long = 1L
+  val DeviceMemoryBytes: String = "GEMSTONE_DEVICE_MEMORY_BYTES"
   val ExecutionMaxInstructionCount: String = "GEMSTONE_EXECUTION_MAX_INSTRUCTION_COUNT"
   val ExecutionThreadCount: String = "GEMSTONE_EXECUTION_THREAD_COUNT"
   val FixtureCuda11889Dir: String = "GEMSTONE_FIXTURE_CUDA_11_8_89_DIR"

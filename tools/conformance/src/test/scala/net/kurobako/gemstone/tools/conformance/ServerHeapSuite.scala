@@ -2,6 +2,8 @@ package net.kurobako.gemstone.tools.conformance
 
 import java.nio.file.Files
 import java.nio.file.Path
+import net.kurobako.gemstone.environment
+import net.kurobako.gemstone.rpc.MemoryBudget
 import scala.jdk.CollectionConverters.*
 
 class ServerHeapSuite extends munit.FunSuite {
@@ -54,5 +56,13 @@ class ServerHeapSuite extends munit.FunSuite {
   test("the case budget stays positive and bounded") {
     assertEquals(CLI.memoryBudgetMegabytes(8L << 30, CLI.MinimumHeapMegabytes), 1L)
     assertEquals(CLI.memoryBudgetMegabytes(Long.MaxValue, 28L << 10), Int.MaxValue.toLong)
+  }
+
+  test("the device a case sees is capped at the server heap's memory budget") {
+    val heap = CLI.serverHeapMegabytes(2, runner)
+    assertEquals(
+      CLI.emulationSettings(2, 8, runner)(environment.DeviceMemoryBytes).toLong,
+      MemoryBudget.forHeap(heap << 20).limit
+    )
   }
 }

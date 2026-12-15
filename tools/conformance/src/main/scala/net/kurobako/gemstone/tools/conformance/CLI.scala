@@ -10,6 +10,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.profile.DevicePreset
+import net.kurobako.gemstone.rpc.MemoryBudget
 import scala.concurrent.duration.*
 import scala.jdk.CollectionConverters.*
 import scala.sys.process.Process
@@ -262,6 +263,29 @@ object CLI {
     }
   }
 
+  private[conformance] def emulationSettings(jobs: Int, processors: Int, memory: Long): Map[String, String] = {
+    val workers       = positive(environment.ExecutionThreadCount, math.max(1, math.min(64, processors / 2)))
+    val heapMegabytes = serverHeapMegabytes(jobs, memory)
+    Map(
+      conformanceEnvironment.OpenclCtsAtomicIterationCount -> "16",
+      conformanceEnvironment.OpenclCtsAtomicThreadCount    -> "128",
+      conformanceEnvironment.OpenclCtsElementCount         -> "256",
+      conformanceEnvironment.OpenclCtsWimpyOn              -> "1",
+      conformanceEnvironment.OpenclCtsTimeoutSeconds       -> "600",
+      conformanceEnvironment.ThreadCount                   -> s"$processors",
+      conformanceEnvironment.TimeoutScale                  -> timeoutScale,
+      "OMP_NUM_TEAMS_DEV"                                  -> s"$workers",
+      "OMP_TEAMS_THREAD_LIMIT_DEV"                         -> "2",
+      environment.ExecutionMaxInstructionCount             -> MaxInstructions
+    ).map((key, default) => key -> sys.env.getOrElse(key, default)) ++ Map(
+      conformanceEnvironment.JobCount                 -> s"$jobs",
+      conformanceEnvironment.MemoryBudgetMegabytes    -> s"${memoryBudgetMegabytes(memory, heapMegabytes)}",
+      environment.DeviceMemoryBytes                   -> s"${MemoryBudget.forHeap(heapMegabytes << 20).limit}",
+      environment.ExecutionThreadCount                -> s"$workers",
+      conformanceEnvironment.ForwardedEnvironmentKeys -> s"${environment.TraceList},${environment.DeviceMemoryBytes}"
+    )
+  }
+
   private def emulate(emulation: Emulation): Int = {
     val root            = emulation.suite.root
     val activeRoutes    = routes(emulation)
@@ -296,7 +320,6 @@ object CLI {
     require(status == 0, s"interpreter preparation failed with exit code $status")
     val processors = positive(environment.ThreadCount, sys.runtime.availableProcessors())
     val jobs       = positive(conformanceEnvironment.JobCount, math.max(1, math.min(16, processors / 2)))
-    val workers    = positive(environment.ExecutionThreadCount, math.max(1, math.min(64, processors / 2)))
     // the JVM reports the container's limit
     val memory = ManagementFactory.getOperatingSystemMXBean match {
       case system: OperatingSystemMXBean => system.getTotalMemorySize
@@ -304,24 +327,8 @@ object CLI {
     }
     val heapMegabytes = serverHeapMegabytes(jobs, memory)
     val heap          = s"-Xmx${heapMegabytes}m"
-    val settings      = Map(
-      conformanceEnvironment.OpenclCtsAtomicIterationCount -> "16",
-      conformanceEnvironment.OpenclCtsAtomicThreadCount    -> "128",
-      conformanceEnvironment.OpenclCtsElementCount         -> "256",
-      conformanceEnvironment.OpenclCtsWimpyOn              -> "1",
-      conformanceEnvironment.OpenclCtsTimeoutSeconds       -> "600",
-      conformanceEnvironment.ThreadCount                   -> s"$processors",
-      conformanceEnvironment.TimeoutScale                  -> timeoutScale,
-      "OMP_NUM_TEAMS_DEV"                                  -> s"$workers",
-      "OMP_TEAMS_THREAD_LIMIT_DEV"                         -> "2",
-      environment.ExecutionMaxInstructionCount             -> MaxInstructions
-    ).map((key, default) => key -> sys.env.getOrElse(key, default)) ++ Map(
-      conformanceEnvironment.JobCount                 -> s"$jobs",
-      conformanceEnvironment.MemoryBudgetMegabytes    -> s"${memoryBudgetMegabytes(memory, heapMegabytes)}",
-      environment.ExecutionThreadCount                -> s"$workers",
-      environment.NativeDir                           -> s"${emulation.server.native.toAbsolutePath}",
-      conformanceEnvironment.ForwardedEnvironmentKeys -> environment.TraceList
-    )
+    val settings      = emulationSettings(jobs, processors, memory) +
+      (environment.NativeDir -> s"${emulation.server.native.toAbsolutePath}")
     def execute(settings: Map[String, String], output: Path): Int = {
       val suite = emulation.suite.copy(output = output)
       // a Unix socket path is limited to 107 bytes, which a deep checkout would exceed
