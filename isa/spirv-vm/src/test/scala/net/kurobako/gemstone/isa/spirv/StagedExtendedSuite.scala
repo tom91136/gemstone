@@ -503,9 +503,9 @@ class StagedExtendedSuite extends Suite {
       }
       val sign                                     = 1L << (width - 1)
       val binary: Seq[(Int, (Long, Long) => Long)] = Seq(
-        OpenCL.Atan2pi      -> rounded2(width, (a, b) => Math.atan2(a, b) / Math.PI),
-        OpenCL.Fdim         -> rounded2(width, (a, b) => Math.max(a - b, 0.0)),
-        OpenCL.Fmod         -> rounded2(width, _ % _),
+        OpenCL.Atan2pi -> rounded2(width, (a, b) => Math.atan2(a, b) / Math.PI),
+        OpenCL.Fdim    -> rounded2(width, (a, b) => if (a.isNaN) a else if (b.isNaN) b else if (a > b) a - b else 0.0),
+        OpenCL.Fmod    -> rounded2(width, _ % _),
         OpenCL.Remainder    -> rounded2(width, DoubleMath.remainder(_, _)),
         OpenCL.NativeDivide -> rounded2(width, _ / _),
         OpenCL.NativePowr   -> rounded2(width, DoubleMath.powr(_, _)),
@@ -927,5 +927,11 @@ class StagedExtendedSuite extends Suite {
           Vector.empty
         )
     }
+  }
+
+  test("OpenCL fdim returns zero when both operands are the same infinity") {
+    val fdim = openCLBinary(OpenCL.Fdim, 64)
+    assertEquals(fdim(0x7ff0000000000000L, 0x7ff0000000000000L), 0x0L, "fdim(+inf, +inf)")
+    assertEquals(fdim(0xfff0000000000000L, 0xfff0000000000000L), 0x0L, "fdim(-inf, -inf)")
   }
 }

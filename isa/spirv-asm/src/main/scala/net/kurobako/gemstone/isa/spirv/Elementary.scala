@@ -100,12 +100,21 @@ object Elementary {
   def pown(x: Float64, n: SInt[64]): Float64  = Float64(Math.pow(x.toDouble, n.raw.toInt.toDouble))
   def rootn(x: Float64, n: SInt[64]): Float64 = Float64(DoubleMath.rootn(x.toDouble, n.raw.toInt))
 
-  def atan2(y: Float64, x: Float64): Float64      = Float64(Math.atan2(y.toDouble, x.toDouble))
-  def atan2pi(y: Float64, x: Float64): Float64    = Float64(Math.atan2(y.toDouble, x.toDouble) / Math.PI)
-  def hypot(x: Float64, y: Float64): Float64      = Float64(Math.hypot(x.toDouble, y.toDouble))
-  def pow(x: Float64, y: Float64): Float64        = Float64(Math.pow(x.toDouble, y.toDouble))
-  def powr(x: Float64, y: Float64): Float64       = Float64(DoubleMath.powr(x.toDouble, y.toDouble))
-  def fdim(x: Float64, y: Float64): Float64       = Float64(Math.max(x.toDouble - y.toDouble, 0.0))
+  def atan2(y: Float64, x: Float64): Float64   = Float64(Math.atan2(y.toDouble, x.toDouble))
+  def atan2pi(y: Float64, x: Float64): Float64 = Float64(Math.atan2(y.toDouble, x.toDouble) / Math.PI)
+  def hypot(x: Float64, y: Float64): Float64   = Float64(Math.hypot(x.toDouble, y.toDouble))
+  def pow(x: Float64, y: Float64): Float64     = Float64(Math.pow(x.toDouble, y.toDouble))
+  def powr(x: Float64, y: Float64): Float64    = Float64(DoubleMath.powr(x.toDouble, y.toDouble))
+  def fdim(x: Float64, y: Float64): Float64    = {
+    val left  = x.toDouble
+    val right = y.toDouble
+    Float64(
+      if (left.isNaN) left
+      else if (right.isNaN) right
+      else if (left > right) left - right
+      else 0.0
+    )
+  }
   def fmod(x: Float64, y: Float64): Float64       = Float64(x.toDouble % y.toDouble)
   def remainder(x: Float64, y: Float64): Float64  = Float64(DoubleMath.remainder(x.toDouble, y.toDouble))
   def divide(x: Float64, y: Float64): Float64     = Float64(x.toDouble / y.toDouble)
