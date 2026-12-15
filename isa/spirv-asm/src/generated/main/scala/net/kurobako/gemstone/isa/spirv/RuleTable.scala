@@ -25,17 +25,23 @@ object RuleTable {
     coreNamedBarrier ++ coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++
     corePipes_0 ++ corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++ coreDeviceEnqueue_0 ++
     coreDeviceEnqueue_1 ++ coreDeviceEnqueue_2 ++ coreDeviceEnqueue_3 ++ coreSubgroupDispatch ++ coreArrayLength ++
-    coreShaderDerivative ++ amdxShaderEnqueue ++ explicitLayout ++ bindlessTexture ++ descriptorHeap ++ l2Composite ++
-    l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++
-    l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++
-    l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++
-    extendedGlslOperands_1 ++ extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++
-    extendedGlslOperands_5 ++ extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++
-    extendedGlslOperands_9 ++ extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++
-    extendedOpenCL_4 ++ extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++
-    extendedOpenCL_9 ++ extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++
-    extendedOpenCL_14 ++ extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++
-    extendedOpenCL_19 ++ extendedOpenCL_20
+    coreShaderDerivative ++ amdxShaderEnqueue ++ explicitLayout ++ bindlessTexture ++ descriptorHeap ++
+    extShaderBallot ++ extSubgroupVote ++ extExpectAssume ++ extBFloat16Conversion ++ extAtomicFloatAdd ++
+    extAtomicFloatMinMax ++ extAtomicFloatExchange ++ extMaskedGatherScatter ++ extUniformGroupInstructions_0 ++
+    extUniformGroupInstructions_1 ++ extIntelSubgroups_0 ++ extIntelSubgroups_1 ++ extCooperativeMatrix_0 ++
+    extCooperativeMatrix_1 ++ extCooperativeMatrixNV_0 ++ extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++
+    extCooperativeMatrix2_1 ++ extCooperativeVector ++ extTensorARM ++ extMediaBlockIO ++ extFma ++
+    extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++ l2Composite ++ l2Memory ++ l2AccessChain ++
+    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
+    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
+    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
+    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
+    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
+    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
+    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
+    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
+    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
+    extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -7237,6 +7243,13 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeNamedBarrier"))),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.20 Barrier Instructions, OpMemoryNamedBarrier: \"Named Barrier must be the type OpTypeNamedBarrier.\""
+    ),
+    Rule(
+      "OpNamedBarrierInitialize.IdResultType",
+      Rule.Target.Operand("OpNamedBarrierInitialize", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeNamedBarrier"))),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.20 Barrier Instructions, OpNamedBarrierInitialize: \"Result Type must be the type OpTypeNamedBarrier.\""
     )
   )
 
@@ -7247,6 +7260,13 @@ object RuleTable {
       Predicate.OneOf(Vec(0L, 1L)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.7 Constant-Creation Instructions, OpConstantSampler: \"Param is a 32-bit integer and is one of: 0: Non Normalized 1: Normalized\""
+    ),
+    Rule(
+      "OpConstantSampler.IdResultType",
+      Rule.Target.Operand("OpConstantSampler", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Sampler)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.7 Constant-Creation Instructions, OpConstantSampler: \"Result Type must be OpTypeSampler.\""
     )
   )
 
@@ -7372,18 +7392,38 @@ object RuleTable {
       "SPIR-V 1.6 rev 8, section 3.3.1 Miscellaneous Instructions, OpSizeOf: \"Pointer must point to a concrete type.\""
     ),
     Rule(
-      "OpInBoundsPtrAccessChain.Base",
-      Rule.Target.Operand("OpInBoundsPtrAccessChain", 2, "Base", OperandQuantifier.One),
-      Predicate.ValueOf(Vec(TypeClass.Pointer)),
-      Environments.All,
-      "SPIR-V 1.6 rev 8, section 3.3.8 Memory Instructions, OpPtrAccessChain: \"Base is treated as the address of an element in an array\""
-    ),
-    Rule(
       "OpInBoundsPtrAccessChain.Element",
       Rule.Target.Operand("OpInBoundsPtrAccessChain", 3, "Element", OperandQuantifier.One),
       Predicate.ValueOf(Vec(TypeClass.Integer)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.8 Memory Instructions, OpPtrAccessChain: \"Element is treated as a signed count of elements E, relative to the original Base element B\""
+    ),
+    Rule(
+      "OpPtrDiff.IdResultType",
+      Rule.Target.Operand("OpPtrDiff", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8 Memory Instructions, OpPtrDiff: \"Result Type must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.Base",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 2, "Base", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Pointer)),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.MaskedGatherScatterINTEL.toLong),
+          Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Pointer)))
+        ))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8 Memory Instructions, OpAccessChain: \"Base must be a pointer.\" Exception: SPV_INTEL_masked_gather_scatter rev 1: \"Allow vector of physical pointer type to be used by OpVariable, OpAccessChain, OpInBoundsAccessChain, OpPtrAccessChain, OpInBoundsPtrAccessChain, OpPtrEqual, OpPtrNotEqual and OpPtrDiff instructions.\""
+    ),
+    Rule(
+      "OpInBoundsPtrAccessChain.Indexes",
+      Rule.Target.Operand("OpInBoundsPtrAccessChain", 4, "Indexes", OperandQuantifier.Repeated),
+      Predicate.ValueOf(Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.8 Memory Instructions, OpAccessChain: \"Each index in Indexes must have a scalar integer type\""
     )
   )
 
@@ -8752,6 +8792,1367 @@ object RuleTable {
       Predicate.Declares(Vec("OpTypeStruct")),
       Environments.All,
       "SPV_EXT_descriptor_heap rev 3, section Modifications to the SPIR-V Specification, Version 1.6, Revision 5, OpMemberDecorateIdEXT: \"Structure Type is the <id> of a type from OpTypeStruct.\""
+    )
+  )
+
+  private def extShaderBallot: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroupBallotKHR.IdResultType",
+      Rule.Target.Operand("OpSubgroupBallotKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_KHR_shader_ballot rev 11, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupBallotKHR: \"Result Type must be a 4 component vector of 32 bit integer types.\""
+    ),
+    Rule(
+      "OpSubgroupBallotKHR.Predicate",
+      Rule.Target.Operand("OpSubgroupBallotKHR", 2, "Predicate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_shader_ballot rev 11, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupBallotKHR: \"Predicate must be a Boolean type.\""
+    ),
+    Rule(
+      "OpSubgroupFirstInvocationKHR.IdResultType",
+      Rule.Target.Operand("OpSubgroupFirstInvocationKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.Floating))), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_KHR_shader_ballot rev 11, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupFirstInvocationKHR: \"Result Type must be a 32-bit integer type or a 32-bit float type scalar.\""
+    ),
+    Rule(
+      "OpSubgroupFirstInvocationKHR.Value",
+      Rule.Target.Operand("OpSubgroupFirstInvocationKHR", 2, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_shader_ballot rev 11, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupFirstInvocationKHR: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSubgroupReadInvocationKHR.IdResultType",
+      Rule.Target.Operand("OpSubgroupReadInvocationKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.Floating))), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_KHR_shader_ballot rev 11, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupReadInvocationKHR: \"Result Type must be a 32-bit integer type or a 32-bit float type scalar.\""
+    ),
+    Rule(
+      "OpSubgroupReadInvocationKHR.Value",
+      Rule.Target.Operand("OpSubgroupReadInvocationKHR", 2, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_shader_ballot rev 11, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupReadInvocationKHR: \"The type of Value must be the same as Result Type.\""
+    )
+  )
+
+  private def extSubgroupVote: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroupAllKHR.IdResultType",
+      Rule.Target.Operand("OpSubgroupAllKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_subgroup_vote rev 6, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupAllKHR: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpSubgroupAllKHR.Predicate",
+      Rule.Target.Operand("OpSubgroupAllKHR", 2, "Predicate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_subgroup_vote rev 6, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupAllKHR: \"Predicate must be a Boolean type.\""
+    ),
+    Rule(
+      "OpSubgroupAnyKHR.IdResultType",
+      Rule.Target.Operand("OpSubgroupAnyKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_subgroup_vote rev 6, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupAnyKHR: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpSubgroupAnyKHR.Predicate",
+      Rule.Target.Operand("OpSubgroupAnyKHR", 2, "Predicate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_subgroup_vote rev 6, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupAnyKHR: \"Predicate must be a Boolean type.\""
+    ),
+    Rule(
+      "OpSubgroupAllEqualKHR.IdResultType",
+      Rule.Target.Operand("OpSubgroupAllEqualKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_subgroup_vote rev 6, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupAllEqualKHR: \"Result Type must be a Boolean type.\""
+    ),
+    Rule(
+      "OpSubgroupAllEqualKHR.Predicate",
+      Rule.Target.Operand("OpSubgroupAllEqualKHR", 2, "Predicate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_subgroup_vote rev 6, section Modifications to the SPIR-V Specification, Version 1.1, OpSubgroupAllEqualKHR: \"Predicate must be a Boolean type.\""
+    )
+  )
+
+  private def extExpectAssume: Vec[Rule] = Vec(
+    Rule(
+      "OpAssumeTrueKHR.Condition",
+      Rule.Target.Operand("OpAssumeTrueKHR", 0, "Condition", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Bool)),
+      Environments.All,
+      "SPV_KHR_expect_assume rev 1, OpAssumeTrueKHR: \"Condition must be a scalar of Boolean type.\""
+    ),
+    Rule(
+      "OpExpectKHR.IdResultType",
+      Rule.Target.Operand("OpExpectKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.Bool))), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_expect_assume rev 1, OpExpectKHR: \"Result Type must be a scalar or vector of integer type or Boolean type.\""
+    ),
+    Rule(
+      "OpExpectKHR.Value",
+      Rule.Target.Operand("OpExpectKHR", 2, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_expect_assume rev 1, OpExpectKHR: \"The type of Value and ExpectedValue must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpExpectKHR.ExpectedValue",
+      Rule.Target.Operand("OpExpectKHR", 3, "ExpectedValue", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_expect_assume rev 1, OpExpectKHR: \"The type of Value and ExpectedValue must be the same as Result Type.\""
+    )
+  )
+
+  private def extBFloat16Conversion: Vec[Rule] = Vec(
+    Rule(
+      "OpConvertFToBF16INTEL.IdResultType",
+      Rule.Target.Operand("OpConvertFToBF16INTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(16L), -1L),
+      Environments.All,
+      "SPV_INTEL_bfloat16_conversion rev 1, OpConvertFToBF16: \"Result Type must be a scalar or vector of integer type. The component width must be 16 bits.\""
+    ),
+    Rule(
+      "OpConvertFToBF16INTEL.FloatValue",
+      Rule.Target.Operand("OpConvertFToBF16INTEL", 2, "Float Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPV_INTEL_bfloat16_conversion rev 1, OpConvertFToBF16: \"Float Value must be a scalar or vector of floating-point type. It must have the same number of components as Result Type. The component width must be 32 bits.\""
+    ),
+    Rule(
+      "OpConvertBF16ToFINTEL.IdResultType",
+      Rule.Target.Operand("OpConvertBF16ToFINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPV_INTEL_bfloat16_conversion rev 1, OpConvertBF16ToF: \"Result Type must be a scalar or vector of floating-point type. The component width must be 32 bits.\""
+    ),
+    Rule(
+      "OpConvertBF16ToFINTEL.BFloat16Value",
+      Rule.Target.Operand("OpConvertBF16ToFINTEL", 2, "BFloat16 Value", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(16L), -1L),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPV_INTEL_bfloat16_conversion rev 1, OpConvertBF16ToF: \"BFloat16 Value must be a scalar or vector of integer type, which is interpreted as a bfloat16. The type must have the same number of components as Result Type. The component width must be 16 bits.\""
+    )
+  )
+
+  private def extAtomicFloatAdd: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicFAddEXT.IdResultType",
+      Rule.Target.Operand("OpAtomicFAddEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, -1L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.AtomicFloat16VectorNV.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 4L), Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_add rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFAddEXT: \"Result Type must be a floating-point type scalar.\" Exception: SPV_NV_shader_atomic_fp16_vector rev 3, section Modifications to the SPIR-V Specification, Version 1.5: \"Modify each of the instructions OpAtomicFAddEXT, OpAtomicFMinEXT, OpAtomicFMaxEXT, and OpAtomicExchange to allow the Result Type to be a vector of float16 with two or four components.\""
+    ),
+    Rule(
+      "OpAtomicFAddEXT.Value",
+      Rule.Target.Operand("OpAtomicFAddEXT", 5, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_add rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFAddEXT: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpAtomicFAddEXT.Pointer",
+      Rule.Target.Operand("OpAtomicFAddEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandPointee(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_add rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFAddEXT: \"The type of the value pointed to by Pointer must be the same as Result Type.\""
+    )
+  )
+
+  private def extAtomicFloatMinMax: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicFMinEXT.IdResultType",
+      Rule.Target.Operand("OpAtomicFMinEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, -1L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.AtomicFloat16VectorNV.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 4L), Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_min_max rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFMinEXT: \"Result Type must be a floating-point type.\" Exception: SPV_NV_shader_atomic_fp16_vector rev 3, section Modifications to the SPIR-V Specification, Version 1.5: \"Modify each of the instructions OpAtomicFAddEXT, OpAtomicFMinEXT, OpAtomicFMaxEXT, and OpAtomicExchange to allow the Result Type to be a vector of float16 with two or four components.\""
+    ),
+    Rule(
+      "OpAtomicFMinEXT.Value",
+      Rule.Target.Operand("OpAtomicFMinEXT", 5, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_min_max rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFMinEXT: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpAtomicFMinEXT.Pointer",
+      Rule.Target.Operand("OpAtomicFMinEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandPointee(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_min_max rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFMinEXT: \"The type of the value pointed to by Pointer must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpAtomicFMaxEXT.IdResultType",
+      Rule.Target.Operand("OpAtomicFMaxEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.Floating), Vec(1L), Vec.empty, -1L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.AtomicFloat16VectorNV.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 4L), Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_min_max rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFMaxEXT: \"Result Type must be a floating-point type.\" Exception: SPV_NV_shader_atomic_fp16_vector rev 3, section Modifications to the SPIR-V Specification, Version 1.5: \"Modify each of the instructions OpAtomicFAddEXT, OpAtomicFMinEXT, OpAtomicFMaxEXT, and OpAtomicExchange to allow the Result Type to be a vector of float16 with two or four components.\""
+    ),
+    Rule(
+      "OpAtomicFMaxEXT.Value",
+      Rule.Target.Operand("OpAtomicFMaxEXT", 5, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_min_max rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFMaxEXT: \"The type of Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpAtomicFMaxEXT.Pointer",
+      Rule.Target.Operand("OpAtomicFMaxEXT", 2, "Pointer", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.OperandPointee(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_EXT_shader_atomic_float_min_max rev 2, section Modifications to the SPIR-V Specification, Version 1.5, OpAtomicFMaxEXT: \"The type of the value pointed to by Pointer must be the same as Result Type.\""
+    )
+  )
+
+  private def extAtomicFloatExchange: Vec[Rule] = Vec(
+    Rule(
+      "OpAtomicExchange.IdResultType",
+      Rule.Target.Operand("OpAtomicExchange", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.AnyOf(Vec(
+        Predicate.Shape(Vec(TypeClass.OneOf(Vec(TypeClass.Integer, TypeClass.Floating))), Vec(1L), Vec.empty, -1L),
+        Predicate.All(Vec(
+          Predicate.HasCapability(Capability.AtomicFloat16VectorNV.toLong),
+          Predicate.Shape(Vec(TypeClass.Floating), Vec(2L, 4L), Vec(16L), -1L)
+        ))
+      )),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section 3.3.18 Atomic Instructions, OpAtomicExchange: \"Result Type must be a scalar of integer type or floating-point type.\" Exception: SPV_NV_shader_atomic_fp16_vector rev 3, section Modifications to the SPIR-V Specification, Version 1.5: \"Modify each of the instructions OpAtomicFAddEXT, OpAtomicFMinEXT, OpAtomicFMaxEXT, and OpAtomicExchange to allow the Result Type to be a vector of float16 with two or four components.\""
+    )
+  )
+
+  private def extMaskedGatherScatter: Vec[Rule] = Vec(
+    Rule(
+      "OpMaskedGatherINTEL.PtrVector",
+      Rule.Target.Operand("OpMaskedGatherINTEL", 2, "PtrVector", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Pointer))),
+      Environments.All,
+      "SPV_INTEL_masked_gather_scatter rev 1, OpMaskedGatherINTEL: \"PtrVector is a vector with physical pointer type Component Type, containing addresses from where the instruction reads.\""
+    ),
+    Rule(
+      "OpMaskedGatherINTEL.Mask",
+      Rule.Target.Operand("OpMaskedGatherINTEL", 4, "Mask", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Bool))),
+        Predicate.Relates(TypeRef.Operand(4), TypeRef.Result, TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPV_INTEL_masked_gather_scatter rev 1, OpMaskedGatherINTEL: \"Mask is a vector of boolean values with the same number of elements as the Result Type.\""
+    ),
+    Rule(
+      "OpMaskedGatherINTEL.FillEmpty",
+      Rule.Target.Operand("OpMaskedGatherINTEL", 5, "FillEmpty", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(5), TypeRef.ResultComponent, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_INTEL_masked_gather_scatter rev 1, OpMaskedGatherINTEL: \"FillEmpty is used to fill the masked-off lanes of the result. It must be of the same type as the Component Type of Result Type.\""
+    ),
+    Rule(
+      "OpMaskedScatterINTEL.PtrVector",
+      Rule.Target.Operand("OpMaskedScatterINTEL", 1, "PtrVector", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Pointer))),
+      Environments.All,
+      "SPV_INTEL_masked_gather_scatter rev 1, OpMaskedScatterINTEL: \"PtrVector is a vector with physical pointer type Component Type, containing addresses where the instruction stores the scattered values.\""
+    ),
+    Rule(
+      "OpMaskedScatterINTEL.InputVector",
+      Rule.Target.Operand("OpMaskedScatterINTEL", 0, "InputVector", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_masked_gather_scatter rev 1, OpMaskedScatterINTEL: \"InputVector is a vector of values to scatter.\""
+    ),
+    Rule(
+      "OpMaskedScatterINTEL.Mask",
+      Rule.Target.Operand("OpMaskedScatterINTEL", 3, "Mask", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Bool))),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Operand(0), TypeAspect.ComponentCount, true)
+      )),
+      Environments.All,
+      "SPV_INTEL_masked_gather_scatter rev 1, OpMaskedScatterINTEL: \"Mask is a vector of boolean values with the same number of elements as the InputVector.\""
+    )
+  )
+
+  private def extUniformGroupInstructions_0: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupIMulKHR.IdResultType",
+      Rule.Target.Operand("OpGroupIMulKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupIMulKHR: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupIMulKHR.Execution",
+      Rule.Target.Operand("OpGroupIMulKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupIMulKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupIMulKHR.X",
+      Rule.Target.Operand("OpGroupIMulKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupIMulKHR: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupBitwiseAndKHR.IdResultType",
+      Rule.Target.Operand("OpGroupBitwiseAndKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseAndKHR: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupBitwiseAndKHR.Execution",
+      Rule.Target.Operand("OpGroupBitwiseAndKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseAndKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupBitwiseAndKHR.X",
+      Rule.Target.Operand("OpGroupBitwiseAndKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseAndKHR: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupBitwiseOrKHR.IdResultType",
+      Rule.Target.Operand("OpGroupBitwiseOrKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseOrKHR: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupBitwiseOrKHR.Execution",
+      Rule.Target.Operand("OpGroupBitwiseOrKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseOrKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupBitwiseOrKHR.X",
+      Rule.Target.Operand("OpGroupBitwiseOrKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseOrKHR: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupBitwiseXorKHR.IdResultType",
+      Rule.Target.Operand("OpGroupBitwiseXorKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseXorKHR: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpGroupBitwiseXorKHR.Execution",
+      Rule.Target.Operand("OpGroupBitwiseXorKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseXorKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupBitwiseXorKHR.X",
+      Rule.Target.Operand("OpGroupBitwiseXorKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseXorKHR: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupFMulKHR.IdResultType",
+      Rule.Target.Operand("OpGroupFMulKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupFMulKHR: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpGroupFMulKHR.Execution",
+      Rule.Target.Operand("OpGroupFMulKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupFMulKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupFMulKHR.X",
+      Rule.Target.Operand("OpGroupFMulKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupFMulKHR: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupLogicalAndKHR.IdResultType",
+      Rule.Target.Operand("OpGroupLogicalAndKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseLogicalAndKHR: \"Result Type must be a scalar or vector of Boolean type.\""
+    )
+  )
+
+  private def extUniformGroupInstructions_1: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupLogicalAndKHR.Execution",
+      Rule.Target.Operand("OpGroupLogicalAndKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseLogicalAndKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupLogicalAndKHR.X",
+      Rule.Target.Operand("OpGroupLogicalAndKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupBitwiseLogicalAndKHR: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupLogicalOrKHR.IdResultType",
+      Rule.Target.Operand("OpGroupLogicalOrKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupLogicalOrKHR: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpGroupLogicalOrKHR.Execution",
+      Rule.Target.Operand("OpGroupLogicalOrKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupLogicalOrKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupLogicalOrKHR.X",
+      Rule.Target.Operand("OpGroupLogicalOrKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupLogicalOrKHR: \"The type of X must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpGroupLogicalXorKHR.IdResultType",
+      Rule.Target.Operand("OpGroupLogicalXorKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupLogicalXorKHR: \"Result Type must be a scalar or vector of Boolean type.\""
+    ),
+    Rule(
+      "OpGroupLogicalXorKHR.Execution",
+      Rule.Target.Operand("OpGroupLogicalXorKHR", 2, "Execution", OperandQuantifier.One),
+      Predicate.ScopeIs(Vec(Scope.Workgroup, Scope.Subgroup)),
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupLogicalXorKHR: \"Execution is a Scope. It must be either Workgroup or Subgroup.\""
+    ),
+    Rule(
+      "OpGroupLogicalXorKHR.X",
+      Rule.Target.Operand("OpGroupLogicalXorKHR", 4, "X", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_uniform_group_instructions rev 1, OpGroupLogicalXorKHR: \"The type of X must be the same as Result Type.\""
+    )
+  )
+
+  private def extIntelSubgroups_0: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroupShuffleINTEL.IdResultType",
+      Rule.Target.Operand("OpSubgroupShuffleINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleINTEL: \"Result Type may be a scalar or vector type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleINTEL.Data",
+      Rule.Target.Operand("OpSubgroupShuffleINTEL", 2, "Data", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleINTEL: \"The type of Data must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleINTEL.InvocationId",
+      Rule.Target.Operand("OpSubgroupShuffleINTEL", 3, "InvocationId", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleINTEL: \"InvocationId must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleDownINTEL.IdResultType",
+      Rule.Target.Operand("OpSubgroupShuffleDownINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleDownINTEL: \"Result Type may be a scalar or vector type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleDownINTEL.Current",
+      Rule.Target.Operand("OpSubgroupShuffleDownINTEL", 2, "Current", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleDownINTEL: \"The type of Current and Next must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleDownINTEL.Next",
+      Rule.Target.Operand("OpSubgroupShuffleDownINTEL", 3, "Next", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleDownINTEL: \"The type of Current and Next must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleDownINTEL.Delta",
+      Rule.Target.Operand("OpSubgroupShuffleDownINTEL", 4, "Delta", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleDownINTEL: \"Delta must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleUpINTEL.IdResultType",
+      Rule.Target.Operand("OpSubgroupShuffleUpINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleUpINTEL: \"Result Type may be a scalar or vector type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleUpINTEL.Previous",
+      Rule.Target.Operand("OpSubgroupShuffleUpINTEL", 2, "Previous", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleUpINTEL: \"The type of Previous and Current must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleUpINTEL.Current",
+      Rule.Target.Operand("OpSubgroupShuffleUpINTEL", 3, "Current", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleUpINTEL: \"The type of Previous and Current must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleUpINTEL.Delta",
+      Rule.Target.Operand("OpSubgroupShuffleUpINTEL", 4, "Delta", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleUpINTEL: \"Delta must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleXorINTEL.IdResultType",
+      Rule.Target.Operand("OpSubgroupShuffleXorINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleXorINTEL: \"Result Type may be a scalar or vector type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleXorINTEL.Data",
+      Rule.Target.Operand("OpSubgroupShuffleXorINTEL", 2, "Data", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleXorINTEL: \"The type of Data must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpSubgroupShuffleXorINTEL.Value",
+      Rule.Target.Operand("OpSubgroupShuffleXorINTEL", 3, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupShuffleXorINTEL: \"Value must be a 32-bit integer type scalar.\""
+    ),
+    Rule(
+      "OpSubgroupBlockReadINTEL.IdResultType",
+      Rule.Target.Operand("OpSubgroupBlockReadINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupBlockReadINTEL: \"Result Type may be a scalar or vector type, and its component type must be equal to the type pointed to by Ptr.\""
+    ),
+    Rule(
+      "OpSubgroupBlockReadINTEL.IdResultType.Component",
+      Rule.Target.Operand("OpSubgroupBlockReadINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.ResultScalar, TypeRef.OperandPointee(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupBlockReadINTEL: \"Result Type may be a scalar or vector type, and its component type must be equal to the type pointed to by Ptr.\""
+    )
+  )
+
+  private def extIntelSubgroups_1: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroupBlockReadINTEL.Ptr",
+      Rule.Target.Operand("OpSubgroupBlockReadINTEL", 2, "Ptr", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Scalar)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupBlockReadINTEL: \"The type of Ptr must be a pointer type, and must point to a scalar type.\""
+    ),
+    Rule(
+      "OpSubgroupBlockWriteINTEL.Ptr",
+      Rule.Target.Operand("OpSubgroupBlockWriteINTEL", 0, "Ptr", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Scalar)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupBlockWriteINTEL: \"The type of Ptr must be a pointer type, and must point to a scalar type.\""
+    ),
+    Rule(
+      "OpSubgroupBlockWriteINTEL.Data",
+      Rule.Target.Operand("OpSubgroupBlockWriteINTEL", 1, "Data", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.OperandScalar(1), TypeRef.OperandPointee(0), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupBlockWriteINTEL: \"The component type of Data must be equal to the type pointed to by Ptr.\""
+    ),
+    Rule(
+      "OpSubgroupImageBlockReadINTEL.IdResultType",
+      Rule.Target.Operand("OpSubgroupImageBlockReadINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockReadINTEL: \"Result Type may be a scalar or vector type.\""
+    ),
+    Rule(
+      "OpSubgroupImageBlockReadINTEL.Image",
+      Rule.Target.Operand("OpSubgroupImageBlockReadINTEL", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec(0L, 2L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockReadINTEL: \"Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2.\""
+    ),
+    Rule(
+      "OpSubgroupImageBlockReadINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroupImageBlockReadINTEL", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockReadINTEL: \"Coordinate is an integer scalar or vector.\""
+    ),
+    Rule(
+      "OpSubgroupImageBlockWriteINTEL.Image",
+      Rule.Target.Operand("OpSubgroupImageBlockWriteINTEL", 0, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec(0L, 2L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockWriteINTEL: \"Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2.\""
+    ),
+    Rule(
+      "OpSubgroupImageBlockWriteINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroupImageBlockWriteINTEL", 1, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockWriteINTEL: \"Coordinate is an integer scalar or vector.\""
+    )
+  )
+
+  private def extCooperativeMatrix_0: Vec[Rule] = Vec(
+    Rule(
+      "OpCooperativeMatrixLengthKHR.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixLengthKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), 0L),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.1 Miscellaneous Instructions, OpCooperativeMatrixLengthKHR: \"Result Type must be an OpTypeInt with 32-bit Width and 0 Signedness.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLengthKHR.Type",
+      Rule.Target.Operand("OpCooperativeMatrixLengthKHR", 2, "Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.1 Miscellaneous Instructions, OpCooperativeMatrixLengthKHR: \"Type is a cooperative matrix type.\""
+    ),
+    Rule(
+      "OpTypeCooperativeMatrixKHR.ComponentType",
+      Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 1, "Component Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.Floating)),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Component Type must be a scalar numerical type.\""
+    ),
+    Rule(
+      "OpTypeCooperativeMatrixKHR.Scope",
+      Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 2, "Scope", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Scope must be a constant instruction with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTypeCooperativeMatrixKHR.Rows",
+      Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 3, "Rows", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Rows must be a constant instruction with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTypeCooperativeMatrixKHR.Columns",
+      Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 4, "Columns", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Columns must be a constant instruction with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTypeCooperativeMatrixKHR.Use",
+      Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 5, "Use", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+        Predicate.IsConstant,
+        Predicate.ConstantValueIn(Vec(0L, 1L, 2L))
+      )),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Use must be a constant instruction scalar 32-bit integer type whose value corresponds to a Cooperative Matrix Use.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadKHR.Pointer",
+      Rule.Target.Operand("OpCooperativeMatrixLoadKHR", 2, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixLoadKHR: \"Pointer is a pointer. Its type must be an OpTypePointer whose Type operand is a scalar or vector type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadKHR.MemoryLayout",
+      Rule.Target.Operand("OpCooperativeMatrixLoadKHR", 3, "MemoryLayout", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixLoadKHR: \"It must come from a 32-bit integer constant instruction whose value corresponds to a Cooperative Matrix Layout.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadKHR.Stride",
+      Rule.Target.Operand("OpCooperativeMatrixLoadKHR", 4, "Stride", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixLoadKHR: \"It must be a 32-bit scalar integer type and its exact semantics depend on MemoryLayout.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreKHR.Pointer",
+      Rule.Target.Operand("OpCooperativeMatrixStoreKHR", 0, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec.empty, Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixStoreKHR: \"Pointer is a pointer. Its type must be an OpTypePointer whose Type operand is a scalar or vector type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreKHR.Object",
+      Rule.Target.Operand("OpCooperativeMatrixStoreKHR", 1, "Object", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixStoreKHR: \"Its type must be an OpTypeCooperativeMatrixKHR.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreKHR.MemoryLayout",
+      Rule.Target.Operand("OpCooperativeMatrixStoreKHR", 2, "MemoryLayout", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixStoreKHR: \"It must come from a 32-bit integer constant instruction whose value corresponds to a Cooperative Matrix Layout.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreKHR.Stride",
+      Rule.Target.Operand("OpCooperativeMatrixStoreKHR", 3, "Stride", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixStoreKHR: \"It must be a 32-bit scalar integer type and its exact semantics depend on MemoryLayout.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixMulAddKHR.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.13 Arithmetic Instructions, OpCooperativeMatrixMulAddKHR: \"Result Type must be a cooperative matrix type with M rows and N columns whose Use must be MatrixAccumulatorKHR.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixMulAddKHR.A",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddKHR", 2, "A", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.13 Arithmetic Instructions, OpCooperativeMatrixMulAddKHR: \"A is a cooperative matrix with M rows and K columns whose Use must be MatrixAKHR.\""
+    )
+  )
+
+  private def extCooperativeMatrix_1: Vec[Rule] = Vec(
+    Rule(
+      "OpCooperativeMatrixMulAddKHR.B",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddKHR", 3, "B", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.13 Arithmetic Instructions, OpCooperativeMatrixMulAddKHR: \"B is a cooperative matrix with K rows and N columns whose Use must be MatrixBKHR.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixMulAddKHR.C",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddKHR", 4, "C", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.13 Arithmetic Instructions, OpCooperativeMatrixMulAddKHR: \"C is a cooperative matrix with M rows and N columns whose Use must be MatrixAccumulatorKHR.\""
+    )
+  )
+
+  private def extCooperativeMatrixNV_0: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeCooperativeMatrixNV.ComponentType",
+      Rule.Target.Operand("OpTypeCooperativeMatrixNV", 1, "Component Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.Floating)),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.6 Type-Declaration Instructions, OpTypeCooperativeMatrixNV: \"Component Type must be a scalar numerical type.\""
+    ),
+    Rule(
+      "OpTypeCooperativeMatrixNV.Rows",
+      Rule.Target.Operand("OpTypeCooperativeMatrixNV", 3, "Rows", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.6 Type-Declaration Instructions, OpTypeCooperativeMatrixNV: \"Rows must be a constant instruction with scalar integer type.\""
+    ),
+    Rule(
+      "OpTypeCooperativeMatrixNV.Columns",
+      Rule.Target.Operand("OpTypeCooperativeMatrixNV", 4, "Columns", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.6 Type-Declaration Instructions, OpTypeCooperativeMatrixNV: \"Columns must be a constant instruction with scalar integer type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixLoadNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixLoadNV: \"Result Type is the type of the loaded object. It must be a cooperative matrix type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadNV.Pointer",
+      Rule.Target.Operand("OpCooperativeMatrixLoadNV", 2, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(4L, 12L, 5349L), Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixLoadNV: \"Its type must be an OpTypePointer whose Type operand is a scalar or vector type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadNV.Stride",
+      Rule.Target.Operand("OpCooperativeMatrixLoadNV", 3, "Stride", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixLoadNV: \"It must be a 32-bit scalar integer type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadNV.ColumnMajor",
+      Rule.Target.Operand("OpCooperativeMatrixLoadNV", 4, "Column Major", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Bool)),
+        Predicate.Declares(Vec(
+          "OpConstantTrue",
+          "OpConstantFalse",
+          "OpConstant",
+          "OpSpecConstantTrue",
+          "OpSpecConstantFalse"
+        ))
+      )),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixLoadNV: \"It must be a boolean constant instruction, with false indicating row major and true indicating column major.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreNV.Pointer",
+      Rule.Target.Operand("OpCooperativeMatrixStoreNV", 0, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(4L, 12L, 5349L), Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixStoreNV: \"Its type must be an OpTypePointer whose Type operand is a scalar or vector type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreNV.Object",
+      Rule.Target.Operand("OpCooperativeMatrixStoreNV", 1, "Object", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixStoreNV: \"Its type must be an OpTypeCooperativeMatrixNV.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreNV.Stride",
+      Rule.Target.Operand("OpCooperativeMatrixStoreNV", 2, "Stride", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixStoreNV: \"It must be a 32-bit scalar integer type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreNV.ColumnMajor",
+      Rule.Target.Operand("OpCooperativeMatrixStoreNV", 3, "Column Major", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.ValueOf(Vec(TypeClass.Bool)),
+        Predicate.Declares(Vec(
+          "OpConstantTrue",
+          "OpConstantFalse",
+          "OpConstant",
+          "OpSpecConstantTrue",
+          "OpSpecConstantFalse"
+        ))
+      )),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixStoreNV: \"It must be a boolean constant instruction, with false indicating row major and true indicating column major.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLengthNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixLengthNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), 0L),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixLengthNV: \"Result Type must be an OpTypeInt with 32-bit Width and 0 Signedness.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLengthNV.Type",
+      Rule.Target.Operand("OpCooperativeMatrixLengthNV", 2, "Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixLengthNV: \"Type is a cooperative matrix type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixMulAddNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.13 Arithmetic Instructions, OpCooperativeMatrixMulAddNV: \"Result Type must be a cooperative matrix type with M rows and N columns.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixMulAddNV.A",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddNV", 2, "A", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.13 Arithmetic Instructions, OpCooperativeMatrixMulAddNV: \"A is a cooperative matrix with M rows and K columns.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixMulAddNV.B",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddNV", 3, "B", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.13 Arithmetic Instructions, OpCooperativeMatrixMulAddNV: \"B is a cooperative matrix with K rows and N columns.\""
+    )
+  )
+
+  private def extCooperativeMatrixNV_1: Vec[Rule] = Vec(
+    Rule(
+      "OpCooperativeMatrixMulAddNV.C",
+      Rule.Target.Operand("OpCooperativeMatrixMulAddNV", 4, "C", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.32.13 Arithmetic Instructions, OpCooperativeMatrixMulAddNV: \"C is a cooperative matrix with M rows and N columns.\""
+    )
+  )
+
+  private def extCooperativeMatrix2_0: Vec[Rule] = Vec(
+    Rule(
+      "OpCooperativeMatrixConvertNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixConvertNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.11 Conversion Instructions, OpCooperativeMatrixConvertNV: \"Result Type must be an OpTypeCooperativeMatrixKHR.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixConvertNV.Matrix",
+      Rule.Target.Operand("OpCooperativeMatrixConvertNV", 2, "Matrix", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.11 Conversion Instructions, OpCooperativeMatrixConvertNV: \"The type of Matrix must be an OpTypeCooperativeMatrixKHR with the same Component Type, Scope, Rows, and Columns as Result Type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixReduceNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixReduceNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.13 Arithmetic Instructions, OpCooperativeMatrixReduceNV: \"Result Type must be an OpTypeCooperativeMatrixKHR\""
+    ),
+    Rule(
+      "OpCooperativeMatrixReduceNV.Matrix",
+      Rule.Target.Operand("OpCooperativeMatrixReduceNV", 2, "Matrix", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.13 Arithmetic Instructions, OpCooperativeMatrixReduceNV: \"The type of Matrix must be an OpTypeCooperativeMatrixKHR with the same Component Type as Result Type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixReduceNV.CombineFunc",
+      Rule.Target.Operand("OpCooperativeMatrixReduceNV", 4, "CombineFunc", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpFunction")),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.13 Arithmetic Instructions, OpCooperativeMatrixReduceNV: \"CombineFunc must be an OpFunction with two parameters whose types and result type all match the component type of Matrix.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadTensorNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixLoadTensorNV: \"Result Type is the type of the loaded object. It must be a cooperative matrix type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadTensorNV.Pointer",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 2, "Pointer", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixLoadTensorNV: \"Pointer is a pointer from which the matrix will be loaded.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadTensorNV.Object",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 3, "Object", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixLoadTensorNV: \"It must have the same type as Result Type.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadTensorNV.TensorLayout",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 4, "TensorLayout", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTensorLayoutNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixLoadTensorNV: \"TensorLayout is a tensor layout that affects addressing calculations.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreTensorNV.Pointer",
+      Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 0, "Pointer", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixStoreTensorNV: \"Pointer is a pointer to which the matrix will be stored.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreTensorNV.Object",
+      Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 1, "Object", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixStoreTensorNV: \"Its type must be an OpTypeCooperativeMatrixKHR.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreTensorNV.TensorLayout",
+      Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 2, "TensorLayout", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTensorLayoutNV"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixStoreTensorNV: \"TensorLayout is a tensor layout that affects addressing calculations.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixPerElementOpNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixPerElementOpNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.9 Function Instructions, OpCooperativeMatrixPerElementOpNV: \"Result Type must match the type of Matrix.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixPerElementOpNV.Matrix",
+      Rule.Target.Operand("OpCooperativeMatrixPerElementOpNV", 2, "Matrix", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.9 Function Instructions, OpCooperativeMatrixPerElementOpNV: \"The type of Matrix must be an OpTypeCooperativeMatrixKHR.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixPerElementOpNV.Func",
+      Rule.Target.Operand("OpCooperativeMatrixPerElementOpNV", 3, "Func", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpFunction")),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.9 Function Instructions, OpCooperativeMatrixPerElementOpNV: \"Func must be an OpFunction whose return type matches the component type of Matrix\""
+    ),
+    Rule(
+      "OpCooperativeMatrixTransposeNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixTransposeNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.11 Conversion Instructions, OpCooperativeMatrixTransposeNV: \"Result Type must be an OpTypeCooperativeMatrixKHR.\""
+    )
+  )
+
+  private def extCooperativeMatrix2_1: Vec[Rule] = Vec(
+    Rule(
+      "OpCooperativeMatrixTransposeNV.Matrix",
+      Rule.Target.Operand("OpCooperativeMatrixTransposeNV", 2, "Matrix", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.11 Conversion Instructions, OpCooperativeMatrixTransposeNV: \"The type of Matrix must be an OpTypeCooperativeMatrixKHR with the same Scope as Result Type, and with Rows, and Columns swapped relative to Result Type.\""
+    )
+  )
+
+  private def extCooperativeVector: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeVectorIdEXT.ComponentType",
+      Rule.Target.Operand("OpTypeVectorIdEXT", 1, "Component Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Integer, TypeClass.Floating)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeVectorNV: \"Component Type must be a scalar numerical type.\""
+    ),
+    Rule(
+      "OpTypeVectorIdEXT.ComponentCount",
+      Rule.Target.Operand("OpTypeVectorIdEXT", 2, "Component Count", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeVectorNV: \"Component Count must be a constant instruction with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorLoadNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeVectorLoadNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.8 Memory Instructions, OpCooperativeVectorLoadNV: \"Result Type is the type of the loaded object. It must be a cooperative vector type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorLoadNV.Pointer",
+      Rule.Target.Operand("OpCooperativeVectorLoadNV", 2, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L, 4L, 12L, 5349L), Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.8 Memory Instructions, OpCooperativeVectorLoadNV: \"Its type must be an OpTypePointer whose whose Type operand is an array type with a scalar or vector Element Type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorStoreNV.Pointer",
+      Rule.Target.Operand("OpCooperativeVectorStoreNV", 0, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L, 4L, 12L, 5349L), Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.8 Memory Instructions, OpCooperativeVectorStoreNV: \"Its type must be an OpTypePointer whose whose Type operand is an array type with a scalar or vector Element Type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorStoreNV.Object",
+      Rule.Target.Operand("OpCooperativeVectorStoreNV", 2, "Object", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.8 Memory Instructions, OpCooperativeVectorStoreNV: \"Its type must be an OpTypeCooperativeVectorNV.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Result Type must be a cooperative vector type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.Input",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 2, "Input", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Input must be a cooperative vector.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.Matrix",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 4, "Matrix", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L, 12L, 5349L), Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Its type must be an OpTypePointer whose Type operand is an array type with a scalar Element Type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.IdResultType",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Result Type must be a cooperative vector type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.Input",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 2, "Input", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Input must be a cooperative vector.\""
+    ),
+    Rule(
+      "OpCooperativeVectorOuterProductAccumulateNV.A",
+      Rule.Target.Operand("OpCooperativeVectorOuterProductAccumulateNV", 2, "A", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorOuterProductAccumulateNV: \"A and B must have cooperative vector types with the same Component Type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorOuterProductAccumulateNV.B",
+      Rule.Target.Operand("OpCooperativeVectorOuterProductAccumulateNV", 3, "B", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorOuterProductAccumulateNV: \"A and B must have cooperative vector types with the same Component Type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorReduceSumAccumulateNV.V",
+      Rule.Target.Operand("OpCooperativeVectorReduceSumAccumulateNV", 2, "V", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorReduceSumAccumulateNV: \"V must have a cooperative vector type.\""
+    )
+  )
+
+  private def extTensorARM: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeTensorARM.ElementType",
+      Rule.Target.Operand("OpTypeTensorARM", 1, "Element Type", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar)),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTypeTensorARM: \"Element Type is the type of the individual elements of the tensor. It must be a scalar type.\""
+    ),
+    Rule(
+      "OpTypeTensorARM.Rank",
+      Rule.Target.Operand("OpTypeTensorARM", 2, "Rank", OperandQuantifier.Optional),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTypeTensorARM: \"Rank must come from a constant instruction of scalar integer type and is interpreted as unsigned.\""
+    ),
+    Rule(
+      "OpTypeTensorARM.Shape",
+      Rule.Target.Operand("OpTypeTensorARM", 3, "Shape", OperandQuantifier.Optional),
+      Predicate.All(Vec(
+        Predicate.Declares(Vec("OpConstantComposite", "OpSpecConstantComposite", "OpConstantNull")),
+        Predicate.ValueOf(Vec(TypeClass.Composite))
+      )),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTypeTensorARM: \"Shape must be a constant instruction of type OpTypeArray whose Element Type is an integer, interpreted as unsigned, and whose Length is equal to Rank.\""
+    ),
+    Rule(
+      "OpTensorReadARM.IdResultType",
+      Rule.Target.Operand("OpTensorReadARM", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Composite)),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorReadARM: \"Result Type must be a scalar type or array of scalar type.\""
+    ),
+    Rule(
+      "OpTensorReadARM.Tensor",
+      Rule.Target.Operand("OpTensorReadARM", 2, "Tensor", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTensorARM"))),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorReadARM: \"Tensor must be a Ranked Tensor.\""
+    ),
+    Rule(
+      "OpTensorReadARM.Coordinates",
+      Rule.Target.Operand("OpTensorReadARM", 3, "Coordinates", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorReadARM: \"Coordinates is an array whose Element Type must be an integer type and whose Length must be equal to the Rank of Tensor.\""
+    ),
+    Rule(
+      "OpTensorWriteARM.Tensor",
+      Rule.Target.Operand("OpTensorWriteARM", 0, "Tensor", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTensorARM"))),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorWriteARM: \"Tensor must be a Ranked Tensor.\""
+    ),
+    Rule(
+      "OpTensorWriteARM.Coordinates",
+      Rule.Target.Operand("OpTensorWriteARM", 1, "Coordinates", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorWriteARM: \"Coordinates is an array whose Element Type must be an integer type and whose Length must be equal to the Rank of Tensor.\""
+    ),
+    Rule(
+      "OpTensorWriteARM.Object",
+      Rule.Target.Operand("OpTensorWriteARM", 2, "Object", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Scalar, TypeClass.Composite)),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorWriteARM: \"Object must be an object of scalar type or array of scalar type.\""
+    ),
+    Rule(
+      "OpTensorQuerySizeARM.IdResultType",
+      Rule.Target.Operand("OpTensorQuerySizeARM", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorQuerySizeARM: \"Result Type must be an integer type scalar.\""
+    ),
+    Rule(
+      "OpTensorQuerySizeARM.Dimension",
+      Rule.Target.Operand("OpTensorQuerySizeARM", 3, "Dimension", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorQuerySizeARM: \"Dimension is a constant instruction of scalar integer type that is used to specify the dimension being queried.\""
+    )
+  )
+
+  private def extMediaBlockIO: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroupImageMediaBlockReadINTEL.Image",
+      Rule.Target.Operand("OpSubgroupImageMediaBlockReadINTEL", 2, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec(0L, 2L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockReadINTEL: \"Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2.\""
+    ),
+    Rule(
+      "OpSubgroupImageMediaBlockReadINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroupImageMediaBlockReadINTEL", 3, "Coordinate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockReadINTEL: \"must be a vector of integer type.\""
+    ),
+    Rule(
+      "OpSubgroupImageMediaBlockReadINTEL.IdResultType",
+      Rule.Target.Operand("OpSubgroupImageMediaBlockReadINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockReadINTEL: \"may be a scalar or a vector type.\""
+    ),
+    Rule(
+      "OpSubgroupImageMediaBlockWriteINTEL.Image",
+      Rule.Target.Operand("OpSubgroupImageMediaBlockWriteINTEL", 0, "Image", OperandQuantifier.One),
+      Predicate.Image(false, Vec.empty, Vec(0L, 2L), Vec.empty, Vec.empty, false),
+      Environments.All,
+      "SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockWriteINTEL: \"Image must be an object whose type is OpTypeImage with a Sampled operand of 0 or 2.\""
+    ),
+    Rule(
+      "OpSubgroupImageMediaBlockWriteINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroupImageMediaBlockWriteINTEL", 1, "Coordinate", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Integer))),
+      Environments.All,
+      "SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockWriteINTEL: \"must be a vector of integer type.\""
+    )
+  )
+
+  private def extFma: Vec[Rule] = Vec(
+    Rule(
+      "OpFmaKHR.IdResultType",
+      Rule.Target.Operand("OpFmaKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_KHR_fma rev 2, OpFmaKHR: \"Result Type must be a scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpFmaKHR.Operand1",
+      Rule.Target.Operand("OpFmaKHR", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_fma rev 2, OpFmaKHR: \"The types of Operand 1, Operand 2, and Operand 3 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFmaKHR.Operand2",
+      Rule.Target.Operand("OpFmaKHR", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_fma rev 2, OpFmaKHR: \"The types of Operand 1, Operand 2, and Operand 3 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpFmaKHR.Operand3",
+      Rule.Target.Operand("OpFmaKHR", 4, "Operand 3", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_fma rev 2, OpFmaKHR: \"The types of Operand 1, Operand 2, and Operand 3 must be the same as Result Type.\""
+    )
+  )
+
+  private def extArithmeticFence: Vec[Rule] = Vec(
+    Rule(
+      "OpArithmeticFenceEXT.Target",
+      Rule.Target.Operand("OpArithmeticFenceEXT", 2, "Target", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_EXT_arithmetic_fence rev 2: \"Target must be scalar or vector of floating-point type.\""
+    ),
+    Rule(
+      "OpArithmeticFenceEXT.IdResultType",
+      Rule.Target.Operand("OpArithmeticFenceEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Result, TypeRef.Operand(2), TypeAspect.Type, true),
+      Environments.All,
+      "SPV_EXT_arithmetic_fence rev 2: \"Result Type must be the same as the return type of the Target instruction.\""
+    )
+  )
+
+  private def extPoisonFreeze: Vec[Rule] = Vec(
+    Rule(
+      "OpFreezeKHR.Value",
+      Rule.Target.Operand("OpFreezeKHR", 2, "Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_KHR_poison_freeze rev 2, OpFreezeKHR: \"The Type of Value must be the same as Result Type.\""
+    )
+  )
+
+  private def extTensorFloat32: Vec[Rule] = Vec(
+    Rule(
+      "OpRoundFToTF32INTEL.IdResultType",
+      Rule.Target.Operand("OpRoundFToTF32INTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPV_INTEL_tensor_float32_conversion rev 3, OpRoundFToTF32: \"Result Type must be a scalar or vector of 32-bit floating-point type.\""
+    ),
+    Rule(
+      "OpRoundFToTF32INTEL.FloatValue",
+      Rule.Target.Operand("OpRoundFToTF32INTEL", 2, "Float Value", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_tensor_float32_conversion rev 3, OpRoundFToTF32: \"Float Value must have the same type as Result Type.\""
     )
   )
 

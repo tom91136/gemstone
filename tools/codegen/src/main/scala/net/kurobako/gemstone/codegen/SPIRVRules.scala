@@ -173,29 +173,12 @@ object SPIRVRules {
 
   enum Document derives CanEqual {
     case SPIRV, UntypedPointers, GlslStd450, OpenCLStd, VulkanMemoryModel, SubgroupRotate, OpenCLEnvironment, Vulkan,
-      HalfFloatFetch, ShaderEnqueue, BindlessTexture, DescriptorHeap, ShaderBallot, SubgroupVote, ExpectAssume, BFloat16Conversion
+      HalfFloatFetch, ShaderEnqueue, BindlessTexture, DescriptorHeap, ShaderBallot, SubgroupVote, ExpectAssume,
+      BFloat16Conversion, AtomicFloatAdd,
+      AtomicFloatMinMax, IntelSubgroups, MaskedGatherScatter, UniformGroupInstructions, NVAtomicFloat16Vector,
+      CooperativeMatrix, CooperativeMatrixNV, CooperativeMatrix2, CooperativeVector, TensorARM, IntelMediaBlockIO,
+      Fma, PoisonFreeze, TensorFloat32, ArithmeticFence
 
-    def title: String = this match {
-      case SPIRV             => "SPIR-V 1.6 rev 8"
-      case UntypedPointers   => "SPV_KHR_untyped_pointers rev 4"
-      case GlslStd450        => "GLSL.std.450"
-      case OpenCLStd         => "OpenCL.std"
-      case VulkanMemoryModel => "SPV_KHR_vulkan_memory_model rev 4"
-      case SubgroupRotate    => "SPV_KHR_subgroup_rotate"
-      case OpenCLEnvironment => "OpenCL SPIR-V Environment Specification v3.1.2"
-      case Vulkan            => "Vulkan 1.4.341 SPIR-V environment appendix"
-      case HalfFloatFetch    => "SPV_AMD_gpu_shader_half_float_fetch"
-      case ShaderEnqueue     => "SPV_AMDX_shader_enqueue rev 2"
-      case BindlessTexture   => "SPV_NV_bindless_texture rev 1"
-      case DescriptorHeap    => "SPV_EXT_descriptor_heap rev 3"
-      case ShaderBallot      => "SPV_KHR_shader_ballot rev 11"
-      case SubgroupVote      => "SPV_KHR_subgroup_vote rev 6"
-      case ExpectAssume      => "SPV_KHR_expect_assume rev 1"
-      case BFloat16Conversion => "SPV_INTEL_bfloat16_conversion rev 1"
-      HalfFloatFetch, ShaderBallot, SubgroupVote, ExpectAssume, BFloat16Conversion, AtomicFloatAdd, AtomicFloatMinMax,
-      IntelSubgroups, MaskedGatherScatter, UniformGroupInstructions, NVAtomicFloat16Vector, CooperativeMatrix,
-      CooperativeMatrixNV, CooperativeMatrix2, CooperativeVector, TensorARM, IntelMediaBlockIO, Fma, PoisonFreeze, TensorFloat32,
-      
     def title: String = this match {
       case SPIRV                    => "SPIR-V 1.6 rev 8"
       case UntypedPointers          => "SPV_KHR_untyped_pointers rev 4"
@@ -206,6 +189,9 @@ object SPIRVRules {
       case OpenCLEnvironment        => "OpenCL SPIR-V Environment Specification v3.1.2"
       case Vulkan                   => "Vulkan 1.4.341 SPIR-V environment appendix"
       case HalfFloatFetch           => "SPV_AMD_gpu_shader_half_float_fetch"
+      case ShaderEnqueue            => "SPV_AMDX_shader_enqueue rev 2"
+      case BindlessTexture          => "SPV_NV_bindless_texture rev 1"
+      case DescriptorHeap           => "SPV_EXT_descriptor_heap rev 3"
       case ShaderBallot             => "SPV_KHR_shader_ballot rev 11"
       case SubgroupVote             => "SPV_KHR_subgroup_vote rev 6"
       case ExpectAssume             => "SPV_KHR_expect_assume rev 1"
@@ -225,6 +211,7 @@ object SPIRVRules {
       case Fma                      => "SPV_KHR_fma rev 2"
       case PoisonFreeze             => "SPV_KHR_poison_freeze rev 2"
       case TensorFloat32            => "SPV_INTEL_tensor_float32_conversion rev 3"
+      case ArithmeticFence          => "SPV_EXT_arithmetic_fence rev 2"
     }
 
     def path: String = this match {
@@ -285,6 +272,8 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/KHR/SPV_KHR_poison_freeze.asciidoc"
       case TensorFloat32 =>
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_tensor_float32_conversion.asciidoc"
+      case ArithmeticFence =>
+        "khronos/spirv-registry/extensions/EXT/SPV_EXT_arithmetic_fence.asciidoc"
     }
   }
 
@@ -594,7 +583,15 @@ object SPIRVRules {
     SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
     SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
     Vector("amdxShaderEnqueue" -> SPIRVRulesAMDXShaderEnqueue.rules) ++
-    SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++ SPIRVRulesExtSubgroupVote.families ++ SPIRVRulesExtExpectAssume.families ++ SPIRVRulesExtBFloat16Conversion.families ++ SPIRVRulesExtAtomicFloat.families ++ SPIRVRulesExtMaskedGatherScatter.families ++ SPIRVRulesExtUniformGroupInstructions.families ++ SPIRVRulesExtIntelSubgroups.families ++ SPIRVRulesExtCooperativeMatrix.families ++ SPIRVRulesExtCooperativeMatrixNV.families ++ SPIRVRulesExtCooperativeMatrix2.families ++ SPIRVRulesExtCooperativeVector.families ++ SPIRVRulesExtTensorARM.families ++ SPIRVRulesExtMediaBlockIO.families ++ SPIRVRulesExtFma.families ++ SPIRVRulesExtArithmeticFence.families ++ SPIRVRulesExtPoisonFreeze.families ++ SPIRVRulesExtTensorFloat32.families
+    SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++
+    SPIRVRulesExtSubgroupVote.families ++ SPIRVRulesExtExpectAssume.families ++
+    SPIRVRulesExtBFloat16Conversion.families ++ SPIRVRulesExtAtomicFloat.families ++
+    SPIRVRulesExtMaskedGatherScatter.families ++ SPIRVRulesExtUniformGroupInstructions.families ++
+    SPIRVRulesExtIntelSubgroups.families ++ SPIRVRulesExtCooperativeMatrix.families ++
+    SPIRVRulesExtCooperativeMatrixNV.families ++ SPIRVRulesExtCooperativeMatrix2.families ++
+    SPIRVRulesExtCooperativeVector.families ++ SPIRVRulesExtTensorARM.families ++ SPIRVRulesExtMediaBlockIO.families ++
+    SPIRVRulesExtFma.families ++ SPIRVRulesExtArithmeticFence.families ++ SPIRVRulesExtPoisonFreeze.families ++
+    SPIRVRulesExtTensorFloat32.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

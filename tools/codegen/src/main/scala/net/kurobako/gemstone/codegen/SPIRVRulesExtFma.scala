@@ -19,15 +19,16 @@ object SPIRVRulesExtFma {
   private val valueQuote = "The types of Operand 1, Operand 2, and Operand 3 must be the same as Result Type."
 
   val families: Vector[(String, Vector[Rule])] = Vector(
-    "extFma" -> (Vector(
-      Rule(
-        "OpFmaKHR",
-        "IdResultType",
-        resultType,
-        cite("Result Type must be a scalar or vector of floating-point type.")
-      )
-    ) ++ Vector("Operand 1", "Operand 2", "Operand 3").map(operand =>
-      Rule("OpFmaKHR", operand, sameAsResult, cite(valueQuote))
-    ))
+    "extFma" ->
+      (Vector(
+        Rule(
+          "OpFmaKHR",
+          "IdResultType",
+          resultType,
+          cite("Result Type must be a scalar or vector of floating-point type.")
+        )
+      ) ++ Vector("Operand 1", "Operand 2", "Operand 3").map(operand =>
+        Rule("OpFmaKHR", operand, sameAsResult, cite(valueQuote))
+      ))
   )
 }

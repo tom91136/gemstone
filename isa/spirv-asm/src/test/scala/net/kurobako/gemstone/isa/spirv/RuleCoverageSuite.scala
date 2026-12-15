@@ -191,6 +191,11 @@ class RuleCoverageSuite extends Suite {
        |%mat3val = OpUndef %mat3
        |""".stripMargin
 
+  private val imageCapabilities =
+    """OpCapability StorageImageReadWithoutFormat
+      |OpCapability StorageImageWriteWithoutFormat
+      |""".stripMargin
+
   private val bf16Head =
     s"$functionHead%short = OpTypeInt 16 0\n%shortVal = OpUndef %short\n%vec2fVal = OpUndef %vec2f\n%vivec2Val = OpUndef %vivec2\n"
 
@@ -3195,6 +3200,13 @@ class RuleCoverageSuite extends Suite {
     )
   }
 
+  private case class ModuleCase(
+      rule: String,
+      valid: String,
+      broken: String,
+      environment: Validation.Environment = Validation.Environment.OpenCLLibrary
+  )
+
   private val cooperativeVectorCases: Vector[Case] = Vector(
     Case("OpTypeVectorIdEXT", Vector(1 -> "%struct"), Vector("OpTypeVectorIdEXT.ComponentType")),
     Case("OpTypeVectorIdEXT", Vector(2 -> "%nonconst"), Vector("OpTypeVectorIdEXT.ComponentCount")),
@@ -3290,9 +3302,13 @@ class RuleCoverageSuite extends Suite {
       Vector(0 -> "%int"),
       Vector("OpRoundFToTF32INTEL.IdResultType", "OpRoundFToTF32INTEL.FloatValue")
     ),
+    Case(
+      "OpArithmeticFenceEXT",
+      Vector(2 -> "%one"),
+      Vector("OpArithmeticFenceEXT.Target", "OpArithmeticFenceEXT.IdResultType")
+    ),
+    Case("OpArithmeticFenceEXT", Vector(0 -> "%int"), Vector("OpArithmeticFenceEXT.IdResultType"))
   )
-
-  private case class ModuleCase(rule: String, valid: String, broken: String)
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
@@ -3386,10 +3402,47 @@ class RuleCoverageSuite extends Suite {
   private val capabilityCases: Vector[Case] = Vector(
     Case("OpPtrDiff", Vector(0 -> "%float"), Vector("OpPtrDiff.IdResultType")),
     Case("OpInBoundsPtrAccessChain", Vector(2 -> "%one"), Vector("OpInBoundsPtrAccessChain.Base")),
+    Case("OpInBoundsPtrAccessChain", Vector.empty, Vector.empty, "OpInBoundsPtrAccessChain.masked"),
     Case("OpInBoundsPtrAccessChain", Vector(4 -> "%fval"), Vector("OpInBoundsPtrAccessChain.Indexes")),
     Case("OpNamedBarrierInitialize", Vector(0 -> "%int"), Vector("OpNamedBarrierInitialize.IdResultType")),
     Case("OpMemoryNamedBarrier", Vector(0 -> "%one"), Vector("OpMemoryNamedBarrier.NamedBarrier")),
-    Case("OpConstantSampler", Vector(0 -> "%int"), Vector("OpConstantSampler.IdResultType"))
+    Case("OpConstantSampler", Vector(0 -> "%int"), Vector("OpConstantSampler.IdResultType")),
+    Case(
+      "OpAtomicFAddEXT",
+      Vector(0 -> "%v3half", 2 -> "%var3half", 5 -> "%val3half"),
+      Vector("OpAtomicFAddEXT.IdResultType"),
+      "OpAtomicFAddEXT.fp16x2"
+    ),
+    Case(
+      "OpAtomicFAddEXT",
+      Vector(0 -> "%vec2f", 2 -> "%var2float", 5 -> "%val2float"),
+      Vector("OpAtomicFAddEXT.IdResultType"),
+      "OpAtomicFAddEXT.fp16x2"
+    ),
+    Case(
+      "OpAtomicFAddEXT",
+      Vector(0 -> "%v2half", 2 -> "%var2half", 5 -> "%val2half"),
+      Vector("OpAtomicFAddEXT.IdResultType"),
+      "OpAtomicFAddEXT.noCapability"
+    ),
+    Case(
+      "OpAtomicExchange",
+      Vector(0 -> "%v3half", 2 -> "%var3half", 5 -> "%val3half"),
+      Vector("OpAtomicExchange.IdResultType"),
+      "OpAtomicExchange.fp16x2"
+    ),
+    Case(
+      "OpAtomicExchange",
+      Vector(0 -> "%vec2f", 2 -> "%var2float", 5 -> "%val2float"),
+      Vector("OpAtomicExchange.IdResultType"),
+      "OpAtomicExchange.fp16x2"
+    ),
+    Case(
+      "OpAtomicExchange",
+      Vector(0 -> "%v2half", 2 -> "%var2half", 5 -> "%val2half"),
+      Vector("OpAtomicExchange.IdResultType"),
+      "OpAtomicExchange.noCapability"
+    )
   )
 
   private val uniformGroupCases: Vector[Case] =
@@ -3416,6 +3469,11 @@ class RuleCoverageSuite extends Suite {
     Case("OpMaskedGatherINTEL", Vector(4 -> "%mask2Val"), Vector("OpMaskedGatherINTEL.Mask")),
     Case("OpMaskedGatherINTEL", Vector(5 -> "%fval"), Vector("OpMaskedGatherINTEL.FillEmpty")),
     Case("OpMaskedScatterINTEL", Vector(1 -> "%vec2f"), Vector("OpMaskedScatterINTEL.PtrVector")),
+    Case(
+      "OpMaskedScatterINTEL",
+      Vector(0 -> "%one"),
+      Vector("OpMaskedScatterINTEL.InputVector", "OpMaskedScatterINTEL.Mask")
+    ),
     Case("OpMaskedScatterINTEL", Vector(3 -> "%ivec4"), Vector("OpMaskedScatterINTEL.Mask")),
     Case("OpMaskedScatterINTEL", Vector(3 -> "%mask2Val"), Vector("OpMaskedScatterINTEL.Mask"))
   )
