@@ -61,8 +61,31 @@ class ServerHeapSuite extends munit.FunSuite {
   test("the device a case sees is capped at the server heap's memory budget") {
     val heap = CLI.serverHeapMegabytes(2, runner)
     assertEquals(
-      CLI.emulationSettings(2, 8, runner)(environment.DeviceMemoryBytes).toLong,
+      CLI.emulationSettings(2, 8, runner, heap)(environment.DeviceMemoryBytes).toLong,
       MemoryBudget.forHeap(heap << 20).limit
     )
+  }
+
+  test("an -Xmx override of the server options sets the advertised device memory") {
+    val heap = CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xmx4g"))
+    assertEquals(heap, 4096L)
+    assertEquals(
+      CLI.emulationSettings(8, 8, 64L << 30, heap)(environment.DeviceMemoryBytes).toLong,
+      MemoryBudget.forHeap(4096L << 20).limit
+    )
+    assertEquals(CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xms1g", "-Xmx2g", "-Xmx1g")), 1024L)
+    assertEquals(CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xmx1073741824")), 1024L)
+    assertEquals(
+      CLI.effectiveHeapMegabytes(8, 64L << 30, Vector("-Xmx")),
+      CLI.serverHeapMegabytes(8, 64L << 30)
+    )
+  }
+
+  test("the forwarded environment carries the checks and the device memory") {
+    val forwarded =
+      CLI.emulationSettings(2, 8, runner, CLI.serverHeapMegabytes(2, runner))(
+        conformanceEnvironment.ForwardedEnvironmentKeys
+      ).split(',').toSet
+    assertEquals(forwarded, Set(environment.TraceList, environment.DeviceMemoryBytes, environment.Checks))
   }
 }

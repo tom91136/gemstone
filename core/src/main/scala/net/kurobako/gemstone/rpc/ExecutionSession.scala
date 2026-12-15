@@ -895,6 +895,16 @@ class ExecutionSession(
       }
     }
 
+  private def finishedCompletion[A](id: CompletionId)(value: Completion => A): Either[ExecutionFailure, A] =
+    stateLock.withLock {
+      completionRecord(id).flatMap { record =>
+        record.status match {
+          case CompletionStatus.Pending => Left(ExecutionFailure.InvalidRequest(s"completion $id is still pending"))
+          case _                        => Right(value(record))
+        }
+      }
+    }
+
   def enableHostMemory(): Either[ExecutionFailure, Unit] = stateLock.withLock(open.map(_ => host.enable()))
 
   def pollHostMemory(id: CompletionId): Either[ExecutionFailure, HostMemoryBatch] = host.poll(id)
@@ -934,7 +944,7 @@ class ExecutionSession(
       id: CompletionId,
       stream: Event.PrintStream = Event.PrintStream.Stdout
   ): Either[ExecutionFailure, String] =
-    succeededCompletion(id)(_.prints).map(_.filter(_.stream == stream)).flatMap { prints =>
+    finishedCompletion(id)(_.prints).map(_.filter(_.stream == stream)).flatMap { prints =>
       prints.foldLeft[Either[ExecutionFailure, mutable.StringBuilder]](Right(mutable.StringBuilder())) {
         (accumulated, event) =>
           accumulated.flatMap(builder =>

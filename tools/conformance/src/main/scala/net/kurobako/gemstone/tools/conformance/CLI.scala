@@ -62,6 +62,23 @@ object CLI {
     math.max(MinimumHeapMegabytes, math.min(sized, available))
   }
 
+  private[conformance] def effectiveHeapMegabytes(jobs: Int, memory: Long, options: Vector[String]): Long =
+    options.reverseIterator
+      .collectFirst { case option if option.startsWith("-Xmx") => heapOptionMegabytes(option.drop(4)) }
+      .flatten
+      .getOrElse(serverHeapMegabytes(jobs, memory))
+
+  private def heapOptionMegabytes(value: String): Option[Long] = {
+    val (digits, scale) = value.lastOption match {
+      case Some('k') | Some('K') => (value.init, 1L << 10)
+      case Some('m') | Some('M') => (value.init, 1L << 20)
+      case Some('g') | Some('G') => (value.init, 1L << 30)
+      case Some('t') | Some('T') => (value.init, 1L << 40)
+      case _                     => (value, 1L)
+    }
+    digits.toLongOption.map(bytes => (bytes * scale) >> 20).filter(_ > 0L)
+  }
+
   /** What the running cases may add up to: the memory left beside the server heap and the reserve. */
   private[conformance] def memoryBudgetMegabytes(memory: Long, heap: Long): Long =
     math.max(1L, math.min(Int.MaxValue.toLong, (memory >> 20) - heap - ReservedMegabytes))
@@ -263,9 +280,13 @@ object CLI {
     }
   }
 
-  private[conformance] def emulationSettings(jobs: Int, processors: Int, memory: Long): Map[String, String] = {
-    val workers       = positive(environment.ExecutionThreadCount, math.max(1, math.min(64, processors / 2)))
-    val heapMegabytes = serverHeapMegabytes(jobs, memory)
+  private[conformance] def emulationSettings(
+      jobs: Int,
+      processors: Int,
+      memory: Long,
+      heapMegabytes: Long
+  ): Map[String, String] = {
+    val workers = positive(environment.ExecutionThreadCount, math.max(1, math.min(64, processors / 2)))
     Map(
       conformanceEnvironment.OpenclCtsAtomicIterationCount -> "16",
       conformanceEnvironment.OpenclCtsAtomicThreadCount    -> "128",
@@ -282,7 +303,8 @@ object CLI {
       conformanceEnvironment.MemoryBudgetMegabytes    -> s"${memoryBudgetMegabytes(memory, heapMegabytes)}",
       environment.DeviceMemoryBytes                   -> s"${MemoryBudget.forHeap(heapMegabytes << 20).limit}",
       environment.ExecutionThreadCount                -> s"$workers",
-      conformanceEnvironment.ForwardedEnvironmentKeys -> s"${environment.TraceList},${environment.DeviceMemoryBytes}"
+      conformanceEnvironment.ForwardedEnvironmentKeys ->
+        s"${environment.TraceList},${environment.DeviceMemoryBytes},${environment.Checks}"
     )
   }
 
@@ -325,9 +347,9 @@ object CLI {
       case system: OperatingSystemMXBean => system.getTotalMemorySize
       case _                             => Long.MaxValue
     }
-    val heapMegabytes = serverHeapMegabytes(jobs, memory)
+    val heapMegabytes = effectiveHeapMegabytes(jobs, memory, emulation.server.javaOptions)
     val heap          = s"-Xmx${heapMegabytes}m"
-    val settings      = emulationSettings(jobs, processors, memory) +
+    val settings      = emulationSettings(jobs, processors, memory, heapMegabytes) +
       (environment.NativeDir -> s"${emulation.server.native.toAbsolutePath}")
     def execute(settings: Map[String, String], output: Path): Int = {
       val suite = emulation.suite.copy(output = output)

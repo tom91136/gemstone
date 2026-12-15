@@ -573,6 +573,23 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
+  test("prints recorded before a failed completion stay readable") {
+    val backend = TestBackend((_, _, handler) =>
+      (0 until 3).foldLeft[Either[Fault, Unit]](Right(()))((result, _) =>
+        result.flatMap(_ => handler(Event.Print("hello", Vec.empty)))
+      )
+    )
+    Using.resource(ExecutionSession(backends = List(backend), maxPrintEvents = 2, layout = AddressLayout.Host)) {
+      service =>
+        val allocation = service.registerAllocation(8).toOption.get
+        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+        val completion = service.launch(program, task("print", KernelTask.Argument.Memory(allocation, 0L))).toOption.get
+        val failure    = service.awaitCompletion(completion).swap.toOption.get
+        assertEquals(service.completion(completion), Right(CompletionStatus.Failed(failure)))
+        assertEquals(service.completionPrints(completion), Right("hellohello"))
+    }
+  }
+
   test("a running program finds the other loaded programs of its session until they unload") {
     val loaded = mutable.ArrayBuffer.empty[Backend.Program]
     val seen   = AtomicReference(Vec.empty[Option[Backend.Program]])

@@ -242,16 +242,16 @@ bool collectCompletion(Client &client, CompletionId completion, CompletionResult
     else error = statistics.error().detail;
   }
   if (succeeded) succeeded = completionDirtyRanges(client, completion, result.dirtyRanges, error);
-  if (succeeded) {
+  {
     auto prints = client.call(CompletionPrints{completion});
-    succeeded = static_cast<bool>(prints);
-    if (succeeded) {
+    if (prints) {
       const auto &text = prints.value().value;
       if (!text.empty()) {
         std::fwrite(text.data(), 1, text.size(), stdout);
         std::fflush(stdout);
       }
-    } else {
+    } else if (succeeded) {
+      succeeded = false;
       error = prints.error().detail;
     }
   }
