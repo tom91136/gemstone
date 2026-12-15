@@ -107,6 +107,18 @@ fails `Shards.cmake`. The emulation server's heap is the memory left after the c
 what the heap and the reserve leave; `conformance_memory_<program>` in `ShardCosts.cmake` gives a program's need, and a
 program without one takes an even share.
 
+The costs come from a run's reports instead of being edited by hand: `artifacts/DeriveShardCosts.cmake` reads the
+`junit.xml` files of a run's `report-<shard>` artifacts, keeps the worst route of each program and backend, and
+rewrites the cost entries of `ShardCosts.cmake` when a sample is higher, so the table stays the worst recorded
+sample. A route costs the sum of its cases' wall times times `conformance_shard_jobs`: memory admission holds a
+second heavyweight case back, so a shard of two in flight runs close to one at a time, and `Shards.cmake` divides
+that product by the jobs again.
+
+```console
+cmake -DREPORTS=<reports> -DCOSTS=conformance/artifacts/ShardCosts.cmake -DOUTPUT=conformance/artifacts/ShardCosts.cmake \
+  -P conformance/artifacts/DeriveShardCosts.cmake
+```
+
 CI records the emulated server with JFR and uploads each conformance run's recording as the `jfr-<shard>` artifact,
 beside the `report-<shard>` reports.
 
