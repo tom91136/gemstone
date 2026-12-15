@@ -1784,7 +1784,7 @@ class RuleCoverageSuite extends Suite {
     "OpArithmeticFenceEXT" ->
       Witness(functionHead, "OpArithmeticFenceEXT", Vector("%float", "%r", "%fval"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
-    groupArithmeticWitnesses
+    groupArithmeticWitnesses ++ t546Witnesses
 
   private val groupArithmeticWitnesses: Map[String, Witness] = {
     val instructions = Vector(
@@ -1813,6 +1813,60 @@ class RuleCoverageSuite extends Suite {
         functionTail
       )
     }.toMap
+  }
+
+  private val t546Witnesses: Map[String, Witness] = {
+    val intel = Vector(
+      "OpUCountLeadingZerosINTEL",
+      "OpUCountTrailingZerosINTEL",
+      "OpAbsISubINTEL",
+      "OpAbsUSubINTEL",
+      "OpIAddSatINTEL",
+      "OpUAddSatINTEL",
+      "OpIAverageINTEL",
+      "OpUAverageINTEL",
+      "OpIAverageRoundedINTEL",
+      "OpUAverageRoundedINTEL",
+      "OpISubSatINTEL",
+      "OpUSubSatINTEL",
+      "OpIMul32x16INTEL",
+      "OpUMul32x16INTEL"
+    )
+    val unary          = Set("OpUCountLeadingZerosINTEL", "OpUCountTrailingZerosINTEL")
+    val intelWitnesses = intel.map { opcode =>
+      val operands =
+        if (unary(opcode)) Vector("%int", "%r", "%one")
+        else Vector("%int", "%r", "%one", "%one")
+      opcode -> Witness(s"$functionHead%lone = OpConstant %long 1\n", opcode, operands, functionTail)
+    }.toMap
+    val replicateHead =
+      s"$base%two = OpConstant %int 2\n%arr2 = OpTypeArray %int %two\n%spec = OpSpecConstant %int 2\n"
+    val replicateFunction =
+      s"$replicateHead%main = OpFunction %void None %fn\n%entry = OpLabel\n"
+    intelWitnesses ++ Map(
+      "OpGroupNonUniformPartitionEXT" ->
+        Witness(l2Head, "OpGroupNonUniformPartitionEXT", Vector("%ivec4", "%r", "%one"), functionTail),
+      "OpConstantCompositeReplicateEXT" ->
+        Witness(replicateHead, "OpConstantCompositeReplicateEXT", Vector("%arr2", "%c", "%one"), ""),
+      "OpSpecConstantCompositeReplicateEXT" ->
+        Witness(replicateHead, "OpSpecConstantCompositeReplicateEXT", Vector("%arr2", "%c", "%spec"), ""),
+      "OpCompositeConstructReplicateEXT" ->
+        Witness(replicateFunction, "OpCompositeConstructReplicateEXT", Vector("%arr2", "%c", "%one"), functionTail),
+      "OpBitcastExtractEXT" ->
+        Witness(
+          s"$functionHead%lone = OpConstant %long 1\n",
+          "OpBitcastExtractEXT",
+          Vector("%int", "%r", "%lone", "%one"),
+          functionTail
+        ),
+      "OpBitwiseFunctionINTEL" ->
+        Witness(
+          undefIntHead,
+          "OpBitwiseFunctionINTEL",
+          Vector("%int", "%r", "%one", "%one", "%one", "%one"),
+          functionTail
+        )
+    )
   }
 
   private lazy val integerComparisons = Vector(
@@ -3027,7 +3081,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpGroupNonUniformQuadBroadcast", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadBroadcast.Execution")),
     Case("OpGroupNonUniformQuadSwap", Vector(2 -> "%scope"), Vector("OpGroupNonUniformQuadSwap.Execution")),
     Case("OpGroupNonUniformRotateKHR", Vector(2 -> "%device"), Vector("OpGroupNonUniformRotateKHR.Execution"))
-  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ constantExtraCases ++ unknownCases ++ controlFlowCases ++ functionCases ++ nonUniformGroupCases ++ extensionCases
+  ) ++ openCLCases ++ atomicCases ++ atomicExtraCases ++ atomicComparatorCases ++ relationalCases ++ bitCases ++ bitExtraCases ++ compositeCases ++ memoryCases ++ constantCases ++ constantExtraCases ++ unknownCases ++ controlFlowCases ++ functionCases ++ nonUniformGroupCases ++ extensionCases ++ t546Cases
 
   private val nonUniformGroupCases: Vector[Case] = {
     val arithmetic = Vector(
@@ -3197,6 +3251,75 @@ class RuleCoverageSuite extends Suite {
       ),
       Case("OpAtomicFMaxEXT", Vector(2 -> "%wgvar"), Vector("OpAtomicFMaxEXT.Pointer")),
       Case("OpAtomicFMaxEXT", Vector(5 -> "%one"), Vector("OpAtomicFMaxEXT.Value"))
+    )
+  }
+
+  private val t546Cases: Vector[Case] = {
+    val intelBinary = Vector(
+      ("OpAbsISubINTEL", "%vsint", "%minus"),
+      ("OpAbsUSubINTEL", "%vsint", "%minus"),
+      ("OpIAddSatINTEL", "%float", "%fval"),
+      ("OpUAddSatINTEL", "%vsint", "%minus"),
+      ("OpIAverageINTEL", "%float", "%fval"),
+      ("OpUAverageINTEL", "%vsint", "%minus"),
+      ("OpIAverageRoundedINTEL", "%float", "%fval"),
+      ("OpUAverageRoundedINTEL", "%vsint", "%minus"),
+      ("OpISubSatINTEL", "%float", "%fval"),
+      ("OpUSubSatINTEL", "%vsint", "%minus"),
+      ("OpIMul32x16INTEL", "%long", "%lone"),
+      ("OpUMul32x16INTEL", "%long", "%lone")
+    )
+    val intelBinaryCases = intelBinary.flatMap { (opcode, wrongResult, matchingValue) =>
+      Vector(
+        Case(
+          opcode,
+          Vector(0 -> wrongResult, 2 -> matchingValue, 3 -> matchingValue),
+          Vector(s"$opcode.IdResultType")
+        ),
+        Case(s"$opcode.Operand1", opcode, 2, "%fval"),
+        Case(s"$opcode.Operand2", opcode, 3, "%fval")
+      )
+    }
+    val intelUnaryCases = Vector("OpUCountLeadingZerosINTEL", "OpUCountTrailingZerosINTEL").flatMap { opcode =>
+      Vector(
+        Case(opcode, Vector(0 -> "%long", 2 -> "%lone"), Vector(s"$opcode.IdResultType")),
+        Case(s"$opcode.Operand", opcode, 2, "%fval")
+      )
+    }
+    intelBinaryCases ++ intelUnaryCases ++ Vector(
+      Case("OpGroupNonUniformPartitionEXT.IdResultType", "OpGroupNonUniformPartitionEXT", 0, "%int"),
+      Case("OpGroupNonUniformPartitionEXT.Value", "OpGroupNonUniformPartitionEXT", 2, "%main"),
+      Case("OpConstantCompositeReplicateEXT.IdResultType", "OpConstantCompositeReplicateEXT", 0, "%int"),
+      Case("OpConstantCompositeReplicateEXT.Value", "OpConstantCompositeReplicateEXT", 2, "%fval"),
+      Case("OpConstantCompositeReplicateEXT.Value.IdClass", "OpConstantCompositeReplicateEXT", 2, "%spec"),
+      Case("OpSpecConstantCompositeReplicateEXT.IdResultType", "OpSpecConstantCompositeReplicateEXT", 0, "%int"),
+      Case("OpSpecConstantCompositeReplicateEXT.Value", "OpSpecConstantCompositeReplicateEXT", 2, "%fval"),
+      Case(
+        "OpSpecConstantCompositeReplicateEXT",
+        Vector(2 -> "%privvar"),
+        Vector("OpSpecConstantCompositeReplicateEXT.Value", "OpSpecConstantCompositeReplicateEXT.Value.IdClass"),
+        Validation.Environment.VulkanCompute
+      ),
+      Case("OpCompositeConstructReplicateEXT.IdResultType", "OpCompositeConstructReplicateEXT", 0, "%int"),
+      Case("OpCompositeConstructReplicateEXT.Value", "OpCompositeConstructReplicateEXT", 2, "%fval"),
+      Case("OpBitcastExtractEXT.IdResultType", "OpBitcastExtractEXT", 0, "%struct"),
+      Case("OpBitcastExtractEXT.Base", "OpBitcastExtractEXT", 2, "%struct"),
+      Case("OpBitcastExtractEXT.Base.Width", "OpBitcastExtractEXT", Vector(0 -> "%long", 2 -> "%fval")),
+      Case("OpBitcastExtractEXT.Offset", "OpBitcastExtractEXT", 3, "%fval"),
+      Case(
+        "OpCooperativeMatrixLoadKHR",
+        Vector(0 -> "%float"),
+        Vector("OpCooperativeMatrixLoadKHR.IdResultType")
+      ),
+      Case(
+        "OpBitwiseFunctionINTEL",
+        Vector(0 -> "%float", 2 -> "%fval", 3 -> "%fval", 4 -> "%fval"),
+        Vector("OpBitwiseFunctionINTEL.IdResultType")
+      ),
+      Case("OpBitwiseFunctionINTEL", Vector(2 -> "%fval"), Vector("OpBitwiseFunctionINTEL.A")),
+      Case("OpBitwiseFunctionINTEL", Vector(3 -> "%fval"), Vector("OpBitwiseFunctionINTEL.B")),
+      Case("OpBitwiseFunctionINTEL", Vector(4 -> "%fval"), Vector("OpBitwiseFunctionINTEL.C")),
+      Case("OpBitwiseFunctionINTEL", Vector(5 -> "%undefInt"), Vector("OpBitwiseFunctionINTEL.LUTIndex"))
     )
   }
 

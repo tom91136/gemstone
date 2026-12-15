@@ -10,45 +10,40 @@ extension:SPV_ALTERA_task_sequence	*	operand type rules are not transcribed yet
 extension:SPV_ALTERA_usm_storage_classes	*	operand type rules are not transcribed yet
 extension:SPV_AMDX_shader_enqueue	*	operand type rules are not transcribed yet
 extension:SPV_AMD_shader_ballot	*	the group scope rule is transcribed where it applies; other operand rules are not
-extension:SPV_AMD_shader_fragment_mask	*	operand type rules are not transcribed yet
+extension:SPV_AMD_shader_fragment_mask	*	the VM does not execute this extension's instructions
 extension:SPV_ARM_graph	*	operand type rules are not transcribed yet
 extension:SPV_ARM_tensors	*	operand type rules are not transcribed yet
 extension:SPV_EXT_descriptor_heap	*	operand type rules are not transcribed yet
 extension:SPV_EXT_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models
-extension:SPV_EXT_ocp_microscaling_types	*	operand type rules are not transcribed yet
-extension:SPV_EXT_physical_storage_buffer	*	operand type rules are not transcribed yet
-extension:SPV_EXT_replicated_composites	*	operand type rules are not transcribed yet
-extension:SPV_EXT_shader_invocation_reorder	*	operand type rules are not transcribed yet
-extension:SPV_EXT_shader_subgroup_partitioned	*	operand type rules are not transcribed yet
+extension:SPV_EXT_physical_storage_buffer	*	the VM does not execute this extension's instructions
+extension:SPV_EXT_shader_invocation_reorder	*	the VM does not execute this extension's instructions
 extension:SPV_EXT_shader_tile_image	*	a graphics-stage instruction, outside the compute subset the VM models
 extension:SPV_INTEL_2d_block_io	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_arbitrary_precision_fixed_point	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_arbitrary_precision_floating_point	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_arbitrary_precision_fixed_point	*	the VM does not execute this extension's instructions
+extension:SPV_INTEL_arbitrary_precision_floating_point	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_bindless_images	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_blocking_pipes	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_device_side_avc_motion_estimation	*	the VM does not execute video motion estimation instructions
 extension:SPV_INTEL_fpga_reg	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_function_pointers	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_function_variants	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_inline_assembly	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_inline_assembly	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_long_composites	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_media_block_io	*	SPV_INTEL_media_block_io rev 1: the Width, Height and Data operands have no operand type rule in the extension text
 extension:SPV_INTEL_memory_access_aliasing	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_predicated_io	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_shader_integer_functions2	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_subgroup_buffer_prefetch	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_subgroups	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_task_sequence	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_ternary_bitwise_function	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_usm_storage_classes	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_variable_length_array	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_vector_compute	*	operand type rules are not transcribed yet
-extension:SPV_KHR_abort	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_vector_compute	*	the VM does not execute this extension's instructions
+extension:SPV_KHR_abort	IdRef	SPV_KHR_abort, OpAbortKHR: "Message Type must be a concrete type." and "If the Shader capability is declared, Message Type must have an explicit layout." and "Message Type must logically match the type of Message, as defined in OpCopyLogical." - the type algebra does not model concreteness or a type's explicit layout, and it cannot compare a type id operand with the type of Message
 extension:SPV_KHR_cooperative_matrix	*	operand type rules are not transcribed yet
 extension:SPV_KHR_integer_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
-extension:SPV_KHR_physical_storage_buffer	*	operand type rules are not transcribed yet
-extension:SPV_KHR_quad_control	*	operand type rules are not transcribed yet
+extension:SPV_KHR_physical_storage_buffer	*	the VM does not execute this extension's instructions
+extension:SPV_KHR_quad_control	*	the VM does not execute this extension's instructions
 extension:SPV_KHR_ray_query	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_KHR_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_KHR_ray_tracing_position_fetch	*	the VM does not model ray tracing, so no operand rule applies
@@ -56,19 +51,18 @@ extension:SPV_KHR_shader_ballot	*	SPV_KHR_shader_ballot rev 11, OpSubgroupReadIn
 extension:SPV_KHR_uniform_group_instructions	*	operand type rules are not transcribed yet
 extension:SPV_KHR_untyped_pointers	*	the plan's V3b list records the untyped pointer rules still to transcribe
 extension:SPV_NV_bindless_texture	*	operand type rules are not transcribed yet
-extension:SPV_NV_cluster_acceleration_structure	*	operand type rules are not transcribed yet
+extension:SPV_NV_cluster_acceleration_structure	*	the VM does not execute this extension's instructions
 extension:SPV_NV_cooperative_matrix	*	operand type rules are not transcribed yet
 extension:SPV_NV_cooperative_matrix2	*	operand type rules are not transcribed yet
 extension:SPV_NV_cooperative_vector	*	operand type rules are not transcribed yet
-extension:SPV_NV_displacement_micromap	*	operand type rules are not transcribed yet
-extension:SPV_NV_linear_swept_spheres	*	operand type rules are not transcribed yet
+extension:SPV_NV_displacement_micromap	*	the VM does not execute this extension's instructions
+extension:SPV_NV_linear_swept_spheres	*	the VM does not execute this extension's instructions
 extension:SPV_NV_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models
 extension:SPV_NV_raw_access_chains	*	operand type rules are not transcribed yet
 extension:SPV_NV_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_NV_ray_tracing_motion_blur	*	the VM does not model ray tracing, so no operand rule applies
-extension:SPV_NV_shader_image_footprint	*	operand type rules are not transcribed yet
-extension:SPV_NV_shader_invocation_reorder	*	operand type rules are not transcribed yet
-extension:SPV_NV_shader_subgroup_partitioned	*	operand type rules are not transcribed yet
+extension:SPV_NV_shader_image_footprint	*	the VM does not execute this extension's instructions
+extension:SPV_NV_shader_invocation_reorder	*	the VM does not execute this extension's instructions
 extension:SPV_NV_tensor_addressing	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_cooperative_matrix_conversion	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing	*	operand type rules are not transcribed yet
@@ -79,7 +73,6 @@ capability:Addresses	*	SPIR-V 1.6 rev 8, OpTypeForwardPointer: "Storage Class is
 capability:LiteralSampler	*	SPIR-V 1.6 rev 8, OpConstantSampler: "Sampler Addressing Mode is the addressing mode; a literal from Sampler Addressing Mode." and "Sampler Filter Mode is the filter mode; a literal from Sampler Filter Mode." - the enumerant values are checked by L1, and the normalized-coordinate conditions apply to the coordinates of the sampling instruction
 capability:SparseResidency	*	SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: "Resident Code is a value from an OpImageSparse... instruction that results in a resident code" - the type algebra does not follow the first member of a sparse result structure back to its producer; the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved in SPIR-V 1.6 rev 8, so the specification states no operand rules for them
 capability:SparseResidency	IdRef	an Image Operands parameter id is checked by the ImageOperands kind rules; it is not a separate operand
-capability:TernaryBitwiseFunctionINTEL	*	SPIR-V 1.6 rev 8, OpBitwiseFunctionINTEL: "Reserved." - the specification states no operand rules for it
 opcode:OpCapability	Capability	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpCapability: "Capability is the capability declared by this instruction." - L1 checks the capability's own requirements, and the environment rules are V6a's and V6b's
 opcode:OpConditionalCapabilityINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalCapabilityINTEL: "Reserved." - the specification states no operand rules for it
 opcode:OpConditionalEntryPointINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalEntryPointINTEL: "Reserved." - the specification states no operand rules for it

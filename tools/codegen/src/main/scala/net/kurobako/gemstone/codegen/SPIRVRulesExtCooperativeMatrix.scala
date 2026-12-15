@@ -80,6 +80,16 @@ object SPIRVRulesExtCooperativeMatrix {
         ),
         rule(
           "OpCooperativeMatrixLoadKHR",
+          "IdResultType",
+          Predicate.TypeOf(Vector(matrixType)),
+          cite(
+            memory,
+            "OpCooperativeMatrixLoadKHR",
+            "Result Type is the type of the loaded object. It must be a cooperative matrix type."
+          )
+        ),
+        rule(
+          "OpCooperativeMatrixLoadKHR",
           "Pointer",
           scalarOrVectorPointee,
           cite(

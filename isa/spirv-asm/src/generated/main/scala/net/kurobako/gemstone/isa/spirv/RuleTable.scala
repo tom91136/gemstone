@@ -31,17 +31,17 @@ object RuleTable {
     extUniformGroupInstructions_1 ++ extIntelSubgroups_0 ++ extIntelSubgroups_1 ++ extCooperativeMatrix_0 ++
     extCooperativeMatrix_1 ++ extCooperativeMatrixNV_0 ++ extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++
     extCooperativeMatrix2_1 ++ extCooperativeVector ++ extTensorARM ++ extMediaBlockIO ++ extFma ++
-    extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++ l2Composite ++ l2Memory ++ l2AccessChain ++
-    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
-    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
-    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
-    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
-    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
-    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
-    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
-    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
-    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
-    extendedOpenCL_20
+    extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++ extensionUnique_0 ++ extensionUnique_1 ++
+    extensionUnique_2 ++ extensionUnique_3 ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
+    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
+    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
+    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
+    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
+    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
+    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
+    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
+    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
+    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -9510,6 +9510,13 @@ object RuleTable {
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Use must be a constant instruction scalar 32-bit integer type whose value corresponds to a Cooperative Matrix Use.\""
     ),
     Rule(
+      "OpCooperativeMatrixLoadKHR.IdResultType",
+      Rule.Target.Operand("OpCooperativeMatrixLoadKHR", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixLoadKHR: \"Result Type is the type of the loaded object. It must be a cooperative matrix type.\""
+    ),
+    Rule(
       "OpCooperativeMatrixLoadKHR.Pointer",
       Rule.Target.Operand("OpCooperativeMatrixLoadKHR", 2, "Pointer", OperandQuantifier.One),
       Predicate.Pointer(Vec.empty, Vec(TypeClass.Scalar, TypeClass.Vector)),
@@ -9564,17 +9571,17 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
       Environments.All,
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.13 Arithmetic Instructions, OpCooperativeMatrixMulAddKHR: \"Result Type must be a cooperative matrix type with M rows and N columns whose Use must be MatrixAccumulatorKHR.\""
-    ),
+    )
+  )
+
+  private def extCooperativeMatrix_1: Vec[Rule] = Vec(
     Rule(
       "OpCooperativeMatrixMulAddKHR.A",
       Rule.Target.Operand("OpCooperativeMatrixMulAddKHR", 2, "A", OperandQuantifier.One),
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
       Environments.All,
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.13 Arithmetic Instructions, OpCooperativeMatrixMulAddKHR: \"A is a cooperative matrix with M rows and K columns whose Use must be MatrixAKHR.\""
-    )
-  )
-
-  private def extCooperativeMatrix_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpCooperativeMatrixMulAddKHR.B",
       Rule.Target.Operand("OpCooperativeMatrixMulAddKHR", 3, "B", OperandQuantifier.One),
@@ -10153,6 +10160,439 @@ object RuleTable {
       Predicate.SameAsResult,
       Environments.All,
       "SPV_INTEL_tensor_float32_conversion rev 3, OpRoundFToTF32: \"Float Value must have the same type as Result Type.\""
+    )
+  )
+
+  private def extensionUnique_0: Vec[Rule] = Vec(
+    Rule(
+      "OpGroupNonUniformPartitionEXT.IdResultType",
+      Rule.Target.Operand("OpGroupNonUniformPartitionEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(4L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_EXT_shader_subgroup_partitioned rev 1, OpGroupNonUniformPartitionEXT: \"Result Type must be a 4 component vector of 32 bit integer types.\""
+    ),
+    Rule(
+      "OpGroupNonUniformPartitionEXT.Value",
+      Rule.Target.Operand("OpGroupNonUniformPartitionEXT", 2, "Value", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_EXT_shader_subgroup_partitioned rev 1, OpGroupNonUniformPartitionEXT: \"Value must be a scalar or vector type.\""
+    ),
+    Rule(
+      "OpConstantCompositeReplicateEXT.IdResultType",
+      Rule.Target.Operand("OpConstantCompositeReplicateEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpConstantCompositeReplicateEXT: \"Result Type must be a homegeneous composite type.\""
+    ),
+    Rule(
+      "OpConstantCompositeReplicateEXT.Value",
+      Rule.Target.Operand("OpConstantCompositeReplicateEXT", 2, "Value", OperandQuantifier.One),
+      Predicate.Constituents(ConstituentAspect.Type(vectorException = false)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpConstantCompositeReplicateEXT: \"Value must have the same type as the constituents of the result.\""
+    ),
+    Rule(
+      "OpConstantCompositeReplicateEXT.Value.IdClass",
+      Rule.Target.Operand("OpConstantCompositeReplicateEXT", 2, "Value", OperandQuantifier.One),
+      Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.Undef)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpConstantCompositeReplicateEXT: \"Value must be the <id> of a non-specialization constant-instruction declarations or an *OpUndef*.\""
+    ),
+    Rule(
+      "OpSpecConstantCompositeReplicateEXT.IdResultType",
+      Rule.Target.Operand("OpSpecConstantCompositeReplicateEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpSpecConstantCompositeReplicateEXT: \"Result Type must be a homogeneous composite type.\""
+    ),
+    Rule(
+      "OpSpecConstantCompositeReplicateEXT.Value",
+      Rule.Target.Operand("OpSpecConstantCompositeReplicateEXT", 2, "Value", OperandQuantifier.One),
+      Predicate.Constituents(ConstituentAspect.Type(vectorException = false)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpSpecConstantCompositeReplicateEXT: \"Value must have the same type as the constituents of the result.\""
+    ),
+    Rule(
+      "OpSpecConstantCompositeReplicateEXT.Value.IdClass",
+      Rule.Target.Operand("OpSpecConstantCompositeReplicateEXT", 2, "Value", OperandQuantifier.One),
+      Predicate.IdClassOf(Vec(IdClass.SpecConstant, IdClass.Constant, IdClass.Undef)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpSpecConstantCompositeReplicateEXT: \"Value must be the <id> of a specialization constant, constant declaration, or an *OpUndef*.\""
+    ),
+    Rule(
+      "OpCompositeConstructReplicateEXT.IdResultType",
+      Rule.Target.Operand("OpCompositeConstructReplicateEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.TypeOf(Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpCompositeConstructReplicateEXT: \"Result Type must be a homogeneous composite type.\""
+    ),
+    Rule(
+      "OpCompositeConstructReplicateEXT.Value",
+      Rule.Target.Operand("OpCompositeConstructReplicateEXT", 2, "Value", OperandQuantifier.One),
+      Predicate.Constituents(ConstituentAspect.Type(vectorException = false)),
+      Environments.All,
+      "SPV_EXT_replicated_composites rev 1, OpCompositeConstructReplicateEXT: \"Value must have the same type as the constituents of the result.\""
+    ),
+    Rule(
+      "OpBitcastExtractEXT.IdResultType",
+      Rule.Target.Operand("OpBitcastExtractEXT", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer, TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_EXT_ocp_microscaling_types rev 1, OpBitcastExtractEXT: \"Result Type must be a scalar or vector of numerical type with the same number of components as Base.\""
+    ),
+    Rule(
+      "OpBitcastExtractEXT.Base",
+      Rule.Target.Operand("OpBitcastExtractEXT", 2, "Base", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer, TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_EXT_ocp_microscaling_types rev 1, OpBitcastExtractEXT: \"Base must be a scalar or vector of numerical type whose components must have a bit width greater than that of Result Type.\""
+    ),
+    Rule(
+      "OpBitcastExtractEXT.Base.Width",
+      Rule.Target.Operand("OpBitcastExtractEXT", 2, "Base", OperandQuantifier.One),
+      Predicate.AtLeast(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth),
+      Environments.All,
+      "SPV_EXT_ocp_microscaling_types rev 1, OpBitcastExtractEXT: \"Base must be a scalar or vector of numerical type whose components must have a bit width greater than that of Result Type.\""
+    ),
+    Rule(
+      "OpBitcastExtractEXT.Offset",
+      Rule.Target.Operand("OpBitcastExtractEXT", 3, "Offset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_EXT_ocp_microscaling_types rev 1, OpBitcastExtractEXT: \"Offset must be a scalar integer type.\""
+    ),
+    Rule(
+      "OpBitwiseFunctionINTEL.IdResultType",
+      Rule.Target.Operand("OpBitwiseFunctionINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_ternary_bitwise_function rev 1: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpBitwiseFunctionINTEL.A",
+      Rule.Target.Operand("OpBitwiseFunctionINTEL", 2, "A", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_ternary_bitwise_function rev 1: \"The types of A, B, and C must be the same as Result Type.\""
+    )
+  )
+
+  private def extensionUnique_1: Vec[Rule] = Vec(
+    Rule(
+      "OpBitwiseFunctionINTEL.B",
+      Rule.Target.Operand("OpBitwiseFunctionINTEL", 3, "B", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_ternary_bitwise_function rev 1: \"The types of A, B, and C must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpBitwiseFunctionINTEL.C",
+      Rule.Target.Operand("OpBitwiseFunctionINTEL", 4, "C", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_ternary_bitwise_function rev 1: \"The types of A, B, and C must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpBitwiseFunctionINTEL.LUTIndex",
+      Rule.Target.Operand("OpBitwiseFunctionINTEL", 5, "LUTIndex", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_ternary_bitwise_function rev 1: \"It must be a constant instruction with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpUCountLeadingZerosINTEL.IdResultType",
+      Rule.Target.Operand("OpUCountLeadingZerosINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUCountLeadingZerosINTEL.Operand",
+      Rule.Target.Operand("OpUCountLeadingZerosINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUCountTrailingZerosINTEL.IdResultType",
+      Rule.Target.Operand("OpUCountTrailingZerosINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUCountTrailingZerosINTEL.Operand",
+      Rule.Target.Operand("OpUCountTrailingZerosINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpAbsISubINTEL.IdResultType",
+      Rule.Target.Operand("OpAbsISubINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpAbsISubINTEL.Operand1",
+      Rule.Target.Operand("OpAbsISubINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpAbsISubINTEL.Operand2",
+      Rule.Target.Operand("OpAbsISubINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentCount, true),
+        Predicate.Relates(TypeRef.Operand(3), TypeRef.Result, TypeAspect.ComponentWidth, true)
+      )),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be a scalar or vector of integer type. They must have the same number of components as Result Type. They must have the same component width as Result Type.\""
+    ),
+    Rule(
+      "OpAbsUSubINTEL.IdResultType",
+      Rule.Target.Operand("OpAbsUSubINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpAbsUSubINTEL.Operand1",
+      Rule.Target.Operand("OpAbsUSubINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpAbsUSubINTEL.Operand2",
+      Rule.Target.Operand("OpAbsUSubINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpIAddSatINTEL.IdResultType",
+      Rule.Target.Operand("OpIAddSatINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpIAddSatINTEL.Operand1",
+      Rule.Target.Operand("OpIAddSatINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpIAddSatINTEL.Operand2",
+      Rule.Target.Operand("OpIAddSatINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    )
+  )
+
+  private def extensionUnique_2: Vec[Rule] = Vec(
+    Rule(
+      "OpIAverageINTEL.IdResultType",
+      Rule.Target.Operand("OpIAverageINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpIAverageINTEL.Operand1",
+      Rule.Target.Operand("OpIAverageINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpIAverageINTEL.Operand2",
+      Rule.Target.Operand("OpIAverageINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpIAverageRoundedINTEL.IdResultType",
+      Rule.Target.Operand("OpIAverageRoundedINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpIAverageRoundedINTEL.Operand1",
+      Rule.Target.Operand("OpIAverageRoundedINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpIAverageRoundedINTEL.Operand2",
+      Rule.Target.Operand("OpIAverageRoundedINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpISubSatINTEL.IdResultType",
+      Rule.Target.Operand("OpISubSatINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type.\""
+    ),
+    Rule(
+      "OpISubSatINTEL.Operand1",
+      Rule.Target.Operand("OpISubSatINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpISubSatINTEL.Operand2",
+      Rule.Target.Operand("OpISubSatINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUAddSatINTEL.IdResultType",
+      Rule.Target.Operand("OpUAddSatINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUAddSatINTEL.Operand1",
+      Rule.Target.Operand("OpUAddSatINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUAddSatINTEL.Operand2",
+      Rule.Target.Operand("OpUAddSatINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUAverageINTEL.IdResultType",
+      Rule.Target.Operand("OpUAverageINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUAverageINTEL.Operand1",
+      Rule.Target.Operand("OpUAverageINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUAverageINTEL.Operand2",
+      Rule.Target.Operand("OpUAverageINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUAverageRoundedINTEL.IdResultType",
+      Rule.Target.Operand("OpUAverageRoundedINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    )
+  )
+
+  private def extensionUnique_3: Vec[Rule] = Vec(
+    Rule(
+      "OpUAverageRoundedINTEL.Operand1",
+      Rule.Target.Operand("OpUAverageRoundedINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUAverageRoundedINTEL.Operand2",
+      Rule.Target.Operand("OpUAverageRoundedINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUSubSatINTEL.IdResultType",
+      Rule.Target.Operand("OpUSubSatINTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty, 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUSubSatINTEL.Operand1",
+      Rule.Target.Operand("OpUSubSatINTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpUSubSatINTEL.Operand2",
+      Rule.Target.Operand("OpUSubSatINTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpIMul32x16INTEL.IdResultType",
+      Rule.Target.Operand("OpIMul32x16INTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), -1L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Width operand is 32.\""
+    ),
+    Rule(
+      "OpIMul32x16INTEL.Operand1",
+      Rule.Target.Operand("OpIMul32x16INTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same type as Result Type.\""
+    ),
+    Rule(
+      "OpIMul32x16INTEL.Operand2",
+      Rule.Target.Operand("OpIMul32x16INTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same type as Result Type.\""
+    ),
+    Rule(
+      "OpUMul32x16INTEL.IdResultType",
+      Rule.Target.Operand("OpUMul32x16INTEL", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec.empty, Vec(32L), 0L),
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"Result Type must be a scalar or vector of integer type, whose Width operand is 32 and whose Signedness operand is 0.\""
+    ),
+    Rule(
+      "OpUMul32x16INTEL.Operand1",
+      Rule.Target.Operand("OpUMul32x16INTEL", 2, "Operand 1", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same type as Result Type.\""
+    ),
+    Rule(
+      "OpUMul32x16INTEL.Operand2",
+      Rule.Target.Operand("OpUMul32x16INTEL", 3, "Operand 2", OperandQuantifier.One),
+      Predicate.SameAsResult,
+      Environments.All,
+      "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same type as Result Type.\""
     )
   )
 
