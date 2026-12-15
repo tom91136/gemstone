@@ -5148,7 +5148,7 @@ class VulkanRuleSuite extends Suite {
     assertEquals(facts.addressingModel, AddressingModel.PhysicalStorageBuffer64)
     assert(conversion.isDefined, "no OpConvertUToPtr")
     val value = conversion.get
-    assertEquals(facts.typeOf(Operand.id(value)), SPIRVType.Integer(32, false))
+    assertEquals(facts.typeOf(Operand.id(value)), SPIRVType.Integer(32, 0L))
   }
 
   test("every Vulkan rule has a broken and an accepted case") {
