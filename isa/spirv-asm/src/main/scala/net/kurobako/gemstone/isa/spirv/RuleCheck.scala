@@ -296,6 +296,9 @@ object RuleCheck {
         val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
         val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
         if (l < 0L || r < 0L) Truth.Unknown else truth(l >= r)
+      case Predicate.AtLeastValue(left, aspect, value) =>
+        val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
+        if (l < 0L) Truth.Unknown else truth(l >= value)
       case Predicate.PointerStorageClassMatches(operand) =>
         val storage =
           if (operand >= 0 && operand < instruction.operands.length)
@@ -486,7 +489,8 @@ object RuleCheck {
       case Predicate.BlockNotNested          =>
         blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
       case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
-          Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.MaskAtMostOne(_) |
+          Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.OperandOneOf(_, _) |
+          Predicate.MaskAtMostOne(_) |
           Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _) | Predicate.ImageCoordinateAtLeast(_, _) |
           Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _) | Predicate.IsEntryPoint |
           Predicate.Concrete) =>
@@ -561,7 +565,8 @@ object RuleCheck {
     }
 
   private type OperandFact = Predicate.Constituents | Predicate.IdClassOf | Predicate.ConstantInteger.type |
-    Predicate.ConstantValueIn | Predicate.Present | Predicate.MaskAtMostOne | Predicate.PairDeclares |
+    Predicate.ConstantValueIn | Predicate.Present | Predicate.OperandOneOf | Predicate.MaskAtMostOne |
+    Predicate.PairDeclares |
     Predicate.ArgumentMatchesFunction | Predicate.ImageCoordinateAtLeast | Predicate.MaskParameter |
     Predicate.ResultMember | Predicate.IsEntryPoint.type | Predicate.Concrete.type
 
@@ -587,6 +592,10 @@ object RuleCheck {
       }
     case Predicate.Present(operand) =>
       truth(fieldPresent(fields, operand))
+    case Predicate.OperandOneOf(operand, values) =>
+      if (operand >= 0 && operand < instruction.operands.length)
+        truth(values.contains(Operand.unsigned(instruction.operands(operand))))
+      else Truth.Unknown
     case Predicate.IsEntryPoint =>
       val id = Operand.id(instruction.operands(position))
       if (!facts.isDefined(id)) Truth.Unknown else truth(facts.isEntryPoint(id))

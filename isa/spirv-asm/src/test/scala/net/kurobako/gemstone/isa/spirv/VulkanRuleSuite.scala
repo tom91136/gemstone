@@ -1853,6 +1853,46 @@ class VulkanRuleSuite extends Suite {
                |%b = OpVariable %bPtr Output""".stripMargin
   )
 
+  private val meshPerVertexOutputs =
+    """OpCapability MeshShadingEXT
+      |OpExtension "SPV_EXT_mesh_shader"
+      |OpMemoryModel Logical GLSL450
+      |OpEntryPoint MeshEXT %1 "main" %2 %3
+      |OpExecutionModeId %1 LocalSizeId %uint_1 %uint_1 %uint_1
+      |OpExecutionMode %1 OutputVertices 3
+      |OpExecutionMode %1 OutputPrimitivesEXT 1
+      |OpExecutionMode %1 OutputTrianglesEXT
+      |OpDecorate %2 Location 1
+      |OpDecorate %3 Location 0
+      |%void = OpTypeVoid
+      |%6 = OpTypeFunction %void
+      |%uint = OpTypeInt 32 0
+      |%uint_1 = OpConstant %uint 1
+      |%uint_3 = OpConstant %uint 3
+      |%_arr_uint_uint_3 = OpTypeArray %uint %uint_3
+      |%_ptr_Output__arr_uint_uint_3 = OpTypePointer Output %_arr_uint_uint_3
+      |%2 = OpVariable %_ptr_Output__arr_uint_uint_3 Output
+      |%int = OpTypeInt 32 1
+      |%int_0 = OpConstant %int 0
+      |%_ptr_Output_uint = OpTypePointer Output %uint
+      |%float = OpTypeFloat 32
+      |%v4float = OpTypeVector %float 4
+      |%_arr_v4float_uint_3 = OpTypeArray %v4float %uint_3
+      |%_ptr_Output__arr_v4float_uint_3 = OpTypePointer Output %_arr_v4float_uint_3
+      |%3 = OpVariable %_ptr_Output__arr_v4float_uint_3 Output
+      |%float_0 = OpConstant %float 0
+      |%19 = OpConstantComposite %v4float %float_0 %float_0 %float_0 %float_0
+      |%_ptr_Output_v4float = OpTypePointer Output %v4float
+      |%1 = OpFunction %void None %6
+      |%21 = OpLabel
+      |%22 = OpAccessChain %_ptr_Output_uint %2 %int_0
+      |OpStore %22 %uint_1
+      |%23 = OpAccessChain %_ptr_Output_v4float %3 %int_0
+      |OpStore %23 %19
+      |OpSetMeshOutputsEXT %uint_3 %uint_1
+      |OpReturn
+      |OpFunctionEnd""".stripMargin
+
   private val patchAndNonPatchOutputs =
     s"""${vulkanWith("OpCapability Tessellation")}
        |OpEntryPoint TessellationControl %main "main" %a %b
@@ -4449,6 +4489,12 @@ class VulkanRuleSuite extends Suite {
       "VUID-StandaloneSpirv-OpEntryPoint-08722",
       "Fragment Outputs at one location with different Index values are accepted",
       dualSourceFragmentOutputs,
+      graphicsEnvironment
+    ),
+    accepted(
+      "VUID-StandaloneSpirv-OpEntryPoint-08722",
+      "mesh shader per-vertex Output arrays are accepted",
+      meshPerVertexOutputs,
       graphicsEnvironment
     ),
     accepted(

@@ -1404,6 +1404,8 @@ object GenerateSPIRVISA {
           s"TypeAspect.$aspect, $equal)"
       case SPIRVRules.Predicate.AtLeast(left, right, aspect) =>
         s"Predicate.AtLeast(${renderTypeRef(left, operands)}, ${renderTypeRef(right, operands)}, TypeAspect.$aspect)"
+      case SPIRVRules.Predicate.AtLeastValue(left, aspect, value) =>
+        s"Predicate.AtLeastValue(${renderTypeRef(left, operands)}, TypeAspect.$aspect, ${value}L)"
       case SPIRVRules.Predicate.PointerStorageClassMatches(operand) =>
         s"Predicate.PointerStorageClassMatches(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(operand))})"
       case SPIRVRules.Predicate.IntegerSignedness(values) =>
@@ -1523,7 +1525,9 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ConstantInteger         => "Predicate.ConstantInteger"
       case SPIRVRules.Predicate.ConstantValueIn(values) =>
         s"Predicate.ConstantValueIn(${Emission.collection("Vec", values.map(value => s"${value}L"))})"
-      case SPIRVRules.Predicate.Present(operand)          => s"Predicate.Present($operand)"
+      case SPIRVRules.Predicate.Present(operand)              => s"Predicate.Present($operand)"
+      case SPIRVRules.Predicate.OperandOneOf(operand, values) =>
+        s"Predicate.OperandOneOf($operand, ${Emission.collection("Vec", values.map(value => s"${value}L"))})"
       case SPIRVRules.Predicate.MaskAtMostOne(kind, bits) =>
         s"Predicate.MaskAtMostOne(${maskBits(kind, bits, enumerants)})"
       case SPIRVRules.Predicate.PairDeclares(opcodes) =>

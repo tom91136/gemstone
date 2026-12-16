@@ -970,17 +970,18 @@ private[spirv] object VulkanCheck {
                     val index            = facts.decorationParameters(variable.id, Decoration.Index).getOrElse(-1L)
                     val stream           = facts.decorationParameters(variable.id, Decoration.Stream).getOrElse(0L)
                     val patch            = if (facts.hasDecoration(variable.id, Decoration.Patch)) 1L else 0L
-                    val (conflict, next) = facts.interfaceSlots(variable).foldLeft((false, occupied)) {
-                      case ((conflict, slots), (location, component)) =>
-                        val key = (location, component, stream, patch, if (sameIndex) index else -1L)
-                        slots.get(key) match {
-                          case Some((owner, ownerIndex))
-                              if owner != variable.id && (!sameIndex || ownerIndex == index) =>
-                            (true, slots)
-                          case Some(_) => (conflict, slots)
-                          case None    => (conflict, slots.updated(key, (variable.id, index)))
-                        }
-                    }
+                    val (conflict, next) =
+                      facts.interfaceSlots(variable, entry.executionModel).foldLeft((false, occupied)) {
+                        case ((conflict, slots), (location, component)) =>
+                          val key = (location, component, stream, patch, if (sameIndex) index else -1L)
+                          slots.get(key) match {
+                            case Some((owner, ownerIndex))
+                                if owner != variable.id && (!sameIndex || ownerIndex == index) =>
+                              (true, slots)
+                            case Some(_) => (conflict, slots)
+                            case None    => (conflict, slots.updated(key, (variable.id, index)))
+                          }
+                      }
                     if (conflict)
                       (
                         found :+ Finding(

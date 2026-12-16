@@ -733,13 +733,26 @@ object SPIRVRulesL2Arithmetic {
       val unsignedResultQuote =
         "Result Type must be an scalar integer type with Signedness of 0 whose Width must be greater than or " +
           "equal to that of the components of Vector 1 and Vector 2."
-      val dotResult = all(
-        typeIs(TypeClass.Integer),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand("Vector 1"), TypeAspect.ComponentWidth),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand("Vector 2"), TypeAspect.ComponentWidth)
-      )
-      val dotUnsignedResult = all(dotResult, Predicate.IntegerSignedness(Vector(0L)))
-      val sudotQuote        =
+      def dotResult(packed: Int): Predicate =
+        all(
+          typeIs(TypeClass.Integer),
+          Predicate.AnyOf(
+            Vector(
+              all(
+                Predicate.Present(packed),
+                Predicate.AtLeastValue(TypeRef.Result, TypeAspect.ComponentWidth, 8L)
+              ),
+              all(
+                Predicate.Not(Predicate.Present(packed)),
+                Predicate.AtLeast(TypeRef.Result, TypeRef.Operand("Vector 1"), TypeAspect.ComponentWidth),
+                Predicate.AtLeast(TypeRef.Result, TypeRef.Operand("Vector 2"), TypeAspect.ComponentWidth)
+              )
+            )
+          )
+        )
+      def dotUnsignedResult(packed: Int): Predicate =
+        all(dotResult(packed), Predicate.IntegerSignedness(Vector(0L)))
+      val sudotQuote =
         "Vector 1 and Vector 2 must be either 32-bit integers (enabled by the DotProductInput4x8BitPacked " +
           "capability) or vectors of integer type with the same number of components and same component Width " +
           "(enabled by the DotProductInput4x8Bit or DotProductInputAll capability)."
@@ -751,21 +764,29 @@ object SPIRVRulesL2Arithmetic {
         ),
         valueIs(TypeClass.Integer, TypeClass.VectorOf(TypeClass.Integer))
       )
-      dot("OpSDot", dotResult, integerResultQuote, same1, same2, sameTypeQuote, accumulator = false) ++
-        dot("OpUDot", dotUnsignedResult, unsignedResultQuote, same1, same2, sameTypeQuote, accumulator = false) ++
+      dot("OpSDot", dotResult(4), integerResultQuote, same1, same2, sameTypeQuote, accumulator = false) ++
+        dot("OpUDot", dotUnsignedResult(4), unsignedResultQuote, same1, same2, sameTypeQuote, accumulator = false) ++
         dot(
           "OpSDotAccSat",
-          dotResult,
+          dotResult(5),
           integerResultQuote,
           same1,
           same2,
           sameTypeQuote,
           accumulator = true
         ) ++
-        dot("OpUDotAccSat", dotUnsignedResult, unsignedResultQuote, same1, same2, sameTypeQuote, accumulator = true) ++
+        dot(
+          "OpUDotAccSat",
+          dotUnsignedResult(5),
+          unsignedResultQuote,
+          same1,
+          same2,
+          sameTypeQuote,
+          accumulator = true
+        ) ++
         dot(
           "OpSUDot",
-          dotResult,
+          dotResult(4),
           integerResultQuote,
           sudot1,
           sudot2,
@@ -774,7 +795,7 @@ object SPIRVRulesL2Arithmetic {
         ) ++
         dot(
           "OpSUDotAccSat",
-          dotResult,
+          dotResult(5),
           integerResultQuote,
           sudot1,
           sudot2,

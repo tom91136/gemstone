@@ -1605,8 +1605,17 @@ object RuleTable {
       Rule.Target.Operand("OpSDot", 0, "IdResultType", OperandQuantifier.One),
       Predicate.All(Vec(
         Predicate.TypeOf(Vec(TypeClass.Integer)),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+        Predicate.AnyOf(Vec(
+          Predicate.All(Vec(
+            Predicate.Present(4),
+            Predicate.AtLeastValue(TypeRef.Result, TypeAspect.ComponentWidth, 8L)
+          )),
+          Predicate.All(Vec(
+            Predicate.Not(Predicate.Present(4)),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+          ))
+        ))
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDot: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
@@ -1634,8 +1643,17 @@ object RuleTable {
       Predicate.All(Vec(
         Predicate.All(Vec(
           Predicate.TypeOf(Vec(TypeClass.Integer)),
-          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
-          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+          Predicate.AnyOf(Vec(
+            Predicate.All(Vec(
+              Predicate.Present(4),
+              Predicate.AtLeastValue(TypeRef.Result, TypeAspect.ComponentWidth, 8L)
+            )),
+            Predicate.All(Vec(
+              Predicate.Not(Predicate.Present(4)),
+              Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+              Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+            ))
+          ))
         )),
         Predicate.IntegerSignedness(Vec(0L))
       )),
@@ -1664,8 +1682,17 @@ object RuleTable {
       Rule.Target.Operand("OpSDotAccSat", 0, "IdResultType", OperandQuantifier.One),
       Predicate.All(Vec(
         Predicate.TypeOf(Vec(TypeClass.Integer)),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+        Predicate.AnyOf(Vec(
+          Predicate.All(Vec(
+            Predicate.Present(5),
+            Predicate.AtLeastValue(TypeRef.Result, TypeAspect.ComponentWidth, 8L)
+          )),
+          Predicate.All(Vec(
+            Predicate.Not(Predicate.Present(5)),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+          ))
+        ))
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSDotAccSat: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
@@ -1700,8 +1727,17 @@ object RuleTable {
       Predicate.All(Vec(
         Predicate.All(Vec(
           Predicate.TypeOf(Vec(TypeClass.Integer)),
-          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
-          Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+          Predicate.AnyOf(Vec(
+            Predicate.All(Vec(
+              Predicate.Present(5),
+              Predicate.AtLeastValue(TypeRef.Result, TypeAspect.ComponentWidth, 8L)
+            )),
+            Predicate.All(Vec(
+              Predicate.Not(Predicate.Present(5)),
+              Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+              Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+            ))
+          ))
         )),
         Predicate.IntegerSignedness(Vec(0L))
       )),
@@ -1737,8 +1773,17 @@ object RuleTable {
       Rule.Target.Operand("OpSUDot", 0, "IdResultType", OperandQuantifier.One),
       Predicate.All(Vec(
         Predicate.TypeOf(Vec(TypeClass.Integer)),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+        Predicate.AnyOf(Vec(
+          Predicate.All(Vec(
+            Predicate.Present(4),
+            Predicate.AtLeastValue(TypeRef.Result, TypeAspect.ComponentWidth, 8L)
+          )),
+          Predicate.All(Vec(
+            Predicate.Not(Predicate.Present(4)),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+          ))
+        ))
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDot: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
@@ -1769,8 +1814,17 @@ object RuleTable {
       Rule.Target.Operand("OpSUDotAccSat", 0, "IdResultType", OperandQuantifier.One),
       Predicate.All(Vec(
         Predicate.TypeOf(Vec(TypeClass.Integer)),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
-        Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+        Predicate.AnyOf(Vec(
+          Predicate.All(Vec(
+            Predicate.Present(5),
+            Predicate.AtLeastValue(TypeRef.Result, TypeAspect.ComponentWidth, 8L)
+          )),
+          Predicate.All(Vec(
+            Predicate.Not(Predicate.Present(5)),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(2), TypeAspect.ComponentWidth),
+            Predicate.AtLeast(TypeRef.Result, TypeRef.Operand(3), TypeAspect.ComponentWidth)
+          ))
+        ))
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.13 Arithmetic Instructions, OpSUDotAccSat: \"Result Type must be an scalar integer type whose Width must be greater than or equal to that of the components of Vector 1 and Vector 2.\""
@@ -2656,14 +2710,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformIAdd.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformIAdd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformIAdd.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformIAdd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformIAdd: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2694,14 +2751,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformIMul.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformIMul", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformIMul.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformIMul", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformIMul: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2729,14 +2789,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformSMin.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformSMin", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformSMin.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformSMin", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformSMin: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2764,14 +2827,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformSMax.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformSMax", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformSMax.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformSMax", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformSMax: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2799,7 +2865,10 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformBitwiseAnd.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     )
@@ -2809,7 +2878,7 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformBitwiseAnd.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformBitwiseAnd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseAnd: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2837,14 +2906,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformBitwiseOr.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformBitwiseOr.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformBitwiseOr", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseOr: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2872,14 +2944,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformBitwiseXor.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformBitwiseXor.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformBitwiseXor", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformBitwiseXor: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2907,14 +2982,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformUMin.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformUMin", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformUMin.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformUMin", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformUMin: \"ClusterSize must come from a constant instruction.\""
     )
@@ -2945,14 +3023,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformUMax.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformUMax", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformUMax.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformUMax", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformUMax: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -2980,14 +3061,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformFAdd.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformFAdd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformFAdd.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformFAdd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFAdd: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -3015,14 +3099,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformFMul.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformFMul", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformFMul.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformFMul", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFMul: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -3053,14 +3140,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformFMin.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformFMin", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformFMin.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformFMin", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFMin: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -3088,14 +3178,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformFMax.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformFMax", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformFMax.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformFMax", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformFMax: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -3123,14 +3216,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformLogicalAnd.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformLogicalAnd.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformLogicalAnd", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalAnd: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -3161,14 +3257,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformLogicalOr.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformLogicalOr", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformLogicalOr.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformLogicalOr", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalOr: \"ClusterSize must come from a constant instruction.\""
     ),
@@ -3196,14 +3295,17 @@ object RuleTable {
     Rule(
       "OpGroupNonUniformLogicalXor.ClusterSize.Type",
       Rule.Target.Operand("OpGroupNonUniformLogicalXor", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L),
+      Predicate.Implies(
+        Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, 0L)
+      ),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"ClusterSize must be a scalar of integer type, whose Signedness operand is 0.\""
     ),
     Rule(
       "OpGroupNonUniformLogicalXor.ClusterSize.Constant",
       Rule.Target.Operand("OpGroupNonUniformLogicalXor", 5, "ClusterSize", OperandQuantifier.Optional),
-      Predicate.IsConstant,
+      Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vec(6L, 7L, 8L))), Predicate.IsConstant),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpGroupNonUniformLogicalXor: \"ClusterSize must come from a constant instruction.\""
     ),

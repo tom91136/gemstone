@@ -156,6 +156,7 @@ class RuleCoverageSuite extends Suite {
 
   private val l2Types =
     """%sint = OpTypeInt 32 1
+      |%char = OpTypeInt 8 0
       |%double = OpTypeFloat 64
       |%bf32 = OpTypeFloat 32 BFloat16KHR
       |%genptr = OpTypePointer Generic %int
@@ -1011,9 +1012,11 @@ class RuleCoverageSuite extends Suite {
     "OpUMulExtended" -> Witness(l2Head, "OpUMulExtended", Vector("%struct2", "%r", "%one", "%one"), functionTail),
     "OpSMulExtended" -> Witness(l2Head, "OpSMulExtended", Vector("%struct2", "%r", "%one", "%one"), functionTail),
     "OpSDot"         -> Witness(l2Head, "OpSDot", Vector("%int", "%r", "%ivec", "%ivec"), functionTail),
-    "OpUDot"         -> Witness(l2Head, "OpUDot", Vector("%int", "%r", "%ivec", "%ivec"), functionTail),
-    "OpSUDot"        -> Witness(l2Head, "OpSUDot", Vector("%int", "%r", "%ivec", "%ivec"), functionTail),
-    "OpSDotAccSat"   ->
+    "OpSDotPacked"   ->
+      Witness(l2Head, "OpSDot", Vector("%char", "%r", "%one", "%one", "PackedVectorFormat4x8Bit"), functionTail),
+    "OpUDot"       -> Witness(l2Head, "OpUDot", Vector("%int", "%r", "%ivec", "%ivec"), functionTail),
+    "OpSUDot"      -> Witness(l2Head, "OpSUDot", Vector("%int", "%r", "%ivec", "%ivec"), functionTail),
+    "OpSDotAccSat" ->
       Witness(l2Head, "OpSDotAccSat", Vector("%int", "%r", "%ivec", "%ivec", "%one"), functionTail),
     "OpUDotAccSat" ->
       Witness(l2Head, "OpUDotAccSat", Vector("%int", "%r", "%ivec", "%ivec", "%one"), functionTail),
@@ -2005,7 +2008,17 @@ class RuleCoverageSuite extends Suite {
     "OpArithmeticFenceEXT" ->
       Witness(functionHead, "OpArithmeticFenceEXT", Vector("%float", "%r", "%fval"), functionTail)
   ) ++ openCLWitnesses ++ atomicWitnesses ++ atomicExtraWitnesses ++ relationalWitnesses ++ bitWitnesses ++
-    groupArithmeticWitnesses ++ t546Witnesses
+    groupArithmeticWitnesses ++ t546Witnesses ++ partitionedWitnesses
+
+  private val partitionedWitnesses: Map[String, Witness] =
+    Vector("OpGroupNonUniformIAdd", "OpGroupNonUniformBitwiseAnd").map { opcode =>
+      s"$opcode.partitioned" -> Witness(
+        l2Head,
+        opcode,
+        Vector("%int", "%r", "%subgroup", "PartitionedReduceEXT", "%one", "%ivec"),
+        functionTail
+      )
+    }.toMap
 
   private val groupArithmeticWitnesses: Map[String, Witness] = {
     val instructions = Vector(
@@ -2731,6 +2744,7 @@ class RuleCoverageSuite extends Suite {
     Case("OpSDot", Vector(2 -> "%vec"), Vector("OpSDot.Vector1")),
     Case("OpSDot", Vector(3 -> "%vec"), Vector("OpSDot.Vector1", "OpSDot.Vector2")),
     Case("OpSDot", Vector(2 -> "%lvec4val", 3 -> "%lvec4val"), Vector("OpSDot.IdResultType")),
+    Case("OpSDot", Vector.empty, Vector.empty, "OpSDotPacked"),
     Case("OpUDot", Vector(0 -> "%sint"), Vector("OpUDot.IdResultType")),
     Case("OpUDot", Vector(2 -> "%vec"), Vector("OpUDot.Vector1")),
     Case("OpUDot", Vector(3 -> "%vec"), Vector("OpUDot.Vector1", "OpUDot.Vector2")),
@@ -3339,6 +3353,7 @@ class RuleCoverageSuite extends Suite {
       )
     }
     arithmeticCases ++ Vector(
+      Case("OpGroupNonUniformIAdd", Vector.empty, Vector.empty, "OpGroupNonUniformIAdd.partitioned"),
       Case("OpGroupNonUniformElect.IdResultType", "OpGroupNonUniformElect", 0, "%int"),
       Case("OpGroupNonUniformAll.IdResultType", "OpGroupNonUniformAll", 0, "%int"),
       Case("OpGroupNonUniformAll.Predicate", "OpGroupNonUniformAll", 3, "%one"),

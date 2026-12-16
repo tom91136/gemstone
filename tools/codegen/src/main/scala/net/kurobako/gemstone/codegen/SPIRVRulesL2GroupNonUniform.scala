@@ -56,14 +56,14 @@ object SPIRVRulesL2GroupNonUniform {
       rule(
         opcode,
         "ClusterSize",
-        unsignedIntegerScalar,
+        Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vector(6L, 7L, 8L))), unsignedIntegerScalar),
         spec(opcode, "ClusterSize must be a scalar of integer type, whose Signedness operand is 0."),
         detail = "Type"
       ),
       rule(
         opcode,
         "ClusterSize",
-        Predicate.IsConstant,
+        Predicate.Implies(Predicate.Not(Predicate.OperandOneOf(3, Vector(6L, 7L, 8L))), Predicate.IsConstant),
         spec(opcode, "ClusterSize must come from a constant instruction."),
         detail = "Constant"
       ),

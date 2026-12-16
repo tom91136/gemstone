@@ -90,6 +90,7 @@ object SPIRVRules {
     case HasExtension(name: String)
     case Relates(left: TypeRef, right: TypeRef, aspect: TypeAspect, equal: Boolean)
     case AtLeast(left: TypeRef, right: TypeRef, aspect: TypeAspect)
+    case AtLeastValue(left: TypeRef, aspect: TypeAspect, value: Long)
     case PointerStorageClassMatches(operand: String)
     case IntegerSignedness(values: Vector[Long])
     case ComponentWidth(values: Vector[Long])
@@ -167,6 +168,7 @@ object SPIRVRules {
     case ConstantInteger
     case ConstantValueIn(values: Vector[Long])
     case Present(operand: Int)
+    case OperandOneOf(operand: Int, values: Vector[Long])
     case MaskAtMostOne(kind: String, bits: Vector[String])
     case PairDeclares(opcodes: Vector[String])
     case ArgumentMatchesFunction(function: Int, argumentsFrom: Int)

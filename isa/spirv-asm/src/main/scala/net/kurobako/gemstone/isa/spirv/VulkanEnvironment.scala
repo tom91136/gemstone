@@ -262,11 +262,20 @@ private[spirv] final class VulkanFacts private (
     else if (count > interfaceLocationLimit / span) interfaceLocationLimit + 1
     else span * count
 
-  def interfaceSlots(variable: VulkanFacts.Variable): Vec[(Long, Long)] = {
-    val slots = mutable.ArrayBuffer.empty[(Long, Long)]
-    val raw   = dataType(variable)
-    val data  =
-      if (hasDecoration(variable.id, Decoration.PerVertexKHR))
+  def interfaceSlots(variable: VulkanFacts.Variable, executionModel: Long): Vec[(Long, Long)] = {
+    val slots     = mutable.ArrayBuffer.empty[(Long, Long)]
+    val raw       = dataType(variable)
+    val perVertex =
+      hasDecoration(variable.id, Decoration.PerVertexKHR) ||
+        (variable.storageClass == StorageClass.Input.toLong &&
+          (executionModel == ExecutionModel.TessellationControl.toLong ||
+            executionModel == ExecutionModel.Geometry.toLong)) ||
+        (variable.storageClass == StorageClass.Output.toLong &&
+          (executionModel == ExecutionModel.TessellationControl.toLong ||
+            executionModel == ExecutionModel.MeshEXT.toLong ||
+            executionModel == ExecutionModel.MeshNV.toLong))
+    val data =
+      if (perVertex)
         typeOf(raw) match {
           case SPIRVType.Array(element, _)     => element
           case SPIRVType.RuntimeArray(element) => element

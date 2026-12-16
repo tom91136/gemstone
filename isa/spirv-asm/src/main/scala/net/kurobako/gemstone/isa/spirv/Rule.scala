@@ -127,6 +127,7 @@ enum Predicate derives CanEqual {
   case HasExtension(name: String)
   case Relates(left: TypeRef, right: TypeRef, aspect: TypeAspect, equal: Boolean)
   case AtLeast(left: TypeRef, right: TypeRef, aspect: TypeAspect)
+  case AtLeastValue(left: TypeRef, aspect: TypeAspect, value: Long)
   case PointerStorageClassMatches(operand: Int)
   case IntegerSignedness(values: Vec[Long])
   case ComponentWidth(values: Vec[Long])
@@ -201,6 +202,7 @@ enum Predicate derives CanEqual {
   case ConstantInteger
   case ConstantValueIn(values: Vec[Long])
   case Present(operand: Int)
+  case OperandOneOf(operand: Int, values: Vec[Long])
   case MaskAtMostOne(bits: Vec[Long])
   case PairDeclares(opcodes: Vec[String])
   case ArgumentMatchesFunction(function: Int, argumentsFrom: Int)
@@ -229,6 +231,7 @@ enum Predicate derives CanEqual {
     case Relates(_, right, aspect, equal) =>
       s"${if (equal) "the same" else "a different"} ${aspect.description} as ${right.description}"
     case AtLeast(_, right, aspect)           => s"at least the ${aspect.description} of ${right.description}"
+    case AtLeastValue(_, aspect, value)      => s"at least $value of the ${aspect.description}"
     case PointerStorageClassMatches(operand) =>
       s"a pointer to the storage class of operand $operand"
     case IntegerSignedness(values)   => s"an integer with signedness ${values.mkString(" or ")}"
@@ -310,18 +313,20 @@ enum Predicate derives CanEqual {
     case ExplicitMemberDecoration(decoration) => s"decorated with $decoration in an explicitly laid out type"
     case ExplicitArrayStride                  => "an array type with the stride its explicit layout requires"
     case ExplicitMatrixStride                 => "a matrix member with a MatrixStride in an explicitly laid out type"
-    case ExplicitMatrixMajor     => "a matrix member with RowMajor or ColMajor in an explicitly laid out type"
-    case ExplicitLayoutNoOverlap => "a member that does not overlap another member"
-    case ExplicitDistinctOffsets => "a member whose Offset differs from every other member's"
-    case BlockPointerArrayStride => "a pointer to a block without an ArrayStride decoration"
-    case BlockNotNested          => "a block structure type that is not nested in another block structure type"
-    case Constituents(aspect)    => aspect.description
-    case IdClassOf(classes)      => s"an id of ${classes.map(_.description).mkString(" or ")}"
-    case ConstantInteger         => "a constant instruction of integer scalar type"
-    case ConstantValueIn(values) => s"a constant value of ${values.mkString(" or ")}"
-    case Present(operand)        => s"operand $operand to be present"
-    case MaskAtMostOne(_)        => "at most one of the mask bits"
-    case PairDeclares(opcodes)   =>
+    case ExplicitMatrixMajor           => "a matrix member with RowMajor or ColMajor in an explicitly laid out type"
+    case ExplicitLayoutNoOverlap       => "a member that does not overlap another member"
+    case ExplicitDistinctOffsets       => "a member whose Offset differs from every other member's"
+    case BlockPointerArrayStride       => "a pointer to a block without an ArrayStride decoration"
+    case BlockNotNested                => "a block structure type that is not nested in another block structure type"
+    case Constituents(aspect)          => aspect.description
+    case IdClassOf(classes)            => s"an id of ${classes.map(_.description).mkString(" or ")}"
+    case ConstantInteger               => "a constant instruction of integer scalar type"
+    case ConstantValueIn(values)       => s"a constant value of ${values.mkString(" or ")}"
+    case Present(operand)              => s"operand $operand to be present"
+    case OperandOneOf(operand, values) =>
+      s"operand $operand to be ${values.mkString(" or ")}"
+    case MaskAtMostOne(_)      => "at most one of the mask bits"
+    case PairDeclares(opcodes) =>
       if (opcodes.size == 1) s"a pair whose id is an ${opcodes.head}"
       else s"a pair whose id is one of ${opcodes.mkString(", ")}"
     case ArgumentMatchesFunction(_, _) => "a type matching the function's parameter"
