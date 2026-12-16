@@ -189,26 +189,33 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   override def fenceHostMemory(): Either[Fault, Unit] = if (host.transfers) host.fence(record) else Right(())
 
   override def prepareReads(ranges: AddressSpace.ReadRanges): Either[Fault, Unit] = {
-    var staged: Either[Fault, Unit] = Ready
-    var addresses                   = Array.ofDim[Long](16)
-    var sizes                       = Array.ofDim[Int](16)
-    var count                       = 0
-    val _                           = ranges.forall { (address, size) =>
+    var staged: Either[Fault, Unit]         = Ready
+    var addresses                           = Array.ofDim[Long](16)
+    var sizes                               = Array.ofDim[Int](16)
+    var count                               = 0
+    def add(begin: Long, length: Int): Unit = {
+      if (count == addresses.length) {
+        addresses = java.util.Arrays.copyOf(addresses, 2 * count)
+        sizes = java.util.Arrays.copyOf(sizes, 2 * count)
+      }
+      addresses(count) = begin
+      sizes(count) = length
+      count += 1
+    }
+    val _ = ranges.forall { (address, size) =>
       val entry       = resolve(address, size)
       val deviceOwned = entry != null && (!entry.allocation.hostBacked || !host.transfers)
-      if (!deviceOwned) {
+      if (deviceOwned) ()
+      else if (entry != null) {
+        if (!permitted(entry)) staged = Left(denied(entry))
+        else if (size > 0) add(address.raw, size)
+      } else {
         val parts = segments(address, size)
         var part  = 0
         while (part < parts.size) {
           val (begin, length) = parts(part)
           staged = backed(begin, length)((_, _) => Ready) {
-            if (count == addresses.length) {
-              addresses = java.util.Arrays.copyOf(addresses, 2 * count)
-              sizes = java.util.Arrays.copyOf(sizes, 2 * count)
-            }
-            addresses(count) = begin.raw
-            sizes(count) = length
-            count += 1
+            add(begin.raw, length)
             Ready
           }
           part += 1
@@ -458,7 +465,18 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     else if (entry != null && !entry.allocation.hostBacked)
       storage.readValueInto(entry, entry.offsetOf(address), size, into)
     else if (entry == null && address.raw <= 0) Fault.Memory(s"address ${address.show} is not bound")
-    else
+    else if (entry != null) {
+      if (host.peek(record, address, size, into)) null
+      else
+        AddressSpace.store(
+          into,
+          awaitRead(since =>
+            host
+              .read(record, StampedRead(address, size.widen[Int >= 0], since))
+              .map(LittleEndian.decode(_, 0, size.widen[Int in 0 ~ 8]))
+          )
+        )
+    } else
       AddressSpace.store(
         into,
         awaitRead(since => readSegments(StampedRead(address, size.widen[Int >= 0], since)))
@@ -469,10 +487,18 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   override def write(address: GuestAddress, bytes: Vec[Byte]): Either[Fault, Unit] =
     backed(address, bytes.nonNegativeSize)(storage.write(_, _, bytes, record))(writeSegments(address, bytes))
 
-  override def writeValue(address: GuestAddress, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] =
-    backed(address, size.widen[Int >= 0])(storage.writeValue(_, _, value, size, record))(
-      writeSegments(address, LittleEndian.toVec(value, size.widen[Int in 0 ~ 8]))
-    )
+  override def writeValue(address: GuestAddress, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] = {
+    val entry = resolve(address, size.widen[Int >= 0])
+    if (entry != null && !permitted(entry)) Left(denied(entry))
+    else if (entry != null && !entry.allocation.hostBacked)
+      storage.writeValue(entry, entry.offsetOf(address), value, size, record)
+    else if (entry != null && runOf(address, size.widen[Int >= 0]) != null)
+      host.write(record, address, LittleEndian.toVec(value, size.widen[Int in 0 ~ 8]))
+    else
+      backed(address, size.widen[Int >= 0])(storage.writeValue(_, _, value, size, record))(
+        writeSegments(address, LittleEndian.toVec(value, size.widen[Int in 0 ~ 8]))
+      )
+  }
 
   override def readCoherentValueInto(address: GuestAddress, size: Int in 1 ~ 8, into: LongRef): Fault | Null = {
     val entry = resolve(address, size.widen[Int >= 0])

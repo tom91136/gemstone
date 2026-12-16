@@ -14,6 +14,7 @@ import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.vm.*
 import scala.collection.mutable
+import scala.runtime.LongRef
 
 /** Host-owned bytes exchanged with the native client while a dispatch runs. Reads and writes of the mirrored bytes take
   * only the mirror's shard locks. Exchanges wait on the session state lock and its condition; host atomics also
@@ -306,6 +307,11 @@ private class HostCoherence(
       case None        =>
         completion.hostMemory.read(stamped, allocationAt(stamped.address)).toRight(AddressSpace.Pending)
     }
+
+  def peek(completion: Completion, address: GuestAddress, size: Int in 1 ~ 8, into: LongRef): Boolean = {
+    val stamped = StampedRead(address, size.widen[Int >= 0], AddressSpace.Now)
+    !completion.hostMemory.isUnreadable(stamped) && completion.hostMemory.peek(stamped, into)
+  }
 
   /** Demands the host bytes of `count` reads, returning whether any still has to arrive. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))

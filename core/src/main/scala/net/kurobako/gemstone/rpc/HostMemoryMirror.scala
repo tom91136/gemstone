@@ -11,6 +11,7 @@ import net.kurobako.gemstone.memory.*
 import net.kurobako.gemstone.rpc.ExecutionRPC.*
 import net.kurobako.gemstone.vm.AddressSpace
 import scala.collection.mutable
+import scala.runtime.LongRef
 
 /** Sparse host bytes shared by aliases within one dispatch. Pages are spread over 64 shards, each behind its own lock,
   * so lanes working on different pages do not contend. An operation takes the locks of the shards it touches in
@@ -510,6 +511,14 @@ private class HostMemoryMirror(
     def copy(number: Long, offset: Int, length: Int, into: Array[Byte], at: Int): Unit =
       Array.copy(pages(number).bytes, offset, into, at, length)
 
+    def valueAt(number: Long, offset: Int, length: Int): Long = {
+      val bytes = pages(number).bytes
+      var value = 0L
+      var index = 0
+      while (index < length) { value |= (bytes(offset + index) & 0xffL) << (index * 8); index += 1 }
+      value
+    }
+
     /** [[present]] and [[copy]] for a read stamped `since`, which may also use answers withdrawn after it began. */
     def earlier(number: Long, offset: Int, length: Int, since: Long, into: Array[Byte], at: Int): Boolean =
       withdrawn.get(number).exists { kept =>
@@ -945,6 +954,25 @@ private class HostMemoryMirror(
       if (code == Fresh)
         code = locked(EveryShard)(attempt(begin, stamped.size, result, allocation, true, stamped.since))
       if (code == Hit) Some(Vec.unsafeWrapArray(result)) else None
+    }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  def peek(stamped: StampedRead, into: LongRef): Boolean =
+    if (stamped.size == 0) { into.elem = 0L; true }
+    else {
+      val begin = stamped.address.raw
+      var value = 0L
+      var hit   = true
+      locked(touching(number(begin), number(begin + stamped.size - 1))) {
+        spans(begin, stamped.size) { (number, offset, length, consumed) =>
+          val shard = shardAt(number)
+          if (hit && shard.present(number, offset, length)) value |=
+            shard.valueAt(number, offset, length) << (consumed * 8)
+          else hit = false
+        }
+      }
+      if (hit) into.elem = value
+      hit
     }
 
   /** Demands the invalid bytes of `count` reads in one pass over the shards they touch, without copying. Returns
