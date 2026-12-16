@@ -51,6 +51,7 @@ CI runs the `xlong` tier on the complete profile. Locally the merged tree passed
 | 19 | Julia oneMKL trmm!/trsm! mismatches | `isa/spirv-vm`, `native/levelzero` | M | done 2026-12-15: oneMKL's own fallback path, reproduced on the forced A750; no Gemstone defect |
 | 21 | Lanes in step for a fixed subgroup size | `isa/spirv-vm` | M | done; models instructions, not hardware timing |
 | 22 | OpenCL CTS bruteforce and select | `conformance/cts/opencl`, `native/opencl`, `isa/spirv-asm` | L | done 2026-12-15: both pass the driver's default sweep; non-wimpy sweep open |
+| 23 | Julia AMDGPU cases on `hip/gfx803` | `isa/amdgpu-vm`, `native/hip`, `core/.../rpc` | S | measured 2026-12-16: one LLVM code-object defect, one server-heap limit; no Gemstone defect |
 
 ## 1. Level Zero `all` tier
 
@@ -203,3 +204,8 @@ Still open:
 - `conversions` has the same bare-number quirk: its own parser reads the argument as a test-number range before its harness call drops it, so `CONFORMANCE_OPENCL_CTS_ELEMENT_COUNT` has never bounded its element count. It was left unchanged because its runs depend on the range skip today.
 
 The element count argument was fixed on 2026-12-15 (2d9a9d4af): the adapter derives the argument form from the program (`conformance/include/conformance/opencl_arguments.hpp`), and `bruteforce` gets none, because upstream `math_brute_force` reads a bare number as a test-number range and skipped every function while the run reported 106 passed. The driver also fails a case whose output shows functions skipped and none executed (`skippedEveryFunction`), so a pass that tests nothing cannot be reported again. A rerun of the `acos` and `pow` cases through the driver at its defaults executed 4 of 4 sub-tests each with no `Skipping function` line.
+
+## 23. Julia AMDGPU cases on `hip/gfx803`
+
+- `julia_tests_amdgpu/device/exceptions` on `hip/gfx803` stays red. LLVM 23.1.3 lowers the COV5 aperture load in a non-entry function to the absolute address `0xc0`, an inline constant that no runtime input can change, and the same code object would fault on real gfx803 hardware, which has no aperture registers. The kernel descriptor asks only for the private segment buffer and the kernarg segment pointer, and the VM supplies both; the kernel's own read of the private base at kernarg + 0x128 returns the correct value.
+- `julia_tests_amdgpu/hip_rocarray/blas`: the 701 launches are kernel builds failing on server heap exhaustion with a 4 GiB heap, and the case passes with a large one. The failing launches ask for 256 work-items and no shared memory, so no gfx803 workgroup, LDS, register or occupancy limit rejects them.
