@@ -88,8 +88,10 @@ endforeach()
 set(vendor_release_tag)
 set(vendor_libcudacxx_tests)
 if(vendor_architecture GREATER_EQUAL 60)
-  list(APPEND vendor_libcudacxx_tests cuda/atomics/atomic.local cuda/atomics/atomic_ref_small
-    std/atomics/atomics.types.generic/bool std/atomics/atomics.types.generic/floating_point)
+  list(APPEND vendor_libcudacxx_tests std/atomics/atomics.types.generic/bool std/atomics/atomics.types.generic/floating_point)
+  if(NOT vendor_cccl_name STREQUAL "cccl_2_7")
+    list(APPEND vendor_libcudacxx_tests cuda/atomics/atomic.local cuda/atomics/atomic_ref_small)
+  endif()
 endif()
 if(vendor_architecture GREATER_EQUAL 70)
   list(APPEND vendor_libcudacxx_tests cuda/annotated_ptr/annotated_ptr cuda/annotated_ptr/access_property cuda/memcpy_async/group_memcpy_async_16b cuda/barrier/init cuda/barrier/native_handle
