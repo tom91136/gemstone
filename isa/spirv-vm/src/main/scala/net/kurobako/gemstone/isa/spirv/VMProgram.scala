@@ -775,12 +775,14 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
-  private val pointerLeaves: Array[Either[Fault, Vec[(Long >= 0, Int)]] | Null] = Array.fill(idBound)(null)
+  private val pointerLeaves: AtomicReferenceArray[Either[Fault, Vec[(Long >= 0, Int)]]] =
+    AtomicReferenceArray(idBound)
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def pointerLeafOffsets(typeId: Int, baseOffset: Long >= 0): Either[Fault, Vec[(Long >= 0, Int)]] = {
+    val cached = if (typeId >= 0 && typeId < idBound) pointerLeaves.get(typeId) else null
     val leaves =
-      if (typeId >= 0 && typeId < idBound && pointerLeaves(typeId) != null) pointerLeaves(typeId).nn
+      if (cached != null) cached
       else {
         val computed =
           try pointerLeafOffsetsUnchecked(typeId, 0L)
@@ -788,7 +790,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
             case _: ArithmeticException =>
               Left(Fault.InvalidRequest(s"SPIR-V pointer leaf offsets overflow for type %$typeId at base 0"))
           }
-        if (typeId >= 0 && typeId < idBound) pointerLeaves(typeId) = computed
+        if (typeId >= 0 && typeId < idBound) pointerLeaves.set(typeId, computed)
         computed
       }
     if (baseOffset == 0L) leaves
