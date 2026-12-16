@@ -5,6 +5,7 @@ import VMProgram.*
 import cats.syntax.all.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReferenceArray
 import net.kurobako.gemstone.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.binary.Widths.*
@@ -741,8 +742,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   private val DenseLeafLimit = 1024
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
-  private val denseLeaves: Array[Array[Long] | Null] = Array.fill(idBound)(null)
+  private val denseLeaves: AtomicReferenceArray[Array[Long]] = AtomicReferenceArray(idBound)
 
   private def smallLeaves(typeId: Int): Boolean = leafCounts(typeId) match {
     case Right(count) => count <= DenseLeafLimit
@@ -753,7 +753,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   private def denseLeavesOf(typeId: Int): Array[Long] | Null =
     if (typeId < 0 || typeId >= idBound) null
     else {
-      val cached = denseLeaves(typeId)
+      val cached = denseLeaves.get(typeId)
       if (cached != null) cached
       else if (!smallLeaves(typeId)) null
       else {
@@ -763,7 +763,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
           pairs += scalar.toLong
         }
         val built = pairs.result()
-        denseLeaves(typeId) = built
+        denseLeaves.set(typeId, built)
         built
       }
     }
