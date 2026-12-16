@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import java.util.concurrent.atomic.AtomicReferenceArray
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
@@ -1653,22 +1654,25 @@ private object VMIR {
     val discarded: Int = nullRegister(isa).fold(-1)(_.raw)
 
     private lazy val textBytes: Array[Byte] = Vec.toArray(source.text)
-    private val assemblies                  = Array.fill[Option[String]](instructions.size)(None)
+    private val assemblies                  = AtomicReferenceArray[String](instructions.size)
 
     def assembly(index: Int): Either[NonEmpty[String], String] =
       statements(index).map(statement => asm.Printer.render(asm.Program(Vec(statement))))
 
-    def text(index: Int): String = assemblies(index) match {
-      case Some(cached) => cached
-      case None         =>
+    @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+    def text(index: Int): String = {
+      val cached = assemblies.get(index)
+      if (cached != null) cached
+      else {
         val rendered = assembly(index) match {
           case Right(value) => value
           case Left(error)  =>
             if (instructionOffsets(index) + 4 <= textBytes.length) s"${instructions(index)} [undecodable: $error]"
             else instructions(index).toString
         }
-        assemblies(index) = Some(rendered)
+        assemblies.set(index, rendered)
         rendered
+      }
     }
 
     /** Which instructions end a wave's turn under a seeded schedule. */
