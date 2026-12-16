@@ -30,6 +30,8 @@ if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDispatch") == 0) re
 if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDispatchBase") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDispatchBase);
 if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDispatchBaseKHR") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDispatchBaseKHR);
 if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDispatchGraphAMDX") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDispatchGraphAMDX);
+if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDispatchGraphIndirectAMDX") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDispatchGraphIndirectAMDX);
+if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDispatchGraphIndirectCountAMDX") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDispatchGraphIndirectCountAMDX);
 if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDispatchIndirect") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDispatchIndirect);
 if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDraw") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDraw);
 if (version >= VK_API_VERSION_1_0 && std::strcmp(name, "vkCmdDrawIndexed") == 0) return reinterpret_cast<PFN_vkVoidFunction>(vkCmdDrawIndexed);

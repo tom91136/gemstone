@@ -29,6 +29,8 @@ void implVkCmdCopyQueryPoolResults(VkCommandBuffer, VkQueryPool, uint32_t, uint3
 void implVkCmdDispatch(VkCommandBuffer, uint32_t, uint32_t, uint32_t);
 void implVkCmdDispatchBase(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
 void implVkCmdDispatchGraphAMDX(VkCommandBuffer, VkDeviceAddress, VkDeviceSize, const VkDispatchGraphCountInfoAMDX *);
+void implVkCmdDispatchGraphIndirectAMDX(VkCommandBuffer, VkDeviceAddress, VkDeviceSize, const VkDispatchGraphCountInfoAMDX *);
+void implVkCmdDispatchGraphIndirectCountAMDX(VkCommandBuffer, VkDeviceAddress, VkDeviceSize, VkDeviceAddress);
 void implVkCmdDispatchIndirect(VkCommandBuffer, VkBuffer, VkDeviceSize);
 void implVkCmdDraw(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t);
 void implVkCmdDrawIndexed(VkCommandBuffer, uint32_t, uint32_t, uint32_t, int32_t, uint32_t);

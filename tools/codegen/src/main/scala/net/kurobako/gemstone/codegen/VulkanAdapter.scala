@@ -100,7 +100,8 @@ vkCmdSetDepthBias vkCmdSetBlendConstants vkCmdSetDepthBounds vkCmdSetStencilComp
 vkCmdSetStencilWriteMask vkCmdSetStencilReference vkCmdBeginRenderPass2 vkCmdNextSubpass2
 vkCmdEndRenderPass2 vkCmdResetQueryPool vkCmdBeginQuery vkCmdEndQuery vkCmdWriteTimestamp
 vkCmdCopyQueryPoolResults vkCmdResolveImage vkCmdBlitImage
-vkCmdInitializeGraphScratchMemoryAMDX vkCmdDispatchGraphAMDX"""
+vkCmdInitializeGraphScratchMemoryAMDX vkCmdDispatchGraphAMDX vkCmdDispatchGraphIndirectAMDX
+vkCmdDispatchGraphIndirectCountAMDX"""
     ),
     group(Create("vkDestroyEvent", "OBJECT"), """vkCreateEvent"""),
     group(Create("vkDestroySampler", "OBJECT"), """vkCreateSampler"""),
@@ -300,8 +301,6 @@ vkUpdateIndirectExecutionSetShaderEXT vkUpdateVideoSessionParametersKHR vkWaitFo
 vkWaitForPresentKHR vkWriteAccelerationStructuresPropertiesKHR vkWriteMicromapsPropertiesEXT
 vkWriteResourceDescriptorsEXT vkWriteSamplerDescriptorsEXT
 vkCmdCudaLaunchKernelNV
-vkCmdDispatchGraphIndirectAMDX
-vkCmdDispatchGraphIndirectCountAMDX
 vkCreateCudaFunctionNV
 vkCreateCudaModuleNV
 vkDestroyCudaFunctionNV

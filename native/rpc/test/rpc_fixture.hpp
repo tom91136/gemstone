@@ -286,7 +286,7 @@ public:
     std::scoped_lock const lock(stateMutex);
     preparedPayloads = count;
   }
-  void expectGraphPayloads(std::vector<std::vector<uint8_t>> payloads) {
+  void expectGraphPayloads(std::vector<std::vector<std::vector<uint8_t>>> payloads) {
     std::scoped_lock const lock(stateMutex);
     graphPayloads = std::move(payloads);
   }
@@ -403,6 +403,7 @@ public:
     rethrowFailure();
     std::scoped_lock const lock(stateMutex);
     GEMSTONE_RPC_REQUIRE(!active && launches > 0 && awaited == launches);
+    GEMSTONE_RPC_REQUIRE(graphPayloads.empty());
   }
   void failNextGraphicsStatistics() { failGraphicsStatistics = true; }
   void printOnCompletion(std::string text) {
@@ -1064,17 +1065,18 @@ private:
       startCompletion();
       return;
     }
-    if (graphPayloads) {
-      auto expected = std::exchange(graphPayloads, std::nullopt);
+    if (!graphPayloads.empty()) {
+      auto expected = std::move(graphPayloads.front());
+      graphPayloads.erase(graphPayloads.begin());
       const auto &arguments = request.arguments;
-      GEMSTONE_RPC_REQUIRE(arguments.size() == expected->size() + 1);
+      GEMSTONE_RPC_REQUIRE(arguments.size() == expected.size() + 1);
       const auto *output = std::get_if<ArgumentMemory>(&arguments[0]);
       GEMSTONE_RPC_REQUIRE(output != nullptr);
       outputId = static_cast<uint64_t>(output->region.value);
       const auto outputOffset = static_cast<uint64_t>(output->offset.value);
       GEMSTONE_RPC_REQUIRE(outputOffset + 4 <= allocations.at(outputId).size());
       uint32_t total = 0;
-      for (size_t index = 0; index < expected->size(); ++index) {
+      for (size_t index = 0; index < expected.size(); ++index) {
         const auto *payloadMemory = std::get_if<ArgumentMemory>(&arguments[index + 1]);
         GEMSTONE_RPC_REQUIRE(payloadMemory != nullptr && payloadMemory->range);
         const auto id = static_cast<uint64_t>(payloadMemory->region.value);
@@ -1085,7 +1087,7 @@ private:
         const auto *bytes =
             hostBacked[id] ? reinterpret_cast<const uint8_t *>(allocationAddresses.at(id) + offset) : storage.data() + offset;
         std::vector<uint8_t> received(bytes, bytes + size);
-        GEMSTONE_RPC_REQUIRE(received == expected->at(index));
+        GEMSTONE_RPC_REQUIRE(received == expected.at(index));
         receivedGraphPayloads.push_back(std::move(received));
         for (size_t word = 0; word + 4 <= size; word += 4) {
           uint32_t value = 0;
@@ -1304,7 +1306,7 @@ private:
   std::optional<std::array<uint32_t, 3>> requiredWorkGroupSize;
   std::optional<std::vector<ShaderDescriptor>> preparedDescriptors;
   uint32_t preparedPayloads = 0;
-  std::optional<std::vector<std::vector<uint8_t>>> graphPayloads;
+  std::vector<std::vector<std::vector<uint8_t>>> graphPayloads;
   std::vector<std::vector<uint8_t>> receivedGraphPayloads;
   std::vector<std::string> preparedEntries;
   std::vector<ProgramKernel> programKernels{{.name = "add", .linkageName = "add.kd"}};

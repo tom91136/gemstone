@@ -224,6 +224,24 @@ const auto found = commands.find(p0);
 if (found != commands.end()) found->second.allocationFailed = true; }
 }
 
+extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdDispatchGraphIndirectAMDX(VkCommandBuffer p0, VkDeviceAddress p1, VkDeviceSize p2, const VkDispatchGraphCountInfoAMDX * p3) {
+host::Scope scope(handleArena(p0));
+try { implVkCmdDispatchGraphIndirectAMDX(p0, p1, p2, p3); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; } catch (...) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; }
+}
+
+extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdDispatchGraphIndirectCountAMDX(VkCommandBuffer p0, VkDeviceAddress p1, VkDeviceSize p2, VkDeviceAddress p3) {
+host::Scope scope(handleArena(p0));
+try { implVkCmdDispatchGraphIndirectCountAMDX(p0, p1, p2, p3); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; } catch (...) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; }
+}
+
 extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdDispatchIndirect(VkCommandBuffer p0, VkBuffer p1, VkDeviceSize p2) {
 host::Scope scope(handleArena(p0));
 try { implVkCmdDispatchIndirect(p0, p1, p2); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);

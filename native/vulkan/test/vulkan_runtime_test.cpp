@@ -1372,7 +1372,7 @@ TEST_CASE("Vulkan execution graphs link stages and dispatch initial payloads") {
   countInfo.count = 1;
   countInfo.infos.hostAddress = &dispatchInfo;
   countInfo.stride = sizeof(VkDispatchGraphInfoAMDX);
-  fixture.expectGraphPayloads({{5, 0, 0, 0, 7, 0, 0, 0}});
+  fixture.expectGraphPayloads({{{5, 0, 0, 0, 7, 0, 0, 0}}});
 
   CommandRecording const recording(runtime.device);
   auto *const command = recording.command;
@@ -1389,6 +1389,79 @@ TEST_CASE("Vulkan execution graphs link stages and dispatch initial payloads") {
   CHECK(static_cast<uint32_t *>(mapped)[0] == 12U);
   vkUnmapMemory(runtime.device, memory);
 
+  constexpr VkDeviceSize indirectSize = 256;
+  VkBuffer indirectBuffer = createBuffer(runtime.device, indirectSize, VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT);
+  VkDeviceMemory indirectMemory = allocateMemory(runtime.device, indirectSize);
+  REQUIRE(vkBindBufferMemory(runtime.device, indirectBuffer, indirectMemory, 0) == VK_SUCCESS);
+  VkBufferDeviceAddressInfo indirectAddressInfo{};
+  indirectAddressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+  indirectAddressInfo.buffer = indirectBuffer;
+  const VkDeviceAddress indirectAddress = vkGetBufferDeviceAddress(runtime.device, &indirectAddressInfo);
+  REQUIRE(indirectAddress != 0);
+
+  VkDispatchGraphCountInfoAMDX indirectInfo{};
+  indirectInfo.count = 2;
+  indirectInfo.infos.deviceAddress = indirectAddress + 64;
+  indirectInfo.stride = 32;
+  CommandRecording const indirectRecording(runtime.device);
+  vkCmdBindPipeline(indirectRecording.command, VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX, pipeline);
+  vkCmdBindDescriptorSets(indirectRecording.command, VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX, layout, 0, 1, &descriptor, 0, nullptr);
+  vkCmdInitializeGraphScratchMemoryAMDX(indirectRecording.command, pipeline, scratchAddress, scratchSize.minSize);
+  vkCmdDispatchGraphIndirectAMDX(indirectRecording.command, scratchAddress, scratchSize.minSize, &indirectInfo);
+  REQUIRE(vkEndCommandBuffer(indirectRecording.command) == VK_SUCCESS);
+
+  VkDispatchGraphCountInfoAMDX indirectCountInfo{};
+  indirectCountInfo.count = 1;
+  indirectCountInfo.infos.deviceAddress = indirectAddress + 32;
+  indirectCountInfo.stride = sizeof(VkDispatchGraphInfoAMDX);
+  CommandRecording const indirectCountRecording(runtime.device);
+  vkCmdBindPipeline(indirectCountRecording.command, VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX, pipeline);
+  vkCmdBindDescriptorSets(indirectCountRecording.command, VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX, layout, 0, 1, &descriptor, 0,
+                          nullptr);
+  vkCmdInitializeGraphScratchMemoryAMDX(indirectCountRecording.command, pipeline, scratchAddress, scratchSize.minSize);
+  vkCmdDispatchGraphIndirectCountAMDX(indirectCountRecording.command, scratchAddress, scratchSize.minSize, indirectAddress);
+  REQUIRE(vkEndCommandBuffer(indirectCountRecording.command) == VK_SUCCESS);
+
+  REQUIRE(vkMapMemory(runtime.device, indirectMemory, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS);
+  auto *const indirectBytes = static_cast<uint8_t *>(mapped);
+  const auto writeAt = [&](VkDeviceSize offset, const auto &value) { std::memcpy(indirectBytes + offset, &value, sizeof(value)); };
+  writeAt(0, indirectCountInfo);
+  VkDispatchGraphInfoAMDX indirectCountEntry{};
+  indirectCountEntry.nodeIndex = 1;
+  indirectCountEntry.payloadCount = 2;
+  indirectCountEntry.payloads.deviceAddress = indirectAddress + 128;
+  indirectCountEntry.payloadStride = sizeof(uint32_t);
+  writeAt(32, indirectCountEntry);
+  const uint32_t indirectCountPayloads[2]{29, 31};
+  std::memcpy(indirectBytes + 128, indirectCountPayloads, sizeof(indirectCountPayloads));
+  VkDispatchGraphInfoAMDX indirectEntry{};
+  indirectEntry.nodeIndex = 0;
+  indirectEntry.payloadCount = 2;
+  indirectEntry.payloads.deviceAddress = indirectAddress + 160;
+  indirectEntry.payloadStride = sizeof(uint32_t);
+  writeAt(64, indirectEntry);
+  indirectEntry.nodeIndex = 1;
+  indirectEntry.payloadCount = 3;
+  indirectEntry.payloads.deviceAddress = indirectAddress + 176;
+  writeAt(96, indirectEntry);
+  const uint32_t firstPayloads[2]{11, 13};
+  const uint32_t secondPayloads[3]{17, 19, 23};
+  std::memcpy(indirectBytes + 160, firstPayloads, sizeof(firstPayloads));
+  std::memcpy(indirectBytes + 176, secondPayloads, sizeof(secondPayloads));
+  vkUnmapMemory(runtime.device, indirectMemory);
+
+  fixture.expectGraphPayloads({{{11, 0, 0, 0, 13, 0, 0, 0}}, {{17, 0, 0, 0, 19, 0, 0, 0, 23, 0, 0, 0}}});
+  REQUIRE(submitAndWait(runtime.queue, indirectRecording.command) == VK_SUCCESS);
+  fixture.check();
+  fixture.expectGraphPayloads({{{29, 0, 0, 0, 31, 0, 0, 0}}});
+  REQUIRE(submitAndWait(runtime.queue, indirectCountRecording.command) == VK_SUCCESS);
+  fixture.check();
+  CHECK(fixture.receivedGraphPayloadsOf()
+        == std::vector<std::vector<uint8_t>>{
+            {5, 0, 0, 0, 7, 0, 0, 0}, {11, 0, 0, 0, 13, 0, 0, 0}, {17, 0, 0, 0, 19, 0, 0, 0, 23, 0, 0, 0}, {29, 0, 0, 0, 31, 0, 0, 0}});
+
+  vkDestroyBuffer(runtime.device, indirectBuffer, nullptr);
+  vkFreeMemory(runtime.device, indirectMemory, nullptr);
   vkDestroyBuffer(runtime.device, scratch, nullptr);
   vkFreeMemory(runtime.device, scratchMemory, nullptr);
   vkDestroyBuffer(runtime.device, buffer, nullptr);

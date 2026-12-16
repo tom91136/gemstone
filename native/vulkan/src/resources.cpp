@@ -479,6 +479,11 @@ bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch) 
     StageResources resources;
     std::vector<uint8_t> payloads;
   };
+  std::vector<recorded::GraphNodeDispatch> nodes;
+  if (!resolveGraphNodes(dispatch, nodes)) {
+    std::fprintf(stderr, "Gemstone Vulkan: invalid execution graph dispatch\n");
+    return false;
+  }
   std::vector<Job> jobs;
   {
     std::scoped_lock const lock(stateMutex);
@@ -487,7 +492,7 @@ bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch) 
       std::fprintf(stderr, "Gemstone Vulkan: missing execution graph pipeline\n");
       return false;
     }
-    for (const auto &node : dispatch.nodes) {
+    for (const auto &node : nodes) {
       if (node.node >= graph->second.nodes.size()) {
         std::fprintf(stderr, "Gemstone Vulkan: invalid execution graph node\n");
         return false;

@@ -70,19 +70,20 @@ the renderer does not emit. Rendering the remaining parked forms needs VM semant
 graph pipeline; the parked forms are listed in
 `explorer/src/test/resources/coverage/policy.tsv`.
 
-- Remaining: the indirect and indirect-count forms of the execution graph dispatch. The host side of the direct
-  form is in. `vkCreateExecutionGraphPipelinesAMDX` specializes each stage, links the stage modules into one VM work
-  graph through the SPIR-V linker, and prepares every node; `vkGetExecutionGraphPipelineNodeIndexAMDX` and
-  `vkGetExecutionGraphPipelineScratchSizeAMDX` answer from the pipeline; `vkCmdInitializeGraphScratchMemoryAMDX`
-  accepts the scratch range and `vkCmdDispatchGraphAMDX` snapshots the host-side count and payload structures and
-  dispatches each entry as a node launch with its payloads as node payload arguments. The extension and its
-  `shaderEnqueue` feature are advertised, and `vkGetBufferDeviceAddress` returns the host address of the bound
-  buffer. The VM keeps one module per work graph: a prepared work graph stage retains every entry point, and a work
-  graph entry takes the whole module's descriptor bindings so every node shares one descriptor state.
-  `ExecutionGraphSuite` runs a linked two-node graph in the VM, and the Vulkan runtime test drives the host path
-  against the execution peer that deliberately mocks kernel execution, so it checks the pipeline, node index,
-  scratch size and payload launch rather than the shaders' own results. The scratch buffer is accepted and sized but
-  the scheduler's payload storage is the VM's own.
+- Done: the host side of the execution graph dispatch, all three forms. `vkCreateExecutionGraphPipelinesAMDX`
+  specializes each stage, links the stage modules into one VM work graph through the SPIR-V linker, and prepares every
+  node; `vkGetExecutionGraphPipelineNodeIndexAMDX` and `vkGetExecutionGraphPipelineScratchSizeAMDX` answer from the
+  pipeline; `vkCmdInitializeGraphScratchMemoryAMDX` accepts the scratch range and `vkCmdDispatchGraphAMDX` snapshots the
+  host-side count and payload structures and dispatches each entry as a node launch with its payloads as node payload
+  arguments. `vkCmdDispatchGraphIndirectAMDX` keeps the host count and stride but reads the dispatch info array and the
+  payloads from device addresses when the command buffer executes, and `vkCmdDispatchGraphIndirectCountAMDX` reads the
+  whole count info structure from a device address first and then does the same. The extension and its `shaderEnqueue`
+  feature are advertised, and `vkGetBufferDeviceAddress` returns the host address of the bound buffer. The VM keeps one
+  module per work graph: a prepared work graph stage retains every entry point, and a work graph entry takes the whole
+  module's descriptor bindings so every node shares one descriptor state. `ExecutionGraphSuite` runs a linked two-node
+  graph in the VM, and the Vulkan runtime test drives the host path against the execution peer that deliberately mocks
+  kernel execution, so it checks the pipeline, node index, scratch size and payload launches rather than the shaders'
+  own results. The scratch buffer is accepted and sized but the scheduler's payload storage is the VM's own.
 - Not a goal: SPV_ARM_graph (`OpGraphARM` and six more forms, the `requires GraphARM` row of the coverage policy).
   These forms describe data graph pipelines of TOSA operators that run no shader invocations. Executing them needs a
   TOSA operator executor and VK_ARM_data_graph on the Vulkan host side, and no workload in the corpus uses them, so

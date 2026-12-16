@@ -38,4 +38,5 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
                                                   const std::map<DescriptorSlot, uint32_t> &dynamicOffsets, uint32_t inputView = 0);
 bool apply(const Execution &execution, const recorded::Dispatch &dispatch);
 bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch);
+bool resolveGraphNodes(const recorded::GraphDispatch &dispatch, std::vector<recorded::GraphNodeDispatch> &nodes);
 } // namespace gemstone::vulkan

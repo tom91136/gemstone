@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <variant>
 
 #include "graphics_state.hpp"
@@ -112,12 +113,19 @@ struct GraphNodeDispatch {
   uint32_t node = 0;
   std::vector<uint8_t> payloads;
 };
+struct GraphDispatchIndirect {
+  uint32_t count = 0;
+  uint64_t stride = 0;
+  VkDeviceAddress infos = 0;
+  VkDeviceAddress countInfo = 0;
+};
 struct GraphDispatch {
   VkPipeline pipeline = VK_NULL_HANDLE;
   std::array<VkDescriptorSet, MaxBoundDescriptorSets> descriptors{};
   std::array<uint8_t, gx::GraphicsPushConstantBytes> pushConstants{};
   std::map<DescriptorSlot, uint32_t> dynamicOffsets;
   std::vector<GraphNodeDispatch> nodes;
+  std::optional<GraphDispatchIndirect> indirect;
 };
 struct Invalid {};
 struct SetEvent {

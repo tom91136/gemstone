@@ -110,8 +110,8 @@ vkCmdDispatchBase	boundary
 vkCmdDispatchBaseKHR	boundary
 vkCmdDispatchDataGraphARM	stub
 vkCmdDispatchGraphAMDX	boundary
-vkCmdDispatchGraphIndirectAMDX	stub
-vkCmdDispatchGraphIndirectCountAMDX	stub
+vkCmdDispatchGraphIndirectAMDX	boundary
+vkCmdDispatchGraphIndirectCountAMDX	boundary
 vkCmdDispatchIndirect	boundary
 vkCmdDispatchTileQCOM	stub
 vkCmdDraw	boundary

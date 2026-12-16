@@ -11,6 +11,7 @@
 #include "gemstone_execution_rpc.hpp"
 #include "gemstone_vulkan_adapter.hpp"
 
+#include "resources.hpp"
 #include "shader.hpp"
 #include "state.hpp"
 
@@ -19,6 +20,25 @@ namespace {
 constexpr VkDeviceSize ScratchMinimum = 4096;
 constexpr VkDeviceSize ScratchMaximum = 1 << 20;
 constexpr VkDeviceSize ScratchGranularity = 4096;
+
+bool appendGraphNode(std::vector<recorded::GraphNodeDispatch> &nodes, const VkDispatchGraphInfoAMDX &info, const uint8_t *payloads) {
+  if (!info.payloadCount) return true;
+  if (!payloads || !info.payloadStride || info.payloadCount > SIZE_MAX / info.payloadStride) return false;
+  const auto bytes = static_cast<size_t>(info.payloadCount * info.payloadStride);
+  nodes.push_back({.node = info.nodeIndex, .payloads = std::vector<uint8_t>(payloads, payloads + bytes)});
+  return true;
+}
+
+bool readGraphNodes(uint32_t count, uint64_t stride, const uint8_t *infos, std::vector<recorded::GraphNodeDispatch> &nodes) {
+  if (count && (!infos || stride < sizeof(VkDispatchGraphInfoAMDX))) return false;
+  nodes.clear();
+  for (uint32_t i = 0; i < count; ++i) {
+    VkDispatchGraphInfoAMDX info{};
+    std::memcpy(&info, infos + static_cast<size_t>(i) * stride, sizeof(info));
+    if (!appendGraphNode(nodes, info, reinterpret_cast<const uint8_t *>(info.payloads.deviceAddress))) return false;
+  }
+  return true;
+}
 } // namespace
 
 VkResult implVkCreateExecutionGraphPipelinesAMDX(VkDevice, VkPipelineCache, uint32_t count,
@@ -103,7 +123,8 @@ void implVkCmdDispatchGraphAMDX(VkCommandBuffer command, VkDeviceAddress, VkDevi
                                    .descriptors = state.descriptors,
                                    .pushConstants = state.pushConstants,
                                    .dynamicOffsets = state.dynamicOffsets,
-                                   .nodes = {}};
+                                   .nodes = {},
+                                   .indirect = std::nullopt};
   const auto *infos = static_cast<const uint8_t *>(countInfo->infos.hostAddress);
   if (countInfo->count && (!infos || countInfo->stride < sizeof(VkDispatchGraphInfoAMDX))) {
     state.operations.emplace_back(recorded::Invalid{});
@@ -112,15 +133,58 @@ void implVkCmdDispatchGraphAMDX(VkCommandBuffer command, VkDeviceAddress, VkDevi
   for (uint32_t i = 0; i < countInfo->count; ++i) {
     VkDispatchGraphInfoAMDX info{};
     std::memcpy(&info, infos + static_cast<size_t>(i) * countInfo->stride, sizeof(info));
-    if (!info.payloadCount) continue;
-    const auto *payloads = static_cast<const uint8_t *>(info.payloads.hostAddress);
-    if (!payloads || !info.payloadStride || info.payloadCount > SIZE_MAX / info.payloadStride) {
+    if (!appendGraphNode(dispatch.nodes, info, static_cast<const uint8_t *>(info.payloads.hostAddress))) {
       state.operations.emplace_back(recorded::Invalid{});
       return;
     }
-    const auto bytes = static_cast<size_t>(info.payloadCount * info.payloadStride);
-    dispatch.nodes.push_back({.node = info.nodeIndex, .payloads = std::vector<uint8_t>(payloads, payloads + bytes)});
   }
   state.operations.emplace_back(std::move(dispatch));
+}
+
+void implVkCmdDispatchGraphIndirectAMDX(VkCommandBuffer command, VkDeviceAddress, VkDeviceSize,
+                                        const VkDispatchGraphCountInfoAMDX *countInfo) {
+  std::scoped_lock const lock(stateMutex);
+  auto &state = commands.at(command);
+  if (!countInfo) {
+    state.operations.emplace_back(recorded::Invalid{});
+    return;
+  }
+  recorded::GraphDispatch dispatch{.pipeline = state.executionGraph,
+                                   .descriptors = state.descriptors,
+                                   .pushConstants = state.pushConstants,
+                                   .dynamicOffsets = state.dynamicOffsets,
+                                   .nodes = {},
+                                   .indirect = recorded::GraphDispatchIndirect{
+                                       .count = countInfo->count, .stride = countInfo->stride, .infos = countInfo->infos.deviceAddress}};
+  state.operations.emplace_back(std::move(dispatch));
+}
+
+void implVkCmdDispatchGraphIndirectCountAMDX(VkCommandBuffer command, VkDeviceAddress, VkDeviceSize, VkDeviceAddress countInfo) {
+  std::scoped_lock const lock(stateMutex);
+  auto &state = commands.at(command);
+  if (!countInfo) {
+    state.operations.emplace_back(recorded::Invalid{});
+    return;
+  }
+  recorded::GraphDispatch dispatch{.pipeline = state.executionGraph,
+                                   .descriptors = state.descriptors,
+                                   .pushConstants = state.pushConstants,
+                                   .dynamicOffsets = state.dynamicOffsets,
+                                   .nodes = {},
+                                   .indirect = recorded::GraphDispatchIndirect{.countInfo = countInfo}};
+  state.operations.emplace_back(std::move(dispatch));
+}
+
+bool resolveGraphNodes(const recorded::GraphDispatch &dispatch, std::vector<recorded::GraphNodeDispatch> &nodes) {
+  if (!dispatch.indirect) {
+    nodes = dispatch.nodes;
+    return true;
+  }
+  const auto &source = *dispatch.indirect;
+  std::scoped_lock const lock(stateMutex);
+  if (!source.countInfo) return readGraphNodes(source.count, source.stride, reinterpret_cast<const uint8_t *>(source.infos), nodes);
+  VkDispatchGraphCountInfoAMDX countInfo{};
+  std::memcpy(&countInfo, reinterpret_cast<const void *>(source.countInfo), sizeof(countInfo));
+  return readGraphNodes(countInfo.count, countInfo.stride, reinterpret_cast<const uint8_t *>(countInfo.infos.deviceAddress), nodes);
 }
 } // namespace gemstone::vulkan
