@@ -21,8 +21,9 @@ private object VMShaderInterface {
     }.sorted)
 
   def argumentVariables(program: Program, name: NonEmpty[String]): Vec[Int] = {
-    val declared = program.entryPointInterfaces.getOrElse(name, Set.empty)
-    val scoped   = program.descriptorBindings.filter { case (variable, _) => declared.contains(variable) }
+    val declared  = program.entryPointInterfaces.getOrElse(name, Set.empty)
+    val workGraph = program.workGraph.nodes.contains(name)
+    val scoped    = program.descriptorBindings.filter { case (variable, _) => workGraph || declared.contains(variable) }
     // Before SPIR-V 1.4, descriptor globals were not required in OpEntryPoint's
     // interface. Retain compatibility with those modules when none are listed.
     val bindings =

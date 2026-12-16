@@ -4,6 +4,7 @@ import Operand.*
 import VMProgram.*
 import cats.syntax.all.*
 import net.kurobako.gemstone.collection.*
+import net.kurobako.gemstone.collection.Vec.nonNegativeSize
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.graphics.ShaderMetadata.*
 import net.kurobako.gemstone.isa.*
@@ -49,7 +50,8 @@ object ShaderPreparation {
           ShaderReflection.interfaces(program, entry, stage),
           metadata.requiredWorkGroupSize,
           lowered.earlyFragmentTests,
-          lowered.fragmentQuads
+          lowered.fragmentQuads,
+          VMShaderInterface.nodePayloadVariables(program, entry).nonNegativeSize
         )
       }
     catch {
@@ -104,9 +106,14 @@ object ShaderPreparation {
     if (matches.size != 1)
       Left(Fault.InvalidRequest(s"expected one $stage entry point '${entry.raw}', found ${matches.size}"))
     else {
-      val selected = matches.head
-      val function = id(selected.entryPoint)
-      Right(module.copy(instructions = module.instructions.filter {
+      val selected  = matches.head
+      val function  = id(selected.entryPoint)
+      val workGraph = module.instructions.exists {
+        case Instruction.Capability(capability) => unsigned(capability) == Capability.ShaderEnqueueAMDX
+        case _                                  => false
+      }
+      if (workGraph) Right(module)
+      else Right(module.copy(instructions = module.instructions.filter {
         case value: Instruction.EntryPoint          => value == selected
         case Instruction.ExecutionMode(target, _)   => id(target) == function
         case Instruction.ExecutionModeId(target, _) => id(target) == function

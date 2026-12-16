@@ -63,6 +63,7 @@ object ShaderMetadata {
       interfaces: Vec[ShaderInterface],
       workgroup: Option[LaunchGeometry.Dimensions],
       earlyFragmentTests: Boolean,
-      fragmentQuads: Boolean
+      fragmentQuads: Boolean,
+      payloads: Int >= 0 = 0
   ) derives Codec
 }

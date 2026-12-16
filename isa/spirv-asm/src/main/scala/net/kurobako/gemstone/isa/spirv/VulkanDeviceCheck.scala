@@ -57,7 +57,9 @@ private[spirv] object VulkanDeviceCheck {
         val name = LiteralString.decode(extension.words)
         VulkanCapabilityTable.extension(name) match {
           case None =>
-            builder += violation(index, ExtensionRule, s"SPIR-V extension $name is not allowed in Vulkan")
+            val vulkan = name.stripPrefix("SPV_")
+            if (!name.startsWith("SPV_") || !device.extensionSet.contains(s"VK_$vulkan"))
+              builder += violation(index, ExtensionRule, s"SPIR-V extension $name is not allowed in Vulkan")
           case Some(enables) if !enables.exists(satisfied(_, device)) =>
             builder += violation(
               index,
