@@ -384,4 +384,8 @@ class AsyncSuite extends Suite {
       }
       for (block <- 0 until 4) assertEquals(words(memory, out, from = block * 256, count = 64), expected, clues(block))
     }
+
+  test("sm_90 lowers an asynchronous store whose address has a displacement") {
+    assert(program(90, "STAS.64 [R4+0x10], R8;").lower(8, 8, 4, 4).isRight)
+  }
 }

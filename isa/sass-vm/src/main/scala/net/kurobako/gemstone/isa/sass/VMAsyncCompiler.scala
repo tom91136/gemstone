@@ -387,6 +387,9 @@ private object VMAsyncCompiler {
       case Operand.Address(Some(pair), Some(index), 0L, scale, Some(AddressMode.`64`), None)
           if scale == 1 && index.bank == RegisterBank.UR =>
         (pair, Option.when(!OperandQueries.isZero(index))(register(index)))
+      case Operand.Address(Some(pair), None, displacement, scale, None | Some(AddressMode.`64`), None)
+          if scale == 1 =>
+        (pair, Option.when(displacement != 0)(Value.Immediate(displacement.toLong)))
       case other => (base(other), None)
     }
     val to      = window(offset.fold(register(group))(binary(IntegerOperation.Add, register(group), _)))
