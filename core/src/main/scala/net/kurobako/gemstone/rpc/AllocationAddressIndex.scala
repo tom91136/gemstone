@@ -152,6 +152,57 @@ private class AllocationAddressIndex private (
     previous || (above < aliases.length && aliases(above).base.raw < address + size)
   }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  def resolveRounded(address: GuestAddress, size: Int >= 0, rounding: Long > 0): Entry | Null = {
+    val exact = resolve(address, size)
+    if (exact != null) exact
+    else if (address.raw < 0 || address.raw > Long.MaxValue - size || resolve(address, 1) != null) null
+    else {
+      val below = nearestBelow(address.raw)
+      if (below == null) null
+      else {
+        val end = below.base.raw + below.size.raw
+        if (end < below.base.raw || address.raw < end) null
+        else {
+          val rounded = roundedUp(end, rounding.raw)
+          val next    = nearestAbove(address.raw)
+          val limit   = if (java.lang.Long.compareUnsigned(next, rounded) < 0) next else rounded
+          if (address.raw + size <= limit) below else null
+        }
+      }
+    }
+  }
+
+  private def roundedUp(end: Long, rounding: Long): Long =
+    if (end > Long.MaxValue - (rounding - 1L)) Long.MaxValue else (end + rounding - 1L) / rounding * rounding
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def nearestBelow(address: Long): Entry | Null = {
+    val alias     = entryBelow(aliases, address)
+    val synthetic = entryBelow(this.synthetic, address)
+    if (alias == null) synthetic
+    else if (synthetic == null) alias
+    else if (java.lang.Long.compareUnsigned(synthetic.base.raw, alias.base.raw) > 0) synthetic
+    else alias
+  }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def entryBelow(entries: Entries, address: Long): Entry | Null = {
+    val at = upperBound(entries, address)
+    if (at == 0) null else entries(at - 1)
+  }
+
+  private def nearestAbove(address: Long): Long = {
+    val alias     = entryAbove(aliases, address)
+    val synthetic = entryAbove(this.synthetic, address)
+    if (java.lang.Long.compareUnsigned(alias, synthetic) <= 0) alias else synthetic
+  }
+
+  private def entryAbove(entries: Entries, address: Long): Long = {
+    val at = upperBound(entries, address)
+    if (at == entries.length) Long.MaxValue else entries(at).base.raw
+  }
+
   /** The span around `address` over which every lookup resolves to the same entry. */
   def run(address: Long): Run = computeRun(address)
 

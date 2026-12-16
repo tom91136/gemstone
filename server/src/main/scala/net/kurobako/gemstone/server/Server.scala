@@ -61,6 +61,12 @@ object Server {
           }
         schedule <- ConcurrencySchedule.fromEnvironment(values)
         checks   <- ConcurrencyChecks.fromEnvironment(values)
+        rounding <- configuration.lookup(values, env.AllocationRounding) match {
+          case None        => Right(None)
+          case Some(value) =>
+            configuration.positiveLong(value).map(Some(_))
+              .toRight(s"${env.AllocationRounding} must be a positive integer: $value")
+        }
       } yield Settings(
         limits = TaskControl.Limits(instructions),
         parallelism = workers.toIntExact,
@@ -69,7 +75,8 @@ object Server {
         record = record,
         tracePerformance = configuration.lookup(values, env.TraceList).exists(configuration.traceEnabled(_, "perf")),
         schedule = schedule,
-        checks = checks
+        checks = checks,
+        allocationRounding = rounding
       )
     }
 
@@ -91,7 +98,8 @@ object Server {
       tracePerformance: Boolean = false,
       bind: Bind = Bind.Tcp(),
       schedule: ConcurrencySchedule = ConcurrencySchedule.Fixed,
-      checks: ConcurrencyChecks = ConcurrencyChecks.Off
+      checks: ConcurrencyChecks = ConcurrencyChecks.Off,
+      allocationRounding: Option[Long > 0] = None
   )
 
   /** Explicit settings keep startup independent of the process environment. */
@@ -140,7 +148,8 @@ object Server {
             checks = settings.checks,
             ipc = exports,
             layout = layout,
-            memory = memory
+            memory = memory,
+            allocationRounding = settings.allocationRounding
           ),
         client => journal.foreach(_.clientClosed(client))
       ))

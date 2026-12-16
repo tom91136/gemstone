@@ -87,8 +87,12 @@ private object CompletionMemory {
   * client's host exchange.
   */
 @SuppressWarnings(Array("scalafix:DisableSyntax.null", "scalafix:DisableSyntax.var"))
-private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCoherence, record: Completion)
-    extends AddressSpace {
+private class CompletionMemory(
+    storage: CompletionMemory.Storage,
+    host: HostCoherence,
+    record: Completion,
+    rounding: Option[Long > 0] = None
+) extends AddressSpace {
   import CompletionMemory.*
 
   override def nvidiaWindows: Int = storage.index.nvidiaWindows
@@ -139,9 +143,19 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   }
 
   private def resolve(address: GuestAddress, size: Int >= 0): Entry | Null = {
-    val run = runOf(address, size)
-    if (run != null) run.entry else storage.index.resolve(address, size)
+    val run       = runOf(address, size)
+    val contained = if (run != null) run.entry else null
+    if (contained != null) contained
+    else {
+      val rounded = rounding.fold[Entry | Null](null)(storage.index.resolveRounded(address, size, _))
+      if (rounded != null) rounded else storage.index.resolve(address, size)
+    }
   }
+
+  private def inSlack(entry: Entry, address: GuestAddress, size: Int): Boolean =
+    !ByteRange.contains(entry.size, entry.offsetOf(address), size.toLong)
+
+  private def zeroes(size: Int >= 0): Vec[Byte] = Vec.fill(size)(0.toByte)
 
   private val deviceBit = 1 << record.device
 
@@ -168,9 +182,10 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   /** Run `device` when one device allocation backs the whole range, else `hostOwned` for host or unregistered bytes. */
   private inline def backed[E >: Fault, A](address: GuestAddress, size: Int >= 0)(
       inline device: (Entry, Long >= 0) => Either[E, A]
-  )(inline hostOwned: => Either[E, A]): Either[E, A] = {
+  )(inline hostOwned: => Either[E, A])(inline slack: => Either[E, A]): Either[E, A] = {
     val entry = resolve(address, size)
     if (entry != null && !permitted(entry)) Left(denied(entry))
+    else if (entry != null && inSlack(entry, address, size)) slack
     else if (entry != null && !entry.allocation.hostBacked) device(entry, entry.offsetOf(address))
     else if (entry != null || address.unwrap > 0) hostOwned
     else Left(Fault.Memory(s"address ${address.show} is not bound"))
@@ -218,7 +233,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
       if (deviceOwned) ()
       else if (entry != null) {
         if (!permitted(entry)) staged = Left(denied(entry))
-        else if (size > 0) add(address.raw, size)
+        else if (!inSlack(entry, address, size) && size > 0) add(address.raw, size)
       } else {
         val parts = segments(address, size)
         var part  = 0
@@ -227,7 +242,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
           staged = backed(begin, length)((_, _) => Ready) {
             add(begin.raw, length)
             Ready
-          }
+          }(Ready)
           part += 1
         }
       }
@@ -298,7 +313,9 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     val parts = segments(stamped.address, stamped.size)
     if (parts.size == 1) {
       val (begin, length) = parts.head
-      backed(begin, length)(storage.read(_, _, length))(host.read(record, StampedRead(begin, length, stamped.since)))
+      backed(begin, length)(storage.read(_, _, length))(host.read(record, StampedRead(begin, length, stamped.since)))(
+        Right(zeroes(length))
+      )
     } else {
       val bytes = Vec.newBuilder[Byte]
       parts.foldLeft[AddressSpace.ReadResult[Unit]](Right(())) { case (result, (begin, length)) =>
@@ -306,7 +323,9 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
           backed(
             begin,
             length
-          )(storage.read(_, _, length))(host.read(record, StampedRead(begin, length, stamped.since)))
+          )(storage.read(_, _, length))(host.read(record, StampedRead(begin, length, stamped.since)))(
+            Right(zeroes(length))
+          )
             .map { chunk =>
               val _ = bytes ++= chunk
             }
@@ -321,7 +340,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
         result.flatMap { _ =>
           val start = (begin.raw - address.raw).toInt
           val part  = bytes.slice(start, start + length)
-          backed(begin, length)(storage.write(_, _, part, record))(host.write(record, begin, part))
+          backed(begin, length)(storage.write(_, _, part, record))(host.write(record, begin, part))(Ready)
         }
     }
 
@@ -418,7 +437,8 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     stored.flatMap { _ =>
       val selected = Vec.from(writes.flatMap { (address, _, size) =>
         segments(address, size.widen[Int >= 0]).collect {
-          case (begin, length) if backed(begin, length)((_, _) => Right(false))(Right(true)).getOrElse(false) =>
+          case (begin, length)
+              if backed(begin, length)((_, _) => Right(false))(Right(true))(Right(false)).getOrElse(false) =>
             HostMemoryRange(begin, length)
         }
       })
@@ -464,7 +484,11 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
       : AddressSpace.ReadResult[Vec[Byte]] = readSegments(StampedRead(address, size, since))
 
   override def read(address: GuestAddress, size: Int >= 0): Either[Fault, Vec[Byte]] =
-    backed(address, size)(storage.read(_, _, size))(awaitRead(since => readSegments(StampedRead(address, size, since))))
+    backed(address, size)(storage.read(_, _, size))(awaitRead(since =>
+      readSegments(StampedRead(address, size, since))
+    ))(
+      Right(zeroes(size))
+    )
 
   override def readValue(address: GuestAddress, size: Int in 1 ~ 8): Either[Fault, Long] =
     AddressSpace.scalar(readValueInto(address, size, _))
@@ -472,6 +496,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   override def readValueInto(address: GuestAddress, size: Int in 1 ~ 8, into: LongRef): Fault | Null = {
     val entry = resolve(address, size.widen[Int >= 0])
     if (entry != null && !permitted(entry)) denied(entry)
+    else if (entry != null && inSlack(entry, address, size)) { into.elem = 0L; null }
     else if (entry != null && !entry.allocation.hostBacked)
       storage.readValueInto(entry, entry.offsetOf(address), size, into)
     else if (entry == null && address.raw <= 0) Fault.Memory(s"address ${address.show} is not bound")
@@ -495,11 +520,12 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   }
 
   override def write(address: GuestAddress, bytes: Vec[Byte]): Either[Fault, Unit] =
-    backed(address, bytes.nonNegativeSize)(storage.write(_, _, bytes, record))(writeSegments(address, bytes))
+    backed(address, bytes.nonNegativeSize)(storage.write(_, _, bytes, record))(writeSegments(address, bytes))(Ready)
 
   override def writeValue(address: GuestAddress, value: Long, size: Int in 1 ~ 8): Either[Fault, Unit] = {
     val entry = resolve(address, size.widen[Int >= 0])
     if (entry != null && !permitted(entry)) Left(denied(entry))
+    else if (entry != null && inSlack(entry, address, size)) Ready
     else if (entry != null && !entry.allocation.hostBacked)
       storage.writeValue(entry, entry.offsetOf(address), value, size, record)
     else if (entry != null)
@@ -507,12 +533,13 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     else
       backed(address, size.widen[Int >= 0])(storage.writeValue(_, _, value, size, record))(
         writeSegments(address, LittleEndian.toVec(value, size.widen[Int in 0 ~ 8]))
-      )
+      )(Ready)
   }
 
   override def readCoherentValueInto(address: GuestAddress, size: Int in 1 ~ 8, into: LongRef): Fault | Null = {
     val entry = resolve(address, size.widen[Int >= 0])
     if (entry != null && !permitted(entry)) denied(entry)
+    else if (entry != null && inSlack(entry, address, size)) { into.elem = 0L; null }
     else if (entry != null && !entry.allocation.hostBacked)
       acquired(storage.readValueInto(entry, entry.offsetOf(address), size, into))
     else AddressSpace.store(into, atomicModifyValue(address, size)(identity))
@@ -523,7 +550,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
   ): Either[Fault, Long] =
     backed(address, size.widen[Int >= 0])((entry, start) =>
       deviceAtomic(storage.atomicModifyValue(entry, start, size, record)(update))
-    )(hostOwned)
+    )(hostOwned)(Right(0L))
 
   override def atomicModifyValue(address: GuestAddress, size: Int in 1 ~ 8)(update: Long => Long): Either[Fault, Long] =
     atomicModify(address, size, update)(host.atomic(record, address, size)(update))

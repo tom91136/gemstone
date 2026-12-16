@@ -42,6 +42,7 @@ object GenerateEnvironment {
   lazy val gemstone: Vector[Entry] = parse(
     "GEMSTONE",
     Vector(
+      "GEMSTONE_ALLOCATION_ROUNDING"             -> "",
       "GEMSTONE_BITWUZLA_EXE"                    -> "",
       "GEMSTONE_CHECKS"                          -> "",
       "GEMSTONE_CONTAINER_EXE"                   -> "",

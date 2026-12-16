@@ -185,7 +185,8 @@ class ExecutionSession(
     allocationWindows: Option[Int > 0] = None,
     programWindows: Option[Int > 0] = None,
     layout: AddressLayout.ReservedLayout,
-    memory: MemoryBudget = MemoryBudget.Unlimited
+    memory: MemoryBudget = MemoryBudget.Unlimited,
+    allocationRounding: Option[Long > 0] = None
 ) extends AutoCloseable {
   import ExecutionSession.*
 
@@ -786,7 +787,7 @@ class ExecutionSession(
               programLifecycleLock.readLock().withLock {
                 val executed = completion.execute(
                   TaskContext(
-                    CompletionMemory(Storage, host, completion),
+                    CompletionMemory(Storage, host, completion, allocationRounding),
                     completion.control,
                     handleEvent(id, _),
                     programs,

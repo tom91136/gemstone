@@ -1257,7 +1257,7 @@ lazy val conformance = project.in(file("conformance"))
         val conformance = baseDirectory.value.toPath
         ArgumentParsers.arguments(
           conformanceOptions(conformance, "--profile", "--workload"),
-          Seq("--prebuilt", "--dry-run"),
+          Seq("--prebuilt", "--dry-run", "--allocation-rounding"),
           "all" +: ArgumentParsers.prefixes(conformanceExecutionRoutes(conformance, conformanceBuildProfile.value))
         )
       }.parsed

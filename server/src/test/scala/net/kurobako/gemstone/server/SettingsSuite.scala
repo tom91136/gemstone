@@ -24,6 +24,17 @@ class SettingsSuite extends Suite {
       Right(1)
     )
   }
+  test("allocation rounding is unset by default and takes a positive byte count") {
+    val key = environment.AllocationRounding
+    assertEquals(Server.Settings.fromEnvironment(Map.empty).map(_.allocationRounding), Right(None))
+    assertEquals(
+      Server.Settings.fromEnvironment(Map(key -> "2097152")).map(_.allocationRounding.map(_.raw)),
+      Right(Some(2097152L))
+    )
+    for (value <- List("0", "-1", "+1", " 1", "1 ", "invalid", "18446744073709551616"))
+      assert(Server.Settings.fromEnvironment(Map(key -> value)).isLeft, value)
+  }
+
   test("RPC timeout uses seconds and rejects values that overflow milliseconds") {
     val key = environment.RpcTimeoutSeconds
     assertEquals(Server.Settings.fromEnvironment(Map(key -> "7")).map(_.requestTimeoutMillis.raw), Right(7000))

@@ -69,6 +69,26 @@ class AllocationAddressIndexSuite extends Suite {
     } assertEquals(find(index, address, size), scan(allocations, address, size), s"$address / $size")
   }
 
+  test("rounded lookups serve slack up to the next allocation or the rounding, never live bytes") {
+    val first  = AllocationId(1) -> stored(0x1000L, 16, aliased = true)
+    val second = AllocationId(2) -> stored(0x1800L, 16, aliased = false)
+    val index  = indexed(Map(first, second))
+    def rounded(address: Long, size: Int, rounding: Long = 4096L): Option[(AllocationId, Long >= 0)] =
+      Option(index.resolveRounded(GuestAddress(address), size.unsafe[Int >= 0], rounding.unsafe[Long > 0]))
+        .map(entry => entry.id -> entry.offsetOf(GuestAddress(address)))
+    assertEquals(rounded(0x1000L, 2).map(_._1), Some(AllocationId(1)))
+    assertEquals(rounded(0x1800L, 2).map(_._1), Some(AllocationId(2)))
+    assertEquals(rounded(0x1010L, 2), Some(AllocationId(1) -> 0x10L.unsafe[Long >= 0]))
+    assertEquals(rounded(0x17feL, 2), Some(AllocationId(1) -> 0x7feL.unsafe[Long >= 0]))
+    assert(rounded(0x17ffL, 2).isEmpty)
+    assert(rounded(0x17feL, 4).isEmpty)
+    assertEquals(rounded(0x1810L, 2), Some(AllocationId(2) -> 0x10L.unsafe[Long >= 0]))
+    assert(rounded(0x2000L, 2).isEmpty)
+    assert(rounded(0x1000L, 32).isEmpty)
+    assert(rounded(Long.MaxValue, 2).isEmpty)
+    assert(rounded(-64L, 2).isEmpty)
+  }
+
   test("window mask follows allocations into and out of the apertures") {
     val low   = AllocationId(1) -> stored(0x1000L, 64, aliased = true)
     val high  = AllocationId(2) -> stored(AddressLayout.AllocationBase, 64, aliased = false)

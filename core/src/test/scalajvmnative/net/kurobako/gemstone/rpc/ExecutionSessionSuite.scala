@@ -728,6 +728,65 @@ class ExecutionSessionSuite extends Suite {
     }
   }
 
+  private val neighbourBytes: Vec[Byte] = Vec.from((0 until 16).map(index => (0x40 + index).toByte))
+
+  private def roundedProbe[A](rounding: Option[Long > 0], neighbourAt: Long = 0x2000L)(
+      access: AddressSpace => Either[Fault, A]
+  ): (Either[ExecutionFailure, Unit], Either[Fault, A]) = {
+    val outcome = AtomicReference[Either[Fault, A]](Left(Fault.Cancelled))
+    val backend = new TestBackend((_, memory, _) => {
+      val result = access(memory)
+      outcome.set(result)
+      result.map(_ => ())
+    })
+    Using.resource(ExecutionSession(List(backend), allocationRounding = rounding, layout = AddressLayout.Host)) {
+      service =>
+        val device = service.registerAllocation(16).toOption.get
+        assertEquals(service.registerAllocationAddress(device, GuestAddress(0x1000L), hostBacked = true), Right(()))
+        val neighbour = service.registerAllocation(16).toOption.get
+        assertEquals(service.registerAllocationAddress(neighbour, GuestAddress(neighbourAt)), Right(()))
+        assertEquals(service.write(neighbour, 0L, neighbourBytes), Right(()))
+        val program    = service.load(encoding, Vec[Byte](1)).toOption.get
+        val completion = service.launch(program, task("probe", KernelTask.Argument.Memory(device, 0L))).toOption.get
+        val settled    = service.awaitCompletion(completion)
+        assertEquals(service.releaseCompletion(completion), Right(()))
+        (settled, outcome.get())
+    }
+  }
+
+  test("an access past a device allocation faults unless allocation rounding is enabled") {
+    val overrun = 12288L
+    val strict  = roundedProbe(None)(memory => memory.write(GuestAddress(0x1000L + overrun), Vec[Byte](1, 2)))
+    assert(strict._1.isLeft, strict)
+    assert(strict._2.isLeft, strict)
+    val rounded    = (2L << 20).unsafe[Long > 0]
+    val compatible = roundedProbe(Some(rounded)) { memory =>
+      for {
+        _        <- memory.write(GuestAddress(0x1000L + overrun), Vec[Byte](1, 2))
+        read     <- memory.read(GuestAddress(0x1000L + overrun), 2)
+        previous <- memory.atomicModifyValue(GuestAddress(0x1000L + overrun), 2)(_ + 1)
+      } yield (read, previous)
+    }
+    assertEquals(compatible._1, Right(()))
+    assertEquals(compatible._2, Right((Vec[Byte](0, 0), 0L)))
+  }
+
+  test("rounded slack is zero-filled and never returns another allocation's bytes") {
+    val rounded  = (2L << 20).unsafe[Long > 0]
+    val crossing = roundedProbe(Some(rounded), neighbourAt = 0x3000L) { memory =>
+      for {
+        _    <- memory.write(GuestAddress(0x2ff8L), Vec.fill(8)(0x7e.toByte))
+        read <- memory.read(GuestAddress(0x2ff8L), 16)
+        end  <- memory.read(GuestAddress(0x3000L), 16)
+        far  <- memory.read(GuestAddress(0x10000L), 4)
+      } yield (read, end, far)
+    }
+    assertEquals(crossing._1, Right(()))
+    assertEquals(crossing._2.map(_._1), Right(Vec.fill(8)(0.toByte) ++ neighbourBytes.take(8)))
+    assertEquals(crossing._2.map(_._2), Right(neighbourBytes))
+    assertEquals(crossing._2.map(_._3), Right(Vec.fill(4)(0.toByte)))
+  }
+
   test("image specialization delegates to the configured specializer and fails without one") {
     val unavailable = Left(ExecutionFailure.InvalidRequest("image specialization is unavailable"))
     Using.resource(ExecutionSession(List.empty, layout = AddressLayout.Host)) { service =>

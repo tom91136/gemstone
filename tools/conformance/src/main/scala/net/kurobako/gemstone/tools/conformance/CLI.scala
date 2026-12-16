@@ -42,13 +42,15 @@ object CLI {
       dryRun: Boolean,
       seeds: Vector[String],
       checks: Option[String],
+      allocationRounding: Boolean,
       selectors: Vector[String]
   )
 
-  private val MainClass          = "net.kurobako.gemstone.server.CLI"
-  private val MaxInstructions    = "3300000000000"
-  private val RetainedRecordings = 5
-  private val UnsafeAccess       = "--sun-misc-unsafe-memory-access=allow"
+  private val MainClass              = "net.kurobako.gemstone.server.CLI"
+  private val MaxInstructions        = "3300000000000"
+  private val RetainedRecordings     = 5
+  private val UnsafeAccess           = "--sun-misc-unsafe-memory-access=allow"
+  private val HardwareMappingGranule = (2L << 20).toString
 
   private[conformance] val CaseMegabytes        = 3584L
   private[conformance] val ServerHeapMegabytes  = 5120L
@@ -131,8 +133,9 @@ object CLI {
       "Concurrency schedule for a seeded run; repeat for each schedule"
     ).orEmpty.map(_.toVector),
     Opts.option[String]("checks", "Concurrency checks for seeded runs; 'off' leaves them unset").orNone,
+    Opts.flag("allocation-rounding", "Serve device allocation slack up to the hardware mapping granule").orFalse,
     Opts.arguments[String]("selector").orEmpty.map(_.toVector)
-  ).mapN(Emulation(_, _, _, _, _, _, _, _, _, _))
+  ).mapN(Emulation(_, _, _, _, _, _, _, _, _, _, _))
 
   private val command = Command("conformance", "Run the GPU conformance suite") {
     Opts.subcommand("run", "Run artifacts directly on host devices") {
@@ -374,8 +377,9 @@ object CLI {
     val reserved      = reservedMegabytes(resident)
     val heapMegabytes = effectiveHeapMegabytes(jobs, memory, reserved, emulation.server.javaOptions)
     val heap          = s"-Xmx${heapMegabytes}m"
-    val settings      = emulationSettings(jobs, processors, memory, heapMegabytes, reserved) +
-      (environment.NativeDir -> s"${emulation.server.native.toAbsolutePath}")
+    val settings      = emulationSettings(jobs, processors, memory, heapMegabytes, reserved) ++
+      Map(environment.NativeDir -> s"${emulation.server.native.toAbsolutePath}") ++
+      (if (emulation.allocationRounding) Map(environment.AllocationRounding -> HardwareMappingGranule) else Map.empty)
     def execute(settings: Map[String, String], output: Path): Int = {
       val suite = emulation.suite.copy(output = output)
       // a Unix socket path is limited to 107 bytes, which a deep checkout would exceed

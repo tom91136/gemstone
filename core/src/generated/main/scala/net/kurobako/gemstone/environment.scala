@@ -4,6 +4,7 @@ package net.kurobako.gemstone
 import net.kurobako.gemstone.constraint.*
 
 object environment {
+  val AllocationRounding: String = "GEMSTONE_ALLOCATION_ROUNDING"
   val BitwuzlaExe: String = "GEMSTONE_BITWUZLA_EXE"
   val Checks: String = "GEMSTONE_CHECKS"
   val ContainerExe: String = "GEMSTONE_CONTAINER_EXE"

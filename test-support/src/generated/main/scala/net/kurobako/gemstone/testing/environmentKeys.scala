@@ -2,6 +2,7 @@
 package net.kurobako.gemstone.testing
 
 private object environmentKeys {
+  val AllocationRounding: String = "GEMSTONE_ALLOCATION_ROUNDING"
   val BitwuzlaExe: String = "GEMSTONE_BITWUZLA_EXE"
   val Checks: String = "GEMSTONE_CHECKS"
   val ContainerExe: String = "GEMSTONE_CONTAINER_EXE"

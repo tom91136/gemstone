@@ -4,6 +4,7 @@
 #include <cstdint>
 
 namespace gemstone::environment {
+inline constexpr char AllocationRounding[] = "GEMSTONE_ALLOCATION_ROUNDING";
 inline constexpr char BitwuzlaExe[] = "GEMSTONE_BITWUZLA_EXE";
 inline constexpr char Checks[] = "GEMSTONE_CHECKS";
 inline constexpr char ContainerExe[] = "GEMSTONE_CONTAINER_EXE";
