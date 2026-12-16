@@ -1723,9 +1723,9 @@ class RuleCoverageSuite extends Suite {
     "OpTypeVectorIdEXT" ->
       Witness(cvecHead, "OpTypeCooperativeVectorNV", Vector("%cvec2", "%float", "%one"), ""),
     "OpCooperativeVectorLoadNV" ->
-      Witness(cvecHead, "OpCooperativeVectorLoadNV", Vector("%cvec", "%r", "%parrVar", "%one"), functionTail),
+      Witness(cvecHead, "OpCooperativeVectorLoadNV", Vector("%cvec", "%r", "%parrVar", "%one", "None"), functionTail),
     "OpCooperativeVectorStoreNV" ->
-      Witness(cvecHead, "OpCooperativeVectorStoreNV", Vector("%parrVar", "%one", "%cvecVal"), functionTail),
+      Witness(cvecHead, "OpCooperativeVectorStoreNV", Vector("%parrVar", "%one", "%cvecVal", "None"), functionTail),
     "OpCooperativeVectorMatrixMulAddNV" ->
       Witness(
         cvecHead,
@@ -1759,7 +1759,7 @@ class RuleCoverageSuite extends Suite {
       Witness(
         cvecHead,
         "OpCooperativeVectorOuterProductAccumulateNV",
-        Vector("%parrVar", "%one", "%cvecVal", "%cvecVal", "%one", "%one"),
+        Vector("%parrVar", "%one", "%cvecVal", "%cvecVal", "%one", "%one", "%one"),
         functionTail
       ),
     "OpCooperativeVectorReduceSumAccumulateNV" ->
@@ -3583,6 +3583,59 @@ class RuleCoverageSuite extends Suite {
       "OpCooperativeVectorReduceSumAccumulateNV",
       Vector(2 -> "%one"),
       Vector("OpCooperativeVectorReduceSumAccumulateNV.V")
+    ),
+    Case("OpCooperativeVectorLoadNV", Vector(3 -> "%fval"), Vector("OpCooperativeVectorLoadNV.Offset")),
+    Case(
+      "OpCooperativeVectorLoadNV",
+      Vector(4 -> "MakePointerAvailable|NonPrivatePointer %scope"),
+      Vector("OpCooperativeVectorLoadNV.MemoryAccess")
+    ),
+    Case("OpCooperativeVectorStoreNV", Vector(1 -> "%fval"), Vector("OpCooperativeVectorStoreNV.Offset")),
+    Case(
+      "OpCooperativeVectorStoreNV",
+      Vector(3 -> "MakePointerVisible|NonPrivatePointer %scope"),
+      Vector("OpCooperativeVectorStoreNV.MemoryAccess")
+    )
+  ) ++ operandCases(
+    "OpCooperativeVectorMatrixMulAddNV",
+    Vector(
+      (3, "%fval", "InputInterpretation"),
+      (5, "%fval", "MatrixOffset"),
+      (6, "%fval", "MatrixInterpretation"),
+      (7, "%one", "Bias"),
+      (8, "%fval", "BiasOffset"),
+      (9, "%fval", "BiasInterpretation"),
+      (10, "%fval", "M"),
+      (11, "%fval", "K"),
+      (12, "%fval", "MemoryLayout"),
+      (13, "%one", "Transpose")
+    )
+  ) ++ operandCases(
+    "OpCooperativeVectorMatrixMulNV",
+    Vector(
+      (3, "%fval", "InputInterpretation"),
+      (4, "%one", "Matrix"),
+      (5, "%fval", "MatrixOffset"),
+      (6, "%fval", "MatrixInterpretation"),
+      (7, "%fval", "M"),
+      (8, "%fval", "K"),
+      (9, "%fval", "MemoryLayout"),
+      (10, "%one", "Transpose")
+    )
+  ) ++ operandCases(
+    "OpCooperativeVectorOuterProductAccumulateNV",
+    Vector(
+      (0, "%one", "Pointer"),
+      (1, "%fval", "Offset"),
+      (4, "%fval", "MemoryLayout"),
+      (5, "%fval", "MatrixInterpretation"),
+      (6, "%fval", "MatrixStride")
+    )
+  ) ++ operandCases(
+    "OpCooperativeVectorReduceSumAccumulateNV",
+    Vector(
+      (0, "%one", "Pointer"),
+      (1, "%fval", "Offset")
     )
   )
 

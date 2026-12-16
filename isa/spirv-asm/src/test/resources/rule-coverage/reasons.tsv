@@ -50,7 +50,8 @@ extension:SPV_NV_bindless_texture	*	operand type rules are not transcribed yet
 extension:SPV_NV_cluster_acceleration_structure	*	the VM does not execute this extension's instructions
 extension:SPV_NV_cooperative_matrix2	CooperativeMatrixReduce	SPV_NV_cooperative_matrix2 rev 2, OpCooperativeMatrixReduceNV: "It is invalid to combine 2x2 with Row or Column. Row and Column can be used together." - the mask's enumerants are not in codegen's mask table, so no predicate names its bits
 extension:SPV_NV_cooperative_matrix2	IdRef	SPV_NV_cooperative_matrix2 rev 2, OpCooperativeMatrixLoadTensorNV and OpCooperativeMatrixStoreTensorNV: "The <id> of a tensor view is specified in a subsequent operand." - the engine has no predicate for the tensor view or decode function that a Tensor Addressing Operands parameter names
-extension:SPV_NV_cooperative_vector	*	operand type rules are not transcribed yet
+extension:SPV_NV_cooperative_vector	IdRef	SPV_NV_cooperative_vector rev 2, OpCooperativeVectorMatrixMulNV and OpCooperativeVectorMatrixMulAddNV: "If the MemoryLayout is RowMajorNV or ColumnMajorNV, then MatrixStride is the number of bytes to add to the pointer to go from one row or column to the next. For optimal layouts, MatrixStride is ignored unless otherwise specified." - these instructions state no type rule for MatrixStride
+extension:SPV_NV_cooperative_vector	CooperativeMatrixOperands	SPV_NV_cooperative_vector rev 2, OpCooperativeVectorMatrixMulNV and OpCooperativeVectorMatrixMulAddNV: "Cooperative Matrix Operands is an optional Cooperative Matrix Operand literal." - no predicate relates a mask bit to the types of the matrix operands
 extension:SPV_NV_displacement_micromap	*	the VM does not execute this extension's instructions
 extension:SPV_NV_linear_swept_spheres	*	the VM does not execute this extension's instructions
 extension:SPV_NV_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models

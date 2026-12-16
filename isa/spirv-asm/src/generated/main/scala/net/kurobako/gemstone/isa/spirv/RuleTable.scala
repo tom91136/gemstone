@@ -31,21 +31,21 @@ object RuleTable {
     extMaskedGatherScatter ++ extUniformGroupInstructions_0 ++ extUniformGroupInstructions_1 ++ extIntelSubgroups_0 ++
     extIntelSubgroups_1 ++ extIntelSubgroupBufferPrefetch ++ extCooperativeMatrix_0 ++ extCooperativeMatrix_1 ++
     extCooperativeMatrixNV_0 ++ extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++ extCooperativeMatrix2_1 ++
-    extCooperativeVector ++ extTensorARM ++ extMediaBlockIO ++ extFma ++ extArithmeticFence ++ extPoisonFreeze ++
-    extTensorFloat32 ++ extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++
-    extSubgroupMMA ++ extMemoryAccessAliasing ++ extLongComposites ++ extVariableLengthArray ++ ext2DBlockIO_0 ++
-    ext2DBlockIO_1 ++ ext2DBlockIO_2 ++ ext2DBlockIO_3 ++ extPredicatedIO ++ extBindlessImages ++ extFunctionPointers ++
-    extFunctionVariants ++ extRawAccessChains ++ extQcomCooperativeMatrix ++ l2Composite ++ l2Memory ++ l2AccessChain ++
-    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
-    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
-    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
-    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
-    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
-    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
-    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
-    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
-    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
-    extendedOpenCL_20
+    extCooperativeVector_0 ++ extCooperativeVector_1 ++ extCooperativeVector_2 ++ extTensorARM ++ extMediaBlockIO ++
+    extFma ++ extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++ extensionUnique_0 ++ extensionUnique_1 ++
+    extensionUnique_2 ++ extensionUnique_3 ++ extSubgroupMMA ++ extMemoryAccessAliasing ++ extLongComposites ++
+    extVariableLengthArray ++ ext2DBlockIO_0 ++ ext2DBlockIO_1 ++ ext2DBlockIO_2 ++ ext2DBlockIO_3 ++ extPredicatedIO ++
+    extBindlessImages ++ extFunctionPointers ++ extFunctionVariants ++ extRawAccessChains ++ extQcomCooperativeMatrix ++
+    extTensorAddressing_0 ++ extTensorAddressing_1 ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++
+    l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++
+    l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++
+    extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++
+    extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++
+    extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++
+    extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++
+    extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++
+    extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++
+    extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -10040,7 +10040,7 @@ object RuleTable {
     )
   )
 
-  private def extCooperativeVector: Vec[Rule] = Vec(
+  private def extCooperativeVector_0: Vec[Rule] = Vec(
     Rule(
       "OpTypeVectorIdEXT.ComponentType",
       Rule.Target.Operand("OpTypeVectorIdEXT", 1, "Component Type", OperandQuantifier.One),
@@ -10138,6 +10138,220 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeVectorIdEXT"))),
       Environments.All,
       "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorReduceSumAccumulateNV: \"V must have a cooperative vector type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorLoadNV.Offset",
+      Rule.Target.Operand("OpCooperativeVectorLoadNV", 3, "Offset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.8 Memory Instructions, OpCooperativeVectorLoadNV: \"Offset must be a 32-bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorLoadNV.MemoryAccess",
+      Rule.Target.Operand("OpCooperativeVectorLoadNV", 4, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerAvailable),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.26 Memory Operands: \"Not valid with OpLoad or OpCooperativeVectorLoadNV\""
+    )
+  )
+
+  private def extCooperativeVector_1: Vec[Rule] = Vec(
+    Rule(
+      "OpCooperativeVectorStoreNV.Offset",
+      Rule.Target.Operand("OpCooperativeVectorStoreNV", 1, "Offset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.42.8 Memory Instructions, OpCooperativeVectorStoreNV: \"Offset must be a 32-bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorStoreNV.MemoryAccess",
+      Rule.Target.Operand("OpCooperativeVectorStoreNV", 3, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerVisible),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section 3.26 Memory Operands: \"Not valid with OpStore or OpCooperativeVectorStoreNV\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.InputInterpretation",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 3, "InputInterpretation", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.MatrixInterpretation",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 6, "MatrixInterpretation", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.M",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 10, "M", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.K",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 11, "K", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.MemoryLayout",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 12, "MemoryLayout", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"It must come from a 32-bit integer constant instruction\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.Transpose",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 13, "Transpose", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Transpose must have a scalar boolean type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.InputInterpretation",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 3, "InputInterpretation", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.MatrixInterpretation",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 6, "MatrixInterpretation", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.M",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 7, "M", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.K",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 8, "K", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.MemoryLayout",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 9, "MemoryLayout", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"It must come from a 32-bit integer constant instruction\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.Transpose",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 10, "Transpose", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Transpose must have a scalar boolean type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.MatrixOffset",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 5, "MatrixOffset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"MatrixOffset must be a 32 bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.Bias",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 7, "Bias", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L, 12L, 5349L), Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Its type must be an OpTypePointer whose Type operand is an array type with a scalar Element Type.\""
+    )
+  )
+
+  private def extCooperativeVector_2: Vec[Rule] = Vec(
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.BiasOffset",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 8, "BiasOffset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"BiasOffset must be a 32 bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.BiasInterpretation",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulAddNV", 9, "BiasInterpretation", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"InputInterpretation, MatrixInterpretation, BiasInterpretation, M, and K must be 32-bit integers.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.Matrix",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 4, "Matrix", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L, 12L, 5349L), Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"Its type must be an OpTypePointer whose Type operand is an array type with a scalar Element Type.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.MatrixOffset",
+      Rule.Target.Operand("OpCooperativeVectorMatrixMulNV", 5, "MatrixOffset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"MatrixOffset must be a 32 bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorOuterProductAccumulateNV.Pointer",
+      Rule.Target.Operand("OpCooperativeVectorOuterProductAccumulateNV", 0, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L, 4L, 12L, 5349L), Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorOuterProductAccumulateNV: \"Its type must be an OpTypePointer whose Type is an array type with a scalar of vector Element Type. The storage class of Pointer must be Workgroup, CrossWorkgroup, StorageBuffer or PhysicalStorageBuffer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorOuterProductAccumulateNV.Offset",
+      Rule.Target.Operand("OpCooperativeVectorOuterProductAccumulateNV", 1, "Offset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorOuterProductAccumulateNV: \"must be a 32 bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorOuterProductAccumulateNV.MemoryLayout",
+      Rule.Target.Operand("OpCooperativeVectorOuterProductAccumulateNV", 4, "MemoryLayout", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorOuterProductAccumulateNV: \"It must come from a 32-bit integer constant instruction\""
+    ),
+    Rule(
+      "OpCooperativeVectorOuterProductAccumulateNV.MatrixInterpretation",
+      Rule.Target.Operand(
+        "OpCooperativeVectorOuterProductAccumulateNV",
+        5,
+        "MatrixInterpretation",
+        OperandQuantifier.One
+      ),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorOuterProductAccumulateNV: \"MatrixInterpretation controls the type used for accumulation and must be a 32 bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorOuterProductAccumulateNV.MatrixStride",
+      Rule.Target.Operand("OpCooperativeVectorOuterProductAccumulateNV", 6, "MatrixStride", OperandQuantifier.Optional),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorOuterProductAccumulateNV: \"It must be a scalar 32 bit integer and its exact semantics depend on MemoryLayout.\""
+    ),
+    Rule(
+      "OpCooperativeVectorReduceSumAccumulateNV.Pointer",
+      Rule.Target.Operand("OpCooperativeVectorReduceSumAccumulateNV", 0, "Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L, 4L, 12L, 5349L), Vec(TypeClass.Composite)),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorReduceSumAccumulateNV: \"Its type must be an OpTypePointer whose Type operand is an array type whose Element Type is a scalar or vector type. The storage class of Pointer must be Workgroup, CrossWorkgroup, StorageBuffer or PhysicalStorageBuffer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorReduceSumAccumulateNV.Offset",
+      Rule.Target.Operand("OpCooperativeVectorReduceSumAccumulateNV", 1, "Offset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorReduceSumAccumulateNV: \"must be a 32 bit integer.\""
     )
   )
 
@@ -11478,6 +11692,195 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), 1L),
       Environments.All,
       "SPV_QCOM_cooperative_matrix_conversion rev 1: \"Start Index is a signed 32-bit OpTypeInt value.\""
+    )
+  )
+
+  private def extTensorAddressing_0: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeTensorLayoutNV.Dim",
+      Rule.Target.Operand("OpTypeTensorLayoutNV", 1, "Dim", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+        Predicate.ConstantValueIn(Vec(1L, 2L, 3L, 4L, 5L))
+      )),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"Dim is the number of dimensions in the tensor layout, and must be a constant instruction with scalar 32-bit integer type. The value must be greater than zero and less than or equal to 5.\""
+    ),
+    Rule(
+      "OpTypeTensorLayoutNV.ClampMode",
+      Rule.Target.Operand("OpTypeTensorLayoutNV", 2, "ClampMode", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"ClampMode is a Tensor Clamp Mode which controls how out of bounds coordinates are treated, and must be a constant instruction with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTypeTensorViewNV.Dim",
+      Rule.Target.Operand("OpTypeTensorViewNV", 1, "Dim", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+        Predicate.ConstantValueIn(Vec(1L, 2L, 3L, 4L, 5L))
+      )),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"Dim is the number of dimensions in the tensor view, and must be a constant instruction with scalar 32-bit integer type. The value must be greater than zero and less than or equal to 5.\""
+    ),
+    Rule(
+      "OpTypeTensorViewNV.HasDimensions",
+      Rule.Target.Operand("OpTypeTensorViewNV", 2, "HasDimensions", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.Declares(Vec(
+          "OpConstantTrue",
+          "OpConstantFalse",
+          "OpConstant",
+          "OpSpecConstantTrue",
+          "OpSpecConstantFalse"
+        )),
+        Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L)
+      )),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"It must be a constant instruction with scalar boolean type.\""
+    ),
+    Rule(
+      "OpTypeTensorViewNV.p",
+      Rule.Target.Operand("OpTypeTensorViewNV", 3, "p", OperandQuantifier.Repeated),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"They each must be a constant instruction with scalar 32-bit integer type\""
+    ),
+    Rule(
+      "OpTensorLayoutSetBlockSizeNV.TensorLayout",
+      Rule.Target.Operand("OpTensorLayoutSetBlockSizeNV", 2, "TensorLayout", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorLayout must be Result Type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSetBlockSizeNV.BlockSize",
+      Rule.Target.Operand("OpTensorLayoutSetBlockSizeNV", 3, "BlockSize", OperandQuantifier.Repeated),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The BlockSize operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSetDimensionNV.TensorLayout",
+      Rule.Target.Operand("OpTensorLayoutSetDimensionNV", 2, "TensorLayout", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorLayout must be Result Type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSetDimensionNV.Dim",
+      Rule.Target.Operand("OpTensorLayoutSetDimensionNV", 3, "Dim", OperandQuantifier.Repeated),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Dim operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSetStrideNV.TensorLayout",
+      Rule.Target.Operand("OpTensorLayoutSetStrideNV", 2, "TensorLayout", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorLayout must be Result Type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSetStrideNV.Stride",
+      Rule.Target.Operand("OpTensorLayoutSetStrideNV", 3, "Stride", OperandQuantifier.Repeated),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Stride operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSliceNV.TensorLayout",
+      Rule.Target.Operand("OpTensorLayoutSliceNV", 2, "TensorLayout", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorLayout must be Result Type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSliceNV.Operands",
+      Rule.Target.Operand("OpTensorLayoutSliceNV", 3, "Operands", OperandQuantifier.Repeated),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Offset and Span operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSetClampValueNV.TensorLayout",
+      Rule.Target.Operand("OpTensorLayoutSetClampValueNV", 2, "TensorLayout", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorLayout must be Result Type.\""
+    ),
+    Rule(
+      "OpTensorLayoutSetClampValueNV.Value",
+      Rule.Target.Operand("OpTensorLayoutSetClampValueNV", 3, "Value", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"Value must be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorViewSetDimensionNV.TensorView",
+      Rule.Target.Operand("OpTensorViewSetDimensionNV", 2, "TensorView", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorView must be Result Type.\""
+    )
+  )
+
+  private def extTensorAddressing_1: Vec[Rule] = Vec(
+    Rule(
+      "OpTensorViewSetDimensionNV.Dim",
+      Rule.Target.Operand("OpTensorViewSetDimensionNV", 3, "Dim", OperandQuantifier.Repeated),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Dim operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorViewSetStrideNV.TensorView",
+      Rule.Target.Operand("OpTensorViewSetStrideNV", 2, "TensorView", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorView must be Result Type.\""
+    ),
+    Rule(
+      "OpTensorViewSetStrideNV.Stride",
+      Rule.Target.Operand("OpTensorViewSetStrideNV", 3, "Stride", OperandQuantifier.Repeated),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Stride operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorViewSetClipNV.TensorView",
+      Rule.Target.Operand("OpTensorViewSetClipNV", 2, "TensorView", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The type of TensorView must be Result Type.\""
+    ),
+    Rule(
+      "OpTensorViewSetClipNV.ClipRowOffset",
+      Rule.Target.Operand("OpTensorViewSetClipNV", 3, "ClipRowOffset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Clip operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorViewSetClipNV.ClipRowSpan",
+      Rule.Target.Operand("OpTensorViewSetClipNV", 4, "ClipRowSpan", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Clip operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorViewSetClipNV.ClipColOffset",
+      Rule.Target.Operand("OpTensorViewSetClipNV", 5, "ClipColOffset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Clip operands must each be a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpTensorViewSetClipNV.ClipColSpan",
+      Rule.Target.Operand("OpTensorViewSetClipNV", 6, "ClipColSpan", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_tensor_addressing rev 1: \"The Clip operands must each be a scalar 32-bit integer type.\""
     )
   )
 
