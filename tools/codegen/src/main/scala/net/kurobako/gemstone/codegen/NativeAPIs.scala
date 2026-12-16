@@ -766,7 +766,8 @@ amdsmi_status_code_to_string""")
         "vulkan",
         Vector("vulkan/vulkan.h"),
         _.resolve("khronos/vulkan/include"),
-        upperCamelAfter("vk")
+        upperCamelAfter("vk"),
+        defines = Vector("VK_ENABLE_BETA_EXTENSIONS=1")
       )),
       Coverage.Vulkan
     )

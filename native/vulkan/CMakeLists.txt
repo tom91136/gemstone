@@ -2,6 +2,8 @@ if(NOT EXISTS "${VULKAN_INCLUDE_DIR}/vulkan/vulkan.h")
   message(FATAL_ERROR "VULKAN_INCLUDE_DIR must point at the pinned Vulkan headers")
 endif()
 
+add_compile_definitions(VK_ENABLE_BETA_EXTENSIONS)
+
 add_library(gemstone_vulkan SHARED
   src/device.cpp
   src/command_buffer.cpp
@@ -21,6 +23,7 @@ add_library(gemstone_vulkan SHARED
   src/shader.cpp
   src/submission.cpp
   src/capabilities.cpp
+  src/execution_graph.cpp
   ../generated/vulkan/gemstone_vulkan_unsupported.cpp)
 gemstone_project_target(gemstone_vulkan)
 target_include_directories(gemstone_vulkan SYSTEM PRIVATE "${VULKAN_INCLUDE_DIR}")

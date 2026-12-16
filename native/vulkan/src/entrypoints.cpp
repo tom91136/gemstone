@@ -31,6 +31,14 @@ extern "C" VKAPI_ATTR PFN_vkVoidFunction VKAPI_CALL vkGetDeviceProcAddr(VkDevice
     const auto found = devices.find(device);
     return found != devices.end() && found->second->hostQueryResetExtension ? supportedFunction(name) : nullptr;
   }
+  if (function == "vkCreateExecutionGraphPipelinesAMDX" || function == "vkGetExecutionGraphPipelineScratchSizeAMDX"
+      || function == "vkGetExecutionGraphPipelineNodeIndexAMDX" || function == "vkCmdInitializeGraphScratchMemoryAMDX"
+      || function == "vkCmdDispatchGraphAMDX" || function == "vkCmdDispatchGraphIndirectAMDX"
+      || function == "vkCmdDispatchGraphIndirectCountAMDX") {
+    std::scoped_lock const lock(stateMutex);
+    const auto found = devices.find(device);
+    return found != devices.end() && found->second->shaderEnqueueExtension ? supportedFunction(name) : nullptr;
+  }
   // Instance/global commands and aliases of disabled extensions must not be
   // returned through a device lookup.
   if (function.ends_with("KHR") || function.ends_with("EXT") || function.starts_with("vkGetPhysicalDevice")
@@ -147,6 +155,12 @@ extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkCreateComputePipelines(VkDevice devi
                                                                    const VkComputePipelineCreateInfo *infos,
                                                                    const VkAllocationCallbacks *allocator, VkPipeline *output) {
   return createPipelines(device, arg1, count, infos, allocator, output, implVkCreateComputePipelines);
+}
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkCreateExecutionGraphPipelinesAMDX(VkDevice device, VkPipelineCache arg1, uint32_t count,
+                                                                              const VkExecutionGraphPipelineCreateInfoAMDX *infos,
+                                                                              const VkAllocationCallbacks *allocator, VkPipeline *output) {
+  return createPipelines(device, arg1, count, infos, allocator, output, implVkCreateExecutionGraphPipelinesAMDX);
 }
 
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkResetCommandPool(VkDevice device, VkCommandPool pool, VkCommandPoolResetFlags arg2) {

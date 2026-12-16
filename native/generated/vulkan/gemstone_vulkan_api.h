@@ -2,6 +2,7 @@
 #pragma once
 
 #include <gemstone/export.h>
+#define VK_ENABLE_BETA_EXTENSIONS 1
 #include <vulkan/vulkan.h>
 
 #ifdef __cplusplus
@@ -105,6 +106,7 @@ extern void vkCmdCopyMicromapToMemoryEXT(VkCommandBuffer, const VkCopyMicromapTo
 extern void vkCmdCopyQueryPoolResults(VkCommandBuffer, VkQueryPool, uint32_t, uint32_t, VkBuffer, VkDeviceSize, VkDeviceSize, VkQueryResultFlags) GEMSTONE_PUBLIC_API;
 extern void vkCmdCopyTensorARM(VkCommandBuffer, const VkCopyTensorInfoARM *) GEMSTONE_PUBLIC_API;
 extern void vkCmdCuLaunchKernelNVX(VkCommandBuffer, const VkCuLaunchInfoNVX *) GEMSTONE_PUBLIC_API;
+extern void vkCmdCudaLaunchKernelNV(VkCommandBuffer, const VkCudaLaunchInfoNV *) GEMSTONE_PUBLIC_API;
 extern void vkCmdDebugMarkerBeginEXT(VkCommandBuffer, const VkDebugMarkerMarkerInfoEXT *) GEMSTONE_PUBLIC_API;
 extern void vkCmdDebugMarkerEndEXT(VkCommandBuffer) GEMSTONE_PUBLIC_API;
 extern void vkCmdDebugMarkerInsertEXT(VkCommandBuffer, const VkDebugMarkerMarkerInfoEXT *) GEMSTONE_PUBLIC_API;
@@ -117,6 +119,9 @@ extern void vkCmdDispatch(VkCommandBuffer, uint32_t, uint32_t, uint32_t) GEMSTON
 extern void vkCmdDispatchBase(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) GEMSTONE_PUBLIC_API;
 extern void vkCmdDispatchBaseKHR(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t) GEMSTONE_PUBLIC_API;
 extern void vkCmdDispatchDataGraphARM(VkCommandBuffer, VkDataGraphPipelineSessionARM, const VkDataGraphPipelineDispatchInfoARM *) GEMSTONE_PUBLIC_API;
+extern void vkCmdDispatchGraphAMDX(VkCommandBuffer, VkDeviceAddress, VkDeviceSize, const VkDispatchGraphCountInfoAMDX *) GEMSTONE_PUBLIC_API;
+extern void vkCmdDispatchGraphIndirectAMDX(VkCommandBuffer, VkDeviceAddress, VkDeviceSize, const VkDispatchGraphCountInfoAMDX *) GEMSTONE_PUBLIC_API;
+extern void vkCmdDispatchGraphIndirectCountAMDX(VkCommandBuffer, VkDeviceAddress, VkDeviceSize, VkDeviceAddress) GEMSTONE_PUBLIC_API;
 extern void vkCmdDispatchIndirect(VkCommandBuffer, VkBuffer, VkDeviceSize) GEMSTONE_PUBLIC_API;
 extern void vkCmdDispatchTileQCOM(VkCommandBuffer, const VkDispatchTileInfoQCOM *) GEMSTONE_PUBLIC_API;
 extern void vkCmdDraw(VkCommandBuffer, uint32_t, uint32_t, uint32_t, uint32_t) GEMSTONE_PUBLIC_API;
@@ -159,6 +164,7 @@ extern void vkCmdExecuteCommands(VkCommandBuffer, uint32_t, const VkCommandBuffe
 extern void vkCmdExecuteGeneratedCommandsEXT(VkCommandBuffer, VkBool32, const VkGeneratedCommandsInfoEXT *) GEMSTONE_PUBLIC_API;
 extern void vkCmdExecuteGeneratedCommandsNV(VkCommandBuffer, VkBool32, const VkGeneratedCommandsInfoNV *) GEMSTONE_PUBLIC_API;
 extern void vkCmdFillBuffer(VkCommandBuffer, VkBuffer, VkDeviceSize, VkDeviceSize, uint32_t) GEMSTONE_PUBLIC_API;
+extern void vkCmdInitializeGraphScratchMemoryAMDX(VkCommandBuffer, VkPipeline, VkDeviceAddress, VkDeviceSize) GEMSTONE_PUBLIC_API;
 extern void vkCmdInsertDebugUtilsLabelEXT(VkCommandBuffer, const VkDebugUtilsLabelEXT *) GEMSTONE_PUBLIC_API;
 extern void vkCmdNextSubpass(VkCommandBuffer, VkSubpassContents) GEMSTONE_PUBLIC_API;
 extern void vkCmdNextSubpass2(VkCommandBuffer, const VkSubpassBeginInfo *, const VkSubpassEndInfo *) GEMSTONE_PUBLIC_API;
@@ -334,6 +340,8 @@ extern VkResult vkCreateCommandPool(VkDevice, const VkCommandPoolCreateInfo *, c
 extern VkResult vkCreateComputePipelines(VkDevice, VkPipelineCache, uint32_t, const VkComputePipelineCreateInfo *, const VkAllocationCallbacks *, VkPipeline *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateCuFunctionNVX(VkDevice, const VkCuFunctionCreateInfoNVX *, const VkAllocationCallbacks *, VkCuFunctionNVX *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateCuModuleNVX(VkDevice, const VkCuModuleCreateInfoNVX *, const VkAllocationCallbacks *, VkCuModuleNVX *) GEMSTONE_PUBLIC_API;
+extern VkResult vkCreateCudaFunctionNV(VkDevice, const VkCudaFunctionCreateInfoNV *, const VkAllocationCallbacks *, VkCudaFunctionNV *) GEMSTONE_PUBLIC_API;
+extern VkResult vkCreateCudaModuleNV(VkDevice, const VkCudaModuleCreateInfoNV *, const VkAllocationCallbacks *, VkCudaModuleNV *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateDataGraphPipelineSessionARM(VkDevice, const VkDataGraphPipelineSessionCreateInfoARM *, const VkAllocationCallbacks *, VkDataGraphPipelineSessionARM *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateDataGraphPipelinesARM(VkDevice, VkDeferredOperationKHR, VkPipelineCache, uint32_t, const VkDataGraphPipelineCreateInfoARM *, const VkAllocationCallbacks *, VkPipeline *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateDebugReportCallbackEXT(VkInstance, const VkDebugReportCallbackCreateInfoEXT *, const VkAllocationCallbacks *, VkDebugReportCallbackEXT *) GEMSTONE_PUBLIC_API;
@@ -347,6 +355,7 @@ extern VkResult vkCreateDevice(VkPhysicalDevice, const VkDeviceCreateInfo *, con
 extern VkResult vkCreateDisplayModeKHR(VkPhysicalDevice, VkDisplayKHR, const VkDisplayModeCreateInfoKHR *, const VkAllocationCallbacks *, VkDisplayModeKHR *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateDisplayPlaneSurfaceKHR(VkInstance, const VkDisplaySurfaceCreateInfoKHR *, const VkAllocationCallbacks *, VkSurfaceKHR *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateEvent(VkDevice, const VkEventCreateInfo *, const VkAllocationCallbacks *, VkEvent *) GEMSTONE_PUBLIC_API;
+extern VkResult vkCreateExecutionGraphPipelinesAMDX(VkDevice, VkPipelineCache, uint32_t, const VkExecutionGraphPipelineCreateInfoAMDX *, const VkAllocationCallbacks *, VkPipeline *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateExternalComputeQueueNV(VkDevice, const VkExternalComputeQueueCreateInfoNV *, const VkAllocationCallbacks *, VkExternalComputeQueueNV *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateFence(VkDevice, const VkFenceCreateInfo *, const VkAllocationCallbacks *, VkFence *) GEMSTONE_PUBLIC_API;
 extern VkResult vkCreateFramebuffer(VkDevice, const VkFramebufferCreateInfo *, const VkAllocationCallbacks *, VkFramebuffer *) GEMSTONE_PUBLIC_API;
@@ -395,6 +404,8 @@ extern void vkDestroyBufferView(VkDevice, VkBufferView, const VkAllocationCallba
 extern void vkDestroyCommandPool(VkDevice, VkCommandPool, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
 extern void vkDestroyCuFunctionNVX(VkDevice, VkCuFunctionNVX, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
 extern void vkDestroyCuModuleNVX(VkDevice, VkCuModuleNVX, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
+extern void vkDestroyCudaFunctionNV(VkDevice, VkCudaFunctionNV, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
+extern void vkDestroyCudaModuleNV(VkDevice, VkCudaModuleNV, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
 extern void vkDestroyDataGraphPipelineSessionARM(VkDevice, VkDataGraphPipelineSessionARM, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
 extern void vkDestroyDebugReportCallbackEXT(VkInstance, VkDebugReportCallbackEXT, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
 extern void vkDestroyDebugUtilsMessengerEXT(VkInstance, VkDebugUtilsMessengerEXT, const VkAllocationCallbacks *) GEMSTONE_PUBLIC_API;
@@ -471,6 +482,7 @@ extern VkResult vkGetBufferOpaqueCaptureDescriptorDataEXT(VkDevice, const VkBuff
 extern VkResult vkGetCalibratedTimestampsEXT(VkDevice, uint32_t, const VkCalibratedTimestampInfoKHR *, uint64_t *, uint64_t *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetCalibratedTimestampsKHR(VkDevice, uint32_t, const VkCalibratedTimestampInfoKHR *, uint64_t *, uint64_t *) GEMSTONE_PUBLIC_API;
 extern void vkGetClusterAccelerationStructureBuildSizesNV(VkDevice, const VkClusterAccelerationStructureInputInfoNV *, VkAccelerationStructureBuildSizesInfoKHR *) GEMSTONE_PUBLIC_API;
+extern VkResult vkGetCudaModuleCacheNV(VkDevice, VkCudaModuleNV, size_t *, void *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetDataGraphPipelineAvailablePropertiesARM(VkDevice, const VkDataGraphPipelineInfoARM *, uint32_t *, VkDataGraphPipelinePropertyARM *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetDataGraphPipelinePropertiesARM(VkDevice, const VkDataGraphPipelineInfoARM *, uint32_t, VkDataGraphPipelinePropertyQueryResultARM *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetDataGraphPipelineSessionBindPointRequirementsARM(VkDevice, const VkDataGraphPipelineSessionBindPointRequirementsInfoARM *, uint32_t *, VkDataGraphPipelineSessionBindPointRequirementARM *) GEMSTONE_PUBLIC_API;
@@ -517,6 +529,8 @@ extern VkResult vkGetDrmDisplayEXT(VkPhysicalDevice, int32_t, uint32_t, VkDispla
 extern VkResult vkGetDynamicRenderingTilePropertiesQCOM(VkDevice, const VkRenderingInfo *, VkTilePropertiesQCOM *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetEncodedVideoSessionParametersKHR(VkDevice, const VkVideoEncodeSessionParametersGetInfoKHR *, VkVideoEncodeSessionParametersFeedbackInfoKHR *, size_t *, void *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetEventStatus(VkDevice, VkEvent) GEMSTONE_PUBLIC_API;
+extern VkResult vkGetExecutionGraphPipelineNodeIndexAMDX(VkDevice, VkPipeline, const VkPipelineShaderStageNodeCreateInfoAMDX *, uint32_t *) GEMSTONE_PUBLIC_API;
+extern VkResult vkGetExecutionGraphPipelineScratchSizeAMDX(VkDevice, VkPipeline, VkExecutionGraphPipelineScratchSizeAMDX *) GEMSTONE_PUBLIC_API;
 extern void vkGetExternalComputeQueueDataNV(VkExternalComputeQueueNV, VkExternalComputeQueueDataParamsNV *, void *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetFenceFdKHR(VkDevice, const VkFenceGetFdInfoKHR *, int *) GEMSTONE_PUBLIC_API;
 extern VkResult vkGetFenceStatus(VkDevice, VkFence) GEMSTONE_PUBLIC_API;

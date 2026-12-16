@@ -325,8 +325,19 @@ void implVkDestroyPipeline(VkDevice, VkPipeline pipeline, const VkAllocationCall
     std::scoped_lock const lock(stateMutex);
     pipelines.erase(pipeline);
     graphicsPipelines.erase(pipeline);
+    executionGraphs.erase(pipeline);
   }
   deleteHandle(pipeline);
+}
+
+VkDeviceAddress implVkGetBufferDeviceAddress(VkDevice, const VkBufferDeviceAddressInfo *info) {
+  if (!info) return 0;
+  std::scoped_lock const lock(stateMutex);
+  const auto buffer = buffers.find(info->buffer);
+  if (buffer == buffers.end() || buffer->second.memory == VK_NULL_HANDLE) return 0;
+  const auto memory = memories.find(buffer->second.memory);
+  if (memory == memories.end()) return 0;
+  return reinterpret_cast<VkDeviceAddress>(memory->second->bytes.data() + buffer->second.offset);
 }
 
 VkResult implVkCreateDescriptorUpdateTemplate(VkDevice, const VkDescriptorUpdateTemplateCreateInfo *info, const VkAllocationCallbacks *,

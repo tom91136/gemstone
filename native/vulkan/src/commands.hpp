@@ -108,6 +108,17 @@ struct CopyImage {
   VkImage destination;
   std::vector<gx::GraphicsImageCopy> copies;
 };
+struct GraphNodeDispatch {
+  uint32_t node = 0;
+  std::vector<uint8_t> payloads;
+};
+struct GraphDispatch {
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  std::array<VkDescriptorSet, MaxBoundDescriptorSets> descriptors{};
+  std::array<uint8_t, gx::GraphicsPushConstantBytes> pushConstants{};
+  std::map<DescriptorSlot, uint32_t> dynamicOffsets;
+  std::vector<GraphNodeDispatch> nodes;
+};
 struct Invalid {};
 struct SetEvent {
   VkEvent event;
@@ -137,5 +148,5 @@ struct FillBuffer {
 using Operation =
     std::variant<Dispatch, Copy, FillBuffer, ResetEvent, DispatchIndirect, UpdateBuffer, WaitEvents, SetEvent, Invalid, CopyImage,
                  ClearDepthStencil, ClearColour, ClearAttachments, CopyBufferImage, DrawIndirect, Draw, EndRenderPass, NextSubpass,
-                 BeginRenderPass, CopyQueryResults, WriteTimestamp, EndQuery, BeginQuery, ResetQuery, Blit, Resolve>;
+                 BeginRenderPass, CopyQueryResults, WriteTimestamp, EndQuery, BeginQuery, ResetQuery, Blit, Resolve, GraphDispatch>;
 } // namespace gemstone::vulkan::recorded

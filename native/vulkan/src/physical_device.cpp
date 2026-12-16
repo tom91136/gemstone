@@ -309,6 +309,20 @@ void fillPropertyChain(void *next, uint32_t physicalOrdinal) {
         value->quadOperationsInAllStages = VK_FALSE;
         break;
       }
+      case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ENQUEUE_PROPERTIES_AMDX: {
+        resetQueryPayload<VkPhysicalDeviceShaderEnqueuePropertiesAMDX>(base);
+        auto *value = reinterpret_cast<VkPhysicalDeviceShaderEnqueuePropertiesAMDX *>(base);
+        value->maxExecutionGraphDepth = 64;
+        value->maxExecutionGraphShaderOutputNodes = 256;
+        value->maxExecutionGraphShaderPayloadSize = 65536;
+        value->maxExecutionGraphShaderPayloadCount = 256;
+        value->executionGraphDispatchAddressAlignment = 4;
+        value->maxExecutionGraphWorkgroupCount[0] = 65535;
+        value->maxExecutionGraphWorkgroupCount[1] = 65535;
+        value->maxExecutionGraphWorkgroupCount[2] = 65535;
+        value->maxExecutionGraphWorkgroups = 1 << 20;
+        break;
+      }
       default: break;
     }
   }
@@ -329,6 +343,7 @@ template <typename T> static T supportedFeatures(VkStructureType type) {
   if constexpr (requires { value.separateDepthStencilLayouts; }) value.separateDepthStencilLayouts = VK_TRUE;
   if constexpr (requires { value.multiview; }) value.multiview = VK_TRUE;
   if constexpr (requires { value.imagelessFramebuffer; }) value.imagelessFramebuffer = VK_TRUE;
+  if constexpr (requires { value.shaderEnqueue; }) value.shaderEnqueue = VK_TRUE;
   return value;
 }
 
@@ -371,7 +386,9 @@ template <typename T> static T supportedFeatures(VkStructureType type) {
   F(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HOST_QUERY_RESET_FEATURES, VkPhysicalDeviceHostQueryResetFeatures, hostQueryReset, hostQueryReset)   \
   F(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, VkPhysicalDeviceVulkan12Features, samplerMirrorClampToEdge,                     \
     subgroupBroadcastDynamicId)                                                                                                            \
-  F(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES, VkPhysicalDeviceShaderFloat16Int8Features, shaderFloat16, shaderInt8)
+  F(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_FLOAT16_INT8_FEATURES, VkPhysicalDeviceShaderFloat16Int8Features, shaderFloat16, shaderInt8)  \
+  F(VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ENQUEUE_FEATURES_AMDX, VkPhysicalDeviceShaderEnqueueFeaturesAMDX, shaderEnqueue,              \
+    shaderMeshEnqueue)
 
 void fillFeatureChain(void *next) {
   for (auto *base = static_cast<VkBaseOutStructure *>(next); base;) {
@@ -444,6 +461,10 @@ execution::VulkanDevice deviceFacts() {
   fillFeatures(&features.core);
   fillFeatureChain(features.head());
   facts.features = device_facts::featureFacts(features);
+  VkPhysicalDeviceShaderEnqueueFeaturesAMDX enqueue{};
+  enqueue.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_ENQUEUE_FEATURES_AMDX;
+  fillFeatureChain(&enqueue);
+  if (enqueue.shaderEnqueue) facts.features.emplace_back("shaderEnqueue");
   device_facts::PropertyChain properties;
   fillPropertyChain(properties.head(), 0);
   facts.properties = deviceValues(device_facts::propertyFacts(properties));

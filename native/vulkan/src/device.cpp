@@ -39,11 +39,12 @@ template <typename T> static VkResult enumerateOne(uint32_t *count, T *values, c
   return VK_SUCCESS;
 }
 
-constexpr std::array<VkExtensionProperties, 4> SupportedDeviceExtensions{{
+constexpr std::array<VkExtensionProperties, 5> SupportedDeviceExtensions{{
     {.extensionName = VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME, .specVersion = VK_EXT_HOST_QUERY_RESET_SPEC_VERSION},
     {.extensionName = VK_KHR_16BIT_STORAGE_EXTENSION_NAME, .specVersion = VK_KHR_16BIT_STORAGE_SPEC_VERSION},
     {.extensionName = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_EXTENSION_NAME, .specVersion = VK_KHR_STORAGE_BUFFER_STORAGE_CLASS_SPEC_VERSION},
     {.extensionName = VK_EXT_PCI_BUS_INFO_EXTENSION_NAME, .specVersion = VK_EXT_PCI_BUS_INFO_SPEC_VERSION},
+    {.extensionName = VK_AMDX_SHADER_ENQUEUE_EXTENSION_NAME, .specVersion = VK_AMDX_SHADER_ENQUEUE_SPEC_VERSION},
 }};
 
 std::span<const VkExtensionProperties> supportedDeviceExtensions() { return SupportedDeviceExtensions; }
@@ -192,11 +193,13 @@ VkResult implVkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreat
   if (!physicalDevice || !handleArena(physicalDevice) || !info || !device || info->queueCreateInfoCount == 0)
     return VK_ERROR_INITIALIZATION_FAILED;
   bool hostQueryResetExtension = false;
+  bool shaderEnqueueExtension = false;
   for (uint32_t i = 0; i < info->enabledExtensionCount; ++i) {
     const auto *name = info->ppEnabledExtensionNames[i];
     if (SupportedDeviceExtensions ^ none_match([=](const auto &extension) { return std::strcmp(name, extension.extensionName) == 0; }))
       return VK_ERROR_EXTENSION_NOT_PRESENT;
     hostQueryResetExtension |= std::strcmp(name, VK_EXT_HOST_QUERY_RESET_EXTENSION_NAME) == 0;
+    shaderEnqueueExtension |= std::strcmp(name, VK_AMDX_SHADER_ENQUEUE_EXTENSION_NAME) == 0;
   }
   if (!featureChainSupported(info->pNext)) return VK_ERROR_FEATURE_NOT_PRESENT;
   VkPhysicalDeviceFeatures supported{};
@@ -219,6 +222,7 @@ VkResult implVkCreateDevice(VkPhysicalDevice physicalDevice, const VkDeviceCreat
   if (result == VK_SUCCESS) {
     std::scoped_lock const lock(stateMutex);
     devices.at(*device)->hostQueryResetExtension = hostQueryResetExtension;
+    devices.at(*device)->shaderEnqueueExtension = shaderEnqueueExtension;
     devices.at(*device)->physicalOrdinal = ordinal;
   }
   return result;

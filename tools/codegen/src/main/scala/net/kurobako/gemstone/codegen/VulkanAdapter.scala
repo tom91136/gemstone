@@ -23,7 +23,7 @@ object VulkanAdapter {
   private val entries = Vector(
     aliases("""vkBindBufferMemory2KHR vkBindImageMemory2KHR vkCmdBeginRenderPass2KHR vkCmdDispatchBaseKHR vkCmdEndRenderPass2KHR
 vkCmdNextSubpass2KHR vkCreateDescriptorUpdateTemplateKHR vkCreateRenderPass2KHR vkDestroyDescriptorUpdateTemplateKHR
-vkEnumeratePhysicalDeviceGroupsKHR vkGetBufferMemoryRequirements2KHR vkGetImageMemoryRequirements2KHR
+vkEnumeratePhysicalDeviceGroupsKHR vkGetBufferDeviceAddressEXT vkGetBufferDeviceAddressKHR vkGetBufferMemoryRequirements2KHR vkGetImageMemoryRequirements2KHR
 vkGetImageSparseMemoryRequirements2KHR vkGetPhysicalDeviceFeatures2KHR vkGetPhysicalDeviceFormatProperties2KHR
 vkGetPhysicalDeviceImageFormatProperties2KHR vkGetPhysicalDeviceMemoryProperties2KHR
 vkGetPhysicalDeviceProperties2KHR vkGetPhysicalDeviceQueueFamilyProperties2KHR
@@ -50,7 +50,8 @@ vkBindBufferMemory2 vkFreeDescriptorSets vkGetPipelineCacheData vkMergePipelineC
 vkSetEvent vkResetEvent vkEnumeratePhysicalDeviceGroups vkGetPhysicalDeviceImageFormatProperties
 vkGetPhysicalDeviceImageFormatProperties2 vkBindImageMemory vkBindImageMemory2 vkGetQueryPoolResults
 vkGetFenceStatus vkResetFences vkWaitForFences vkQueueSubmit vkQueueBindSparse vkQueueWaitIdle vkDeviceWaitIdle
-vkGetSemaphoreCounterValue vkSignalSemaphore vkWaitSemaphores"""
+vkGetSemaphoreCounterValue vkSignalSemaphore vkWaitSemaphores vkGetBufferDeviceAddress
+vkGetExecutionGraphPipelineNodeIndexAMDX vkGetExecutionGraphPipelineScratchSizeAMDX"""
     ),
     group(
       Query,
@@ -78,6 +79,7 @@ vkUpdateDescriptorSetWithTemplate"""
       Manual,
       """vkResetDescriptorPool vkAllocateDescriptorSets vkCreateComputePipelines vkResetCommandPool
 vkAllocateCommandBuffers vkResetCommandBuffer vkTrimCommandPool vkCreateGraphicsPipelines
+vkCreateExecutionGraphPipelinesAMDX
 vkGetInstanceProcAddr vkGetDeviceProcAddr vkCreateDebugReportCallbackEXT vkDebugReportMessageEXT
 vkDestroyDebugReportCallbackEXT"""
     ),
@@ -97,7 +99,8 @@ vkCmdClearAttachments vkCmdClearColorImage vkCmdClearDepthStencilImage vkCmdCopy
 vkCmdSetDepthBias vkCmdSetBlendConstants vkCmdSetDepthBounds vkCmdSetStencilCompareMask
 vkCmdSetStencilWriteMask vkCmdSetStencilReference vkCmdBeginRenderPass2 vkCmdNextSubpass2
 vkCmdEndRenderPass2 vkCmdResetQueryPool vkCmdBeginQuery vkCmdEndQuery vkCmdWriteTimestamp
-vkCmdCopyQueryPoolResults vkCmdResolveImage vkCmdBlitImage"""
+vkCmdCopyQueryPoolResults vkCmdResolveImage vkCmdBlitImage
+vkCmdInitializeGraphScratchMemoryAMDX vkCmdDispatchGraphAMDX"""
     ),
     group(Create("vkDestroyEvent", "OBJECT"), """vkCreateEvent"""),
     group(Create("vkDestroySampler", "OBJECT"), """vkCreateSampler"""),
@@ -219,7 +222,7 @@ vkEnumeratePhysicalDeviceQueueFamilyPerformanceCountersByRegionARM
 vkEnumeratePhysicalDeviceQueueFamilyPerformanceQueryCountersKHR vkGetAccelerationStructureBuildSizesKHR
 vkGetAccelerationStructureDeviceAddressKHR vkGetAccelerationStructureHandleNV
 vkGetAccelerationStructureMemoryRequirementsNV vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT
-vkGetBufferDeviceAddressEXT vkGetBufferDeviceAddressKHR vkGetBufferOpaqueCaptureAddressKHR
+vkGetBufferOpaqueCaptureAddressKHR
 vkGetBufferOpaqueCaptureDescriptorDataEXT vkGetCalibratedTimestampsEXT vkGetCalibratedTimestampsKHR
 vkGetClusterAccelerationStructureBuildSizesNV vkGetDataGraphPipelineAvailablePropertiesARM
 vkGetDataGraphPipelinePropertiesARM vkGetDataGraphPipelineSessionBindPointRequirementsARM
@@ -295,7 +298,15 @@ vkTransitionImageLayoutEXT vkUninitializePerformanceApiINTEL vkUnmapMemory2 vkUn
 vkUnregisterCustomBorderColorEXT vkUpdateIndirectExecutionSetPipelineEXT
 vkUpdateIndirectExecutionSetShaderEXT vkUpdateVideoSessionParametersKHR vkWaitForPresent2KHR
 vkWaitForPresentKHR vkWriteAccelerationStructuresPropertiesKHR vkWriteMicromapsPropertiesEXT
-vkWriteResourceDescriptorsEXT vkWriteSamplerDescriptorsEXT""",
+vkWriteResourceDescriptorsEXT vkWriteSamplerDescriptorsEXT
+vkCmdCudaLaunchKernelNV
+vkCmdDispatchGraphIndirectAMDX
+vkCmdDispatchGraphIndirectCountAMDX
+vkCreateCudaFunctionNV
+vkCreateCudaModuleNV
+vkDestroyCudaFunctionNV
+vkDestroyCudaModuleNV
+vkGetCudaModuleCacheNV""",
       minimumVersion = None
     ),
     group(
@@ -303,8 +314,7 @@ vkWriteResourceDescriptorsEXT vkWriteSamplerDescriptorsEXT""",
       """vkCmdDrawIndexedIndirectCount vkCmdDrawIndirectCount vkCreateSamplerYcbcrConversion
 vkGetBufferOpaqueCaptureAddress vkGetDeviceMemoryOpaqueCaptureAddress""",
       minimumVersion = Some("VK_API_VERSION_1_1")
-    ),
-    group(Unsupported, """vkGetBufferDeviceAddress""")
+    )
   ).flatten
   def render(functions: Vector[GenerateOfficialAPIManifest.Function]): Vector[(String, String)] = {
     require(entries.map(_._1).distinct.size == entries.size, "duplicate Vulkan implementation policy")

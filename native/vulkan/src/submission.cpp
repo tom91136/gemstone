@@ -51,7 +51,8 @@ gx::GraphicsRange SubmissionResources::memory(uint8_t *data, size_t size, bool h
   return {.allocation = *allocated, .offset = {0}, .size = {static_cast<int64_t>(size)}};
 }
 std::optional<gx::ProgramId> SubmissionResources::load(const std::vector<uint8_t> &image) {
-  if (!okay || program) return std::nullopt;
+  if (!okay) return std::nullopt;
+  if (program) return *program;
   auto loaded = client->call(gx::LoadProgram{.encoding = gx::ProgramEncoding::SPIRVVulkanCompute, .image = image});
   if (!loaded) {
     fail();

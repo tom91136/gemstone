@@ -105,16 +105,18 @@ void implVkCmdBindPipeline(VkCommandBuffer command, VkPipelineBindPoint point, V
   std::scoped_lock const lock(stateMutex);
   if (point == VK_PIPELINE_BIND_POINT_GRAPHICS) commands[command].graphics.pipeline = pipeline;
   else if (point == VK_PIPELINE_BIND_POINT_COMPUTE) commands[command].pipeline = pipeline;
+  else if (point == VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX) commands[command].executionGraph = pipeline;
 }
 
 void implVkCmdBindDescriptorSets(VkCommandBuffer command, VkPipelineBindPoint point, VkPipelineLayout, uint32_t first, uint32_t count,
                                  const VkDescriptorSet *sets, uint32_t dynamicCount, const uint32_t *dynamic) {
   std::scoped_lock const lock(stateMutex);
   auto &state = commands.at(command);
+  const bool compute = point == VK_PIPELINE_BIND_POINT_COMPUTE || point == VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX;
   auto &boundSets = point == VK_PIPELINE_BIND_POINT_GRAPHICS ? state.graphics.descriptors : state.descriptors;
   auto &boundOffsets = point == VK_PIPELINE_BIND_POINT_GRAPHICS ? state.graphics.dynamicOffsets : state.dynamicOffsets;
-  if ((point != VK_PIPELINE_BIND_POINT_COMPUTE && point != VK_PIPELINE_BIND_POINT_GRAPHICS) || first > boundSets.size()
-      || count > boundSets.size() - first || (dynamicCount && !dynamic) || (count && !sets)) {
+  if ((!compute && point != VK_PIPELINE_BIND_POINT_GRAPHICS) || first > boundSets.size() || count > boundSets.size() - first
+      || (dynamicCount && !dynamic) || (count && !sets)) {
     state.operations.emplace_back(recorded::Invalid{});
     return;
   }

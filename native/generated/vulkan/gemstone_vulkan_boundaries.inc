@@ -215,6 +215,15 @@ extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdDispatchBaseKHR(VkCommandBuffer p0, u
 return vkCmdDispatchBase(p0, p1, p2, p3, p4, p5, p6);
 }
 
+extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdDispatchGraphAMDX(VkCommandBuffer p0, VkDeviceAddress p1, VkDeviceSize p2, const VkDispatchGraphCountInfoAMDX * p3) {
+host::Scope scope(handleArena(p0));
+try { implVkCmdDispatchGraphAMDX(p0, p1, p2, p3); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; } catch (...) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; }
+}
+
 extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdDispatchIndirect(VkCommandBuffer p0, VkBuffer p1, VkDeviceSize p2) {
 host::Scope scope(handleArena(p0));
 try { implVkCmdDispatchIndirect(p0, p1, p2); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);
@@ -303,6 +312,15 @@ if (found != commands.end()) found->second.allocationFailed = true; }
 extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdFillBuffer(VkCommandBuffer p0, VkBuffer p1, VkDeviceSize p2, VkDeviceSize p3, uint32_t p4) {
 host::Scope scope(handleArena(p0));
 try { implVkCmdFillBuffer(p0, p1, p2, p3, p4); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; } catch (...) { std::lock_guard lock(stateMutex);
+const auto found = commands.find(p0);
+if (found != commands.end()) found->second.allocationFailed = true; }
+}
+
+extern "C" VKAPI_ATTR void VKAPI_CALL vkCmdInitializeGraphScratchMemoryAMDX(VkCommandBuffer p0, VkPipeline p1, VkDeviceAddress p2, VkDeviceSize p3) {
+host::Scope scope(handleArena(p0));
+try { implVkCmdInitializeGraphScratchMemoryAMDX(p0, p1, p2, p3); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);
 const auto found = commands.find(p0);
 if (found != commands.end()) found->second.allocationFailed = true; } catch (...) { std::lock_guard lock(stateMutex);
 const auto found = commands.find(p0);
@@ -1002,6 +1020,19 @@ implVkFreeMemory(p0, p1, p2);
 if (arena) arena->destroy(p2);
 }
 
+extern "C" VKAPI_ATTR VkDeviceAddress VKAPI_CALL vkGetBufferDeviceAddress(VkDevice p0, const VkBufferDeviceAddressInfo * p1) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkGetBufferDeviceAddress(p0, p1); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
+}
+
+extern "C" VKAPI_ATTR VkDeviceAddress VKAPI_CALL vkGetBufferDeviceAddressEXT(VkDevice p0, const VkBufferDeviceAddressInfo * p1) {
+return vkGetBufferDeviceAddress(p0, p1);
+}
+
+extern "C" VKAPI_ATTR VkDeviceAddress VKAPI_CALL vkGetBufferDeviceAddressKHR(VkDevice p0, const VkBufferDeviceAddressInfo * p1) {
+return vkGetBufferDeviceAddress(p0, p1);
+}
+
 extern "C" VKAPI_ATTR void VKAPI_CALL vkGetBufferMemoryRequirements(VkDevice p0, VkBuffer p1, VkMemoryRequirements * p2) {
 host::Scope scope(deviceArena(handleArena(p0)));
 try { implVkGetBufferMemoryRequirements(p0, p1, p2); } catch (const std::bad_alloc &) { std::lock_guard lock(stateMutex);
@@ -1064,6 +1095,16 @@ stateChanged.notify_all(); }
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetEventStatus(VkDevice p0, VkEvent p1) {
 host::Scope scope(deviceArena(handleArena(p0)));
 try { return implVkGetEventStatus(p0, p1); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
+}
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetExecutionGraphPipelineNodeIndexAMDX(VkDevice p0, VkPipeline p1, const VkPipelineShaderStageNodeCreateInfoAMDX * p2, uint32_t * p3) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkGetExecutionGraphPipelineNodeIndexAMDX(p0, p1, p2, p3); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
+}
+
+extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetExecutionGraphPipelineScratchSizeAMDX(VkDevice p0, VkPipeline p1, VkExecutionGraphPipelineScratchSizeAMDX * p2) {
+host::Scope scope(deviceArena(handleArena(p0)));
+try { return implVkGetExecutionGraphPipelineScratchSizeAMDX(p0, p1, p2); } catch (const std::bad_alloc &) { return VK_ERROR_OUT_OF_HOST_MEMORY; } catch (...) { return VK_ERROR_UNKNOWN; }
 }
 
 extern "C" VKAPI_ATTR VkResult VKAPI_CALL vkGetFenceStatus(VkDevice p0, VkFence p1) {

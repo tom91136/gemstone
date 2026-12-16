@@ -86,5 +86,7 @@ template <typename Register> std::optional<BoundStageResources> bindStageResourc
 }
 std::optional<gx::PreparedShader> prepareShader(const std::vector<uint8_t> &image, const char *entry, gx::ShaderStageKind kind,
                                                 const VkSpecializationInfo *specialization);
+std::optional<std::vector<uint8_t>> specializeShader(const std::vector<uint8_t> &image, const VkSpecializationInfo *specialization);
+std::optional<gx::LinkedImage> linkShaders(const std::vector<std::vector<uint8_t>> &images);
 
 } // namespace gemstone::vulkan

@@ -1198,6 +1198,209 @@ TEST_CASE("Vulkan dispatch uses persistent memory and preserves descriptor alias
   vkDestroyDescriptorSetLayout(runtime.device, layout, nullptr);
 }
 
+namespace {
+constexpr uint32_t NodeBShader[]{
+    0x07230203, 0x00010400, 0x00070000, 0x00000022, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x000013cb, 0x0007000a, 0x5f565053,
+    0x58444d41, 0x6168735f, 0x5f726564, 0x75716e65, 0x00657565, 0x0003000e, 0x00000000, 0x00000001, 0x0006000f, 0x00000005, 0x00000001,
+    0x65646f6e, 0x00000042, 0x00000002, 0x00060010, 0x00000001, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x0004014b, 0x00000001,
+    0x000013ce, 0x00000003, 0x0004014b, 0x00000001, 0x000013d1, 0x00000004, 0x0004014c, 0x00000005, 0x0000139c, 0x00000006, 0x0004014c,
+    0x00000005, 0x000013e3, 0x00000007, 0x0004014c, 0x00000005, 0x000013ec, 0x00000008, 0x0004014c, 0x00000009, 0x0000139c, 0x00000006,
+    0x0004014c, 0x00000009, 0x000013e3, 0x0000000a, 0x0004014c, 0x00000009, 0x000013ec, 0x00000003, 0x000413ef, 0x00000007, 0x65646f6e,
+    0x00000042, 0x000413ef, 0x0000000a, 0x65646f6e, 0x00000043, 0x00020013, 0x0000000b, 0x00040015, 0x0000000c, 0x00000020, 0x00000000,
+    0x0004002b, 0x0000000c, 0x00000004, 0x00000000, 0x0004002b, 0x0000000c, 0x00000003, 0x00000001, 0x0004002b, 0x0000000c, 0x00000008,
+    0x00000002, 0x0004002b, 0x0000000c, 0x00000006, 0x00000004, 0x00030021, 0x0000000d, 0x0000000b, 0x0003001e, 0x0000000e, 0x0000000c,
+    0x000313d4, 0x00000005, 0x0000000e, 0x000313d4, 0x00000009, 0x0000000e, 0x00040020, 0x0000000f, 0x000013cc, 0x00000005, 0x00040020,
+    0x00000010, 0x000013cc, 0x00000009, 0x00040020, 0x00000011, 0x000013cc, 0x0000000e, 0x00040020, 0x00000012, 0x000013cc, 0x0000000c,
+    0x0004003b, 0x0000000f, 0x00000002, 0x000013cc, 0x00050036, 0x0000000b, 0x00000001, 0x00000000, 0x0000000d, 0x000200f8, 0x00000013,
+    0x00050041, 0x00000011, 0x00000014, 0x00000002, 0x00000004, 0x00050041, 0x00000012, 0x00000015, 0x00000014, 0x00000004, 0x0004003d,
+    0x0000000c, 0x00000016, 0x00000015, 0x00050041, 0x00000011, 0x00000017, 0x00000002, 0x00000003, 0x00050041, 0x00000012, 0x00000018,
+    0x00000017, 0x00000004, 0x0004003d, 0x0000000c, 0x00000019, 0x00000018, 0x000613d2, 0x00000010, 0x0000001a, 0x00000006, 0x00000003,
+    0x00000003, 0x00050041, 0x00000011, 0x0000001b, 0x0000001a, 0x00000004, 0x00050041, 0x00000012, 0x0000001c, 0x0000001b, 0x00000004,
+    0x00050084, 0x0000000c, 0x0000001d, 0x00000016, 0x00000008, 0x0003003e, 0x0000001c, 0x0000001d, 0x000213d3, 0x0000001a, 0x000613d2,
+    0x00000010, 0x0000001e, 0x00000006, 0x00000003, 0x00000003, 0x00050041, 0x00000011, 0x0000001f, 0x0000001e, 0x00000004, 0x00050041,
+    0x00000012, 0x00000020, 0x0000001f, 0x00000004, 0x00050084, 0x0000000c, 0x00000021, 0x00000019, 0x00000008, 0x0003003e, 0x00000020,
+    0x00000021, 0x000213d3, 0x0000001e, 0x000100fd, 0x00010038,
+};
+constexpr uint32_t NodeCShader[]{
+    0x07230203, 0x00010400, 0x00070000, 0x0000001b, 0x00000000, 0x00020011, 0x00000001, 0x00020011, 0x000013cb, 0x0007000a, 0x5f565053,
+    0x58444d41, 0x6168735f, 0x5f726564, 0x75716e65, 0x00657565, 0x0003000e, 0x00000000, 0x00000001, 0x0007000f, 0x00000005, 0x00000001,
+    0x65646f6e, 0x00000043, 0x00000002, 0x00000003, 0x00060010, 0x00000001, 0x00000011, 0x00000001, 0x00000001, 0x00000001, 0x0004014b,
+    0x00000001, 0x000013ce, 0x00000004, 0x0004014b, 0x00000001, 0x000013d1, 0x00000004, 0x00030047, 0x00000005, 0x00000002, 0x00050048,
+    0x00000005, 0x00000000, 0x00000023, 0x00000000, 0x00040047, 0x00000003, 0x00000022, 0x00000000, 0x00040047, 0x00000003, 0x00000021,
+    0x00000000, 0x00040047, 0x00000006, 0x00000006, 0x00000004, 0x0004014c, 0x00000007, 0x0000139c, 0x00000008, 0x0004014c, 0x00000007,
+    0x000013e3, 0x00000009, 0x0004014c, 0x00000007, 0x000013ec, 0x00000004, 0x000413ef, 0x00000009, 0x65646f6e, 0x00000043, 0x00020013,
+    0x0000000a, 0x00040015, 0x0000000b, 0x00000020, 0x00000000, 0x0004002b, 0x0000000b, 0x0000000c, 0x00000000, 0x0004002b, 0x0000000b,
+    0x00000004, 0x00000001, 0x0004002b, 0x0000000b, 0x00000008, 0x00000004, 0x00030021, 0x0000000d, 0x0000000a, 0x0003001e, 0x0000000e,
+    0x0000000b, 0x000313d4, 0x00000007, 0x0000000e, 0x00040020, 0x0000000f, 0x000013cc, 0x00000007, 0x00040020, 0x00000010, 0x000013cc,
+    0x0000000e, 0x00040020, 0x00000011, 0x000013cc, 0x0000000b, 0x0004003b, 0x0000000f, 0x00000002, 0x000013cc, 0x0003001d, 0x00000006,
+    0x0000000b, 0x0003001e, 0x00000005, 0x00000006, 0x00040020, 0x00000012, 0x0000000c, 0x00000005, 0x00040020, 0x00000013, 0x0000000c,
+    0x0000000b, 0x0004003b, 0x00000012, 0x00000003, 0x0000000c, 0x00050036, 0x0000000a, 0x00000001, 0x00000000, 0x0000000d, 0x000200f8,
+    0x00000014, 0x00050041, 0x00000010, 0x00000015, 0x00000002, 0x0000000c, 0x00050041, 0x00000011, 0x00000016, 0x00000015, 0x0000000c,
+    0x0004003d, 0x0000000b, 0x00000017, 0x00000016, 0x00060041, 0x00000013, 0x00000018, 0x00000003, 0x0000000c, 0x0000000c, 0x0004003d,
+    0x0000000b, 0x00000019, 0x00000018, 0x00050080, 0x0000000b, 0x0000001a, 0x00000019, 0x00000017, 0x0003003e, 0x00000018, 0x0000001a,
+    0x000100fd, 0x00010038,
+};
+VkShaderModule createShaderModule(VkDevice device, const uint32_t *code, size_t words) {
+  VkShaderModuleCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+  info.codeSize = words * sizeof(uint32_t);
+  info.pCode = code;
+  VkShaderModule module = VK_NULL_HANDLE;
+  REQUIRE(vkCreateShaderModule(device, &info, nullptr, &module) == VK_SUCCESS);
+  return module;
+}
+} // namespace
+
+TEST_CASE("Vulkan execution graphs link stages and dispatch initial payloads") {
+  const TestDevice runtime;
+  gemstone_test::RpcFixture fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  fixture.shaderDescriptors({{.set = {0}, .binding = {0}, .element = {0}, .resource = gemstone::execution::ShaderResourceKind::Buffer}});
+  fixture.shaderPayloads(1);
+  fixture.kernelWorkGroup({1, 1, 1});
+  fixture.linkTable({{.module = 0, .name = "nodeB", .linkageName = "nodeB"}, {.module = 1, .name = "nodeC", .linkageName = "nodeC"}});
+
+  const VkShaderModule nodeBModule = createShaderModule(runtime.device, NodeBShader, std::size(NodeBShader));
+  const VkShaderModule nodeCModule = createShaderModule(runtime.device, NodeCShader, std::size(NodeCShader));
+  VkPipelineShaderStageNodeCreateInfoAMDX nodeBInfo{};
+  nodeBInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_NODE_CREATE_INFO_AMDX;
+  nodeBInfo.pName = "nodeB";
+  nodeBInfo.index = 0;
+  VkPipelineShaderStageNodeCreateInfoAMDX nodeCInfo{};
+  nodeCInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_NODE_CREATE_INFO_AMDX;
+  nodeCInfo.pName = "nodeC";
+  nodeCInfo.index = 1;
+  VkPipelineShaderStageCreateInfo stages[2]{};
+  stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  stages[0].stage = VK_SHADER_STAGE_COMPUTE_BIT;
+  stages[0].module = nodeBModule;
+  stages[0].pName = "nodeB";
+  stages[0].pNext = &nodeBInfo;
+  stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  stages[1].stage = VK_SHADER_STAGE_COMPUTE_BIT;
+  stages[1].module = nodeCModule;
+  stages[1].pName = "nodeC";
+  stages[1].pNext = &nodeCInfo;
+  VkPipelineLayoutCreateInfo layoutInfo{};
+  layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  REQUIRE(vkCreatePipelineLayout(runtime.device, &layoutInfo, nullptr, &layout) == VK_SUCCESS);
+  VkExecutionGraphPipelineCreateInfoAMDX pipelineInfo{};
+  pipelineInfo.sType = VK_STRUCTURE_TYPE_EXECUTION_GRAPH_PIPELINE_CREATE_INFO_AMDX;
+  pipelineInfo.stageCount = 2;
+  pipelineInfo.pStages = stages;
+  pipelineInfo.layout = layout;
+  pipelineInfo.basePipelineIndex = -1;
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  REQUIRE(vkCreateExecutionGraphPipelinesAMDX(runtime.device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) == VK_SUCCESS);
+  REQUIRE(pipeline != VK_NULL_HANDLE);
+  CHECK(fixture.preparedEntriesOf() == std::vector<std::string>{"nodeB", "nodeC"});
+
+  VkPipelineShaderStageNodeCreateInfoAMDX query{};
+  query.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_NODE_CREATE_INFO_AMDX;
+  query.pName = "nodeC";
+  query.index = 1;
+  uint32_t nodeIndex = 0;
+  REQUIRE(vkGetExecutionGraphPipelineNodeIndexAMDX(runtime.device, pipeline, &query, &nodeIndex) == VK_SUCCESS);
+  CHECK(nodeIndex == 1);
+
+  VkExecutionGraphPipelineScratchSizeAMDX scratchSize{};
+  scratchSize.sType = VK_STRUCTURE_TYPE_EXECUTION_GRAPH_PIPELINE_SCRATCH_SIZE_AMDX;
+  REQUIRE(vkGetExecutionGraphPipelineScratchSizeAMDX(runtime.device, pipeline, &scratchSize) == VK_SUCCESS);
+  CHECK(scratchSize.minSize > 0);
+  CHECK(scratchSize.maxSize >= scratchSize.minSize);
+  CHECK(scratchSize.sizeGranularity > 0);
+
+  VkDeviceMemory memory = allocateMemory(runtime.device, 16);
+  void *mapped = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, memory, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS);
+  std::memset(mapped, 0, 16);
+  vkUnmapMemory(runtime.device, memory);
+  VkBuffer buffer = createBuffer(runtime.device, 16);
+  REQUIRE(vkBindBufferMemory(runtime.device, buffer, memory, 0) == VK_SUCCESS);
+  const VkDescriptorSetLayoutBinding binding{.binding = 0,
+                                             .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
+                                             .descriptorCount = 1,
+                                             .stageFlags = VK_SHADER_STAGE_COMPUTE_BIT,
+                                             .pImmutableSamplers = nullptr};
+  VkDescriptorSetLayoutCreateInfo descriptorLayoutInfo{};
+  descriptorLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+  descriptorLayoutInfo.bindingCount = 1;
+  descriptorLayoutInfo.pBindings = &binding;
+  VkDescriptorSetLayout descriptorLayout = VK_NULL_HANDLE;
+  REQUIRE(vkCreateDescriptorSetLayout(runtime.device, &descriptorLayoutInfo, nullptr, &descriptorLayout) == VK_SUCCESS);
+  const VkDescriptorPoolSize poolSize{.type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .descriptorCount = 1};
+  VkDescriptorPoolCreateInfo poolInfo{};
+  poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  poolInfo.maxSets = 1;
+  poolInfo.poolSizeCount = 1;
+  poolInfo.pPoolSizes = &poolSize;
+  VkDescriptorPool pool = VK_NULL_HANDLE;
+  REQUIRE(vkCreateDescriptorPool(runtime.device, &poolInfo, nullptr, &pool) == VK_SUCCESS);
+  VkDescriptorSetAllocateInfo setInfo{};
+  setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  setInfo.descriptorPool = pool;
+  setInfo.descriptorSetCount = 1;
+  setInfo.pSetLayouts = &descriptorLayout;
+  VkDescriptorSet descriptor = VK_NULL_HANDLE;
+  REQUIRE(vkAllocateDescriptorSets(runtime.device, &setInfo, &descriptor) == VK_SUCCESS);
+  const VkDescriptorBufferInfo descriptorBuffer{.buffer = buffer, .offset = 0, .range = VK_WHOLE_SIZE};
+  VkWriteDescriptorSet write{};
+  write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  write.dstSet = descriptor;
+  write.descriptorCount = 1;
+  write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+  write.pBufferInfo = &descriptorBuffer;
+  vkUpdateDescriptorSets(runtime.device, 1, &write, 0, nullptr);
+
+  VkBuffer scratch = createBuffer(runtime.device, scratchSize.minSize, VK_BUFFER_USAGE_EXECUTION_GRAPH_SCRATCH_BIT_AMDX);
+  VkDeviceMemory scratchMemory = allocateMemory(runtime.device, scratchSize.minSize);
+  REQUIRE(vkBindBufferMemory(runtime.device, scratch, scratchMemory, 0) == VK_SUCCESS);
+  VkBufferDeviceAddressInfo addressInfo{};
+  addressInfo.sType = VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO;
+  addressInfo.buffer = scratch;
+  const VkDeviceAddress scratchAddress = vkGetBufferDeviceAddress(runtime.device, &addressInfo);
+  REQUIRE(scratchAddress != 0);
+
+  const uint32_t payloadValues[2]{5, 7};
+  VkDispatchGraphInfoAMDX dispatchInfo{};
+  dispatchInfo.nodeIndex = 0;
+  dispatchInfo.payloadCount = 2;
+  dispatchInfo.payloads.hostAddress = payloadValues;
+  dispatchInfo.payloadStride = sizeof(uint32_t);
+  VkDispatchGraphCountInfoAMDX countInfo{};
+  countInfo.count = 1;
+  countInfo.infos.hostAddress = &dispatchInfo;
+  countInfo.stride = sizeof(VkDispatchGraphInfoAMDX);
+  fixture.expectGraphPayloads({{5, 0, 0, 0, 7, 0, 0, 0}});
+
+  CommandRecording const recording(runtime.device);
+  auto *const command = recording.command;
+  vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX, pipeline);
+  vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_EXECUTION_GRAPH_AMDX, layout, 0, 1, &descriptor, 0, nullptr);
+  vkCmdInitializeGraphScratchMemoryAMDX(command, pipeline, scratchAddress, scratchSize.minSize);
+  vkCmdDispatchGraphAMDX(command, scratchAddress, scratchSize.minSize, &countInfo);
+  REQUIRE(vkEndCommandBuffer(command) == VK_SUCCESS);
+  REQUIRE(submitAndWait(runtime.queue, command) == VK_SUCCESS);
+  fixture.check();
+  CHECK(fixture.receivedGraphPayloadsOf() == std::vector<std::vector<uint8_t>>{{5, 0, 0, 0, 7, 0, 0, 0}});
+
+  REQUIRE(vkMapMemory(runtime.device, memory, 0, VK_WHOLE_SIZE, 0, &mapped) == VK_SUCCESS);
+  CHECK(static_cast<uint32_t *>(mapped)[0] == 12U);
+  vkUnmapMemory(runtime.device, memory);
+
+  vkDestroyBuffer(runtime.device, scratch, nullptr);
+  vkFreeMemory(runtime.device, scratchMemory, nullptr);
+  vkDestroyBuffer(runtime.device, buffer, nullptr);
+  vkFreeMemory(runtime.device, memory, nullptr);
+  vkDestroyDescriptorPool(runtime.device, pool, nullptr);
+  vkDestroyDescriptorSetLayout(runtime.device, descriptorLayout, nullptr);
+  vkDestroyPipeline(runtime.device, pipeline, nullptr);
+  vkDestroyPipelineLayout(runtime.device, layout, nullptr);
+  vkDestroyShaderModule(runtime.device, nodeCModule, nullptr);
+  vkDestroyShaderModule(runtime.device, nodeBModule, nullptr);
+}
+
 TEST_CASE("Vulkan graphics submissions name the queue's device") {
   const gemstone_test::Environment deviceCount(gemstone::environment::DeviceCount, "2");
   gemstone_test::RpcFixture fixture;

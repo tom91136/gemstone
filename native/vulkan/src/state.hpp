@@ -8,6 +8,7 @@
 #include <mutex>
 #include <optional>
 #include <span>
+#include <string>
 #include <type_traits>
 #include <unordered_set>
 #include <vector>
@@ -52,6 +53,7 @@ struct Memory {
 struct Command {
   GraphicsCommandState graphics;
   VkPipeline pipeline = VK_NULL_HANDLE;
+  VkPipeline executionGraph = VK_NULL_HANDLE;
   std::array<VkDescriptorSet, MaxBoundDescriptorSets> descriptors{};
   std::vector<recorded::Operation> operations;
   std::array<uint8_t, gx::GraphicsPushConstantBytes> pushConstants{};
@@ -83,6 +85,7 @@ struct Submission {
 struct DeviceState {
   bool stopping = false, lost = false;
   bool hostQueryResetExtension = false;
+  bool shaderEnqueueExtension = false;
   uint32_t physicalOrdinal = 0;
   [[nodiscard]] bool failed() const { return lost || stopping; }
   std::vector<std::shared_ptr<QueueState>> queues;
@@ -147,6 +150,18 @@ struct BufferView {
 extern std::map<VkFramebuffer, Framebuffer> framebuffers;
 extern std::map<VkRenderPass, RenderPass> renderPasses;
 extern std::map<VkPipeline, GraphicsPipeline> graphicsPipelines;
+
+struct ExecutionGraphNode {
+  std::string name;
+  uint32_t index = 0;
+  std::string entry;
+  gx::PreparedShader shader;
+};
+struct ExecutionGraphPipeline {
+  std::vector<uint8_t> image;
+  std::vector<ExecutionGraphNode> nodes;
+};
+extern std::map<VkPipeline, ExecutionGraphPipeline> executionGraphs;
 
 struct QueryPool {
   struct Slot {

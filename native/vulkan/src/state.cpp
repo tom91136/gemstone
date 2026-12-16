@@ -35,6 +35,7 @@ std::map<VkImage, Image> images;
 std::map<VkFramebuffer, Framebuffer> framebuffers;
 std::map<VkRenderPass, RenderPass> renderPasses;
 std::map<VkPipeline, GraphicsPipeline> graphicsPipelines;
+std::map<VkPipeline, ExecutionGraphPipeline> executionGraphs;
 std::map<VkQueryPool, std::shared_ptr<QueryPool>> queryPools;
 std::map<VkDescriptorUpdateTemplate, std::vector<VkDescriptorUpdateTemplateEntry>> descriptorTemplates;
 std::map<VkImageView, ImageSlice> imageViews;

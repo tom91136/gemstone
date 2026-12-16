@@ -363,6 +363,79 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
   return result;
 }
 
+namespace {
+bool launchShader(SubmissionResources &submission, const gx::PreparedShader &pipeline, gx::ProgramId program, StageResources resources,
+                  const std::array<uint8_t, gx::GraphicsPushConstantBytes> &pushConstants, std::array<uint32_t, 3> base, uint32_t x,
+                  uint32_t y, uint32_t z, std::vector<uint8_t> *payload) {
+  const auto size = pipeline.workgroup.value_or(gx::Dimensions{.x = {1}, .y = {1}, .z = {1}});
+  const std::array<uint32_t, 3> local{static_cast<uint32_t>(size.x.value), static_cast<uint32_t>(size.y.value),
+                                      static_cast<uint32_t>(size.z.value)};
+  for (size_t axis = 0; axis < 3; ++axis)
+    if (static_cast<uint64_t>(base[axis]) * local[axis] > INT32_MAX) return false;
+  const bool trace = gemstone::traceEnabled("vulkan");
+  if (trace)
+    std::fprintf(stderr, "Gemstone Vulkan dispatch: %s bindings=%zu groups=%u,%u,%u local=%u,%u,%u\n", pipeline.entry.value.c_str(),
+                 pipeline.descriptors.size(), x, y, z, local[0], local[1], local[2]);
+  auto *client = submission.get();
+  if (!client) return false;
+  auto bound = bindStageResources(
+      resources, [&](const StageResources::Allocation &allocation) { return submission.memory(allocation.data, allocation.size, true); });
+  if (!bound || !submission.get()) return false;
+  std::vector<gx::Argument> arguments;
+  for (const auto &view : bound->arguments) {
+    if (view)
+      arguments.emplace_back(
+          gx::ArgumentMemory{.region = view->allocation, .offset = view->offset, .range = gx::LongPositive{view->size.value}});
+    else arguments.emplace_back(gx::ArgumentDescriptor{});
+  }
+  const auto failed = [&] {
+    std::fprintf(stderr, "Gemstone Vulkan: dispatch failed: %s\n", client->error().c_str());
+    return false;
+  };
+  auto constants = pushConstants;
+  if (pipeline.pushConstants) {
+    const auto range = submission.memory(constants.data(), constants.size(), true);
+    if (!submission.get()) return failed();
+    arguments.emplace_back(
+        gx::ArgumentMemory{.region = range.allocation, .offset = {range.offset.value}, .range = gx::LongPositive{range.size.value}});
+  }
+  if (payload) {
+    if (pipeline.payloads.value != 1 || payload->empty()) return false;
+    const auto range = submission.memory(payload->data(), payload->size(), true);
+    if (!submission.get()) return false;
+    arguments.emplace_back(
+        gx::ArgumentMemory{.region = range.allocation, .offset = {range.offset.value}, .range = gx::LongPositive{range.size.value}});
+  } else if (pipeline.payloads.value != 0) return false;
+
+  const gx::Dimensions groupSize{
+      .x = {static_cast<int32_t>(local[0])}, .y = {static_cast<int32_t>(local[1])}, .z = {static_cast<int32_t>(local[2])}};
+  const gx::Dimensions groupCount{.x = {static_cast<int32_t>(x)}, .y = {static_cast<int32_t>(y)}, .z = {static_cast<int32_t>(z)}};
+  const gx::GlobalDimensions globalSize{
+      .x = {static_cast<int64_t>(local[0]) * x}, .y = {static_cast<int64_t>(local[1]) * y}, .z = {static_cast<int64_t>(local[2]) * z}};
+  const std::array<uint64_t, 3> offset{static_cast<uint64_t>(base[0]) * local[0], static_cast<uint64_t>(base[1]) * local[1],
+                                       static_cast<uint64_t>(base[2]) * local[2]};
+  const gx::Coordinates origin{
+      .x = {static_cast<int32_t>(offset[0])}, .y = {static_cast<int32_t>(offset[1])}, .z = {static_cast<int32_t>(offset[2])}};
+  auto launched = client->call(gx::Launch{.program = program,
+                                          .kernelName = {pipeline.entry.value},
+                                          .groupSize = groupSize,
+                                          .groupCount = groupCount,
+                                          .globalSize = globalSize,
+                                          .workDim = {3},
+                                          .globalOffset = origin,
+                                          .privateSegmentBytes = {0},
+                                          .groupSegmentBytes = {0},
+                                          .arguments = std::move(arguments),
+                                          .descriptorBindings = std::move(bound->descriptorBindings),
+                                          .device = {static_cast<int32_t>(submission.device())}});
+  if (!launched) {
+    std::fprintf(stderr, "Gemstone Vulkan: launch request failed: %s\n", launched.error().detail.c_str());
+    return failed();
+  }
+  return submission.complete(launched.value());
+}
+} // namespace
+
 bool apply(const Execution &execution, const recorded::Dispatch &dispatch) {
   // Vulkan permits zero workgroups in any axis; this performs no work.
   if (!dispatch.x || !dispatch.y || !dispatch.z) return true;
@@ -383,71 +456,48 @@ bool apply(const Execution &execution, const recorded::Dispatch &dispatch) {
     }
     resources = std::move(*packed);
   }
-  const auto size = pipeline.workgroup.value_or(gx::Dimensions{.x = {1}, .y = {1}, .z = {1}});
-  const std::array<uint32_t, 3> local{static_cast<uint32_t>(size.x.value), static_cast<uint32_t>(size.y.value),
-                                      static_cast<uint32_t>(size.z.value)};
-  for (size_t axis = 0; axis < 3; ++axis)
-    if (static_cast<uint64_t>(dispatch.base[axis]) * local[axis] > INT32_MAX) return false;
-  const bool trace = gemstone::traceEnabled("vulkan");
-  if (trace)
-    std::fprintf(stderr, "Gemstone Vulkan dispatch: %s bindings=%zu groups=%u,%u,%u local=%u,%u,%u\n", pipeline.entry.value.c_str(),
-                 pipeline.descriptors.size(), dispatch.x, dispatch.y, dispatch.z, local[0], local[1], local[2]);
   SubmissionResources submission(rpcExecutionMutex, execution.device ? execution.device->physicalOrdinal : 0);
-  auto *client = submission.get();
-  if (!client) return false;
   const auto program = submission.load(pipeline.image);
   if (!program) return false;
-  auto bound = bindStageResources(
-      resources, [&](const StageResources::Allocation &allocation) { return submission.memory(allocation.data, allocation.size, true); });
-  if (!bound || !submission.get()) return false;
-  std::vector<gx::Argument> arguments;
-  for (const auto &view : bound->arguments) {
-    if (view)
-      arguments.emplace_back(
-          gx::ArgumentMemory{.region = view->allocation, .offset = view->offset, .range = gx::LongPositive{view->size.value}});
-    else arguments.emplace_back(gx::ArgumentDescriptor{});
-  }
-  const auto failed = [&] {
-    std::fprintf(stderr, "Gemstone Vulkan: dispatch failed: %s\n", client->error().c_str());
-    return false;
-  };
-  auto pushConstants = dispatch.pushConstants;
-  if (pipeline.pushConstants) {
-    const auto range = submission.memory(pushConstants.data(), pushConstants.size(), true);
-    if (!submission.get()) return failed();
-    arguments.emplace_back(
-        gx::ArgumentMemory{.region = range.allocation, .offset = {range.offset.value}, .range = gx::LongPositive{range.size.value}});
-  }
+  return launchShader(submission, pipeline, *program, std::move(resources), dispatch.pushConstants, dispatch.base, dispatch.x, dispatch.y,
+                      dispatch.z, nullptr);
+}
 
-  const gx::Dimensions groupSize{
-      .x = {static_cast<int32_t>(local[0])}, .y = {static_cast<int32_t>(local[1])}, .z = {static_cast<int32_t>(local[2])}};
-  const gx::Dimensions groupCount{
-      .x = {static_cast<int32_t>(dispatch.x)}, .y = {static_cast<int32_t>(dispatch.y)}, .z = {static_cast<int32_t>(dispatch.z)}};
-  const gx::GlobalDimensions globalSize{.x = {static_cast<int64_t>(local[0]) * dispatch.x},
-                                        .y = {static_cast<int64_t>(local[1]) * dispatch.y},
-                                        .z = {static_cast<int64_t>(local[2]) * dispatch.z}};
-  const std::array<uint64_t, 3> offset{static_cast<uint64_t>(dispatch.base[0]) * local[0],
-                                       static_cast<uint64_t>(dispatch.base[1]) * local[1],
-                                       static_cast<uint64_t>(dispatch.base[2]) * local[2]};
-  const gx::Coordinates base{
-      .x = {static_cast<int32_t>(offset[0])}, .y = {static_cast<int32_t>(offset[1])}, .z = {static_cast<int32_t>(offset[2])}};
-  auto launched = client->call(gx::Launch{.program = *program,
-                                          .kernelName = {pipeline.entry.value},
-                                          .groupSize = groupSize,
-                                          .groupCount = groupCount,
-                                          .globalSize = globalSize,
-                                          .workDim = {3},
-                                          .globalOffset = base,
-                                          .privateSegmentBytes = {0},
-                                          .groupSegmentBytes = {0},
-                                          .arguments = std::move(arguments),
-                                          .descriptorBindings = std::move(bound->descriptorBindings),
-                                          .device = {static_cast<int32_t>(submission.device())}});
-  if (!launched) {
-    std::fprintf(stderr, "Gemstone Vulkan: launch request failed: %s\n", launched.error().detail.c_str());
-    return failed();
+bool apply(const Execution &execution, const recorded::GraphDispatch &dispatch) {
+  struct Job {
+    gx::PreparedShader shader;
+    StageResources resources;
+    std::vector<uint8_t> payloads;
+  };
+  std::vector<Job> jobs;
+  {
+    std::scoped_lock const lock(stateMutex);
+    const auto graph = executionGraphs.find(dispatch.pipeline);
+    if (graph == executionGraphs.end()) {
+      std::fprintf(stderr, "Gemstone Vulkan: missing execution graph pipeline\n");
+      return false;
+    }
+    for (const auto &node : dispatch.nodes) {
+      if (node.node >= graph->second.nodes.size()) {
+        std::fprintf(stderr, "Gemstone Vulkan: invalid execution graph node\n");
+        return false;
+      }
+      const auto &shader = graph->second.nodes[node.node].shader;
+      auto packed = descriptorResources(shader.descriptors, dispatch.descriptors, dispatch.dynamicOffsets);
+      if (!packed) {
+        std::fprintf(stderr, "Gemstone Vulkan: invalid execution graph dispatch resources\n");
+        return false;
+      }
+      jobs.push_back({shader, std::move(*packed), node.payloads});
+    }
   }
-  if (!submission.complete(launched.value())) return failed();
+  if (jobs.empty()) return true;
+  SubmissionResources submission(rpcExecutionMutex, execution.device ? execution.device->physicalOrdinal : 0);
+  const auto program = submission.load(jobs.front().shader.image);
+  if (!program) return false;
+  for (auto &job : jobs)
+    if (!launchShader(submission, job.shader, *program, std::move(job.resources), dispatch.pushConstants, {}, 1, 1, 1, &job.payloads))
+      return false;
   return true;
 }
 } // namespace gemstone::vulkan

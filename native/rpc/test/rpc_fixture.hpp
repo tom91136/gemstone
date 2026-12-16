@@ -282,6 +282,22 @@ public:
     std::scoped_lock const lock(stateMutex);
     preparedDescriptors = std::move(descriptors);
   }
+  void shaderPayloads(uint32_t count) {
+    std::scoped_lock const lock(stateMutex);
+    preparedPayloads = count;
+  }
+  void expectGraphPayloads(std::vector<std::vector<uint8_t>> payloads) {
+    std::scoped_lock const lock(stateMutex);
+    graphPayloads = std::move(payloads);
+  }
+  std::vector<std::vector<uint8_t>> receivedGraphPayloadsOf() {
+    std::scoped_lock const lock(stateMutex);
+    return receivedGraphPayloads;
+  }
+  std::vector<std::string> preparedEntriesOf() {
+    std::scoped_lock const lock(stateMutex);
+    return preparedEntries;
+  }
   void specializationTable(std::map<uint32_t, uint32_t> sizes) {
     std::scoped_lock const lock(stateMutex);
     specializationSizes = std::move(sizes);
@@ -806,6 +822,7 @@ private:
         const auto request = decodePayload<PrepareShader>(payload);
         GEMSTONE_RPC_REQUIRE(preparedDescriptors.has_value());
         GEMSTONE_RPC_REQUIRE(!request.entry.value.empty());
+        preparedEntries.push_back(request.entry.value);
         specialization.clear();
         for (const auto &constant : request.constants)
           specialization.emplace_back(static_cast<uint32_t>(constant.specId.value), constant.value);
@@ -814,6 +831,7 @@ private:
         prepared.entry = {request.entry.value};
         prepared.stage = request.stage;
         prepared.descriptors = *preparedDescriptors;
+        prepared.payloads = IntPositive0{static_cast<int32_t>(preparedPayloads)};
         if (requiredWorkGroupSize)
           prepared.workgroup = Dimensions{.x = {static_cast<int32_t>((*requiredWorkGroupSize)[0])},
                                           .y = {static_cast<int32_t>((*requiredWorkGroupSize)[1])},
@@ -1046,6 +1064,41 @@ private:
       startCompletion();
       return;
     }
+    if (graphPayloads) {
+      auto expected = std::exchange(graphPayloads, std::nullopt);
+      const auto &arguments = request.arguments;
+      GEMSTONE_RPC_REQUIRE(arguments.size() == expected->size() + 1);
+      const auto *output = std::get_if<ArgumentMemory>(&arguments[0]);
+      GEMSTONE_RPC_REQUIRE(output != nullptr);
+      outputId = static_cast<uint64_t>(output->region.value);
+      const auto outputOffset = static_cast<uint64_t>(output->offset.value);
+      GEMSTONE_RPC_REQUIRE(outputOffset + 4 <= allocations.at(outputId).size());
+      uint32_t total = 0;
+      for (size_t index = 0; index < expected->size(); ++index) {
+        const auto *payloadMemory = std::get_if<ArgumentMemory>(&arguments[index + 1]);
+        GEMSTONE_RPC_REQUIRE(payloadMemory != nullptr && payloadMemory->range);
+        const auto id = static_cast<uint64_t>(payloadMemory->region.value);
+        const auto offset = static_cast<uint64_t>(payloadMemory->offset.value);
+        const auto size = static_cast<uint64_t>(payloadMemory->range->value);
+        const auto &storage = allocations.at(id);
+        GEMSTONE_RPC_REQUIRE(offset <= storage.size() && size <= storage.size() - offset);
+        const auto *bytes =
+            hostBacked[id] ? reinterpret_cast<const uint8_t *>(allocationAddresses.at(id) + offset) : storage.data() + offset;
+        std::vector<uint8_t> received(bytes, bytes + size);
+        GEMSTONE_RPC_REQUIRE(received == expected->at(index));
+        receivedGraphPayloads.push_back(std::move(received));
+        for (size_t word = 0; word + 4 <= size; word += 4) {
+          uint32_t value = 0;
+          std::memcpy(&value, bytes + word, 4);
+          total += value;
+        }
+      }
+      std::memcpy(allocations.at(outputId).data() + outputOffset, &total, 4);
+      if (hostBacked[outputId]) std::memcpy(reinterpret_cast<void *>(allocationAddresses.at(outputId) + outputOffset), &total, 4);
+      ranges = {{outputOffset, 4}};
+      startCompletion();
+      return;
+    }
     if (indirectInput) {
       const auto indirect = *indirectInput;
       uint64_t child = 0;
@@ -1250,6 +1303,10 @@ private:
   std::optional<uint32_t> kernelMaxThreads;
   std::optional<std::array<uint32_t, 3>> requiredWorkGroupSize;
   std::optional<std::vector<ShaderDescriptor>> preparedDescriptors;
+  uint32_t preparedPayloads = 0;
+  std::optional<std::vector<std::vector<uint8_t>>> graphPayloads;
+  std::vector<std::vector<uint8_t>> receivedGraphPayloads;
+  std::vector<std::string> preparedEntries;
   std::vector<ProgramKernel> programKernels{{.name = "add", .linkageName = "add.kd"}};
   std::vector<ProgramGlobal> programGlobals;
   std::set<int64_t> livePrograms;

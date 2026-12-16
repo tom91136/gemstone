@@ -29,6 +29,24 @@ void configureDevice() {
   if (auto *client = connection.client())
     if (client->call(execution::ConfigureVulkanDevice{.device = deviceFacts()})) configured.store(incarnation, std::memory_order_release);
 }
+std::optional<std::vector<execution::SpecializationConstant>> specializationConstants(const VkSpecializationInfo *specialization) {
+  std::vector<execution::SpecializationConstant> constants;
+  if (!specialization) return constants;
+  const auto &spec = *specialization;
+  if ((spec.mapEntryCount && !spec.pMapEntries) || (spec.dataSize && !spec.pData)) return std::nullopt;
+  constants.reserve(spec.mapEntryCount);
+  for (uint32_t index = 0; index < spec.mapEntryCount; ++index) {
+    const auto &entry = spec.pMapEntries[index];
+    if (entry.offset > spec.dataSize || entry.size > spec.dataSize - entry.offset) return std::nullopt;
+    std::vector<uint8_t> value;
+    if (entry.size) {
+      const auto *begin = static_cast<const uint8_t *>(spec.pData) + entry.offset;
+      value.assign(begin, begin + entry.size);
+    }
+    constants.push_back({.specId = execution::Binary32{static_cast<int64_t>(entry.constantID)}, .value = std::move(value)});
+  }
+  return constants;
+}
 } // namespace
 
 std::optional<execution::PreparedShader> prepareShader(const std::vector<uint8_t> &image, const char *entry,
@@ -40,23 +58,9 @@ std::optional<execution::PreparedShader> prepareShader(const std::vector<uint8_t
   execution::ClientManager connection;
   auto *client = connection.client();
   if (!client) return std::nullopt;
-  std::vector<execution::SpecializationConstant> constants;
-  if (specialization) {
-    const auto &spec = *specialization;
-    if ((spec.mapEntryCount && !spec.pMapEntries) || (spec.dataSize && !spec.pData)) return std::nullopt;
-    constants.reserve(spec.mapEntryCount);
-    for (uint32_t index = 0; index < spec.mapEntryCount; ++index) {
-      const auto &entry = spec.pMapEntries[index];
-      if (entry.offset > spec.dataSize || entry.size > spec.dataSize - entry.offset) return std::nullopt;
-      std::vector<uint8_t> value;
-      if (entry.size) {
-        const auto *begin = static_cast<const uint8_t *>(spec.pData) + entry.offset;
-        value.assign(begin, begin + entry.size);
-      }
-      constants.push_back({.specId = execution::Binary32{static_cast<int64_t>(entry.constantID)}, .value = std::move(value)});
-    }
-  }
-  auto reply = client->call(execution::PrepareShader{.image = image, .entry = {entry}, .stage = kind, .constants = constants});
+  auto constants = specializationConstants(specialization);
+  if (!constants) return std::nullopt;
+  auto reply = client->call(execution::PrepareShader{.image = image, .entry = {entry}, .stage = kind, .constants = std::move(*constants)});
   if (!reply) {
     if (gemstone::traceEnabled("vulkan"))
       std::fprintf(stderr, "Gemstone Vulkan: prepare shader %s: %s\n", entry, reply.error().detail.c_str());
@@ -68,5 +72,37 @@ std::optional<execution::PreparedShader> prepareShader(const std::vector<uint8_t
   // The retained generated value belongs to the pipeline's allocation arena.
   host::Scope const resultScope(rpcScope.previous);
   return prepared;
+}
+
+std::optional<std::vector<uint8_t>> specializeShader(const std::vector<uint8_t> &image, const VkSpecializationInfo *specialization) {
+  auto constants = specializationConstants(specialization);
+  if (!constants) return std::nullopt;
+  if (constants->empty()) return image;
+  host::Scope const rpcScope(nullptr);
+  configureDevice();
+  execution::ClientManager connection;
+  auto *client = connection.client();
+  if (!client) return std::nullopt;
+  auto reply = client->call(execution::SpecializeImage{.image = image, .constants = std::move(*constants)});
+  if (!reply) return std::nullopt;
+  host::Scope const resultScope(rpcScope.previous);
+  return std::vector<uint8_t>(reply.value());
+}
+
+std::optional<execution::LinkedImage> linkShaders(const std::vector<std::vector<uint8_t>> &images) {
+  if (images.empty()) return std::nullopt;
+  host::Scope const rpcScope(nullptr);
+  configureDevice();
+  execution::ClientManager connection;
+  auto *client = connection.client();
+  if (!client) return std::nullopt;
+  std::vector<execution::LinkInput> inputs;
+  inputs.reserve(images.size());
+  for (const auto &image : images)
+    inputs.push_back({.image = image});
+  auto reply = client->call(execution::LinkImages{.images = std::move(inputs)});
+  if (!reply) return std::nullopt;
+  host::Scope const resultScope(rpcScope.previous);
+  return execution::LinkedImage(reply.value());
 }
 } // namespace gemstone::vulkan

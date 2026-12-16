@@ -96,6 +96,7 @@ vkCmdCopyMicromapToMemoryEXT	stub
 vkCmdCopyQueryPoolResults	boundary
 vkCmdCopyTensorARM	stub
 vkCmdCuLaunchKernelNVX	stub
+vkCmdCudaLaunchKernelNV	stub
 vkCmdDebugMarkerBeginEXT	stub
 vkCmdDebugMarkerEndEXT	stub
 vkCmdDebugMarkerInsertEXT	stub
@@ -108,6 +109,9 @@ vkCmdDispatch	boundary
 vkCmdDispatchBase	boundary
 vkCmdDispatchBaseKHR	boundary
 vkCmdDispatchDataGraphARM	stub
+vkCmdDispatchGraphAMDX	boundary
+vkCmdDispatchGraphIndirectAMDX	stub
+vkCmdDispatchGraphIndirectCountAMDX	stub
 vkCmdDispatchIndirect	boundary
 vkCmdDispatchTileQCOM	stub
 vkCmdDraw	boundary
@@ -150,6 +154,7 @@ vkCmdExecuteCommands	boundary
 vkCmdExecuteGeneratedCommandsEXT	stub
 vkCmdExecuteGeneratedCommandsNV	stub
 vkCmdFillBuffer	boundary
+vkCmdInitializeGraphScratchMemoryAMDX	boundary
 vkCmdInsertDebugUtilsLabelEXT	stub
 vkCmdNextSubpass	boundary
 vkCmdNextSubpass2	boundary
@@ -325,6 +330,8 @@ vkCreateCommandPool	boundary
 vkCreateComputePipelines	manual
 vkCreateCuFunctionNVX	stub
 vkCreateCuModuleNVX	stub
+vkCreateCudaFunctionNV	stub
+vkCreateCudaModuleNV	stub
 vkCreateDataGraphPipelineSessionARM	stub
 vkCreateDataGraphPipelinesARM	stub
 vkCreateDebugReportCallbackEXT	manual
@@ -338,6 +345,7 @@ vkCreateDevice	boundary
 vkCreateDisplayModeKHR	stub
 vkCreateDisplayPlaneSurfaceKHR	stub
 vkCreateEvent	boundary
+vkCreateExecutionGraphPipelinesAMDX	manual
 vkCreateExternalComputeQueueNV	stub
 vkCreateFence	boundary
 vkCreateFramebuffer	boundary
@@ -386,6 +394,8 @@ vkDestroyBufferView	boundary
 vkDestroyCommandPool	boundary
 vkDestroyCuFunctionNVX	stub
 vkDestroyCuModuleNVX	stub
+vkDestroyCudaFunctionNV	stub
+vkDestroyCudaModuleNV	stub
 vkDestroyDataGraphPipelineSessionARM	stub
 vkDestroyDebugReportCallbackEXT	manual
 vkDestroyDebugUtilsMessengerEXT	stub
@@ -450,9 +460,9 @@ vkGetAccelerationStructureDeviceAddressKHR	stub
 vkGetAccelerationStructureHandleNV	stub
 vkGetAccelerationStructureMemoryRequirementsNV	stub
 vkGetAccelerationStructureOpaqueCaptureDescriptorDataEXT	stub
-vkGetBufferDeviceAddress	stub
-vkGetBufferDeviceAddressEXT	stub
-vkGetBufferDeviceAddressKHR	stub
+vkGetBufferDeviceAddress	boundary
+vkGetBufferDeviceAddressEXT	boundary
+vkGetBufferDeviceAddressKHR	boundary
 vkGetBufferMemoryRequirements	boundary
 vkGetBufferMemoryRequirements2	boundary
 vkGetBufferMemoryRequirements2KHR	boundary
@@ -462,6 +472,7 @@ vkGetBufferOpaqueCaptureDescriptorDataEXT	stub
 vkGetCalibratedTimestampsEXT	stub
 vkGetCalibratedTimestampsKHR	stub
 vkGetClusterAccelerationStructureBuildSizesNV	stub
+vkGetCudaModuleCacheNV	stub
 vkGetDataGraphPipelineAvailablePropertiesARM	stub
 vkGetDataGraphPipelinePropertiesARM	stub
 vkGetDataGraphPipelineSessionBindPointRequirementsARM	stub
@@ -508,6 +519,8 @@ vkGetDrmDisplayEXT	stub
 vkGetDynamicRenderingTilePropertiesQCOM	stub
 vkGetEncodedVideoSessionParametersKHR	stub
 vkGetEventStatus	boundary
+vkGetExecutionGraphPipelineNodeIndexAMDX	boundary
+vkGetExecutionGraphPipelineScratchSizeAMDX	boundary
 vkGetExternalComputeQueueDataNV	stub
 vkGetFenceFdKHR	stub
 vkGetFenceStatus	boundary
