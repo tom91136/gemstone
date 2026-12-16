@@ -16,7 +16,6 @@ extension:SPV_EXT_mesh_shader	*	a graphics-stage instruction, outside the comput
 extension:SPV_EXT_physical_storage_buffer	*	the VM does not execute this extension's instructions
 extension:SPV_EXT_shader_invocation_reorder	*	the VM does not execute this extension's instructions
 extension:SPV_EXT_shader_tile_image	*	a graphics-stage instruction, outside the compute subset the VM models
-extension:SPV_INTEL_2d_block_io	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_arbitrary_precision_fixed_point	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_arbitrary_precision_floating_point	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_bindless_images	*	operand type rules are not transcribed yet
@@ -28,8 +27,7 @@ extension:SPV_INTEL_inline_assembly	*	the VM does not execute this extension's i
 extension:SPV_INTEL_long_composites	IdRef	SPV_INTEL_long_composites rev 1, OpCompositeConstructContinuedINTEL: "Constituents follow the same rules as defined for Constituents of OpCompositeConstruct instruction and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix." - the rules for OpCompositeConstruct compare its Constituents with its Result Type, which the continued instruction does not have, and no predicate reads the preceding instruction
 extension:SPV_INTEL_media_block_io	IdRef	SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockReadINTEL and OpSubgroupImageMediaBlockWriteINTEL: "The size of the 2D region to read is specified by the Width and Height operands." and "The size of the 2D region to write is specified by the Width and Height operands." - the extension states no type rule for Width and Height
 extension:SPV_INTEL_memory_access_aliasing	IdRef	SPV_INTEL_memory_access_aliasing rev 3, OpAliasDomainDeclINTEL and OpAliasScopeDeclINTEL: the optional Name operand is not described in the extension text, which states no type rule for it
-extension:SPV_INTEL_predicated_io	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_subgroup_buffer_prefetch	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_subgroup_buffer_prefetch	IdRef	SPV_INTEL_subgroup_buffer_prefetch rev 1, OpSubgroupBlockPrefetchINTEL: "If present, any Memory Operands must begin with a memory operand literal." - the AliasScopeINTEL and NoAliasINTEL parameters of a Memory Access mask are ids of an aliasing scopes list, which the type algebra does not model
 extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	MatrixMultiplyAccumulateOperands	SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1, OpSubgroupMatrixMultiplyAccumulateINTEL: "Matrix Multiply Accumulate Operands is an optional literal that specifies additional information about the matrix operands, such as ways to reinterpret the bits passed as the matrix operands." - each bit's condition is stated against the operand types ("Only valid for integer operand types", "Only valid for 32-bit float operand types"), and no predicate relates a mask bit to the type of another operand
 extension:SPV_INTEL_subgroups	IdRef	SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockWriteINTEL: "Result Type may be a scalar or vector type." - the instruction has no Result Type, so the extension states no type rule for Data
 extension:SPV_INTEL_task_sequence	*	operand type rules are not transcribed yet

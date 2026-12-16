@@ -29,12 +29,13 @@ object RuleTable {
     bindlessTexture ++ descriptorHeap ++ extShaderBallot ++ extSubgroupVote ++ extExpectAssume ++
     extBFloat16Conversion ++ extAtomicFloatAdd ++ extAtomicFloatMinMax ++ extAtomicFloatExchange ++
     extMaskedGatherScatter ++ extUniformGroupInstructions_0 ++ extUniformGroupInstructions_1 ++ extIntelSubgroups_0 ++
-    extIntelSubgroups_1 ++ extCooperativeMatrix_0 ++ extCooperativeMatrix_1 ++ extCooperativeMatrixNV_0 ++
-    extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++ extCooperativeMatrix2_1 ++ extCooperativeVector ++
-    extTensorARM ++ extMediaBlockIO ++ extFma ++ extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++
-    extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++ extSubgroupMMA ++
-    extMemoryAccessAliasing ++ extLongComposites ++ extVariableLengthArray ++ l2Composite ++ l2Memory ++
-    l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
+    extIntelSubgroups_1 ++ extIntelSubgroupBufferPrefetch ++ extCooperativeMatrix_0 ++ extCooperativeMatrix_1 ++
+    extCooperativeMatrixNV_0 ++ extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++ extCooperativeMatrix2_1 ++
+    extCooperativeVector ++ extTensorARM ++ extMediaBlockIO ++ extFma ++ extArithmeticFence ++ extPoisonFreeze ++
+    extTensorFloat32 ++ extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++
+    extSubgroupMMA ++ extMemoryAccessAliasing ++ extLongComposites ++ extVariableLengthArray ++ ext2DBlockIO_0 ++
+    ext2DBlockIO_1 ++ ext2DBlockIO_2 ++ ext2DBlockIO_3 ++ extPredicatedIO ++ l2Composite ++ l2Memory ++ l2AccessChain ++
+    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
     l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
     l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
     extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
@@ -9564,6 +9565,23 @@ object RuleTable {
     )
   )
 
+  private def extIntelSubgroupBufferPrefetch: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroupBlockPrefetchINTEL.Ptr",
+      Rule.Target.Operand("OpSubgroupBlockPrefetchINTEL", 0, "Ptr", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L), Vec(TypeClass.Integer)),
+      Environments.All,
+      "SPV_INTEL_subgroup_buffer_prefetch rev 1, OpSubgroupBlockPrefetchINTEL: \"Ptr must be a pointer into the CrossWorkgroup Storage Class. If it is an OpTypePointer pointer, it must point to an integer type scalar type.\""
+    ),
+    Rule(
+      "OpSubgroupBlockPrefetchINTEL.NumBytes",
+      Rule.Target.Operand("OpSubgroupBlockPrefetchINTEL", 1, "NumBytes", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), 0L))),
+      Environments.All,
+      "SPV_INTEL_subgroup_buffer_prefetch rev 1, OpSubgroupBlockPrefetchINTEL: \"NumBytes must be a 32-bit integer type scalar whose Signedness operand is 0, and must come from a constant instruction.\""
+    )
+  )
+
   private def extCooperativeMatrix_0: Vec[Rule] = Vec(
     Rule(
       "OpCooperativeMatrixLengthKHR.IdResultType",
@@ -10843,6 +10861,430 @@ object RuleTable {
       Predicate.Pointer(Vec(7L), Vec.empty),
       Environments.All,
       "SPV_INTEL_variable_length_array rev 3: \"It must be a pointer type with Function storage class.\""
+    )
+  )
+
+  private def ext2DBlockIO_0: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.ElementSize",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 0, "Element Size", OperandQuantifier.One),
+      Predicate.ConstantValueIn(Vec(1L, 2L, 4L, 8L)),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"The Element Size must be 1, 2, 4, or 8 bytes.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.BlockWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 1, "Block Width", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.BlockHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 2, "Block Height", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.BlockCount",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 3, "Block Count", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.MemoryWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 5, "Memory Width", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.MemoryHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 6, "Memory Height", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.MemoryPitch",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 7, "Memory Pitch", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 8, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a vector of two integer type components.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.SrcBasePointer",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 4, "Src Base Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the CrossWorkgroup storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadINTEL.DstPointer",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadINTEL", 9, "Dst Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(7L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the Function storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.ElementSize",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 0, "Element Size", OperandQuantifier.One),
+      Predicate.ConstantValueIn(Vec(1L, 2L, 4L, 8L)),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"The Element Size must be 1, 2, 4, or 8 bytes.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.BlockWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 1, "Block Width", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.BlockHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 2, "Block Height", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.BlockCount",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 3, "Block Count", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.MemoryWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 5, "Memory Width", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.MemoryHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 6, "Memory Height", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    )
+  )
+
+  private def ext2DBlockIO_1: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.MemoryPitch",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 7, "Memory Pitch", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 8, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a vector of two integer type components.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.SrcBasePointer",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 4, "Src Base Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the CrossWorkgroup storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransposeINTEL.DstPointer",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransposeINTEL", 9, "Dst Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(7L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the Function storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.ElementSize",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 0, "Element Size", OperandQuantifier.One),
+      Predicate.ConstantValueIn(Vec(1L, 2L, 4L, 8L)),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"The Element Size must be 1, 2, 4, or 8 bytes.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.BlockWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 1, "Block Width", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.BlockHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 2, "Block Height", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.BlockCount",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 3, "Block Count", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.MemoryWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 5, "Memory Width", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.MemoryHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 6, "Memory Height", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.MemoryPitch",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 7, "Memory Pitch", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 8, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a vector of two integer type components.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.SrcBasePointer",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 4, "Src Base Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the CrossWorkgroup storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.DstPointer",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 9, "Dst Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(7L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the Function storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockLoadTransformINTEL.DstPointer.Pointee",
+      Rule.Target.Operand("OpSubgroup2DBlockLoadTransformINTEL", 9, "Dst Pointer", OperandQuantifier.One),
+      Predicate.Implies(
+        Predicate.ValueOf(Vec(TypeClass.TypedPointer)),
+        Predicate.TypeShape(TypeRef.OperandPointee(9), Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L)
+      ),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"If it is an OpTypePointer pointer, it must point to a scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.SrcBasePointer",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 4, "Src Base Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the CrossWorkgroup storage class.\""
+    )
+  )
+
+  private def ext2DBlockIO_2: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.ElementSize",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 0, "Element Size", OperandQuantifier.One),
+      Predicate.ConstantValueIn(Vec(1L, 2L, 4L, 8L)),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"The Element Size must be 1, 2, 4, or 8 bytes.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.BlockWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 1, "Block Width", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.BlockHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 2, "Block Height", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.BlockCount",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 3, "Block Count", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.MemoryWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 5, "Memory Width", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.MemoryHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 6, "Memory Height", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.MemoryPitch",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 7, "Memory Pitch", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockPrefetchINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroup2DBlockPrefetchINTEL", 8, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a vector of two integer type components.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.SrcPointer",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 4, "Src Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(7L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the Function storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.DstBasePointer",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 5, "Dst Base Pointer", OperandQuantifier.One),
+      Predicate.Pointer(Vec(5L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a pointer to the CrossWorkgroup storage class.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.ElementSize",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 0, "Element Size", OperandQuantifier.One),
+      Predicate.ConstantValueIn(Vec(1L, 2L, 4L, 8L)),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"The Element Size must be 1, 2, 4, or 8 bytes.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.BlockWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 1, "Block Width", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.BlockHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 2, "Block Height", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.BlockCount",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 3, "Block Count", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be constant instructions with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.MemoryWidth",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 6, "Memory Width", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.MemoryHeight",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 7, "Memory Height", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    )
+  )
+
+  private def ext2DBlockIO_3: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.MemoryPitch",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 8, "Memory Pitch", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"These operands must be integer type scalars.\""
+    ),
+    Rule(
+      "OpSubgroup2DBlockStoreINTEL.Coordinate",
+      Rule.Target.Operand("OpSubgroup2DBlockStoreINTEL", 9, "Coordinate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(2L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_2d_block_io rev 2: \"It must be a vector of two integer type components.\""
+    )
+  )
+
+  private def extPredicatedIO: Vec[Rule] = Vec(
+    Rule(
+      "OpPredicatedLoadINTEL.Pointer",
+      Rule.Target.Operand("OpPredicatedLoadINTEL", 2, "Pointer", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"Its type must be a pointer.\""
+    ),
+    Rule(
+      "OpPredicatedLoadINTEL.Predicate",
+      Rule.Target.Operand("OpPredicatedLoadINTEL", 3, "Predicate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"must be a Scalar Boolean type.\""
+    ),
+    Rule(
+      "OpPredicatedLoadINTEL.DefaultValue",
+      Rule.Target.Operand("OpPredicatedLoadINTEL", 4, "Default Value", OperandQuantifier.One),
+      Predicate.Relates(TypeRef.Operand(4), TypeRef.Result, TypeAspect.Type, true),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"The type of Default Value must be the same as Result Type.\""
+    ),
+    Rule(
+      "OpPredicatedLoadINTEL.MemoryAccess",
+      Rule.Target.Operand("OpPredicatedLoadINTEL", 5, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.Volatile),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"Volatile is not allowed.\""
+    ),
+    Rule(
+      "OpPredicatedStoreINTEL.Pointer",
+      Rule.Target.Operand("OpPredicatedStoreINTEL", 0, "Pointer", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"Its type must be a pointer.\""
+    ),
+    Rule(
+      "OpPredicatedStoreINTEL.Object",
+      Rule.Target.Operand("OpPredicatedStoreINTEL", 1, "Object", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer, TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"It's type must be a scalar or vector of numerical-type.\""
+    ),
+    Rule(
+      "OpPredicatedStoreINTEL.Predicate",
+      Rule.Target.Operand("OpPredicatedStoreINTEL", 2, "Predicate", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"must be a Scalar Boolean type.\""
+    ),
+    Rule(
+      "OpPredicatedStoreINTEL.MemoryAccess",
+      Rule.Target.Operand("OpPredicatedStoreINTEL", 3, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.Volatile),
+      Environments.All,
+      "SPV_INTEL_predicated_io rev 1: \"Volatile is not allowed.\""
     )
   )
 

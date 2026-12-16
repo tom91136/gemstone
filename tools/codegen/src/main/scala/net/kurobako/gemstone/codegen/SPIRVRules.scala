@@ -179,7 +179,8 @@ object SPIRVRules {
       CooperativeMatrix, CooperativeMatrixNV, CooperativeMatrix2, CooperativeVector, TensorARM, IntelMediaBlockIO,
       Fma, PoisonFreeze, TensorFloat32, ArithmeticFence, Abort, ReplicatedComposites, OcpMicroscalingTypes,
       SubgroupPartitioned, IntelTernaryBitwise, IntelShaderIntegerFunctions2, TaskSequence, BlockingPipes,
-      IntelSubgroupMMA, IntelMemoryAccessAliasing, IntelLongComposites, IntelVariableLengthArray
+      IntelSubgroupMMA, IntelMemoryAccessAliasing, IntelLongComposites, IntelVariableLengthArray,
+      Intel2DBlockIO, IntelPredicatedIO, IntelSubgroupBufferPrefetch
 
     def title: String = this match {
       case SPIRV                        => "SPIR-V 1.6 rev 8"
@@ -226,6 +227,9 @@ object SPIRVRules {
       case IntelMemoryAccessAliasing    => "SPV_INTEL_memory_access_aliasing rev 3"
       case IntelLongComposites          => "SPV_INTEL_long_composites rev 1"
       case IntelVariableLengthArray     => "SPV_INTEL_variable_length_array rev 3"
+      case Intel2DBlockIO               => "SPV_INTEL_2d_block_io rev 2"
+      case IntelPredicatedIO            => "SPV_INTEL_predicated_io rev 1"
+      case IntelSubgroupBufferPrefetch  => "SPV_INTEL_subgroup_buffer_prefetch rev 1"
     }
 
     def path: String = this match {
@@ -312,6 +316,12 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_long_composites.asciidoc"
       case IntelVariableLengthArray =>
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_variable_length_array.asciidoc"
+      case Intel2DBlockIO =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_2d_block_io.asciidoc"
+      case IntelPredicatedIO =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_predicated_io.asciidoc"
+      case IntelSubgroupBufferPrefetch =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_subgroup_buffer_prefetch.asciidoc"
     }
   }
 
@@ -632,7 +642,8 @@ object SPIRVRules {
     SPIRVRulesExtFma.families ++ SPIRVRulesExtArithmeticFence.families ++ SPIRVRulesExtPoisonFreeze.families ++
     SPIRVRulesExtTensorFloat32.families ++ SPIRVRulesExtUnique.families ++ SPIRVRulesExtSubgroupMMA.families ++
     SPIRVRulesExtMemoryAliasing.families ++ SPIRVRulesExtLongComposites.families ++
-    SPIRVRulesExtVariableLengthArray.families
+    SPIRVRulesExtVariableLengthArray.families ++ SPIRVRulesExt2DBlockIO.families ++
+    SPIRVRulesExtPredicatedIO.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

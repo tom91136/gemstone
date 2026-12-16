@@ -109,6 +109,35 @@ object SPIRVRulesExtIntelSubgroups {
         Vector(
           rule("OpSubgroupImageBlockReadINTEL", "IdResultType", scalarOrVector, resultTypeQuote)
         ) ++ imageBlock("OpSubgroupImageBlockReadINTEL") ++ imageBlock("OpSubgroupImageBlockWriteINTEL")
+    ),
+    "extIntelSubgroupBufferPrefetch" -> Vector(
+      Rule(
+        "OpSubgroupBlockPrefetchINTEL",
+        "Ptr",
+        Predicate.Pointer(Vector("CrossWorkgroup"), Vector(TypeClass.Integer)),
+        Citation.quoted(
+          Document.IntelSubgroupBufferPrefetch,
+          "",
+          "OpSubgroupBlockPrefetchINTEL",
+          "Ptr must be a pointer into the CrossWorkgroup Storage Class. If it is an OpTypePointer pointer, it must point to an integer type scalar type."
+        )
+      ),
+      Rule(
+        "OpSubgroupBlockPrefetchINTEL",
+        "NumBytes",
+        Predicate.All(
+          Vector(
+            Predicate.IsConstant,
+            Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), 0L)
+          )
+        ),
+        Citation.quoted(
+          Document.IntelSubgroupBufferPrefetch,
+          "",
+          "OpSubgroupBlockPrefetchINTEL",
+          "NumBytes must be a 32-bit integer type scalar whose Signedness operand is 0, and must come from a constant instruction."
+        )
+      )
     )
   )
 }

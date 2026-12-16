@@ -768,6 +768,13 @@ class RuleCoverageSuite extends Suite {
        |%tensorVal = OpUndef %tensor
        |%coordVal = OpUndef %arr
        |""".stripMargin
+  private val blockHead =
+    s"""$functionHead%cptrVal = OpUndef %cptr
+       |%vivec2Val = OpUndef %vivec2
+       |%elemVal = OpUndef %elem
+       |%ptrVal = OpUndef %ptr
+       |%fptrVal = OpUndef %fptr
+       |""".stripMargin
 
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -1813,6 +1820,57 @@ class RuleCoverageSuite extends Suite {
         functionHead,
         "OpUntypedVariableLengthArrayINTEL",
         Vector("%uptr", "%uvla", "%int", "%one"),
+        functionTail
+      ),
+    "OpSubgroup2DBlockLoadINTEL" ->
+      Witness(
+        blockHead,
+        "OpSubgroup2DBlockLoadINTEL",
+        Vector("%one", "%one", "%one", "%one", "%cptrVal", "%one", "%one", "%one", "%vivec2Val", "%elemVal"),
+        functionTail
+      ),
+    "OpSubgroup2DBlockLoadTransposeINTEL" ->
+      Witness(
+        blockHead,
+        "OpSubgroup2DBlockLoadTransposeINTEL",
+        Vector("%one", "%one", "%one", "%one", "%cptrVal", "%one", "%one", "%one", "%vivec2Val", "%elemVal"),
+        functionTail
+      ),
+    "OpSubgroup2DBlockLoadTransformINTEL" ->
+      Witness(
+        blockHead,
+        "OpSubgroup2DBlockLoadTransformINTEL",
+        Vector("%one", "%one", "%one", "%one", "%cptrVal", "%one", "%one", "%one", "%vivec2Val", "%elemVal"),
+        functionTail
+      ),
+    "OpSubgroup2DBlockPrefetchINTEL" ->
+      Witness(
+        blockHead,
+        "OpSubgroup2DBlockPrefetchINTEL",
+        Vector("%one", "%one", "%one", "%one", "%cptrVal", "%one", "%one", "%one", "%vivec2Val"),
+        functionTail
+      ),
+    "OpSubgroup2DBlockStoreINTEL" ->
+      Witness(
+        blockHead,
+        "OpSubgroup2DBlockStoreINTEL",
+        Vector("%one", "%one", "%one", "%one", "%elemVal", "%cptrVal", "%one", "%one", "%one", "%vivec2Val"),
+        functionTail
+      ),
+    "OpPredicatedLoadINTEL" ->
+      Witness(
+        blockHead,
+        "OpPredicatedLoadINTEL",
+        Vector("%int", "%r", "%ptrVal", "%yes", "%one", "None"),
+        functionTail
+      ),
+    "OpPredicatedStoreINTEL" ->
+      Witness(blockHead, "OpPredicatedStoreINTEL", Vector("%ptrVal", "%one", "%yes", "None"), functionTail),
+    "OpSubgroupBlockPrefetchINTEL" ->
+      Witness(
+        blockHead,
+        "OpSubgroupBlockPrefetchINTEL",
+        Vector("%cptrVal", "%one", "None"),
         functionTail
       ),
     "OpSubgroupImageMediaBlockReadINTEL" ->
@@ -3491,6 +3549,109 @@ class RuleCoverageSuite extends Suite {
     Case("OpRestoreMemoryINTEL", Vector(0 -> "%one"), Vector("OpRestoreMemoryINTEL.Ptr"))
   )
 
+  private def operandCases(opcode: String, entries: Vector[(Int, String, String)]): Vector[Case] =
+    entries.map((index, breaking, rule) => Case(opcode, Vector(index -> breaking), Vector(s"$opcode.$rule")))
+
+  private val blockIOCases: Vector[Case] =
+    operandCases(
+      "OpSubgroup2DBlockLoadINTEL",
+      Vector(
+        (0, "%zero", "ElementSize"),
+        (1, "%fval", "BlockWidth"),
+        (2, "%fval", "BlockHeight"),
+        (3, "%fval", "BlockCount"),
+        (4, "%ptrVal", "SrcBasePointer"),
+        (5, "%fval", "MemoryWidth"),
+        (6, "%fval", "MemoryHeight"),
+        (7, "%fval", "MemoryPitch"),
+        (8, "%one", "Coordinate"),
+        (9, "%cptrVal", "DstPointer")
+      )
+    ) ++ operandCases(
+      "OpSubgroup2DBlockLoadTransposeINTEL",
+      Vector(
+        (0, "%zero", "ElementSize"),
+        (1, "%fval", "BlockWidth"),
+        (2, "%fval", "BlockHeight"),
+        (3, "%fval", "BlockCount"),
+        (4, "%ptrVal", "SrcBasePointer"),
+        (5, "%fval", "MemoryWidth"),
+        (6, "%fval", "MemoryHeight"),
+        (7, "%fval", "MemoryPitch"),
+        (8, "%one", "Coordinate"),
+        (9, "%cptrVal", "DstPointer")
+      )
+    ) ++ operandCases(
+      "OpSubgroup2DBlockLoadTransformINTEL",
+      Vector(
+        (0, "%zero", "ElementSize"),
+        (1, "%fval", "BlockWidth"),
+        (2, "%fval", "BlockHeight"),
+        (3, "%fval", "BlockCount"),
+        (4, "%ptrVal", "SrcBasePointer"),
+        (5, "%fval", "MemoryWidth"),
+        (6, "%fval", "MemoryHeight"),
+        (7, "%fval", "MemoryPitch"),
+        (8, "%one", "Coordinate"),
+        (9, "%cptrVal", "DstPointer")
+      )
+    ) ++ Vector(
+      Case(
+        "OpSubgroup2DBlockLoadTransformINTEL",
+        Vector(9 -> "%fptrVal"),
+        Vector("OpSubgroup2DBlockLoadTransformINTEL.DstPointer.Pointee")
+      )
+    ) ++ operandCases(
+      "OpSubgroup2DBlockPrefetchINTEL",
+      Vector(
+        (0, "%zero", "ElementSize"),
+        (1, "%fval", "BlockWidth"),
+        (2, "%fval", "BlockHeight"),
+        (3, "%fval", "BlockCount"),
+        (4, "%elemVal", "SrcBasePointer"),
+        (5, "%fval", "MemoryWidth"),
+        (6, "%fval", "MemoryHeight"),
+        (7, "%fval", "MemoryPitch"),
+        (8, "%one", "Coordinate")
+      )
+    ) ++ operandCases(
+      "OpSubgroup2DBlockStoreINTEL",
+      Vector(
+        (0, "%zero", "ElementSize"),
+        (1, "%fval", "BlockWidth"),
+        (2, "%fval", "BlockHeight"),
+        (3, "%fval", "BlockCount"),
+        (4, "%cptrVal", "SrcPointer"),
+        (5, "%elemVal", "DstBasePointer"),
+        (6, "%fval", "MemoryWidth"),
+        (7, "%fval", "MemoryHeight"),
+        (8, "%fval", "MemoryPitch"),
+        (9, "%one", "Coordinate")
+      )
+    ) ++ operandCases(
+      "OpPredicatedLoadINTEL",
+      Vector(
+        (2, "%one", "Pointer"),
+        (3, "%one", "Predicate"),
+        (4, "%fval", "DefaultValue"),
+        (5, "Volatile", "MemoryAccess")
+      )
+    ) ++ operandCases(
+      "OpPredicatedStoreINTEL",
+      Vector(
+        (0, "%one", "Pointer"),
+        (1, "%ptrVal", "Object"),
+        (2, "%one", "Predicate"),
+        (3, "Volatile", "MemoryAccess")
+      )
+    ) ++ operandCases(
+      "OpSubgroupBlockPrefetchINTEL",
+      Vector(
+        (0, "%elemVal", "Ptr"),
+        (1, "%fval", "NumBytes")
+      )
+    )
+
   private val mediaBlockIOCases: Vector[Case] = Vector(
     Case(
       "OpSubgroupImageMediaBlockReadINTEL",
@@ -3550,7 +3711,7 @@ class RuleCoverageSuite extends Suite {
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
-      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases ++ intelOperandCases
+      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases ++ intelOperandCases ++ blockIOCases
 
   private val cooperativeMatrix2Cases: Vector[Case] = Vector(
     Case("OpCooperativeMatrixConvertNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixConvertNV.IdResultType")),
