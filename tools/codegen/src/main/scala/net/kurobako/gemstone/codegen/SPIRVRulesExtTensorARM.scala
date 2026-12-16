@@ -13,8 +13,20 @@ object SPIRVRulesExtTensorARM {
   private def cite(opcode: String, quote: String): Citation =
     Citation.quoted(Document.TensorARM, instructions, opcode, quote)
 
-  private def rule(opcode: String, operand: String, predicate: Predicate, quote: String): Rule =
-    Rule(opcode, operand, predicate, cite(opcode, quote))
+  private def rule(opcode: String, operand: String, predicate: Predicate, quote: String, detail: String = ""): Rule =
+    Rule(opcode, operand, predicate, cite(opcode, quote), detail)
+
+  private def maskCite(quote: String): Citation =
+    Citation.quoted(Document.TensorARM, "Tensor Operands", "", quote)
+
+  private def maskRule(
+      opcode: String,
+      operand: String,
+      predicate: Predicate,
+      quote: String,
+      detail: String = ""
+  ): Rule =
+    Rule(opcode, operand, predicate, maskCite(quote), detail)
 
   private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
 
@@ -98,7 +110,45 @@ object SPIRVRulesExtTensorARM {
         "Dimension",
         constantIntegerScalar,
         "Dimension is a constant instruction of scalar integer type that is used to specify the dimension being queried."
+      ),
+      rule(
+        "OpTensorQuerySizeARM",
+        "Tensor",
+        Predicate.ValueOf(Vector(tensorType)),
+        "Tensor must be a Ranked Tensor."
+      ),
+      maskRule(
+        "OpTensorReadARM",
+        "TensorOperands",
+        Predicate.MaskExcludes("TensorOperands.MakeElementAvailableARM"),
+        "Only valid with OpTensorWriteARM."
+      ),
+      maskRule(
+        "OpTensorWriteARM",
+        "TensorOperands",
+        Predicate.MaskExcludes("TensorOperands.OutOfBoundsValueARM"),
+        "Only valid with OpTensorReadARM.",
+        detail = "OutOfBoundsValueARM"
+      ),
+      maskRule(
+        "OpTensorWriteARM",
+        "TensorOperands",
+        Predicate.MaskExcludes("TensorOperands.MakeElementVisibleARM"),
+        "Only valid with OpTensorReadARM.",
+        detail = "MakeElementVisibleARM"
       )
+    )
+  )
+
+  val kinds: Vector[(String, String, Predicate, Citation)] = Vector(
+    (
+      "TensorOperands.NonPrivateElement",
+      "TensorOperands",
+      all(
+        Predicate.MaskImplies("TensorOperands.MakeElementAvailableARM", "TensorOperands.NonPrivateElementARM"),
+        Predicate.MaskImplies("TensorOperands.MakeElementVisibleARM", "TensorOperands.NonPrivateElementARM")
+      ),
+      maskCite("Requires NonPrivateElementARM to also be set.")
     )
   )
 }

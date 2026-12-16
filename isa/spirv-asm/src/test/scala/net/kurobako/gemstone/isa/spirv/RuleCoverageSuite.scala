@@ -1756,9 +1756,9 @@ class RuleCoverageSuite extends Suite {
     "OpTypeTensorARM" ->
       Witness(armTypes, "OpTypeTensorARM", Vector("%tensor2", "%float", "%one", "%arrVal"), ""),
     "OpTensorReadARM" ->
-      Witness(armHead, "OpTensorReadARM", Vector("%float", "%r", "%tensorVal", "%coordVal"), functionTail),
+      Witness(armHead, "OpTensorReadARM", Vector("%float", "%r", "%tensorVal", "%coordVal", "NoneARM"), functionTail),
     "OpTensorWriteARM" ->
-      Witness(armHead, "OpTensorWriteARM", Vector("%tensorVal", "%coordVal", "%one"), functionTail),
+      Witness(armHead, "OpTensorWriteARM", Vector("%tensorVal", "%coordVal", "%one", "NoneARM"), functionTail),
     "OpTensorQuerySizeARM" ->
       Witness(armHead, "OpTensorQuerySizeARM", Vector("%int", "%r", "%tensorVal", "%one"), functionTail),
     "OpSubgroupImageMediaBlockReadINTEL" ->
@@ -3378,7 +3378,24 @@ class RuleCoverageSuite extends Suite {
     Case("OpTensorWriteARM", Vector(1 -> "%one"), Vector("OpTensorWriteARM.Coordinates")),
     Case("OpTensorWriteARM", Vector(2 -> "%ptr"), Vector("OpTensorWriteARM.Object")),
     Case("OpTensorQuerySizeARM", Vector(0 -> "%float"), Vector("OpTensorQuerySizeARM.IdResultType")),
-    Case("OpTensorQuerySizeARM", Vector(3 -> "%nonconst"), Vector("OpTensorQuerySizeARM.Dimension"))
+    Case("OpTensorQuerySizeARM", Vector(3 -> "%nonconst"), Vector("OpTensorQuerySizeARM.Dimension")),
+    Case("OpTensorQuerySizeARM", Vector(2 -> "%one"), Vector("OpTensorQuerySizeARM.Tensor")),
+    Case(
+      "OpTensorReadARM",
+      Vector(4 -> "MakeElementAvailableARM|NonPrivateElementARM %scope"),
+      Vector("OpTensorReadARM.TensorOperands")
+    ),
+    Case(
+      "OpTensorWriteARM",
+      Vector(3 -> "OutOfBoundsValueARM %one"),
+      Vector("OpTensorWriteARM.TensorOperands.OutOfBoundsValueARM")
+    ),
+    Case(
+      "OpTensorWriteARM",
+      Vector(3 -> "MakeElementVisibleARM|NonPrivateElementARM %scope"),
+      Vector("OpTensorWriteARM.TensorOperands.MakeElementVisibleARM")
+    ),
+    Case("OpTensorWriteARM", Vector(3 -> "MakeElementAvailableARM %scope"), Vector("TensorOperands.NonPrivateElement"))
   )
 
   private val mediaBlockIOCases: Vector[Case] = Vector(
@@ -3406,6 +3423,11 @@ class RuleCoverageSuite extends Suite {
       "OpSubgroupImageMediaBlockWriteINTEL",
       Vector(1 -> "%one"),
       Vector("OpSubgroupImageMediaBlockWriteINTEL.Coordinate")
+    ),
+    Case(
+      "OpSubgroupImageMediaBlockWriteINTEL",
+      Vector(4 -> "%struct"),
+      Vector("OpSubgroupImageMediaBlockWriteINTEL.Data")
     )
   )
 

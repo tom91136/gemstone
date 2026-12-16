@@ -98,7 +98,8 @@ object GenerateSPIRVISA {
     "MemoryModel",
     "MemorySemantics",
     "Scope",
-    "StorageClass"
+    "StorageClass",
+    "TensorOperands"
   )
 
   private val ExtendedInstructionGrammars = Vector(
@@ -867,10 +868,11 @@ object GenerateSPIRVISA {
         (enumerant.name +: enumerant.aliases).map(_.raw -> enumerant.value)
       ).toMap
     )
-    val masks = Vector("FunctionControl", "LoopControl", "SelectionControl", "MemoryAccess").flatMap { kind =>
-      grammarKinds.get(kind).toVector.flatMap(_.enumerants.flatMap(enumerant =>
-        (enumerant.name +: enumerant.aliases).map(name => s"$kind.${name.raw}" -> enumerant.value)
-      ))
+    val masks = Vector("FunctionControl", "LoopControl", "SelectionControl", "MemoryAccess", "TensorOperands").flatMap {
+      kind =>
+        grammarKinds.get(kind).toVector.flatMap(_.enumerants.flatMap(enumerant =>
+          (enumerant.name +: enumerant.aliases).map(name => s"$kind.${name.raw}" -> enumerant.value)
+        ))
     }.toMap
     val known = enumerants ++ decorations.map((name, value) => s"Decoration.$name" -> value) ++ masks
     val kinds = SPIRVRules.kinds.collect {
@@ -1477,8 +1479,8 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.MemorySemanticsHasAny(values) =>
         s"Predicate.MemorySemanticsHasAny(${values.map(value => s"MemorySemantics.$value").mkString(" | ")})"
       case SPIRVRules.Predicate.MaskImplies(bit, required) =>
-        s"Predicate.MaskImplies(MemoryAccess.$bit, MemoryAccess.$required)"
-      case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(MemoryAccess.$bit)"
+        s"Predicate.MaskImplies(${maskReference(bit)}, ${maskReference(required)})"
+      case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(${maskReference(bit)})"
       case SPIRVRules.Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
         s"Predicate.MaskedPointerStorageClass(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(pointer))}, MemoryAccess.$bit, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
       case SPIRVRules.Predicate.DecorationIs(values) =>
@@ -1519,6 +1521,9 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
         s"Predicate.ArgumentMatchesFunction(function = $function, argumentsFrom = $argumentsFrom)"
     }
+
+  private def maskReference(name: String): String =
+    if (name.contains('.')) name else s"MemoryAccess.$name"
 
   private def maskBits(kind: String, names: Vector[String], enumerants: Map[String, Long]): String =
     Emission.collection(

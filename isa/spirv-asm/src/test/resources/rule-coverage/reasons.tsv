@@ -11,7 +11,6 @@ extension:SPV_AMDX_shader_enqueue	*	operand type rules are not transcribed yet
 extension:SPV_AMD_shader_ballot	*	the group scope rule is transcribed where it applies; other operand rules are not
 extension:SPV_AMD_shader_fragment_mask	*	the VM does not execute this extension's instructions
 extension:SPV_ARM_graph	*	operand type rules are not transcribed yet
-extension:SPV_ARM_tensors	*	operand type rules are not transcribed yet
 extension:SPV_EXT_descriptor_heap	*	operand type rules are not transcribed yet
 extension:SPV_EXT_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models
 extension:SPV_EXT_physical_storage_buffer	*	the VM does not execute this extension's instructions
@@ -27,12 +26,12 @@ extension:SPV_INTEL_function_pointers	*	operand type rules are not transcribed y
 extension:SPV_INTEL_function_variants	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_inline_assembly	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_long_composites	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_media_block_io	*	SPV_INTEL_media_block_io rev 1: the Width, Height and Data operands have no operand type rule in the extension text
+extension:SPV_INTEL_media_block_io	IdRef	SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockReadINTEL and OpSubgroupImageMediaBlockWriteINTEL: "The size of the 2D region to read is specified by the Width and Height operands." and "The size of the 2D region to write is specified by the Width and Height operands." - the extension states no type rule for Width and Height
 extension:SPV_INTEL_memory_access_aliasing	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_predicated_io	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_subgroup_buffer_prefetch	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_subgroups	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_subgroups	IdRef	SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockWriteINTEL: "Result Type may be a scalar or vector type." - the instruction has no Result Type, so the extension states no type rule for Data
 extension:SPV_INTEL_task_sequence	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_usm_storage_classes	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_variable_length_array	*	operand type rules are not transcribed yet

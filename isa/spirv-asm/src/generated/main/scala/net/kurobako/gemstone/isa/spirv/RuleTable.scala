@@ -357,6 +357,16 @@ object RuleTable {
       Predicate.MaskParameter(ImageOperands.MakeTexelVisible, 0, Vec(TypeCheck.Scope)),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.2.13 Image Operands: \"A following operand is the memory scope that controls the visibility operation.\""
+    ),
+    Rule(
+      "TensorOperands.NonPrivateElement",
+      Rule.Target.Kind(OperandKind.TensorOperands),
+      Predicate.All(Vec(
+        Predicate.MaskImplies(TensorOperands.MakeElementAvailableARM, TensorOperands.NonPrivateElementARM),
+        Predicate.MaskImplies(TensorOperands.MakeElementVisibleARM, TensorOperands.NonPrivateElementARM)
+      )),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Tensor Operands: \"Requires NonPrivateElementARM to also be set.\""
     )
   )
 
@@ -10145,6 +10155,34 @@ object RuleTable {
       Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
       Environments.All,
       "SPV_ARM_tensors rev 2, section Instructions, OpTensorQuerySizeARM: \"Dimension is a constant instruction of scalar integer type that is used to specify the dimension being queried.\""
+    ),
+    Rule(
+      "OpTensorQuerySizeARM.Tensor",
+      Rule.Target.Operand("OpTensorQuerySizeARM", 2, "Tensor", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeTensorARM"))),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Instructions, OpTensorQuerySizeARM: \"Tensor must be a Ranked Tensor.\""
+    ),
+    Rule(
+      "OpTensorReadARM.TensorOperands",
+      Rule.Target.Operand("OpTensorReadARM", 4, "TensorOperands", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(TensorOperands.MakeElementAvailableARM),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Tensor Operands: \"Only valid with OpTensorWriteARM.\""
+    ),
+    Rule(
+      "OpTensorWriteARM.TensorOperands.OutOfBoundsValueARM",
+      Rule.Target.Operand("OpTensorWriteARM", 3, "TensorOperands", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(TensorOperands.OutOfBoundsValueARM),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Tensor Operands: \"Only valid with OpTensorReadARM.\""
+    ),
+    Rule(
+      "OpTensorWriteARM.TensorOperands.MakeElementVisibleARM",
+      Rule.Target.Operand("OpTensorWriteARM", 3, "TensorOperands", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(TensorOperands.MakeElementVisibleARM),
+      Environments.All,
+      "SPV_ARM_tensors rev 2, section Tensor Operands: \"Only valid with OpTensorReadARM.\""
     )
   )
 
@@ -10183,6 +10221,13 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.VectorOf(TypeClass.Integer))),
       Environments.All,
       "SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockWriteINTEL: \"must be a vector of integer type.\""
+    ),
+    Rule(
+      "OpSubgroupImageMediaBlockWriteINTEL.Data",
+      Rule.Target.Operand("OpSubgroupImageMediaBlockWriteINTEL", 4, "Data", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Scalar, TypeClass.Vector)),
+      Environments.All,
+      "SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockWriteINTEL: \"The type of Data is used to compute the maximum size of the 2D region that may be written, and may be a scalar or a vector type.\""
     )
   )
 

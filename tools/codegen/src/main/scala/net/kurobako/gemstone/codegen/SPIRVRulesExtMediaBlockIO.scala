@@ -42,6 +42,12 @@ object SPIRVRulesExtMediaBlockIO {
           scalarOrVector,
           "may be a scalar or a vector type."
         )) ++
-        mediaBlock("OpSubgroupImageMediaBlockWriteINTEL"))
+        mediaBlock("OpSubgroupImageMediaBlockWriteINTEL") ++
+        Vector(rule(
+          "OpSubgroupImageMediaBlockWriteINTEL",
+          "Data",
+          Predicate.ValueOf(Vector(TypeClass.Scalar, TypeClass.Vector)),
+          "The type of Data is used to compute the maximum size of the 2D region that may be written, and may be a scalar or a vector type."
+        )))
   )
 }
