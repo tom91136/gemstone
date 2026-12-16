@@ -28,9 +28,11 @@ private object VMObservation {
 
   private def raced(context: VMContext, lane: WorkgroupLane, kind: AccessKind, address: Long, bytes: Long): Unit =
     if (ownShared(context, address)) {
-      val routine = context.frame.routine
-      val at      = context.offsetOf(context.frame, context.pc)
-      val count   = bytes.min(Int.MaxValue.toLong).toInt
+      val routine  = context.frame.routine
+      val at       = context.offsetOf(context.frame, context.pc)
+      val count    = bytes.min(Int.MaxValue.toLong).toInt
+      val preamble = kind == AccessKind.Read &&
+        routine.program.source(context.pc).exists(source => routine.atomicReads.contains(source.raw.toInt))
       context.races match {
         case null                     => ()
         case shadow: SharedRaceShadow =>
@@ -38,7 +40,7 @@ private object VMObservation {
             lane.toInt,
             if (routine eq context.kernel.entry.routine) at else shadow.function(routine.name.raw) | at,
             write = kind != AccessKind.Read,
-            atomic = kind == AccessKind.Atomic,
+            atomic = kind == AccessKind.Atomic || preamble,
             offset = sharedOffset(address),
             bytes = count,
             cohort = context.cohort.warpBits(lane.toInt).toInt
@@ -78,11 +80,15 @@ private object VMObservation {
   ): Unit = context.groupRace match {
     case null                              => ()
     case group: GlobalRaceShadow.GroupRace =>
-      val program = context.frame.routine.program
-      val order   = program.order(context.pc)
-      val atomic  = kind == AccessKind.Atomic
-      val at      = program.source(context.pc).fold(context.pc.toInt.toLong)(_.raw)
-      val site    =
+      val program  = context.frame.routine.program
+      val order    = program.order(context.pc)
+      val atomic   = kind == AccessKind.Atomic
+      val at       = program.source(context.pc).fold(context.pc.toInt.toLong)(_.raw)
+      val preamble = kind == AccessKind.Read &&
+        context.frame.routine.program.source(context.pc).exists(source =>
+          context.frame.routine.atomicReads.contains(source.raw.toInt)
+        )
+      val site =
         if (context.frame.routine eq context.kernel.entry.routine) at
         else group.function(context.frame.routine.name.raw) | at
       group.access(
@@ -91,10 +97,10 @@ private object VMObservation {
         address,
         count(bytes).raw,
         write = kind != AccessKind.Read,
-        strong = atomic || MemoryOrder.isStrong(order),
-        scope = MemoryOrder.scope(order).reach,
-        acquire = MemoryOrder.isAcquire(order),
-        release = MemoryOrder.isRelease(order)
+        strong = atomic || preamble || MemoryOrder.isStrong(order),
+        scope = if (preamble) GlobalRaceShadow.Device else MemoryOrder.scope(order).reach,
+        acquire = !preamble && MemoryOrder.isAcquire(order),
+        release = !preamble && MemoryOrder.isRelease(order)
       )
   }
 

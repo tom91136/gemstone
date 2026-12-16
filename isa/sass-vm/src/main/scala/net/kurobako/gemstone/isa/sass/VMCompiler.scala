@@ -108,7 +108,8 @@ private object VMCompiler {
             registerCount,
             VMRegisters.PredicateCount,
             predicateNames = predicates,
-            registerNames = names
+            registerNames = names,
+            atomicReads = SpinPreamble.of(function)
           ),
           kernel.parameters.map(parameter =>
             KernelParameter(s"param${parameter.ordinal}", parameter.offset, parameter.size)

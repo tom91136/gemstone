@@ -1842,7 +1842,8 @@ private[isa] object VMIR {
       localBytes: Int >= 0 = 0,
       predicateNames: Vec[NonEmpty[String]] = Vec.empty,
       registerNames: Vec[NonEmpty[String]] = Vec.empty,
-      registerUnits: Vec[Int] = Vec.empty
+      registerUnits: Vec[Int] = Vec.empty,
+      atomicReads: Set[Int] = Set.empty
   ) {
     def describe(predicate: Predicate): String =
       predicateNames.lift(predicate.raw).fold(s"predicate ${predicate.raw}")(name => s"register $name")
