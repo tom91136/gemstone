@@ -1,6 +1,7 @@
 package net.kurobako.gemstone.rpc
 
 import java.util.concurrent.locks.ReentrantLock
+import net.kurobako.gemstone.PlatformConcurrency
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
@@ -100,33 +101,42 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     else entry.allocation.storage.firstUnwritten(offset, size)
   }
 
-  @volatile private var cached: (AllocationAddressIndex, AllocationAddressIndex.Run) | Null      = null
-  @volatile private var cachedOther: (AllocationAddressIndex, AllocationAddressIndex.Run) | Null = null
+  private final class Runs {
+    var index: AllocationAddressIndex | Null      = null
+    var first: AllocationAddressIndex.Run | Null  = null
+    var second: AllocationAddressIndex.Run | Null = null
+  }
+
+  private val runs = PlatformConcurrency.threadLocal(() => Runs())
+
+  private def fits(run: AllocationAddressIndex.Run, start: Long, size: Int): Boolean =
+    java.lang.Long.compareUnsigned(start, run.low) >= 0 && java.lang.Long.compareUnsigned(start + size, run.high) <= 0
 
   private def runOf(address: GuestAddress, size: Int >= 0): AllocationAddressIndex.Run | Null = {
     val start = address.raw
     if (start <= 0 || size == 0 || start + size <= start) null
     else {
       val index = storage.index
-      val last  = cached
-      val run   =
-        if (last != null && (last._1 eq index) && fits(last._2, start, size)) last._2
+      val mine  = runs.get()
+      if (mine.index ne index) {
+        mine.index = index
+        mine.first = null
+        mine.second = null
+      }
+      val first = mine.first
+      if (first != null && fits(first, start, size)) first
+      else {
+        val second = mine.second
+        if (second != null && fits(second, start, size)) second
         else {
-          val previous = cachedOther
-          if (previous != null && (previous._1 eq index) && fits(previous._2, start, size)) previous._2
-          else {
-            val found = index.run(start)
-            cachedOther = last
-            cached = (index, found)
-            found
-          }
+          val found = index.run(start)
+          mine.second = first
+          mine.first = found
+          found
         }
-      if (fits(run, start, size)) run else null
+      }
     }
   }
-
-  private def fits(run: AllocationAddressIndex.Run, start: Long, size: Int): Boolean =
-    java.lang.Long.compareUnsigned(start, run.low) >= 0 && java.lang.Long.compareUnsigned(start + size, run.high) <= 0
 
   private def resolve(address: GuestAddress, size: Int >= 0): Entry | Null = {
     val run = runOf(address, size)
@@ -265,7 +275,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     val end = address.raw + size.toLong
     if (address.raw <= 0 || end < address.raw) Vec.from(size.refine[Int > 0].toOption.map(address -> _))
     else if (size == 0) Vec.empty
-    else if (runOf(address, size) != null) Vec(address -> size.unsafe[Int > 0])
+    else if (resolve(address, size) != null) Vec(address -> size.unsafe[Int > 0])
     else {
       val collected = mutable.ArrayBuilder.ofLong()
       collected += address.raw
@@ -492,7 +502,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
     if (entry != null && !permitted(entry)) Left(denied(entry))
     else if (entry != null && !entry.allocation.hostBacked)
       storage.writeValue(entry, entry.offsetOf(address), value, size, record)
-    else if (entry != null && runOf(address, size.widen[Int >= 0]) != null)
+    else if (entry != null)
       host.write(record, address, LittleEndian.toVec(value, size.widen[Int in 0 ~ 8]))
     else
       backed(address, size.widen[Int >= 0])(storage.writeValue(_, _, value, size, record))(
