@@ -174,6 +174,22 @@ class CompletionMemorySuite extends Suite {
     }
   }
 
+  test("a scalar read crossing two adjacent aliases combines both instead of reading past one end") {
+    withSession { (session, backend) =>
+      val first  = checked(session.registerAllocation(4))
+      val second = checked(session.registerAllocation(4))
+      checked(session.registerAllocationAddress(first, Address))
+      checked(session.registerAllocationAddress(second, Address.offset(4)))
+      checked(session.writeValue(AllocationScalar(first, 0L, 4), 7L))
+      checked(session.writeValue(AllocationScalar(second, 0L, 4), 9L))
+      dispatch(session, backend) { memory =>
+        assertEquals(memory.readValue(Address, 8), Right(7L | (9L << 32)))
+        assertEquals(memory.read(Address, 8).map(_.toList), Right(List[Byte](7, 0, 0, 0, 9, 0, 0, 0)))
+        Right(())
+      }
+    }
+  }
+
   test("concurrent sessions and workers resolve the same address to their own allocations") {
     val sessions = 4
     val ready    = CountDownLatch(sessions)
