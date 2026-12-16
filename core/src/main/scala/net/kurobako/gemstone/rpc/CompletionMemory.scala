@@ -132,7 +132,7 @@ private class CompletionMemory(storage: CompletionMemory.Storage, host: HostCohe
           val found = index.run(start)
           mine.second = first
           mine.first = found
-          found
+          if (fits(found, start, size)) found else null
         }
       }
     }
