@@ -58,7 +58,6 @@ extension:SPV_NV_ray_tracing	*	the VM does not model ray tracing, so no operand 
 extension:SPV_NV_ray_tracing_motion_blur	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_NV_shader_image_footprint	*	the VM does not execute this extension's instructions
 extension:SPV_NV_shader_invocation_reorder	*	the VM does not execute this extension's instructions
-extension:SPV_NV_tensor_addressing	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_cooperative_matrix_conversion	IdRef	SPV_QCOM_cooperative_matrix_conversion rev 1, OpBitCastArrayQCOM, OpCompositeConstructCoopMatQCOM, OpCompositeExtractCoopMatQCOM and OpExtractSubArrayQCOM: "must be a one-dimensional array whose element type is either a 32-bit OpTypeInt (unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit)." - the type algebra has no predicate for an array's element type, length or rank, and the rules relating an array length to a cooperative matrix's rows or columns need cooperative matrix facts it does not model
 extension:SPV_QCOM_image_processing	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing2	*	operand type rules are not transcribed yet
@@ -82,8 +81,6 @@ opcode:OpTypeImage	Dim	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, Op
 opcode:OpTypeImage	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeImage: "Access Qualifier is an image Access Qualifier." - the values are AccessQualifier enumerants, which L1 checks
 opcode:OpTypePipe	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePipe: "Qualifier is the pipe access qualifier." - the type algebra does not record a pipe access qualifier
 opcode:OpTypePointer	StorageClass	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePointer: "Storage Class is the Storage Class of the memory holding the object pointed to." - it names the storage class, and the specification states no single-operand rule for it
-opcode:OpTypeTensorLayoutNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorLayoutNV: "Reserved." - the specification states no operand rules for it
-opcode:OpTypeTensorViewNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorViewNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeUntypedPointerKHR	StorageClass	SPV_KHR_untyped_pointers rev 4, OpTypeUntypedPointerKHR: "Storage Class is the Storage Class of the memory holding object pointed to. Refer to the client API for allowed storage classes." - the client API selects the allowed storage classes, which the environment rules cover
 class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
 class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set

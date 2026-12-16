@@ -181,7 +181,8 @@ object SPIRVRules {
       SubgroupPartitioned, IntelTernaryBitwise, IntelShaderIntegerFunctions2, TaskSequence, BlockingPipes,
       IntelSubgroupMMA, IntelMemoryAccessAliasing, IntelLongComposites, IntelVariableLengthArray,
       Intel2DBlockIO, IntelPredicatedIO, IntelSubgroupBufferPrefetch, IntelFunctionPointers,
-      IntelBindlessImages, IntelFunctionVariants, RawAccessChainsNV, QcomCooperativeMatrixConversion
+      IntelBindlessImages, IntelFunctionVariants, RawAccessChainsNV, QcomCooperativeMatrixConversion,
+      TensorAddressingNV
 
     def title: String = this match {
       case SPIRV                           => "SPIR-V 1.6 rev 8"
@@ -236,6 +237,7 @@ object SPIRVRules {
       case IntelFunctionVariants           => "SPV_INTEL_function_variants"
       case RawAccessChainsNV               => "SPV_NV_raw_access_chains rev 7"
       case QcomCooperativeMatrixConversion => "SPV_QCOM_cooperative_matrix_conversion rev 1"
+      case TensorAddressingNV              => "SPV_NV_tensor_addressing rev 1"
     }
 
     def path: String = this match {
@@ -335,6 +337,8 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/NV/SPV_NV_raw_access_chains.asciidoc"
       case QcomCooperativeMatrixConversion =>
         "khronos/spirv-registry/extensions/QCOM/SPV_QCOM_cooperative_matrix_conversion.asciidoc"
+      case TensorAddressingNV =>
+        "khronos/spirv-registry/extensions/NV/SPV_NV_tensor_addressing.asciidoc"
     }
   }
 
@@ -658,7 +662,8 @@ object SPIRVRules {
     SPIRVRulesExtVariableLengthArray.families ++ SPIRVRulesExt2DBlockIO.families ++
     SPIRVRulesExtPredicatedIO.families ++ SPIRVRulesExtBindlessImages.families ++
     SPIRVRulesExtFunctionPointers.families ++ SPIRVRulesExtFunctionVariants.families ++
-    SPIRVRulesExtRawAccessChains.families ++ SPIRVRulesExtQcomCooperativeMatrix.families
+    SPIRVRulesExtRawAccessChains.families ++ SPIRVRulesExtQcomCooperativeMatrix.families ++
+    SPIRVRulesExtTensorAddressing.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

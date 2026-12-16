@@ -726,7 +726,7 @@ class RuleCoverageSuite extends Suite {
        |%matNVA = OpTypeCooperativeMatrixNV %float %subgroup %one %one
        |%matNVC = OpTypeCooperativeMatrixNV %float %subgroup %one %one
        |%colMajor = OpConstantTrue %bool
-       |%tlayout = OpTypeTensorLayoutNV %int %one
+       |%tlayout = OpTypeTensorLayoutNV %one %zero
        |%layout = OpConstant %int 0
        |%stride = OpConstant %int 1
        |""".stripMargin
@@ -775,8 +775,15 @@ class RuleCoverageSuite extends Suite {
        |%ptrVal = OpUndef %ptr
        |%fptrVal = OpUndef %fptr
        |""".stripMargin
-  private val bindlessHead = s"$imageBase%floatPtrVal = OpUndef %fptr\n"
-  private val variantHead  = s"$functionHead%specTrue = OpSpecConstantTrue %bool\n"
+  private val bindlessHead         = s"$imageBase%floatPtrVal = OpUndef %fptr\n"
+  private val variantHead          = s"$functionHead%specTrue = OpSpecConstantTrue %bool\n"
+  private val tensorAddressingHead =
+    s"""$base%nonconst = OpIAdd %int %one %one
+       |%tlayout = OpTypeTensorLayoutNV %one %zero
+       |%tview = OpTypeTensorViewNV %one %yes %zero
+       |%tlayoutVal = OpUndef %tlayout
+       |%tviewVal = OpUndef %tview
+       |""".stripMargin
 
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -1921,6 +1928,56 @@ class RuleCoverageSuite extends Suite {
         s"$base%two = OpConstant %int 2\n%arr = OpTypeArray %int %two\n%arrVal = OpConstantComposite %arr %one %one\n",
         "OpExtractSubArrayQCOM",
         Vector("%arr", "%r", "%arrVal", "%minus"),
+        ""
+      ),
+    "OpTypeTensorLayoutNV" ->
+      Witness(
+        s"$base%nonconst = OpIAdd %int %one %one\n",
+        "OpTypeTensorLayoutNV",
+        Vector("%tlayout", "%one", "%zero"),
+        ""
+      ),
+    "OpTypeTensorViewNV" ->
+      Witness(
+        s"$base%nonconst = OpIAdd %int %one %one\n",
+        "OpTypeTensorViewNV",
+        Vector("%tview", "%one", "%yes", "%zero"),
+        ""
+      ),
+    "OpTensorLayoutSetBlockSizeNV" ->
+      Witness(
+        tensorAddressingHead,
+        "OpTensorLayoutSetBlockSizeNV",
+        Vector("%tlayout", "%r", "%tlayoutVal", "%one"),
+        ""
+      ),
+    "OpTensorLayoutSetDimensionNV" ->
+      Witness(
+        tensorAddressingHead,
+        "OpTensorLayoutSetDimensionNV",
+        Vector("%tlayout", "%r", "%tlayoutVal", "%one"),
+        ""
+      ),
+    "OpTensorLayoutSetStrideNV" ->
+      Witness(tensorAddressingHead, "OpTensorLayoutSetStrideNV", Vector("%tlayout", "%r", "%tlayoutVal", "%one"), ""),
+    "OpTensorLayoutSliceNV" ->
+      Witness(tensorAddressingHead, "OpTensorLayoutSliceNV", Vector("%tlayout", "%r", "%tlayoutVal", "%one"), ""),
+    "OpTensorLayoutSetClampValueNV" ->
+      Witness(
+        tensorAddressingHead,
+        "OpTensorLayoutSetClampValueNV",
+        Vector("%tlayout", "%r", "%tlayoutVal", "%one"),
+        ""
+      ),
+    "OpTensorViewSetDimensionNV" ->
+      Witness(tensorAddressingHead, "OpTensorViewSetDimensionNV", Vector("%tview", "%r", "%tviewVal", "%one"), ""),
+    "OpTensorViewSetStrideNV" ->
+      Witness(tensorAddressingHead, "OpTensorViewSetStrideNV", Vector("%tview", "%r", "%tviewVal", "%one"), ""),
+    "OpTensorViewSetClipNV" ->
+      Witness(
+        tensorAddressingHead,
+        "OpTensorViewSetClipNV",
+        Vector("%tview", "%r", "%tviewVal", "%one", "%one", "%one", "%one"),
         ""
       ),
     "OpSubgroupImageMediaBlockReadINTEL" ->
@@ -3801,7 +3858,7 @@ class RuleCoverageSuite extends Suite {
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
-      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases ++ intelOperandCases ++ blockIOCases ++ vendorCases
+      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases ++ intelOperandCases ++ blockIOCases ++ vendorCases ++ tensorAddressingCases
 
   private val cooperativeMatrix2Cases: Vector[Case] = Vector(
     Case("OpCooperativeMatrixConvertNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixConvertNV.IdResultType")),
@@ -3904,6 +3961,73 @@ class RuleCoverageSuite extends Suite {
     Case("OpRawAccessChainNV", Vector(5 -> "%fval"), Vector("OpRawAccessChainNV.Byteoffset")),
     Case("OpExtractSubArrayQCOM", Vector(3 -> "%fval"), Vector("OpExtractSubArrayQCOM.index"))
   )
+
+  private val tensorAddressingCases: Vector[Case] =
+    operandCases(
+      "OpTypeTensorLayoutNV",
+      Vector(
+        (1, "%fval", "Dim"),
+        (2, "%fval", "ClampMode")
+      )
+    ) ++ operandCases(
+      "OpTypeTensorViewNV",
+      Vector(
+        (1, "%fval", "Dim"),
+        (2, "%one", "HasDimensions"),
+        (3, "%fval", "p")
+      )
+    ) ++ operandCases(
+      "OpTensorLayoutSetBlockSizeNV",
+      Vector(
+        (2, "%tviewVal", "TensorLayout"),
+        (3, "%fval", "BlockSize")
+      )
+    ) ++ operandCases(
+      "OpTensorLayoutSetDimensionNV",
+      Vector(
+        (2, "%tviewVal", "TensorLayout"),
+        (3, "%fval", "Dim")
+      )
+    ) ++ operandCases(
+      "OpTensorLayoutSetStrideNV",
+      Vector(
+        (2, "%tviewVal", "TensorLayout"),
+        (3, "%fval", "Stride")
+      )
+    ) ++ operandCases(
+      "OpTensorLayoutSliceNV",
+      Vector(
+        (2, "%tviewVal", "TensorLayout"),
+        (3, "%fval", "Operands")
+      )
+    ) ++ operandCases(
+      "OpTensorLayoutSetClampValueNV",
+      Vector(
+        (2, "%tviewVal", "TensorLayout"),
+        (3, "%fval", "Value")
+      )
+    ) ++ operandCases(
+      "OpTensorViewSetDimensionNV",
+      Vector(
+        (2, "%tlayoutVal", "TensorView"),
+        (3, "%fval", "Dim")
+      )
+    ) ++ operandCases(
+      "OpTensorViewSetStrideNV",
+      Vector(
+        (2, "%tlayoutVal", "TensorView"),
+        (3, "%fval", "Stride")
+      )
+    ) ++ operandCases(
+      "OpTensorViewSetClipNV",
+      Vector(
+        (2, "%tlayoutVal", "TensorView"),
+        (3, "%fval", "ClipRowOffset"),
+        (4, "%fval", "ClipRowSpan"),
+        (5, "%fval", "ClipColOffset"),
+        (6, "%fval", "ClipColSpan")
+      )
+    )
 
   private val cooperativeMatrixCases: Vector[Case] = Vector(
     Case("OpTypeCooperativeMatrixKHR", Vector(1 -> "%struct"), Vector("OpTypeCooperativeMatrixKHR.ComponentType")),
