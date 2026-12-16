@@ -154,6 +154,18 @@ class GenerateEnvironmentSuite extends Suite {
     }
   }
 
+  test("a name a source defines as a macro is accepted as a quoted name") {
+    inDirectory { root =>
+      val label = "GEMSTONE_" + "FAULT_LABEL"
+      val _     = write(root, "native/include/boundary.hpp", s"#define $label(target) (target)")
+      val _     = write(root, "native/cuda/CMakeLists.txt", s"""file(STRINGS input entries REGEX "$label")""")
+      GenerateEnvironment.checkNames(root, entries, conformance)
+      val _     = write(root, "native/include/boundary.hpp", s"#define ${label}_OTHER(target) (target)")
+      val error = intercept[IllegalArgumentException](GenerateEnvironment.checkNames(root, entries, conformance))
+      assert(portable(error.getMessage).contains("CMakeLists.txt:1"), error.getMessage)
+    }
+  }
+
   test("quoted names with no definition anywhere are still rejected") {
     inDirectory { root =>
       val definition = "GEMSTONE_" + "FAULT_LABEL"
