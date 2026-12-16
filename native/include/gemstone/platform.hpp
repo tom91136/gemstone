@@ -15,6 +15,7 @@ enum class ReserveOutcome { Reserved, Occupied, Unreachable, Limited, Failed };
 struct ReserveResult {
   ReserveOutcome outcome = ReserveOutcome::Reserved;
   std::string error;
+  uint64_t next = 0;
 };
 
 enum class Protection { None, Read, Write, ReadWrite, Execute };

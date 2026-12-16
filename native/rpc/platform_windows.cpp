@@ -197,7 +197,8 @@ ReserveResult reserveRange(uint64_t base, uint64_t size) {
   MEMORY_BASIC_INFORMATION info{};
   for (uint64_t at = base; at < base + size;) {
     if (VirtualQuery(reinterpret_cast<void *>(at), &info, sizeof(info)) == 0) break;
-    if (info.State != MEM_FREE) return {.outcome = ReserveOutcome::Occupied, .error = {}};
+    if (info.State != MEM_FREE)
+      return {.outcome = ReserveOutcome::Occupied, .error = {}, .next = reinterpret_cast<uint64_t>(info.BaseAddress) + info.RegionSize};
     at = reinterpret_cast<uint64_t>(info.BaseAddress) + info.RegionSize;
   }
   if (code == ERROR_NOT_ENOUGH_MEMORY || code == ERROR_COMMITMENT_LIMIT)
@@ -233,11 +234,13 @@ void unmapRange(uint64_t base, uint64_t size) {
   if (size == 0 || base % allocationGranularity() != 0) return;
   const auto rounded = (size + allocationGranularity() - 1) / allocationGranularity() * allocationGranularity();
   uint64_t extent = 0;
+  DWORD type = 0;
   for (uint64_t at = base;;) {
     MEMORY_BASIC_INFORMATION info{};
     if (VirtualQuery(reinterpret_cast<void *>(at), &info, sizeof(info)) == 0) return;
     if (info.State == MEM_FREE || reinterpret_cast<uint64_t>(info.AllocationBase) != base) return;
     if (reinterpret_cast<uint64_t>(info.BaseAddress) != at) return;
+    type = info.Type;
     extent = reinterpret_cast<uint64_t>(info.BaseAddress) + info.RegionSize - base;
     at = base + extent;
     if (extent >= rounded) break;
@@ -247,7 +250,8 @@ void unmapRange(uint64_t base, uint64_t size) {
   if (VirtualQuery(reinterpret_cast<void *>(base + rounded), &beyond, sizeof(beyond)) != 0 && beyond.State != MEM_FREE
       && reinterpret_cast<uint64_t>(beyond.AllocationBase) == base)
     return;
-  VirtualFree(reinterpret_cast<void *>(base), 0, MEM_RELEASE);
+  if (type == MEM_MAPPED || type == MEM_IMAGE) (void)UnmapViewOfFile(reinterpret_cast<void *>(base));
+  else VirtualFree(reinterpret_cast<void *>(base), 0, MEM_RELEASE);
 }
 
 bool rangeMapped(uint64_t base, uint64_t size) {

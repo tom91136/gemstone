@@ -139,7 +139,12 @@ struct Registry {
         const auto result = gemstone::platform::reserveRange(chosen, size);
         if (result.outcome == gemstone::platform::ReserveOutcome::Reserved) break;
         if (result.outcome != gemstone::platform::ReserveOutcome::Occupied) return Status::OutOfMemory;
-        chosen += alignment;
+        if (result.next > chosen) {
+          if (result.next > std::numeric_limits<uintptr_t>::max() - alignment) return Status::OutOfMemory;
+          chosen = (result.next + alignment - 1) & ~static_cast<uintptr_t>(alignment - 1);
+        } else {
+          chosen += alignment;
+        }
         if (chosen == 0) return Status::OutOfMemory;
       }
     } else if (requested == 0) {
