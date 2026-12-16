@@ -16,6 +16,31 @@ class SharedRaceSuite extends Suite {
 
   private val atomics = kernel(Vector("MOV R5, 1", "ATOMS.ADD RZ, [RZ], R5", "BAR.SYNC 0", "LDS R4, [RZ]"))
 
+  private val spin = kernel(Vector(
+    "MOV R14, RZ",
+    "MOV R15, RZ",
+    "BAR.SYNC 0",
+    "retry: LDS.64 R12, [RZ]",
+    "DADD R14, R12, 0.75",
+    "ATOMS.CAST.SPIN.64 R14, [RZ], R12, R14",
+    "ISETP.EQ.U32.AND P3, PT, R14, 0x1, PT",
+    "ISETP.EQ.U32.AND.EX P3, PT, R15, RZ, PT, P3",
+    "@!P3 BRA `(retry)"
+  ))
+
+  private val spinUsed = kernel(Vector(
+    "MOV R14, RZ",
+    "MOV R15, RZ",
+    "BAR.SYNC 0",
+    "retry: LDS.64 R12, [RZ]",
+    "STS.64 [0x40], R12",
+    "DADD R14, R12, 0.75",
+    "ATOMS.CAST.SPIN.64 R14, [RZ], R12, R14",
+    "ISETP.EQ.U32.AND P3, PT, R14, 0x1, PT",
+    "ISETP.EQ.U32.AND.EX P3, PT, R15, RZ, PT, P3",
+    "@!P3 BRA `(retry)"
+  ))
+
   private def run(lines: Vector[String], races: Option[RaceMonitor]): Unit =
     program(
       86,
@@ -45,6 +70,23 @@ class SharedRaceSuite extends Suite {
     val checked = monitor()
     run(atomics, Some(checked))
     assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("the expected-value load of a compare-and-store spin reports no race with its CAS") {
+    val checked = monitor()
+    run(spin, Some(checked))
+    assertEquals(checked.reports.map(_.describe), Vector.empty)
+  }
+
+  test("a load of the CAS address that is used elsewhere still reports a race with the CAS") {
+    val checked = monitor()
+    run(spinUsed, Some(checked))
+    assert(
+      checked.reports.exists(race =>
+        Set(race.first.instruction, race.second.instruction) == Set(0x50L, 0x80L)
+      ),
+      s"no report names the load at 0x50 and the CAS at 0x80: ${checked.reports.map(_.describe)}"
+    )
   }
 
   test("with checks off the racy kernel runs and no shadow is allocated") {
