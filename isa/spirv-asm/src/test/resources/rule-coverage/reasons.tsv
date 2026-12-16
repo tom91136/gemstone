@@ -25,16 +25,16 @@ extension:SPV_INTEL_fpga_reg	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_function_pointers	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_function_variants	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_inline_assembly	*	the VM does not execute this extension's instructions
-extension:SPV_INTEL_long_composites	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_long_composites	IdRef	SPV_INTEL_long_composites rev 1, OpCompositeConstructContinuedINTEL: "Constituents follow the same rules as defined for Constituents of OpCompositeConstruct instruction and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix." - the rules for OpCompositeConstruct compare its Constituents with its Result Type, which the continued instruction does not have, and no predicate reads the preceding instruction
 extension:SPV_INTEL_media_block_io	IdRef	SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockReadINTEL and OpSubgroupImageMediaBlockWriteINTEL: "The size of the 2D region to read is specified by the Width and Height operands." and "The size of the 2D region to write is specified by the Width and Height operands." - the extension states no type rule for Width and Height
-extension:SPV_INTEL_memory_access_aliasing	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_memory_access_aliasing	IdRef	SPV_INTEL_memory_access_aliasing rev 3, OpAliasDomainDeclINTEL and OpAliasScopeDeclINTEL: the optional Name operand is not described in the extension text, which states no type rule for it
 extension:SPV_INTEL_predicated_io	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_subgroup_buffer_prefetch	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	MatrixMultiplyAccumulateOperands	SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1, OpSubgroupMatrixMultiplyAccumulateINTEL: "Matrix Multiply Accumulate Operands is an optional literal that specifies additional information about the matrix operands, such as ways to reinterpret the bits passed as the matrix operands." - each bit's condition is stated against the operand types ("Only valid for integer operand types", "Only valid for 32-bit float operand types"), and no predicate relates a mask bit to the type of another operand
 extension:SPV_INTEL_subgroups	IdRef	SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockWriteINTEL: "Result Type may be a scalar or vector type." - the instruction has no Result Type, so the extension states no type rule for Data
 extension:SPV_INTEL_task_sequence	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_usm_storage_classes	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_variable_length_array	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_variable_length_array	IdRef	SPV_INTEL_variable_length_array rev 3, OpUntypedVariableLengthArrayINTEL: "ElementType must be a Concrete Type." - the type algebra does not model concreteness
 extension:SPV_INTEL_vector_compute	*	the VM does not execute this extension's instructions
 extension:SPV_KHR_abort	IdRef	SPV_KHR_abort, OpAbortKHR: "Message Type must be a concrete type." and "If the Shader capability is declared, Message Type must have an explicit layout." and "Message Type must logically match the type of Message, as defined in OpCopyLogical." - the type algebra does not model concreteness or a type's explicit layout, and it cannot compare a type id operand with the type of Message
 extension:SPV_KHR_cooperative_matrix	*	operand type rules are not transcribed yet
@@ -84,7 +84,6 @@ opcode:OpTypeImage	Dim	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, Op
 opcode:OpTypeImage	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeImage: "Access Qualifier is an image Access Qualifier." - the values are AccessQualifier enumerants, which L1 checks
 opcode:OpTypePipe	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePipe: "Qualifier is the pipe access qualifier." - the type algebra does not record a pipe access qualifier
 opcode:OpTypePointer	StorageClass	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePointer: "Storage Class is the Storage Class of the memory holding the object pointed to." - it names the storage class, and the specification states no single-operand rule for it
-opcode:OpTypeStructContinuedINTEL	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeStructContinuedINTEL: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeTensorLayoutNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorLayoutNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeTensorViewNV	*	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypeTensorViewNV: "Reserved." - the specification states no operand rules for it
 opcode:OpTypeUntypedPointerKHR	StorageClass	SPV_KHR_untyped_pointers rev 4, OpTypeUntypedPointerKHR: "Storage Class is the Storage Class of the memory holding object pointed to. Refer to the client API for allowed storage classes." - the client API selects the allowed storage classes, which the environment rules cover

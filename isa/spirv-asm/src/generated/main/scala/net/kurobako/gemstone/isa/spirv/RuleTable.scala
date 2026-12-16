@@ -32,7 +32,8 @@ object RuleTable {
     extIntelSubgroups_1 ++ extCooperativeMatrix_0 ++ extCooperativeMatrix_1 ++ extCooperativeMatrixNV_0 ++
     extCooperativeMatrixNV_1 ++ extCooperativeMatrix2_0 ++ extCooperativeMatrix2_1 ++ extCooperativeVector ++
     extTensorARM ++ extMediaBlockIO ++ extFma ++ extArithmeticFence ++ extPoisonFreeze ++ extTensorFloat32 ++
-    extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++ l2Composite ++ l2Memory ++
+    extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++ extSubgroupMMA ++
+    extMemoryAccessAliasing ++ extLongComposites ++ extVariableLengthArray ++ l2Composite ++ l2Memory ++
     l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
     l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
     l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
@@ -10736,6 +10737,112 @@ object RuleTable {
       Predicate.SameAsResult,
       Environments.All,
       "SPV_INTEL_shader_integer_functions2 rev 2: \"The type of Operand 1 and Operand 2 must be the same type as Result Type.\""
+    )
+  )
+
+  private def extSubgroupMMA: Vec[Rule] = Vec(
+    Rule(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL.KDim",
+      Rule.Target.Operand("OpSubgroupMatrixMultiplyAccumulateINTEL", 2, "K Dim", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Environments.All,
+      "SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1: \"It must come from a constant instruction with scalar 32-bit integer type.\""
+    ),
+    Rule(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixA",
+      Rule.Target.Operand("OpSubgroupMatrixMultiplyAccumulateINTEL", 3, "Matrix A", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer, TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1: \"The type of Matrix A must be a scalar or vector of floating-point or integer type.\""
+    ),
+    Rule(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixB",
+      Rule.Target.Operand("OpSubgroupMatrixMultiplyAccumulateINTEL", 4, "Matrix B", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer, TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1: \"It must be a scalar or vector of floating-point or integer type.\""
+    ),
+    Rule(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixC",
+      Rule.Target.Operand("OpSubgroupMatrixMultiplyAccumulateINTEL", 5, "Matrix C", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer, TypeClass.Floating), Vec.empty, Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1: \"It must be a scalar or vector of floating-point or integer type.\""
+    )
+  )
+
+  private def extMemoryAccessAliasing: Vec[Rule] = Vec(
+    Rule(
+      "OpAliasScopeDeclINTEL.AliasDomain",
+      Rule.Target.Operand("OpAliasScopeDeclINTEL", 1, "Alias Domain", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpAliasDomainDeclINTEL")),
+      Environments.All,
+      "SPV_INTEL_memory_access_aliasing rev 3: \"it must be the result id of OpAliasDomainDeclINTEL instruction.\""
+    ),
+    Rule(
+      "OpAliasScopeListDeclINTEL.AliasScope",
+      Rule.Target.Operand(
+        "OpAliasScopeListDeclINTEL",
+        1,
+        "AliasScope 1, AliasScope 2, ...",
+        OperandQuantifier.Repeated
+      ),
+      Predicate.Declares(Vec("OpAliasScopeDeclINTEL")),
+      Environments.All,
+      "SPV_INTEL_memory_access_aliasing rev 3: \"it must be the result id of OpAliasScopeDeclINTEL\""
+    )
+  )
+
+  private def extLongComposites: Vec[Rule] = Vec(
+    Rule(
+      "OpTypeStructContinuedINTEL.MemberTypes",
+      Rule.Target.Operand(
+        "OpTypeStructContinuedINTEL",
+        0,
+        "Member 0 type, member 1 type, ...",
+        OperandQuantifier.Repeated
+      ),
+      Predicate.IsType,
+      Environments.All,
+      "SPV_INTEL_long_composites rev 1: \"Member types follow the same rules as defined for Member types of OpTypeStruct.\""
+    ),
+    Rule(
+      "OpConstantCompositeContinuedINTEL.Constituents",
+      Rule.Target.Operand("OpConstantCompositeContinuedINTEL", 0, "Constituents", OperandQuantifier.Repeated),
+      Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.Undef)),
+      Environments.All,
+      "SPV_INTEL_long_composites rev 1: \"Constituents follow the same rules as defined for Constituents of OpConstantComposite instruction and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix.\""
+    ),
+    Rule(
+      "OpSpecConstantCompositeContinuedINTEL.Constituents",
+      Rule.Target.Operand("OpSpecConstantCompositeContinuedINTEL", 0, "Constituents", OperandQuantifier.Repeated),
+      Predicate.IdClassOf(Vec(IdClass.SpecConstant, IdClass.Constant, IdClass.Undef)),
+      Environments.All,
+      "SPV_INTEL_long_composites rev 1: \"Constituents follow the same rules as defined for Constituents of OpSpecConstantComposite instruction and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix.\""
+    )
+  )
+
+  private def extVariableLengthArray: Vec[Rule] = Vec(
+    Rule(
+      "OpVariableLengthArrayINTEL.Length",
+      Rule.Target.Operand("OpVariableLengthArrayINTEL", 2, "Length", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_variable_length_array rev 3: \"It must have a scalar integer type.\""
+    ),
+    Rule(
+      "OpUntypedVariableLengthArrayINTEL.Length",
+      Rule.Target.Operand("OpUntypedVariableLengthArrayINTEL", 3, "Length", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L),
+      Environments.All,
+      "SPV_INTEL_variable_length_array rev 3: \"It must have a scalar integer type.\""
+    ),
+    Rule(
+      "OpRestoreMemoryINTEL.Ptr",
+      Rule.Target.Operand("OpRestoreMemoryINTEL", 0, "Ptr", OperandQuantifier.One),
+      Predicate.Pointer(Vec(7L), Vec.empty),
+      Environments.All,
+      "SPV_INTEL_variable_length_array rev 3: \"It must be a pointer type with Function storage class.\""
     )
   )
 

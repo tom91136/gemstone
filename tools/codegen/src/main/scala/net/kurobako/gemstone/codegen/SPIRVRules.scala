@@ -178,7 +178,8 @@ object SPIRVRules {
       AtomicFloatMinMax, IntelSubgroups, MaskedGatherScatter, UniformGroupInstructions, NVAtomicFloat16Vector,
       CooperativeMatrix, CooperativeMatrixNV, CooperativeMatrix2, CooperativeVector, TensorARM, IntelMediaBlockIO,
       Fma, PoisonFreeze, TensorFloat32, ArithmeticFence, Abort, ReplicatedComposites, OcpMicroscalingTypes,
-      SubgroupPartitioned, IntelTernaryBitwise, IntelShaderIntegerFunctions2, TaskSequence, BlockingPipes
+      SubgroupPartitioned, IntelTernaryBitwise, IntelShaderIntegerFunctions2, TaskSequence, BlockingPipes,
+      IntelSubgroupMMA, IntelMemoryAccessAliasing, IntelLongComposites, IntelVariableLengthArray
 
     def title: String = this match {
       case SPIRV                        => "SPIR-V 1.6 rev 8"
@@ -221,6 +222,10 @@ object SPIRVRules {
       case IntelShaderIntegerFunctions2 => "SPV_INTEL_shader_integer_functions2 rev 2"
       case TaskSequence                 => "SPV_ALTERA_task_sequence"
       case BlockingPipes                => "SPV_ALTERA_blocking_pipes"
+      case IntelSubgroupMMA             => "SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1"
+      case IntelMemoryAccessAliasing    => "SPV_INTEL_memory_access_aliasing rev 3"
+      case IntelLongComposites          => "SPV_INTEL_long_composites rev 1"
+      case IntelVariableLengthArray     => "SPV_INTEL_variable_length_array rev 3"
     }
 
     def path: String = this match {
@@ -299,6 +304,14 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/ALTERA/SPV_ALTERA_task_sequence.asciidoc"
       case BlockingPipes =>
         "khronos/spirv-registry/extensions/ALTERA/SPV_ALTERA_blocking_pipes.asciidoc"
+      case IntelSubgroupMMA =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_subgroup_matrix_multiply_accumulate.asciidoc"
+      case IntelMemoryAccessAliasing =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_memory_access_aliasing.asciidoc"
+      case IntelLongComposites =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_long_composites.asciidoc"
+      case IntelVariableLengthArray =>
+        "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_variable_length_array.asciidoc"
     }
   }
 
@@ -617,7 +630,9 @@ object SPIRVRules {
     SPIRVRulesExtCooperativeMatrixNV.families ++ SPIRVRulesExtCooperativeMatrix2.families ++
     SPIRVRulesExtCooperativeVector.families ++ SPIRVRulesExtTensorARM.families ++ SPIRVRulesExtMediaBlockIO.families ++
     SPIRVRulesExtFma.families ++ SPIRVRulesExtArithmeticFence.families ++ SPIRVRulesExtPoisonFreeze.families ++
-    SPIRVRulesExtTensorFloat32.families ++ SPIRVRulesExtUnique.families
+    SPIRVRulesExtTensorFloat32.families ++ SPIRVRulesExtUnique.families ++ SPIRVRulesExtSubgroupMMA.families ++
+    SPIRVRulesExtMemoryAliasing.families ++ SPIRVRulesExtLongComposites.families ++
+    SPIRVRulesExtVariableLengthArray.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

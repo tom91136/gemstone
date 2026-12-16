@@ -1761,6 +1761,60 @@ class RuleCoverageSuite extends Suite {
       Witness(armHead, "OpTensorWriteARM", Vector("%tensorVal", "%coordVal", "%one", "NoneARM"), functionTail),
     "OpTensorQuerySizeARM" ->
       Witness(armHead, "OpTensorQuerySizeARM", Vector("%int", "%r", "%tensorVal", "%one"), functionTail),
+    "OpSubgroupMatrixMultiplyAccumulateINTEL" ->
+      Witness(
+        functionHead,
+        "OpSubgroupMatrixMultiplyAccumulateINTEL",
+        Vector("%int", "%r", "%one", "%one", "%one", "%one"),
+        functionTail
+      ),
+    "OpAliasDomainDeclINTEL" -> Witness(base, "OpAliasDomainDeclINTEL", Vector("%domain", "%one"), ""),
+    "OpAliasScopeDeclINTEL"  ->
+      Witness(
+        s"$base%aliasDomain = OpAliasDomainDeclINTEL\n",
+        "OpAliasScopeDeclINTEL",
+        Vector("%aliasScope", "%aliasDomain"),
+        ""
+      ),
+    "OpAliasScopeListDeclINTEL" ->
+      Witness(
+        s"$base%aliasDomain = OpAliasDomainDeclINTEL\n%aliasScope = OpAliasScopeDeclINTEL %aliasDomain\n",
+        "OpAliasScopeListDeclINTEL",
+        Vector("%aliasList", "%aliasScope"),
+        ""
+      ),
+    "OpTypeStructContinuedINTEL" ->
+      Witness(base, "OpTypeStructContinuedINTEL", Vector("%float", "%int"), ""),
+    "OpConstantCompositeContinuedINTEL" ->
+      Witness(
+        s"$base%two = OpConstant %int 2\n%arr = OpTypeArray %int %two\n%composite = OpConstantComposite %arr %one %one\n",
+        "OpConstantCompositeContinuedINTEL",
+        Vector("%one", "%two"),
+        ""
+      ),
+    "OpSpecConstantCompositeContinuedINTEL" ->
+      Witness(
+        s"$base%two = OpConstant %int 2\n%arr = OpTypeArray %int %two\n%spec = OpSpecConstantComposite %arr %one %one\n",
+        "OpSpecConstantCompositeContinuedINTEL",
+        Vector("%one", "%two"),
+        ""
+      ),
+    "OpVariableLengthArrayINTEL" ->
+      Witness(functionHead, "OpVariableLengthArrayINTEL", Vector("%ptr", "%vla", "%one"), functionTail),
+    "OpRestoreMemoryINTEL" ->
+      Witness(
+        s"$functionHead%saved = OpSaveMemoryINTEL %ptr\n",
+        "OpRestoreMemoryINTEL",
+        Vector("%saved"),
+        functionTail
+      ),
+    "OpUntypedVariableLengthArrayINTEL" ->
+      Witness(
+        functionHead,
+        "OpUntypedVariableLengthArrayINTEL",
+        Vector("%uptr", "%uvla", "%int", "%one"),
+        functionTail
+      ),
     "OpSubgroupImageMediaBlockReadINTEL" ->
       Witness(
         imageFunctionHead,
@@ -3398,6 +3452,45 @@ class RuleCoverageSuite extends Suite {
     Case("OpTensorWriteARM", Vector(3 -> "MakeElementAvailableARM %scope"), Vector("TensorOperands.NonPrivateElement"))
   )
 
+  private val intelOperandCases: Vector[Case] = Vector(
+    Case(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL",
+      Vector(2 -> "%fval"),
+      Vector("OpSubgroupMatrixMultiplyAccumulateINTEL.KDim")
+    ),
+    Case(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL",
+      Vector(3 -> "%wgvar"),
+      Vector("OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixA")
+    ),
+    Case(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL",
+      Vector(4 -> "%wgvar"),
+      Vector("OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixB")
+    ),
+    Case(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL",
+      Vector(5 -> "%wgvar"),
+      Vector("OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixC")
+    ),
+    Case("OpAliasScopeDeclINTEL", Vector(1 -> "%one"), Vector("OpAliasScopeDeclINTEL.AliasDomain")),
+    Case("OpAliasScopeListDeclINTEL", Vector(1 -> "%one"), Vector("OpAliasScopeListDeclINTEL.AliasScope")),
+    Case("OpTypeStructContinuedINTEL", Vector(0 -> "%one"), Vector("OpTypeStructContinuedINTEL.MemberTypes")),
+    Case(
+      "OpConstantCompositeContinuedINTEL",
+      Vector(0 -> "%wgvar"),
+      Vector("OpConstantCompositeContinuedINTEL.Constituents")
+    ),
+    Case(
+      "OpSpecConstantCompositeContinuedINTEL",
+      Vector(0 -> "%wgvar"),
+      Vector("OpSpecConstantCompositeContinuedINTEL.Constituents")
+    ),
+    Case("OpVariableLengthArrayINTEL", Vector(2 -> "%fval"), Vector("OpVariableLengthArrayINTEL.Length")),
+    Case("OpUntypedVariableLengthArrayINTEL", Vector(3 -> "%fval"), Vector("OpUntypedVariableLengthArrayINTEL.Length")),
+    Case("OpRestoreMemoryINTEL", Vector(0 -> "%one"), Vector("OpRestoreMemoryINTEL.Ptr"))
+  )
+
   private val mediaBlockIOCases: Vector[Case] = Vector(
     Case(
       "OpSubgroupImageMediaBlockReadINTEL",
@@ -3457,7 +3550,7 @@ class RuleCoverageSuite extends Suite {
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
-      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases
+      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases ++ intelOperandCases
 
   private val cooperativeMatrix2Cases: Vector[Case] = Vector(
     Case("OpCooperativeMatrixConvertNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixConvertNV.IdResultType")),
