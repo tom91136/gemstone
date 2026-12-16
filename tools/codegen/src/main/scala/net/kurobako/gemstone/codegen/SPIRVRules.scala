@@ -647,6 +647,7 @@ object SPIRVRules {
     SPIRVRulesCoreSmall.families ++ SPIRVRulesCoreCapabilities.families ++ SPIRVRulesCoreAddresses.families ++
     SPIRVRulesCorePipes.families ++ SPIRVRulesCoreDeviceEnqueue.families ++
     SPIRVRulesCoreSubgroupDispatch.families ++ SPIRVRulesCoreShader.families ++
+    SPIRVRulesCoreDebug.families ++ SPIRVRulesCoreExtension.families ++
     Vector("amdxShaderEnqueue" -> SPIRVRulesAMDXShaderEnqueue.rules) ++
     SPIRVRulesTaskSequence.families ++
     SPIRVRulesL4Layout.families ++ SPIRVRulesBindless.families ++ SPIRVRulesExtShaderBallot.families ++

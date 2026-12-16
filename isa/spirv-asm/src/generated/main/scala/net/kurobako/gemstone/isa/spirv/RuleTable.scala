@@ -25,8 +25,8 @@ object RuleTable {
     coreNamedBarrier ++ coreLiteralSampler ++ coreMatrix ++ coreKernel ++ coreKernelLifetime ++ coreAddresses ++
     blockingPipes ++ corePipes_0 ++ corePipes_1 ++ corePipes_2 ++ corePipes_3 ++ corePipes_4 ++ corePipeStorage ++
     coreDeviceEnqueue_0 ++ coreDeviceEnqueue_1 ++ coreDeviceEnqueue_2 ++ coreDeviceEnqueue_3 ++ coreSubgroupDispatch ++
-    coreArrayLength ++ coreShaderDerivative ++ amdxShaderEnqueue ++ taskSequences ++ explicitLayout ++
-    bindlessTexture ++ descriptorHeap ++ extShaderBallot ++ extSubgroupVote ++ extExpectAssume ++
+    coreArrayLength ++ coreShaderDerivative ++ coreDebug ++ coreExtension ++ amdxShaderEnqueue ++ taskSequences ++
+    explicitLayout ++ bindlessTexture ++ descriptorHeap ++ extShaderBallot ++ extSubgroupVote ++ extExpectAssume ++
     extBFloat16Conversion ++ extAtomicFloatAdd ++ extAtomicFloatMinMax ++ extAtomicFloatExchange ++
     extMaskedGatherScatter ++ extUniformGroupInstructions_0 ++ extUniformGroupInstructions_1 ++ extIntelSubgroups_0 ++
     extIntelSubgroups_1 ++ extIntelSubgroupBufferPrefetch ++ extCooperativeMatrix_0 ++ extCooperativeMatrix_1 ++
@@ -8593,6 +8593,40 @@ object RuleTable {
       Predicate.Relates(TypeRef.Operand(2), TypeRef.Result, TypeAspect.Type, true),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.16 Derivative Instructions, OpFwidth: \"The type of P must be the same as Result Type. P is the value to take the derivative of.\""
+    )
+  )
+
+  private def coreDebug: Vec[Rule] = Vec(
+    Rule(
+      "OpSource.File",
+      Rule.Target.Operand("OpSource", 2, "File", OperandQuantifier.Optional),
+      Predicate.Declares(Vec("OpString")),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section Debug Instructions, OpSource: \"File is an OpString instruction and is the source-level file name.\""
+    ),
+    Rule(
+      "OpLine.File",
+      Rule.Target.Operand("OpLine", 0, "File", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpString")),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section Debug Instructions, OpLine: \"File must be an OpString instruction and is the source-level file name.\""
+    ),
+    Rule(
+      "OpMemberName.Type",
+      Rule.Target.Operand("OpMemberName", 0, "Type", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpTypeStruct")),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section Debug Instructions, OpMemberName: \"Type is the <id> from an OpTypeStruct instruction.\""
+    )
+  )
+
+  private def coreExtension: Vec[Rule] = Vec(
+    Rule(
+      "OpExtInst.Set",
+      Rule.Target.Operand("OpExtInst", 2, "Set", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpExtInstImport")),
+      Environments.All,
+      "SPIR-V 1.6 rev 8, section Extension Instructions, OpExtInst: \"Set is the result of an OpExtInstImport instruction.\""
     )
   )
 

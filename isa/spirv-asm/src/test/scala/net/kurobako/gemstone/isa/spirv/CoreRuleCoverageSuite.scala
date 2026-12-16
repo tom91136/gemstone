@@ -196,6 +196,10 @@ object CoreRuleCases {
     "OpTypeFunction.ParameterType",
     "OpTypeForwardPointer.PointerType",
     "OpTypeForwardPointer.PointerType.StorageClass",
+    "OpSource.File",
+    "OpLine.File",
+    "OpMemberName.Type",
+    "OpExtInst.Set",
     "OpGroupDecorate.DecorationGroup",
     "OpGroupDecorate.Targets",
     "OpGroupMemberDecorate.DecorationGroup",
@@ -317,6 +321,14 @@ class CoreRuleCoverageSuite extends Suite {
         |""".stripMargin
 
   private val smallTail = "\nOpReturn\nOpFunctionEnd\n"
+
+  private val lineBase =
+    "%file = OpString \"file\"\n" + base +
+      """%main = OpFunction %void None %fn
+        |%entry = OpLabel
+        |""".stripMargin
+
+  private val lineTail = "\nOpReturn\nOpFunctionEnd\n"
 
   private val kernelBase =
     base +
@@ -462,6 +474,23 @@ class CoreRuleCoverageSuite extends Suite {
         "OpTypeForwardPointer",
         Vector("%cross", "CrossWorkgroup"),
         "\n%cross = OpTypePointer CrossWorkgroup %struct"
+      ),
+    "OpSource" ->
+      Witness(
+        "%glsl = OpExtInstImport \"GLSL.std.450\"\n%file = OpString \"file\"\n",
+        "OpSource",
+        Vector("GLSL", "450", "%file", "\"source\""),
+        "\n" + base
+      ),
+    "OpLine"       -> Witness(lineBase, "OpLine", Vector("%file", "0", "0"), lineTail),
+    "OpMemberName" ->
+      Witness("", "OpMemberName", Vector("%struct", "0", "\"member\""), "\n" + base),
+    "OpExtInst" ->
+      Witness(
+        "%glsl = OpExtInstImport \"GLSL.std.450\"\n" + base,
+        "OpExtInst",
+        Vector("%float", "%r", "%glsl", "1", "%fval"),
+        ""
       ),
     "OpGroupDecorate"        -> Witness(groupBase, "OpGroupDecorate", Vector("%group", "%int"), ""),
     "OpGroupMemberDecorate"  -> Witness(groupBase, "OpGroupMemberDecorate", Vector("%group", "%struct", "0"), ""),
@@ -693,6 +722,10 @@ class CoreRuleCoverageSuite extends Suite {
     new Case("OpTypeFunction.ParameterType", "OpTypeFunction", 2, "%void"),
     new Case("OpTypeForwardPointer.PointerType", "OpTypeForwardPointer", 0, "%intptr"),
     new Case("OpTypeForwardPointer.PointerType.StorageClass", "OpTypeForwardPointer", 1, "Workgroup"),
+    new Case("OpSource.File", "OpSource", 2, "%glsl"),
+    new Case("OpLine.File", "OpLine", 0, "%int"),
+    new Case("OpMemberName.Type", "OpMemberName", 0, "%int"),
+    new Case("OpExtInst.Set", "OpExtInst", 2, "%int"),
     new Case("OpGroupDecorate.DecorationGroup", "OpGroupDecorate", 0, "%int"),
     new Case("OpGroupDecorate.Targets", "OpGroupDecorate", 1, "%group"),
     new Case("OpGroupMemberDecorate.DecorationGroup", "OpGroupMemberDecorate", 0, "%struct"),
