@@ -64,10 +64,13 @@ extension:SPV_QCOM_image_processing	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing2	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing3	*	operand type rules are not transcribed yet
 extension:SPV_VALVE_mixed_float_dot_product	*	the plan's V3a list records the dot product rules still to transcribe
-capability:Addresses	*	SPIR-V 1.6 rev 8, OpTypeForwardPointer: "Storage Class is the Storage Class of the memory holding the object pointed to." - it names the storage class and states no operand rule
-capability:LiteralSampler	*	SPIR-V 1.6 rev 8, OpConstantSampler: "Sampler Addressing Mode is the addressing mode; a literal from Sampler Addressing Mode." and "Sampler Filter Mode is the filter mode; a literal from Sampler Filter Mode." - the enumerant values are checked by L1, and the normalized-coordinate conditions apply to the coordinates of the sampling instruction
-capability:SparseResidency	*	SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: "Resident Code is a value from an OpImageSparse... instruction that results in a resident code" - the type algebra does not follow the first member of a sparse result structure back to its producer; the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved in SPIR-V 1.6 rev 8, so the specification states no operand rules for them
-capability:SparseResidency	IdRef	an Image Operands parameter id is checked by the ImageOperands kind rules; it is not a separate operand
+opcode:OpConstantSampler	SamplerAddressingMode	SPIR-V 1.6 rev 8, OpConstantSampler: "Sampler Addressing Mode is the addressing mode; a literal from Sampler Addressing Mode." - the values are SamplerAddressingMode enumerants, which L1 checks
+opcode:OpConstantSampler	SamplerFilterMode	SPIR-V 1.6 rev 8, OpConstantSampler: "Sampler Filter Mode is the filter mode; a literal from Sampler Filter Mode." - the values are SamplerFilterMode enumerants, which L1 checks
+opcode:OpImageSparseSampleProjImplicitLod	*	SPIR-V 1.6 rev 8: the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved, so the specification states no operand rules for them
+opcode:OpImageSparseSampleProjExplicitLod	*	SPIR-V 1.6 rev 8: the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved, so the specification states no operand rules for them
+opcode:OpImageSparseSampleProjDrefImplicitLod	*	SPIR-V 1.6 rev 8: the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved, so the specification states no operand rules for them
+opcode:OpImageSparseSampleProjDrefExplicitLod	*	SPIR-V 1.6 rev 8: the projected sparse sample forms (OpImageSparseSampleProj*) are Reserved, so the specification states no operand rules for them
+opcode:OpImageSparseTexelsResident	IdRef	SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: "Resident Code is a value from an OpImageSparse... instruction that results in a resident code." - the type algebra does not follow the first member of a sparse result structure back to its producer
 opcode:OpCapability	Capability	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpCapability: "Capability is the capability declared by this instruction." - L1 checks the capability's own requirements, and the environment rules are V6a's and V6b's
 opcode:OpConditionalCapabilityINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalCapabilityINTEL: "Reserved." - the specification states no operand rules for it
 opcode:OpConditionalEntryPointINTEL	*	SPIR-V 1.6 rev 8, 3.3.5 Mode-Setting Instructions, OpConditionalEntryPointINTEL: "Reserved." - the specification states no operand rules for it
@@ -83,8 +86,10 @@ opcode:OpTypeImage	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Inst
 opcode:OpTypePipe	AccessQualifier	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePipe: "Qualifier is the pipe access qualifier." - the type algebra does not record a pipe access qualifier
 opcode:OpTypePointer	StorageClass	SPIR-V 1.6 rev 8, 3.3.6 Type-Declaration Instructions, OpTypePointer: "Storage Class is the Storage Class of the memory holding the object pointed to." - it names the storage class, and the specification states no single-operand rule for it
 opcode:OpTypeUntypedPointerKHR	StorageClass	SPV_KHR_untyped_pointers rev 4, OpTypeUntypedPointerKHR: "Storage Class is the Storage Class of the memory holding object pointed to. Refer to the client API for allowed storage classes." - the client API selects the allowed storage classes, which the environment rules cover
-class:Debug	*	debug instructions have no effect on execution; L0 checks their ids
-class:Extension	*	the operand types of OpExtInst are defined by the extended instruction set
+opcode:OpSource	SourceLanguage	SPIR-V 1.6 rev 8, OpSource: the Source Language operand is a SourceLanguage enumerant; the SourceLanguage kind's own requirements are L1's, and the instruction states no further type rule
+opcode:OpName	IdRef	SPIR-V 1.6 rev 8, OpName: "Target is the Result <id> to assign a name to. It can be the Result <id> of any other instruction; a variable, function, type, intermediate result, etc." - any id may be named, so no operand type rule applies
+opcode:OpExtInst	IdRef	SPIR-V 1.6 rev 8, OpExtInst: "Operand 1, ... are the operands to the extended instruction." - their types are defined by the extended instruction set
+opcode:OpExtInstWithForwardRefsKHR	*	SPIR-V 1.6 rev 8, OpExtInstWithForwardRefsKHR: "Reserved." - the specification states no operand rules for it
 category:ValueEnum	*	L1 checks each enumerant value capability, extension and version; which value is legal where is an instruction or environment rule
 category:BitEnum	*	L1 checks each enumerant value capability, extension and version; the parameter kinds are walked with the operand
 kind:IdRef	*	an id operand's type constraints are stated per instruction
