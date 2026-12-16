@@ -41,11 +41,18 @@ private object PlatformConcurrency {
   type Waiter = Unit
 
   class AtomicInts(length: Int) {
-    private val values                           = Array.ofDim[Int](length)
-    def get(index: Int): Int                     = values(index)
-    def getAcquire(index: Int): Int              = values(index)
-    def setRelease(index: Int, value: Int): Unit = values(index) = value
-    def getAndIncrement(index: Int): Int         = {
+    private val values                                               = Array.ofDim[Int](length)
+    def get(index: Int): Int                                         = values(index)
+    def getAcquire(index: Int): Int                                  = values(index)
+    def setRelease(index: Int, value: Int): Unit                     = values(index) = value
+    def compareAndSet(index: Int, expected: Int, next: Int): Boolean = {
+      val value = values(index)
+      if (value == expected) {
+        values(index) = next
+        true
+      } else false
+    }
+    def getAndIncrement(index: Int): Int = {
       val value = values(index)
       values(index) = value + 1
       value

@@ -55,9 +55,9 @@ private object StoredAllocation {
     private val written: GlobalInitShadow | Null = if (tracked) GlobalInitShadow(size) else null
     private val segments = AtomicReferenceArray[Array[Byte]](((size - 1L) >>> SegmentShift).toInt + 1)
     for (index <- 0 until segments.length) segments.set(index, Untouched)
-    private val creation = ReentrantLock()
-    private val locks    = Array.fill(math.min(64L, (size - 1L) / 64L + 1L).toInt)(ReentrantLock())
-    private val versions = PlatformConcurrency.atomicInts(locks.length * VersionStride)
+    private val creation    = ReentrantLock()
+    private val stripeCount = math.min(64L, (size - 1L) / 64L + 1L).toInt
+    private val versions    = PlatformConcurrency.atomicInts(stripeCount * VersionStride)
     // Written only with every stripe held; unlocked readers observe it through the stripe sequence.
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     private var live = true
@@ -86,7 +86,7 @@ private object StoredAllocation {
 
     /** Drops one holder; the bytes die with the last. */
     def release(): Unit = if (holders.decrementAndGet() == 0) {
-      write(0L, locks.length * 64L)(_ => live = false)
+      write(0L, stripeCount * 64L)(_ => live = false)
       budget.release(charged.getAndSet(0L))
     }
 
@@ -208,20 +208,20 @@ private object StoredAllocation {
       val first = offset / 64
       if (size > 0 && (offset + size - 1) / 64 != first) -1
       else {
-        val version = versions.getAcquire((first % locks.length).toInt * VersionStride)
+        val version = versions.getAcquire((first % stripeCount).toInt * VersionStride)
         if ((version & 1) == 0) version else -1
       }
     }
 
     private def validate(offset: Long, version: Int): Boolean = {
       PlatformFence.acquire()
-      versions.get((offset / 64 % locks.length).toInt * VersionStride) == version
+      versions.get((offset / 64 % stripeCount).toInt * VersionStride) == version
     }
 
     // The covered stripes form one cyclic interval; visit it in ascending lock order, and unlock in reverse.
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     private def stripes(offset: Long, size: Long, acquire: Boolean): Unit = {
-      val count = locks.length
+      val count = stripeCount
       val first = offset / 64
       val last  = if (size == 0) first else (offset + size - 1) / 64
       if (first == last) visit((first % count).toInt, acquire)
@@ -252,14 +252,18 @@ private object StoredAllocation {
       }
     }
 
-    private def visit(index: Int, acquire: Boolean): Unit =
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    private def visit(index: Int, acquire: Boolean): Unit = {
+      val at = index * VersionStride
       if (acquire) {
-        locks(index).lock()
-        val _ = versions.getAndIncrement(index * VersionStride)
-      } else {
-        versions.setRelease(index * VersionStride, versions.get(index * VersionStride) + 1)
-        locks(index).unlock()
-      }
+        var held = false
+        while (!held) {
+          val version = versions.getAcquire(at)
+          if ((version & 1) == 0 && versions.compareAndSet(at, version, version + 1)) held = true
+          else PlatformConcurrency.onSpinWait()
+        }
+      } else versions.setRelease(at, versions.getAcquire(at) + 1)
+    }
   }
 }
 
