@@ -239,6 +239,12 @@ endif()
 if(NOT configure_text MATCHES "-DCMAKE_EXE_LINKER_FLAGS=-lpthread")
   message(FATAL_ERROR "nested HeCBench sysroot link flags lost pthread: ${configure_text}")
 endif()
+hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" hip gfx1030
+  "${directory}/cxxopts" "${directory}/fmt" configure_arguments)
+string(JOIN " " configure_text ${configure_arguments})
+if(NOT configure_text MATCHES "-DCMAKE_HIP_FLAGS=-O3 --sysroot=${directory}/sysroot --gcc-toolchain=${directory}/sysroot/opt/rh/gcc-toolset-15/root/usr")
+  message(FATAL_ERROR "nested HeCBench HIP flags lost the sysroot: ${configure_text}")
+endif()
 set(CONFORMANCE_HECBENCH_HOST_COMPILER_GCC ON)
 hecbench_nested_configure_arguments("${directory}/source" "${directory}/build" cuda 89
   "${directory}/cxxopts" "${directory}/fmt" configure_arguments)
