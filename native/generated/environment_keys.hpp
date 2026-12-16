@@ -6,6 +6,9 @@
 namespace gemstone::environment {
 inline constexpr char AllocationRounding[] = "GEMSTONE_ALLOCATION_ROUNDING";
 inline constexpr char BitwuzlaExe[] = "GEMSTONE_BITWUZLA_EXE";
+inline constexpr char BoundaryCase[] = "GEMSTONE_BOUNDARY_CASE";
+inline constexpr char BoundaryMemory[] = "GEMSTONE_BOUNDARY_MEMORY";
+inline constexpr char BoundaryTest[] = "GEMSTONE_BOUNDARY_TEST";
 inline constexpr char Checks[] = "GEMSTONE_CHECKS";
 inline constexpr char ContainerExe[] = "GEMSTONE_CONTAINER_EXE";
 inline constexpr char CudaCodeMode[] = "GEMSTONE_CUDA_CODE_MODE";
@@ -27,6 +30,7 @@ inline constexpr char FixtureNvdisasm13278Exe[] = "GEMSTONE_FIXTURE_NVDISASM_13_
 inline constexpr char FixtureNvdisasm13373Exe[] = "GEMSTONE_FIXTURE_NVDISASM_13_3_73_EXE";
 inline constexpr char FixtureVerifyOn[] = "GEMSTONE_FIXTURE_VERIFY_ON";
 inline constexpr char HsaRejectedCodeObjectFile[] = "GEMSTONE_HSA_REJECTED_CODE_OBJECT_FILE";
+inline constexpr char LlvmMingwRoot[] = "GEMSTONE_LLVM_MINGW_ROOT";
 inline constexpr char NativeDir[] = "GEMSTONE_NATIVE_DIR";
 inline constexpr char OfflineOn[] = "GEMSTONE_OFFLINE_ON";
 inline constexpr char OpenclCompilerExe[] = "GEMSTONE_OPENCL_COMPILER_EXE";

@@ -30,6 +30,7 @@ inline constexpr char OpenclDeviceIndex[] = "CONFORMANCE_OPENCL_DEVICE_INDEX";
 inline constexpr char PhysicalDeviceName[] = "CONFORMANCE_PHYSICAL_DEVICE_NAME";
 inline constexpr char Program[] = "CONFORMANCE_PROGRAM";
 inline constexpr char ReportDir[] = "CONFORMANCE_REPORT_DIR";
+inline constexpr char RunnerMegabytes[] = "CONFORMANCE_RUNNER_MEGABYTES";
 inline constexpr char RuntimeInputDir[] = "CONFORMANCE_RUNTIME_INPUT_DIR";
 inline constexpr char SupportDir[] = "CONFORMANCE_SUPPORT_DIR";
 inline constexpr char TargetArch[] = "CONFORMANCE_TARGET_ARCH";

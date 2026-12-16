@@ -44,6 +44,9 @@ object GenerateEnvironment {
     Vector(
       "GEMSTONE_ALLOCATION_ROUNDING"             -> "",
       "GEMSTONE_BITWUZLA_EXE"                    -> "",
+      "GEMSTONE_BOUNDARY_CASE"                   -> "",
+      "GEMSTONE_BOUNDARY_MEMORY"                 -> "",
+      "GEMSTONE_BOUNDARY_TEST"                   -> "",
       "GEMSTONE_CHECKS"                          -> "",
       "GEMSTONE_CONTAINER_EXE"                   -> "",
       "GEMSTONE_CUDA_CODE_MODE"                  -> "",
@@ -64,6 +67,7 @@ object GenerateEnvironment {
       "GEMSTONE_FIXTURE_NVDISASM_13_3_73_EXE"    -> "",
       "GEMSTONE_FIXTURE_VERIFY_ON"               -> "",
       "GEMSTONE_HSA_REJECTED_CODE_OBJECT_FILE"   -> "",
+      "GEMSTONE_LLVM_MINGW_ROOT"                 -> "",
       "GEMSTONE_NATIVE_DIR"                      -> "",
       "GEMSTONE_OFFLINE_ON"                      -> "",
       "GEMSTONE_OPENCL_COMPILER_EXE"             -> "",
@@ -196,6 +200,7 @@ object GenerateEnvironment {
   private val CMakeDefinitions =
     """\b(?:target_compile_definitions|add_compile_definitions|COMPILE_DEFINITIONS)\b([^)]*)""".r
   private val CMakeEnvironment = """\bENVIRONMENT(?:_MODIFICATION)?\b([^)]*)""".r
+  private val MacroDefinition  = """(?m)^[ \t]*#[ \t]*define[ \t]+([A-Z][A-Z0-9_]+)""".r
 
   private case class Audit(names: String, known: Set[String]) {
     val access: Regex     = s"(?:\\$$ENV\\{|\\$$(?!\\{))((?:$names)_[A-Z0-9_]+)".r
@@ -248,7 +253,8 @@ object GenerateEnvironment {
     val sources = paths.result().filter { path =>
       SourceExtensions(path.getFileName.toString.split('.').last)
     }.map(path => path -> Files.readString(path))
-    val defined = sources.filter((path, _) => isCMake(path)).flatMap((_, text) => definitions(all, text)).toSet
+    val defined = sources.filter((path, _) => isCMake(path)).flatMap((_, text) => definitions(all, text)).toSet ++
+      sources.flatMap((_, text) => MacroDefinition.findAllMatchIn(text).map(_.group(1)))
     val invalid = sources.flatMap { (path, text) =>
       val audit    = if (path.startsWith(standalone)) owned else all
       val newlines = text.indices.filter(text(_) == '\n')

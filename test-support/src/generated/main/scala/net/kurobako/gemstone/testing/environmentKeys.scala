@@ -4,6 +4,9 @@ package net.kurobako.gemstone.testing
 private object environmentKeys {
   val AllocationRounding: String = "GEMSTONE_ALLOCATION_ROUNDING"
   val BitwuzlaExe: String = "GEMSTONE_BITWUZLA_EXE"
+  val BoundaryCase: String = "GEMSTONE_BOUNDARY_CASE"
+  val BoundaryMemory: String = "GEMSTONE_BOUNDARY_MEMORY"
+  val BoundaryTest: String = "GEMSTONE_BOUNDARY_TEST"
   val Checks: String = "GEMSTONE_CHECKS"
   val ContainerExe: String = "GEMSTONE_CONTAINER_EXE"
   val CudaCodeMode: String = "GEMSTONE_CUDA_CODE_MODE"
@@ -25,6 +28,7 @@ private object environmentKeys {
   val FixtureNvdisasm13373Exe: String = "GEMSTONE_FIXTURE_NVDISASM_13_3_73_EXE"
   val FixtureVerifyOn: String = "GEMSTONE_FIXTURE_VERIFY_ON"
   val HsaRejectedCodeObjectFile: String = "GEMSTONE_HSA_REJECTED_CODE_OBJECT_FILE"
+  val LlvmMingwRoot: String = "GEMSTONE_LLVM_MINGW_ROOT"
   val NativeDir: String = "GEMSTONE_NATIVE_DIR"
   val OfflineOn: String = "GEMSTONE_OFFLINE_ON"
   val OpenclCompilerExe: String = "GEMSTONE_OPENCL_COMPILER_EXE"

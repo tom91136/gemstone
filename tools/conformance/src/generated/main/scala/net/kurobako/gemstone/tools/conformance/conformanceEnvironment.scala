@@ -25,6 +25,7 @@ object conformanceEnvironment {
   val PhysicalDeviceName: String = "CONFORMANCE_PHYSICAL_DEVICE_NAME"
   val Program: String = "CONFORMANCE_PROGRAM"
   val ReportDir: String = "CONFORMANCE_REPORT_DIR"
+  val RunnerMegabytes: String = "CONFORMANCE_RUNNER_MEGABYTES"
   val RuntimeInputDir: String = "CONFORMANCE_RUNTIME_INPUT_DIR"
   val ShardRouteList: String = "CONFORMANCE_SHARD_ROUTE_LIST"
   val SupportDir: String = "CONFORMANCE_SUPPORT_DIR"
