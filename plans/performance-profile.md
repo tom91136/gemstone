@@ -261,6 +261,46 @@ register array read remain, and the earlier register-file prototype that attacks
 at most 7.7% on one benchmark. The pre-decode was not taken: a gain on one program does not pay for a
 second operand read path, so the next measurement combines it with a flat register file.
 
+### Cutting the host-memory and RPC path
+
+The frames of the RPC/host bucket were then split by method: the address index and the dispatch
+memory's host read path hold nearly all of it. Every guest access re-resolved its address through
+`AllocationAddressIndex`, whose `run` did four binary searches over `immutable.Vector` entries and
+allocated a `Run`, and `CompletionMemory` wrapped that in a two-entry cache that allocated a
+`Tuple2` on every miss; in tissue 18% of the window's samples were in that tuple allocation
+alone. A host-backed 1-8 byte load then re-resolved the same address four more times and built a
+`Vec` of segments, a byte array and a second `Vec` before decoding.
+
+The index now keeps its entries in sorted arrays and `run` reuses the two candidate positions
+its searches already found instead of searching again for the entry. The dispatch memory's
+two-entry run cache became per-thread: each worker keeps its own pair of runs plus the index
+snapshot they belong to, so a hit costs no search and a miss allocates nothing but the `Run` the
+index makes anyway. Scalar host reads and writes resolve their address once and then read or
+write the mirror directly (a peek that decodes in place, no intermediate byte or `Vec`
+allocation), and a staged read of a range that one entry covers is staged whole instead of being
+split at its edges.
+
+Measured on four time-limited programs (two HIP, one CUDA SASS, one SYCL), three runs each on
+one node, alternating the two builds, with the same fixed case window as the profiled runs
+(GEMSTONE_TIMEOUT_SCALE, here 60 s because the job had 16 CPUs), JFR bucket share and
+workgroups completed from the perf trace:
+
+| program | RPC/host share, before | after | workgroups before | after |
+| --- | ---: | ---: | ---: | ---: |
+| tissue (HIP) | 61.8% (55.8-65.2) | 19.4% (17.0-23.6) | 512 | 1,024 |
+| scatterThrust (HIP) | 58.2% (57.5-58.8) | 22.4% (21.6-23.0) | 2.55M | 6.58M |
+| zmddft (CUDA SASS) | 16.6% (16.0-17.2) | 6.8% (4.7-8.2) | 218k | 279k |
+| gemv (HIP) | 29.0% (28.7-29.3) | 19.1% (17.7-21.4) | 28.5k | 30.0k |
+
+Every program improves: the bucket share falls from 61.8% to 19.4% on tissue, from 58.2% to 22.4% on
+scatterThrust, from 16.6% to 6.8% on zmddft and from 29.0% to 19.1% on gemv, and the work done in
+the window doubles on tissue, rises 2.6x on scatterThrust and 27% on zmddft (gemv's workgroups are
+level within their spread). A shared page-keyed run cache was tried first and rejected: it moved 38%
+of tissue's window into cache-line contention and did 7-13% less work than the baseline. Dropping
+the run cache instead of making it per-thread was also measured, and lost 11% of gemv's work while
+halving tissue's bucket share. The remaining bucket is per-access mirror bookkeeping (shard locks,
+page maps, validity bits) and the round trips that wait on the client, not address arithmetic.
+
 ## Simplifications
 
 Every place where the F0 to F4 model departs from the hardware, one sentence each.
