@@ -183,4 +183,27 @@ class PacingSuite extends Suite {
     assert(finished(leader))
     assertEquals(steps.get(), 5000)
   }
+
+  test("a launch with one slot never waits, whatever it steps") {
+    val pacing = Pacing(1)
+    assert(!pacing.pending)
+    pacing.engage()
+    val pace = pacing.join()
+    assert(pace eq Pace.Free)
+    (0 until 100000).foreach(_ => pace.step())
+    pace.parked(())
+    pace.leave()
+    assert(pace eq Pace.Free)
+  }
+
+  test("engaging twice starts pacing once") {
+    val started = AtomicInteger()
+    val pacing  = Pacing(2, () => { val _ = started.incrementAndGet() })
+    assert(pacing.pending)
+    pacing.engage()
+    assert(pacing.engaged)
+    assert(!pacing.pending)
+    pacing.engage()
+    assertEquals(started.get(), 1)
+  }
 }

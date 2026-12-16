@@ -40,6 +40,7 @@ object PlatformBenchmarks {
     Entry("amdgpu-program-lifecycle", Some(Platform.Amdgpu), AMDGPUProgramLifecycleBenchmark.benchmark),
     Entry("hip-cloverleaf-flux", Some(Platform.Amdgpu), HIPCloverleafFluxBenchmark.benchmark),
     Entry("journal-inspection", None, JournalInspectionBenchmark.benchmark),
+    Entry("pacing-herd", None, PacingHerdBenchmark.benchmark),
     Entry("session-memory", None, SessionMemoryBenchmark.benchmark),
     Entry("host-memory", None, HostMemoryBenchmark.benchmark),
     Entry("rpc-roundtrip", None, RPCRoundTripBenchmark.benchmark)

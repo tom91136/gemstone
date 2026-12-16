@@ -15,8 +15,9 @@ object Pacing {
     */
   val Skew: Long = 16L
 
-  val Vacant: Long = Long.MaxValue
-  val Parked: Long = Long.MaxValue - 1L
+  val Vacant: Long         = Long.MaxValue
+  val Parked: Long         = Long.MaxValue - 1L
+  private val FloorWaiting = -2L
   // One slot per cache line pair keeps a work-group's clock off the lines its neighbours publish to.
   private val Stride = 16
   private val Spins  = 2048
@@ -30,8 +31,10 @@ object Pacing {
   // The clocks of the running groups are counted per level in a ring, so the lowest occupied level is a lower bound on
   // the slowest running clock, found without scanning the slots. A group stays within a skew and a publish of that
   // bound once it has read it, so the live levels stay closer together than the ring is long.
-  private val Levels    = 64
-  private val LevelMask = Levels - 1
+  private val Levels      = 64
+  private val LevelMask   = Levels - 1
+  private val Guard: Long = 48L
+  private val WaitNanos   = 1000000L
 
   private val current = PlatformConcurrency.threadLocal[Pace](() => Pace.Free)
 
@@ -53,18 +56,19 @@ object Pacing {
   * throughput.
   *
   * Each running group publishes a step clock in its own slot and counts itself at that clock's level. The lowest
-  * occupied level bounds the slowest running clock from below, so a group within the skew of that bound pays one atomic
-  * for its check and never looks at the other slots. A group past the bound finds the slowest group with one scan and
-  * waits for it, so the slowest group never waits and every waiting group resumes once it steps.
+  * occupied level bounds the slowest running clock from below, so a group within the skew of that bound reads one clock
+  * for its check and never looks at the other slots. A group past the bound waits until the bound reaches the clock it
+  * needs, so the slowest group never waits and every waiting group resumes once it steps.
   *
   * A group registers at the bound while holding a lock that the bound's advance also takes, and the group's count then
   * keeps the bound from rising while it holds that level, so after [[join]] returns the bound can never pass the
   * group's clock. A finished or [[Pace.parked]] group holds no slot clock and holds nobody back.
   *
-  * A waiting group parks its thread on the slowest other group's slot, with the clock that slot must reach. Publishing
-  * a clock wakes the groups parked on that slot whose clock is reached, so a group that publishes while nobody waits on
-  * it pays one load. A launch with no more groups than processors spins on that clock briefly first, since every group
-  * then has a processor and the wait is usually short.
+  * A waiting group parks its thread until the bound reaches the clock it needs, and a group that moves the bound wakes
+  * the waiters it releases, so a woken waiter never scans the slots. A waiter scans for the slowest group, and parks on
+  * its slot, only while the bound trails by more than [[Guard]] levels, which a group that keeps within the skew cannot
+  * do for long. A launch with no more groups than processors spins on that clock briefly first, since every group then
+  * has a processor and the wait is usually short.
   */
 @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
 class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
@@ -118,18 +122,20 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
       Pace(this, slot, slots, level = at, clock = at)
     }
 
-  /** Publishes a clock, which wakes the groups parked on this slot whose target it reaches. */
+  /** Publishes a clock, which wakes the groups parked on this slot whose target it reaches, and advances the bound. */
   def publish(slot: Int, from: Long, to: Long): Unit = {
     // The new level must be counted before the old one empties, or the bound could pass a moving group.
     val _ = levels.getAndAdd((to & LevelMask).toInt * Stride, 1L)
     val _ = levels.getAndAdd((from & LevelMask).toInt * Stride, -1L)
     setClock(slot, to)
+    advance(from)
   }
 
   /** Stops counting a group that waits on the host rather than on the launch. */
   def pause(slot: Int, from: Long): Unit = {
     val _ = levels.getAndAdd((from & LevelMask).toInt * Stride, -1L)
     setClock(slot, Parked)
+    advance(from)
   }
 
   /** Stops counting a group that has finished, which frees its slot. */
@@ -137,41 +143,86 @@ class Pacing(private val slots: Int, onEngage: () => Unit = () => ()) {
     val _ = levels.getAndAdd((from & LevelMask).toInt * Stride, -1L)
     setClock(slot, Vacant)
     release(slot)
+    advance(from)
   }
 
   /** Starts counting a suspended group again, at the slowest clock if it fell behind meanwhile. */
-  def resume(slot: Int, clock: Long): Long = enter(slot, clock)
+  def resume(slot: Int, clock: Long): Long = {
+    val at = enter(slot, clock)
+    if (at > floor.get()) advance()
+    at
+  }
 
-  /** A lower bound on the clock of the slowest running group. Advances the floor over every level that no running group
-    * holds, one level for each pass, so the bound trails the slowest clock by at most one check.
+  /** A lower bound on the clock of the slowest running group. Every publish, park and leave advances it over the levels
+    * it emptied and wakes the waiters it reaches, so it trails the slowest group by at most the levels emptied since
+    * the last of those, and never passes a running group.
     */
-  def running(): Long = {
-    val at = floor.get()
-    if (levels.get((at & LevelMask).toInt * Stride) > 0L) at
-    else
-      lock.withLock {
+  def running(): Long = floor.get()
+
+  private def advance(emptied: Long): Unit =
+    if ((emptied & LevelMask) == (floor.get() & LevelMask) && levels.get((emptied & LevelMask).toInt * Stride) == 0L)
+      advance()
+
+  /** Advances the bound over every level that no running group holds, one level for each pass, then wakes the waiters
+    * the advance reaches. Only one group can hold the lock, so only it moves the bound, and a waiter woken late still
+    * sees the moved bound.
+    */
+  private def advance(): Unit =
+    if (levels.get((floor.get() & LevelMask).toInt * Stride) == 0L) {
+      val from = floor.get()
+      val to   = lock.withLock {
         var lowest = floor.get()
         var walked = 0
         while (walked < Levels && levels.get((lowest & LevelMask).toInt * Stride) == 0L) {
-          floor.set(lowest + 1L)
           lowest += 1L
           walked += 1
         }
+        floor.set(lowest)
         lowest
       }
-  }
+      if (to > from) wakeFloor(to)
+    }
 
-  /** Waits until `clock` is within the skew of the slowest other running group. Returns the clock of that group, which
-    * `clock` may be below. `seen` caches the clocks of the other slots for the caller, so only the slowest needs
-    * re-reading after the first scan.
+  /** Waits until `clock` is within the skew of the slowest other running group. Returns a clock the slowest group is at
+    * or past, which `clock` may be below. The bound is enough while it is close: a waiter parks on the bound value it
+    * needs, and the publish that moves the bound there wakes it. `seen` caches the clocks of the other slots for the
+    * caller, and the slots are scanned only when the bound trails by more than [[Guard]].
     */
   def awaitSlow(slot: Int, clock: Long, seen: Array[Long]): Long = {
-    var lowest = slowest(slot, seen)
-    while (lowest >= 0 && clock - seen(lowest) > Skew) {
-      block(slot, lowest, clock - Skew)
-      lowest = slowest(slot, seen)
+    var at        = floor.get()
+    var floorWait = true
+    var waiting   = true
+    while (waiting && clock - at > Skew) {
+      if (floorWait && clock - at <= Guard) floorWait = waitFloor(slot, clock - Skew)
+      else {
+        floorWait = true
+        val lowest = slowest(slot, seen)
+        if (lowest < 0) { at = clock; waiting = false }
+        else if (clock - seen(lowest) <= Skew) { at = math.min(clock, seen(lowest)); waiting = false }
+        else block(slot, lowest, clock - Skew)
+      }
+      if (waiting) at = floor.get()
     }
-    if (lowest < 0) clock else math.min(clock, seen(lowest))
+    at
+  }
+
+  private def waitFloor(waiter: Int, target: Long): Boolean = {
+    waiters(waiter) = PlatformConcurrency.waiter()
+    waitingFor.set(waiter, target)
+    waitingOn.set(waiter, FloorWaiting)
+    if (floor.get() < target) PlatformConcurrency.parkNanos(WaitNanos)
+    val reached = floor.get() >= target
+    waitingOn.set(waiter, -1L)
+    reached
+  }
+
+  private def wakeFloor(at: Long): Unit = {
+    var waiter = 0
+    while (waiter < slots) {
+      if (waitingOn.get(waiter) == FloorWaiting && waitingFor.get(waiter) <= at)
+        PlatformConcurrency.unpark(waiters(waiter))
+      waiter += 1
+    }
   }
 
   /** Waits until the clock of `slot` reaches `target`. The slot's group publishes a clock at or past the target when it
