@@ -48,7 +48,8 @@ extension:SPV_KHR_uniform_group_instructions	*	operand type rules are not transc
 extension:SPV_KHR_untyped_pointers	*	the plan's V3b list records the untyped pointer rules still to transcribe
 extension:SPV_NV_bindless_texture	*	operand type rules are not transcribed yet
 extension:SPV_NV_cluster_acceleration_structure	*	the VM does not execute this extension's instructions
-extension:SPV_NV_cooperative_matrix2	*	operand type rules are not transcribed yet
+extension:SPV_NV_cooperative_matrix2	CooperativeMatrixReduce	SPV_NV_cooperative_matrix2 rev 2, OpCooperativeMatrixReduceNV: "It is invalid to combine 2x2 with Row or Column. Row and Column can be used together." - the mask's enumerants are not in codegen's mask table, so no predicate names its bits
+extension:SPV_NV_cooperative_matrix2	IdRef	SPV_NV_cooperative_matrix2 rev 2, OpCooperativeMatrixLoadTensorNV and OpCooperativeMatrixStoreTensorNV: "The <id> of a tensor view is specified in a subsequent operand." - the engine has no predicate for the tensor view or decode function that a Tensor Addressing Operands parameter names
 extension:SPV_NV_cooperative_vector	*	operand type rules are not transcribed yet
 extension:SPV_NV_displacement_micromap	*	the VM does not execute this extension's instructions
 extension:SPV_NV_linear_swept_spheres	*	the VM does not execute this extension's instructions

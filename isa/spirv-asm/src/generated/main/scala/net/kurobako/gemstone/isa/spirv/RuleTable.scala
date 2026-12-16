@@ -9948,6 +9948,24 @@ object RuleTable {
       "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixLoadTensorNV: \"TensorLayout is a tensor layout that affects addressing calculations.\""
     ),
     Rule(
+      "OpCooperativeMatrixLoadTensorNV.MemoryOperand",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 5, "Memory Operand", OperandQuantifier.One),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerAvailable),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.26 Memory Operands: \"Not valid with OpLoad or OpCooperativeMatrixLoadKHR or OpCooperativeMatrixLoadTensorNV\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 6, "Tensor Addressing Operands", OperandQuantifier.One),
+      Predicate.MaskedPointerStorageClass(
+        2,
+        TensorAddressingOperands.DecodeFunc,
+        Vec(StorageClass.PhysicalStorageBuffer, StorageClass.StorageBuffer)
+      ),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixLoadTensorNV: \"If the operands include DecodeFunc, then Pointer must point to PhysicalStorageBuffer or StorageBuffer storage class.\""
+    ),
+    Rule(
       "OpCooperativeMatrixStoreTensorNV.Pointer",
       Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 0, "Pointer", OperandQuantifier.One),
       Predicate.ValueOf(Vec(TypeClass.Pointer)),
@@ -9968,6 +9986,23 @@ object RuleTable {
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixStoreTensorNV: \"TensorLayout is a tensor layout that affects addressing calculations.\""
     ),
+    Rule(
+      "OpCooperativeMatrixStoreTensorNV.MemoryOperand",
+      Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 3, "Memory Operand", OperandQuantifier.One),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerVisible),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.26 Memory Operands: \"Not valid with OpStore or OpCooperativeMatrixStoreKHR or OpCooperativeMatrixStoreTensorNV\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreTensorNV.TensorAddressingOperands",
+      Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 4, "Tensor Addressing Operands", OperandQuantifier.One),
+      Predicate.MaskExcludes(TensorAddressingOperands.DecodeFunc),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2: \"DecodeFunc is not allowed with OpCooperativeMatrixStoreTensorNV.\""
+    )
+  )
+
+  private def extCooperativeMatrix2_1: Vec[Rule] = Vec(
     Rule(
       "OpCooperativeMatrixPerElementOpNV.IdResultType",
       Rule.Target.Operand("OpCooperativeMatrixPerElementOpNV", 0, "IdResultType", OperandQuantifier.One),
@@ -9995,10 +10030,7 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2, section 3.49.11 Conversion Instructions, OpCooperativeMatrixTransposeNV: \"Result Type must be an OpTypeCooperativeMatrixKHR.\""
-    )
-  )
-
-  private def extCooperativeMatrix2_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpCooperativeMatrixTransposeNV.Matrix",
       Rule.Target.Operand("OpCooperativeMatrixTransposeNV", 2, "Matrix", OperandQuantifier.One),

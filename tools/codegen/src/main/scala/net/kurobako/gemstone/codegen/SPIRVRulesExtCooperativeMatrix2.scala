@@ -104,6 +104,31 @@ object SPIRVRulesExtCooperativeMatrix2 {
         )
       ),
       rule(
+        "OpCooperativeMatrixLoadTensorNV",
+        "Memory Operand",
+        Predicate.MaskExcludes("MakePointerAvailable"),
+        Citation.quoted(
+          Document.CooperativeMatrix2,
+          "3.26 Memory Operands",
+          "",
+          "Not valid with OpLoad or OpCooperativeMatrixLoadKHR or OpCooperativeMatrixLoadTensorNV"
+        )
+      ),
+      rule(
+        "OpCooperativeMatrixLoadTensorNV",
+        "Tensor Addressing Operands",
+        Predicate.MaskedPointerStorageClass(
+          "Pointer",
+          "TensorAddressingOperands.DecodeFunc",
+          Vector("PhysicalStorageBuffer", "StorageBuffer")
+        ),
+        cite(
+          memory,
+          "OpCooperativeMatrixLoadTensorNV",
+          "If the operands include DecodeFunc, then Pointer must point to PhysicalStorageBuffer or StorageBuffer storage class."
+        )
+      ),
+      rule(
         "OpCooperativeMatrixStoreTensorNV",
         "Pointer",
         pointerValue,
@@ -123,6 +148,28 @@ object SPIRVRulesExtCooperativeMatrix2 {
           memory,
           "OpCooperativeMatrixStoreTensorNV",
           "TensorLayout is a tensor layout that affects addressing calculations."
+        )
+      ),
+      rule(
+        "OpCooperativeMatrixStoreTensorNV",
+        "Memory Operand",
+        Predicate.MaskExcludes("MakePointerVisible"),
+        Citation.quoted(
+          Document.CooperativeMatrix2,
+          "3.26 Memory Operands",
+          "",
+          "Not valid with OpStore or OpCooperativeMatrixStoreKHR or OpCooperativeMatrixStoreTensorNV"
+        )
+      ),
+      rule(
+        "OpCooperativeMatrixStoreTensorNV",
+        "Tensor Addressing Operands",
+        Predicate.MaskExcludes("TensorAddressingOperands.DecodeFunc"),
+        Citation.quoted(
+          Document.CooperativeMatrix2,
+          "",
+          "",
+          "DecodeFunc is not allowed with OpCooperativeMatrixStoreTensorNV."
         )
       ),
       rule(

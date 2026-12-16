@@ -3821,12 +3821,32 @@ class RuleCoverageSuite extends Suite {
       Vector(4 -> "%one"),
       Vector("OpCooperativeMatrixLoadTensorNV.TensorLayout")
     ),
+    Case(
+      "OpCooperativeMatrixLoadTensorNV",
+      Vector(5 -> "MakePointerAvailable|NonPrivatePointer %scope"),
+      Vector("OpCooperativeMatrixLoadTensorNV.MemoryOperand")
+    ),
+    Case(
+      "OpCooperativeMatrixLoadTensorNV",
+      Vector(6 -> "DecodeFunc %one"),
+      Vector("OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands")
+    ),
     Case("OpCooperativeMatrixStoreTensorNV", Vector(0 -> "%one"), Vector("OpCooperativeMatrixStoreTensorNV.Pointer")),
     Case("OpCooperativeMatrixStoreTensorNV", Vector(1 -> "%one"), Vector("OpCooperativeMatrixStoreTensorNV.Object")),
     Case(
       "OpCooperativeMatrixStoreTensorNV",
       Vector(2 -> "%one"),
       Vector("OpCooperativeMatrixStoreTensorNV.TensorLayout")
+    ),
+    Case(
+      "OpCooperativeMatrixStoreTensorNV",
+      Vector(3 -> "MakePointerVisible|NonPrivatePointer %scope"),
+      Vector("OpCooperativeMatrixStoreTensorNV.MemoryOperand")
+    ),
+    Case(
+      "OpCooperativeMatrixStoreTensorNV",
+      Vector(4 -> "DecodeFunc %one"),
+      Vector("OpCooperativeMatrixStoreTensorNV.TensorAddressingOperands")
     ),
     Case(
       "OpCooperativeMatrixPerElementOpNV",

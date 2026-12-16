@@ -99,7 +99,8 @@ object GenerateSPIRVISA {
     "MemorySemantics",
     "Scope",
     "StorageClass",
-    "TensorOperands"
+    "TensorOperands",
+    "TensorAddressingOperands"
   )
 
   private val ExtendedInstructionGrammars = Vector(
@@ -874,7 +875,8 @@ object GenerateSPIRVISA {
         "LoopControl",
         "SelectionControl",
         "MemoryAccess",
-        "TensorOperands"
+        "TensorOperands",
+        "TensorAddressingOperands"
       )
         .flatMap { kind =>
           grammarKinds.get(kind).toVector.flatMap(_.enumerants.flatMap(enumerant =>
@@ -1489,7 +1491,7 @@ object GenerateSPIRVISA {
         s"Predicate.MaskImplies(${maskReference(bit)}, ${maskReference(required)})"
       case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(${maskReference(bit)})"
       case SPIRVRules.Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
-        s"Predicate.MaskedPointerStorageClass(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(pointer))}, MemoryAccess.$bit, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
+        s"Predicate.MaskedPointerStorageClass(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(pointer))}, ${maskReference(bit)}, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
       case SPIRVRules.Predicate.DecorationIs(values) =>
         s"Predicate.DecorationIs(${Emission.collection("Vec", values.map(value => s"Decoration.$value"))})"
       case SPIRVRules.Predicate.Not(predicate) =>
