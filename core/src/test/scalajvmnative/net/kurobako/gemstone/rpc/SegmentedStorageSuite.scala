@@ -157,4 +157,29 @@ class SegmentedStorageSuite extends Suite {
       assertEquals(storage.residentBytes, Segment + 8192L)
     }
   }
+
+  test("a reader of one stripe never sees a half-written word") {
+    val writers = 4
+    val storage = sized(64L)
+    val torn    = java.util.concurrent.atomic.AtomicInteger(0)
+    Using.resource(Executors.newFixedThreadPool(writers + 2)) { pool =>
+      val done = CountDownLatch(writers)
+      for (writer <- 0 until writers)
+        pool.execute { () =>
+          val value = (writer + 1) * 0x01010101L
+          for (_ <- 0 until 20000) storage.write(0L, 4)(_ => storage.encode(0L, value, 4))
+          done.countDown()
+        }
+      for (_ <- 0 until 2)
+        pool.execute { () =>
+          while (done.getCount > 0) {
+            val value = storage.read(0L, 4)(_ => storage.decode(0L, 4))
+            val bytes = Vector(value & 0xff, (value >>> 8) & 0xff, (value >>> 16) & 0xff, (value >>> 24) & 0xff)
+            if (bytes.distinct.length != 1) torn.incrementAndGet()
+          }
+        }
+      assert(done.await(120, TimeUnit.SECONDS))
+    }
+    assertEquals(torn.get, 0)
+  }
 }
