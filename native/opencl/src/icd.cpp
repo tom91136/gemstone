@@ -663,6 +663,13 @@ cl_int layoutPartition(const _cl_device_id &parent, const cl_device_partition_pr
       layout.type.push_back(0);
       return CL_SUCCESS;
     }
+    case CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN: {
+      if (properties[2] != 0) return CL_INVALID_VALUE;
+      if (properties[1] != CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE) return CL_INVALID_VALUE;
+      layout.counts.assign(1, static_cast<uint32_t>(units));
+      layout.type = {CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN, CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE, 0};
+      return CL_SUCCESS;
+    }
     default: return CL_INVALID_VALUE;
   }
 }
@@ -1326,10 +1333,14 @@ CL_API_ENTRY cl_int CL_API_CALL clGetDeviceInfo(cl_device_id value, cl_device_in
     case CL_DEVICE_IMAGE_PITCH_ALIGNMENT: return outputScalar(size, output, written, ImagePitchAlignment);
     case CL_DEVICE_IMAGE_BASE_ADDRESS_ALIGNMENT: return outputScalar(size, output, written, ImageBaseAddressAlignment);
     case CL_DEVICE_PARTITION_MAX_SUB_DEVICES: return outputScalar(size, output, written, cl_uint{maxSubDevices(*value)});
-    case CL_DEVICE_PARTITION_AFFINITY_DOMAIN: return outputScalar(size, output, written, cl_device_affinity_domain{0});
+    case CL_DEVICE_PARTITION_AFFINITY_DOMAIN:
+      return outputScalar(size, output, written,
+                          maxSubDevices(*value) == 0 ? cl_device_affinity_domain{0}
+                                                     : cl_device_affinity_domain{CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE});
     case CL_DEVICE_PARTITION_PROPERTIES: {
       static const cl_device_partition_property none[] = {0};
-      static const cl_device_partition_property schemes[] = {CL_DEVICE_PARTITION_EQUALLY, CL_DEVICE_PARTITION_BY_COUNTS, 0};
+      static const cl_device_partition_property schemes[] = {CL_DEVICE_PARTITION_EQUALLY, CL_DEVICE_PARTITION_BY_COUNTS,
+                                                             CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN, 0};
       return maxSubDevices(*value) == 0 ? outputBytes(size, output, written, none, sizeof(none))
                                         : outputBytes(size, output, written, schemes, sizeof(schemes));
     }

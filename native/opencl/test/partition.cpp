@@ -47,7 +47,7 @@ void release(const std::vector<cl_device_id> &devices) {
 
 } // namespace
 
-TEST_CASE("OpenCL partitions by compute units only", "[opencl][partition]") {
+TEST_CASE("OpenCL reports compute units and the next partitionable affinity domain", "[opencl][partition]") {
   const Partition fixture;
   const auto units = info<cl_uint>(fixture.root, CL_DEVICE_MAX_COMPUTE_UNITS);
   REQUIRE(units > 1);
@@ -55,8 +55,8 @@ TEST_CASE("OpenCL partitions by compute units only", "[opencl][partition]") {
   const auto supported = partitionProperties(fixture.root, CL_DEVICE_PARTITION_PROPERTIES);
   CHECK(std::count(supported.begin(), supported.end(), CL_DEVICE_PARTITION_EQUALLY) == 1);
   CHECK(std::count(supported.begin(), supported.end(), CL_DEVICE_PARTITION_BY_COUNTS) == 1);
-  CHECK(std::count(supported.begin(), supported.end(), CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN) == 0);
-  CHECK(info<cl_device_affinity_domain>(fixture.root, CL_DEVICE_PARTITION_AFFINITY_DOMAIN) == 0);
+  CHECK(std::count(supported.begin(), supported.end(), CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN) == 1);
+  CHECK(info<cl_device_affinity_domain>(fixture.root, CL_DEVICE_PARTITION_AFFINITY_DOMAIN) == CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE);
   CHECK(info<cl_uint>(fixture.root, CL_DEVICE_PARTITION_MAX_SUB_DEVICES) == units);
   CHECK(info<cl_device_id>(fixture.root, CL_DEVICE_PARENT_DEVICE) == nullptr);
   CHECK(info<cl_uint>(fixture.root, CL_DEVICE_REFERENCE_COUNT) == 1);
@@ -135,7 +135,8 @@ TEST_CASE("OpenCL rejects partitions it cannot make", "[opencl][partition]") {
   CHECK(create({}, 1) == CL_INVALID_VALUE);
   CHECK(create({CL_DEVICE_PARTITION_EQUALLY, 1, 0}, 0) == CL_INVALID_VALUE);
   CHECK(create({-1, 1, 0}, 1) == CL_INVALID_VALUE);
-  CHECK(create({CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN, CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE, 0}, 1) == CL_INVALID_VALUE);
+  CHECK(create({CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN, CL_DEVICE_AFFINITY_DOMAIN_NEXT_PARTITIONABLE, 0}, 1) == CL_DEVICE_PARTITION_FAILED);
+  CHECK(create({CL_DEVICE_PARTITION_BY_AFFINITY_DOMAIN, CL_DEVICE_AFFINITY_DOMAIN_NUMA, 0}, 1) == CL_INVALID_VALUE);
   CHECK(create({CL_DEVICE_PARTITION_EQUALLY, units, 0}, 1) == CL_DEVICE_PARTITION_FAILED);
   CHECK(create({CL_DEVICE_PARTITION_EQUALLY, units + 1, 0}, 1) == CL_INVALID_DEVICE_PARTITION_COUNT);
   CHECK(create({CL_DEVICE_PARTITION_EQUALLY, 0, 0}, 1) == CL_INVALID_DEVICE_PARTITION_COUNT);
