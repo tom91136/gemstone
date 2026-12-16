@@ -995,22 +995,27 @@ TEST_CASE("CUDA tools clock reports a device time and the host time", "[cuda][li
   REQUIRE(interface != nullptr);
   ToolsHandleRequest handle{.size = 0x20};
   REQUIRE(toolsCall(interface, 4, handle) == CUDA_SUCCESS);
+  using ClockSlot = CUresult (*)(ToolsClockRequest *, uint64_t, uint64_t, uint64_t);
+  const auto clock = reinterpret_cast<ClockSlot>(reinterpret_cast<uintptr_t>(interface[29]));
   const auto before = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
   uint64_t times[2] = {0, 0};
   ToolsClockRequest request{.size = 0x20, .kind = 2, .times = times, .count = 1, .handle = handle.handle};
-  CHECK(toolsCall(interface, 29, request) == CUDA_SUCCESS);
+  const uint64_t gpuTimestamp = 0x1234;
+  CHECK(clock(&request, 1, 0x81, gpuTimestamp) == CUDA_SUCCESS);
   const auto after = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
-  CHECK(times[0] != 0);
+  CHECK(times[0] == gpuTimestamp);
   CHECK(static_cast<int64_t>(times[1]) >= before);
   CHECK(static_cast<int64_t>(times[1]) <= after);
   uint64_t later[2] = {0, 0};
   request.times = later;
-  CHECK(toolsCall(interface, 29, request) == CUDA_SUCCESS);
+  const uint64_t laterTimestamp = gpuTimestamp + 1;
+  CHECK(clock(&request, 1, 0x81, laterTimestamp) == CUDA_SUCCESS);
+  CHECK(later[0] == laterTimestamp);
   CHECK(later[0] >= times[0]);
   request.kind = 3;
-  CHECK(toolsCall(interface, 29, request) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(clock(&request, 1, 0x81, laterTimestamp) == CUDA_ERROR_NOT_SUPPORTED);
   request.times = nullptr;
-  CHECK(toolsCall(interface, 29, request) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(clock(&request, 1, 0x81, laterTimestamp) == CUDA_ERROR_INVALID_VALUE);
 }
 
 TEST_CASE("CUDA tools device interface accepts its bookkeeping requests and reports the unsupported one", "[cuda][limits]") {

@@ -1161,7 +1161,11 @@ TEST_CASE("Vulkan dispatch uses persistent memory and preserves descriptor alias
   vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
   vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE, VK_NULL_HANDLE, 0, 1, &descriptors, 0, nullptr);
   VkBuffer indirect = VK_NULL_HANDLE;
-  SECTION("direct dispatch") { vkCmdDispatch(command, 1, 1, 1); }
+  bool dispatched = false;
+  SECTION("direct dispatch") {
+    vkCmdDispatch(command, 1, 1, 1);
+    dispatched = true;
+  }
   SECTION("indirect dispatch reads parameters after the preceding update") {
     bufferInfo.size = 32;
     REQUIRE(vkCreateBuffer(VK_NULL_HANDLE, &bufferInfo, nullptr, &indirect) == VK_SUCCESS);
@@ -1170,9 +1174,11 @@ TEST_CASE("Vulkan dispatch uses persistent memory and preserves descriptor alias
     vkCmdUpdateBuffer(command, indirect, 20, sizeof(dimensions), &dimensions);
     dimensions = {.x = 0, .y = 0, .z = 0}; // UpdateBuffer must own the original host data.
     vkCmdDispatchIndirect(command, indirect, 20);
+    dispatched = true;
   }
   REQUIRE(vkEndCommandBuffer(command) == VK_SUCCESS);
   REQUIRE(submitAndWait(runtime.queue, command) == VK_SUCCESS);
+  if (!dispatched) return;
   fixture.check();
   const auto registrations = fixture.registeredDeviceSets();
   REQUIRE(registrations.size() > registrationsBefore);
@@ -3311,9 +3317,20 @@ TEST_CASE("Vulkan image resource bounds include subresources and differ from all
   REQUIRE(requirements.size == (VkDeviceSize{1} << 31));
   vkDestroyImage(VK_NULL_HANDLE, image, nullptr);
   image = VK_NULL_HANDLE;
-  SECTION("array layers") { info.arrayLayers = 3; }
-  SECTION("mip levels") { info.mipLevels = 2; }
-  SECTION("multisampling") { info.samples = VK_SAMPLE_COUNT_4_BIT; }
+  bool oversized = false;
+  SECTION("array layers") {
+    info.arrayLayers = 3;
+    oversized = true;
+  }
+  SECTION("mip levels") {
+    info.mipLevels = 2;
+    oversized = true;
+  }
+  SECTION("multisampling") {
+    info.samples = VK_SAMPLE_COUNT_4_BIT;
+    oversized = true;
+  }
+  if (!oversized) return;
   REQUIRE(vkCreateImage(VK_NULL_HANDLE, &info, nullptr, &image) == VK_ERROR_OUT_OF_DEVICE_MEMORY);
   REQUIRE(image == VK_NULL_HANDLE);
 }
