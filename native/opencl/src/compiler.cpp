@@ -167,7 +167,7 @@ const std::string &bitcodeLinkerPath() {
   "--spirv-ext=+SPV_KHR_subgroup_rotate,+SPV_KHR_bit_instructions,+SPV_INTEL_subgroups,+SPV_KHR_linkonce_odr,"                             \
   "+SPV_KHR_shader_clock,+SPV_INTEL_bfloat16_conversion,+SPV_INTEL_split_barrier,+SPV_INTEL_media_block_io,"                               \
   "+SPV_INTEL_subgroup_matrix_multiply_accumulate,+SPV_INTEL_2d_block_io,+SPV_INTEL_ternary_bitwise_function,"                             \
-  "+SPV_INTEL_variable_length_array"
+  "+SPV_EXT_shader_atomic_float_add,+SPV_INTEL_variable_length_array"
 constexpr const char *SpirvBackendExtensions = GEMSTONE_SPIRV_EXTENSIONS;
 constexpr const char *SpirvExtensions = GEMSTONE_SPIRV_EXTENSIONS ",+SPV_INTEL_tensor_float32_conversion,+SPV_INTEL_masked_gather_scatter";
 #undef GEMSTONE_SPIRV_EXTENSIONS

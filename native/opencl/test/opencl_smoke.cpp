@@ -115,6 +115,27 @@ TEST_CASE("OpenCL builds half source without an extension pragma", "[opencl]") {
   REQUIRE((clReleaseContext(context) == CL_SUCCESS));
 }
 
+TEST_CASE("OpenCL builds float atomics source", "[opencl]") {
+  gemstone_test::RpcFixture const server;
+  const gemstone_test::RpcEnvironment environment(server);
+  cl_device_id device = gpu();
+  cl_int error = CL_SUCCESS;
+  cl_context context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
+  REQUIRE((context && error == CL_SUCCESS));
+  const char *sourceText = "kernel void k(global atomic_float *p) { atomic_fetch_add_explicit(p, 1.0f, memory_order_relaxed); }\n";
+  cl_program program = clCreateProgramWithSource(context, 1, &sourceText, nullptr, &error);
+  REQUIRE((program && error == CL_SUCCESS));
+  const cl_int build = clBuildProgram(program, 1, &device, "-cl-std=CL2.0", nullptr, nullptr);
+  size_t logSize = 0;
+  REQUIRE((clGetProgramBuildInfo(program, device, CL_PROGRAM_BUILD_LOG, 0, nullptr, &logSize) == CL_SUCCESS));
+  std::string log(logSize, '\0');
+  REQUIRE((clGetProgramBuildInfo(program, device, CL_PROGRAM_BUILD_LOG, log.size(), log.data(), nullptr) == CL_SUCCESS));
+  INFO(log);
+  REQUIRE((build == CL_SUCCESS));
+  REQUIRE((clReleaseProgram(program) == CL_SUCCESS));
+  REQUIRE((clReleaseContext(context) == CL_SUCCESS));
+}
+
 TEST_CASE("OpenCL IL queries expose every supported SPIR-V revision consistently", "[opencl]") {
   cl_device_id device = gpu();
   size_t size = 0;
