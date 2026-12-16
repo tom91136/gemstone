@@ -285,6 +285,9 @@ if(BUILD_TESTING)
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/TargetsTest.cmake")
     add_test(NAME conformance_host_architecture
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/HostArchitectureTest.cmake")
+    add_test(NAME conformance_runtime_dependencies
+      COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_TEST_CC=${CMAKE_C_COMPILER}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/RuntimeDependenciesTest.cmake")
     add_test(NAME conformance_shards
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/ShardsTest.cmake")
     add_test(NAME conformance_shard_costs
@@ -331,7 +334,8 @@ if(BUILD_TESTING)
     add_test(NAME conformance_interpreter_prebuilt
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/InterpreterPrebuiltTest.cmake")
     add_test(NAME conformance_verify_relocation
-      COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/VerifyRelocationTest.cmake")
+      COMMAND "${CMAKE_COMMAND}" "-DCONFORMANCE_TEST_CC=${CMAKE_C_COMPILER}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/VerifyRelocationTest.cmake")
     add_test(NAME conformance_verify_cudadevrt
       COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/VerifyCudadevrtTest.cmake")
     add_test(NAME conformance_numba_cases
@@ -523,7 +527,6 @@ elseif(CONFORMANCE_BACKEND MATCHES "^(hip|hsa)$")
     /opt/rocm/llvm/lib/libomptarget.so*
     /opt/rocm/lib/libhsa-amd-aqlprofile64.so*
     /opt/rocm/lib/libamd_comgr.so*
-    /opt/rocm/lib/libhiprand.so*
     /opt/rocm/lib/librocprofiler*.so*
     /opt/rocm/lib/libroctx*.so*)
   install(FILES /usr/share/libdrm/amdgpu.ids

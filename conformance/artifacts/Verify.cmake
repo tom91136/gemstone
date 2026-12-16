@@ -99,6 +99,14 @@ function(conformance_verify_relocation artifact support supplement interpreters)
         file(REMOVE_RECURSE "${relocated_root}")
         message(FATAL_ERROR "relocated HeCBench program is missing: ${program}")
       endif()
+      execute_process(COMMAND "${CMAKE_COMMAND}" -E env ${runtime_environment}
+        ldd "${relocated_artifact}/${program}"
+        RESULT_VARIABLE status OUTPUT_VARIABLE probe_output ERROR_VARIABLE probe_error)
+      if(NOT status EQUAL 0 OR probe_output MATCHES "not found")
+        file(REMOVE_RECURSE "${relocated_root}")
+        message(FATAL_ERROR
+          "relocated HeCBench program ${program} cannot load its libraries:\n${probe_output}${probe_error}")
+      endif()
       continue()
     endif()
     # Interpreter cases resolve an environment cache that deliberately stays out of the artifact, so only their shim
