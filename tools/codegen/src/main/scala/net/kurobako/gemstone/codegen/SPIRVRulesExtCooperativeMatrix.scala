@@ -2,6 +2,7 @@ package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
+import net.kurobako.gemstone.codegen.SPIRVRules.IdClass
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
@@ -26,8 +27,11 @@ object SPIRVRulesExtCooperativeMatrix {
   private val integer32Scalar =
     Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), -1L)
 
+  private val constantInstruction =
+    Predicate.IdClassOf(Vector(IdClass.Constant, IdClass.SpecConstant))
+
   private val constantInteger32Scalar =
-    all(Predicate.IsConstant, integer32Scalar)
+    all(constantInstruction, integer32Scalar)
 
   private val scalarOrVectorPointee =
     Predicate.Pointer(Vector.empty, Vector(TypeClass.Scalar, TypeClass.Vector))
@@ -71,7 +75,7 @@ object SPIRVRulesExtCooperativeMatrix {
         rule(
           "OpTypeCooperativeMatrixKHR",
           "Use",
-          all(integer32Scalar, Predicate.IsConstant, Predicate.ConstantValueIn(Vector(0L, 1L, 2L))),
+          all(integer32Scalar, constantInstruction, Predicate.ConstantValueIn(Vector(0L, 1L, 2L))),
           cite(
             typeDeclarations,
             "OpTypeCooperativeMatrixKHR",

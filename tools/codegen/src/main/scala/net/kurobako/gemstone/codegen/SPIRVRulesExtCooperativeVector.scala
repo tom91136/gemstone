@@ -2,6 +2,7 @@ package net.kurobako.gemstone.codegen
 
 import net.kurobako.gemstone.codegen.SPIRVRules.Citation
 import net.kurobako.gemstone.codegen.SPIRVRules.Document
+import net.kurobako.gemstone.codegen.SPIRVRules.IdClass
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
@@ -26,7 +27,7 @@ object SPIRVRulesExtCooperativeVector {
     Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector(32L), -1L)
 
   private val constantInteger32Scalar =
-    Predicate.All(Vector(Predicate.IsConstant, integer32Scalar))
+    Predicate.All(Vector(Predicate.IdClassOf(Vector(IdClass.Constant, IdClass.SpecConstant)), integer32Scalar))
 
   private def pointerToArray(storageClasses: Vector[String]): Predicate =
     Predicate.Pointer(storageClasses, Vector(TypeClass.Composite))

@@ -62,6 +62,8 @@ class RuleCoverageSuite extends Suite {
       |%privptr = OpTypePointer Private %int
       |%fn = OpTypeFunction %void
       |%one = OpConstant %int 1
+      |%specValue = OpSpecConstant %int 1
+      |%nullValue = OpConstantNull %int
       |%fval = OpConstant %float 1.0
       |%yes = OpConstantTrue %bool
       |%scope = OpConstant %int 2
@@ -1642,7 +1644,7 @@ class RuleCoverageSuite extends Suite {
       Witness(
         coopHead,
         "OpTypeCooperativeMatrixKHR",
-        Vector("%matD", "%float", "%subgroup", "%one", "%one", "%zero"),
+        Vector("%matD", "%float", "%subgroup", "%specValue", "%specValue", "%nullValue"),
         ""
       ),
     "OpCooperativeMatrixLengthKHR" ->
@@ -1651,14 +1653,14 @@ class RuleCoverageSuite extends Suite {
       Witness(
         coopHead,
         "OpCooperativeMatrixLoadKHR",
-        Vector("%matC", "%r", "%var", "%layout", "%stride"),
+        Vector("%matC", "%r", "%var", "%specValue", "%stride"),
         functionTail
       ),
     "OpCooperativeMatrixStoreKHR" ->
       Witness(
         coopHead,
         "OpCooperativeMatrixStoreKHR",
-        Vector("%var", "%matCVal", "%layout", "%stride"),
+        Vector("%var", "%matCVal", "%specValue", "%stride"),
         functionTail
       ),
     "OpCooperativeMatrixMulAddKHR" ->
@@ -1672,7 +1674,7 @@ class RuleCoverageSuite extends Suite {
       Witness(
         coopHead,
         "OpTypeCooperativeMatrixNV",
-        Vector("%matNV", "%float", "%subgroup", "%one", "%one"),
+        Vector("%matNV", "%float", "%subgroup", "%specValue", "%specValue"),
         ""
       ),
     "OpCooperativeMatrixLoadNV" ->
@@ -1721,7 +1723,7 @@ class RuleCoverageSuite extends Suite {
     "OpCooperativeMatrixTransposeNV" ->
       Witness(coopHead, "OpCooperativeMatrixTransposeNV", Vector("%matC", "%r", "%matCVal"), functionTail),
     "OpTypeVectorIdEXT" ->
-      Witness(cvecHead, "OpTypeCooperativeVectorNV", Vector("%cvec2", "%float", "%one"), ""),
+      Witness(cvecHead, "OpTypeCooperativeVectorNV", Vector("%cvec2", "%float", "%specValue"), ""),
     "OpCooperativeVectorLoadNV" ->
       Witness(cvecHead, "OpCooperativeVectorLoadNV", Vector("%cvec", "%r", "%parrVar", "%one", "None"), functionTail),
     "OpCooperativeVectorStoreNV" ->
@@ -1770,13 +1772,13 @@ class RuleCoverageSuite extends Suite {
         functionTail
       ),
     "OpTypeTensorARM" ->
-      Witness(armTypes, "OpTypeTensorARM", Vector("%tensor2", "%float", "%one", "%arrVal"), ""),
+      Witness(armTypes, "OpTypeTensorARM", Vector("%tensor2", "%float", "%specValue", "%arrVal"), ""),
     "OpTensorReadARM" ->
       Witness(armHead, "OpTensorReadARM", Vector("%float", "%r", "%tensorVal", "%coordVal", "NoneARM"), functionTail),
     "OpTensorWriteARM" ->
       Witness(armHead, "OpTensorWriteARM", Vector("%tensorVal", "%coordVal", "%one", "NoneARM"), functionTail),
     "OpTensorQuerySizeARM" ->
-      Witness(armHead, "OpTensorQuerySizeARM", Vector("%int", "%r", "%tensorVal", "%one"), functionTail),
+      Witness(armHead, "OpTensorQuerySizeARM", Vector("%int", "%r", "%tensorVal", "%specValue"), functionTail),
     "OpSubgroupMatrixMultiplyAccumulateINTEL" ->
       Witness(
         functionHead,

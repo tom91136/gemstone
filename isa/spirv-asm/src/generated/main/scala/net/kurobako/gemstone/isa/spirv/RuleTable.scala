@@ -9608,21 +9608,30 @@ object RuleTable {
     Rule(
       "OpTypeCooperativeMatrixKHR.Scope",
       Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 2, "Scope", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L)
+      )),
       Environments.All,
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Scope must be a constant instruction with scalar 32-bit integer type.\""
     ),
     Rule(
       "OpTypeCooperativeMatrixKHR.Rows",
       Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 3, "Rows", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L)
+      )),
       Environments.All,
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Rows must be a constant instruction with scalar 32-bit integer type.\""
     ),
     Rule(
       "OpTypeCooperativeMatrixKHR.Columns",
       Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 4, "Columns", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L)
+      )),
       Environments.All,
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeMatrixKHR: \"Columns must be a constant instruction with scalar 32-bit integer type.\""
     ),
@@ -9631,7 +9640,7 @@ object RuleTable {
       Rule.Target.Operand("OpTypeCooperativeMatrixKHR", 5, "Use", OperandQuantifier.One),
       Predicate.All(Vec(
         Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
-        Predicate.IsConstant,
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
         Predicate.ConstantValueIn(Vec(0L, 1L, 2L))
       )),
       Environments.All,
@@ -9654,7 +9663,10 @@ object RuleTable {
     Rule(
       "OpCooperativeMatrixLoadKHR.MemoryLayout",
       Rule.Target.Operand("OpCooperativeMatrixLoadKHR", 3, "MemoryLayout", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L)
+      )),
       Environments.All,
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixLoadKHR: \"It must come from a 32-bit integer constant instruction whose value corresponds to a Cooperative Matrix Layout.\""
     ),
@@ -9682,7 +9694,10 @@ object RuleTable {
     Rule(
       "OpCooperativeMatrixStoreKHR.MemoryLayout",
       Rule.Target.Operand("OpCooperativeMatrixStoreKHR", 2, "MemoryLayout", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L)
+      )),
       Environments.All,
       "SPV_KHR_cooperative_matrix rev 12, section 3.42.8 Memory Instructions, OpCooperativeMatrixStoreKHR: \"It must come from a 32-bit integer constant instruction whose value corresponds to a Cooperative Matrix Layout.\""
     ),
@@ -9737,14 +9752,20 @@ object RuleTable {
     Rule(
       "OpTypeCooperativeMatrixNV.Rows",
       Rule.Target.Operand("OpTypeCooperativeMatrixNV", 3, "Rows", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L)
+      )),
       Environments.All,
       "SPV_NV_cooperative_matrix rev 5, section 3.32.6 Type-Declaration Instructions, OpTypeCooperativeMatrixNV: \"Rows must be a constant instruction with scalar integer type.\""
     ),
     Rule(
       "OpTypeCooperativeMatrixNV.Columns",
       Rule.Target.Operand("OpTypeCooperativeMatrixNV", 4, "Columns", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L)
+      )),
       Environments.All,
       "SPV_NV_cooperative_matrix rev 5, section 3.32.6 Type-Declaration Instructions, OpTypeCooperativeMatrixNV: \"Columns must be a constant instruction with scalar integer type.\""
     ),
@@ -10051,7 +10072,10 @@ object RuleTable {
     Rule(
       "OpTypeVectorIdEXT.ComponentCount",
       Rule.Target.Operand("OpTypeVectorIdEXT", 2, "Component Count", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L)
+      )),
       Environments.All,
       "SPV_NV_cooperative_vector rev 2, section 3.42.6 Type-Declaration Instructions, OpTypeCooperativeVectorNV: \"Component Count must be a constant instruction with scalar 32-bit integer type.\""
     ),
@@ -10366,7 +10390,10 @@ object RuleTable {
     Rule(
       "OpTypeTensorARM.Rank",
       Rule.Target.Operand("OpTypeTensorARM", 2, "Rank", OperandQuantifier.Optional),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L)
+      )),
       Environments.All,
       "SPV_ARM_tensors rev 2, section Instructions, OpTypeTensorARM: \"Rank must come from a constant instruction of scalar integer type and is interpreted as unsigned.\""
     ),
@@ -10432,7 +10459,10 @@ object RuleTable {
     Rule(
       "OpTensorQuerySizeARM.Dimension",
       Rule.Target.Operand("OpTensorQuerySizeARM", 3, "Dimension", OperandQuantifier.One),
-      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.Constant, IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L)
+      )),
       Environments.All,
       "SPV_ARM_tensors rev 2, section Instructions, OpTensorQuerySizeARM: \"Dimension is a constant instruction of scalar integer type that is used to specify the dimension being queried.\""
     ),
