@@ -18,11 +18,12 @@ extension:SPV_EXT_shader_invocation_reorder	*	the VM does not execute this exten
 extension:SPV_EXT_shader_tile_image	*	a graphics-stage instruction, outside the compute subset the VM models
 extension:SPV_INTEL_arbitrary_precision_fixed_point	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_arbitrary_precision_floating_point	*	the VM does not execute this extension's instructions
-extension:SPV_INTEL_bindless_images	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_device_side_avc_motion_estimation	*	the VM does not execute video motion estimation instructions
 extension:SPV_INTEL_fpga_reg	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_function_pointers	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_function_variants	*	operand type rules are not transcribed yet
+extension:SPV_INTEL_function_pointers	IdRef	SPV_INTEL_function_pointers rev 12, OpFunctionPointerCallINTEL: "Argument N is the object to copy to parameter N." - the grammar gives the function pointer and every argument one repeated IdRef operand, so no predicate can target the function pointer alone or the arguments, whose types must match the formal parameter types of the called function
+extension:SPV_INTEL_function_variants	ExecutionModel	SPV_INTEL_function_variants, OpConditionalEntryPointINTEL: L1 checks the enumerant value; which execution model is legal for an entry point is an environment rule
+extension:SPV_INTEL_function_variants	Capability	SPV_INTEL_function_variants, OpConditionalCapabilityINTEL and OpSpecConstantCapabilitiesINTEL: the Capability kind's own requirements are L1's; the extension states no further type rule
+extension:SPV_INTEL_function_variants	IdRef	SPV_INTEL_function_variants, OpConditionalCopyObjectINTEL: "From all Condition X-Operand X pairs, exactly one Condition X must be true." and "The types of all Operand X operands must match the Result Type." - the grammar gives all pairs one repeated IdRef operand, so no predicate separates the Condition and Operand positions
 extension:SPV_INTEL_inline_assembly	*	the VM does not execute this extension's instructions
 extension:SPV_INTEL_long_composites	IdRef	SPV_INTEL_long_composites rev 1, OpCompositeConstructContinuedINTEL: "Constituents follow the same rules as defined for Constituents of OpCompositeConstruct instruction and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix." - the rules for OpCompositeConstruct compare its Constituents with its Result Type, which the continued instruction does not have, and no predicate reads the preceding instruction
 extension:SPV_INTEL_media_block_io	IdRef	SPV_INTEL_media_block_io rev 1, OpSubgroupImageMediaBlockReadINTEL and OpSubgroupImageMediaBlockWriteINTEL: "The size of the 2D region to read is specified by the Width and Height operands." and "The size of the 2D region to write is specified by the Width and Height operands." - the extension states no type rule for Width and Height

@@ -34,17 +34,17 @@ object RuleTable {
     extCooperativeVector ++ extTensorARM ++ extMediaBlockIO ++ extFma ++ extArithmeticFence ++ extPoisonFreeze ++
     extTensorFloat32 ++ extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++
     extSubgroupMMA ++ extMemoryAccessAliasing ++ extLongComposites ++ extVariableLengthArray ++ ext2DBlockIO_0 ++
-    ext2DBlockIO_1 ++ ext2DBlockIO_2 ++ ext2DBlockIO_3 ++ extPredicatedIO ++ l2Composite ++ l2Memory ++ l2AccessChain ++
-    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
-    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
-    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
-    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
-    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
-    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
-    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
-    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
-    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
-    extendedOpenCL_20
+    ext2DBlockIO_1 ++ ext2DBlockIO_2 ++ ext2DBlockIO_3 ++ extPredicatedIO ++ extBindlessImages ++ extFunctionPointers ++
+    extFunctionVariants ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++
+    l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++
+    l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++ extendedGlsl ++
+    extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++ extendedGlslOperands_3 ++
+    extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++ extendedGlslOperands_7 ++
+    extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++
+    extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++
+    extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++
+    extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++
+    extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -11285,6 +11285,111 @@ object RuleTable {
       Predicate.MaskExcludes(MemoryAccess.Volatile),
       Environments.All,
       "SPV_INTEL_predicated_io rev 1: \"Volatile is not allowed.\""
+    )
+  )
+
+  private def extBindlessImages: Vec[Rule] = Vec(
+    Rule(
+      "OpConvertHandleToImageINTEL.Operand.Pointer",
+      Rule.Target.Operand("OpConvertHandleToImageINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_INTEL_bindless_images rev 7: \"Converts an unsigned integer pointed by Operand to image type.\""
+    ),
+    Rule(
+      "OpConvertHandleToImageINTEL.Operand.Pointee",
+      Rule.Target.Operand("OpConvertHandleToImageINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(2), Vec(TypeClass.Integer), Vec(1L), Vec(32L, 64L), 0L),
+      Environments.All,
+      "SPV_INTEL_bindless_images rev 7: \"Unsigned integer is either a 32 or 64 bit unsigned integer.\""
+    ),
+    Rule(
+      "OpConvertHandleToSamplerINTEL.Operand.Pointer",
+      Rule.Target.Operand("OpConvertHandleToSamplerINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_INTEL_bindless_images rev 7: \"Converts an unsigned integer pointed by Operand to image type.\""
+    ),
+    Rule(
+      "OpConvertHandleToSamplerINTEL.Operand.Pointee",
+      Rule.Target.Operand("OpConvertHandleToSamplerINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(2), Vec(TypeClass.Integer), Vec(1L), Vec(32L, 64L), 0L),
+      Environments.All,
+      "SPV_INTEL_bindless_images rev 7: \"Unsigned integer is either a 32 or 64 bit unsigned integer.\""
+    ),
+    Rule(
+      "OpConvertHandleToSampledImageINTEL.Operand.Pointer",
+      Rule.Target.Operand("OpConvertHandleToSampledImageINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Pointer)),
+      Environments.All,
+      "SPV_INTEL_bindless_images rev 7: \"Converts an unsigned integer pointed by Operand to image type.\""
+    ),
+    Rule(
+      "OpConvertHandleToSampledImageINTEL.Operand.Pointee",
+      Rule.Target.Operand("OpConvertHandleToSampledImageINTEL", 2, "Operand", OperandQuantifier.One),
+      Predicate.TypeShape(TypeRef.OperandPointee(2), Vec(TypeClass.Integer), Vec(1L), Vec(32L, 64L), 0L),
+      Environments.All,
+      "SPV_INTEL_bindless_images rev 7: \"Unsigned integer is either a 32 or 64 bit unsigned integer.\""
+    )
+  )
+
+  private def extFunctionPointers: Vec[Rule] = Vec(
+    Rule(
+      "OpConstantFunctionPointerINTEL.Function",
+      Rule.Target.Operand("OpConstantFunctionPointerINTEL", 2, "Function", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpFunction")),
+      Environments.All,
+      "SPV_INTEL_function_pointers rev 12: \"the OpFunction to call\""
+    )
+  )
+
+  private def extFunctionVariants: Vec[Rule] = Vec(
+    Rule(
+      "OpConditionalExtensionINTEL.Condition",
+      Rule.Target.Operand("OpConditionalExtensionINTEL", 0, "Condition", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L)
+      )),
+      Environments.All,
+      "SPV_INTEL_function_variants: \"must be the result of a specialization constant of scalar Boolean type.\""
+    ),
+    Rule(
+      "OpConditionalEntryPointINTEL.Condition",
+      Rule.Target.Operand("OpConditionalEntryPointINTEL", 0, "Condition", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L)
+      )),
+      Environments.All,
+      "SPV_INTEL_function_variants: \"must be the result of a specialization constant of scalar Boolean type.\""
+    ),
+    Rule(
+      "OpConditionalCapabilityINTEL.Condition",
+      Rule.Target.Operand("OpConditionalCapabilityINTEL", 0, "Condition", OperandQuantifier.One),
+      Predicate.All(Vec(
+        Predicate.IdClassOf(Vec(IdClass.SpecConstant)),
+        Predicate.Shape(Vec(TypeClass.Bool), Vec(1L), Vec.empty, -1L)
+      )),
+      Environments.All,
+      "SPV_INTEL_function_variants: \"must be the result of a specialization constant of scalar Boolean type.\""
+    ),
+    Rule(
+      "OpConditionalEntryPointINTEL.EntryPoint",
+      Rule.Target.Operand("OpConditionalEntryPointINTEL", 2, "Entry Point", OperandQuantifier.One),
+      Predicate.Declares(Vec("OpFunction")),
+      Environments.All,
+      "SPV_INTEL_function_variants: \"The rest of the operands matches OpEntryPoint.\""
+    ),
+    Rule(
+      "OpConditionalEntryPointINTEL.Interface",
+      Rule.Target.Operand("OpConditionalEntryPointINTEL", 4, "Interface", OperandQuantifier.Repeated),
+      Predicate.All(Vec(
+        Predicate.Declares(Vec("OpVariable", "OpUntypedVariableKHR")),
+        Predicate.Not(Predicate.PointerStorageClass(Vec(StorageClass.Function)))
+      )),
+      Environments.All,
+      "SPV_INTEL_function_variants: \"The rest of the operands matches OpEntryPoint.\""
     )
   )
 

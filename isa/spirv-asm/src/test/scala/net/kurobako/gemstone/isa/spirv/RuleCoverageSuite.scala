@@ -775,6 +775,8 @@ class RuleCoverageSuite extends Suite {
        |%ptrVal = OpUndef %ptr
        |%fptrVal = OpUndef %fptr
        |""".stripMargin
+  private val bindlessHead = s"$imageBase%floatPtrVal = OpUndef %fptr\n"
+  private val variantHead  = s"$functionHead%specTrue = OpSpecConstantTrue %bool\n"
 
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -1872,6 +1874,40 @@ class RuleCoverageSuite extends Suite {
         "OpSubgroupBlockPrefetchINTEL",
         Vector("%cptrVal", "%one", "None"),
         functionTail
+      ),
+    "OpConvertHandleToImageINTEL" ->
+      Witness(bindlessHead, "OpConvertHandleToImageINTEL", Vector("%img", "%r", "%intPtrVal"), ""),
+    "OpConvertHandleToSamplerINTEL" ->
+      Witness(bindlessHead, "OpConvertHandleToSamplerINTEL", Vector("%sampler", "%r", "%intPtrVal"), ""),
+    "OpConvertHandleToSampledImageINTEL" ->
+      Witness(bindlessHead, "OpConvertHandleToSampledImageINTEL", Vector("%si", "%r", "%intPtrVal"), ""),
+    "OpConstantFunctionPointerINTEL" ->
+      Witness(
+        s"$base%fnPtrType = OpTypePointer CodeSectionINTEL %fn\n%main = OpFunction %void None %fn\n%entry = OpLabel\n",
+        "OpConstantFunctionPointerINTEL",
+        Vector("%fnPtrType", "%fp", "%main"),
+        functionTail
+      ),
+    "OpConditionalExtensionINTEL" ->
+      Witness(
+        s"$base%specTrue = OpSpecConstantTrue %bool\n",
+        "OpConditionalExtensionINTEL",
+        Vector("%specTrue", "\"SPV_INTEL_function_variants\""),
+        ""
+      ),
+    "OpConditionalEntryPointINTEL" ->
+      Witness(
+        variantHead,
+        "OpConditionalEntryPointINTEL",
+        Vector("%specTrue", "GLCompute", "%main", "\"main\"", "%wgvar"),
+        functionTail
+      ),
+    "OpConditionalCapabilityINTEL" ->
+      Witness(
+        s"$base%specTrue = OpSpecConstantTrue %bool\n",
+        "OpConditionalCapabilityINTEL",
+        Vector("%specTrue", "Shader"),
+        ""
       ),
     "OpSubgroupImageMediaBlockReadINTEL" ->
       Witness(
@@ -3649,6 +3685,46 @@ class RuleCoverageSuite extends Suite {
       Vector(
         (0, "%elemVal", "Ptr"),
         (1, "%fval", "NumBytes")
+      )
+    ) ++ operandCases(
+      "OpConvertHandleToImageINTEL",
+      Vector(
+        (2, "%one", "Operand.Pointer"),
+        (2, "%floatPtrVal", "Operand.Pointee")
+      )
+    ) ++ operandCases(
+      "OpConvertHandleToSamplerINTEL",
+      Vector(
+        (2, "%one", "Operand.Pointer"),
+        (2, "%floatPtrVal", "Operand.Pointee")
+      )
+    ) ++ operandCases(
+      "OpConvertHandleToSampledImageINTEL",
+      Vector(
+        (2, "%one", "Operand.Pointer"),
+        (2, "%floatPtrVal", "Operand.Pointee")
+      )
+    ) ++ operandCases(
+      "OpConstantFunctionPointerINTEL",
+      Vector(
+        (2, "%one", "Function")
+      )
+    ) ++ operandCases(
+      "OpConditionalExtensionINTEL",
+      Vector(
+        (0, "%one", "Condition")
+      )
+    ) ++ operandCases(
+      "OpConditionalEntryPointINTEL",
+      Vector(
+        (0, "%one", "Condition"),
+        (2, "%one", "EntryPoint"),
+        (4, "%one", "Interface")
+      )
+    ) ++ operandCases(
+      "OpConditionalCapabilityINTEL",
+      Vector(
+        (0, "%one", "Condition")
       )
     )
 

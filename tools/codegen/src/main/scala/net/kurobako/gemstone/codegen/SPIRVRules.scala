@@ -180,7 +180,8 @@ object SPIRVRules {
       Fma, PoisonFreeze, TensorFloat32, ArithmeticFence, Abort, ReplicatedComposites, OcpMicroscalingTypes,
       SubgroupPartitioned, IntelTernaryBitwise, IntelShaderIntegerFunctions2, TaskSequence, BlockingPipes,
       IntelSubgroupMMA, IntelMemoryAccessAliasing, IntelLongComposites, IntelVariableLengthArray,
-      Intel2DBlockIO, IntelPredicatedIO, IntelSubgroupBufferPrefetch
+      Intel2DBlockIO, IntelPredicatedIO, IntelSubgroupBufferPrefetch, IntelFunctionPointers,
+      IntelBindlessImages, IntelFunctionVariants
 
     def title: String = this match {
       case SPIRV                        => "SPIR-V 1.6 rev 8"
@@ -230,6 +231,9 @@ object SPIRVRules {
       case Intel2DBlockIO               => "SPV_INTEL_2d_block_io rev 2"
       case IntelPredicatedIO            => "SPV_INTEL_predicated_io rev 1"
       case IntelSubgroupBufferPrefetch  => "SPV_INTEL_subgroup_buffer_prefetch rev 1"
+      case IntelFunctionPointers        => "SPV_INTEL_function_pointers rev 12"
+      case IntelBindlessImages          => "SPV_INTEL_bindless_images rev 7"
+      case IntelFunctionVariants        => "SPV_INTEL_function_variants"
     }
 
     def path: String = this match {
@@ -322,6 +326,9 @@ object SPIRVRules {
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_predicated_io.asciidoc"
       case IntelSubgroupBufferPrefetch =>
         "khronos/spirv-registry/extensions/INTEL/SPV_INTEL_subgroup_buffer_prefetch.asciidoc"
+      case IntelFunctionPointers => "intel-llvm/SPV_INTEL_function_pointers.asciidoc"
+      case IntelBindlessImages   => "intel-llvm/SPV_INTEL_bindless_images.asciidoc"
+      case IntelFunctionVariants => "intel-llvm/SPV_INTEL_function_variants.asciidoc"
     }
   }
 
@@ -643,7 +650,8 @@ object SPIRVRules {
     SPIRVRulesExtTensorFloat32.families ++ SPIRVRulesExtUnique.families ++ SPIRVRulesExtSubgroupMMA.families ++
     SPIRVRulesExtMemoryAliasing.families ++ SPIRVRulesExtLongComposites.families ++
     SPIRVRulesExtVariableLengthArray.families ++ SPIRVRulesExt2DBlockIO.families ++
-    SPIRVRulesExtPredicatedIO.families
+    SPIRVRulesExtPredicatedIO.families ++ SPIRVRulesExtBindlessImages.families ++
+    SPIRVRulesExtFunctionPointers.families ++ SPIRVRulesExtFunctionVariants.families
 
   val extended: Vector[(String, Vector[ExtInstRule])] =
     SPIRVRulesL2GroupsImages.extended ++ SPIRVRulesExtInstGlsl.extended ++ SPIRVRulesExtInstOpenCL.extended

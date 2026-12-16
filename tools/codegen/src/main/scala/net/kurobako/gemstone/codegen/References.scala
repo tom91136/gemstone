@@ -72,6 +72,7 @@ object References {
   private val SpirvDocsCommit           = "e99e6c2cfc4d693d6727883b33836baa3e67730d"
   private val SpirvRegistryCommit       = "e33684300eca3d028c6d5aeaff78f9ed75434eb3"
   private val OpenCLRegistryCommit      = "99ef80bf5d79fda5cca57db2ed386151c1610d55"
+  private val IntelLlvmCommit           = "01ce96c913fdba06ed7c37c82ff040942c366da8"
   private val CudaRepository            = "https://developer.download.nvidia.com/compute/cuda/repos"
   private val CudaPackage               = CudaAPIVersion.replace('.', '-')
   private val CudaTarget                = s"usr/local/cuda-$CudaAPIVersion/targets/x86_64-linux"
@@ -512,6 +513,33 @@ object References {
         "khronos/opencl-registry",
         s"OpenCL-Registry-$OpenCLRegistryCommit",
         documentPaths("khronos/opencl-registry/")
+      ),
+      Source(
+        Artifact(
+          "intel-llvm-function-pointers",
+          "SPV_INTEL_function_pointers.asciidoc",
+          s"https://raw.githubusercontent.com/intel/llvm/$IntelLlvmCommit/sycl/doc/design/spirv-extensions/SPV_INTEL_function_pointers.asciidoc",
+          "d7d05a0d14fe304805147ca38993ecdd517a6ed1fae0f064d400530338f7911e"
+        ),
+        "intel-llvm/SPV_INTEL_function_pointers.asciidoc"
+      ),
+      Source(
+        Artifact(
+          "intel-llvm-bindless-images",
+          "SPV_INTEL_bindless_images.asciidoc",
+          s"https://raw.githubusercontent.com/intel/llvm/$IntelLlvmCommit/sycl/doc/design/spirv-extensions/SPV_INTEL_bindless_images.asciidoc",
+          "530b427ad1186804c242b337c3736fe209468606107966b99d3848eeb3f171eb"
+        ),
+        "intel-llvm/SPV_INTEL_bindless_images.asciidoc"
+      ),
+      Source(
+        Artifact(
+          "intel-llvm-function-variants",
+          "SPV_INTEL_function_variants.asciidoc",
+          s"https://raw.githubusercontent.com/intel/llvm/$IntelLlvmCommit/sycl/doc/design/spirv-extensions/SPV_INTEL_function_variants.asciidoc",
+          "ea47a5a3067e17835dd64d169b91ecb59325b22e1ab9905c30cb106223e96a2b"
+        ),
+        "intel-llvm/SPV_INTEL_function_variants.asciidoc"
       )
     ),
     expect = SpirvSpecDocuments.map(document => Expect(document.path))
