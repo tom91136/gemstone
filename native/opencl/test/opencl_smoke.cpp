@@ -122,7 +122,10 @@ TEST_CASE("OpenCL builds float atomics source", "[opencl]") {
   cl_int error = CL_SUCCESS;
   cl_context context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
   REQUIRE((context && error == CL_SUCCESS));
-  const char *sourceText = "kernel void k(global atomic_float *p) { atomic_fetch_add_explicit(p, 1.0f, memory_order_relaxed); }\n";
+  const char *sourceText = "kernel void k(global atomic_float *p) {\n"
+                           "  atomic_fetch_add_explicit(p, 1.0f, memory_order_relaxed);\n"
+                           "  atomic_fetch_min_explicit(p, 1.0f, memory_order_relaxed);\n"
+                           "}\n";
   cl_program program = clCreateProgramWithSource(context, 1, &sourceText, nullptr, &error);
   REQUIRE((program && error == CL_SUCCESS));
   const cl_int build = clBuildProgram(program, 1, &device, "-cl-std=CL2.0", nullptr, nullptr);
