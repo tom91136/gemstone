@@ -179,9 +179,12 @@ private object VMInterpreter {
         Left(Fault.InvalidRequest(s"SPIR-V node ${dispatch.kernelName} cannot be dispatched from the API"))
       )
       _ = rootNode.foreach(node => storage.payloads.begin(node, 0L))
-      _ <- launcher.launch(function, dispatch, shader, payloadValues) { (workgroupLayout, privateLayout) =>
+      rootTask <- rootNode.fold[Either[Fault, KernelTask]](Right(dispatch))(node =>
+        launcher.rootTask(node, dispatch, payloadValues)
+      )
+      _ <- launcher.launch(function, rootTask, shader, payloadValues) { (workgroupLayout, privateLayout) =>
         if (shader) Right(Map.empty[Int, VMValue])
-        else bindParameters(program, function, dispatch, memory, workgroupLayout, privateLayout)
+        else bindParameters(program, function, rootTask, memory, workgroupLayout, privateLayout)
       }
       _ = rootNode.foreach(_ => storage.payloads.end())
       _ <- if (shader) launcher.drainWorkGraph() else launcher.drain().flatMap(_ => launcher.drainWorkGraph())
@@ -418,6 +421,42 @@ private object VMInterpreter {
         }
       )
     }
+
+    def rootTask(node: WorkGraph.Node, dispatch: KernelTask, payload: Map[Int, VMValue]): Either[Fault, KernelTask] =
+      for {
+        groups <- nodeGroups(node, rootPayload(node, payload))
+        task   <- KernelTask.validated(
+          dispatch.kernelName,
+          dispatch.geometry.groupSize,
+          groups,
+          dispatch.arguments,
+          privateSegmentBytes = dispatch.privateSegmentBytes,
+          groupSegmentBytes = dispatch.groupSegmentBytes,
+          workDim = dispatch.geometry.workDim,
+          globalOffset = dispatch.geometry.globalOffset,
+          argumentBuffer = dispatch.argumentBuffer,
+          cluster = dispatch.cluster,
+          cooperative = dispatch.cooperative,
+          deviceHeap = dispatch.deviceHeap
+        ).leftMap(detail => Fault.InvalidRequest(detail))
+      } yield task
+
+    private def rootPayload(node: WorkGraph.Node, payload: Map[Int, VMValue]): WorkGraph.Dispatch =
+      payloadVariable(node)
+        .flatMap((variable, _, _) => payload.get(variable).collect { case VMValue.Address(_, pointer) => pointer })
+        .flatMap { pointer =>
+          val offset = offsetOf(pointer.address).raw - storage.payloads.base
+          storage.payloads.info(offset).map { info =>
+            val size = info.length * info.elementBytes
+            WorkGraph.Dispatch(
+              node.name,
+              java.util.Arrays.copyOfRange(storage.globals, offset.toInt, offset.toInt + size),
+              info.length,
+              0L
+            )
+          }
+        }
+        .getOrElse(WorkGraph.Dispatch(node.name, Array.emptyByteArray, 0, 0L))
 
     private def payloadWorkgroups(
         node: WorkGraph.Node,

@@ -142,4 +142,68 @@ class ExecutionGraphSuite extends Suite {
     )
     assertEquals(words(memory, out, 0, 2), Vec(24L, 0L))
   }
+
+  private val staticRoot =
+    """OpCapability Shader
+      |OpCapability ShaderEnqueueAMDX
+      |OpExtension "SPV_AMDX_shader_enqueue"
+      |OpMemoryModel Logical GLSL450
+      |OpEntryPoint GLCompute %root "root" %input %out %workgroup
+      |OpExecutionMode %root LocalSize 1 1 1
+      |OpExecutionModeId %root IsApiEntryAMDX %uint_1
+      |OpExecutionModeId %root ShaderIndexAMDX %uint_0
+      |OpExecutionModeId %root StaticNumWorkgroupsAMDX %uint_2 %uint_1 %uint_1
+      |OpDecorate %workgroup BuiltIn WorkgroupId
+      |OpDecorate %out_block Block
+      |OpMemberDecorate %out_block 0 Offset 0
+      |OpDecorate %out DescriptorSet 0
+      |OpDecorate %out Binding 0
+      |OpDecorate %out_array ArrayStride 4
+      |OpDecorateId %payload_array NodeMaxPayloadsAMDX %uint_4
+      |OpDecorateId %payload_array PayloadNodeNameAMDX %root_name
+      |OpDecorateId %payload_array PayloadNodeArraySizeAMDX %uint_1
+      |%root_name = OpConstantStringAMDX "root"
+      |%void = OpTypeVoid
+      |%uint = OpTypeInt 32 0
+      |%uint_0 = OpConstant %uint 0
+      |%uint_1 = OpConstant %uint 1
+      |%uint_2 = OpConstant %uint 2
+      |%uint_4 = OpConstant %uint 4
+      |%v3uint = OpTypeVector %uint 3
+      |%ptr_v3uint_input = OpTypePointer Input %v3uint
+      |%workgroup = OpVariable %ptr_v3uint_input Input
+      |%voidfn = OpTypeFunction %void
+      |%payload = OpTypeStruct %uint
+      |%payload_array = OpTypeNodePayloadArrayAMDX %payload
+      |%ptr_payload_array = OpTypePointer NodePayloadAMDX %payload_array
+      |%ptr_payload = OpTypePointer NodePayloadAMDX %payload
+      |%ptr_uint_payload = OpTypePointer NodePayloadAMDX %uint
+      |%input = OpVariable %ptr_payload_array NodePayloadAMDX
+      |%out_array = OpTypeRuntimeArray %uint
+      |%out_block = OpTypeStruct %out_array
+      |%ptr_out_block = OpTypePointer StorageBuffer %out_block
+      |%ptr_out_uint = OpTypePointer StorageBuffer %uint
+      |%out = OpVariable %ptr_out_block StorageBuffer
+      |%root = OpFunction %void None %voidfn
+      |%root_entry = OpLabel
+      |%group = OpLoad %v3uint %workgroup
+      |%group_x = OpCompositeExtract %uint %group 0
+      |%element = OpAccessChain %ptr_payload %input %uint_0
+      |%value_ptr = OpAccessChain %ptr_uint_payload %element %uint_0
+      |%value = OpLoad %uint %value_ptr
+      |%slot = OpAccessChain %ptr_out_uint %out %uint_0 %group_x
+      |OpStore %slot %value
+      |OpReturn
+      |OpFunctionEnd
+      |""".stripMargin
+
+  test("a root node runs its static workgroup count") {
+    val module  = spv"$staticRoot"
+    val memory  = RegionMemory()
+    val out     = memory.allocate(8L)
+    val payload = memory.allocate(4L)
+    writeWords(memory, payload, 0, 7L)
+    assertEquals(run(module, "root", memory, Vec(buffer(out), buffer(payload, range = Some(4L)))), Right(()))
+    assertEquals(words(memory, out, 0, 2), Vec(7L, 7L))
+  }
 }
