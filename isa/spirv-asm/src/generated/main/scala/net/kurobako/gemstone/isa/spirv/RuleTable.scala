@@ -35,16 +35,17 @@ object RuleTable {
     extTensorFloat32 ++ extensionUnique_0 ++ extensionUnique_1 ++ extensionUnique_2 ++ extensionUnique_3 ++
     extSubgroupMMA ++ extMemoryAccessAliasing ++ extLongComposites ++ extVariableLengthArray ++ ext2DBlockIO_0 ++
     ext2DBlockIO_1 ++ ext2DBlockIO_2 ++ ext2DBlockIO_3 ++ extPredicatedIO ++ extBindlessImages ++ extFunctionPointers ++
-    extFunctionVariants ++ l2Composite ++ l2Memory ++ l2AccessChain ++ l2UntypedPointers_0 ++ l2UntypedPointers_1 ++
-    l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++ l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++
-    l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++ l5OpenCLAtomicValues_1 ++ extendedGlsl ++
-    extendedGlslOperands_0 ++ extendedGlslOperands_1 ++ extendedGlslOperands_2 ++ extendedGlslOperands_3 ++
-    extendedGlslOperands_4 ++ extendedGlslOperands_5 ++ extendedGlslOperands_6 ++ extendedGlslOperands_7 ++
-    extendedGlslOperands_8 ++ extendedGlslOperands_9 ++ extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++
-    extendedOpenCL_3 ++ extendedOpenCL_4 ++ extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++
-    extendedOpenCL_8 ++ extendedOpenCL_9 ++ extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++
-    extendedOpenCL_13 ++ extendedOpenCL_14 ++ extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++
-    extendedOpenCL_18 ++ extendedOpenCL_19 ++ extendedOpenCL_20
+    extFunctionVariants ++ extRawAccessChains ++ extQcomCooperativeMatrix ++ l2Composite ++ l2Memory ++ l2AccessChain ++
+    l2UntypedPointers_0 ++ l2UntypedPointers_1 ++ l5OpenCLTypes ++ l5OpenCLAtomicPointers_0 ++
+    l5OpenCLAtomicPointers_1 ++ l5OpenCLAtomicResults_0 ++ l5OpenCLAtomicResults_1 ++ l5OpenCLAtomicValues_0 ++
+    l5OpenCLAtomicValues_1 ++ extendedGlsl ++ extendedGlslOperands_0 ++ extendedGlslOperands_1 ++
+    extendedGlslOperands_2 ++ extendedGlslOperands_3 ++ extendedGlslOperands_4 ++ extendedGlslOperands_5 ++
+    extendedGlslOperands_6 ++ extendedGlslOperands_7 ++ extendedGlslOperands_8 ++ extendedGlslOperands_9 ++
+    extendedOpenCL_0 ++ extendedOpenCL_1 ++ extendedOpenCL_2 ++ extendedOpenCL_3 ++ extendedOpenCL_4 ++
+    extendedOpenCL_5 ++ extendedOpenCL_6 ++ extendedOpenCL_7 ++ extendedOpenCL_8 ++ extendedOpenCL_9 ++
+    extendedOpenCL_10 ++ extendedOpenCL_11 ++ extendedOpenCL_12 ++ extendedOpenCL_13 ++ extendedOpenCL_14 ++
+    extendedOpenCL_15 ++ extendedOpenCL_16 ++ extendedOpenCL_17 ++ extendedOpenCL_18 ++ extendedOpenCL_19 ++
+    extendedOpenCL_20
 
   private def kinds: Vec[Rule] = Vec(
     Rule(
@@ -9822,6 +9823,20 @@ object RuleTable {
       "SPV_NV_cooperative_matrix rev 5, section 3.32.8 Memory Instructions, OpCooperativeMatrixStoreNV: \"It must be a boolean constant instruction, with false indicating row major and true indicating column major.\""
     ),
     Rule(
+      "OpCooperativeMatrixLoadNV.MemoryAccess",
+      Rule.Target.Operand("OpCooperativeMatrixLoadNV", 5, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerAvailable),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.26 Memory Access: \"Not valid with OpLoad or OpCooperativeMatrixLoadNV\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreNV.MemoryAccess",
+      Rule.Target.Operand("OpCooperativeMatrixStoreNV", 4, "MemoryAccess", OperandQuantifier.Optional),
+      Predicate.MaskExcludes(MemoryAccess.MakePointerVisible),
+      Environments.All,
+      "SPV_NV_cooperative_matrix rev 5, section 3.26 Memory Access: \"Not valid with OpStore or OpCooperativeMatrixStoreNV\""
+    ),
+    Rule(
       "OpCooperativeMatrixLengthNV.IdResultType",
       Rule.Target.Operand("OpCooperativeMatrixLengthNV", 0, "IdResultType", OperandQuantifier.One),
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), 0L),
@@ -9841,7 +9856,10 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
       Environments.All,
       "SPV_NV_cooperative_matrix rev 5, section 3.32.13 Arithmetic Instructions, OpCooperativeMatrixMulAddNV: \"Result Type must be a cooperative matrix type with M rows and N columns.\""
-    ),
+    )
+  )
+
+  private def extCooperativeMatrixNV_1: Vec[Rule] = Vec(
     Rule(
       "OpCooperativeMatrixMulAddNV.A",
       Rule.Target.Operand("OpCooperativeMatrixMulAddNV", 2, "A", OperandQuantifier.One),
@@ -9855,10 +9873,7 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixNV"))),
       Environments.All,
       "SPV_NV_cooperative_matrix rev 5, section 3.32.13 Arithmetic Instructions, OpCooperativeMatrixMulAddNV: \"B is a cooperative matrix with K rows and N columns.\""
-    )
-  )
-
-  private def extCooperativeMatrixNV_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpCooperativeMatrixMulAddNV.C",
       Rule.Target.Operand("OpCooperativeMatrixMulAddNV", 4, "C", OperandQuantifier.One),
@@ -11390,6 +11405,47 @@ object RuleTable {
       )),
       Environments.All,
       "SPV_INTEL_function_variants: \"The rest of the operands matches OpEntryPoint.\""
+    )
+  )
+
+  private def extRawAccessChains: Vec[Rule] = Vec(
+    Rule(
+      "OpRawAccessChainNV.Base",
+      Rule.Target.Operand("OpRawAccessChainNV", 2, "Base", OperandQuantifier.One),
+      Predicate.Pointer(Vec(12L, 5349L, 2L), Vec.empty),
+      Environments.All,
+      "SPV_NV_raw_access_chains rev 7, section Instructions, OpRawAccessChainNV: \"The storage class must be StorageBuffer, PhysicalStorageBuffer, or Uniform.\""
+    ),
+    Rule(
+      "OpRawAccessChainNV.Bytestride",
+      Rule.Target.Operand("OpRawAccessChainNV", 3, "Byte stride", OperandQuantifier.One),
+      Predicate.All(Vec(Predicate.IsConstant, Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec.empty, -1L))),
+      Environments.All,
+      "SPV_NV_raw_access_chains rev 7, section Instructions, OpRawAccessChainNV: \"Stride must be a scalar OpConstant of integer type.\""
+    ),
+    Rule(
+      "OpRawAccessChainNV.Elementindex",
+      Rule.Target.Operand("OpRawAccessChainNV", 4, "Element index", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_raw_access_chains rev 7, section Instructions, OpRawAccessChainNV: \"Index and Offset must be a scalar integer type with a 32-bit width.\""
+    ),
+    Rule(
+      "OpRawAccessChainNV.Byteoffset",
+      Rule.Target.Operand("OpRawAccessChainNV", 5, "Byte offset", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
+      Environments.All,
+      "SPV_NV_raw_access_chains rev 7, section Instructions, OpRawAccessChainNV: \"Index and Offset must be a scalar integer type with a 32-bit width.\""
+    )
+  )
+
+  private def extQcomCooperativeMatrix: Vec[Rule] = Vec(
+    Rule(
+      "OpExtractSubArrayQCOM.index",
+      Rule.Target.Operand("OpExtractSubArrayQCOM", 3, "index", OperandQuantifier.One),
+      Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), 1L),
+      Environments.All,
+      "SPV_QCOM_cooperative_matrix_conversion rev 1: \"Start Index is a signed 32-bit OpTypeInt value.\""
     )
   )
 

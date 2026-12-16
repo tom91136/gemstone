@@ -48,19 +48,17 @@ extension:SPV_KHR_uniform_group_instructions	*	operand type rules are not transc
 extension:SPV_KHR_untyped_pointers	*	the plan's V3b list records the untyped pointer rules still to transcribe
 extension:SPV_NV_bindless_texture	*	operand type rules are not transcribed yet
 extension:SPV_NV_cluster_acceleration_structure	*	the VM does not execute this extension's instructions
-extension:SPV_NV_cooperative_matrix	*	operand type rules are not transcribed yet
 extension:SPV_NV_cooperative_matrix2	*	operand type rules are not transcribed yet
 extension:SPV_NV_cooperative_vector	*	operand type rules are not transcribed yet
 extension:SPV_NV_displacement_micromap	*	the VM does not execute this extension's instructions
 extension:SPV_NV_linear_swept_spheres	*	the VM does not execute this extension's instructions
 extension:SPV_NV_mesh_shader	*	a graphics-stage instruction, outside the compute subset the VM models
-extension:SPV_NV_raw_access_chains	*	operand type rules are not transcribed yet
 extension:SPV_NV_ray_tracing	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_NV_ray_tracing_motion_blur	*	the VM does not model ray tracing, so no operand rule applies
 extension:SPV_NV_shader_image_footprint	*	the VM does not execute this extension's instructions
 extension:SPV_NV_shader_invocation_reorder	*	the VM does not execute this extension's instructions
 extension:SPV_NV_tensor_addressing	*	operand type rules are not transcribed yet
-extension:SPV_QCOM_cooperative_matrix_conversion	*	operand type rules are not transcribed yet
+extension:SPV_QCOM_cooperative_matrix_conversion	IdRef	SPV_QCOM_cooperative_matrix_conversion rev 1, OpBitCastArrayQCOM, OpCompositeConstructCoopMatQCOM, OpCompositeExtractCoopMatQCOM and OpExtractSubArrayQCOM: "must be a one-dimensional array whose element type is either a 32-bit OpTypeInt (unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit)." - the type algebra has no predicate for an array's element type, length or rank, and the rules relating an array length to a cooperative matrix's rows or columns need cooperative matrix facts it does not model
 extension:SPV_QCOM_image_processing	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing2	*	operand type rules are not transcribed yet
 extension:SPV_QCOM_image_processing3	*	operand type rules are not transcribed yet
@@ -101,3 +99,4 @@ opcode:OpEnqueueKernel	IdRef	SPIR-V 1.6 rev 8, OpEnqueueKernel: "Each Local Size
 opcode:OpBuildNDRange	IdRef	SPIR-V 1.6 rev 8, OpBuildNDRange: "GlobalWorkSize must be a scalar or an array with 2 or 3 components. Where the type of each element in the array is 32-bit integer type scalar if the addressing model is Physical32 or 64-bit integer type scalar if the addressing model is Physical64." - the type algebra has no predicate for an array's component count or for the addressing model
 opcode:OpRetainEvent	IdRef	SPIR-V 1.6 rev 8, OpRetainEvent: "Behavior is undefined if Event is not a valid event." - the specification states no operand type rule for Event
 opcode:OpReleaseEvent	IdRef	SPIR-V 1.6 rev 8, OpReleaseEvent: "Behavior is undefined if Event is not a valid event." - the specification states no operand type rule for Event
+extension:SPV_NV_raw_access_chains	RawAccessChainOperands	SPV_NV_raw_access_chains rev 7, Raw Access Chain Operands: "Must not be used on a pointer with storage class PhysicalStorageBuffer." and "Must not be used with RobustnessPerComponentNV." - no predicate relates a mask bit to the storage class of Base or to Stride being non-zero

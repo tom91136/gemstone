@@ -868,12 +868,19 @@ object GenerateSPIRVISA {
         (enumerant.name +: enumerant.aliases).map(_.raw -> enumerant.value)
       ).toMap
     )
-    val masks = Vector("FunctionControl", "LoopControl", "SelectionControl", "MemoryAccess", "TensorOperands").flatMap {
-      kind =>
-        grammarKinds.get(kind).toVector.flatMap(_.enumerants.flatMap(enumerant =>
-          (enumerant.name +: enumerant.aliases).map(name => s"$kind.${name.raw}" -> enumerant.value)
-        ))
-    }.toMap
+    val masks =
+      Vector(
+        "FunctionControl",
+        "LoopControl",
+        "SelectionControl",
+        "MemoryAccess",
+        "TensorOperands"
+      )
+        .flatMap { kind =>
+          grammarKinds.get(kind).toVector.flatMap(_.enumerants.flatMap(enumerant =>
+            (enumerant.name +: enumerant.aliases).map(name => s"$kind.${name.raw}" -> enumerant.value)
+          ))
+        }.toMap
     val known = enumerants ++ decorations.map((name, value) => s"Decoration.$name" -> value) ++ masks
     val kinds = SPIRVRules.kinds.collect {
       case (id, kind, predicate, citation) if kindNames(kind) =>

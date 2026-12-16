@@ -1672,14 +1672,14 @@ class RuleCoverageSuite extends Suite {
       Witness(
         coopHead,
         "OpCooperativeMatrixLoadNV",
-        Vector("%matNVC", "%r", "%wgvar", "%stride", "%colMajor"),
+        Vector("%matNVC", "%r", "%wgvar", "%stride", "%colMajor", "None"),
         functionTail
       ),
     "OpCooperativeMatrixStoreNV" ->
       Witness(
         coopHead,
         "OpCooperativeMatrixStoreNV",
-        Vector("%wgvar", "%matNVCVal", "%stride", "%colMajor"),
+        Vector("%wgvar", "%matNVCVal", "%stride", "%colMajor", "None"),
         functionTail
       ),
     "OpCooperativeMatrixLengthNV" ->
@@ -1907,6 +1907,20 @@ class RuleCoverageSuite extends Suite {
         s"$base%specTrue = OpSpecConstantTrue %bool\n",
         "OpConditionalCapabilityINTEL",
         Vector("%specTrue", "Shader"),
+        ""
+      ),
+    "OpRawAccessChainNV" ->
+      Witness(
+        s"$base%sbptr = OpTypePointer StorageBuffer %int\n%sbvar = OpVariable %sbptr StorageBuffer\n",
+        "OpRawAccessChainNV",
+        Vector("%sbptr", "%r", "%sbvar", "%one", "%zero", "%zero", "None"),
+        ""
+      ),
+    "OpExtractSubArrayQCOM" ->
+      Witness(
+        s"$base%two = OpConstant %int 2\n%arr = OpTypeArray %int %two\n%arrVal = OpConstantComposite %arr %one %one\n",
+        "OpExtractSubArrayQCOM",
+        Vector("%arr", "%r", "%arrVal", "%minus"),
         ""
       ),
     "OpSubgroupImageMediaBlockReadINTEL" ->
@@ -3787,7 +3801,7 @@ class RuleCoverageSuite extends Suite {
 
   private lazy val extensionCases: Vector[Case] =
     uniformGroupCases ++ maskedGatherScatterCases ++ subgroupCases ++ capabilityCases ++ cooperativeMatrixCases ++
-      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases ++ intelOperandCases ++ blockIOCases
+      cooperativeMatrixNVCases ++ cooperativeMatrix2Cases ++ cooperativeVectorCases ++ tensorARMCases ++ mediaBlockIOCases ++ smallExtensionCases ++ intelOperandCases ++ blockIOCases ++ vendorCases
 
   private val cooperativeMatrix2Cases: Vector[Case] = Vector(
     Case("OpCooperativeMatrixConvertNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixConvertNV.IdResultType")),
@@ -3850,7 +3864,25 @@ class RuleCoverageSuite extends Suite {
     Case("OpCooperativeMatrixMulAddNV", Vector(0 -> "%float"), Vector("OpCooperativeMatrixMulAddNV.IdResultType")),
     Case("OpCooperativeMatrixMulAddNV", Vector(2 -> "%one"), Vector("OpCooperativeMatrixMulAddNV.A")),
     Case("OpCooperativeMatrixMulAddNV", Vector(3 -> "%one"), Vector("OpCooperativeMatrixMulAddNV.B")),
-    Case("OpCooperativeMatrixMulAddNV", Vector(4 -> "%one"), Vector("OpCooperativeMatrixMulAddNV.C"))
+    Case("OpCooperativeMatrixMulAddNV", Vector(4 -> "%one"), Vector("OpCooperativeMatrixMulAddNV.C")),
+    Case(
+      "OpCooperativeMatrixLoadNV",
+      Vector(5 -> "MakePointerAvailable|NonPrivatePointer %scope"),
+      Vector("OpCooperativeMatrixLoadNV.MemoryAccess")
+    ),
+    Case(
+      "OpCooperativeMatrixStoreNV",
+      Vector(4 -> "MakePointerVisible|NonPrivatePointer %scope"),
+      Vector("OpCooperativeMatrixStoreNV.MemoryAccess")
+    )
+  )
+
+  private val vendorCases: Vector[Case] = Vector(
+    Case("OpRawAccessChainNV", Vector(2 -> "%wgvar"), Vector("OpRawAccessChainNV.Base")),
+    Case("OpRawAccessChainNV", Vector(3 -> "%fval"), Vector("OpRawAccessChainNV.Bytestride")),
+    Case("OpRawAccessChainNV", Vector(4 -> "%fval"), Vector("OpRawAccessChainNV.Elementindex")),
+    Case("OpRawAccessChainNV", Vector(5 -> "%fval"), Vector("OpRawAccessChainNV.Byteoffset")),
+    Case("OpExtractSubArrayQCOM", Vector(3 -> "%fval"), Vector("OpExtractSubArrayQCOM.index"))
   )
 
   private val cooperativeMatrixCases: Vector[Case] = Vector(

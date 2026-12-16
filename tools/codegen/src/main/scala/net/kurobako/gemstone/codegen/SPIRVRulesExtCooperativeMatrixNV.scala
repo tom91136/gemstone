@@ -11,6 +11,7 @@ object SPIRVRulesExtCooperativeMatrixNV {
   private val typeDeclarations = "3.32.6 Type-Declaration Instructions"
   private val memory           = "3.32.8 Memory Instructions"
   private val arithmetic       = "3.32.13 Arithmetic Instructions"
+  private val memoryAccess     = "3.26 Memory Access"
 
   private def cite(section: String, opcode: String, quote: String): Citation =
     Citation.quoted(Document.CooperativeMatrixNV, section, opcode, quote)
@@ -132,6 +133,28 @@ object SPIRVRulesExtCooperativeMatrixNV {
           "Column Major",
           columnMajor,
           cite(memory, "OpCooperativeMatrixStoreNV", columnMajorQuote)
+        ),
+        rule(
+          "OpCooperativeMatrixLoadNV",
+          "MemoryAccess",
+          Predicate.MaskExcludes("MakePointerAvailable"),
+          Citation.quoted(
+            Document.CooperativeMatrixNV,
+            memoryAccess,
+            "",
+            "Not valid with OpLoad or OpCooperativeMatrixLoadNV"
+          )
+        ),
+        rule(
+          "OpCooperativeMatrixStoreNV",
+          "MemoryAccess",
+          Predicate.MaskExcludes("MakePointerVisible"),
+          Citation.quoted(
+            Document.CooperativeMatrixNV,
+            memoryAccess,
+            "",
+            "Not valid with OpStore or OpCooperativeMatrixStoreNV"
+          )
         ),
         rule(
           "OpCooperativeMatrixLengthNV",
