@@ -73,12 +73,12 @@ __device__ void integerOps(uint32_t *w, unsigned long long *d, uint32_t index, u
   atomicDec(&w[DecWrap], 9U);
   atomicMin(&w[MinU], hash(index));
   atomicMax(&w[MaxU], hash(index));
-  uint32_t observed = w[Cas];
+  uint32_t observed = atomicOr(&w[Cas], 0U);
   for (uint32_t assumed = observed; (observed = atomicCAS(&w[Cas], assumed, assumed + 2U)) != assumed;)
     assumed = observed;
   fetched[0] = atomicAdd(&w[Ones], 1U);
   atomicAdd(&d[WAdd], static_cast<unsigned long long>(index) << 30);
-  unsigned long long previous = d[WCas];
+  unsigned long long previous = atomicOr(&d[WCas], 0ULL);
   for (unsigned long long assumed = previous; (previous = atomicCAS(&d[WCas], assumed, assumed + 0x100000001ULL)) != assumed;)
     assumed = previous;
   fetched[1] = static_cast<uint32_t>(atomicExch(&d[WExch], static_cast<unsigned long long>(index) << 32 | 1U) >> 32);
