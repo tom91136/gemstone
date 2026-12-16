@@ -171,9 +171,19 @@ std::vector<int32_t> slicedResidency(const Image &image, const ImageSlice &slice
 std::optional<BufferRange> bufferRange(VkBuffer handle, VkDeviceSize offset, VkDeviceSize size) {
   const auto buffer = buffers.find(handle);
   if (buffer == buffers.end()) return std::nullopt;
-  const auto memory = memories.find(buffer->second.memory);
   const auto length = rangeLength(buffer->second.size, offset, size);
-  if (memory == memories.end() || !length) return std::nullopt;
+  if (!length) return std::nullopt;
+  for (const auto &binding : buffer->second.bindings) {
+    if (offset < binding.offset || *length > binding.size - (offset - binding.offset)) continue;
+    const auto memory = memories.find(binding.memory);
+    if (memory == memories.end()) continue;
+    const auto begin = binding.memoryOffset + (offset - binding.offset);
+    const auto bytes = memory->second->bytes;
+    if (begin > bytes.size() || *length > bytes.size() - begin) continue;
+    return BufferRange{.memory = binding.memory, .offset = begin, .bytes = bytes.subspan(begin, *length)};
+  }
+  const auto memory = memories.find(buffer->second.memory);
+  if (memory == memories.end()) return std::nullopt;
   const auto begin = buffer->second.offset + offset;
   const auto bytes = memory->second->bytes;
   if (begin > bytes.size() || *length > bytes.size() - begin) return std::nullopt;

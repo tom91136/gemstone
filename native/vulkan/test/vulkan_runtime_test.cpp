@@ -5432,3 +5432,99 @@ TEST_CASE("Vulkan concurrent queues publish disjoint image views of one allocati
     vkDestroyImage(runtime.device, image, nullptr);
   vkFreeMemory(runtime.device, memory, nullptr);
 }
+
+TEST_CASE("Vulkan sparse features report a sparse address space") {
+  VkPhysicalDeviceFeatures features{};
+  vkGetPhysicalDeviceFeatures(VK_NULL_HANDLE, &features);
+  VkPhysicalDeviceProperties properties{};
+  vkGetPhysicalDeviceProperties(VK_NULL_HANDLE, &properties);
+  REQUIRE(features.sparseBinding == VK_TRUE);
+  REQUIRE(properties.limits.sparseAddressSpaceSize >= (1ull << 31));
+}
+
+TEST_CASE("Vulkan sparse binds wait on and signal their semaphores") {
+  TestDevice const runtime;
+  VkSemaphoreCreateInfo create{};
+  create.sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO;
+  VkSemaphore wait = nullptr;
+  VkSemaphore signal = nullptr;
+  REQUIRE(vkCreateSemaphore(runtime.device, &create, nullptr, &wait) == VK_SUCCESS);
+  REQUIRE(vkCreateSemaphore(runtime.device, &create, nullptr, &signal) == VK_SUCCESS);
+  VkFence fence = createFence(runtime.device);
+  VkBindSparseInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+  info.waitSemaphoreCount = 1;
+  info.pWaitSemaphores = &wait;
+  info.signalSemaphoreCount = 1;
+  info.pSignalSemaphores = &signal;
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &info, fence) == VK_SUCCESS);
+  REQUIRE(vkGetFenceStatus(runtime.device, fence) == VK_NOT_READY);
+  VkSubmitInfo submit{};
+  submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  submit.signalSemaphoreCount = 1;
+  submit.pSignalSemaphores = &wait;
+  REQUIRE(vkQueueSubmit(runtime.other, 1, &submit, VK_NULL_HANDLE) == VK_SUCCESS);
+  REQUIRE(vkWaitForFences(runtime.device, 1, &fence, VK_TRUE, 1000000000) == VK_SUCCESS);
+  const VkPipelineStageFlags stage = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+  VkSubmitInfo consume{};
+  consume.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+  consume.waitSemaphoreCount = 1;
+  consume.pWaitSemaphores = &signal;
+  consume.pWaitDstStageMask = &stage;
+  VkFence consumed = createFence(runtime.device);
+  REQUIRE(vkQueueSubmit(runtime.queue, 1, &consume, consumed) == VK_SUCCESS);
+  REQUIRE(vkWaitForFences(runtime.device, 1, &consumed, VK_TRUE, 1000000000) == VK_SUCCESS);
+  REQUIRE(vkDeviceWaitIdle(runtime.device) == VK_SUCCESS);
+  vkDestroyFence(runtime.device, consumed, nullptr);
+  vkDestroyFence(runtime.device, fence, nullptr);
+  vkDestroySemaphore(runtime.device, signal, nullptr);
+  vkDestroySemaphore(runtime.device, wait, nullptr);
+}
+
+TEST_CASE("Vulkan sparse buffer bindings resolve the bound ranges") {
+  using namespace gemstone::vulkan;
+  TestDevice const runtime;
+  VkBufferCreateInfo create{};
+  create.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+  create.flags = VK_BUFFER_CREATE_SPARSE_BINDING_BIT;
+  create.size = 256;
+  create.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  VkBuffer sparse = VK_NULL_HANDLE;
+  REQUIRE(vkCreateBuffer(runtime.device, &create, nullptr, &sparse) == VK_SUCCESS);
+  VkDeviceMemory memory = allocateMemory(runtime.device, 256);
+  uint8_t *mapped = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, memory, 0, VK_WHOLE_SIZE, 0, reinterpret_cast<void **>(&mapped)) == VK_SUCCESS);
+  std::memset(mapped, 0, 256);
+  VkSparseMemoryBind bind{};
+  bind.resourceOffset = 128;
+  bind.size = 128;
+  bind.memory = memory;
+  bind.memoryOffset = 64;
+  VkSparseBufferMemoryBindInfo bufferBind{sparse, 1, &bind};
+  VkBindSparseInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+  info.bufferBindCount = 1;
+  info.pBufferBinds = &bufferBind;
+  VkFence fence = createFence(runtime.device);
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &info, fence) == VK_SUCCESS);
+  REQUIRE(vkWaitForFences(runtime.device, 1, &fence, VK_TRUE, 1000000000) == VK_SUCCESS);
+  VkBuffer source = createBuffer(runtime.device, 16, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  VkDeviceMemory sourceMemory = allocateMemory(runtime.device, 16);
+  uint8_t *sourceMapped = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, sourceMemory, 0, VK_WHOLE_SIZE, 0, reinterpret_cast<void **>(&sourceMapped)) == VK_SUCCESS);
+  std::memset(sourceMapped, 0x5a, 16);
+  REQUIRE(vkBindBufferMemory(runtime.device, source, sourceMemory, 0) == VK_SUCCESS);
+  CommandRecording const recording(runtime.device);
+  const VkBufferCopy region{.srcOffset = 0, .dstOffset = 136, .size = 16};
+  vkCmdCopyBuffer(recording.command, source, sparse, 1, &region);
+  REQUIRE(vkEndCommandBuffer(recording.command) == VK_SUCCESS);
+  REQUIRE(submitAndWait(runtime.queue, recording.command) == VK_SUCCESS);
+  for (size_t i = 0; i < 256; ++i)
+    REQUIRE(mapped[i] == ((i >= 72 && i < 88) ? 0x5a : 0));
+  vkDestroyBuffer(runtime.device, source, nullptr);
+  vkFreeMemory(runtime.device, sourceMemory, nullptr);
+  vkDestroyFence(runtime.device, fence, nullptr);
+  vkUnmapMemory(runtime.device, memory);
+  vkDestroyBuffer(runtime.device, sparse, nullptr);
+  vkFreeMemory(runtime.device, memory, nullptr);
+}

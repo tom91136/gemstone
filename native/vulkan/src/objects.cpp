@@ -69,7 +69,7 @@ VkResult implVkCreateBuffer(VkDevice, const VkBufferCreateInfo *info, const VkAl
   if (!info || !buffer || info->size == 0) return VK_ERROR_INITIALIZATION_FAILED;
   *buffer = makeHandle<VkBuffer>();
   std::scoped_lock const lock(stateMutex);
-  buffers.emplace(*buffer, BoundBuffer{.memory = VK_NULL_HANDLE, .offset = 0, .size = info->size});
+  buffers.emplace(*buffer, BoundBuffer{.memory = VK_NULL_HANDLE, .offset = 0, .size = info->size, .bindings = {}});
   return VK_SUCCESS;
 }
 
@@ -125,7 +125,7 @@ VkResult implVkBindBufferMemory(VkDevice, VkBuffer buffer, VkDeviceMemory memory
   if (size == buffers.end() || allocation == memories.end() || offset > allocation->second->bytes.size()
       || size->second.size > allocation->second->bytes.size() - offset)
     return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-  buffers[buffer] = {.memory = memory, .offset = offset, .size = size->second.size};
+  buffers[buffer] = {.memory = memory, .offset = offset, .size = size->second.size, .bindings = {}};
   return VK_SUCCESS;
 }
 

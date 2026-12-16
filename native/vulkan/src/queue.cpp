@@ -81,6 +81,42 @@ void waitIdle(const std::vector<std::shared_ptr<QueueState>> &targets) {
   for (const auto &ticket : pending)
     commandQueue().wait(ticket);
 }
+void bindBufferRange(BoundBuffer &buffer, const VkSparseMemoryBind &bind) {
+  const auto begin = bind.resourceOffset;
+  const auto end = begin + bind.size;
+  std::vector<BufferBinding> result;
+  for (const auto &existing : buffer.bindings) {
+    const auto existingEnd = existing.offset + existing.size;
+    if (existingEnd <= begin || existing.offset >= end) {
+      result.push_back(existing);
+      continue;
+    }
+    if (existing.offset < begin)
+      result.push_back(
+          {.offset = existing.offset, .size = begin - existing.offset, .memory = existing.memory, .memoryOffset = existing.memoryOffset});
+    if (existingEnd > end)
+      result.push_back({.offset = end,
+                        .size = existingEnd - end,
+                        .memory = existing.memory,
+                        .memoryOffset = existing.memoryOffset + (end - existing.offset)});
+  }
+  if (bind.memory != VK_NULL_HANDLE)
+    result.push_back({.offset = begin, .size = bind.size, .memory = bind.memory, .memoryOffset = bind.memoryOffset});
+  std::sort(result.begin(), result.end(), [](const BufferBinding &a, const BufferBinding &b) { return a.offset < b.offset; });
+  std::vector<BufferBinding> merged;
+  for (const auto &binding : result) {
+    if (!merged.empty()) {
+      auto &previous = merged.back();
+      if (previous.memory == binding.memory && previous.offset + previous.size == binding.offset
+          && previous.memoryOffset + previous.size == binding.memoryOffset) {
+        previous.size += binding.size;
+        continue;
+      }
+    }
+    merged.push_back(binding);
+  }
+  buffer.bindings = std::move(merged);
+}
 } // namespace
 
 // Teardown of layered runtimes may call the driver after the workers stop, so the queue is never destroyed.
@@ -283,32 +319,44 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
   std::scoped_lock const lock(stateMutex);
   const auto found = queues.find(handle);
   if (found == queues.end() || (count && !infos)) return VK_ERROR_INITIALIZATION_FAILED;
-  const auto device = found->second->device.lock();
+  const auto queue = found->second;
+  const auto device = queue->device.lock();
   if (!device || device->failed()) return VK_ERROR_DEVICE_LOST;
+  std::shared_ptr<FenceState> submittedFence;
   if (fence != VK_NULL_HANDLE) {
     const auto target = fences.find(fence);
     if (target == fences.end() || target->second->signalled) return VK_ERROR_INITIALIZATION_FAILED;
+    submittedFence = target->second;
   }
+  Submission submission;
   for (uint32_t index = 0; index < count; ++index) {
     const auto &info = infos[index];
-    for (uint32_t wait = 0; wait < info.waitSemaphoreCount; ++wait)
-      if (!semaphores.contains(info.pWaitSemaphores[wait])) return VK_ERROR_INITIALIZATION_FAILED;
+    const auto *timeline = findChained<VkTimelineSemaphoreSubmitInfo>(info.pNext, VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO);
+    for (uint32_t wait = 0; wait < info.waitSemaphoreCount; ++wait) {
+      const auto semaphore = semaphores.find(info.pWaitSemaphores[wait]);
+      if (semaphore == semaphores.end()) return VK_ERROR_INITIALIZATION_FAILED;
+      uint64_t value = 0;
+      if (semaphore->second->type == VK_SEMAPHORE_TYPE_TIMELINE) {
+        if (!timeline || timeline->waitSemaphoreValueCount != info.waitSemaphoreCount) return VK_ERROR_INITIALIZATION_FAILED;
+        value = timeline->pWaitSemaphoreValues[wait];
+      }
+      submission.waits.push_back({.semaphore = semaphore->second, .value = value});
+    }
     for (uint32_t bind = 0; bind < info.bufferBindCount; ++bind) {
       const auto &binds = info.pBufferBinds[bind];
       const auto buffer = buffers.find(binds.buffer);
       if (buffer == buffers.end() || (binds.bindCount && !binds.pBinds)) return VK_ERROR_INITIALIZATION_FAILED;
       for (uint32_t b = 0; b < binds.bindCount; ++b) {
         const auto &binding = binds.pBinds[b];
-        if (binding.memory == VK_NULL_HANDLE) continue;
-        const auto memory = memories.find(binding.memory);
-        if (memory == memories.end() || binding.resourceOffset > buffer->second.size
-            || binding.size > buffer->second.size - binding.resourceOffset || binding.memoryOffset > memory->second->bytes.size()
-            || binding.size > memory->second->bytes.size() - binding.memoryOffset)
+        if (binding.resourceOffset > buffer->second.size || binding.size > buffer->second.size - binding.resourceOffset)
           return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-        if (buffer->second.memory == VK_NULL_HANDLE && binding.resourceOffset == 0 && binding.size == buffer->second.size) {
-          buffer->second.memory = binding.memory;
-          buffer->second.offset = binding.memoryOffset;
+        if (binding.memory != VK_NULL_HANDLE) {
+          const auto memory = memories.find(binding.memory);
+          if (memory == memories.end() || binding.memoryOffset > memory->second->bytes.size()
+              || binding.size > memory->second->bytes.size() - binding.memoryOffset)
+            return VK_ERROR_OUT_OF_DEVICE_MEMORY;
         }
+        bindBufferRange(buffer->second, binding);
       }
     }
     for (uint32_t opaque = 0; opaque < info.imageOpaqueBindCount; ++opaque) {
@@ -372,9 +420,26 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
           }
       }
     }
+    for (uint32_t signal = 0; signal < info.signalSemaphoreCount; ++signal) {
+      const auto semaphore = semaphores.find(info.pSignalSemaphores[signal]);
+      if (semaphore == semaphores.end()) return VK_ERROR_INITIALIZATION_FAILED;
+      uint64_t value = 0;
+      if (semaphore->second->type == VK_SEMAPHORE_TYPE_TIMELINE) {
+        if (!timeline || timeline->signalSemaphoreValueCount != info.signalSemaphoreCount) return VK_ERROR_INITIALIZATION_FAILED;
+        value = timeline->pSignalSemaphoreValues[signal];
+      }
+      submission.signals.push_back({.semaphore = semaphore->second, .value = value});
+    }
   }
-  if (fence != VK_NULL_HANDLE) fences[fence]->signalled = true;
-  stateChanged.notify_all();
+  if (submittedFence) {
+    submittedFence->device = device;
+    submission.fence = std::move(submittedFence);
+  }
+  host::Scope const scope(nullptr);
+  commandQueue().submit(handle, [queue, device, submissions = std::vector{std::move(submission)}]() mutable {
+    run(*queue, *device, submissions);
+    return 0;
+  });
   return VK_SUCCESS;
 }
 VkResult implVkQueueWaitIdle(VkQueue handle) {
