@@ -73,6 +73,10 @@ graph pipeline; the parked forms are listed in
 - Remaining: the Vulkan host side of VK_AMDX_shader_enqueue. An execution graph pipeline is built from several shader
   modules while the VM's work graph is one module, the initial payloads come from the scratch buffer through a launch
   path that has none, and there is no native test.
+- Not a goal: SPV_ARM_graph (`OpGraphARM` and six more forms, the `requires GraphARM` row of the coverage policy).
+  These forms describe data graph pipelines of TOSA operators that run no shader invocations. Executing them needs a
+  TOSA operator executor and VK_ARM_data_graph on the Vulkan host side, and no workload in the corpus uses them, so
+  they stay NotModelled.
 
 ## 11. Cooperative-groups syscalls beyond sm_89 and PTX mode
 
