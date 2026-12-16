@@ -20,11 +20,11 @@ private object AllocationAddressIndex {
     def offsetOf(address: GuestAddress): Long >= 0 = (address.raw - base.raw).unsafe[Long >= 0]
   }
 
-  type Entries = immutable.Vector[Entry]
+  type Entries = Array[Entry]
 
   @SuppressWarnings(Array("scalafix:BannedSyntax.explicit-new"))
   val Empty: AllocationAddressIndex =
-    new AllocationAddressIndex(Vector.empty, Vector.empty, Vector.empty, 0, 0)
+    new AllocationAddressIndex(Array.empty, Array.empty, immutable.Vector.empty, 0, 0)
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def windowMask(aliases: Entries, synthetic: Entries): Int = {
@@ -53,22 +53,29 @@ private object AllocationAddressIndex {
   case class Run(low: Long, high: Long, entry: Entry | Null)
 
   private def inserted(entries: Entries, entry: Entry): Entries = {
-    val at = upperBound(entries, entry.base.raw)
-    if (at == entries.length) entries.appended(entry) else entries.patch(at, Vector(entry), 0)
+    val at     = upperBound(entries, entry.base.raw)
+    val result = Array.ofDim[Entry](entries.length + 1)
+    System.arraycopy(entries, 0, result, 0, at)
+    result(at) = entry
+    System.arraycopy(entries, at, result, at + 1, entries.length - at)
+    result
   }
 
   private def without(entries: Entries, entry: Entry): Entries = {
     val at = entries.indexWhere(_ eq entry)
-    if (at < 0) entries else entries.patch(at, Vector.empty, 1)
+    if (at < 0) entries
+    else {
+      val result = Array.ofDim[Entry](entries.length - 1)
+      System.arraycopy(entries, 0, result, 0, at)
+      System.arraycopy(entries, at + 1, result, at, entries.length - at - 1)
+      result
+    }
   }
 }
 
 /** Immutable address snapshot, published with the allocation map. Readers need neither locks nor map iterators. Client
   * aliases are disjoint and so are synthetic ranges, but an alias may overlap a synthetic range (CUDA device addresses
   * start at the synthetic base); an alias then takes precedence.
-  *
-  * Entries are held by id and in two vectors sorted by base. Ids are dense and start at one, so the id vector indexes
-  * them directly while updates share their structure with earlier snapshots.
   */
 private class AllocationAddressIndex private (
     private val aliases: AllocationAddressIndex.Entries,
@@ -146,12 +153,19 @@ private class AllocationAddressIndex private (
   }
 
   /** The span around `address` over which every lookup resolves to the same entry. */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  def run(address: Long): Run = {
-    var low                            = 0L
-    var high                           = -1L
-    def narrow(entries: Entries): Unit = {
-      val above = upperBound(entries, address)
+  def run(address: Long): Run = computeRun(address)
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
+  private def computeRun(address: Long): Run = {
+    var low        = 0L
+    var high       = -1L
+    var aliasAbove = -1
+    var synAbove   = -1
+    var which      = 0
+    while (which < 2) {
+      val entries = if (which == 0) aliases else synthetic
+      val above   = upperBound(entries, address)
+      if (which == 0) aliasAbove = above else synAbove = above
       if (above > 0) {
         val start = entries(above - 1).base.raw
         val end   = start + entries(above - 1).size.raw
@@ -162,11 +176,17 @@ private class AllocationAddressIndex private (
       }
       if (above < entries.length && java.lang.Long.compareUnsigned(entries(above).base.raw, high) < 0)
         high = entries(above).base.raw
+      which += 1
     }
-    narrow(aliases)
-    narrow(synthetic)
-    Run(low, high, resolve(GuestAddress(address), 1))
+    val entry =
+      if (aliasAbove > 0 && holds(aliases, aliasAbove - 1, address)) aliases(aliasAbove - 1)
+      else if (synAbove > 0 && holds(synthetic, synAbove - 1, address)) synthetic(synAbove - 1)
+      else null
+    Run(low, high, entry)
   }
+
+  private def holds(entries: Entries, at: Int, address: Long): Boolean =
+    AddressRanges.containsUnsigned(entries(at).base.raw, entries(at).size.raw, address, 1)
 
   /** Allocation boundaries strictly between `begin` and `end`, unsorted and possibly repeated. */
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
