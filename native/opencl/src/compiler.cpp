@@ -437,8 +437,10 @@ bool compileSourceToBitcode(const std::string &source, const std::string &option
                                  || (source ^ contains_slice("intel_convert_"));
   const std::string compilerSource = hasVectorSwizzle ? makeGlobalMemoryVolatile(source) : source;
   const std::string prelude = directory.file("intel.h");
-  bool success = writeFile(input, compilerSource.data(), compilerSource.size())
-                 && (!usesIntelBuiltins || writeFile(prelude, IntelBuiltins, std::strlen(IntelBuiltins)));
+  const std::string preludeSource =
+      std::string("#pragma OPENCL EXTENSION cl_khr_fp16 : enable\n") + (usesIntelBuiltins ? IntelBuiltins : "");
+  bool success =
+      writeFile(input, compilerSource.data(), compilerSource.size()) && writeFile(prelude, preludeSource.data(), preludeSource.size());
   std::string diagnostic;
   if (success) {
     // LLVM's SLP pass can pack four scalar boolean comparisons into i4,
@@ -467,7 +469,7 @@ bool compileSourceToBitcode(const std::string &source, const std::string &option
         "+__opencl_c_kernel_clock_scope_work_group,+__opencl_c_kernel_clock_scope_sub_group,+cl_intel_bfloat16_conversions";
     if (!deviceEnqueueSupported()) extensions += ",-__opencl_c_device_enqueue";
     command.insert(command.end(), {"-Xclang", extensions});
-    if (usesIntelBuiltins) command.insert(command.end(), {"-include", prelude});
+    command.insert(command.end(), {"-include", prelude});
     // The driver's built-in declaration tables omit the Intel subgroup functions; only the full header declares them, at
     // several times the compile cost.
     if (usesIntelSubgroups) command.insert(command.end(), {"-cl-no-stdinc", "-Xclang", "-finclude-default-header"});
