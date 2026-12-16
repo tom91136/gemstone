@@ -93,6 +93,17 @@ if(BUILD_TESTING)
   add_test(NAME cuda/tools-export-tables-exit COMMAND cuda_tools_export_tables_exit_test)
   gemstone_set_tests_properties(cuda/tools-export-tables-exit PROPERTIES TIMEOUT 10
     ENVIRONMENT_MODIFICATION "${gemstone_cuda_library_path_variable}=path_list_prepend:$<TARGET_FILE_DIR:gemstone_cuda>")
+  add_executable(cuda_cupti_export_table_test test/cupti-export-table.cpp)
+  gemstone_project_target(cuda_cupti_export_table_test)
+  gemstone_prefer_adjacent_libraries(cuda_cupti_export_table_test)
+  target_include_directories(cuda_cupti_export_table_test SYSTEM PRIVATE "${CUDA_INCLUDE_DIR}")
+  target_compile_definitions(cuda_cupti_export_table_test PRIVATE
+    GEMSTONE_CUDA_SHIM_LIBRARY="${gemstone_cuda_test_library}")
+  target_link_libraries(cuda_cupti_export_table_test PRIVATE gemstone_execution_client ${CMAKE_DL_LIBS})
+  add_dependencies(cuda_cupti_export_table_test gemstone_cuda)
+  add_test(NAME cuda/cupti-export-table COMMAND cuda_cupti_export_table_test)
+  gemstone_set_tests_properties(cuda/cupti-export-table PROPERTIES TIMEOUT 10
+    ENVIRONMENT_MODIFICATION "${gemstone_cuda_library_path_variable}=path_list_prepend:$<TARGET_FILE_DIR:gemstone_cuda>")
   if(APPLE AND NOT GEMSTONE_PREBUILT_MEMORY_FIXTURES)
     message(STATUS "cuda memory tests need a CUDA compiler for their fixtures, which macOS does not have; set GEMSTONE_PREBUILT_MEMORY_FIXTURES to build them")
   else()

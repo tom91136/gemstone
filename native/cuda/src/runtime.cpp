@@ -2754,6 +2754,7 @@ const unsigned char ToolsTlsId[16] = {0x42, 0xd8, 0x5a, 0x81, 0x23, 0xf6, 0xcb, 
 const unsigned char ContextLocalStorageId[16] = {0xc6, 0x93, 0x33, 0x6e, 0x11, 0x21, 0xdf, 0x11,
                                                  0xa8, 0xc3, 0x68, 0xf3, 0x55, 0xd8, 0x95, 0x93};
 const unsigned char ContextChecksId[16] = {0x26, 0x3e, 0x88, 0x60, 0x7c, 0xd2, 0x61, 0x43, 0x92, 0xf6, 0xbb, 0xd5, 0x00, 0x6d, 0xfa, 0x7e};
+const unsigned char CuptiInterfaceId[16] = {0x17, 0x34, 0xdc, 0x26, 0x80, 0x0d, 0x47, 0x45, 0x87, 0x26, 0xc0, 0xf1, 0xe7, 0xdd, 0x8b, 0xca};
 
 // Buffer sizes are fixed by the CUDA tools-runtime callback ABI.
 constexpr size_t ToolsRuntimeCallbackBuffer1Words = 1024;
@@ -4324,6 +4325,18 @@ const void *toolsInterfaceOfKind(int kind) {
   return kind == 4 ? toolsTables[device].slots.data() : nullptr;
 }
 
+template <size_t Slot> CUresult refusedCuptiInterfaceSlot() {
+  const std::string where = "CUPTI interface slot " + std::to_string(Slot);
+  std::fprintf(stderr, "REFUSED %s\n", where.c_str());
+  return reportFailure(CUDA_ERROR_NOT_SUPPORTED, where.c_str());
+}
+
+template <size_t... Slots> std::vector<const void *> refusingCuptiInterfaceSlots(std::index_sequence<Slots...>) {
+  return {reinterpret_cast<const void *>(&refusedCuptiInterfaceSlot<Slots>)...};
+}
+
+const std::vector<const void *> cuptiInterfaceTable = refusingCuptiInterfaceSlots(std::make_index_sequence<256>{});
+
 struct ExportTable {
   const unsigned char *id = nullptr;
   const void *table = nullptr;
@@ -4339,6 +4352,7 @@ const std::vector<ExportTable> &exportTables = *new const std::vector<ExportTabl
       ExportTable{.id = ToolsTlsId, .table = toolsTlsTable},
       ExportTable{.id = ContextLocalStorageId, .table = contextLocalStorageTable},
       ExportTable{.id = ContextChecksId, .table = contextChecksTable},
+      ExportTable{.id = CuptiInterfaceId, .table = cuptiInterfaceTable.data()},
   };
   for (size_t i = 0; i < toolsTables.size(); ++i)
     if (ToolsTableSpecs[i].exported)
