@@ -76,21 +76,21 @@ object OperandDomain {
           open.take(40).map(f => s"  ${f.check} ${f.subject}: ${f.detail}").mkString("\n")
       )
 
-  private def ascendingRuns(items: Vector[(Int, Int)]): Vector[Vector[(Int, Int)]] =
+  private def runs(
+      items: Vector[(Int, Int)]
+  )(continues: (Vector[(Int, Int)], (Int, Int)) => Boolean): Vector[Vector[(Int, Int)]] =
     items.foldLeft(Vector.empty[Vector[(Int, Int)]]) { (acc, item) =>
       acc.lastOption match {
-        case Some(run) if continuesAscending(run, item) => acc.init :+ (run :+ item)
-        case _                                          => acc :+ Vector(item)
+        case Some(run) if continues(run, item) => acc.init :+ (run :+ item)
+        case _                                 => acc :+ Vector(item)
       }
     }
 
+  private def ascendingRuns(items: Vector[(Int, Int)]): Vector[Vector[(Int, Int)]] =
+    runs(items)(continuesAscending)
+
   private def signedRuns(items: Vector[(Int, Int)]): Vector[Vector[(Int, Int)]] =
-    items.foldLeft(Vector.empty[Vector[(Int, Int)]]) { (acc, item) =>
-      acc.lastOption match {
-        case Some(run) if continuesSigned(run, item) => acc.init :+ (run :+ item)
-        case _                                       => acc :+ Vector(item)
-      }
-    }
+    runs(items)(continuesSigned)
 
   private def continuesAscending(run: Vector[(Int, Int)], item: (Int, Int)): Boolean = {
     val (index, code) = run.last
