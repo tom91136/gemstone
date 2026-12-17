@@ -1,6 +1,5 @@
 package net.kurobako.gemstone.codegen
 
-import java.nio.file.Files
 import java.nio.file.Path
 
 /** The guest address layout shared by the session, the machines and the native shims. A host user-space pointer is
@@ -263,14 +262,11 @@ object GenerateAddressLayout {
   def generate(root: Path, check: Boolean): Unit = {
     val scala  = root.resolve(ScalaPath)
     val native = root.resolve(NativePath)
-    val files  = Vector(scala -> GeneratedScalaFormatter(scala, scalaSource), native -> nativeSource)
-    if (check) files.foreach { (path, expected) =>
-      require(
-        Files.isRegularFile(path) && Files.readString(path) == expected,
-        s"stale address layout output: $path; run codegen"
-      )
-    }
-    else files.foreach(GeneratedFiles.write(_, _))
+    GeneratedFiles.sync(
+      Vector(scala -> GeneratedScalaFormatter(scala, scalaSource), native -> nativeSource),
+      check,
+      "address layout"
+    )
   }
 
   def main(arguments: Array[String]): Unit =

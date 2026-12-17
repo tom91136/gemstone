@@ -29,6 +29,15 @@ object GeneratedFiles {
 
   def writeScala(path: Path, content: String): Unit = write(path, GeneratedScalaFormatter(path, content))
 
+  def sync(files: Vector[(Path, String)], check: Boolean, what: String): Unit =
+    if (check) files.foreach { (path, expected) =>
+      require(
+        Files.isRegularFile(path) && Files.readString(path) == expected,
+        s"stale $what output: $path; run codegen"
+      )
+    }
+    else files.foreach(write(_, _))
+
   def removeUnexpected(directory: Path, expected: Set[Path], include: Path => Boolean): Unit =
     if (Files.isDirectory(directory)) {
       val normalised = expected.map(_.toAbsolutePath.normalize)

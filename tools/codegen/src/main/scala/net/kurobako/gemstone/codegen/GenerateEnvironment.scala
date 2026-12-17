@@ -183,16 +183,8 @@ object GenerateEnvironment {
       )
     )
 
-  def generate(root: Path, gemstone: Vector[Entry], conformance: Vector[Entry], check: Boolean): Unit = {
-    val files = outputs(root, gemstone, conformance)
-    if (check) files.foreach { (path, expected) =>
-      require(
-        Files.isRegularFile(path) && Files.readString(path) == expected,
-        s"stale environment output: $path; run codegen"
-      )
-    }
-    else files.foreach(GeneratedFiles.write(_, _))
-  }
+  def generate(root: Path, gemstone: Vector[Entry], conformance: Vector[Entry], check: Boolean): Unit =
+    GeneratedFiles.sync(outputs(root, gemstone, conformance), check, "environment")
 
   private val ExcludedDirectories = Set("target", ".git", ".sbt", ".cache", "generated", "intellij_report2")
   private val SourceExtensions    = Set("scala", "sbt", "cpp", "hpp", "h", "cmake", "toml", "txt")
