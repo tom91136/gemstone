@@ -49,7 +49,7 @@ object Explorer {
     )
   }
 
-  private def targetSelect(model: Model, target: Var[Option[String]]): HtmlElement =
+  private[explorer] def targetSelect(model: Model, target: Var[Option[String]]): HtmlElement =
     if (model.targets.isEmpty) span(cls := "target-fixed", "all versions")
     else
       select(

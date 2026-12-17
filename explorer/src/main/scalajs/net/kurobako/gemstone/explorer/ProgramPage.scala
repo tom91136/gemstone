@@ -137,7 +137,7 @@ object ProgramPage {
             value.title
           )
         ),
-        child <-- language.signal.map(value => targetSelect(value, targets(value))),
+        child <-- language.signal.map(value => Explorer.targetSelect(value.model, targets(value))),
         label(
           cls := "field",
           "kernel",
@@ -270,19 +270,6 @@ object ProgramPage {
     case Language.SPIRV  => SpirvExample.module
   }
 
-  private def targetSelect(language: Language, target: Var[Option[String]]): HtmlElement =
-    if (language.model.targets.isEmpty) span(cls := "target-fixed", "all versions")
-    else
-      select(
-        onChange.mapToValue.map(value => Option.when(value.nonEmpty)(value)) --> target,
-        Option.when(language.model.anyTarget)(
-          option(value := "", "all targets", selected <-- target.signal.map(_.isEmpty))
-        ),
-        language.model.targets.map(name =>
-          option(value := name, name, selected <-- target.signal.map(_.contains(name)))
-        )
-      )
-
   /** The bytes of `source`: text for PTX, an assembled module for SPIR-V assembly, hex for the binary ISAs. */
   private def image(language: Language, source: String, target: Option[String]): Either[String, Vec[Byte]] =
     language match {
@@ -398,16 +385,13 @@ object ProgramPage {
             tr(
               th(name),
               lanes.map { lane =>
-                td(cells.get((name, lane)).fold("-")(bits(_)))
+                td(cells.get((name, lane)).fold("-")(SandboxEvidence.bits(_)))
               }
             )
           })
         )
       )
     }
-
-  private def bits(value: Long): String =
-    if (value >>> 32 == 0L) f"0x$value%08x" else f"0x$value%016x"
 
   private def coordinates(value: Option[Coordinates]): String =
     value.fold("-")(point => s"(${point.x.raw}, ${point.y.raw}, ${point.z.raw})")
