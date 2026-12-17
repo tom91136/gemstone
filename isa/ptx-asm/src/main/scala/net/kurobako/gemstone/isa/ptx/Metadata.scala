@@ -43,7 +43,7 @@ object Metadata {
       forms: Vec[InstructionForm]
   )
 
-  private val Constraints = "RAVSXU"
+  private[ptx] val Constraints = "RAVSXU"
 
   /** Reads the generated text of one definition: an entry per line, holding the version, the minimum target, the
     * modifier targets and the forms separated by spaces. A form holds its operand constraints, required modifier

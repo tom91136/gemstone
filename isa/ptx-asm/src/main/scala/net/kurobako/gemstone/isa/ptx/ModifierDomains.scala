@@ -20,8 +20,6 @@ object ModifierDomains {
     )
   })
 
-  private val constraints = "RAVSXU"
-
   private lazy val byDefinition: Map[String, Vec[ModifierForm]] = data("definitions").arr.map { row =>
     row(0).str -> Vec.from(row(2).arr.map { form =>
       ModifierForm(
@@ -32,7 +30,7 @@ object ModifierDomains {
         Vec.from(form(4).arr.map { operand =>
           OperandSyntax(
             operand(0).str,
-            Metadata.OperandConstraint.fromOrdinal(constraints.indexOf(operand(1).str.head)),
+            Metadata.OperandConstraint.fromOrdinal(Metadata.Constraints.indexOf(operand(1).str.head)),
             operand(2).num.toInt == 1
           )
         })
