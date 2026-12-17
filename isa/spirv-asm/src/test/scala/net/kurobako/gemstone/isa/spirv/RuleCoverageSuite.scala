@@ -4039,7 +4039,8 @@ class RuleCoverageSuite extends Suite {
     Case("OpRawAccessChainNV", Vector(3 -> "%fval"), Vector("OpRawAccessChainNV.Bytestride")),
     Case("OpRawAccessChainNV", Vector(4 -> "%fval"), Vector("OpRawAccessChainNV.Elementindex")),
     Case("OpRawAccessChainNV", Vector(5 -> "%fval"), Vector("OpRawAccessChainNV.Byteoffset")),
-    Case("OpExtractSubArrayQCOM", Vector(3 -> "%fval"), Vector("OpExtractSubArrayQCOM.index"))
+    Case("OpExtractSubArrayQCOM", Vector(3 -> "%fval"), Vector("OpExtractSubArrayQCOM.index")),
+    Case("OpExtractSubArrayQCOM", Vector(2 -> "%one"), Vector("OpExtractSubArrayQCOM.SourceArray"))
   )
 
   private val tensorAddressingCases: Vector[Case] =

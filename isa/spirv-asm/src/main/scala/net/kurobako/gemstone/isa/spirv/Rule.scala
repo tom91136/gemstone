@@ -146,6 +146,7 @@ enum Predicate derives CanEqual {
   case SameAsResult
   case SameShapeAsResult
   case Shape(classes: Vec[TypeClass], components: Vec[Long], widths: Vec[Long], signedness: Long)
+  case ArrayOf(classes: Vec[TypeClass], widths: Vec[Long])
   case TypeShape(
       reference: TypeRef,
       classes: Vec[TypeClass],
@@ -256,6 +257,10 @@ enum Predicate derives CanEqual {
       shapeDescription(classes, components, widths, signedness)
     case TypeShape(reference, classes, components, widths, signedness) =>
       s"${shapeDescription(classes, components, widths, signedness)} for ${reference.description}"
+    case ArrayOf(classes, widths) =>
+      val element = classes.map(_.valueDescription).mkString(" or ")
+      val width   = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
+      s"a one-dimensional array of$width $element"
     case Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
       val base        = if (sampledImage) "an OpTypeSampledImage of an OpTypeImage" else "an OpTypeImage"
       val dimText     = if (dims.isEmpty) "" else s" with Dim ${dims.mkString(" or ")}"

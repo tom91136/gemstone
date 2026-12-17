@@ -112,6 +112,7 @@ object SPIRVRules {
     case SameAsResult
     case SameShapeAsResult
     case Shape(classes: Vector[TypeClass], components: Vector[Long], widths: Vector[Long], signedness: Long)
+    case ArrayOf(classes: Vector[TypeClass], widths: Vector[Long])
     case TypeShape(
         reference: TypeRef,
         classes: Vector[TypeClass],

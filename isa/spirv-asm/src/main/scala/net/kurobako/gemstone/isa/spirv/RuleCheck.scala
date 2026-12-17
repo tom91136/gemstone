@@ -392,6 +392,8 @@ object RuleCheck {
         val tpe = denotedType(facts, instruction.operands(position))
         if (tpe == SPIRVType.Unknown) Truth.Unknown
         else shapeMatches(facts, tpe, classes, components, widths, signedness)
+      case Predicate.ArrayOf(classes, widths) =>
+        arrayOfHolds(classes, widths, instruction, position, facts)
       case Predicate.TypeShape(reference, classes, components, widths, signedness) =>
         val typeId = resolve(reference, instruction, facts)
         if (typeId <= 0) Truth.Unknown
@@ -1515,6 +1517,27 @@ object RuleCheck {
           }))
     )
   }
+
+  private def arrayOfHolds(
+      classes: Vec[TypeClass],
+      widths: Vec[Long],
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth =
+    denotedType(facts, instruction.operands(position)) match {
+      case SPIRVType.Array(element, _) =>
+        facts.typeOf(element) match {
+          case SPIRVType.Array(_, _) | SPIRVType.RuntimeArray(_) => Truth.False
+          case elementType                                       =>
+            truth(
+              anyMatches(classes, elementType, facts) &&
+                (widths.isEmpty || widths.contains(componentWidth(elementType, facts)))
+            )
+        }
+      case SPIRVType.Unknown => Truth.Unknown
+      case _                 => Truth.False
+    }
 
   private def componentType(facts: ModuleFacts, tpe: SPIRVType): SPIRVType = tpe match {
     case SPIRVType.Vector(component, _) => facts.typeOf(component)

@@ -11865,6 +11865,13 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), 1L),
       Environments.All,
       "SPV_QCOM_cooperative_matrix_conversion rev 1: \"Start Index is a signed 32-bit OpTypeInt value.\""
+    ),
+    Rule(
+      "OpExtractSubArrayQCOM.SourceArray",
+      Rule.Target.Operand("OpExtractSubArrayQCOM", 2, "Source Array", OperandQuantifier.One),
+      Predicate.ArrayOf(Vec(TypeClass.Integer, TypeClass.FloatingWithoutEncoding), Vec(16L, 32L)),
+      Environments.All,
+      "SPV_QCOM_cooperative_matrix_conversion rev 1: \"Source Array must be a one-dimensional array whose element type is either a 32-bit OpTypeInt (unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit).\""
     )
   )
 

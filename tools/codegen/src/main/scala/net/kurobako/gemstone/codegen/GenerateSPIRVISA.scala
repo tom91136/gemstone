@@ -1447,6 +1447,9 @@ object GenerateSPIRVISA {
           s"${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
           s"${Emission.collection("Vec", components.map(value => s"${value}L"))}, " +
           s"${Emission.collection("Vec", widths.map(value => s"${value}L"))}, ${signedness}L)"
+      case SPIRVRules.Predicate.ArrayOf(classes, widths) =>
+        s"Predicate.ArrayOf(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
+          s"${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
       case SPIRVRules.Predicate.Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
         val resolved = dims.map(name =>
           enumerants.getOrElse(name, throw IllegalArgumentException(s"Dim has no enumerant $name"))
