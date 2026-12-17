@@ -1373,7 +1373,7 @@ extern "C" hipError_t hipDeviceSetLimit(hipLimit_t limit, size_t value) {
 }
 
 namespace {
-inline size_t hipVirtualGranularity() { return gemstone::vm::pageSize(); }
+inline size_t hipVirtualGranularity() { return gemstone::platform::allocationGranularity(); }
 
 std::mutex hipVirtualMutex;
 gemstone::vm::Registry hipVirtualMemory;
