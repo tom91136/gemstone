@@ -56,6 +56,17 @@ inline bool spans(size_t size, size_t offset, size_t bytes, size_t limit) {
   return size <= limit && offset <= limit - size && bytes <= size - offset;
 }
 
+namespace detail {
+template <class Map> auto entry(Map &entries, uintptr_t address) {
+  using Pointer = decltype(&entries.begin()->second);
+  const auto next = entries.upper_bound(address);
+  if (next == entries.begin()) return std::pair<uintptr_t, Pointer>{0, nullptr};
+  const auto previous = std::prev(next);
+  if (address - previous->first >= previous->second.size) return std::pair<uintptr_t, Pointer>{0, nullptr};
+  return std::pair<uintptr_t, Pointer>{previous->first, &previous->second};
+}
+} // namespace detail
+
 struct Registry {
   std::map<uintptr_t, Reservation> reservations;
   std::map<uint64_t, std::unique_ptr<Physical>> physicals;
@@ -73,20 +84,10 @@ struct Registry {
     return gemstone::platform::mapRange(address, size, protection);
   }
 
-  [[nodiscard]] std::pair<uintptr_t, Reservation *> reservationEntry(uintptr_t address) {
-    const auto next = reservations.upper_bound(address);
-    if (next == reservations.begin()) return {0, nullptr};
-    const auto previous = std::prev(next);
-    if (address - previous->first >= previous->second.size) return {0, nullptr};
-    return {previous->first, &previous->second};
-  }
+  [[nodiscard]] std::pair<uintptr_t, Reservation *> reservationEntry(uintptr_t address) { return detail::entry(reservations, address); }
 
   [[nodiscard]] std::pair<uintptr_t, const Reservation *> reservationEntry(uintptr_t address) const {
-    const auto next = reservations.upper_bound(address);
-    if (next == reservations.begin()) return {0, nullptr};
-    const auto previous = std::prev(next);
-    if (address - previous->first >= previous->second.size) return {0, nullptr};
-    return {previous->first, &previous->second};
+    return detail::entry(reservations, address);
   }
 
   [[nodiscard]] Reservation *reservationAt(uintptr_t address) { return reservationEntry(address).second; }
@@ -94,33 +95,20 @@ struct Registry {
   [[nodiscard]] const Reservation *reservationAt(uintptr_t address) const { return reservationEntry(address).second; }
 
   [[nodiscard]] std::pair<uintptr_t, Mapping *> mappingEntry(uintptr_t address) {
-    auto [base, reservation] = reservationEntry(address);
-    if (!reservation) return {0, nullptr};
-    const auto next = reservation->mappings.upper_bound(address);
-    if (next == reservation->mappings.begin()) return {0, nullptr};
-    const auto previous = std::prev(next);
-    if (address - previous->first >= previous->second.size) return {0, nullptr};
-    return {previous->first, &previous->second};
+    const auto reservation = reservationAt(address);
+    return reservation ? detail::entry(reservation->mappings, address) : std::pair<uintptr_t, Mapping *>{0, nullptr};
   }
 
   [[nodiscard]] std::pair<uintptr_t, const Mapping *> mappingEntry(uintptr_t address) const {
-    auto [base, reservation] = reservationEntry(address);
-    if (!reservation) return {0, nullptr};
-    const auto next = reservation->mappings.upper_bound(address);
-    if (next == reservation->mappings.begin()) return {0, nullptr};
-    const auto previous = std::prev(next);
-    if (address - previous->first >= previous->second.size) return {0, nullptr};
-    return {previous->first, &previous->second};
+    const auto reservation = reservationAt(address);
+    return reservation ? detail::entry(reservation->mappings, address) : std::pair<uintptr_t, const Mapping *>{0, nullptr};
   }
 
   [[nodiscard]] Mapping *mappingAt(uintptr_t address) { return mappingEntry(address).second; }
 
   [[nodiscard]] const Mapping *mappingAt(uintptr_t address) const { return mappingEntry(address).second; }
 
-  Physical *physical(uint64_t handle) {
-    const auto found = physicals.find(handle);
-    return found == physicals.end() ? nullptr : found->second.get();
-  }
+  Physical *physical(uint64_t handle) { return const_cast<Physical *>(std::as_const(*this).physical(handle)); }
 
   [[nodiscard]] const Physical *physical(uint64_t handle) const {
     const auto found = physicals.find(handle);
