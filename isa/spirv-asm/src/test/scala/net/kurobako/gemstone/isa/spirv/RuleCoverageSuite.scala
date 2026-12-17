@@ -1935,6 +1935,14 @@ class RuleCoverageSuite extends Suite {
         Vector("%arr", "%r", "%arrVal", "%minus"),
         ""
       ),
+    "OpBitCastArrayQCOM" ->
+      Witness(
+        s"$base%two = OpConstant %int 2\n%arr = OpTypeArray %int %two\n%arrVal = OpConstantComposite %arr %one %one\n" +
+          "%main = OpFunction %void None %fn\n%entry = OpLabel\n",
+        "OpBitCastArrayQCOM",
+        Vector("%arr", "%r", "%arrVal"),
+        functionTail
+      ),
     "OpTypeTensorLayoutNV" ->
       Witness(
         s"$base%nonconst = OpIAdd %int %one %one\n",
@@ -4040,7 +4048,8 @@ class RuleCoverageSuite extends Suite {
     Case("OpRawAccessChainNV", Vector(4 -> "%fval"), Vector("OpRawAccessChainNV.Elementindex")),
     Case("OpRawAccessChainNV", Vector(5 -> "%fval"), Vector("OpRawAccessChainNV.Byteoffset")),
     Case("OpExtractSubArrayQCOM", Vector(3 -> "%fval"), Vector("OpExtractSubArrayQCOM.index")),
-    Case("OpExtractSubArrayQCOM", Vector(2 -> "%one"), Vector("OpExtractSubArrayQCOM.SourceArray"))
+    Case("OpExtractSubArrayQCOM", Vector(2 -> "%one"), Vector("OpExtractSubArrayQCOM.SourceArray")),
+    Case("OpBitCastArrayQCOM", Vector(2 -> "%one"), Vector("OpBitCastArrayQCOM.SourceArray"))
   )
 
   private val tensorAddressingCases: Vector[Case] =

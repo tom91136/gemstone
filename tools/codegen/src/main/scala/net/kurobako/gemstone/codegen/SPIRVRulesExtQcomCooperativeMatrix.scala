@@ -30,6 +30,13 @@ object SPIRVRulesExtQcomCooperativeMatrix {
         Predicate.ArrayOf(Vector(TypeClass.Integer, TypeClass.FloatingWithoutEncoding), Vector(16L, 32L)),
         "Source Array must be a one-dimensional array whose element type is either a 32-bit OpTypeInt " +
           "(unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit)."
+      ),
+      rule(
+        "OpBitCastArrayQCOM",
+        "Source Array",
+        Predicate.ArrayOf(Vector(TypeClass.Integer, TypeClass.FloatingWithoutEncoding), Vector(16L, 32L)),
+        "Source Array must be a one-dimensional array whose element type is either a 32-bit OpTypeInt " +
+          "(unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit)."
       )
     )
   )
