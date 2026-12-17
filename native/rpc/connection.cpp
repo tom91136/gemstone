@@ -64,7 +64,6 @@ private:
   std::map<std::string, OperationTiming> operations;
 };
 
-bool ready(platform::Socket socket, platform::SocketEvent event, int timeout) { return platform::waitSocket(socket, event, timeout); }
 int socketTimeoutMillis() { return environment::rpcTimeoutSeconds() * 1000; }
 
 platform::Socket openSocket(const platform::SocketAddress &address, int timeout) {
@@ -228,7 +227,7 @@ bool Connection::send(std::span<const uint8_t> bytes) {
     const int error = platform::lastSocketError();
     if (count < 0 && platform::socketInterrupted(error)) continue;
     if (count < 0 && platform::socketWouldBlock(error)) {
-      if (ready(socket.get(), platform::SocketEvent::Write, timeoutMillis)) continue;
+      if (platform::waitSocket(socket.get(), platform::SocketEvent::Write, timeoutMillis)) continue;
       return false;
     }
     if (count <= 0) return false;
@@ -242,7 +241,7 @@ bool Connection::receive(std::span<uint8_t> bytes) {
     const int error = platform::lastSocketError();
     if (count < 0 && platform::socketInterrupted(error)) continue;
     if (count < 0 && platform::socketWouldBlock(error)) {
-      if (ready(socket.get(), platform::SocketEvent::Read, timeoutMillis)) continue;
+      if (platform::waitSocket(socket.get(), platform::SocketEvent::Read, timeoutMillis)) continue;
       return false;
     }
     if (count <= 0) return false;
