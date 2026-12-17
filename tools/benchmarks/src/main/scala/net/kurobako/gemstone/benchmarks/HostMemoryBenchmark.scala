@@ -50,17 +50,11 @@ object HostMemoryBenchmark {
         }
         val measurements = completed.asScala.toVector
         require(measurements.size == parsed.workers.raw, "missing worker measurements")
-        val allocated = measurements.map(_.allocatedBytes)
-        val total     = Option.when(allocated.forall(_.nonEmpty))(
-          allocated.flatten.rawElements.sum.unsafe[Long >= 0]
+        BenchmarkSample.aggregate(
+          measured,
+          measurements,
+          (parsed.iterations.toLong * parsed.pages.toLong * parsed.workers.toLong).unsafe[Long > 0]
         )
-        measured
-          .sample((parsed.iterations.toLong * parsed.pages.toLong * parsed.workers.toLong).unsafe[Long > 0])
-          .copy(
-            allocatedBytes = total,
-            allocationScope = if (total.nonEmpty) BenchmarkSample.AllocationScope.Workers
-            else BenchmarkSample.AllocationScope.Unavailable
-          )
       }
     }
   }

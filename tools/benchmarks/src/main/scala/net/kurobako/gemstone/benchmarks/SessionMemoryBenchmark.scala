@@ -79,14 +79,10 @@ object SessionMemoryBenchmark {
         val measurements = completed.asScala.toVector
         require(measurements.size == parsed.workers.raw, "missing worker measurements")
         measurements.foreach(m => require(m.value == (parsed.iterations.toLong + 3L) / 4L, "device heap result"))
-        val allocated = measurements.map(_.allocatedBytes)
-        val total     = Option.when(allocated.forall(_.nonEmpty))(
-          allocated.flatten.rawElements.sum.unsafe[Long >= 0]
-        )
-        measured.sample((parsed.iterations.toLong * parsed.workers).unsafe[Long > 0]).copy(
-          allocatedBytes = total,
-          allocationScope = if (total.nonEmpty) BenchmarkSample.AllocationScope.Workers
-          else BenchmarkSample.AllocationScope.Unavailable
+        BenchmarkSample.aggregate(
+          measured,
+          measurements,
+          (parsed.iterations.toLong * parsed.workers).unsafe[Long > 0]
         )
       }
     }

@@ -6,6 +6,19 @@ object BenchmarkSample {
   enum AllocationScope derives CanEqual {
     case CallingThread, Workers, Unavailable
   }
+
+  def aggregate(
+      measured: Measurement[Long],
+      measurements: Vector[Measurement[Long]],
+      operations: Long > 0
+  ): BenchmarkSample = {
+    val allocated = measurements.map(_.allocatedBytes)
+    val total     = Option.when(allocated.forall(_.nonEmpty))(allocated.flatten.rawElements.sum.unsafe[Long >= 0])
+    measured.sample(operations).copy(
+      allocatedBytes = total,
+      allocationScope = if (total.nonEmpty) AllocationScope.Workers else AllocationScope.Unavailable
+    )
+  }
 }
 
 case class BenchmarkSample(
