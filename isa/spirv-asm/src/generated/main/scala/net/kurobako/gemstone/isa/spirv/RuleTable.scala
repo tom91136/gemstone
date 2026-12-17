@@ -10586,44 +10586,6 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorReduceSumAccumulateNV: \"must be a 32 bit integer.\""
-    ),
-    Rule(
-      "OpCooperativeVectorMatrixMulAddNV.CooperativeMatrixOperands",
-      Rule.Target.Operand(
-        "OpCooperativeVectorMatrixMulAddNV",
-        15,
-        "CooperativeMatrixOperands",
-        OperandQuantifier.Optional
-      ),
-      Predicate.All(Vec(
-        Predicate.MaskRequires(
-          2L,
-          TypeRef.Operand(2),
-          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
-        ),
-        Predicate.MaskRequires(8L, TypeRef.Result, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty)))
-      )),
-      Environments.All,
-      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"If Input is an integer type, then its components are treated as signed if the MatrixBSignedComponents Cooperative Matrix Operand is present and are treated as unsigned otherwise.\""
-    ),
-    Rule(
-      "OpCooperativeVectorMatrixMulNV.CooperativeMatrixOperands",
-      Rule.Target.Operand(
-        "OpCooperativeVectorMatrixMulNV",
-        12,
-        "CooperativeMatrixOperands",
-        OperandQuantifier.Optional
-      ),
-      Predicate.All(Vec(
-        Predicate.MaskRequires(
-          2L,
-          TypeRef.Operand(2),
-          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
-        ),
-        Predicate.MaskRequires(8L, TypeRef.Result, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty)))
-      )),
-      Environments.All,
-      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"If Input is an integer type, then its components are treated as signed if the MatrixBSignedComponents Cooperative Matrix Operand is present and are treated as unsigned otherwise.\""
     )
   )
 

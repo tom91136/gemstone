@@ -801,10 +801,6 @@ class RuleCoverageSuite extends Suite {
        |%arrIntVal = OpUndef %arrInt
        |%matQAVal = OpUndef %matQA
        |""".stripMargin
-  private val cvecMaskHead =
-    s"""$cvecHead%cveci = OpTypeVectorIdEXT %int %one
-       |%cveciVal = OpUndef %cveci
-       |""".stripMargin
   private val tensorHead =
     s"""$base%tlayout = OpTypeTensorLayoutNV %one %zero
        |%tview = OpTypeTensorViewNV %one %yes %zero
@@ -2188,51 +2184,6 @@ class RuleCoverageSuite extends Suite {
         Witness(qcomHead, "OpCompositeConstructCoopMatQCOM", Vector("%matQA", "%r", "%arr1Val"), functionTail),
       "OpCompositeExtractCoopMatQCOM" ->
         Witness(qcomHead, "OpCompositeExtractCoopMatQCOM", Vector("%arr1", "%r", "%matQAVal"), functionTail),
-      "OpCooperativeVectorMatrixMulAddNV.Mask" ->
-        Witness(
-          cvecMaskHead,
-          "OpCooperativeVectorMatrixMulAddNV",
-          Vector(
-            "%cvec",
-            "%r",
-            "%cveciVal",
-            "%one",
-            "%parrVar",
-            "%one",
-            "%one",
-            "%parrVar",
-            "%one",
-            "%one",
-            "%one",
-            "%one",
-            "%one",
-            "%yes",
-            "%one",
-            "MatrixBSignedComponentsKHR"
-          ),
-          functionTail
-        ),
-      "OpCooperativeVectorMatrixMulNV.Mask" ->
-        Witness(
-          cvecMaskHead,
-          "OpCooperativeVectorMatrixMulNV",
-          Vector(
-            "%cvec",
-            "%r",
-            "%cveciVal",
-            "%one",
-            "%parrVar",
-            "%one",
-            "%one",
-            "%one",
-            "%one",
-            "%one",
-            "%yes",
-            "%one",
-            "MatrixBSignedComponentsKHR"
-          ),
-          functionTail
-        ),
       "OpSubgroupMatrixMultiplyAccumulateINTEL.Mask" ->
         Witness(
           functionHead,
@@ -4489,18 +4440,6 @@ class RuleCoverageSuite extends Suite {
       Vector("OpCompositeExtractCoopMatQCOM.SourceCooperativeMatrix")
     ),
     Case("OpCompositeExtractCoopMatQCOM", Vector(0 -> "%arr2"), Vector("OpCompositeExtractCoopMatQCOM.IdResultType")),
-    Case(
-      "OpCooperativeVectorMatrixMulAddNV",
-      Vector(2 -> "%cvecVal"),
-      Vector("OpCooperativeVectorMatrixMulAddNV.CooperativeMatrixOperands"),
-      "OpCooperativeVectorMatrixMulAddNV.Mask"
-    ),
-    Case(
-      "OpCooperativeVectorMatrixMulNV",
-      Vector(2 -> "%cvecVal"),
-      Vector("OpCooperativeVectorMatrixMulNV.CooperativeMatrixOperands"),
-      "OpCooperativeVectorMatrixMulNV.Mask"
-    ),
     Case(
       "OpSubgroupMatrixMultiplyAccumulateINTEL",
       Vector(3 -> "%fval"),
