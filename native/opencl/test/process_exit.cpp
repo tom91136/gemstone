@@ -35,9 +35,9 @@ void teardown() {
 int main() {
   if (std::atexit(teardown) != 0) return EXIT_FAILURE;
   // ICD loaders load every installed ICD, including in processes that never use this one.
-  if (threads() != 1) return EXIT_FAILURE;
+  const auto before = threads();
   cl_platform_id platform = nullptr;
-  if (clGetPlatformIDs(1, &platform, nullptr) != CL_SUCCESS) return EXIT_FAILURE;
+  if (clGetPlatformIDs(1, &platform, nullptr) != CL_SUCCESS || threads() != before) return EXIT_FAILURE;
   if (clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 1, &device, nullptr) != CL_SUCCESS) return EXIT_FAILURE;
   cl_int error = CL_SUCCESS;
   context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &error);
