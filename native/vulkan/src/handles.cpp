@@ -35,6 +35,7 @@ uintptr_t createHandle() {
   auto *handle = new Handle{.arena = host::current};
   const auto address = reinterpret_cast<uintptr_t>(handle);
   std::scoped_lock const lock(handleMutex());
+  host::Scope const scope(nullptr);
   handleRegistry().emplace(address, handle);
   return address;
 }
@@ -43,6 +44,7 @@ void destroyHandle(uintptr_t address) {
   auto *handle = reinterpret_cast<Handle *>(address);
   {
     std::scoped_lock const lock(handleMutex());
+    host::Scope const scope(nullptr);
     handleRegistry().erase(address);
   }
   delete handle;

@@ -38,6 +38,7 @@ std::unordered_map<void *, Block *> &registry() {
 }
 void registerBlock(Block *block) {
   std::scoped_lock const lock(registryMutex());
+  Scope const scope(nullptr);
   registry()[block->payload] = block;
 }
 bool recycle(void *p) noexcept {
@@ -88,6 +89,7 @@ void Arena::trim() noexcept {
     auto *next = released->next;
     {
       std::scoped_lock const lock(registryMutex());
+      Scope const scope(nullptr);
       registry().erase(released->payload);
     }
     callbacks.pfnFree(callbacks.pUserData, released);
@@ -105,6 +107,7 @@ void Arena::destroy(const VkAllocationCallbacks *provided) noexcept {
     }
     {
       std::scoped_lock const lock(registryMutex());
+      Scope const scope(nullptr);
       registry().erase(block->payload);
     }
     allocator.pfnFree(allocator.pUserData, block);
