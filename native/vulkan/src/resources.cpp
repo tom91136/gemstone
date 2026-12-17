@@ -181,34 +181,25 @@ void scatterBindings(std::span<uint8_t> shadow, const std::vector<MemoryBinding>
   }
 }
 struct SparseTouched {
-  std::map<VkDeviceMemory, Image> images;
-  std::map<VkDeviceMemory, BoundBuffer> buffers;
+  std::map<VkDeviceMemory, std::vector<MemoryBinding>> bindings;
 };
 thread_local SparseTouched sparseTouched;
 thread_local bool sparseActive = false;
+void gatherSparseBindings(bool sparse, VkDeviceMemory memory, const std::vector<MemoryBinding> &bindings) {
+  if (!sparse || memory == VK_NULL_HANDLE) return;
+  if (sparseActive) {
+    if (sparseTouched.bindings.contains(memory)) return;
+    sparseTouched.bindings.emplace(memory, bindings);
+  }
+  const auto shadow = memories.find(memory);
+  if (shadow == memories.end()) return;
+  gatherBindings(shadow->second->bytes, bindings);
+}
 } // namespace
 
-void gatherSparse(const Image &image) {
-  if (!image.sparse() || image.memory == VK_NULL_HANDLE) return;
-  if (sparseActive) {
-    if (sparseTouched.images.contains(image.memory)) return;
-    sparseTouched.images.emplace(image.memory, image);
-  }
-  const auto shadow = memories.find(image.memory);
-  if (shadow == memories.end()) return;
-  gatherBindings(shadow->second->bytes, image.sparseBindings);
-}
+void gatherSparse(const Image &image) { gatherSparseBindings(image.sparse(), image.memory, image.sparseBindings); }
 
-void gatherSparse(const BoundBuffer &buffer) {
-  if (!buffer.sparse || buffer.memory == VK_NULL_HANDLE) return;
-  if (sparseActive) {
-    if (sparseTouched.buffers.contains(buffer.memory)) return;
-    sparseTouched.buffers.emplace(buffer.memory, buffer);
-  }
-  const auto shadow = memories.find(buffer.memory);
-  if (shadow == memories.end()) return;
-  gatherBindings(shadow->second->bytes, buffer.bindings);
-}
+void gatherSparse(const BoundBuffer &buffer) { gatherSparseBindings(buffer.sparse, buffer.memory, buffer.bindings); }
 
 SparseOperation::SparseOperation() {
   sparseTouched = {};
@@ -219,13 +210,9 @@ SparseOperation::~SparseOperation() {
   sparseActive = false;
   {
     std::scoped_lock const lock(stateMutex);
-    for (auto &[_, image] : sparseTouched.images) {
-      const auto shadow = memories.find(image.memory);
-      if (shadow != memories.end()) scatterBindings(shadow->second->bytes, image.sparseBindings);
-    }
-    for (auto &[_, buffer] : sparseTouched.buffers) {
-      const auto shadow = memories.find(buffer.memory);
-      if (shadow != memories.end()) scatterBindings(shadow->second->bytes, buffer.bindings);
+    for (const auto &[memory, bindings] : sparseTouched.bindings) {
+      const auto shadow = memories.find(memory);
+      if (shadow != memories.end()) scatterBindings(shadow->second->bytes, bindings);
     }
   }
   sparseTouched = {};
