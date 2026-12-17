@@ -12,6 +12,7 @@
 #endif
 
 extern "C" {
+#if !defined(_WIN32)
 int gemstone_fault_access(const char *, int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LIBC_LABEL "access");
 int gemstone_fault_access(const char *, int) { gemstone::fault::raise(); }
 int gemstone_fault_faccessat(int, const char *, int, int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LIBC_LABEL "faccessat");
@@ -20,6 +21,7 @@ int gemstone_fault_fstatat(int, const char *, struct stat *, int) __asm__(GEMSTO
 int gemstone_fault_fstatat(int, const char *, struct stat *, int) { gemstone::fault::raise(); }
 int gemstone_fault_fstatat64(int, const char *, struct stat64 *, int) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LIBC_LABEL "fstatat64");
 int gemstone_fault_fstatat64(int, const char *, struct stat64 *, int) { gemstone::fault::raise(); }
+#endif
 hsa_status_t gemstone_fault_gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "gemstone_hsa_executable_write_global");
 hsa_status_t gemstone_fault_gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "gemstone_hsa_memory_copy_pitched");
@@ -362,6 +364,7 @@ hsa_status_t gemstone_fault_hsa_system_get_major_extension_table(uint16_t, uint1
 hsa_status_t gemstone_fault_hsa_system_get_major_extension_table(uint16_t, uint16_t, size_t, void *) { gemstone::fault::raise(); }
 hsa_status_t gemstone_fault_hsa_system_major_extension_supported(uint16_t, uint16_t, uint16_t *, bool *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LABEL "hsa_system_major_extension_supported");
 hsa_status_t gemstone_fault_hsa_system_major_extension_supported(uint16_t, uint16_t, uint16_t *, bool *) { gemstone::fault::raise(); }
+#if !defined(_WIN32)
 int gemstone_fault_lstat(const char *, struct stat *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LIBC_LABEL "lstat");
 int gemstone_fault_lstat(const char *, struct stat *) { gemstone::fault::raise(); }
 int gemstone_fault_lstat64(const char *, struct stat64 *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LIBC_LABEL "lstat64");
@@ -378,4 +381,5 @@ int gemstone_fault_stat(const char *, struct stat *) __asm__(GEMSTONE_ASM_PREFIX
 int gemstone_fault_stat(const char *, struct stat *) { gemstone::fault::raise(); }
 int gemstone_fault_stat64(const char *, struct stat64 *) __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_FAULT_LIBC_LABEL "stat64");
 int gemstone_fault_stat64(const char *, struct stat64 *) { gemstone::fault::raise(); }
+#endif
 }

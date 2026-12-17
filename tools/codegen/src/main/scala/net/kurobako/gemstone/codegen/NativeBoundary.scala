@@ -51,6 +51,20 @@ object NativeBoundary {
 
   def boundaryName(name: String): String = s"gemstone_boundary_$name"
 
+  private def hostGuarded(entries: Vector[(Boolean, String)], separator: String = "\n"): String =
+    entries
+      .foldLeft(Vector.empty[(Boolean, Vector[String])]) { case (groups, (libc, text)) =>
+        groups.lastOption match {
+          case Some((last, texts)) if last == libc => groups.init :+ (libc, texts :+ text)
+          case _                                   => groups :+ (libc, Vector(text))
+        }
+      }
+      .map { case (libc, texts) =>
+        val body = texts.mkString(separator)
+        if (libc) s"#if !defined(_WIN32)\n$body\n#endif" else body
+      }
+      .mkString(separator)
+
   private def classify(policy: Boundary, signature: Signature): Kind =
     if (signature.libc) Kind.Libc else classifyApi(policy, signature)
 
@@ -81,10 +95,14 @@ object NativeBoundary {
       if (!signature.variadic) ""
       else
         s"""  mode_t $mode = 0;
-           |  if (($flags & O_CREAT) != 0 || ($flags & O_TMPFILE) == O_TMPFILE) {
+           |  bool wantsMode = ($flags & O_CREAT) != 0;
+           |#ifdef O_TMPFILE
+           |  wantsMode = wantsMode || ($flags & O_TMPFILE) == O_TMPFILE;
+           |#endif
+           |  if (wantsMode) {
            |    va_list arguments;
            |    va_start(arguments, $flags);
-           |    $mode = va_arg(arguments, mode_t);
+           |    $mode = static_cast<mode_t>(va_arg(arguments, int));
            |    va_end(arguments);
            |  }
            |""".stripMargin
@@ -216,8 +234,13 @@ object NativeBoundary {
     val macros   = policy.renamed.map(name => s"#define $name ${implName(name)}")
     val includes = (macros ++ policy.leading ++ platform.preamble ++ policy.trailing).mkString("\n")
 
-    val labels = definitions.filterNot(signature => policy.renamed.contains(signature.name)).map(signature =>
-      signature.declaration(signature.name, " __asm__(GEMSTONE_ASM_PREFIX \"" + implName(signature.exported) + "\");")
+    val labels = hostGuarded(
+      definitions.filterNot(signature => policy.renamed.contains(signature.name)).map(signature =>
+        signature.libc -> signature.declaration(
+          signature.name,
+          " __asm__(GEMSTONE_ASM_PREFIX \"" + implName(signature.exported) + "\");"
+        )
+      )
     )
     val names =
       s"""#pragma once
@@ -227,26 +250,29 @@ object NativeBoundary {
          |$includes
          |
          |extern "C" {
-         |${labels.mkString("\n")}
+         |$labels
          |}
          |""".stripMargin
 
     val libcs        = definitions.exists(_.libc)
-    val declarations = definitions.map(signature =>
-      signature.declaration(
-        boundaryName(signature.exported),
-        " noexcept __asm__(GEMSTONE_ASM_PREFIX " + (if (signature.libc) "GEMSTONE_LIBC_PREFIX " else "") + "\"" +
-          signature.exported + "\") GEMSTONE_PUBLIC_API;"
-      )
-    ) ++ policy.aliases.map { (alias, target) =>
-      if (driverCalls.contains(alias))
-        signatures(target).declaration(
-          boundaryName(alias),
-          " noexcept __asm__(GEMSTONE_ASM_PREFIX \"" + alias + "\") GEMSTONE_PUBLIC_API;"
+    val declarations = hostGuarded(
+      definitions.map(signature =>
+        signature.libc -> signature.declaration(
+          boundaryName(signature.exported),
+          " noexcept __asm__(GEMSTONE_ASM_PREFIX " + (if (signature.libc) "GEMSTONE_LIBC_PREFIX " else "") + "\"" +
+            signature.exported + "\") GEMSTONE_PUBLIC_API;"
         )
-      else
-        s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(GEMSTONE_ASM_PREFIX \"$alias\") GEMSTONE_PUBLIC_API;"
-    }
+      ) ++ policy.aliases.map { (alias, target) =>
+        false ->
+          (if (driverCalls.contains(alias))
+             signatures(target).declaration(
+               boundaryName(alias),
+               " noexcept __asm__(GEMSTONE_ASM_PREFIX \"" + alias + "\") GEMSTONE_PUBLIC_API;"
+             )
+           else
+             s"decltype(${boundaryName(target)}) ${boundaryName(alias)} __asm__(GEMSTONE_ASM_PREFIX \"$alias\") GEMSTONE_PUBLIC_API;")
+      }
+    )
     val libcPrefix =
       if (libcs) "\n\n#ifndef GEMSTONE_LIBC_PREFIX\n#define GEMSTONE_LIBC_PREFIX \"\"\n#endif" else ""
     val guarded =
@@ -264,14 +290,17 @@ object NativeBoundary {
          |#include "${prefix}_impl_names.h"$guardInclude$cuptiInclude$libcPrefix
          |
          |extern "C" {
-         |${declarations.mkString("\n")}
+         |$declarations
          |}
          |""".stripMargin
 
-    val definitionsSource =
+    val definitionsSource = hostGuarded(
       kinds.map((signature, kind) =>
-        s"${signature.definition(boundaryName(signature.exported), " noexcept")} {\n${body(signature, kind, reports(signature.exported))}\n}"
-      ).mkString("\n\n")
+        signature.libc ->
+          s"${signature.definition(boundaryName(signature.exported), " noexcept")} {\n${body(signature, kind, reports(signature.exported))}\n}"
+      ),
+      "\n\n"
+    )
     val aliasDefinitions = policy.aliases.flatMap { (alias, target) =>
       Option.when(driverCalls.contains(alias)) {
         val signature = signatures(target)
@@ -298,12 +327,13 @@ object NativeBoundary {
          |}
          |""".stripMargin
 
-    val faultDefinitions = definitions.map { signature =>
+    val faultDefinitions = hostGuarded(definitions.map { signature =>
       val fault = s"gemstone_fault_${signature.exported}"
       val label = if (signature.libc) "GEMSTONE_FAULT_LIBC_LABEL" else "GEMSTONE_FAULT_LABEL"
-      signature.declaration(fault, s" __asm__(GEMSTONE_ASM_PREFIX $label \"" + signature.exported + "\");") + "\n" +
-        signature.declaration(fault, " { gemstone::fault::raise(); }")
-    }
+      signature.libc ->
+        (signature.declaration(fault, s" __asm__(GEMSTONE_ASM_PREFIX $label \"" + signature.exported + "\");") + "\n" +
+          signature.declaration(fault, " { gemstone::fault::raise(); }"))
+    })
     val faultLibc =
       if (libcs)
         "\n#ifndef GEMSTONE_FAULT_LIBC_LABEL\n#error \"GEMSTONE_FAULT_LIBC_LABEL selects the symbol prefix the faulting C library functions take\"\n#endif"
@@ -318,7 +348,7 @@ object NativeBoundary {
          |#endif$faultLibc
          |
          |extern "C" {
-         |${faultDefinitions.mkString("\n")}
+         |$faultDefinitions
          |}
          |""".stripMargin
 
@@ -396,7 +426,8 @@ object NativeBoundary {
          |
          |namespace gemstone::fault {
          |inline const std::vector<Case> ${platform.name}Cases{
-         |${(kinds.map(check) ++ tableCases ++ handedOutCases).mkString("\n")}
+         |${hostGuarded(kinds.map((signature, kind) => signature.libc -> check(signature, kind)) ++
+          tableCases.map(text => false -> text) ++ handedOutCases.map(text => false -> text))}
          |};
          |} // namespace gemstone::fault
          |""".stripMargin

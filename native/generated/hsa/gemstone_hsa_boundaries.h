@@ -10,10 +10,12 @@
 #endif
 
 extern "C" {
+#if !defined(_WIN32)
 int gemstone_boundary_access(const char *, int) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "access") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_faccessat(int, const char *, int, int) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "faccessat") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_fstatat(int, const char *, struct stat *, int) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "fstatat") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_fstatat64(int, const char *, struct stat64 *, int) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "fstatat64") GEMSTONE_PUBLIC_API;
+#endif
 hsa_status_t gemstone_boundary_gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "gemstone_hsa_executable_write_global") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "gemstone_hsa_memory_copy_pitched") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_gemstone_hsa_revoke_allocation_access(void *, uint32_t) noexcept __asm__(GEMSTONE_ASM_PREFIX "gemstone_hsa_revoke_allocation_access") GEMSTONE_PUBLIC_API;
@@ -185,6 +187,7 @@ hsa_status_t gemstone_boundary_hsa_system_extension_supported(uint16_t, uint16_t
 hsa_status_t gemstone_boundary_hsa_system_get_info(hsa_system_info_t, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hsa_system_get_info") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_hsa_system_get_major_extension_table(uint16_t, uint16_t, size_t, void *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hsa_system_get_major_extension_table") GEMSTONE_PUBLIC_API;
 hsa_status_t gemstone_boundary_hsa_system_major_extension_supported(uint16_t, uint16_t, uint16_t *, bool *) noexcept __asm__(GEMSTONE_ASM_PREFIX "hsa_system_major_extension_supported") GEMSTONE_PUBLIC_API;
+#if !defined(_WIN32)
 int gemstone_boundary_lstat(const char *, struct stat *) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "lstat") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_lstat64(const char *, struct stat64 *) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "lstat64") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_open(const char *, int, ...) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "open") GEMSTONE_PUBLIC_API;
@@ -193,4 +196,5 @@ int gemstone_boundary_openat(int, const char *, int, ...) noexcept __asm__(GEMST
 int gemstone_boundary_openat64(int, const char *, int, ...) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "openat64") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_stat(const char *, struct stat *) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "stat") GEMSTONE_PUBLIC_API;
 int gemstone_boundary_stat64(const char *, struct stat64 *) noexcept __asm__(GEMSTONE_ASM_PREFIX GEMSTONE_LIBC_PREFIX "stat64") GEMSTONE_PUBLIC_API;
+#endif
 }

@@ -9,6 +9,7 @@
 #include "gemstone_hsa_boundaries.h"
 
 extern "C" {
+#if !defined(_WIN32)
 int gemstone_boundary_access(const char * p0, int p1) noexcept {
   try { return gemstone_access(p0, p1); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
 }
@@ -24,6 +25,7 @@ int gemstone_boundary_fstatat(int p0, const char * p1, struct stat * p2, int p3)
 int gemstone_boundary_fstatat64(int p0, const char * p1, struct stat64 * p2, int p3) noexcept {
   try { return gemstone_fstatat64(p0, p1, p2, p3); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
 }
+#endif
 
 hsa_status_t gemstone_boundary_gemstone_hsa_executable_write_global(hsa_executable_t p0, const char * p1, const void * p2, size_t p3, size_t p4) noexcept {
   try { return gemstone_hsa_executable_write_global(p0, p1, p2, p3, p4); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
@@ -709,6 +711,7 @@ hsa_status_t gemstone_boundary_hsa_system_major_extension_supported(uint16_t p0,
   try { return hsa_system_major_extension_supported(p0, p1, p2, p3); } catch (...) { return gemstone::boundary::failure<hsa_status_t>(HSA_STATUS_ERROR_OUT_OF_RESOURCES, HSA_STATUS_ERROR); }
 }
 
+#if !defined(_WIN32)
 int gemstone_boundary_lstat(const char * p0, struct stat * p1) noexcept {
   try { return gemstone_lstat(p0, p1); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
 }
@@ -719,10 +722,14 @@ int gemstone_boundary_lstat64(const char * p0, struct stat64 * p1) noexcept {
 
 int gemstone_boundary_open(const char * p0, int p1, ...) noexcept {
   mode_t p2 = 0;
-  if ((p1 & O_CREAT) != 0 || (p1 & O_TMPFILE) == O_TMPFILE) {
+  bool wantsMode = (p1 & O_CREAT) != 0;
+#ifdef O_TMPFILE
+  wantsMode = wantsMode || (p1 & O_TMPFILE) == O_TMPFILE;
+#endif
+  if (wantsMode) {
     va_list arguments;
     va_start(arguments, p1);
-    p2 = va_arg(arguments, mode_t);
+    p2 = static_cast<mode_t>(va_arg(arguments, int));
     va_end(arguments);
   }
   try { return open(p0, p1, p2); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
@@ -730,10 +737,14 @@ int gemstone_boundary_open(const char * p0, int p1, ...) noexcept {
 
 int gemstone_boundary_open64(const char * p0, int p1, ...) noexcept {
   mode_t p2 = 0;
-  if ((p1 & O_CREAT) != 0 || (p1 & O_TMPFILE) == O_TMPFILE) {
+  bool wantsMode = (p1 & O_CREAT) != 0;
+#ifdef O_TMPFILE
+  wantsMode = wantsMode || (p1 & O_TMPFILE) == O_TMPFILE;
+#endif
+  if (wantsMode) {
     va_list arguments;
     va_start(arguments, p1);
-    p2 = va_arg(arguments, mode_t);
+    p2 = static_cast<mode_t>(va_arg(arguments, int));
     va_end(arguments);
   }
   try { return open64(p0, p1, p2); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
@@ -741,10 +752,14 @@ int gemstone_boundary_open64(const char * p0, int p1, ...) noexcept {
 
 int gemstone_boundary_openat(int p0, const char * p1, int p2, ...) noexcept {
   mode_t p3 = 0;
-  if ((p2 & O_CREAT) != 0 || (p2 & O_TMPFILE) == O_TMPFILE) {
+  bool wantsMode = (p2 & O_CREAT) != 0;
+#ifdef O_TMPFILE
+  wantsMode = wantsMode || (p2 & O_TMPFILE) == O_TMPFILE;
+#endif
+  if (wantsMode) {
     va_list arguments;
     va_start(arguments, p2);
-    p3 = va_arg(arguments, mode_t);
+    p3 = static_cast<mode_t>(va_arg(arguments, int));
     va_end(arguments);
   }
   try { return openat(p0, p1, p2, p3); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
@@ -752,10 +767,14 @@ int gemstone_boundary_openat(int p0, const char * p1, int p2, ...) noexcept {
 
 int gemstone_boundary_openat64(int p0, const char * p1, int p2, ...) noexcept {
   mode_t p3 = 0;
-  if ((p2 & O_CREAT) != 0 || (p2 & O_TMPFILE) == O_TMPFILE) {
+  bool wantsMode = (p2 & O_CREAT) != 0;
+#ifdef O_TMPFILE
+  wantsMode = wantsMode || (p2 & O_TMPFILE) == O_TMPFILE;
+#endif
+  if (wantsMode) {
     va_list arguments;
     va_start(arguments, p2);
-    p3 = va_arg(arguments, mode_t);
+    p3 = static_cast<mode_t>(va_arg(arguments, int));
     va_end(arguments);
   }
   try { return openat64(p0, p1, p2, p3); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
@@ -768,6 +787,7 @@ int gemstone_boundary_stat(const char * p0, struct stat * p1) noexcept {
 int gemstone_boundary_stat64(const char * p0, struct stat64 * p1) noexcept {
   try { return gemstone_stat64(p0, p1); } catch (const std::bad_alloc &) { errno = ENOMEM; return -1; } catch (...) { errno = EIO; return -1; }
 }
+#endif
 
 
 

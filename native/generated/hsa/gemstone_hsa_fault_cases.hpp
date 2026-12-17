@@ -11,10 +11,12 @@
 
 namespace gemstone::fault {
 inline const std::vector<Case> hsaCases{
+#if !defined(_WIN32)
   Case{.name = "access", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_access(zero<const char *>(), zero<int>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
   Case{.name = "faccessat", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_faccessat(zero<int>(), zero<const char *>(), zero<int>(), zero<int>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
   Case{.name = "fstatat", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_fstatat(zero<int>(), zero<const char *>(), zero<struct stat *>(), zero<int>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
   Case{.name = "fstatat64", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_fstatat64(zero<int>(), zero<const char *>(), zero<struct stat64 *>(), zero<int>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
+#endif
   Case{.name = "gemstone_hsa_executable_write_global", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_gemstone_hsa_executable_write_global(zero<hsa_executable_t>(), zero<const char *>(), zero<const void *>(), zero<size_t>(), zero<size_t>()) == (outOfMemory ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR); }},
   Case{.name = "gemstone_hsa_memory_copy_pitched", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_gemstone_hsa_memory_copy_pitched(zero<void *>(), zero<size_t>(), zero<size_t>(), zero<const void *>(), zero<size_t>(), zero<size_t>(), zero<size_t>(), zero<size_t>(), zero<size_t>()) == (outOfMemory ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR); }},
   Case{.name = "gemstone_hsa_revoke_allocation_access", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_gemstone_hsa_revoke_allocation_access(zero<void *>(), zero<uint32_t>()) == (outOfMemory ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR); }},
@@ -186,6 +188,7 @@ inline const std::vector<Case> hsaCases{
   Case{.name = "hsa_system_get_info", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_hsa_system_get_info(zero<hsa_system_info_t>(), zero<void *>()) == (outOfMemory ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR); }},
   Case{.name = "hsa_system_get_major_extension_table", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_hsa_system_get_major_extension_table(zero<uint16_t>(), zero<uint16_t>(), zero<size_t>(), zero<void *>()) == (outOfMemory ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR); }},
   Case{.name = "hsa_system_major_extension_supported", .kind = Kind::Status, .check = [](bool outOfMemory) { return gemstone_boundary_hsa_system_major_extension_supported(zero<uint16_t>(), zero<uint16_t>(), zero<uint16_t *>(), zero<bool *>()) == (outOfMemory ? HSA_STATUS_ERROR_OUT_OF_RESOURCES : HSA_STATUS_ERROR); }},
+#if !defined(_WIN32)
   Case{.name = "lstat", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_lstat(zero<const char *>(), zero<struct stat *>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
   Case{.name = "lstat64", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_lstat64(zero<const char *>(), zero<struct stat64 *>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
   Case{.name = "open", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_open(zero<const char *>(), zero<int>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
@@ -194,5 +197,6 @@ inline const std::vector<Case> hsaCases{
   Case{.name = "openat64", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_openat64(zero<int>(), zero<const char *>(), zero<int>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
   Case{.name = "stat", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_stat(zero<const char *>(), zero<struct stat *>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
   Case{.name = "stat64", .kind = Kind::Libc, .check = [](bool outOfMemory) { errno = 0; return gemstone_boundary_stat64(zero<const char *>(), zero<struct stat64 *>()) == -1 && errno == (outOfMemory ? ENOMEM : EIO); }},
+#endif
 };
 } // namespace gemstone::fault

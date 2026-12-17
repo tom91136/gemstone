@@ -7,10 +7,12 @@
 #include <hsa_ext_amd.h>
 
 extern "C" {
+#if !defined(_WIN32)
 int gemstone_access(const char *, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_access");
 int gemstone_faccessat(int, const char *, int, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_faccessat");
 int gemstone_fstatat(int, const char *, struct stat *, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_fstatat");
 int gemstone_fstatat64(int, const char *, struct stat64 *, int) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_fstatat64");
+#endif
 hsa_status_t gemstone_hsa_executable_write_global(hsa_executable_t, const char *, const void *, size_t, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_gemstone_hsa_executable_write_global");
 hsa_status_t gemstone_hsa_memory_copy_pitched(void *, size_t, size_t, const void *, size_t, size_t, size_t, size_t, size_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_gemstone_hsa_memory_copy_pitched");
 hsa_status_t gemstone_hsa_revoke_allocation_access(void *, uint32_t) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_gemstone_hsa_revoke_allocation_access");
@@ -182,6 +184,7 @@ hsa_status_t hsa_system_extension_supported(uint16_t, uint16_t, uint16_t, bool *
 hsa_status_t hsa_system_get_info(hsa_system_info_t, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hsa_system_get_info");
 hsa_status_t hsa_system_get_major_extension_table(uint16_t, uint16_t, size_t, void *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hsa_system_get_major_extension_table");
 hsa_status_t hsa_system_major_extension_supported(uint16_t, uint16_t, uint16_t *, bool *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_hsa_system_major_extension_supported");
+#if !defined(_WIN32)
 int gemstone_lstat(const char *, struct stat *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_lstat");
 int gemstone_lstat64(const char *, struct stat64 *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_lstat64");
 int open(const char *, int, ...) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_open");
@@ -190,4 +193,5 @@ int openat(int, const char *, int, ...) __asm__(GEMSTONE_ASM_PREFIX "gemstone_im
 int openat64(int, const char *, int, ...) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_openat64");
 int gemstone_stat(const char *, struct stat *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_stat");
 int gemstone_stat64(const char *, struct stat64 *) __asm__(GEMSTONE_ASM_PREFIX "gemstone_impl_stat64");
+#endif
 }
