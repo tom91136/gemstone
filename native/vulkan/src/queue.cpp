@@ -81,6 +81,19 @@ void waitIdle(const std::vector<std::shared_ptr<QueueState>> &targets) {
   for (const auto &ticket : pending)
     commandQueue().wait(ticket);
 }
+VkResult appendSemaphorePoints(std::vector<SemaphorePoint> &points, uint32_t count, const VkSemaphore *handles, const uint64_t *values) {
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto semaphore = semaphores.find(handles[i]);
+    if (semaphore == semaphores.end()) return VK_ERROR_INITIALIZATION_FAILED;
+    uint64_t value = 0;
+    if (semaphore->second->type == VK_SEMAPHORE_TYPE_TIMELINE) {
+      if (!values) return VK_ERROR_INITIALIZATION_FAILED;
+      value = values[i];
+    }
+    points.push_back({.semaphore = semaphore->second, .value = value});
+  }
+  return VK_SUCCESS;
+}
 void bindSparseRange(std::vector<MemoryBinding> &bindings, VkDeviceSize begin, VkDeviceSize size, VkDeviceMemory memory,
                      VkDeviceSize memoryOffset) {
   if (!size) return;
@@ -280,26 +293,16 @@ VkResult implVkQueueSubmit(VkQueue handle, uint32_t count, const VkSubmitInfo *i
   for (uint32_t i = 0; i < count; ++i) {
     auto &submission = submissions[i];
     const auto *timeline = findChained<VkTimelineSemaphoreSubmitInfo>(infos[i].pNext, VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO);
-    for (uint32_t j = 0; j < infos[i].waitSemaphoreCount; ++j) {
-      const auto semaphore = semaphores.find(infos[i].pWaitSemaphores[j]);
-      if (semaphore == semaphores.end()) return VK_ERROR_INITIALIZATION_FAILED;
-      uint64_t value = 0;
-      if (semaphore->second->type == VK_SEMAPHORE_TYPE_TIMELINE) {
-        if (!timeline || timeline->waitSemaphoreValueCount != infos[i].waitSemaphoreCount) return VK_ERROR_INITIALIZATION_FAILED;
-        value = timeline->pWaitSemaphoreValues[j];
-      }
-      submission.waits.push_back({.semaphore = semaphore->second, .value = value});
-    }
-    for (uint32_t j = 0; j < infos[i].signalSemaphoreCount; ++j) {
-      const auto semaphore = semaphores.find(infos[i].pSignalSemaphores[j]);
-      if (semaphore == semaphores.end()) return VK_ERROR_INITIALIZATION_FAILED;
-      uint64_t value = 0;
-      if (semaphore->second->type == VK_SEMAPHORE_TYPE_TIMELINE) {
-        if (!timeline || timeline->signalSemaphoreValueCount != infos[i].signalSemaphoreCount) return VK_ERROR_INITIALIZATION_FAILED;
-        value = timeline->pSignalSemaphoreValues[j];
-      }
-      submission.signals.push_back({.semaphore = semaphore->second, .value = value});
-    }
+    if (const auto status = appendSemaphorePoints(
+            submission.waits, infos[i].waitSemaphoreCount, infos[i].pWaitSemaphores,
+            timeline && timeline->waitSemaphoreValueCount == infos[i].waitSemaphoreCount ? timeline->pWaitSemaphoreValues : nullptr);
+        status != VK_SUCCESS)
+      return status;
+    if (const auto status = appendSemaphorePoints(
+            submission.signals, infos[i].signalSemaphoreCount, infos[i].pSignalSemaphores,
+            timeline && timeline->signalSemaphoreValueCount == infos[i].signalSemaphoreCount ? timeline->pSignalSemaphoreValues : nullptr);
+        status != VK_SUCCESS)
+      return status;
     for (uint32_t j = 0; j < infos[i].commandBufferCount; ++j) {
       const auto command = commands.find(infos[i].pCommandBuffers[j]);
       if (command == commands.end() || command->second.recording) return VK_ERROR_INITIALIZATION_FAILED;
@@ -346,16 +349,11 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
   for (uint32_t index = 0; index < count; ++index) {
     const auto &info = infos[index];
     const auto *timeline = findChained<VkTimelineSemaphoreSubmitInfo>(info.pNext, VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO);
-    for (uint32_t wait = 0; wait < info.waitSemaphoreCount; ++wait) {
-      const auto semaphore = semaphores.find(info.pWaitSemaphores[wait]);
-      if (semaphore == semaphores.end()) return VK_ERROR_INITIALIZATION_FAILED;
-      uint64_t value = 0;
-      if (semaphore->second->type == VK_SEMAPHORE_TYPE_TIMELINE) {
-        if (!timeline || timeline->waitSemaphoreValueCount != info.waitSemaphoreCount) return VK_ERROR_INITIALIZATION_FAILED;
-        value = timeline->pWaitSemaphoreValues[wait];
-      }
-      submission.waits.push_back({.semaphore = semaphore->second, .value = value});
-    }
+    if (const auto status = appendSemaphorePoints(
+            submission.waits, info.waitSemaphoreCount, info.pWaitSemaphores,
+            timeline && timeline->waitSemaphoreValueCount == info.waitSemaphoreCount ? timeline->pWaitSemaphoreValues : nullptr);
+        status != VK_SUCCESS)
+      return status;
     for (uint32_t bind = 0; bind < info.bufferBindCount; ++bind) {
       const auto &binds = info.pBufferBinds[bind];
       const auto buffer = buffers.find(binds.buffer);
@@ -443,16 +441,11 @@ VkResult implVkQueueBindSparse(VkQueue handle, uint32_t count, const VkBindSpars
           }
       }
     }
-    for (uint32_t signal = 0; signal < info.signalSemaphoreCount; ++signal) {
-      const auto semaphore = semaphores.find(info.pSignalSemaphores[signal]);
-      if (semaphore == semaphores.end()) return VK_ERROR_INITIALIZATION_FAILED;
-      uint64_t value = 0;
-      if (semaphore->second->type == VK_SEMAPHORE_TYPE_TIMELINE) {
-        if (!timeline || timeline->signalSemaphoreValueCount != info.signalSemaphoreCount) return VK_ERROR_INITIALIZATION_FAILED;
-        value = timeline->pSignalSemaphoreValues[signal];
-      }
-      submission.signals.push_back({.semaphore = semaphore->second, .value = value});
-    }
+    if (const auto status = appendSemaphorePoints(
+            submission.signals, info.signalSemaphoreCount, info.pSignalSemaphores,
+            timeline && timeline->signalSemaphoreValueCount == info.signalSemaphoreCount ? timeline->pSignalSemaphoreValues : nullptr);
+        status != VK_SUCCESS)
+      return status;
   }
   if (submittedFence) {
     submittedFence->device = device;
