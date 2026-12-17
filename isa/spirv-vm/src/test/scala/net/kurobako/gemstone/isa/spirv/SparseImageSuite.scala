@@ -31,6 +31,12 @@ class SparseImageSuite extends Suite {
     assertEquals(fetchBlock(x = 1, y = 0, residency), Vec(2L, 0L, 0L, 0L, 0L))
   }
 
+  test("a sparse level reads residency words past the first") {
+    val residency = Vec(0L, 0x1L)
+    assertEquals(fetchBlock(x = 0, y = 4, residency), Vec(0L, single(33f), 0L, 0L, single(1f)))
+    assertEquals(fetchBlock(x = 1, y = 4, residency), Vec(2L, 0L, 0L, 0L, 0L))
+  }
+
   test("a sparse fetch of a resident page reports code 0 and the texel") {
     assertEquals(fetch(level = 0, x = 0, y = 0, residency = FirstTexel), Vec(0L, single(1f), 0L, 0L, single(1f)))
   }

@@ -69,7 +69,11 @@ VkResult implVkCreateBuffer(VkDevice, const VkBufferCreateInfo *info, const VkAl
   if (!info || !buffer || info->size == 0) return VK_ERROR_INITIALIZATION_FAILED;
   *buffer = makeHandle<VkBuffer>();
   std::scoped_lock const lock(stateMutex);
-  buffers.emplace(*buffer, BoundBuffer{.memory = VK_NULL_HANDLE, .offset = 0, .size = info->size, .bindings = {}});
+  buffers.emplace(*buffer, BoundBuffer{.memory = VK_NULL_HANDLE,
+                                       .offset = 0,
+                                       .size = info->size,
+                                       .sparse = (info->flags & VK_BUFFER_CREATE_SPARSE_BINDING_BIT) != 0,
+                                       .bindings = {}});
   return VK_SUCCESS;
 }
 
@@ -93,10 +97,17 @@ void implVkDestroyBufferView(VkDevice, VkBufferView view, const VkAllocationCall
   deleteHandle(view);
 }
 void implVkDestroyBuffer(VkDevice, VkBuffer buffer, const VkAllocationCallbacks *) {
+  VkDeviceMemory shadow = VK_NULL_HANDLE;
   {
     std::scoped_lock const lock(stateMutex);
-    buffers.erase(buffer);
+    const auto found = buffers.find(buffer);
+    if (found != buffers.end()) {
+      if (found->second.sparse) shadow = found->second.memory;
+      buffers.erase(found);
+    }
+    if (shadow != VK_NULL_HANDLE) memories.erase(shadow);
   }
+  if (shadow != VK_NULL_HANDLE) deleteHandle(shadow);
   deleteHandle(buffer);
 }
 
@@ -125,7 +136,8 @@ VkResult implVkBindBufferMemory(VkDevice, VkBuffer buffer, VkDeviceMemory memory
   if (size == buffers.end() || allocation == memories.end() || offset > allocation->second->bytes.size()
       || size->second.size > allocation->second->bytes.size() - offset)
     return VK_ERROR_OUT_OF_DEVICE_MEMORY;
-  buffers[buffer] = {.memory = memory, .offset = offset, .size = size->second.size, .bindings = {}};
+  if (size->second.sparse) return VK_ERROR_INITIALIZATION_FAILED;
+  buffers[buffer] = {.memory = memory, .offset = offset, .size = size->second.size, .sparse = false, .bindings = {}};
   return VK_SUCCESS;
 }
 

@@ -58,12 +58,14 @@ public:
   }
   gx::GraphicsImage image(const Image &value) {
     const auto format = graphicsFormat(value.format);
-    if (!format) {
+    const auto storage = imageStorage(value);
+    if (!format || !storage) {
       resources.fail();
       return {};
     }
+    gatherSparse(value);
     auto layout = imageLayoutOf(value);
-    return {.memory = range(value.memory, value.offset, layout.size),
+    return {.memory = range(storage->memory, storage->offset, layout.size),
             .levels = {std::move(layout.levels)},
             .layers = {static_cast<int32_t>(value.layers)},
             .samples = {static_cast<int32_t>(value.samples)},

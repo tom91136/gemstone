@@ -1,13 +1,13 @@
 #include "host_allocator.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <mutex>
 #include <new>
+#include <unordered_map>
 
 #include <gemstone/environment.hpp>
 
@@ -15,7 +15,7 @@
 
 namespace gemstone::vulkan::host {
 struct Block {
-  Block *next, *hashNext, *freeNext;
+  Block *next, *freeNext;
   Arena *arena;
   void *payload;
   size_t size, alignment;
@@ -29,25 +29,27 @@ std::mutex &registryMutex() {
   }();
   return *mutex;
 }
-std::array<Block *, 4096> registry{};
-size_t bucket(void *p) { return (reinterpret_cast<uintptr_t>(p) >> 4) % registry.size(); }
+std::unordered_map<void *, Block *> &registry() {
+  static auto *const blocks = [] {
+    Scope const scope(nullptr);
+    return new std::unordered_map<void *, Block *>();
+  }();
+  return *blocks;
+}
 void registerBlock(Block *block) {
   std::scoped_lock const lock(registryMutex());
-  auto &head = registry[bucket(block->payload)];
-  block->hashNext = head;
-  head = block;
+  registry()[block->payload] = block;
 }
 bool recycle(void *p) noexcept {
   std::scoped_lock const lock(registryMutex());
-  for (auto *block = registry[bucket(p)]; block; block = block->hashNext) {
-    if (block->payload != p) continue;
-    std::scoped_lock const arenaLock(block->arena->mutex);
-    block->used = false;
-    block->freeNext = block->arena->freeBlocks;
-    block->arena->freeBlocks = block;
-    return true;
-  }
-  return false;
+  const auto found = registry().find(p);
+  if (found == registry().end()) return false;
+  auto *block = found->second;
+  std::scoped_lock const arenaLock(block->arena->mutex);
+  block->used = false;
+  block->freeNext = block->arena->freeBlocks;
+  block->arena->freeBlocks = block;
+  return true;
 }
 VkAllocationCallbacks inheritedCallbacks(const VkAllocationCallbacks *provided, const Arena *parent) {
   if (provided) return *provided;
@@ -86,10 +88,7 @@ void Arena::trim() noexcept {
     auto *next = released->next;
     {
       std::scoped_lock const lock(registryMutex());
-      auto **at = &registry[bucket(released->payload)];
-      while (*at != released)
-        at = &(*at)->hashNext;
-      *at = released->hashNext;
+      registry().erase(released->payload);
     }
     callbacks.pfnFree(callbacks.pUserData, released);
     released = next;
@@ -106,10 +105,7 @@ void Arena::destroy(const VkAllocationCallbacks *provided) noexcept {
     }
     {
       std::scoped_lock const lock(registryMutex());
-      auto **at = &registry[bucket(block->payload)];
-      while (*at != block)
-        at = &(*at)->hashNext;
-      *at = block->hashNext;
+      registry().erase(block->payload);
     }
     allocator.pfnFree(allocator.pUserData, block);
     block = next;
@@ -141,7 +137,6 @@ static void *allocate(size_t size, size_t alignment, bool aligned = false) {
   auto *storage = arena->callbacks.pfnAllocation(arena->callbacks.pUserData, offset + std::max(size, size_t{1}), alignment, arena->scope);
   if (!storage) throw std::bad_alloc();
   auto *block = new (storage) Block{.next = nullptr,
-                                    .hashNext = nullptr,
                                     .freeNext = nullptr,
                                     .arena = arena,
                                     .payload = static_cast<char *>(storage) + offset,

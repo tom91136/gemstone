@@ -5,7 +5,6 @@ import VMInvocation.*
 import VMMemory.*
 import VMProgram.*
 import net.kurobako.gemstone.binary.*
-import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.*
 import net.kurobako.gemstone.vm.*
@@ -585,19 +584,18 @@ private object ImageOps {
       (levelWords, totalWords) = totals
       start                    = levelWords.take(level).sum
       wordCount                = if (levelWords.length > level) levelWords(level) else 0L
-      residentWords <- (0 until wordCount.toInt).foldLeft[AddressSpace.ReadResult[Array[Long]]](
-        Right(Array.empty[Long])
-      ) { (found, word) =>
-        for {
-          data  <- found
-          value <- memory.descriptor(
-            image,
-            ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
-              (start + word) * ImageDescriptor.Layout.ResidencyBytes,
-            4
-          )
-        } yield data :+ value
-      }
+      residency                = Residency(
+        wordCount.toInt,
+        word =>
+          memory
+            .descriptor(
+              image,
+              ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
+                (start + word) * ImageDescriptor.Layout.ResidencyBytes,
+              4
+            )
+            .getOrElse(0L)
+      )
       levelTable = ImageDescriptor.Layout.LevelTable + levels * ImageDescriptor.Layout.LevelBytes +
         totalWords * ImageDescriptor.Layout.ResidencyBytes
       _ <- descriptorSpan(image, levelTable, "image level table exceeds descriptor")
@@ -645,7 +643,7 @@ private object ImageOps {
       layers,
       depth,
       stride,
-      Vec.from(residentWords)
+      residency
     )
 
   private def residencyTotals(

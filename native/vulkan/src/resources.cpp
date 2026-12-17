@@ -4,6 +4,8 @@
 #include <array>
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
+#include <cstring>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -59,17 +61,8 @@ ImageLayout imageLayoutOf(const Image &image) {
 uint64_t imageSize(const Image &image) { return imageLayoutOf(image).size; }
 
 std::optional<ImageStorage> imageStorage(const Image &image) {
-  if (!image.sparse()) {
-    if (image.memory == VK_NULL_HANDLE) return std::nullopt;
-    return ImageStorage{.memory = image.memory, .offset = image.offset};
-  }
-  if (image.sparseBindings.empty()) return std::nullopt;
-  const auto &first = image.sparseBindings.front();
-  if (first.memoryOffset < first.imageOffset) return std::nullopt;
-  const auto base = first.memoryOffset - first.imageOffset;
-  for (const auto &binding : image.sparseBindings)
-    if (binding.memory != first.memory || binding.memoryOffset - binding.imageOffset != base) return std::nullopt;
-  return ImageStorage{.memory = first.memory, .offset = base + image.offset};
+  if (image.memory == VK_NULL_HANDLE) return std::nullopt;
+  return ImageStorage{.memory = image.memory, .offset = image.offset};
 }
 
 std::vector<int32_t> imageResidency(const Image &image) {
@@ -94,8 +87,8 @@ std::vector<int32_t> imageResidency(const Image &image) {
     const uint64_t levelEnd = levelBegin + entry.layerPitch.value * image.layers;
     std::map<uint64_t, uint64_t> covered;
     for (const auto &binding : image.sparseBindings) {
-      const uint64_t begin = std::max(levelBegin, binding.imageOffset);
-      const uint64_t end = std::min(levelEnd, binding.imageOffset + binding.size);
+      const uint64_t begin = std::max(levelBegin, binding.offset);
+      const uint64_t end = std::min(levelEnd, binding.offset + binding.size);
       for (uint64_t at = begin; at < end; at += texelBytes) {
         const uint64_t index = (at - levelBegin) / texelBytes;
         const uint64_t x = index % width;
@@ -113,11 +106,10 @@ std::vector<int32_t> imageResidency(const Image &image) {
 }
 
 std::vector<SparseRequirement> imageSparseRequirements(const Image &image) {
-  constexpr uint64_t MetadataBytes = 4096;
   constexpr uint64_t Alignment = 64;
   std::vector<SparseRequirement> result;
-  result.push_back({.aspect = VK_IMAGE_ASPECT_METADATA_BIT, .offset = 0, .size = MetadataBytes, .metadata = true});
-  uint64_t offset = MetadataBytes;
+  result.push_back({.aspect = VK_IMAGE_ASPECT_METADATA_BIT, .offset = 0, .size = SparseMetadataBytes, .metadata = true});
+  uint64_t offset = SparseMetadataBytes;
   const auto layout = imageLayoutOf(image);
   const auto aspects = imageAspect(image.format);
   for (uint32_t bit = 0; bit < 32; ++bit) {
@@ -148,6 +140,7 @@ Image imageSlice(ImageSlice slice) {
   return image;
 }
 static uint8_t *imageData(const Image &image, uint64_t size) {
+  gatherSparse(image);
   const auto storage = imageStorage(image);
   if (!storage) return nullptr;
   const auto memory = memories.find(storage->memory);
@@ -156,14 +149,105 @@ static uint8_t *imageData(const Image &image, uint64_t size) {
   return memory->second->bytes.data() + storage->offset;
 }
 
+VkDeviceMemory createSparseShadow(VkDeviceSize size) {
+  auto object = std::make_unique<Memory>(static_cast<size_t>(size));
+  const auto handle = makeHandle<VkDeviceMemory>();
+  memories[handle] = std::move(object);
+  return handle;
+}
+
 uint8_t *imageData(const Image &image) { return imageData(image, imageSize(image)); }
 
 namespace {
+void gatherBindings(std::span<uint8_t> shadow, const std::vector<MemoryBinding> &bindings) {
+  std::memset(shadow.data(), 0, shadow.size());
+  for (const auto &binding : bindings) {
+    const auto memory = memories.find(binding.memory);
+    if (memory == memories.end()) continue;
+    const auto &source = memory->second->bytes;
+    if (binding.memoryOffset >= source.size() || binding.offset >= shadow.size()) continue;
+    const auto size = std::min({binding.size, source.size() - binding.memoryOffset, shadow.size() - binding.offset});
+    if (size) std::memcpy(shadow.data() + binding.offset, source.data() + binding.memoryOffset, size);
+  }
+}
+void scatterBindings(std::span<uint8_t> shadow, const std::vector<MemoryBinding> &bindings) {
+  for (const auto &binding : bindings) {
+    const auto memory = memories.find(binding.memory);
+    if (memory == memories.end()) continue;
+    auto &destination = memory->second->bytes;
+    if (binding.memoryOffset >= destination.size() || binding.offset >= shadow.size()) continue;
+    const auto size = std::min({binding.size, destination.size() - binding.memoryOffset, shadow.size() - binding.offset});
+    if (size) std::memcpy(destination.data() + binding.memoryOffset, shadow.data() + binding.offset, size);
+  }
+}
+struct SparseTouched {
+  std::map<VkDeviceMemory, Image> images;
+  std::map<VkDeviceMemory, BoundBuffer> buffers;
+};
+thread_local SparseTouched sparseTouched;
+thread_local bool sparseActive = false;
+} // namespace
+
+void gatherSparse(const Image &image) {
+  if (!image.sparse() || image.memory == VK_NULL_HANDLE) return;
+  if (sparseActive) {
+    if (sparseTouched.images.contains(image.memory)) return;
+    sparseTouched.images.emplace(image.memory, image);
+  }
+  const auto shadow = memories.find(image.memory);
+  if (shadow == memories.end()) return;
+  gatherBindings(shadow->second->bytes, image.sparseBindings);
+}
+
+void gatherSparse(const BoundBuffer &buffer) {
+  if (!buffer.sparse || buffer.memory == VK_NULL_HANDLE) return;
+  if (sparseActive) {
+    if (sparseTouched.buffers.contains(buffer.memory)) return;
+    sparseTouched.buffers.emplace(buffer.memory, buffer);
+  }
+  const auto shadow = memories.find(buffer.memory);
+  if (shadow == memories.end()) return;
+  gatherBindings(shadow->second->bytes, buffer.bindings);
+}
+
+SparseOperation::SparseOperation() {
+  sparseTouched = {};
+  sparseActive = true;
+}
+
+SparseOperation::~SparseOperation() {
+  sparseActive = false;
+  {
+    std::scoped_lock const lock(stateMutex);
+    for (auto &[_, image] : sparseTouched.images) {
+      const auto shadow = memories.find(image.memory);
+      if (shadow != memories.end()) scatterBindings(shadow->second->bytes, image.sparseBindings);
+    }
+    for (auto &[_, buffer] : sparseTouched.buffers) {
+      const auto shadow = memories.find(buffer.memory);
+      if (shadow != memories.end()) scatterBindings(shadow->second->bytes, buffer.bindings);
+    }
+  }
+  sparseTouched = {};
+}
+
+namespace {
+uint64_t residencyWords(const Image &image, uint32_t level) {
+  const auto extent = mipExtent(image, level);
+  const uint64_t blocks = static_cast<uint64_t>(extent.width) * extent.height * extent.depth * image.layers;
+  return (blocks + 31) / 32;
+}
 std::vector<int32_t> slicedResidency(const Image &image, const ImageSlice &slice) {
   const auto residency = imageResidency(image);
   if (residency.empty()) return residency;
-  const auto begin = std::min<size_t>(slice.level, residency.size());
-  const auto end = std::min<size_t>(begin + slice.levels, residency.size());
+  size_t begin = 0;
+  for (uint32_t level = 0; level < slice.level && level < image.mipLevels; ++level)
+    begin += residencyWords(image, level);
+  size_t end = begin;
+  for (uint32_t level = slice.level; level < slice.level + slice.levels && level < image.mipLevels; ++level)
+    end += residencyWords(image, level);
+  begin = std::min(begin, residency.size());
+  end = std::min(end, residency.size());
   return std::vector<int32_t>(residency.begin() + begin, residency.begin() + end);
 }
 } // namespace
@@ -173,6 +257,15 @@ std::optional<BufferRange> bufferRange(VkBuffer handle, VkDeviceSize offset, VkD
   if (buffer == buffers.end()) return std::nullopt;
   const auto length = rangeLength(buffer->second.size, offset, size);
   if (!length) return std::nullopt;
+  if (buffer->second.sparse) {
+    gatherSparse(buffer->second);
+    const auto memory = memories.find(buffer->second.memory);
+    if (memory == memories.end()) return std::nullopt;
+    const auto begin = buffer->second.offset + offset;
+    const auto bytes = memory->second->bytes;
+    if (begin > bytes.size() || *length > bytes.size() - begin) return std::nullopt;
+    return BufferRange{.memory = buffer->second.memory, .offset = begin, .bytes = bytes.subspan(begin, *length)};
+  }
   for (const auto &binding : buffer->second.bindings) {
     if (offset < binding.offset || *length > binding.size - (offset - binding.offset)) continue;
     const auto memory = memories.find(binding.memory);
@@ -284,9 +377,9 @@ std::optional<StageResources> descriptorResources(const std::vector<gx::ShaderDe
       }
       const auto layout = imageLayoutOf(image);
       const auto storage = imageStorage(image);
-      if (image.sparse() && (!image.metadataBound || !storage)) return std::nullopt;
+      if (!storage) return std::nullopt;
       auto *data = imageData(image, layout.size);
-      if (!data || !storage) return std::nullopt;
+      if (!data) return std::nullopt;
       auto allocation = imageAllocations.find(slice.image);
       if (allocation == imageAllocations.end()) {
         allocation = imageAllocations.emplace(slice.image, result.allocations.size()).first;

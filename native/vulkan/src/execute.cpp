@@ -555,6 +555,7 @@ static bool apply(Execution &, const recorded::Copy &command) {
          });
 }
 bool execute(Execution &execution, const recorded::Operation &operation) {
+  const SparseOperation sparse;
   return std::visit([&](const auto &command) { return apply(execution, command); }, operation);
 }
 } // namespace gemstone::vulkan

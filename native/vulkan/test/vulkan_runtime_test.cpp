@@ -29,6 +29,7 @@
 
 #include "../../rpc/test/rpc_fixture.hpp"
 #include "../src/descriptor.hpp"
+#include "../src/resources.hpp"
 #include "../src/shader.hpp"
 #include <environment_keys.hpp>
 #include <vulkan/vulkan.h>
@@ -3099,8 +3100,10 @@ TEST_CASE("Vulkan sparse image residency reaches the shader descriptor") {
   sparseInfo.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
   sparseInfo.imageBindCount = 1;
   sparseInfo.pImageBinds = &imageBinds;
-  sparseInfo.imageOpaqueBindCount = 1;
-  sparseInfo.pImageOpaqueBinds = &opaque;
+  if (GENERATE(false, true)) {
+    sparseInfo.imageOpaqueBindCount = 1;
+    sparseInfo.pImageOpaqueBinds = &opaque;
+  }
   REQUIRE(vkQueueBindSparse(runtime.queue, 1, &sparseInfo, VK_NULL_HANDLE) == VK_SUCCESS);
 
   VkImageViewCreateInfo viewInfo{};
@@ -3215,9 +3218,10 @@ TEST_CASE("Vulkan sparse image residency reaches the shader descriptor") {
   const auto &bindings = launch.descriptorBindings;
   REQUIRE(bindings.size() == 1);
   const auto &source = std::get<GraphicsDescriptorCombined>(bindings[0].descriptor).source;
-  REQUIRE(source.residency.size() == 2);
+  REQUIRE(source.residency.size() == 3);
   REQUIRE(source.residency[0] == 0x0f0f0f0f);
   REQUIRE(source.residency[1] == 0);
+  REQUIRE(source.residency[2] == 0);
   vkDestroySampler(runtime.device, sampler, nullptr);
   vkDestroyImageView(runtime.device, view, nullptr);
   vkDestroyImage(runtime.device, image, nullptr);
@@ -5600,4 +5604,159 @@ TEST_CASE("Vulkan sparse buffer bindings resolve the bound ranges") {
   vkUnmapMemory(runtime.device, memory);
   vkDestroyBuffer(runtime.device, sparse, nullptr);
   vkFreeMemory(runtime.device, memory, nullptr);
+}
+
+TEST_CASE("Vulkan sparse buffer requests span bound ranges and holes") {
+  TestDevice const runtime;
+  VkBufferCreateInfo create{};
+  create.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+  create.flags = VK_BUFFER_CREATE_SPARSE_BINDING_BIT;
+  create.size = 256;
+  create.usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  VkBuffer sparse = VK_NULL_HANDLE;
+  REQUIRE(vkCreateBuffer(runtime.device, &create, nullptr, &sparse) == VK_SUCCESS);
+  VkDeviceMemory first = allocateMemory(runtime.device, 64);
+  VkDeviceMemory second = allocateMemory(runtime.device, 64);
+  void *firstData = nullptr;
+  void *secondData = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, first, 0, VK_WHOLE_SIZE, 0, &firstData) == VK_SUCCESS);
+  REQUIRE(vkMapMemory(runtime.device, second, 0, VK_WHOLE_SIZE, 0, &secondData) == VK_SUCCESS);
+  std::memset(firstData, 0x11, 64);
+  std::memset(secondData, 0x22, 64);
+  VkSparseMemoryBind binds[2]{};
+  binds[0] = {.resourceOffset = 32, .size = 64, .memory = first, .memoryOffset = 0, .flags = 0};
+  binds[1] = {.resourceOffset = 160, .size = 64, .memory = second, .memoryOffset = 0, .flags = 0};
+  VkSparseBufferMemoryBindInfo bufferBind{sparse, 2, binds};
+  VkBindSparseInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+  info.bufferBindCount = 1;
+  info.pBufferBinds = &bufferBind;
+  VkFence fence = createFence(runtime.device);
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &info, fence) == VK_SUCCESS);
+  REQUIRE(vkWaitForFences(runtime.device, 1, &fence, VK_TRUE, 1000000000) == VK_SUCCESS);
+
+  VkBuffer source = createBuffer(runtime.device, 256, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  VkDeviceMemory sourceMemory = allocateMemory(runtime.device, 256);
+  void *sourceData = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, sourceMemory, 0, VK_WHOLE_SIZE, 0, &sourceData) == VK_SUCCESS);
+  std::memset(sourceData, 0x5a, 256);
+  REQUIRE(vkBindBufferMemory(runtime.device, source, sourceMemory, 0) == VK_SUCCESS);
+  VkBuffer destination = createBuffer(runtime.device, 256, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+  VkDeviceMemory destinationMemory = allocateMemory(runtime.device, 256);
+  void *destinationData = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, destinationMemory, 0, VK_WHOLE_SIZE, 0, &destinationData) == VK_SUCCESS);
+  std::memset(destinationData, 0, 256);
+  REQUIRE(vkBindBufferMemory(runtime.device, destination, destinationMemory, 0) == VK_SUCCESS);
+
+  CommandRecording const recording(runtime.device);
+  const VkBufferCopy full{.srcOffset = 0, .dstOffset = 0, .size = 256};
+  vkCmdCopyBuffer(recording.command, source, sparse, 1, &full);
+  vkCmdCopyBuffer(recording.command, sparse, destination, 1, &full);
+  REQUIRE(vkEndCommandBuffer(recording.command) == VK_SUCCESS);
+  REQUIRE(submitAndWait(runtime.queue, recording.command) == VK_SUCCESS);
+
+  const auto *destinationBytes = static_cast<const uint8_t *>(destinationData);
+  for (size_t i = 0; i < 256; ++i)
+    REQUIRE(destinationBytes[i] == ((i >= 32 && i < 96) || (i >= 160 && i < 224) ? 0x5a : 0));
+  for (size_t i = 0; i < 64; ++i) {
+    REQUIRE(static_cast<const uint8_t *>(firstData)[i] == 0x5a);
+    REQUIRE(static_cast<const uint8_t *>(secondData)[i] == 0x5a);
+  }
+  vkDestroyBuffer(runtime.device, destination, nullptr);
+  vkFreeMemory(runtime.device, destinationMemory, nullptr);
+  vkDestroyBuffer(runtime.device, source, nullptr);
+  vkFreeMemory(runtime.device, sourceMemory, nullptr);
+  vkDestroyFence(runtime.device, fence, nullptr);
+  vkUnmapMemory(runtime.device, second);
+  vkUnmapMemory(runtime.device, first);
+  vkDestroyBuffer(runtime.device, sparse, nullptr);
+  vkFreeMemory(runtime.device, first, nullptr);
+  vkFreeMemory(runtime.device, second, nullptr);
+}
+
+TEST_CASE("Vulkan sparse image transfers use opaque binds across memories and holes", "[graphics-execution]") {
+  using namespace gemstone::vulkan;
+  TestDevice const runtime;
+  VkImageCreateInfo create{};
+  create.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  create.flags = VK_IMAGE_CREATE_SPARSE_BINDING_BIT;
+  create.imageType = VK_IMAGE_TYPE_2D;
+  create.format = VK_FORMAT_R32_UINT;
+  create.extent = {.width = 4, .height = 4, .depth = 1};
+  create.mipLevels = 1;
+  create.arrayLayers = 1;
+  create.samples = VK_SAMPLE_COUNT_1_BIT;
+  create.tiling = VK_IMAGE_TILING_OPTIMAL;
+  create.usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  VkImage image = VK_NULL_HANDLE;
+  REQUIRE(vkCreateImage(runtime.device, &create, nullptr, &image) == VK_SUCCESS);
+  VkMemoryRequirements requirements{};
+  vkGetImageMemoryRequirements(runtime.device, image, &requirements);
+  REQUIRE(requirements.size == SparseMetadataBytes + 64);
+  VkDeviceMemory first = allocateMemory(runtime.device, requirements.size);
+  VkDeviceMemory second = allocateMemory(runtime.device, requirements.size);
+  void *firstData = nullptr;
+  void *secondData = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, first, 0, VK_WHOLE_SIZE, 0, &firstData) == VK_SUCCESS);
+  REQUIRE(vkMapMemory(runtime.device, second, 0, VK_WHOLE_SIZE, 0, &secondData) == VK_SUCCESS);
+  std::memset(firstData, 0, requirements.size);
+  std::memset(secondData, 0, requirements.size);
+  VkSparseMemoryBind binds[2]{};
+  binds[0] = {.resourceOffset = 0, .size = SparseMetadataBytes + 32, .memory = first, .memoryOffset = 0, .flags = 0};
+  binds[1] = {.resourceOffset = SparseMetadataBytes + 48, .size = 16, .memory = second, .memoryOffset = 0, .flags = 0};
+  VkSparseImageOpaqueMemoryBindInfo opaque{.image = image, .bindCount = 2, .pBinds = binds};
+  VkBindSparseInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_BIND_SPARSE_INFO;
+  info.imageOpaqueBindCount = 1;
+  info.pImageOpaqueBinds = &opaque;
+  VkFence fence = createFence(runtime.device);
+  REQUIRE(vkQueueBindSparse(runtime.queue, 1, &info, fence) == VK_SUCCESS);
+  REQUIRE(vkWaitForFences(runtime.device, 1, &fence, VK_TRUE, 1000000000) == VK_SUCCESS);
+
+  std::array<uint32_t, 16> pattern{};
+  for (uint32_t i = 0; i < pattern.size(); ++i)
+    pattern[i] = 0x10203040U + i;
+  VkBuffer input = createBuffer(runtime.device, 64, VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
+  VkDeviceMemory inputMemory = allocateMemory(runtime.device, 64);
+  void *inputData = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, inputMemory, 0, VK_WHOLE_SIZE, 0, &inputData) == VK_SUCCESS);
+  std::memcpy(inputData, pattern.data(), 64);
+  REQUIRE(vkBindBufferMemory(runtime.device, input, inputMemory, 0) == VK_SUCCESS);
+  VkBuffer output = createBuffer(runtime.device, 64, VK_BUFFER_USAGE_TRANSFER_DST_BIT);
+  VkDeviceMemory outputMemory = allocateMemory(runtime.device, 64);
+  void *outputData = nullptr;
+  REQUIRE(vkMapMemory(runtime.device, outputMemory, 0, VK_WHOLE_SIZE, 0, &outputData) == VK_SUCCESS);
+  std::memset(outputData, 0xff, 64);
+  REQUIRE(vkBindBufferMemory(runtime.device, output, outputMemory, 0) == VK_SUCCESS);
+
+  VkBufferImageCopy copy{};
+  copy.bufferOffset = 0;
+  copy.imageSubresource = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .mipLevel = 0, .baseArrayLayer = 0, .layerCount = 1};
+  copy.imageOffset = {.x = 0, .y = 0, .z = 0};
+  copy.imageExtent = {.width = 4, .height = 4, .depth = 1};
+  CommandRecording const recording(runtime.device);
+  vkCmdCopyBufferToImage(recording.command, input, image, VK_IMAGE_LAYOUT_GENERAL, 1, &copy);
+  vkCmdCopyImageToBuffer(recording.command, image, VK_IMAGE_LAYOUT_GENERAL, output, 1, &copy);
+  REQUIRE(vkEndCommandBuffer(recording.command) == VK_SUCCESS);
+  REQUIRE(submitAndWait(runtime.queue, recording.command) == VK_SUCCESS);
+
+  const auto *outputWords = static_cast<const uint32_t *>(outputData);
+  for (uint32_t i = 0; i < 16; ++i)
+    REQUIRE(outputWords[i] == ((i >= 8 && i < 12) ? 0 : pattern[i]));
+  const auto *firstWords = static_cast<const uint32_t *>(firstData);
+  const auto *secondWords = static_cast<const uint32_t *>(secondData);
+  for (uint32_t i = 0; i < 8; ++i)
+    REQUIRE(firstWords[SparseMetadataBytes / 4 + i] == pattern[i]);
+  for (uint32_t i = 0; i < 4; ++i)
+    REQUIRE(secondWords[i] == pattern[12 + i]);
+  vkDestroyBuffer(runtime.device, output, nullptr);
+  vkFreeMemory(runtime.device, outputMemory, nullptr);
+  vkDestroyBuffer(runtime.device, input, nullptr);
+  vkFreeMemory(runtime.device, inputMemory, nullptr);
+  vkDestroyFence(runtime.device, fence, nullptr);
+  vkUnmapMemory(runtime.device, second);
+  vkUnmapMemory(runtime.device, first);
+  vkDestroyImage(runtime.device, image, nullptr);
+  vkFreeMemory(runtime.device, first, nullptr);
+  vkFreeMemory(runtime.device, second, nullptr);
 }

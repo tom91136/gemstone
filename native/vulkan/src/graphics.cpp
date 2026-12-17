@@ -179,8 +179,7 @@ VkResult implVkCreateImage(VkDevice, const VkImageCreateInfo *info, const VkAllo
                   .type = info->imageType,
                   .flags = info->flags,
                   .viewFormats = {},
-                  .sparseBindings = {},
-                  .metadataBound = false};
+                  .sparseBindings = {}};
   if (const auto *list = findChained<VkImageFormatListCreateInfo>(info->pNext, VK_STRUCTURE_TYPE_IMAGE_FORMAT_LIST_CREATE_INFO))
     candidate.viewFormats.assign(list->pViewFormats, list->pViewFormats + list->viewFormatCount);
   if (imageSize(candidate) > MaxImageResourceSize) return VK_ERROR_OUT_OF_DEVICE_MEMORY;
@@ -191,10 +190,17 @@ VkResult implVkCreateImage(VkDevice, const VkImageCreateInfo *info, const VkAllo
 }
 
 void implVkDestroyImage(VkDevice, VkImage image, const VkAllocationCallbacks *) {
+  VkDeviceMemory shadow = VK_NULL_HANDLE;
   {
     std::scoped_lock const lock(stateMutex);
-    images.erase(image);
+    const auto found = images.find(image);
+    if (found != images.end()) {
+      if (found->second.sparse()) shadow = found->second.memory;
+      images.erase(found);
+    }
+    if (shadow != VK_NULL_HANDLE) memories.erase(shadow);
   }
+  if (shadow != VK_NULL_HANDLE) deleteHandle(shadow);
   deleteHandle(image);
 }
 

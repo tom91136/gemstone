@@ -43,11 +43,11 @@ struct GraphicsPipeline {
   std::vector<uint32_t> colourAttachments;
   uint32_t depthAttachment = VK_ATTACHMENT_UNUSED;
 };
-struct SparseImageBinding {
-  VkDeviceMemory memory;
-  VkDeviceSize memoryOffset;
-  VkDeviceSize imageOffset;
-  VkDeviceSize size;
+struct MemoryBinding {
+  VkDeviceSize offset = 0;
+  VkDeviceSize size = 0;
+  VkDeviceMemory memory = VK_NULL_HANDLE;
+  VkDeviceSize memoryOffset = 0;
 };
 struct Image {
   VkExtent3D extent{};
@@ -60,8 +60,7 @@ struct Image {
   VkImageType type = VK_IMAGE_TYPE_2D;
   VkImageCreateFlags flags = 0;
   std::vector<VkFormat> viewFormats;
-  std::vector<SparseImageBinding> sparseBindings;
-  bool metadataBound = false;
+  std::vector<MemoryBinding> sparseBindings;
   bool sparse() const { return (flags & VK_IMAGE_CREATE_SPARSE_BINDING_BIT) != 0; }
 };
 struct Framebuffer {

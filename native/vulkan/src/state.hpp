@@ -28,18 +28,12 @@ template <typename T, typename Next> auto *findChained(Next *next, VkStructureTy
   return static_cast<Result *>(nullptr);
 }
 
-struct BufferBinding {
-  VkDeviceSize offset = 0;
-  VkDeviceSize size = 0;
-  VkDeviceMemory memory = VK_NULL_HANDLE;
-  VkDeviceSize memoryOffset = 0;
-};
-
 struct BoundBuffer {
   VkDeviceMemory memory = VK_NULL_HANDLE;
   VkDeviceSize offset = 0;
   VkDeviceSize size = 0;
-  std::vector<BufferBinding> bindings;
+  bool sparse = false;
+  std::vector<MemoryBinding> bindings;
 };
 
 struct Memory {

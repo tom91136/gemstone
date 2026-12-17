@@ -36,6 +36,15 @@ private object VMMemory {
       matrixLayout: Option[MatrixLayout] = None
   )
 
+  final class Residency(val size: Int, word: Int => Long) {
+    def isEmpty: Boolean        = size == 0
+    def apply(index: Int): Long = if (index < 0 || index >= size) 0L else word(index)
+  }
+  object Residency {
+    val Empty: Residency                               = new Residency(0, _ => 0L)
+    def apply(size: Int, word: Int => Long): Residency = new Residency(size, word)
+  }
+
   /** `stride` is the distance between rows in texels, which a row pitch may widen beyond `width`. */
   case class ImageLevel(
       pixels: Pointer,
@@ -46,7 +55,7 @@ private object VMMemory {
       layers: Long = 1,
       depth: Long = 1,
       stride: Long,
-      residency: Vec[Long] = Vec.empty
+      residency: Residency = Residency.Empty
   ) {
     def resident(layer: Long, x: Long, row: Long): Boolean =
       if (residency.isEmpty) true

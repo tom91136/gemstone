@@ -22,6 +22,18 @@ struct ImageStorage {
 };
 std::optional<ImageStorage> imageStorage(const Image &image);
 
+inline constexpr VkDeviceSize SparseMetadataBytes = 4096;
+VkDeviceMemory createSparseShadow(VkDeviceSize size);
+void gatherSparse(const Image &image);
+void gatherSparse(const BoundBuffer &buffer);
+class SparseOperation {
+public:
+  SparseOperation();
+  ~SparseOperation();
+  SparseOperation(const SparseOperation &) = delete;
+  SparseOperation &operator=(const SparseOperation &) = delete;
+};
+
 std::vector<int32_t> imageResidency(const Image &image);
 
 struct SparseRequirement {
