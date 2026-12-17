@@ -103,8 +103,27 @@ private object NvidiaReasons {
       s"$unproduced tcgen05.alloc and tcgen05.dealloc claim and release granules with FIND_AND_SET and AND."
     ),
     ("__HIR0X130", ".*".r, unproduced),
+    (
+      "__HIR0X150",
+      ".*".r,
+      "The opcode is hidden: the disassembler has no public mnemonic for it, and its SF.16832.F32.S2_6.S2_6.E8 " +
+        "operands describe a block-scaled MXQMMA that ptxas does not target from public PTX (CUDA 13.3 lowers " +
+        "mma.sync kind::mxf8f6f4.block_scale to QMMA), so the VM does not model it."
+    ),
     ("__HIR0X160", ".*".r, unproduced),
     ("__HIR0X170", ".*".r, unproduced),
+    (
+      "F2FP",
+      "f2fp_rs__.*".r,
+      s"$unproduced cvt.rs, the stochastic rounding the RS modifier names, is accepted only for " +
+        "cvt.f16x2.f32 on sm_100a and sm_103a; ptxas 11.6 does not know it and 13.3 rejects it on sm_89."
+    ),
+    (
+      "F2FP",
+      "f2fp_rs_8b4b__.*".r,
+      s"$unproduced cvt.rs is accepted only for f16x2 destinations from two binary32 sources, so it never " +
+        "rounds to the 8-bit or 4-bit formats."
+    ),
     ("SYNCS", "syncs_(flush|ld|tcnt|uniform_ld|uniform_cas)_.*".r, unproduced),
     ("UBLKCP", ".*one.*".r, unproduced),
     ("UBLKRED", ".*one.*".r, unproduced),
