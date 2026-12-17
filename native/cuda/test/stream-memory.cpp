@@ -406,10 +406,20 @@ TEST_CASE("memory pool creation validates the allocation type", "[cuda][memory-p
   CUmemoryPool pool = nullptr;
 
   props.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
-  CHECK(cuMemPoolCreate(&pool, &props) == CUDA_ERROR_NOT_SUPPORTED);
-  CHECK(pool == nullptr);
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  CHECK(pool != nullptr);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  pool = nullptr;
+
+  props.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  props.location.id = 0;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  CHECK(pool != nullptr);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  pool = nullptr;
 
   props.allocType = CU_MEM_ALLOCATION_TYPE_INVALID;
+  props.location.type = CU_MEM_LOCATION_TYPE_NONE;
   CHECK(cuMemPoolCreate(&pool, &props) == CUDA_ERROR_INVALID_VALUE);
   CHECK(pool == nullptr);
 
@@ -417,6 +427,120 @@ TEST_CASE("memory pool creation validates the allocation type", "[cuda][memory-p
   props.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
   REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
   CHECK(pool != nullptr);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("managed memory pool blocks are host accessible and prefetchable", "[cuda][memory-pool][managed]") {
+  auto *const context = createContext();
+  CUmemPoolProps props{};
+  props.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
+  props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  props.location.type = CU_MEM_LOCATION_TYPE_NONE;
+  props.location.id = 0;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  REQUIRE(pool != nullptr);
+
+  int value = -1;
+  REQUIRE(cuMemPoolGetAttribute(pool, CU_MEMPOOL_ATTR_ALLOCATION_TYPE, &value) == CUDA_SUCCESS);
+  CHECK(value == CU_MEM_ALLOCATION_TYPE_MANAGED);
+  REQUIRE(cuMemPoolGetAttribute(pool, CU_MEMPOOL_ATTR_LOCATION_TYPE, &value) == CUDA_SUCCESS);
+  CHECK(value == CU_MEM_LOCATION_TYPE_NONE);
+  REQUIRE(cuMemPoolGetAttribute(pool, CU_MEMPOOL_ATTR_LOCATION_ID, &value) == CUDA_SUCCESS);
+  CHECK(value == 0);
+
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  constexpr size_t bytes = 4096;
+  CUdeviceptr pointer = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&pointer, bytes, pool, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(pointer != 0);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) >= bytes);
+
+  const uint32_t written = 0x12345678;
+  std::memcpy(reinterpret_cast<void *>(pointer), &written, sizeof(written));
+  uint32_t readBack = 0;
+  std::memcpy(&readBack, reinterpret_cast<const void *>(pointer), sizeof(readBack));
+  CHECK(readBack == written);
+
+  unsigned managed = 0;
+  REQUIRE(cuPointerGetAttribute(&managed, CU_POINTER_ATTRIBUTE_IS_MANAGED, pointer) == CUDA_SUCCESS);
+  CHECK(managed == 1);
+  CUmemoryPool owner = nullptr;
+  REQUIRE(cuPointerGetAttribute(&owner, CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE, pointer) == CUDA_SUCCESS);
+  CHECK(owner == pool);
+
+  CHECK(cuMemPrefetchAsync(pointer, bytes, 0, stream) == CUDA_SUCCESS);
+  CHECK(cuMemPrefetchAsync(pointer, bytes, CU_DEVICE_CPU, stream) == CUDA_SUCCESS);
+  const CUmemLocation deviceLocation{CU_MEM_LOCATION_TYPE_DEVICE, {0}};
+  const CUmemLocation hostLocation{CU_MEM_LOCATION_TYPE_HOST, {0}};
+  CHECK(cuMemPrefetchAsync_v2(pointer, bytes, deviceLocation, 0, stream) == CUDA_SUCCESS);
+  CHECK(cuMemPrefetchAsync_v2(pointer, bytes, hostLocation, 0, stream) == CUDA_SUCCESS);
+
+  CUmemAccessDesc access{};
+  access.location = deviceLocation;
+  access.flags = CU_MEM_ACCESS_FLAGS_PROT_READWRITE;
+  CHECK(cuMemPoolSetAccess(pool, &access, 1) == CUDA_SUCCESS);
+  CUmemAccess_flags flags = static_cast<CUmemAccess_flags>(42);
+  CHECK(cuMemPoolGetAccess(&flags, pool, &access.location) == CUDA_SUCCESS);
+  CHECK(flags == CU_MEM_ACCESS_FLAGS_PROT_READWRITE);
+
+  REQUIRE(cuMemFreeAsync(pointer, stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_USED_MEM_CURRENT) == 0);
+  REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
+  CHECK(poolUsage(pool, CU_MEMPOOL_ATTR_RESERVED_MEM_CURRENT) == 0);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
+TEST_CASE("graph capture allocates from a managed pool on another stream", "[cuda][memory-pool][managed][graph]") {
+  auto *const context = createContext();
+  CUmemPoolProps props{};
+  props.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
+  props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  props.location.type = CU_MEM_LOCATION_TYPE_NONE;
+  props.location.id = 0;
+  CUmemoryPool pool = nullptr;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  CUstream captured = nullptr;
+  CUstream allocations = nullptr;
+  REQUIRE(cuStreamCreate(&captured, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamCreate(&allocations, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  REQUIRE(cuStreamBeginCapture(captured, CU_STREAM_CAPTURE_MODE_THREAD_LOCAL) == CUDA_SUCCESS);
+
+  CUstreamCaptureMode mode = CU_STREAM_CAPTURE_MODE_RELAXED;
+  REQUIRE(cuThreadExchangeStreamCaptureMode(&mode) == CUDA_SUCCESS);
+  constexpr size_t bytes = 4096;
+  CUdeviceptr pointer = 0;
+  REQUIRE(cuMemAllocFromPoolAsync(&pointer, bytes, pool, allocations) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(allocations) == CUDA_SUCCESS);
+  const uint32_t written = 0xCAFEF00D;
+  std::memcpy(reinterpret_cast<void *>(pointer), &written, sizeof(written));
+  REQUIRE(cuThreadExchangeStreamCaptureMode(&mode) == CUDA_SUCCESS);
+
+  REQUIRE(cuMemsetD8Async(pointer, 0x5A, bytes, captured) == CUDA_SUCCESS);
+  CUgraph graph = nullptr;
+  REQUIRE(cuStreamEndCapture(captured, &graph) == CUDA_SUCCESS);
+  REQUIRE(graph != nullptr);
+  CUgraphExec executable = nullptr;
+  REQUIRE(cuGraphInstantiateWithFlags(&executable, graph, 0) == CUDA_SUCCESS);
+  REQUIRE(cuGraphLaunch(executable, captured) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(captured) == CUDA_SUCCESS);
+  uint8_t readBack = 0;
+  std::memcpy(&readBack, reinterpret_cast<const void *>(pointer), sizeof(readBack));
+  CHECK(readBack == 0x5A);
+
+  REQUIRE(cuGraphExecDestroy(executable) == CUDA_SUCCESS);
+  REQUIRE(cuGraphDestroy(graph) == CUDA_SUCCESS);
+  REQUIRE(cuMemFreeAsync(pointer, allocations) == CUDA_SUCCESS);
+  REQUIRE(cuStreamSynchronize(allocations) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(allocations) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(captured) == CUDA_SUCCESS);
+  REQUIRE(cuMemPoolTrimTo(pool, 0) == CUDA_SUCCESS);
   REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }

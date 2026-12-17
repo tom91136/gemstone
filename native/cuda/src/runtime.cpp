@@ -4762,6 +4762,9 @@ struct PoolBlock {
 
 struct MemoryPool {
   int device = -1;
+  CUmemAllocationType allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+  CUmemLocationType locationType = CU_MEM_LOCATION_TYPE_DEVICE;
+  int locationId = 0;
   uint64_t reservedCurrent = 0;
   uint64_t reservedHigh = 0;
   uint64_t usedCurrent = 0;
@@ -4770,6 +4773,7 @@ struct MemoryPool {
   bool destroyed = false;
   std::vector<PoolBlock> idle;
   std::map<int, CUmemAccess_flags> access;
+  [[nodiscard]] bool managed() const { return allocType == CU_MEM_ALLOCATION_TYPE_MANAGED; }
 };
 
 struct PoolAllocation {
@@ -4783,11 +4787,19 @@ std::map<CUdeviceptr, PoolAllocation> poolAllocations;
 uintptr_t nextMemoryPool = DefaultMemoryPool + 0x10;
 std::vector<uintptr_t> currentMemoryPools(gemstone::MaximumDeviceCount, DefaultMemoryPool);
 
+void releasePoolBlock(const MemoryPool &pool, CUdeviceptr pointer) {
+  if (pool.managed()) {
+    (void)freeMirror(pointer);
+    return;
+  }
+  (void)releaseDeviceMemory(pointer);
+}
+
 void trimPool(MemoryPool &pool, uint64_t keep) {
   while (pool.reservedCurrent > keep && !pool.idle.empty()) {
     const auto block = pool.idle.back();
     pool.idle.pop_back();
-    (void)releaseDeviceMemory(block.pointer);
+    releasePoolBlock(pool, block.pointer);
     pool.reservedCurrent -= block.size;
   }
 }
@@ -4804,7 +4816,7 @@ bool poolHasAllocations(uintptr_t handle) {
 void reclaimPool(std::map<uintptr_t, MemoryPool>::iterator found) {
   auto &pool = found->second;
   for (const auto &block : pool.idle)
-    (void)releaseDeviceMemory(block.pointer);
+    releasePoolBlock(pool, block.pointer);
   pool.idle.clear();
   pool.reservedCurrent = 0;
   if (!poolHasAllocations(found->first)) memoryPools.erase(found);
@@ -4858,10 +4870,18 @@ CUresult allocateFromPool(CUdeviceptr *pointer, size_t size, uintptr_t handle) {
     ++reusable;
   if (reusable != pool.idle.end()) {
     address = reusable->pointer;
-    if (const auto status = rebindPoolBlock(address); status != CUDA_SUCCESS) return status;
+    if (!pool.managed())
+      if (const auto status = rebindPoolBlock(address); status != CUDA_SUCCESS) return status;
     pool.idle.erase(reusable);
   } else {
-    if (const auto status = allocate(&address, size, nullptr); status != CUDA_SUCCESS) return status;
+    if (pool.managed()) {
+      void *host = nullptr;
+      const auto status = mirroredAllocate(&host, size, false);
+      if (status != CUDA_SUCCESS) return status;
+      address = reinterpret_cast<CUdeviceptr>(host);
+    } else if (const auto status = allocate(&address, size, nullptr); status != CUDA_SUCCESS) {
+      return status;
+    }
     pool.reservedCurrent += size;
     pool.reservedHigh = std::max(pool.reservedHigh, pool.reservedCurrent);
   }
@@ -4883,7 +4903,7 @@ bool releaseToPool(CUdeviceptr pointer) {
   pool.usedCurrent -= size;
   poolAllocations.erase(allocation);
   if (pool.destroyed) {
-    (void)releaseDeviceMemory(pointer);
+    releasePoolBlock(pool, pointer);
     reclaimPool(found);
   } else {
     pool.idle.push_back(PoolBlock{.pointer = pointer, .size = size});
@@ -4895,6 +4915,12 @@ bool releaseToPool(CUdeviceptr pointer) {
 bool poolOwns(CUdeviceptr pointer) {
   std::scoped_lock const lock{poolMutex};
   return poolAllocations.contains(pointer);
+}
+
+CUmemoryPool poolHandleOf(CUdeviceptr pointer) {
+  std::scoped_lock const lock{poolMutex};
+  const auto found = poolAllocations.find(pointer);
+  return found == poolAllocations.end() ? nullptr : reinterpret_cast<CUmemoryPool>(found->second.pool);
 }
 } // namespace
 
@@ -5634,8 +5660,8 @@ CUresult cuMemFree_v2(CUdeviceptr pointer) {
   if (const auto status = unlessCaptureProhibits(); status != CUDA_SUCCESS) return status;
   if (const auto pending = waitCommands(); pending != CUDA_SUCCESS) return pending;
   if (pointer == 0) return CUDA_SUCCESS;
-  if (const auto mirrored = freeMirror(pointer)) return *mirrored;
   if (poolOwns(pointer)) return CUDA_ERROR_INVALID_VALUE;
+  if (const auto mirrored = freeMirror(pointer)) return *mirrored;
   if (const auto graph = graphMemoryFree(pointer)) return *graph;
   return releaseDeviceMemory(pointer);
 }
@@ -6270,8 +6296,8 @@ CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
     return CUDA_SUCCESS;
   }
   return enqueueCommand(stream, Kind::Work, [=] {
-    if (const auto mirrored = freeMirror(pointer)) return *mirrored;
     if (releaseToPool(pointer)) return CUDA_SUCCESS;
+    if (const auto mirrored = freeMirror(pointer)) return *mirrored;
     if (const auto graph = graphMemoryFree(pointer)) return *graph;
     return releaseDeviceMemory(pointer);
   });
@@ -6279,13 +6305,18 @@ CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
 
 CUresult cuMemPoolCreate(CUmemoryPool *pool, const CUmemPoolProps *properties) {
   if (!pool) return CUDA_ERROR_INVALID_VALUE;
-  if (properties && properties->allocType != CU_MEM_ALLOCATION_TYPE_PINNED)
-    return properties->allocType == CU_MEM_ALLOCATION_TYPE_MANAGED ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_VALUE;
+  if (properties && properties->allocType != CU_MEM_ALLOCATION_TYPE_PINNED && properties->allocType != CU_MEM_ALLOCATION_TYPE_MANAGED)
+    return CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{poolMutex};
   const auto handle = nextMemoryPool;
   nextMemoryPool += 0x10;
   MemoryPool created;
-  if (properties && properties->location.type == CU_MEM_LOCATION_TYPE_DEVICE) created.device = properties->location.id;
+  if (properties) {
+    created.allocType = properties->allocType;
+    created.locationType = properties->location.type;
+    created.locationId = properties->location.id;
+    if (properties->location.type == CU_MEM_LOCATION_TYPE_DEVICE) created.device = properties->location.id;
+  }
   memoryPools.emplace(handle, std::move(created));
   *pool = reinterpret_cast<CUmemoryPool>(handle);
   return CUDA_SUCCESS;
@@ -6319,10 +6350,14 @@ CUresult cuMemPoolGetAttribute(CUmemoryPool pool, CUmemPool_attribute attribute,
     case CU_MEMPOOL_ATTR_REUSE_FOLLOW_EVENT_DEPENDENCIES:
     case CU_MEMPOOL_ATTR_REUSE_ALLOW_OPPORTUNISTIC:
     case CU_MEMPOOL_ATTR_REUSE_ALLOW_INTERNAL_DEPENDENCIES: *static_cast<int *>(value) = 1; return CUDA_SUCCESS;
-    case CU_MEMPOOL_ATTR_ALLOCATION_TYPE: *static_cast<int *>(value) = CU_MEM_ALLOCATION_TYPE_PINNED; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_ALLOCATION_TYPE: *static_cast<int *>(value) = static_cast<int>(memoryPool.allocType); return CUDA_SUCCESS;
     case CU_MEMPOOL_ATTR_EXPORT_HANDLE_TYPES: *static_cast<int *>(value) = CU_MEM_HANDLE_TYPE_NONE; return CUDA_SUCCESS;
-    case CU_MEMPOOL_ATTR_LOCATION_ID: *static_cast<int *>(value) = std::max(activeDevice(), 0); return CUDA_SUCCESS;
-    case CU_MEMPOOL_ATTR_LOCATION_TYPE: *static_cast<int *>(value) = CU_MEM_LOCATION_TYPE_DEVICE; return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_LOCATION_ID:
+      *static_cast<int *>(value) = memoryPool.locationType == CU_MEM_LOCATION_TYPE_DEVICE && memoryPool.device < 0
+                                       ? std::max(activeDevice(), 0)
+                                       : memoryPool.locationId;
+      return CUDA_SUCCESS;
+    case CU_MEMPOOL_ATTR_LOCATION_TYPE: *static_cast<int *>(value) = static_cast<int>(memoryPool.locationType); return CUDA_SUCCESS;
     case CU_MEMPOOL_ATTR_MAX_POOL_SIZE: *static_cast<cuuint64_t *>(value) = 0; return CUDA_SUCCESS;
     case CU_MEMPOOL_ATTR_HW_DECOMPRESS_ENABLED: *static_cast<int *>(value) = 0; return CUDA_SUCCESS;
     default: return CUDA_ERROR_INVALID_VALUE;
@@ -6476,7 +6511,7 @@ CUresult cuPointerGetAttribute(void *data, CUpointer_attribute attribute, CUdevi
     case CU_POINTER_ATTRIBUTE_MAPPING_SIZE: *static_cast<uint64_t *>(data) = metadata.size; return CUDA_SUCCESS;
     case CU_POINTER_ATTRIBUTE_BUFFER_ID:
     case CU_POINTER_ATTRIBUTE_MEMORY_BLOCK_ID: *static_cast<uint64_t *>(data) = metadata.id; return CUDA_SUCCESS;
-    case CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE: *static_cast<CUmemoryPool *>(data) = nullptr; return CUDA_SUCCESS;
+    case CU_POINTER_ATTRIBUTE_MEMPOOL_HANDLE: *static_cast<CUmemoryPool *>(data) = poolHandleOf(pointer); return CUDA_SUCCESS;
     default: return CUDA_ERROR_INVALID_VALUE;
   }
 }
