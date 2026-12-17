@@ -5,6 +5,7 @@ import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeCheck
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
+import net.kurobako.gemstone.codegen.SPIRVRules.image
 
 object SPIRVRulesL2Image {
 
@@ -23,15 +24,6 @@ object SPIRVRulesL2Image {
   private val integerAny    = Predicate.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector.empty[Long], -1L)
   private val float32       = Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector.empty[Long], 32L)
   private val float2        = Predicate.Shape(Vector(TypeClass.Floating), Vector(2L), Vector.empty[Long], -1L)
-
-  private def image(
-      throughSampledImage: Boolean,
-      dims: Vector[String] = Vector.empty,
-      sampled: Vector[Long] = Vector.empty,
-      ms: Vector[Long] = Vector.empty,
-      arrayed: Vector[Long] = Vector.empty,
-      pointer: Boolean = false
-  ): Predicate = Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer)
 
   private val queries: Vector[Rule] = Vector(
     rule(

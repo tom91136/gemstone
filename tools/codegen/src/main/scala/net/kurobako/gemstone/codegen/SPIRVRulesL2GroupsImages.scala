@@ -5,6 +5,7 @@ import net.kurobako.gemstone.codegen.SPIRVRules.ExtInstRule
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
+import net.kurobako.gemstone.codegen.SPIRVRules.image
 
 object SPIRVRulesL2GroupsImages {
 
@@ -172,15 +173,6 @@ object SPIRVRulesL2GroupsImages {
   private val integerScalar           = Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector.empty[Long], -1L)
   private val scalarOrVectorNumerical =
     Predicate.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector.empty[Long], Vector.empty[Long], -1L)
-
-  private def image(
-      throughSampledImage: Boolean,
-      dims: Vector[String] = Vector.empty,
-      sampled: Vector[Long] = Vector.empty,
-      ms: Vector[Long] = Vector.empty,
-      arrayed: Vector[Long] = Vector.empty,
-      pointer: Boolean = false
-  ): Predicate = Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer)
 
   private def coordinate(imageIndex: Int, integer: Boolean, extra: Int = 0): Predicate =
     Predicate.ImageCoordinate(imageIndex, integer, extra)
