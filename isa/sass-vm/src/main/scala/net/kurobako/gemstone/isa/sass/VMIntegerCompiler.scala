@@ -684,8 +684,8 @@ private object VMIntegerCompiler {
       // ptxas's loop over the distinct values of a register: the first active lane's value to the uniform register,
       // and to the predicate whether this lane's value differs from it, or with `.OR` joined to what it held
       case _: Form.R2ur
-          if (modifiers.isEmpty || modifiers == Vec(Modifier.OR)) && operands.size == 3 &&
-            OperandQueries.isPredicate(operands.head) =>
+          if (modifiers.forall(_ == Modifier.FILL) || modifiers.filterNot(_ == Modifier.FILL) == Vec(Modifier.OR)) &&
+            operands.size == 3 && OperandQueries.isPredicate(operands.head) =>
         val value = source(operands(2))
         val first = unary(
           IntegerUnaryOperation.LeadingZeroCount,
@@ -697,7 +697,8 @@ private object VMIntegerCompiler {
         if (!OperandQueries.isZero(operands(1))) store(operands(1), chosen)
         writePredicate(
           operands.head,
-          if (modifiers.isEmpty) differs else combine(PredicateOperation.Or, predicateSource(operands.head), differs)
+          if (modifiers.contains(Modifier.OR)) combine(PredicateOperation.Or, predicateSource(operands.head), differs)
+          else differs
         )
         true
       case _: Form.R2ur if modifiers == Vec(Modifier.BROADCAST) =>

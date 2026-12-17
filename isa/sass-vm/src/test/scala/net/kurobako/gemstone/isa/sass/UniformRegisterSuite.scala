@@ -63,6 +63,18 @@ class UniformRegisterSuite extends Suite {
     )
   }
 
+  test("R2UR.OR.FILL updates the uniform register and predicate like R2UR.OR") {
+    check(
+      120,
+      orProgram(
+        "ISETP.EQ.U32.AND P2, PT, R0, 2, PT\n@P2 MOV R4, 9",
+        "ISETP.GE.U32.AND P0, PT, R0, 3, PT",
+        ""
+      ).replace("R2UR.OR P0, UR4, R4", "R2UR.OR.FILL P0, UR4, R4"),
+      Vec(14, 14, 15, 15)
+    )
+  }
+
   // measured on sm_89: the elected value goes to the uniform register as for R2UR, and each lane that executes ORs
   // whether its value differs into the predicate where R2UR assigns it; other lanes keep their predicate
   private def orProgram(values: String, preset: String, guard: String): String =
