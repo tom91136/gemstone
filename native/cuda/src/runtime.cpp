@@ -2616,37 +2616,12 @@ CUresult copyString(char *destination, int length, std::string_view source) {
   return CUDA_SUCCESS;
 }
 
-struct ErrorText {
-  int status;
-  const char *driverName;
-  const char *runtimeName;
-  const char *driverMessage;
-  const char *runtimeMessage;
-};
-
-constexpr ErrorText makeErrorText(const CudaErrorText &record) {
-  return ErrorText{.status = record.value,
-                   .driverName = record.driverName,
-                   .runtimeName = record.runtimeName,
-                   .driverMessage = record.driverMessage,
-                   .runtimeMessage = record.runtimeMessage};
-}
-
-constexpr auto makeErrorTexts() {
-  std::array<ErrorText, ErrorTextRows.size()> texts{};
-  for (size_t index = 0; index < ErrorTextRows.size(); ++index)
-    texts[index] = makeErrorText(ErrorTextRows[index]);
-  return texts;
-}
-
-constexpr auto ErrorTexts = makeErrorTexts();
-
-const ErrorText *errorText(int status) {
-  const auto found = ErrorTexts | find_cref([status](const auto &text) { return text.status == status; });
+const CudaErrorText *errorText(int status) {
+  const auto found = ErrorTextRows | find_cref([status](const auto &text) { return text.value == status; });
   return found ? &found->get() : nullptr;
 }
 
-CUresult describeError(CUresult status, const char **text, const char *ErrorText::*field) {
+CUresult describeError(CUresult status, const char **text, const char *CudaErrorText::*field) {
   if (!text) return CUDA_ERROR_INVALID_VALUE;
   const auto *found = errorText(status);
   if (!found || !(found->*field)) return CUDA_ERROR_INVALID_VALUE;
@@ -9469,9 +9444,9 @@ CUresult cuEventSynchronize(CUevent event) {
   return ticket ? queueStatus(commands().wait(*ticket)) : CUDA_ERROR_INVALID_HANDLE;
 }
 
-CUresult cuGetErrorString(CUresult status, const char **message) { return describeError(status, message, &ErrorText::driverMessage); }
+CUresult cuGetErrorString(CUresult status, const char **message) { return describeError(status, message, &CudaErrorText::driverMessage); }
 
-CUresult cuGetErrorName(CUresult status, const char **name) { return describeError(status, name, &ErrorText::driverName); }
+CUresult cuGetErrorName(CUresult status, const char **name) { return describeError(status, name, &CudaErrorText::driverName); }
 
 CUresult cuGetExportTable(const void **table, const CUuuid *id) {
   if (!table || !id) return CUDA_ERROR_INVALID_VALUE;
