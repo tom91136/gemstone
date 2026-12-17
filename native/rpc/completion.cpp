@@ -242,32 +242,21 @@ bool collectCompletion(Client &client, CompletionId completion, CompletionResult
     else error = statistics.error().detail;
   }
   if (succeeded) succeeded = completionDirtyRanges(client, completion, result.dirtyRanges, error);
-  {
-    auto prints = client.call(CompletionPrints{completion});
-    if (prints) {
-      const auto &text = prints.value().value;
-      if (!text.empty()) {
-        std::fwrite(text.data(), 1, text.size(), stdout);
-        std::fflush(stdout);
-      }
-    } else if (succeeded) {
+  const auto drainPrints = [&](auto request, std::FILE *stream) {
+    auto prints = client.call(request);
+    if (!prints) {
+      if (!succeeded) return;
       succeeded = false;
       error = prints.error().detail;
+      return;
     }
-  }
-  {
-    auto prints = client.call(CompletionErrorPrints{completion});
-    if (prints) {
-      const auto &text = prints.value().value;
-      if (!text.empty()) {
-        std::fwrite(text.data(), 1, text.size(), stderr);
-        std::fflush(stderr);
-      }
-    } else if (succeeded) {
-      succeeded = false;
-      error = prints.error().detail;
-    }
-  }
+    const auto &text = prints.value().value;
+    if (text.empty()) return;
+    std::fwrite(text.data(), 1, text.size(), stream);
+    std::fflush(stream);
+  };
+  drainPrints(CompletionPrints{completion}, stdout);
+  drainPrints(CompletionErrorPrints{completion}, stderr);
 
   const auto released = client.call(ReleaseCompletion{completion});
   if (!released && error.empty()) error = released.error().detail;
