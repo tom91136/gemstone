@@ -401,16 +401,6 @@ object SPIRVRules {
   )
 
   object Rule {
-    def apply(
-        opcode: String,
-        operand: String,
-        predicate: Predicate,
-        citation: Citation,
-        detail: String = "",
-        environments: Vector[String] = Vector.empty,
-        name: String = ""
-    ): Rule = new Rule(opcode, operand, predicate, citation, detail, environments, name)
-
     def apply(opcode: String, operand: String, predicate: Predicate, reference: String): Rule =
       new Rule(opcode, operand, predicate, Citation.Reference(reference))
 
@@ -430,6 +420,15 @@ object SPIRVRules {
   )
 
   private def all(predicates: Predicate*): Predicate = Predicate.All(predicates.toVector)
+
+  def image(
+      throughSampledImage: Boolean,
+      dims: Vector[String] = Vector.empty,
+      sampled: Vector[Long] = Vector.empty,
+      ms: Vector[Long] = Vector.empty,
+      arrayed: Vector[Long] = Vector.empty,
+      pointer: Boolean = false
+  ): Predicate = Predicate.Image(throughSampledImage, dims, sampled, ms, arrayed, pointer)
 
   private val shaderCapability = Predicate.HasCapability("Shader")
 
