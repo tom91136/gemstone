@@ -64,8 +64,3 @@ function(conformance_interpreter_environment_key package output)
   string(SUBSTRING "${digest}" 0 16 digest)
   set(${output} "${digest}" PARENT_SCOPE)
 endfunction()
-
-function(conformance_interpreter_environment_directory package output)
-  conformance_interpreter_environment_key("${package}" key)
-  set(${output} "${CONFORMANCE_INTERPRETER_DIRECTORY}/${package}-${key}" PARENT_SCOPE)
-endfunction()
