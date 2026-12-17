@@ -50,12 +50,11 @@ object SPIRVSubgroupStepBenchmark {
       ).fold(error => throw IllegalArgumentException(error), identity)
     }
     val sample = Using.resource(WorkerPool(options.workers, minGroups = 1L, minWorkItems = 1L)) { workgroups =>
-      val program =
-        ISA.encode(module(options.exchanges, options.fixed, options.lanes)).left.map(error =>
-          Fault.InvalidRequest(error.message)
-        )
-          .flatMap(SPIRVBackend(Validation.Environment.OpenCLCompute, workgroups = workgroups).load(_))
-          .fold(error => throw IllegalArgumentException(error.message), identity)
+      val program = BenchmarkPrograms.program(
+        module(options.exchanges, options.fixed, options.lanes),
+        Validation.Environment.OpenCLCompute,
+        workgroups
+      )
       val measurement = Measurement {
         tasks.foreach(task =>
           Measurement.succeeded(program.execute(task, TaskContext(memory, launch(), _ => Right(()))))
@@ -112,7 +111,7 @@ object SPIRVSubgroupStepBenchmark {
                     |OpStore %out_slot %final
                     |OpReturn
                     |OpFunctionEnd""".stripMargin
-    asm.Parser.parse(source).fold(error => throw IllegalArgumentException(error.toString), identity)
+    BenchmarkPrograms.assembly(source)
   }
 
   private def prelude(fixed: Boolean): String =

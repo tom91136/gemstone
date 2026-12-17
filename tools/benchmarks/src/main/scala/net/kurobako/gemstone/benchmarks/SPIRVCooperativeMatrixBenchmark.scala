@@ -40,11 +40,8 @@ object SPIRVCooperativeMatrixBenchmark {
         KernelTask.Argument.Memory(output, 0L)
       )
     ).fold(error => throw IllegalArgumentException(error), identity)
-    val program =
-      ISA.encode(module(options.products)).left.map(error => Fault.InvalidRequest(error.message))
-        .flatMap(SPIRVBackend(Validation.Environment.OpenCLCompute).load(_))
-        .fold(error => throw IllegalArgumentException(error.message), identity)
-    val sample = Measurement.repeatSucceeding(options.iterations)(
+    val program = BenchmarkPrograms.program(module(options.products), Validation.Environment.OpenCLCompute)
+    val sample  = Measurement.repeatSucceeding(options.iterations)(
       program.execute(task, TaskContext(memory, launch(), _ => Right(())))
     )
     val expected = java.lang.Float.floatToRawIntBits(16f * options.products.raw.toFloat)
@@ -100,6 +97,6 @@ object SPIRVCooperativeMatrixBenchmark {
                     |OpReturn
                     |OpFunctionEnd
                     |""".stripMargin
-    asm.Parser.parse(source).fold(error => throw IllegalArgumentException(error.toString), identity)
+    BenchmarkPrograms.assembly(source)
   }
 }

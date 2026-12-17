@@ -45,10 +45,11 @@ object SPIRVUndefinedBenchmark {
       ).fold(error => throw IllegalArgumentException(error), identity)
     }
     val sample = Using.resource(WorkerPool(options.workers, minGroups = 1L, minWorkItems = 1L)) { workgroups =>
-      val program =
-        ISA.encode(module(options.instructions, options.mode)).left.map(error => Fault.InvalidRequest(error.message))
-          .flatMap(SPIRVBackend(Validation.Environment.OpenCLCompute, workgroups = workgroups).load(_))
-          .fold(error => throw IllegalArgumentException(error.message), identity)
+      val program = BenchmarkPrograms.program(
+        module(options.instructions, options.mode),
+        Validation.Environment.OpenCLCompute,
+        workgroups
+      )
       val measurement = Measurement {
         tasks.foreach(task =>
           Measurement.succeeded(program.execute(task, TaskContext(memory, launch(), _ => Right(()))))
@@ -120,6 +121,6 @@ object SPIRVUndefinedBenchmark {
                     |OpStore %pointer %r${instructions.raw}
                     |OpReturn
                     |OpFunctionEnd""".stripMargin
-    asm.Parser.parse(source).fold(error => throw IllegalArgumentException(error.toString), identity)
+    BenchmarkPrograms.assembly(source)
   }
 }

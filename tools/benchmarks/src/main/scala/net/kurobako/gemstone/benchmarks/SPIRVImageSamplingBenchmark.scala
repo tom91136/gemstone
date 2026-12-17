@@ -65,10 +65,7 @@ object SPIRVImageSamplingBenchmark {
         KernelTask.Argument.Memory(output, 0L)
       )
     ).fold(error => throw IllegalArgumentException(error), identity)
-    val program =
-      ISA.encode(module(options.rounds)).left.map(error => Fault.InvalidRequest(error.message))
-        .flatMap(SPIRVBackend(Validation.Environment.VulkanGraphics).load(_))
-        .fold(error => throw IllegalArgumentException(error.message), identity)
+    val program  = BenchmarkPrograms.program(module(options.rounds), Validation.Environment.VulkanGraphics)
     val expected = Seq(2.75f, 1f, .25f, 3f).map(_ * options.rounds.raw)
     launch => {
       val sample = Measurement.repeatSucceeding(options.iterations)(
@@ -202,6 +199,6 @@ object SPIRVImageSamplingBenchmark {
                     |OpReturn
                     |OpFunctionEnd
                     |""".stripMargin
-    asm.Parser.parse(source).fold(error => throw IllegalArgumentException(error.toString), identity)
+    BenchmarkPrograms.assembly(source)
   }
 }
