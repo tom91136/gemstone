@@ -54,10 +54,10 @@ private[isa] object StaticTiming {
     case Instruction.AtomicCompareExchangeWide(space = space) => atomicSpace(space)
     case _: (Instruction.SharedLockLoad | Instruction.SharedStoreUnlock | Instruction.MBarrierLoad |
           Instruction.AsyncSharedStore | Instruction.AsyncSharedReduce | Instruction.AsyncBulkFill |
-          Instruction.AsyncBulkReduce) =>
+          Instruction.AsyncBulkReduce | Instruction.AsyncCopy | Instruction.AsyncBulkCopy |
+          Instruction.AsyncBulkStore) =>
       Some(Space.Shared)
-    case _: (Instruction.AsyncCopy | Instruction.AsyncBulkCopy | Instruction.AsyncBulkStore) => Some(Space.Shared)
-    case _                                                                                   => None
+    case _ => None
   }
 
   private def accessSpace(access: MemoryAccess): Option[Space] = access match {
