@@ -158,6 +158,7 @@ void fillFeatures(VkPhysicalDeviceFeatures *features) {
   features->shaderFloat64 = VK_TRUE;
   features->shaderInt64 = VK_TRUE;
   features->shaderInt16 = VK_TRUE;
+  features->shaderResourceResidency = VK_TRUE;
   features->sparseBinding = VK_TRUE;
   features->sparseResidencyImage2D = VK_TRUE;
   features->sparseResidencyImage3D = VK_TRUE;

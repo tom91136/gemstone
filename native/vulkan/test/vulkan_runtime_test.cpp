@@ -5519,6 +5519,12 @@ TEST_CASE("Vulkan sparse features report a sparse address space") {
   REQUIRE(properties.limits.sparseAddressSpaceSize >= (1ull << 31));
 }
 
+TEST_CASE("Vulkan sparse shader intrinsics features are advertised") {
+  VkPhysicalDeviceFeatures features{};
+  vkGetPhysicalDeviceFeatures(VK_NULL_HANDLE, &features);
+  REQUIRE(features.shaderResourceResidency == VK_TRUE);
+}
+
 TEST_CASE("Vulkan sparse binds wait on and signal their semaphores") {
   TestDevice const runtime;
   VkSemaphoreCreateInfo create{};
