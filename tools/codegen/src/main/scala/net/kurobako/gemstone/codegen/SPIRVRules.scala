@@ -71,6 +71,8 @@ object SPIRVRules {
     case Constant
     case Scope
     case ArrayOf(classes: Vector[TypeClass], components: Long, count: Long, widths: Vector[Long])
+    case Declares(opcodes: Vector[String])
+    case AnyOf(checks: Vector[TypeCheck])
   }
 
   enum Predicate derives CanEqual {
@@ -113,6 +115,7 @@ object SPIRVRules {
     case SameShapeAsResult
     case Shape(classes: Vector[TypeClass], components: Vector[Long], widths: Vector[Long], signedness: Long)
     case ArrayOf(classes: Vector[TypeClass], widths: Vector[Long])
+    case CooperativeMatrixArrayLength(matrix: TypeRef, extracting: Boolean)
     case TypeShape(
         reference: TypeRef,
         classes: Vector[TypeClass],
@@ -148,6 +151,7 @@ object SPIRVRules {
     case MaskImplies(bit: String, required: String)
     case MaskImpliesNot(bit: Long, excluded: Long)
     case MaskExcludes(bit: String)
+    case MaskRequires(bit: Long, reference: TypeRef, checks: Vector[TypeCheck])
     case MaskedPointerStorageClass(pointer: String, bit: String, classes: Vector[String])
     case DecorationIs(values: Vector[String])
     case Not(predicate: Predicate)
@@ -166,6 +170,7 @@ object SPIRVRules {
     case BlockPointerArrayStride
     case BlockNotNested
     case Constituents(aspect: ConstituentAspect)
+    case ContinuedConstituents
     case IdClassOf(classes: Vector[IdClass])
     case ConstantInteger
     case ConstantValueIn(values: Vector[Long])
@@ -173,7 +178,9 @@ object SPIRVRules {
     case OperandOneOf(operand: Int, values: Vector[Long])
     case MaskAtMostOne(kind: String, bits: Vector[String])
     case PairDeclares(opcodes: Vector[String])
-    case ArgumentMatchesFunction(function: Int, argumentsFrom: Int)
+    case PairTypeMatchesResult(pairsFrom: Int)
+    case SparseResidentCode
+    case ArgumentMatchesFunction(function: Int, argumentsFrom: Int, parametersFrom: Int)
   }
 
   enum Document derives CanEqual {
@@ -497,7 +504,8 @@ object SPIRVRules {
         "Requires NonPrivatePointer to also be set."
       )
     )
-  ) ++ SPIRVRulesL4Layout.kinds ++ SPIRVRulesL2Image.kinds ++ SPIRVRulesExtTensorARM.kinds
+  ) ++ SPIRVRulesL4Layout.kinds ++ SPIRVRulesL2Image.kinds ++ SPIRVRulesExtTensorARM.kinds ++
+    SPIRVRulesExtMemoryAliasing.kinds
 
   private val typeSource      = "SPIRV-Tools validate_type.cpp"
   private val imageSource     = "SPIRV-Tools validate_image.cpp ValidateTypeImage"

@@ -17,6 +17,12 @@ object SPIRVRulesExtFunctionPointers {
         "Function",
         Predicate.Declares(Vector("OpFunction")),
         "the OpFunction to call"
+      ),
+      rule(
+        "OpFunctionPointerCallINTEL",
+        "Operand 1",
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3, parametersFrom = 0),
+        "Argument N is the object to copy to parameter N."
       )
     )
   )

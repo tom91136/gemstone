@@ -370,6 +370,24 @@ object RuleTable {
       )),
       Environments.All,
       "SPV_ARM_tensors rev 2, section Tensor Operands: \"Requires NonPrivateElementARM to also be set.\""
+    ),
+    Rule(
+      "MemoryAccess.AliasScope",
+      Rule.Target.Kind(OperandKind.MemoryAccess),
+      Predicate.All(Vec(
+        Predicate.MaskParameter(
+          MemoryAccess.AliasScopeINTELMask,
+          0,
+          Vec(TypeCheck.Declares(Vec("OpAliasScopeListDeclINTEL")))
+        ),
+        Predicate.MaskParameter(
+          MemoryAccess.NoAliasINTELMask,
+          0,
+          Vec(TypeCheck.Declares(Vec("OpAliasScopeListDeclINTEL")))
+        )
+      )),
+      Environments.All,
+      "SPV_INTEL_memory_access_aliasing rev 3: \"The Result is used by AliasScopeINTEL and NoAliasINTEL decorations and AliasScopeINTEL and NoAliasINTEL memory operands.\""
     )
   )
 
@@ -5921,7 +5939,7 @@ object RuleTable {
     Rule(
       "OpFunctionCall.Argument.Type",
       Rule.Target.Operand("OpFunctionCall", 3, "Argument 0, Argument 1, ...", OperandQuantifier.Repeated),
-      Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3),
+      Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3, parametersFrom = 0),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.9, OpFunctionCall: \"Argument N is the object to copy to parameter N of Function.\""
     )
@@ -7019,6 +7037,13 @@ object RuleTable {
       Predicate.TypeOf(Vec(TypeClass.Bool)),
       Environments.All,
       "SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: \"Result Type must be a Boolean type scalar.\""
+    ),
+    Rule(
+      "OpImageSparseTexelsResident.ResidentCode",
+      Rule.Target.Operand("OpImageSparseTexelsResident", 2, "Resident Code", OperandQuantifier.One),
+      Predicate.SparseResidentCode,
+      Environments.All,
+      "SPIR-V 1.6 rev 8, OpImageSparseTexelsResident: \"Resident Code is a value from an OpImageSparse\""
     ),
     Rule(
       "OpImageSparseRead.IdResultType.Struct",
@@ -8436,7 +8461,7 @@ object RuleTable {
           Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
           Predicate.TypeShape(TypeRef.OperandPointee(9), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
         )),
-        Predicate.ArgumentMatchesFunction(function = 8, argumentsFrom = 9)
+        Predicate.ArgumentMatchesFunction(function = 8, argumentsFrom = 9, parametersFrom = 0)
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpEnqueueKernel: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
@@ -8449,7 +8474,7 @@ object RuleTable {
           Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
           Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
         )),
-        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4)
+        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4, parametersFrom = 0)
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeSubGroupCount: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
@@ -8462,7 +8487,7 @@ object RuleTable {
           Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
           Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
         )),
-        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4)
+        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4, parametersFrom = 0)
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelNDrangeMaxSubGroupSize: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
@@ -8475,7 +8500,7 @@ object RuleTable {
           Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
           Predicate.TypeShape(TypeRef.OperandPointee(3), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
         )),
-        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3)
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3, parametersFrom = 0)
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelWorkGroupSize: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
@@ -8488,7 +8513,7 @@ object RuleTable {
           Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
           Predicate.TypeShape(TypeRef.OperandPointee(3), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
         )),
-        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3)
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3, parametersFrom = 0)
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelPreferredWorkGroupSizeMultiple: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
@@ -8588,7 +8613,7 @@ object RuleTable {
           Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
           Predicate.TypeShape(TypeRef.OperandPointee(4), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
         )),
-        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4)
+        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4, parametersFrom = 0)
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelLocalSizeForSubgroupCount: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
@@ -8601,7 +8626,7 @@ object RuleTable {
           Predicate.Pointer(Vec.empty, Vec(TypeClass.Integer)),
           Predicate.TypeShape(TypeRef.OperandPointee(3), Vec(TypeClass.Integer), Vec(1L), Vec(8L), -1L)
         )),
-        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3)
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3, parametersFrom = 0)
       )),
       Environments.All,
       "SPIR-V 1.6 rev 8, section 3.3.22 Device-Side Enqueue Instructions, OpGetKernelMaxNumSubgroups: \"Param is the first parameter of the function specified by Invoke and must be a pointer to an 8-bit integer type scalar.\""
@@ -10130,6 +10155,27 @@ object RuleTable {
       "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixLoadTensorNV: \"If the operands include DecodeFunc, then Pointer must point to PhysicalStorageBuffer or StorageBuffer storage class.\""
     ),
     Rule(
+      "OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands.TensorView",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 6, "Tensor Addressing Operands", OperandQuantifier.One),
+      Predicate.MaskParameter(
+        TensorAddressingOperands.TensorView,
+        0,
+        Vec(TypeCheck.AnyOf(Vec(
+          TypeCheck.Declares(Vec("OpTypeTensorViewNV")),
+          TypeCheck.TypeOf(Vec(TypeClass.Opaque("OpTypeTensorViewNV")))
+        )))
+      ),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2: \"The <id> of a tensor view is specified in a subsequent operand.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands.DecodeFunc",
+      Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 6, "Tensor Addressing Operands", OperandQuantifier.One),
+      Predicate.MaskParameter(TensorAddressingOperands.DecodeFunc, 0, Vec(TypeCheck.Declares(Vec("OpFunction")))),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2: \"The <id> of a function is specified in a subsequent operand.\""
+    ),
+    Rule(
       "OpCooperativeMatrixStoreTensorNV.Pointer",
       Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 0, "Pointer", OperandQuantifier.One),
       Predicate.ValueOf(Vec(TypeClass.Pointer)),
@@ -10142,7 +10188,10 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2, section 3.49.8 Memory Instructions, OpCooperativeMatrixStoreTensorNV: \"Its type must be an OpTypeCooperativeMatrixKHR.\""
-    ),
+    )
+  )
+
+  private def extCooperativeMatrix2_1: Vec[Rule] = Vec(
     Rule(
       "OpCooperativeMatrixStoreTensorNV.TensorLayout",
       Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 2, "TensorLayout", OperandQuantifier.One),
@@ -10156,16 +10205,27 @@ object RuleTable {
       Predicate.MaskExcludes(MemoryAccess.MakePointerVisible),
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2, section 3.26 Memory Operands: \"Not valid with OpStore or OpCooperativeMatrixStoreKHR or OpCooperativeMatrixStoreTensorNV\""
-    )
-  )
-
-  private def extCooperativeMatrix2_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpCooperativeMatrixStoreTensorNV.TensorAddressingOperands",
       Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 4, "Tensor Addressing Operands", OperandQuantifier.One),
       Predicate.MaskExcludes(TensorAddressingOperands.DecodeFunc),
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2: \"DecodeFunc is not allowed with OpCooperativeMatrixStoreTensorNV.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixStoreTensorNV.TensorAddressingOperands.TensorView",
+      Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 4, "Tensor Addressing Operands", OperandQuantifier.One),
+      Predicate.MaskParameter(
+        TensorAddressingOperands.TensorView,
+        0,
+        Vec(TypeCheck.AnyOf(Vec(
+          TypeCheck.Declares(Vec("OpTypeTensorViewNV")),
+          TypeCheck.TypeOf(Vec(TypeClass.Opaque("OpTypeTensorViewNV")))
+        )))
+      ),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2: \"The <id> of a tensor view is specified in a subsequent operand.\""
     ),
     Rule(
       "OpCooperativeMatrixPerElementOpNV.IdResultType",
@@ -10180,6 +10240,13 @@ object RuleTable {
       Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2, section 3.49.9 Function Instructions, OpCooperativeMatrixPerElementOpNV: \"The type of Matrix must be an OpTypeCooperativeMatrixKHR.\""
+    ),
+    Rule(
+      "OpCooperativeMatrixPerElementOpNV.Operands",
+      Rule.Target.Operand("OpCooperativeMatrixPerElementOpNV", 4, "Operands", OperandQuantifier.Repeated),
+      Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4, parametersFrom = 3),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2, section 3.49.9 Function Instructions, OpCooperativeMatrixPerElementOpNV: \"any optional operands are passed in order as the remaining parameters.\""
     ),
     Rule(
       "OpCooperativeMatrixPerElementOpNV.Func",
@@ -10519,6 +10586,44 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorReduceSumAccumulateNV: \"must be a 32 bit integer.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulAddNV.CooperativeMatrixOperands",
+      Rule.Target.Operand(
+        "OpCooperativeVectorMatrixMulAddNV",
+        15,
+        "CooperativeMatrixOperands",
+        OperandQuantifier.Optional
+      ),
+      Predicate.All(Vec(
+        Predicate.MaskRequires(
+          2L,
+          TypeRef.Operand(2),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(8L, TypeRef.Result, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty)))
+      )),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"If Input is an integer type, then its components are treated as signed if the MatrixBSignedComponents Cooperative Matrix Operand is present and are treated as unsigned otherwise.\""
+    ),
+    Rule(
+      "OpCooperativeVectorMatrixMulNV.CooperativeMatrixOperands",
+      Rule.Target.Operand(
+        "OpCooperativeVectorMatrixMulNV",
+        12,
+        "CooperativeMatrixOperands",
+        OperandQuantifier.Optional
+      ),
+      Predicate.All(Vec(
+        Predicate.MaskRequires(
+          2L,
+          TypeRef.Operand(2),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(8L, TypeRef.Result, Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty)))
+      )),
+      Environments.All,
+      "SPV_NV_cooperative_vector rev 2, section Modifications to the SPIR-V Specification, Version 1.6, OpCooperativeVectorMatrixMulAddNV: \"If Input is an integer type, then its components are treated as signed if the MatrixBSignedComponents Cooperative Matrix Operand is present and are treated as unsigned otherwise.\""
     )
   )
 
@@ -11220,6 +11325,79 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer, TypeClass.Floating), Vec.empty, Vec.empty, -1L),
       Environments.All,
       "SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1: \"It must be a scalar or vector of floating-point or integer type.\""
+    ),
+    Rule(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixMultiplyAccumulateOperands",
+      Rule.Target.Operand(
+        "OpSubgroupMatrixMultiplyAccumulateINTEL",
+        6,
+        "MatrixMultiplyAccumulateOperands",
+        OperandQuantifier.Optional
+      ),
+      Predicate.All(Vec(
+        Predicate.MaskRequires(
+          1L,
+          TypeRef.Operand(3),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          2L,
+          TypeRef.Operand(4),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          16L,
+          TypeRef.Operand(3),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          32L,
+          TypeRef.Operand(4),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          64L,
+          TypeRef.Operand(3),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          128L,
+          TypeRef.Operand(4),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          256L,
+          TypeRef.Operand(3),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
+        ),
+        Predicate.MaskRequires(
+          512L,
+          TypeRef.Operand(4),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Floating), Vec.empty, Vec(32L)))
+        ),
+        Predicate.MaskRequires(
+          1024L,
+          TypeRef.Operand(3),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          2048L,
+          TypeRef.Operand(4),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          4096L,
+          TypeRef.Operand(3),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        ),
+        Predicate.MaskRequires(
+          8192L,
+          TypeRef.Operand(4),
+          Vec(TypeCheck.Shape(Vec(TypeClass.Integer), Vec.empty, Vec.empty))
+        )
+      )),
+      Environments.All,
+      "SPV_INTEL_subgroup_matrix_multiply_accumulate rev 1: \"Matrix Multiply Accumulate Operands is an optional literal that specifies additional information about the matrix operands, such as ways to reinterpret the bits passed as the matrix operands.\""
     )
   )
 
@@ -11271,6 +11449,13 @@ object RuleTable {
       Predicate.IdClassOf(Vec(IdClass.SpecConstant, IdClass.Constant, IdClass.Undef)),
       Environments.All,
       "SPV_INTEL_long_composites rev 1: \"Constituents follow the same rules as defined for Constituents of OpSpecConstantComposite instruction and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix.\""
+    ),
+    Rule(
+      "OpCompositeConstructContinuedINTEL.Constituents",
+      Rule.Target.Operand("OpCompositeConstructContinuedINTEL", 0, "Constituents", OperandQuantifier.Repeated),
+      Predicate.ContinuedConstituents,
+      Environments.All,
+      "SPV_INTEL_long_composites rev 1: \"Constituents follow the same rules as defined for Constituents of OpCompositeConstruct instruction and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix.\""
     )
   )
 
@@ -11781,6 +11966,13 @@ object RuleTable {
       Predicate.Declares(Vec("OpFunction")),
       Environments.All,
       "SPV_INTEL_function_pointers rev 12: \"the OpFunction to call\""
+    ),
+    Rule(
+      "OpFunctionPointerCallINTEL.Operand1",
+      Rule.Target.Operand("OpFunctionPointerCallINTEL", 2, "Operand 1", OperandQuantifier.Repeated),
+      Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3, parametersFrom = 0),
+      Environments.All,
+      "SPV_INTEL_function_pointers rev 12: \"Argument N is the object to copy to parameter N.\""
     )
   )
 
@@ -11831,6 +12023,18 @@ object RuleTable {
       )),
       Environments.All,
       "SPV_INTEL_function_variants: \"The rest of the operands matches OpEntryPoint.\""
+    ),
+    Rule(
+      "OpConditionalCopyObjectINTEL.Condition0,Operand0,+Condition1,Operand1,+...",
+      Rule.Target.Operand(
+        "OpConditionalCopyObjectINTEL",
+        2,
+        "Condition 0, Operand 0, +\nCondition 1, Operand 1, +\n...",
+        OperandQuantifier.Repeated
+      ),
+      Predicate.PairTypeMatchesResult(2),
+      Environments.All,
+      "SPV_INTEL_function_variants: \"The types of all Operand X operands must match the Result Type.\""
     )
   )
 
@@ -11893,6 +12097,27 @@ object RuleTable {
       Predicate.ArrayOf(Vec(TypeClass.Integer, TypeClass.FloatingWithoutEncoding), Vec(16L, 32L)),
       Environments.All,
       "SPV_QCOM_cooperative_matrix_conversion rev 1: \"Source Array must be a one-dimensional array whose element type is either a 32-bit OpTypeInt (unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit).\""
+    ),
+    Rule(
+      "OpCompositeConstructCoopMatQCOM.SourceArray",
+      Rule.Target.Operand("OpCompositeConstructCoopMatQCOM", 2, "Source Array", OperandQuantifier.One),
+      Predicate.CooperativeMatrixArrayLength(TypeRef.Result, false),
+      Environments.All,
+      "SPV_QCOM_cooperative_matrix_conversion rev 1: \"The Source Array's Length must be 8 if its Element Type is unsigned 32-bit OpTypeInt and must match the Result Type's Columns otherwise.\""
+    ),
+    Rule(
+      "OpCompositeExtractCoopMatQCOM.SourceCooperativeMatrix",
+      Rule.Target.Operand("OpCompositeExtractCoopMatQCOM", 2, "Source Cooperative Matrix", OperandQuantifier.One),
+      Predicate.ValueOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+      Environments.All,
+      "SPV_QCOM_cooperative_matrix_conversion rev 1: \"Source CoopMat is a cooperative matrix from which arrays for invocations in a subgroup are extracted.\""
+    ),
+    Rule(
+      "OpCompositeExtractCoopMatQCOM.IdResultType",
+      Rule.Target.Operand("OpCompositeExtractCoopMatQCOM", 0, "IdResultType", OperandQuantifier.One),
+      Predicate.CooperativeMatrixArrayLength(TypeRef.Operand(2), true),
+      Environments.All,
+      "SPV_QCOM_cooperative_matrix_conversion rev 1: \"Either Result Type's Element Type must be the same as _Source CoopMat_s Component Type and its Length must be _Source CoopMat_s Columns, or the Element Type must be unsigned 32-bit OpTypeInt and the Length must be 8.\""
     )
   )
 

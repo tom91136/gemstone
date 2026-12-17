@@ -89,6 +89,8 @@ enum TypeCheck derives CanEqual {
   case Constant
   case Scope
   case ArrayOf(classes: Vec[TypeClass], components: Long, count: Long, widths: Vec[Long])
+  case Declares(opcodes: Vec[String])
+  case AnyOf(checks: Vec[TypeCheck])
 
   def describe: String = this match {
     case TypeOf(classes)                    => s"a ${classes.map(_.valueDescription).mkString(" or ")} value"
@@ -105,6 +107,8 @@ enum TypeCheck derives CanEqual {
     case ArrayOf(classes, components, count, widths) =>
       s"an array of $count vectors of $components ${classes.map(_.valueDescription).mkString(" or ")} components" +
         (if (widths.isEmpty) "" else s" of ${widths.mkString(" or ")} bits")
+    case Declares(opcodes) => s"an id declared by ${opcodes.mkString(" or ")}"
+    case AnyOf(checks)     => checks.map(_.describe).mkString(" or ")
   }
 }
 
@@ -147,6 +151,7 @@ enum Predicate derives CanEqual {
   case SameShapeAsResult
   case Shape(classes: Vec[TypeClass], components: Vec[Long], widths: Vec[Long], signedness: Long)
   case ArrayOf(classes: Vec[TypeClass], widths: Vec[Long])
+  case CooperativeMatrixArrayLength(matrix: TypeRef, extracting: Boolean)
   case TypeShape(
       reference: TypeRef,
       classes: Vec[TypeClass],
@@ -182,6 +187,7 @@ enum Predicate derives CanEqual {
   case MaskImplies(bit: Long, required: Long)
   case MaskImpliesNot(bit: Long, excluded: Long)
   case MaskExcludes(bit: Long)
+  case MaskRequires(bit: Long, reference: TypeRef, checks: Vec[TypeCheck])
   case MaskedPointerStorageClass(pointer: Int, bit: Long, classes: Vec[Long])
   case DecorationIs(values: Vec[Long])
   case Not(predicate: Predicate)
@@ -200,6 +206,7 @@ enum Predicate derives CanEqual {
   case BlockPointerArrayStride
   case BlockNotNested
   case Constituents(aspect: ConstituentAspect)
+  case ContinuedConstituents
   case IdClassOf(classes: Vec[IdClass])
   case ConstantInteger
   case ConstantValueIn(values: Vec[Long])
@@ -207,7 +214,9 @@ enum Predicate derives CanEqual {
   case OperandOneOf(operand: Int, values: Vec[Long])
   case MaskAtMostOne(bits: Vec[Long])
   case PairDeclares(opcodes: Vec[String])
-  case ArgumentMatchesFunction(function: Int, argumentsFrom: Int)
+  case PairTypeMatchesResult(pairsFrom: Int)
+  case SparseResidentCode
+  case ArgumentMatchesFunction(function: Int, argumentsFrom: Int, parametersFrom: Int)
 
   def describe: String = this match {
     case IsType            => "a type"
@@ -262,6 +271,8 @@ enum Predicate derives CanEqual {
       val element = classes.map(_.valueDescription).mkString(" or ")
       val width   = if (widths.isEmpty) "" else s" ${widths.mkString(" or ")}-bit"
       s"a one-dimensional array of$width $element"
+    case CooperativeMatrixArrayLength(matrix, extracting) =>
+      s"a length matching the ${if (extracting) "source" else "result"} cooperative matrix dimensions of ${matrix.description}"
     case Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
       val base        = if (sampledImage) "an OpTypeSampledImage of an OpTypeImage" else "an OpTypeImage"
       val dimText     = if (dims.isEmpty) "" else s" with Dim ${dims.mkString(" or ")}"
@@ -294,17 +305,19 @@ enum Predicate derives CanEqual {
     case ComponentOfImage(valueIndex, imageIndex) =>
       val value = if (valueIndex < 0) "Result Type" else s"operand $valueIndex"
       s"a type whose component type is the Sampled Type of operand $imageIndex, for $value"
-    case IsConstant                               => "a constant"
-    case Concrete                                 => "a concrete type"
-    case IsEntryPoint                             => "an entry point of an OpEntryPoint"
-    case MemoryModelIs(values)                    => s"memory model ${values.mkString(" or ")}"
-    case ScopeIs(values)                          => s"scope ${values.mkString(" or ")}"
-    case MemorySemanticsAtMostOne(_)              => "at most one memory order bit"
-    case MemorySemanticsExcludes(_)               => "no excluded memory semantics bit"
-    case MemorySemanticsHasAny(_)                 => "one of the memory semantics bits"
-    case MaskImplies(bit, required)               => s"bit $required when bit $bit is set"
-    case MaskImpliesNot(bit, excluded)            => s"no bit $excluded when bit $bit is set"
-    case MaskExcludes(bit)                        => s"without bit $bit"
+    case IsConstant                           => "a constant"
+    case Concrete                             => "a concrete type"
+    case IsEntryPoint                         => "an entry point of an OpEntryPoint"
+    case MemoryModelIs(values)                => s"memory model ${values.mkString(" or ")}"
+    case ScopeIs(values)                      => s"scope ${values.mkString(" or ")}"
+    case MemorySemanticsAtMostOne(_)          => "at most one memory order bit"
+    case MemorySemanticsExcludes(_)           => "no excluded memory semantics bit"
+    case MemorySemanticsHasAny(_)             => "one of the memory semantics bits"
+    case MaskImplies(bit, required)           => s"bit $required when bit $bit is set"
+    case MaskImpliesNot(bit, excluded)        => s"no bit $excluded when bit $bit is set"
+    case MaskExcludes(bit)                    => s"without bit $bit"
+    case MaskRequires(bit, reference, checks) =>
+      s"${reference.description} to be ${checks.map(_.describe).mkString(" and ")} when mask bit $bit is set"
     case MaskedPointerStorageClass(_, _, classes) =>
       s"a pointer to storage class ${classes.mkString(" or ")}"
     case DecorationIs(values)                   => s"decoration ${values.mkString(" or ")}"
@@ -326,6 +339,7 @@ enum Predicate derives CanEqual {
     case BlockPointerArrayStride       => "a pointer to a block without an ArrayStride decoration"
     case BlockNotNested                => "a block structure type that is not nested in another block structure type"
     case Constituents(aspect)          => aspect.description
+    case ContinuedConstituents         => "constituents following the previous composite's rules"
     case IdClassOf(classes)            => s"an id of ${classes.map(_.description).mkString(" or ")}"
     case ConstantInteger               => "a constant instruction of integer scalar type"
     case ConstantValueIn(values)       => s"a constant value of ${values.mkString(" or ")}"
@@ -336,7 +350,9 @@ enum Predicate derives CanEqual {
     case PairDeclares(opcodes) =>
       if (opcodes.size == 1) s"a pair whose id is an ${opcodes.head}"
       else s"a pair whose id is one of ${opcodes.mkString(", ")}"
-    case ArgumentMatchesFunction(_, _) => "a type matching the function's parameter"
+    case PairTypeMatchesResult(_)         => "the second id of each pair to match Result Type"
+    case SparseResidentCode               => "the first member of an OpImageSparse instruction's result"
+    case ArgumentMatchesFunction(_, _, _) => "a type matching the function's parameter"
   }
 
   private def shapeDescription(

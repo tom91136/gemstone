@@ -5,7 +5,9 @@ import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.IdClass
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeCheck
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesExtCooperativeVector {
 
@@ -85,6 +87,12 @@ object SPIRVRulesExtCooperativeVector {
       instruction(opcode, "MemoryLayout", constantInt32, memoryLayoutQuote, cited),
       instruction(opcode, "Transpose", booleanScalar, transposeQuote, cited)
     )
+
+  private val integerShape = TypeCheck.Shape(Vector(TypeClass.Integer), Vector.empty[Long], Vector.empty[Long])
+
+  private val inputSignedQuote =
+    "If Input is an integer type, then its components are treated as signed if the MatrixBSignedComponents " +
+      "Cooperative Matrix Operand is present and are treated as unsigned otherwise."
 
   val families: Vector[(String, Vector[Rule])] = Vector(
     "extCooperativeVector" ->
@@ -285,7 +293,42 @@ object SPIRVRulesExtCooperativeVector {
             pointerToArray(loadStoreStorage),
             "Its type must be an OpTypePointer whose Type operand is an array type whose Element Type is a scalar or vector type. The storage class of Pointer must be Workgroup, CrossWorkgroup, StorageBuffer or PhysicalStorageBuffer."
           ),
-          instruction("OpCooperativeVectorReduceSumAccumulateNV", "Offset", int32, offsetQuote)
+          instruction("OpCooperativeVectorReduceSumAccumulateNV", "Offset", int32, offsetQuote),
+          instruction(
+            "OpCooperativeVectorMatrixMulAddNV",
+            "CooperativeMatrixOperands",
+            Predicate.All(Vector(
+              Predicate.MaskRequires(
+                0x2L,
+                TypeRef.Operand("Input"),
+                Vector(integerShape)
+              ),
+              Predicate.MaskRequires(
+                0x8L,
+                TypeRef.Result,
+                Vector(integerShape)
+              )
+            )),
+            inputSignedQuote
+          ),
+          instruction(
+            "OpCooperativeVectorMatrixMulNV",
+            "CooperativeMatrixOperands",
+            Predicate.All(Vector(
+              Predicate.MaskRequires(
+                0x2L,
+                TypeRef.Operand("Input"),
+                Vector(integerShape)
+              ),
+              Predicate.MaskRequires(
+                0x8L,
+                TypeRef.Result,
+                Vector(integerShape)
+              )
+            )),
+            inputSignedQuote,
+            "OpCooperativeVectorMatrixMulAddNV"
+          )
         ))
   )
 }

@@ -1346,6 +1346,10 @@ object GenerateSPIRVISA {
     case SPIRVRules.TypeCheck.ArrayOf(classes, components, count, widths) =>
       s"TypeCheck.ArrayOf(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
         s"${components}L, ${count}L, ${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
+    case SPIRVRules.TypeCheck.Declares(opcodes) =>
+      s"TypeCheck.Declares(${Emission.collection("Vec", opcodes.map(Emission.literal))})"
+    case SPIRVRules.TypeCheck.AnyOf(checks) =>
+      s"TypeCheck.AnyOf(${Emission.collection("Vec", checks.map(renderTypeCheck))})"
   }
 
   private case class OperandPositions(current: Int, indexOf: String => Int)
@@ -1450,6 +1454,8 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ArrayOf(classes, widths) =>
         s"Predicate.ArrayOf(${Emission.collection("Vec", classes.map(renderTypeClass))}, " +
           s"${Emission.collection("Vec", widths.map(value => s"${value}L"))})"
+      case SPIRVRules.Predicate.CooperativeMatrixArrayLength(matrix, extracting) =>
+        s"Predicate.CooperativeMatrixArrayLength(${renderTypeRef(matrix, operands)}, $extracting)"
       case SPIRVRules.Predicate.Image(sampledImage, dims, sampled, ms, arrayed, pointer) =>
         val resolved = dims.map(name =>
           enumerants.getOrElse(name, throw IllegalArgumentException(s"Dim has no enumerant $name"))
@@ -1467,7 +1473,8 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.ResultComponentsOfImage(imageIndex) =>
         s"Predicate.ResultComponentsOfImage($imageIndex)"
       case SPIRVRules.Predicate.MaskParameter(bit, parameter, checks) =>
-        s"Predicate.MaskParameter(ImageOperands.$bit, $parameter, " +
+        val mask = if (bit.contains('.')) bit else s"ImageOperands.$bit"
+        s"Predicate.MaskParameter($mask, $parameter, " +
           s"${Emission.collection("Vec", checks.map(renderTypeCheck))})"
       case SPIRVRules.Predicate.ResultMember(index, checks) =>
         s"Predicate.ResultMember($index, ${Emission.collection("Vec", checks.map(renderTypeCheck))})"
@@ -1496,7 +1503,10 @@ object GenerateSPIRVISA {
         s"Predicate.MaskImplies(${maskReference(bit)}, ${maskReference(required)})"
       case SPIRVRules.Predicate.MaskImpliesNot(bit, excluded) =>
         s"Predicate.MaskImpliesNot(${bit}L, ${excluded}L)"
-      case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(${maskReference(bit)})"
+      case SPIRVRules.Predicate.MaskExcludes(bit)                    => s"Predicate.MaskExcludes(${maskReference(bit)})"
+      case SPIRVRules.Predicate.MaskRequires(bit, reference, checks) =>
+        s"Predicate.MaskRequires(${bit}L, ${renderTypeRef(reference, operands)}, " +
+          s"${Emission.collection("Vec", checks.map(renderTypeCheck))})"
       case SPIRVRules.Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
         s"Predicate.MaskedPointerStorageClass(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(pointer))}, ${maskReference(bit)}, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
       case SPIRVRules.Predicate.DecorationIs(values) =>
@@ -1524,7 +1534,8 @@ object GenerateSPIRVISA {
       case SPIRVRules.Predicate.BlockNotNested          => "Predicate.BlockNotNested"
       case SPIRVRules.Predicate.Constituents(aspect)    =>
         s"Predicate.Constituents(ConstituentAspect.${aspectName(aspect)})"
-      case SPIRVRules.Predicate.IdClassOf(classes) =>
+      case SPIRVRules.Predicate.ContinuedConstituents => "Predicate.ContinuedConstituents"
+      case SPIRVRules.Predicate.IdClassOf(classes)    =>
         s"Predicate.IdClassOf(${Emission.collection("Vec", classes.map(name => s"IdClass.$name"))})"
       case SPIRVRules.Predicate.Concrete                => "Predicate.Concrete"
       case SPIRVRules.Predicate.ConstantInteger         => "Predicate.ConstantInteger"
@@ -1537,8 +1548,11 @@ object GenerateSPIRVISA {
         s"Predicate.MaskAtMostOne(${maskBits(kind, bits, enumerants)})"
       case SPIRVRules.Predicate.PairDeclares(opcodes) =>
         s"Predicate.PairDeclares(${Emission.collection("Vec", opcodes.map(Emission.literal))})"
-      case SPIRVRules.Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
-        s"Predicate.ArgumentMatchesFunction(function = $function, argumentsFrom = $argumentsFrom)"
+      case SPIRVRules.Predicate.PairTypeMatchesResult(pairsFrom) =>
+        s"Predicate.PairTypeMatchesResult($pairsFrom)"
+      case SPIRVRules.Predicate.SparseResidentCode => "Predicate.SparseResidentCode"
+      case SPIRVRules.Predicate.ArgumentMatchesFunction(function, argumentsFrom, parametersFrom) =>
+        s"Predicate.ArgumentMatchesFunction(function = $function, argumentsFrom = $argumentsFrom, parametersFrom = $parametersFrom)"
     }
 
   private def maskReference(name: String): String =

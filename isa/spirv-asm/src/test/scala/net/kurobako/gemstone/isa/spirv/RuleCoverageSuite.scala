@@ -787,6 +787,82 @@ class RuleCoverageSuite extends Suite {
        |%tlayoutVal = OpUndef %tlayout
        |%tviewVal = OpUndef %tview
        |""".stripMargin
+  private val qcomHead =
+    s"""$base%two = OpConstant %int 2
+       |%arr1 = OpTypeArray %float %one
+       |%arr2 = OpTypeArray %float %two
+       |%arrInt = OpTypeArray %int %one
+       |%matQA = OpTypeCooperativeMatrixKHR %float %subgroup %two %one %zero
+       |%matQB = OpTypeCooperativeMatrixKHR %float %subgroup %one %two %one
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%arr1Val = OpUndef %arr1
+       |%arr2Val = OpUndef %arr2
+       |%arrIntVal = OpUndef %arrInt
+       |%matQAVal = OpUndef %matQA
+       |""".stripMargin
+  private val cvecMaskHead =
+    s"""$cvecHead%cveci = OpTypeVectorIdEXT %int %one
+       |%cveciVal = OpUndef %cveci
+       |""".stripMargin
+  private val tensorHead =
+    s"""$base%tlayout = OpTypeTensorLayoutNV %one %zero
+       |%tview = OpTypeTensorViewNV %one %yes %zero
+       |OpDecorate %sbarr ArrayStride 4
+       |%sbarr = OpTypeArray %float %one
+       |%sbptr = OpTypePointer StorageBuffer %sbarr
+       |%matC = OpTypeCooperativeMatrixKHR %float %subgroup %one %one %zero
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%sbvar = OpVariable %sbptr StorageBuffer
+       |%tlayoutVal = OpUndef %tlayout
+       |%tviewVal = OpUndef %tview
+       |%matCVal = OpUndef %matC
+       |""".stripMargin
+  private val perElementHead =
+    s"""$coopTypes%fnPer = OpTypeFunction %void %int %int %float %float
+       |%perFunc = OpFunction %void None %fnPer
+       |%p0 = OpFunctionParameter %int
+       |%p1 = OpFunctionParameter %int
+       |%p2 = OpFunctionParameter %float
+       |%p3 = OpFunctionParameter %float
+       |%perEntry = OpLabel
+       |OpReturn
+       |OpFunctionEnd
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%matCVal = OpUndef %matC
+       |""".stripMargin
+  private val funcPtrHead =
+    s"""$base%fnInt = OpTypeFunction %void %int
+       |%codeptr = OpTypePointer CodeSectionINTEL %fnInt
+       |%callee = OpFunction %void None %fnInt
+       |%param = OpFunctionParameter %int
+       |%calleeEntry = OpLabel
+       |OpReturn
+       |OpFunctionEnd
+       |%fp = OpConstantFunctionPointerINTEL %codeptr %callee
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |""".stripMargin
+  private val continuedHead =
+    s"""$base%specArr = OpTypeArray %int %specValue
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%cc = OpCompositeConstruct %specArr %one
+       |""".stripMargin
+  private val aliasScopeHead =
+    s"""$base%aliasDomain = OpAliasDomainDeclINTEL
+       |%aliasScope = OpAliasScopeDeclINTEL %aliasDomain
+       |%scopeList = OpAliasScopeListDeclINTEL %aliasScope
+       |%main = OpFunction %void None %fn
+       |%entry = OpLabel
+       |%cptrVal = OpUndef %cptr
+       |""".stripMargin
+  private val variantCopyHead    = s"$variantHead%specFalse = OpSpecConstantFalse %bool\n"
+  private val sparseResidentHead =
+    s"$imageBase%sparseRead = OpImageSparseRead %sparseAnyStruct %imgStorageVal %v2intVal\n" +
+      "%code = OpCompositeExtract %int %sparseRead 0\n%badCode = OpCompositeExtract %int %sparseIntVal 0\n"
 
   private lazy val witnesses: Map[String, Witness] = Map(
     "OpTypeVector"   -> Witness(base, "OpTypeVector", Vector("%v", "%float", "4"), ""),
@@ -2107,7 +2183,111 @@ class RuleCoverageSuite extends Suite {
           "OpBitwiseFunctionINTEL",
           Vector("%int", "%r", "%one", "%one", "%one", "%one"),
           functionTail
-        )
+        ),
+      "OpCompositeConstructCoopMatQCOM" ->
+        Witness(qcomHead, "OpCompositeConstructCoopMatQCOM", Vector("%matQA", "%r", "%arr1Val"), functionTail),
+      "OpCompositeExtractCoopMatQCOM" ->
+        Witness(qcomHead, "OpCompositeExtractCoopMatQCOM", Vector("%arr1", "%r", "%matQAVal"), functionTail),
+      "OpCooperativeVectorMatrixMulAddNV.Mask" ->
+        Witness(
+          cvecMaskHead,
+          "OpCooperativeVectorMatrixMulAddNV",
+          Vector(
+            "%cvec",
+            "%r",
+            "%cveciVal",
+            "%one",
+            "%parrVar",
+            "%one",
+            "%one",
+            "%parrVar",
+            "%one",
+            "%one",
+            "%one",
+            "%one",
+            "%one",
+            "%yes",
+            "%one",
+            "MatrixBSignedComponentsKHR"
+          ),
+          functionTail
+        ),
+      "OpCooperativeVectorMatrixMulNV.Mask" ->
+        Witness(
+          cvecMaskHead,
+          "OpCooperativeVectorMatrixMulNV",
+          Vector(
+            "%cvec",
+            "%r",
+            "%cveciVal",
+            "%one",
+            "%parrVar",
+            "%one",
+            "%one",
+            "%one",
+            "%one",
+            "%one",
+            "%yes",
+            "%one",
+            "MatrixBSignedComponentsKHR"
+          ),
+          functionTail
+        ),
+      "OpSubgroupMatrixMultiplyAccumulateINTEL.Mask" ->
+        Witness(
+          functionHead,
+          "OpSubgroupMatrixMultiplyAccumulateINTEL",
+          Vector("%int", "%r", "%one", "%one", "%one", "%one", "MatrixASignedComponentsINTEL"),
+          functionTail
+        ),
+      "OpCooperativeMatrixLoadTensorNV.TensorView" ->
+        Witness(
+          tensorHead,
+          "OpCooperativeMatrixLoadTensorNV",
+          Vector("%matC", "%r", "%sbvar", "%matCVal", "%tlayoutVal", "None", "TensorView %tview"),
+          functionTail
+        ),
+      "OpCooperativeMatrixLoadTensorNV.DecodeFunc" ->
+        Witness(
+          tensorHead,
+          "OpCooperativeMatrixLoadTensorNV",
+          Vector("%matC", "%r", "%sbvar", "%matCVal", "%tlayoutVal", "None", "DecodeFunc %main"),
+          functionTail
+        ),
+      "OpCooperativeMatrixPerElementOpNV.Operands" ->
+        Witness(
+          perElementHead,
+          "OpCooperativeMatrixPerElementOpNV",
+          Vector("%matC", "%r", "%matCVal", "%perFunc", "%fval"),
+          functionTail
+        ),
+      "OpCooperativeMatrixStoreTensorNV.TensorView" ->
+        Witness(
+          tensorHead,
+          "OpCooperativeMatrixStoreTensorNV",
+          Vector("%sbvar", "%matCVal", "%tlayoutVal", "None", "TensorView %tview"),
+          functionTail
+        ),
+      "OpFunctionPointerCallINTEL" ->
+        Witness(funcPtrHead, "OpFunctionPointerCallINTEL", Vector("%void", "%r", "%fp", "%one"), functionTail),
+      "OpCompositeConstructContinuedINTEL" ->
+        Witness(continuedHead, "OpCompositeConstructContinuedINTEL", Vector("%one"), functionTail),
+      "OpSubgroupBlockPrefetchINTEL.Mask" ->
+        Witness(
+          aliasScopeHead,
+          "OpSubgroupBlockPrefetchINTEL",
+          Vector("%cptrVal", "%one", "AliasScopeINTELMask %scopeList"),
+          functionTail
+        ),
+      "OpConditionalCopyObjectINTEL" ->
+        Witness(
+          variantCopyHead,
+          "OpConditionalCopyObjectINTEL",
+          Vector("%int", "%r", "%specTrue", "%one", "%specFalse", "%one"),
+          functionTail
+        ),
+      "OpImageSparseTexelsResident.Resident" ->
+        Witness(sparseResidentHead, "OpImageSparseTexelsResident", Vector("%bool", "%r", "%code"), "")
     )
   }
 
@@ -3974,7 +4154,10 @@ class RuleCoverageSuite extends Suite {
     Case(
       "OpCooperativeMatrixLoadTensorNV",
       Vector(6 -> "DecodeFunc %one"),
-      Vector("OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands")
+      Vector(
+        "OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands",
+        "OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands.DecodeFunc"
+      )
     ),
     Case("OpCooperativeMatrixStoreTensorNV", Vector(0 -> "%one"), Vector("OpCooperativeMatrixStoreTensorNV.Pointer")),
     Case("OpCooperativeMatrixStoreTensorNV", Vector(1 -> "%one"), Vector("OpCooperativeMatrixStoreTensorNV.Object")),
@@ -4289,6 +4472,87 @@ class RuleCoverageSuite extends Suite {
       "OpSubgroupImageBlockWriteINTEL",
       Vector(1 -> "%fval"),
       Vector("OpSubgroupImageBlockWriteINTEL.Coordinate")
+    ),
+    Case(
+      "OpCompositeConstructCoopMatQCOM",
+      Vector(2 -> "%arr2Val"),
+      Vector("OpCompositeConstructCoopMatQCOM.SourceArray")
+    ),
+    Case(
+      "OpCompositeConstructCoopMatQCOM",
+      Vector(2 -> "%arrIntVal"),
+      Vector("OpCompositeConstructCoopMatQCOM.SourceArray")
+    ),
+    Case(
+      "OpCompositeExtractCoopMatQCOM",
+      Vector(2 -> "%one"),
+      Vector("OpCompositeExtractCoopMatQCOM.SourceCooperativeMatrix")
+    ),
+    Case("OpCompositeExtractCoopMatQCOM", Vector(0 -> "%arr2"), Vector("OpCompositeExtractCoopMatQCOM.IdResultType")),
+    Case(
+      "OpCooperativeVectorMatrixMulAddNV",
+      Vector(2 -> "%cvecVal"),
+      Vector("OpCooperativeVectorMatrixMulAddNV.CooperativeMatrixOperands"),
+      "OpCooperativeVectorMatrixMulAddNV.Mask"
+    ),
+    Case(
+      "OpCooperativeVectorMatrixMulNV",
+      Vector(2 -> "%cvecVal"),
+      Vector("OpCooperativeVectorMatrixMulNV.CooperativeMatrixOperands"),
+      "OpCooperativeVectorMatrixMulNV.Mask"
+    ),
+    Case(
+      "OpSubgroupMatrixMultiplyAccumulateINTEL",
+      Vector(3 -> "%fval"),
+      Vector("OpSubgroupMatrixMultiplyAccumulateINTEL.MatrixMultiplyAccumulateOperands"),
+      "OpSubgroupMatrixMultiplyAccumulateINTEL.Mask"
+    ),
+    Case(
+      "OpCooperativeMatrixLoadTensorNV",
+      Vector(6 -> "TensorView %one"),
+      Vector("OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands.TensorView"),
+      "OpCooperativeMatrixLoadTensorNV.TensorView"
+    ),
+    Case(
+      "OpCooperativeMatrixLoadTensorNV",
+      Vector(6 -> "DecodeFunc %one"),
+      Vector("OpCooperativeMatrixLoadTensorNV.TensorAddressingOperands.DecodeFunc"),
+      "OpCooperativeMatrixLoadTensorNV.DecodeFunc"
+    ),
+    Case(
+      "OpCooperativeMatrixPerElementOpNV",
+      Vector(4 -> "%one"),
+      Vector("OpCooperativeMatrixPerElementOpNV.Operands"),
+      "OpCooperativeMatrixPerElementOpNV.Operands"
+    ),
+    Case(
+      "OpCooperativeMatrixStoreTensorNV",
+      Vector(4 -> "TensorView %one"),
+      Vector("OpCooperativeMatrixStoreTensorNV.TensorAddressingOperands.TensorView"),
+      "OpCooperativeMatrixStoreTensorNV.TensorView"
+    ),
+    Case("OpFunctionPointerCallINTEL", Vector(3 -> "%fval"), Vector("OpFunctionPointerCallINTEL.Operand1")),
+    Case(
+      "OpCompositeConstructContinuedINTEL",
+      Vector(0 -> "%fval"),
+      Vector("OpCompositeConstructContinuedINTEL.Constituents")
+    ),
+    Case(
+      "OpSubgroupBlockPrefetchINTEL",
+      Vector(2 -> "AliasScopeINTELMask %one"),
+      Vector("MemoryAccess.AliasScope"),
+      "OpSubgroupBlockPrefetchINTEL.Mask"
+    ),
+    Case(
+      "OpConditionalCopyObjectINTEL",
+      Vector(3 -> "%fval"),
+      Vector("OpConditionalCopyObjectINTEL.Condition0,Operand0,+Condition1,Operand1,+...")
+    ),
+    Case(
+      "OpImageSparseTexelsResident",
+      Vector(2 -> "%badCode"),
+      Vector("OpImageSparseTexelsResident.ResidentCode"),
+      "OpImageSparseTexelsResident.Resident"
     )
   )
 

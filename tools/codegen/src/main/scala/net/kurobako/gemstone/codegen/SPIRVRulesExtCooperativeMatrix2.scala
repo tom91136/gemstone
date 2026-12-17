@@ -5,6 +5,7 @@ import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeAspect
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeCheck
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
@@ -18,8 +19,14 @@ object SPIRVRulesExtCooperativeMatrix2 {
   private def cite(section: String, opcode: String, quote: String): Citation =
     Citation.quoted(Document.CooperativeMatrix2, section, opcode, quote)
 
-  private def rule(opcode: String, operand: String, predicate: Predicate, citation: Citation): Rule =
-    Rule(opcode, operand, predicate, citation)
+  private def rule(
+      opcode: String,
+      operand: String,
+      predicate: Predicate,
+      citation: Citation,
+      detail: String = ""
+  ): Rule =
+    Rule(opcode, operand, predicate, citation, detail = detail)
 
   private val matrixType = TypeClass.Opaque("OpTypeCooperativeMatrixKHR")
   private val layoutType = TypeClass.Opaque("OpTypeTensorLayoutNV")
@@ -140,6 +147,41 @@ object SPIRVRulesExtCooperativeMatrix2 {
         )
       ),
       rule(
+        "OpCooperativeMatrixLoadTensorNV",
+        "Tensor Addressing Operands",
+        Predicate.MaskParameter(
+          "TensorAddressingOperands.TensorView",
+          0,
+          Vector(TypeCheck.AnyOf(Vector(
+            TypeCheck.Declares(Vector("OpTypeTensorViewNV")),
+            TypeCheck.TypeOf(Vector(TypeClass.Opaque("OpTypeTensorViewNV")))
+          )))
+        ),
+        Citation.quoted(
+          Document.CooperativeMatrix2,
+          "",
+          "",
+          "The <id> of a tensor view is specified in a subsequent operand."
+        ),
+        detail = "TensorView"
+      ),
+      rule(
+        "OpCooperativeMatrixLoadTensorNV",
+        "Tensor Addressing Operands",
+        Predicate.MaskParameter(
+          "TensorAddressingOperands.DecodeFunc",
+          0,
+          Vector(TypeCheck.Declares(Vector("OpFunction")))
+        ),
+        Citation.quoted(
+          Document.CooperativeMatrix2,
+          "",
+          "",
+          "The <id> of a function is specified in a subsequent operand."
+        ),
+        detail = "DecodeFunc"
+      ),
+      rule(
         "OpCooperativeMatrixStoreTensorNV",
         "Pointer",
         pointerValue,
@@ -184,6 +226,25 @@ object SPIRVRulesExtCooperativeMatrix2 {
         )
       ),
       rule(
+        "OpCooperativeMatrixStoreTensorNV",
+        "Tensor Addressing Operands",
+        Predicate.MaskParameter(
+          "TensorAddressingOperands.TensorView",
+          0,
+          Vector(TypeCheck.AnyOf(Vector(
+            TypeCheck.Declares(Vector("OpTypeTensorViewNV")),
+            TypeCheck.TypeOf(Vector(TypeClass.Opaque("OpTypeTensorViewNV")))
+          )))
+        ),
+        Citation.quoted(
+          Document.CooperativeMatrix2,
+          "",
+          "",
+          "The <id> of a tensor view is specified in a subsequent operand."
+        ),
+        detail = "TensorView"
+      ),
+      rule(
         "OpCooperativeMatrixPerElementOpNV",
         "IdResultType",
         Predicate.Relates(TypeRef.Result, TypeRef.Operand("Matrix"), TypeAspect.Type, true),
@@ -194,6 +255,16 @@ object SPIRVRulesExtCooperativeMatrix2 {
         "Matrix",
         Predicate.ValueOf(Vector(matrixType)),
         cite(function, "OpCooperativeMatrixPerElementOpNV", "The type of Matrix must be an OpTypeCooperativeMatrixKHR.")
+      ),
+      rule(
+        "OpCooperativeMatrixPerElementOpNV",
+        "Operands",
+        Predicate.ArgumentMatchesFunction(function = 3, argumentsFrom = 4, parametersFrom = 3),
+        cite(
+          function,
+          "OpCooperativeMatrixPerElementOpNV",
+          "any optional operands are passed in order as the remaining parameters."
+        )
       ),
       rule(
         "OpCooperativeMatrixPerElementOpNV",

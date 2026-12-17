@@ -84,7 +84,7 @@ object RuleCheck {
             val rule = rules(r)
             if (
               rule.environments.contains(environment) && covers(rule, fields(position)) &&
-              holds(rule.predicate, instruction, position, facts, fields) == Truth.False
+              holds(rule.predicate, instruction, instIndex, position, facts, fields) == Truth.False
             ) result += violation(instIndex, opcode, rule, position)
             r += 1
           }
@@ -95,7 +95,7 @@ object RuleCheck {
           val rule = ofKind(k)
           if (
             rule.environments.contains(environment) &&
-            holds(rule.predicate, instruction, position, facts, fields) == Truth.False
+            holds(rule.predicate, instruction, instIndex, position, facts, fields) == Truth.False
           ) {
             result += violation(instIndex, opcode, rule, position)
           }
@@ -112,14 +112,14 @@ object RuleCheck {
               if (rule.environments.contains(environment)) {
                 rule.target match {
                   case Rule.Target.ExtInst(_, _, index, _, _) if index < 0 =>
-                    if (holds(rule.predicate, instruction, 0, facts, fields) == Truth.False)
+                    if (holds(rule.predicate, instruction, instIndex, 0, facts, fields) == Truth.False)
                       result += violation(instIndex, opcode, rule, 0)
                   case Rule.Target.ExtInst(_, _, index, _, _) =>
                     var source = index
                     while (source < srcs.length) {
                       if (
                         coversExtInst(rule, source) &&
-                        holds(rule.predicate, instruction, 4 + source, facts, fields) == Truth.False
+                        holds(rule.predicate, instruction, instIndex, 4 + source, facts, fields) == Truth.False
                       ) result += violation(instIndex, opcode, rule, 4 + source)
                       source += 1
                     }
@@ -203,6 +203,7 @@ object RuleCheck {
   private def holds(
       predicate: Predicate,
       instruction: Instruction,
+      index: Int,
       position: Int,
       facts: ModuleFacts,
       fields: Array[Int]
@@ -263,19 +264,19 @@ object RuleCheck {
       case Predicate.EnumerantParameterKinds(kinds, nonEmpty) =>
         enumerantParameterKinds(kinds, nonEmpty, instruction.operands(position))
       case Predicate.All(predicates) =>
-        var index = 0
-        var held  = Truth.True
-        while (index < predicates.length && held != Truth.False) {
-          held = held.and(holds(predicates(index), instruction, position, facts, fields))
-          index += 1
+        var at   = 0
+        var held = Truth.True
+        while (at < predicates.length && held != Truth.False) {
+          held = held.and(holds(predicates(at), instruction, index, position, facts, fields))
+          at += 1
         }
         held
       case Predicate.AnyOf(predicates) =>
-        var index = 0
-        var held  = Truth.False
-        while (index < predicates.length && held != Truth.True) {
-          held = held.or(holds(predicates(index), instruction, position, facts, fields))
-          index += 1
+        var at   = 0
+        var held = Truth.False
+        while (at < predicates.length && held != Truth.True) {
+          held = held.or(holds(predicates(at), instruction, index, position, facts, fields))
+          at += 1
         }
         held
       case Predicate.HasCapability(capability)           => truth(facts.hasCapability(capability))
@@ -394,6 +395,8 @@ object RuleCheck {
         else shapeMatches(facts, tpe, classes, components, widths, signedness)
       case Predicate.ArrayOf(classes, widths) =>
         arrayOfHolds(classes, widths, instruction, position, facts)
+      case Predicate.CooperativeMatrixArrayLength(matrix, extracting) =>
+        cooperativeMatrixArrayLengthHolds(facts, instruction, position, matrix, extracting)
       case Predicate.TypeShape(reference, classes, components, widths, signedness) =>
         val typeId = resolve(reference, instruction, facts)
         if (typeId <= 0) Truth.Unknown
@@ -433,6 +436,19 @@ object RuleCheck {
         val mask = Operand.unsigned(instruction.operands(position))
         truth((mask & bit) == 0L || (mask & excluded) == 0L)
       case Predicate.MaskExcludes(bit) => truth((Operand.unsigned(instruction.operands(position)) & bit) == 0L)
+      case Predicate.MaskRequires(bit, reference, checks) =>
+        val mask = Operand.unsigned(instruction.operands(position))
+        if ((mask & bit) == 0L) Truth.True
+        else {
+          val typeId = resolve(reference, instruction, facts)
+          if (typeId <= 0) Truth.Unknown
+          else {
+            val checked = componentTypeId(facts, typeId)
+            checks.foldLeft(Truth.True: Truth)((held, check) =>
+              held.and(typeHolds(check, facts.typeOf(checked), facts))
+            )
+          }
+        }
       case Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
         val mask = Operand.unsigned(instruction.operands(position))
         if ((mask & bit) == 0L) Truth.True
@@ -445,15 +461,17 @@ object RuleCheck {
           }
       case Predicate.DecorationIs(values) =>
         truth(values.contains(Operand.unsigned(instruction.operands(position))))
-      case Predicate.Not(predicate)                  => holds(predicate, instruction, position, facts, fields).not
+      case Predicate.Not(predicate) =>
+        holds(predicate, instruction, index, position, facts, fields).not
       case Predicate.Implies(condition, consequence) =>
         holds(
           condition,
           instruction,
+          index,
           position,
           facts,
           fields
-        ).implies(holds(consequence, instruction, position, facts, fields))
+        ).implies(holds(consequence, instruction, index, position, facts, fields))
       case Predicate.VersionAtLeast(major, minor) => truth(facts.version >= major * 256 + minor)
       case Predicate.AcyclicCallGraph             =>
         val entry = Operand.id(instruction.operands(position))
@@ -493,10 +511,24 @@ object RuleCheck {
       case Predicate.BlockPointerArrayStride => blockPointerArrayStride(instruction, facts)
       case Predicate.BlockNotNested          =>
         blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
+      case Predicate.ContinuedConstituents =>
+        continuedConstituentsHolds(facts, instruction, index, position)
+      case Predicate.PairTypeMatchesResult(pairsFrom) =>
+        if (position < pairsFrom || (position - pairsFrom) % 2 == 0) Truth.True
+        else {
+          val value  = denotedType(facts, instruction.operands(position))
+          val result = resultType(facts, instruction)
+          if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown else truth(value == result)
+        }
+      case Predicate.SparseResidentCode =>
+        sparseResidentCode(facts, Operand.id(instruction.operands(position)))
       case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
           Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.OperandOneOf(_, _) |
           Predicate.MaskAtMostOne(_) |
-          Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _) | Predicate.ImageCoordinateAtLeast(_, _) |
+          Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _, _) | Predicate.ImageCoordinateAtLeast(
+            _,
+            _
+          ) |
           Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _) | Predicate.IsEntryPoint |
           Predicate.Concrete) =>
         holdsOperandFact(predicate, instruction, position, facts, fields)
@@ -582,8 +614,9 @@ object RuleCheck {
       facts: ModuleFacts,
       fields: Array[Int]
   ): Truth = predicate match {
-    case Predicate.Constituents(aspect) => constituentsHolds(aspect, instruction, position, facts, fields)
-    case Predicate.IdClassOf(classes)   =>
+    case Predicate.Constituents(aspect) =>
+      constituentsHolds(aspect, instruction, position, facts, fields, resultType(facts, instruction))
+    case Predicate.IdClassOf(classes) =>
       val id = Operand.id(instruction.operands(position))
       if (!facts.isDefined(id)) Truth.Unknown
       else idClassOf(facts, id).fold(Truth.False)(cls => truth(classes.contains(cls)))
@@ -635,8 +668,8 @@ object RuleCheck {
       if (member < 0) Truth.Unknown
       else
         checks.foldLeft(Truth.True: Truth)((held, check) => held.and(typeHolds(check, facts.typeOf(member), facts)))
-    case Predicate.ArgumentMatchesFunction(function, argumentsFrom) =>
-      argumentMatches(facts, instruction.operands, position, function, argumentsFrom)
+    case Predicate.ArgumentMatchesFunction(function, argumentsFrom, parametersFrom) =>
+      argumentMatches(facts, instruction.operands, position, function, argumentsFrom, parametersFrom)
   }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
@@ -1146,11 +1179,11 @@ object RuleCheck {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def maskParameterId(operand: Operand, bit: Long, parameter: Int): Option[Int] =
-    if (operand.kind != OperandKind.ImageOperands) None
+    if (operand.kind.category != OperandKind.Category.BitEnum) None
     else {
       val mask       = Operand.unsigned(operand)
       val enumerants =
-        Instruction.operandKinds.get(OperandKind.ImageOperands).map(_.enumerants).getOrElse(Vec.empty[OperandEnumerant])
+        Instruction.operandKinds.get(operand.kind).map(_.enumerants).getOrElse(Vec.empty[OperandEnumerant])
       var offset = 1
       var found  = -1
       var index  = 0
@@ -1169,8 +1202,14 @@ object RuleCheck {
     check match {
       case TypeCheck.Scope =>
         integer32Constant(facts, id)(value => value >= 0 && value < 64 && (facts.scopes & (1L << value)) != 0)
-      case TypeCheck.Constant => constantInstruction(facts, id)
-      case _                  => valueTypeHolds(check, id, facts)
+      case TypeCheck.Constant          => constantInstruction(facts, id)
+      case TypeCheck.Declares(opcodes) =>
+        val definition = facts.definition(id)
+        if (definition == null) Truth.Unknown
+        else truth(opcodes.contains(definition.definition.opcode.raw))
+      case TypeCheck.AnyOf(checks) =>
+        checks.foldLeft(Truth.False: Truth)((held, inner) => held.or(maskParameterHolds(inner, id, facts)))
+      case _ => valueTypeHolds(check, id, facts)
     }
 
   private def valueTypeHolds(check: TypeCheck, id: Int, facts: ModuleFacts): Truth =
@@ -1207,7 +1246,9 @@ object RuleCheck {
           }
         case _ => Truth.False
       }
-    case TypeCheck.Constant | TypeCheck.Scope => Truth.Unknown
+    case TypeCheck.AnyOf(checks) =>
+      checks.foldLeft(Truth.False: Truth)((held, check) => held.or(typeHolds(check, tpe, facts)))
+    case TypeCheck.Constant | TypeCheck.Scope | TypeCheck.Declares(_) => Truth.Unknown
   }
 
   private def constantInstruction(facts: ModuleFacts, id: Int): Truth =
@@ -1271,16 +1312,16 @@ object RuleCheck {
       instruction: Instruction,
       position: Int,
       facts: ModuleFacts,
-      fields: Array[Int]
-  ): Truth = {
-    val result = resultType(facts, instruction)
+      fields: Array[Int],
+      result: SPIRVType
+  ): Truth =
     if (result == SPIRVType.Unknown) Truth.Unknown
     else {
       val operands = instruction.operands
       val start    = fieldStart(fields, fields(position))
       aspect match {
         case ConstituentAspect.Type(vectorException) =>
-          constituentType(facts, operands, position, start, result, vectorException)
+          constituentType(facts, operands, position, result, vectorException, position - start)
         case other =>
           if (position != start) Truth.True
           else
@@ -1314,15 +1355,14 @@ object RuleCheck {
             }
       }
     }
-  }
 
   private def constituentType(
       facts: ModuleFacts,
       operands: Vec[Operand],
       position: Int,
-      start: Int,
       result: SPIRVType,
-      vectorException: Boolean
+      vectorException: Boolean,
+      memberIndex: Int
   ): Truth = {
     val constituent = typeIdOf(facts, Operand.id(operands(position)))
     if (constituent < 0) Truth.Unknown
@@ -1335,8 +1375,7 @@ object RuleCheck {
             case _                                              => truth(sameType(facts, constituent, component))
           }
         case SPIRVType.Struct(members) =>
-          val index = position - start
-          truth(index >= 0 && index < members.length && sameType(facts, constituent, members(index)))
+          truth(memberIndex >= 0 && memberIndex < members.length && sameType(facts, constituent, members(memberIndex)))
         case SPIRVType.Array(element, _)     => truth(sameType(facts, constituent, element))
         case SPIRVType.RuntimeArray(element) => truth(sameType(facts, constituent, element))
         case SPIRVType.Matrix(column, _)     => truth(sameType(facts, constituent, column))
@@ -1467,28 +1506,199 @@ object RuleCheck {
       operands: Vec[Operand],
       position: Int,
       function: Int,
-      argumentsFrom: Int
+      argumentsFrom: Int,
+      parametersFrom: Int
   ): Truth =
     if (function < 0 || function >= operands.length) Truth.Unknown
+    else if (position == function) Truth.True
     else {
       val callee = facts.definition(Operand.id(operands(function)))
       if (callee == null) Truth.Unknown
-      else
-        callee match {
-          case Instruction.Function(_, _, _, functionType) =>
-            facts.typeOf(Operand.id(functionType)) match {
-              case SPIRVType.Function(_, parameters) =>
-                val index = position - argumentsFrom
-                if (index < 0 || index >= parameters.length) Truth.False
-                else {
-                  val argument = typeIdOf(facts, Operand.id(operands(position)))
-                  if (argument < 0) Truth.Unknown else truth(sameType(facts, argument, parameters(index)))
-                }
-              case _ => Truth.Unknown
-            }
-          case _ => Truth.Unknown
+      else {
+        val target = callee match {
+          case Instruction.ConstantFunctionPointerINTEL(_, _, called) => facts.definition(Operand.id(called))
+          case other                                                  => other
         }
+        if (target == null) Truth.Unknown
+        else
+          target match {
+            case Instruction.Function(_, _, _, functionType) =>
+              facts.typeOf(Operand.id(functionType)) match {
+                case SPIRVType.Function(_, parameters) =>
+                  val index = position - argumentsFrom + parametersFrom
+                  if (index < 0 || index >= parameters.length) Truth.False
+                  else {
+                    val argument = typeIdOf(facts, Operand.id(operands(position)))
+                    if (argument < 0) Truth.Unknown else truth(sameType(facts, argument, parameters(index)))
+                  }
+                case _ => Truth.Unknown
+              }
+            case _ => Truth.Unknown
+          }
+      }
     }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def continuedConstituentsHolds(
+      facts: ModuleFacts,
+      instruction: Instruction,
+      index: Int,
+      position: Int
+  ): Truth = {
+    def constituentsOf(current: Instruction): Vec[Operand] = current match {
+      case Instruction.CompositeConstructContinuedINTEL(constituents) => constituents
+      case Instruction.CompositeConstruct(_, _, constituents)         => constituents
+      case _                                                          => Vec.empty[Operand]
+    }
+    var at: Int                  = index - 1
+    var base: Int                = -1
+    var chain: List[Instruction] = Nil
+    while (at >= 0 && base < 0)
+      facts.instructions(at) match {
+        case current @ Instruction.CompositeConstructContinuedINTEL(_) =>
+          chain = current :: chain
+          at -= 1
+        case current @ Instruction.CompositeConstruct(_, _, _) =>
+          chain = current :: chain
+          base = at
+        case _ => at = -1
+      }
+    if (base < 0) Truth.Unknown
+    else {
+      val resultId = resultTypeOf(facts.instructions(base))
+      val result   = if (resultId <= 0) SPIRVType.Unknown else facts.typeOf(resultId)
+      if (result == SPIRVType.Unknown) Truth.Unknown
+      else {
+        val operands = instruction.operands
+        val offset   = chain.foldLeft(0)((sum, current) => sum + constituentsOf(current).length)
+        val isLast   =
+          index + 1 >= facts.instructions.length || (facts.instructions(index + 1) match {
+            case Instruction.CompositeConstructContinuedINTEL(_) => false
+            case _                                               => true
+          })
+        val typeHeld  = constituentType(facts, operands, position, result, true, offset + position)
+        val countHeld =
+          if (!isLast || position != 0) Truth.True
+          else
+            topLevelCount(facts, result) match {
+              case count if count < 0 => Truth.Unknown
+              case count              => truth(offset + operands.length == count)
+            }
+        val totalHeld =
+          if (!isLast || position != 0) Truth.True
+          else
+            result match {
+              case SPIRVType.Vector(_, count) =>
+                val components = (chain.flatMap(constituentsOf) ++ operands).foldLeft(Option(0L)) {
+                  case (total, operand) =>
+                    total.flatMap { sum =>
+                      val components = componentCount(denotedType(facts, operand))
+                      if (components < 0) None else Some(sum + components)
+                    }
+                }
+                components.fold(Truth.Unknown)(total => truth(total == count))
+              case _ => Truth.True
+            }
+        val minimumHeld =
+          if (position != 0) Truth.True
+          else
+            result match {
+              case SPIRVType.Vector(_, _) => truth(offset + operands.length >= 2)
+              case _                      => Truth.True
+            }
+        typeHeld.and(countHeld).and(totalHeld).and(minimumHeld)
+      }
+    }
+  }
+
+  private case class CooperativeMatrixInfo(componentType: Int, rows: Long, columns: Long, use: Long)
+
+  private def cooperativeMatrixInfo(facts: ModuleFacts, typeId: Int): Option[CooperativeMatrixInfo] =
+    facts.definition(typeId) match {
+      case Instruction.TypeCooperativeMatrixKHR(_, component, _, rows, columns, use) =>
+        val rowCount    = facts.constant(Operand.id(rows))
+        val columnCount = facts.constant(Operand.id(columns))
+        val matrixUse   = facts.constant(Operand.id(use))
+        if (
+          rowCount == ModuleFacts.NoConstant || columnCount == ModuleFacts.NoConstant ||
+          matrixUse == ModuleFacts.NoConstant
+        ) None
+        else Some(CooperativeMatrixInfo(Operand.id(component), rowCount, columnCount, matrixUse))
+      case _ => None
+    }
+
+  private def componentTypeId(facts: ModuleFacts, typeId: Int): Int =
+    facts.definition(typeId) match {
+      case Instruction.TypeCooperativeMatrixKHR(_, component, _, _, _, _) => Operand.id(component)
+      case Instruction.TypeCooperativeMatrixNV(_, component, _, _, _)     => Operand.id(component)
+      case Instruction.TypeVectorIdEXT(_, component, _)                   => Operand.id(component)
+      case _                                                              => typeId
+    }
+
+  private def cooperativeMatrixArrayLengthHolds(
+      facts: ModuleFacts,
+      instruction: Instruction,
+      position: Int,
+      matrix: TypeRef,
+      extracting: Boolean
+  ): Truth =
+    facts.typeOf(typeIdOf(facts, idAt(instruction.operands, position))) match {
+      case SPIRVType.Array(element, length) =>
+        val info        = cooperativeMatrixInfo(facts, resolve(matrix, instruction, facts))
+        val lengthValue = facts.constant(length)
+        val elementType = facts.typeOf(element)
+        info match {
+          case None                                                       => Truth.Unknown
+          case Some(CooperativeMatrixInfo(component, rows, columns, use)) =>
+            val unsigned32 = elementType match {
+              case SPIRVType.Integer(32, 0) => true
+              case _                        => false
+            }
+            val componentType = facts.typeOf(component)
+            val sameComponent = element == component || elementType == componentType
+            val dimension     = if (use == 1L) rows else columns
+            if (lengthValue == ModuleFacts.NoConstant) Truth.Unknown
+            else {
+              val lengthOk =
+                if (extracting) {
+                  if (unsigned32) {
+                    if (use == 2L) {
+                      componentType match {
+                        case SPIRVType.Floating(16, _) => lengthValue == columns / 2
+                        case _                         => lengthValue == columns
+                      }
+                    } else lengthValue == 8
+                  } else sameComponent && lengthValue == dimension
+                } else if (unsigned32) lengthValue == 8
+                else lengthValue == dimension
+              truth(lengthOk)
+            }
+        }
+      case SPIRVType.Unknown => Truth.Unknown
+      case _                 => Truth.False
+    }
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def sparseResidentCode(facts: ModuleFacts, id: Int): Truth =
+    if (!facts.isDefined(id)) Truth.Unknown
+    else
+      facts.definition(id) match {
+        case Instruction.CompositeExtract(_, _, composite, indexes)
+            if indexes.nonEmpty && Operand.unsigned(indexes.head) == 0L =>
+          val structType = typeIdOf(facts, Operand.id(composite))
+          val memberType = facts.typeOf(structType) match {
+            case SPIRVType.Struct(members) if members.nonEmpty => members.head
+            case _                                             => -1
+          }
+          if (memberType < 0) Truth.Unknown
+          else if (!sameType(facts, memberType, typeIdOf(facts, id))) Truth.False
+          else {
+            val producer = facts.definition(Operand.id(composite))
+            if (producer == null) Truth.Unknown
+            else truth(producer.definition.opcode.raw.startsWith("OpImageSparse"))
+          }
+        case _ => Truth.Unknown
+      }
 
   private def shapeComponent(facts: ModuleFacts, tpe: SPIRVType): SPIRVType = tpe match {
     case SPIRVType.Vector(component, _) => facts.typeOf(component)

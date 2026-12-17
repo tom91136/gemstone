@@ -46,6 +46,12 @@ object SPIRVRulesExtFunctionVariants {
           Predicate.Not(Predicate.PointerStorageClass(Vector("Function")))
         ),
         entryPointQuote
+      ),
+      rule(
+        "OpConditionalCopyObjectINTEL",
+        "Condition 0, Operand 0, +\nCondition 1, Operand 1, +\n...",
+        Predicate.PairTypeMatchesResult(pairsFrom = 2),
+        "The types of all Operand X operands must match the Result Type."
       )
     )
   )

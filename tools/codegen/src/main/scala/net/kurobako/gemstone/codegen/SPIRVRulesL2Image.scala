@@ -746,6 +746,15 @@ object SPIRVRulesL2Image {
           "IdResultType",
           Predicate.TypeOf(Vector(TypeClass.Bool)),
           spec("OpImageSparseTexelsResident", "Result Type must be a Boolean type scalar.")
+        ),
+        rule(
+          "OpImageSparseTexelsResident",
+          "Resident Code",
+          Predicate.SparseResidentCode,
+          spec(
+            "OpImageSparseTexelsResident",
+            "Resident Code is a value from an OpImageSparse"
+          )
         )
       ) ++
       sparseResult("OpImageSparseRead", texelAny, anyTexelQuote) ++

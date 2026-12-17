@@ -15,7 +15,7 @@ object SPIRVRulesL2Function {
       Rule(
         "OpFunctionCall",
         "Argument 0, Argument 1, ...",
-        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3),
+        Predicate.ArgumentMatchesFunction(function = 2, argumentsFrom = 3, parametersFrom = 0),
         cite("OpFunctionCall", "Argument N is the object to copy to parameter N of Function."),
         name = "OpFunctionCall.Argument.Type"
       )

@@ -56,13 +56,13 @@ object SPIRVRulesCoreSubgroupDispatch {
           rule(
             "OpGetKernelLocalSizeForSubgroupCount",
             "Param",
-            Predicate.All(Vector(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(3, 4))),
+            Predicate.All(Vector(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(3, 4, 0))),
             paramQuote
           ),
           rule(
             "OpGetKernelMaxNumSubgroups",
             "Param",
-            Predicate.All(Vector(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(2, 3))),
+            Predicate.All(Vector(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(2, 3, 0))),
             paramQuote
           )
         ) ++

@@ -5,6 +5,7 @@ import net.kurobako.gemstone.codegen.SPIRVRules.Document
 import net.kurobako.gemstone.codegen.SPIRVRules.Predicate
 import net.kurobako.gemstone.codegen.SPIRVRules.Rule
 import net.kurobako.gemstone.codegen.SPIRVRules.TypeClass
+import net.kurobako.gemstone.codegen.SPIRVRules.TypeRef
 
 object SPIRVRulesExtQcomCooperativeMatrix {
 
@@ -15,6 +16,10 @@ object SPIRVRulesExtQcomCooperativeMatrix {
       predicate,
       Citation.quoted(Document.QcomCooperativeMatrixConversion, "", "", quote)
     )
+
+  private val arrayElementQuote =
+    "Source Array must be a one-dimensional array whose element type is either a 32-bit OpTypeInt " +
+      "(unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit)."
 
   val families: Vector[(String, Vector[Rule])] = Vector(
     "extQcomCooperativeMatrix" -> Vector(
@@ -28,15 +33,34 @@ object SPIRVRulesExtQcomCooperativeMatrix {
         "OpExtractSubArrayQCOM",
         "Source Array",
         Predicate.ArrayOf(Vector(TypeClass.Integer, TypeClass.FloatingWithoutEncoding), Vector(16L, 32L)),
-        "Source Array must be a one-dimensional array whose element type is either a 32-bit OpTypeInt " +
-          "(unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit)."
+        arrayElementQuote
       ),
       rule(
         "OpBitCastArrayQCOM",
         "Source Array",
         Predicate.ArrayOf(Vector(TypeClass.Integer, TypeClass.FloatingWithoutEncoding), Vector(16L, 32L)),
-        "Source Array must be a one-dimensional array whose element type is either a 32-bit OpTypeInt " +
-          "(unsigned/signed) or an OpTypeFloat with the default IEEE 754 encoding (32-bit or 16-bit)."
+        arrayElementQuote
+      ),
+      rule(
+        "OpCompositeConstructCoopMatQCOM",
+        "Source Array",
+        Predicate.CooperativeMatrixArrayLength(TypeRef.Result, extracting = false),
+        "The Source Array's Length must be 8 if its Element Type is unsigned 32-bit OpTypeInt " +
+          "and must match the Result Type's Columns otherwise."
+      ),
+      rule(
+        "OpCompositeExtractCoopMatQCOM",
+        "Source Cooperative Matrix",
+        Predicate.ValueOf(Vector(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
+        "Source CoopMat is a cooperative matrix from which arrays for invocations in a subgroup are extracted."
+      ),
+      rule(
+        "OpCompositeExtractCoopMatQCOM",
+        "IdResultType",
+        Predicate.CooperativeMatrixArrayLength(TypeRef.Operand("Source Cooperative Matrix"), extracting = true),
+        "Either Result Type's Element Type must be the same as _Source CoopMat_s Component Type " +
+          "and its Length must be _Source CoopMat_s Columns, or the Element Type must be unsigned 32-bit " +
+          "OpTypeInt and the Length must be 8."
       )
     )
   )

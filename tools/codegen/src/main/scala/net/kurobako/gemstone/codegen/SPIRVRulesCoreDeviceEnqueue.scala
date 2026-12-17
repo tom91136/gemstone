@@ -178,7 +178,12 @@ object SPIRVRulesCoreDeviceEnqueue {
           rule(opcode, "ND Range", ndRangeType, ndRangeQuote)
         ) ++
         invokeParameters.map((opcode, invoke, param) =>
-          rule(opcode, "Param", all(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(invoke, param)), paramQuote)
+          rule(
+            opcode,
+            "Param",
+            all(pointerTo8BitInteger, Predicate.ArgumentMatchesFunction(invoke, param, 0)),
+            paramQuote
+          )
         ) ++
         Vector(
           rule(

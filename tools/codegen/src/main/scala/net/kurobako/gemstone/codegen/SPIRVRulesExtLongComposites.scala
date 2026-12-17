@@ -46,6 +46,13 @@ object SPIRVRulesExtLongComposites {
         "Constituents",
         Predicate.IdClassOf(Vector(IdClass.SpecConstant, IdClass.Constant, IdClass.Undef)),
         specConstantConstituents
+      ),
+      rule(
+        "OpCompositeConstructContinuedINTEL",
+        "Constituents",
+        Predicate.ContinuedConstituents,
+        "Constituents follow the same rules as defined for Constituents of OpCompositeConstruct instruction " +
+          "and specify members of a structure, or elements of an array, or components of a vector, or columns of a matrix."
       )
     )
   )
