@@ -16,11 +16,7 @@ namespace gemstone::amd_device {
 inline constexpr char DefaultTarget[] = "gfx900";
 
 /** The target presented by the virtual AMD providers. */
-inline std::string targetArch() {
-  if (const auto value = gemstone::environment::value(gemstone::environment::TargetArch)) return *value;
-  if (const auto device = gemstone::environment::selectedDevicePreset()) return std::string(device->target);
-  return DefaultTarget;
-}
+inline std::string targetArch() { return gemstone::environment::targetArch().value_or(DefaultTarget); }
 
 /** The selected device preset when it is the card of `target`. */
 inline std::optional<DevicePreset> targetPreset(std::string_view target) {
