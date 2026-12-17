@@ -407,15 +407,19 @@ std::vector<std::string> launcherArguments(std::span<char *const> arguments) {
   if (command.empty()) throw std::invalid_argument("--launcher requires -- command [arguments ...]");
   return command;
 }
+static std::string cudaCodeMode(const conformance::profile::ResolvedTarget &target) {
+  return target.environment ^ get_maybe(std::string(environment::CudaCodeMode)) ^ get_or_else(std::string{});
+}
+static std::string_view cudaCode(const conformance::profile::ResolvedTarget &target) {
+  return cudaCodeMode(target) == "ptx" ? "ptx" : "fatbin";
+}
 std::vector<profile::ResolvedTarget> uniqueRoutes(const std::vector<profile::ResolvedTarget> &targets, bool isolated) {
   std::vector<profile::ResolvedTarget> result;
   std::set<std::tuple<std::string, std::optional<std::string>, std::string, std::string>> seen;
   for (const auto &target : targets) {
     // An isolated launcher replaces the native provider and physical device.
     // Distinct CUDA code-mode routes still select different runtime paths.
-    const auto mode = target.backend == "cuda"
-                          ? target.environment ^ get_maybe(std::string(environment::CudaCodeMode)) ^ get_or_else(std::string{})
-                          : std::string{};
+    const auto mode = target.backend == "cuda" ? cudaCodeMode(target) : std::string{};
     if (!isolated || seen.emplace(target.backend, target.architecture, mode, target.compiler).second) result.push_back(target);
     else std::cout << "conformance: identical isolated route " << target.id << " omitted before discovery\n";
   }
@@ -423,10 +427,6 @@ std::vector<profile::ResolvedTarget> uniqueRoutes(const std::vector<profile::Res
 }
 static bool validArtifactKey(std::string_view value) {
   return !value.empty() && validIdentifier(value) && value.front() != '.' && value.front() != '_' && value.front() != '-';
-}
-static std::string_view cudaCode(const conformance::profile::ResolvedTarget &target) {
-  const auto mode = target.environment ^ get_maybe(std::string(environment::CudaCodeMode)) ^ get_or_else(std::string{});
-  return mode == "ptx" ? "ptx" : "fatbin";
 }
 static std::string artifactBase(const conformance::profile::ResolvedTarget &target) {
   if (target.backend != "cuda") return target.backend;
