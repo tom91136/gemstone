@@ -245,6 +245,17 @@ TEST_CASE("zero byte device allocations return a null runtime pointer and fail i
   CHECK(cuMemAlloc_v2(&driverPointer, 0) == CUDA_ERROR_INVALID_VALUE);
 }
 
+TEST_CASE("freeing a null device pointer on a stream is a no-op", "[cuda][stream][memory]") {
+  auto *const context = createContext();
+  CUstream stream = nullptr;
+  REQUIRE(cuStreamCreate(&stream, CU_STREAM_NON_BLOCKING) == CUDA_SUCCESS);
+  CHECK(cuMemFree_v2(0) == CUDA_SUCCESS);
+  CHECK(cuMemFreeAsync(0, stream) == CUDA_SUCCESS);
+  CHECK(cuStreamSynchronize(stream) == CUDA_SUCCESS);
+  REQUIRE(cuStreamDestroy_v2(stream) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("the runtime reports the stream priority range", "[cuda][stream]") {
   createContext();
   int least = -1;

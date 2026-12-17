@@ -6251,6 +6251,7 @@ CUresult cuMemAllocFromPoolAsync(CUdeviceptr *pointer, size_t size, CUmemoryPool
 }
 
 CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
+  if (pointer == 0) return CUDA_SUCCESS;
   std::shared_ptr<MemAllocNodeParameters> allocated;
   if (const auto capture = captures.info(stream))
     for (const auto &node : capture->graph->nodes) {
