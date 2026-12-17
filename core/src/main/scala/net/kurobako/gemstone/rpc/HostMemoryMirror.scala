@@ -284,11 +284,21 @@ private class HostMemoryMirror(
     }
   }
 
-  private class Addresses {
+  private class Addresses(census: Option[Census] = None) {
     val pages: mutable.LongMap[java.util.BitSet] = mutable.LongMap.empty[java.util.BitSet]
     // page numbers in ascending order; only removals leave it valid, and then it may name pages that are gone
     @SuppressWarnings(Array("scalafix:DisableSyntax.var", "scalafix:DisableSyntax.null"))
     private var ordered: Array[Long] | Null = null
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    private var held = false
+    @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+    private def sync(): Unit = {
+      val now = pages.nonEmpty
+      if (now != held) {
+        held = now
+        census.foreach(target => if (now) target.join() else target.leave())
+      }
+    }
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
     def sortedPages(): Array[Long] = {
       val cached = ordered
@@ -321,13 +331,14 @@ private class HostMemoryMirror(
           val bits = java.util.BitSet(pageSize)
           bits.set(offset, offset + length)
           pages.update(number, bits)
+          sync()
         case bits => bits.set(offset, offset + length)
       }
     }
     def remove(address: Long, size: Int = 1): Unit = spans(address, size) { (number, offset, length, _) =>
       pages.get(number).foreach { bits =>
         bits.clear(offset, offset + length)
-        if (bits.isEmpty) { val _ = pages.subtractOne(number) }
+        if (bits.isEmpty) { val _ = pages.subtractOne(number); sync() }
       }
     }
     @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
@@ -336,9 +347,23 @@ private class HostMemoryMirror(
         case null =>
           ordered = null
           pages.update(number, java.util.BitSet.valueOf(added.toLongArray))
+          sync()
         case bits => bits.or(added)
       }
     }
+    @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+    def page(number: Long): java.util.BitSet = pages.getOrNull(number) match {
+      case null =>
+        ordered = null
+        val bits = java.util.BitSet(pageSize)
+        pages.update(number, bits)
+        sync()
+        bits
+      case bits => bits
+    }
+    def dropIfEmpty(number: Long): Unit =
+      if (pages.get(number).exists(_.isEmpty)) { val _ = pages.subtractOne(number); sync() }
+    def clear(): Unit = { pages.clear(); sync() }
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     def addMatching(address: Long, size: Int, into: Addresses): Unit = spans(address, size) {
       (number, offset, length, _) =>
@@ -371,15 +396,6 @@ private class HostMemoryMirror(
     def drained: Long     = emptied.get
     def join(): Unit      = { val _ = holders.incrementAndGet() }
     def leave(): Unit     = if (holders.decrementAndGet() == 0) { val _ = emptied.incrementAndGet() }
-  }
-
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
-  private class Watch(occupied: () => Boolean, census: Census) {
-    private var held   = false
-    def settle(): Unit = {
-      val now = occupied()
-      if (now != held) { held = now; if (now) census.join() else census.leave() }
-    }
   }
 
   private val missingCensus    = Census()
@@ -469,28 +485,19 @@ private class HostMemoryMirror(
   private class Shard(val slot: Int) {
     val withdrawn: mutable.LongMap[Withdrawn] = mutable.LongMap.empty[Withdrawn]
     val pages: mutable.LongMap[Page]          = mutable.LongMap.empty[Page]
-    val missing: Addresses                    = Addresses()
+    val missing: Addresses                    = Addresses(Some(missingCensus))
     // requested bytes that the client could not read
-    val unreadable: Addresses = Addresses()
-    val issued: Addresses     = Addresses()
+    val unreadable: Addresses = Addresses(Some(unreadableCensus))
+    val issued: Addresses     = Addresses(Some(issuedCensus))
     // the part of missing that a read is waiting on, as opposed to the rest of its page
-    val demanded: Addresses = Addresses()
-    val changed: Addresses  = Addresses()
+    val demanded: Addresses = Addresses(Some(demandedCensus))
+    val changed: Addresses  = Addresses(Some(dirtyCensus))
     // in-flight read bytes that an acquire has overtaken
     val stale: Addresses = Addresses()
 
-    private val watches = Array(
-      Watch(() => missing.nonEmpty, missingCensus),
-      Watch(() => demanded.nonEmpty, demandedCensus),
-      Watch(() => changed.nonEmpty, dirtyCensus),
-      Watch(() => unreadable.nonEmpty, unreadableCensus),
-      Watch(() => issued.nonEmpty, issuedCensus)
-    )
     private var populated = false
 
     def settle(): Unit = {
-      var at = 0
-      while (at < watches.length) { watches(at).settle(); at += 1 }
       val now = pages.nonEmpty || unreadable.nonEmpty || issued.nonEmpty
       if (now != populated) {
         populated = now
@@ -661,7 +668,7 @@ private class HostMemoryMirror(
           lost.and(waiting)
           if (!lost.isEmpty) {
             waiting.andNot(lost)
-            if (waiting.isEmpty) { val _ = demanded.pages.subtractOne(number) }
+            demanded.dropIfEmpty(number)
             stale.pages.get(number).foreach { overtaken =>
               val late = java.util.BitSet.valueOf(lost.toLongArray)
               late.and(overtaken)
@@ -671,20 +678,18 @@ private class HostMemoryMirror(
                 lost.andNot(late)
               }
             }
-            if (!lost.isEmpty) unreadable.pages.getOrElseUpdate(number, java.util.BitSet(pageSize)).or(lost)
+            if (!lost.isEmpty) unreadable.page(number).or(lost)
           }
         }
-        missing.pages.get(number).foreach { requested =>
-          requested.andNot(unanswered)
-          if (requested.isEmpty) { val _ = missing.pages.subtractOne(number) }
-        }
+        missing.pages.get(number).foreach(requested => requested.andNot(unanswered))
+        missing.dropIfEmpty(number)
       }
       abandon()
     }
 
     def abandon(): Unit = {
-      issued.pages.clear()
-      stale.pages.clear()
+      issued.clear()
+      stale.clear()
     }
 
     private def clean(number: Long, page: Page, from: Int, until: Int): java.util.BitSet = {
