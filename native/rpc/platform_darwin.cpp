@@ -28,6 +28,17 @@ std::string hex(uint64_t value) {
   return buffer;
 }
 
+vm_prot_t nativeProtection(Protection protection) {
+  switch (protection) {
+    case Protection::None: return VM_PROT_NONE;
+    case Protection::Read: return VM_PROT_READ;
+    case Protection::Write: return VM_PROT_WRITE;
+    case Protection::ReadWrite: return VM_PROT_READ | VM_PROT_WRITE;
+    case Protection::Execute: return VM_PROT_EXECUTE;
+  }
+  return VM_PROT_NONE;
+}
+
 template <class Visit> void forEachRegion(uint64_t from, Visit visit) {
   mach_vm_address_t address = from;
   for (;;) {
@@ -68,14 +79,7 @@ ReserveResult reserveRange(uint64_t base, uint64_t size) {
 
 bool mapRange(uint64_t base, uint64_t size, Protection protection) {
   if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
-  vm_prot_t native = VM_PROT_NONE;
-  switch (protection) {
-    case Protection::None: native = VM_PROT_NONE; break;
-    case Protection::Read: native = VM_PROT_READ; break;
-    case Protection::Write: native = VM_PROT_WRITE; break;
-    case Protection::ReadWrite: native = VM_PROT_READ | VM_PROT_WRITE; break;
-    case Protection::Execute: native = VM_PROT_EXECUTE; break;
-  }
+  const vm_prot_t native = nativeProtection(protection);
   mach_vm_address_t at = base;
   const kern_return_t result =
       mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED, MEMORY_OBJECT_NULL, 0, FALSE, native, native, VM_INHERIT_NONE);
@@ -83,15 +87,7 @@ bool mapRange(uint64_t base, uint64_t size, Protection protection) {
 }
 
 bool commitRange(uint64_t base, uint64_t size, Protection protection) {
-  vm_prot_t native = VM_PROT_NONE;
-  switch (protection) {
-    case Protection::None: native = VM_PROT_NONE; break;
-    case Protection::Read: native = VM_PROT_READ; break;
-    case Protection::Write: native = VM_PROT_WRITE; break;
-    case Protection::ReadWrite: native = VM_PROT_READ | VM_PROT_WRITE; break;
-    case Protection::Execute: native = VM_PROT_EXECUTE; break;
-  }
-  return mach_vm_protect(mach_task_self(), base, size, FALSE, native) == KERN_SUCCESS;
+  return mach_vm_protect(mach_task_self(), base, size, FALSE, nativeProtection(protection)) == KERN_SUCCESS;
 }
 
 void unmapRange(uint64_t base, uint64_t size) {

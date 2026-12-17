@@ -53,6 +53,17 @@ bool parse(const std::string &line, Mapping &mapping) {
   return true;
 }
 
+int nativeProtection(Protection protection) {
+  switch (protection) {
+    case Protection::None: return PROT_NONE;
+    case Protection::Read: return PROT_READ;
+    case Protection::Write: return PROT_WRITE;
+    case Protection::ReadWrite: return PROT_READ | PROT_WRITE;
+    case Protection::Execute: return PROT_EXEC;
+  }
+  return PROT_NONE;
+}
+
 // True when a limit on the address space, rather than the task's address limit, is what refuses one more page.
 bool limitedByAddressSpace(uint64_t page) {
   rlimit limit{};
@@ -87,15 +98,7 @@ ReserveResult reserveRange(uint64_t base, uint64_t size) {
 
 bool mapRange(uint64_t base, uint64_t size, Protection protection) {
   if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
-  int native = PROT_NONE;
-  switch (protection) {
-    case Protection::None: native = PROT_NONE; break;
-    case Protection::Read: native = PROT_READ; break;
-    case Protection::Write: native = PROT_WRITE; break;
-    case Protection::ReadWrite: native = PROT_READ | PROT_WRITE; break;
-    case Protection::Execute: native = PROT_EXEC; break;
-  }
-  void *const found = mmap(reinterpret_cast<void *>(base), size, native, ReserveFlags, -1, 0);
+  void *const found = mmap(reinterpret_cast<void *>(base), size, nativeProtection(protection), ReserveFlags, -1, 0);
   if (found == MAP_FAILED) return false;
   if (reinterpret_cast<uint64_t>(found) == base) return true;
   munmap(found, size);
@@ -103,15 +106,7 @@ bool mapRange(uint64_t base, uint64_t size, Protection protection) {
 }
 
 bool commitRange(uint64_t base, uint64_t size, Protection protection) {
-  int native = PROT_NONE;
-  switch (protection) {
-    case Protection::None: native = PROT_NONE; break;
-    case Protection::Read: native = PROT_READ; break;
-    case Protection::Write: native = PROT_WRITE; break;
-    case Protection::ReadWrite: native = PROT_READ | PROT_WRITE; break;
-    case Protection::Execute: native = PROT_EXEC; break;
-  }
-  return mprotect(reinterpret_cast<void *>(base), size, native) == 0;
+  return mprotect(reinterpret_cast<void *>(base), size, nativeProtection(protection)) == 0;
 }
 
 void unmapRange(uint64_t base, uint64_t size) {
