@@ -184,6 +184,7 @@ private object VMConstantBank {
     val grid                                                     = launch + (if (sm >= 100) 16 else 12)
     val c0                                                       = bank == 0
     val verified                                                 = verifiedLegacy
+    lazy val workspace                                           = gridWorkspace(offset)
     def constant(value: Long, width: ScalarBitWidth = 32): Value = {
       emit(Move(result.slot, Value.Immediate(value), width))
       result
@@ -195,7 +196,7 @@ private object VMConstantBank {
     def apertureBase(from: Int, older: Int, newer: Int, offset: Int): Boolean =
       c0 && sm >= from && offset == (if (sm >= 100) newer else older) &&
         PartialFunction.cond(bits.raw) { case 32 | 64 => true }
-    def constantWindow: Option[Long] =
+    lazy val constantWindow: Option[Long] =
       section(3).flatMap(bank => boundSymbols.get(Cubin.constantSymbol(bank.index))).map(_.raw)
     def isDimension(at: Int): Boolean =
       c0 &&
@@ -264,8 +265,8 @@ private object VMConstantBank {
       emit(Move(result.slot, Value.ExplicitCluster, 32))
       result
     } else if (c0 && sm >= 90 && sm < 100 && bits == 32 && clusterOffset(offset)) clusterField(offset).get
-    else if (bits == 32 && gridWorkspace(offset).isDefined && c0) {
-      emit(Move(result.slot, gridWorkspace(offset).get, 32))
+    else if (bits == 32 && c0 && workspace.isDefined) {
+      emit(Move(result.slot, workspace.get, 32))
       result
     }
     // ptxas reads %nsmid from this driver field.
