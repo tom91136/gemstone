@@ -11,6 +11,23 @@ object ModifierForm {
     case Seq(one) => Some(one)
     case _        => None
   }
+
+  def canonical(actual: Vec[Modifier], required: Vec[Set[Modifier]], unordered: Set[Modifier]): Vec[Modifier] =
+    if (unordered.isEmpty) actual
+    else {
+      def rank(modifier: Modifier): Int = required.indexWhere(group =>
+        group.contains(modifier) && group.subsetOf(unordered)
+      ) match {
+        case -1    => required.size
+        case index => index
+      }
+      val (done, run) = actual.foldLeft((Vector.empty[Modifier], Vector.empty[Modifier])) {
+        case ((done, run), modifier) =>
+          if (unordered.contains(modifier)) (done, run :+ modifier)
+          else (done ++ run.sortBy(rank(_)) :+ modifier, Vector.empty)
+      }
+      Vec.from(done ++ run.sortBy(rank(_)))
+    }
 }
 
 /** One alternative of an instruction's syntax: the slots its modifiers fill, in order, and its operands. */

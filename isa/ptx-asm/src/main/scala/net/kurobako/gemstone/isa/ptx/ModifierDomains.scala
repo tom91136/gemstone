@@ -61,7 +61,7 @@ object ModifierDomains {
   private case class Attempt(reached: Int, violation: Option[ModifierViolation])
 
   private def attempt(form: ModifierForm, actual: Vec[Modifier]): Attempt = {
-    val ordered                         = canonical(form, actual)
+    val ordered                         = ModifierForm.canonical(actual, form.required.map(_.values), form.unordered)
     val known                           = (form.required ++ form.optional).flatMap(_.values).toSet
     val optionals                       = form.optional.flatMap(_.values).toSet
     val start                           = (Set(0), 0, Option.empty[ModifierViolation])
@@ -89,22 +89,4 @@ object ModifierDomains {
     else if (positions.contains(form.required.size)) Attempt(reached, None)
     else Attempt(reached, positions.flatMap(form.required.lift(_)).headOption.map(ModifierViolation.Missing(_)))
   }
-
-  private def canonical(form: ModifierForm, actual: Vec[Modifier]): Vec[Modifier] =
-    if (form.unordered.isEmpty) actual
-    else {
-      def rank(modifier: Modifier): Int =
-        form.required.indexWhere(domain =>
-          domain.values.contains(modifier) && domain.values.subsetOf(form.unordered)
-        ) match {
-          case -1    => form.required.size
-          case index => index
-        }
-      val (done, run) = actual.foldLeft((Vector.empty[Modifier], Vector.empty[Modifier])) {
-        case ((done, run), modifier) =>
-          if (form.unordered.contains(modifier)) (done, run :+ modifier)
-          else (done ++ run.sortBy(rank(_)) :+ modifier, Vector.empty[Modifier])
-      }
-      Vec.from(done ++ run.sortBy(rank(_)))
-    }
 }

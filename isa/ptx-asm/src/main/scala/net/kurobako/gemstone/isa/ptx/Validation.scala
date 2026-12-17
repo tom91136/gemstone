@@ -6,7 +6,6 @@ import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.isa.*
-import scala.annotation.tailrec
 
 // Validation expands <count> register names to check operand declarations, while VMCompiler parses directive operands; the same syntax serves different operand domains
 @SuppressWarnings(Array("bonsai:duplicate-code"))
@@ -241,7 +240,7 @@ object Validation {
     }
 
   private def modifiersMatch(actual: Vec[Modifier], form: InstructionForm): Boolean = {
-    val ordered = canonicalOrder(actual, form)
+    val ordered = ModifierForm.canonical(actual, form.requiredModifierGroups.map(_.raw), form.unorderedModifiers)
     // Keep both interpretations when a token is optional and can fill the next required group.
     // Each occurrence consumes at most one group, including repeated source/destination types.
     val matched = ordered.foldLeft(Set(0)) { (positions, modifier) =>
@@ -253,25 +252,6 @@ object Validation {
     }
     matched.contains(form.requiredModifierGroups.size)
   }
-
-  private def canonicalOrder(actual: Vec[Modifier], form: InstructionForm): Vec[Modifier] =
-    if (form.unorderedModifiers.isEmpty) actual
-    else {
-      def rank(modifier: Modifier): Int = form.requiredModifierGroups.indexWhere(group =>
-        group.raw.contains(modifier) && group.raw.subsetOf(form.unorderedModifiers)
-      ) match {
-        case -1    => form.requiredModifierGroups.size
-        case index => index
-      }
-      @tailrec def loop(rest: List[Modifier], sorted: Vector[Modifier]): Vector[Modifier] = rest match {
-        case Nil                                                 => sorted
-        case head :: _ if form.unorderedModifiers.contains(head) =>
-          val (run, tail) = rest.span(form.unorderedModifiers.contains)
-          loop(tail, sorted ++ run.sortBy(rank(_)))
-        case head :: tail => loop(tail, sorted :+ head)
-      }
-      Vec.from(loop(actual.toList, Vector.empty))
-    }
 
   private def unsupported(detail: NonEmpty[String]): ValidationOutcome[Issue] =
     ValidationOutcome.Incomplete(Vec.nonEmpty(Issue.Incomplete(detail)))
