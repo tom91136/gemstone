@@ -9954,22 +9954,30 @@ cudaError_t cudaOccupancyAvailableDynamicSMemPerBlock(size_t *bytes, const void 
   return runtimeStatus(cuOccupancyAvailableDynamicSMemPerBlock(bytes, kernel, blocks, blockSize));
 }
 
+namespace {
+
+CUlaunchConfig driverLaunchConfig(const cudaLaunchConfig_t &config) {
+  return {.gridDimX = config.gridDim.x,
+          .gridDimY = config.gridDim.y,
+          .gridDimZ = config.gridDim.z,
+          .blockDimX = config.blockDim.x,
+          .blockDimY = config.blockDim.y,
+          .blockDimZ = config.blockDim.z,
+          .sharedMemBytes = static_cast<unsigned>(config.dynamicSmemBytes),
+          .hStream = config.stream,
+          .attrs = reinterpret_cast<CUlaunchAttribute *>(config.attrs),
+          .numAttrs = config.numAttrs};
+}
+
+} // namespace
+
 cudaError_t cudaOccupancyMaxActiveClusters(int *clusters, const void *function, const cudaLaunchConfig_t *config) {
   if (!clusters || !function || !config) return cudaErrorInvalidValue;
   CUfunction kernel = nullptr;
   const auto status = registeredKernel(function, &kernel);
   if (!status) return cudaErrorInvalidDeviceFunction;
   if (*status != CUDA_SUCCESS) return runtimeStatus(*status);
-  const CUlaunchConfig driver{.gridDimX = config->gridDim.x,
-                              .gridDimY = config->gridDim.y,
-                              .gridDimZ = config->gridDim.z,
-                              .blockDimX = config->blockDim.x,
-                              .blockDimY = config->blockDim.y,
-                              .blockDimZ = config->blockDim.z,
-                              .sharedMemBytes = static_cast<unsigned>(config->dynamicSmemBytes),
-                              .hStream = config->stream,
-                              .attrs = reinterpret_cast<CUlaunchAttribute *>(config->attrs),
-                              .numAttrs = config->numAttrs};
+  const CUlaunchConfig driver = driverLaunchConfig(*config);
   return runtimeStatus(cuOccupancyMaxActiveClusters(clusters, kernel, &driver));
 }
 
@@ -9979,16 +9987,7 @@ cudaError_t cudaOccupancyMaxPotentialClusterSize(int *clusterSize, const void *f
   const auto status = registeredKernel(function, &kernel);
   if (!status) return cudaErrorInvalidDeviceFunction;
   if (*status != CUDA_SUCCESS) return runtimeStatus(*status);
-  const CUlaunchConfig driver{.gridDimX = config->gridDim.x,
-                              .gridDimY = config->gridDim.y,
-                              .gridDimZ = config->gridDim.z,
-                              .blockDimX = config->blockDim.x,
-                              .blockDimY = config->blockDim.y,
-                              .blockDimZ = config->blockDim.z,
-                              .sharedMemBytes = static_cast<unsigned>(config->dynamicSmemBytes),
-                              .hStream = config->stream,
-                              .attrs = reinterpret_cast<CUlaunchAttribute *>(config->attrs),
-                              .numAttrs = config->numAttrs};
+  const CUlaunchConfig driver = driverLaunchConfig(*config);
   return runtimeStatus(cuOccupancyMaxPotentialClusterSize(clusterSize, kernel, &driver));
 }
 
@@ -10945,16 +10944,7 @@ cudaError_t cudaLaunchKernelExC(const cudaLaunchConfig_t *config, const void *fu
   if (!config) return lastError = cudaErrorInvalidValue;
   cudaKernel_t kernel = nullptr;
   if (const auto status = __cudaGetKernel(&kernel, function); status != cudaSuccess) return lastError = status;
-  const CUlaunchConfig driver{.gridDimX = config->gridDim.x,
-                              .gridDimY = config->gridDim.y,
-                              .gridDimZ = config->gridDim.z,
-                              .blockDimX = config->blockDim.x,
-                              .blockDimY = config->blockDim.y,
-                              .blockDimZ = config->blockDim.z,
-                              .sharedMemBytes = static_cast<unsigned>(config->dynamicSmemBytes),
-                              .hStream = config->stream,
-                              .attrs = reinterpret_cast<CUlaunchAttribute *>(config->attrs),
-                              .numAttrs = config->numAttrs};
+  const CUlaunchConfig driver = driverLaunchConfig(*config);
   return lastError = runtimeStatus(cuLaunchKernelEx(&driver, reinterpret_cast<CUfunction>(kernel), arguments, nullptr));
 }
 
