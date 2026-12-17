@@ -1861,6 +1861,7 @@ private object VMIntegerCompiler {
   private def legacyLoadEffectiveAddress()(using context: VMCompilationContext): Unit = {
     import context.*
     val conditionCode = operands.headOption.exists(OperandQueries.has(_, OperandSelector.CC))
+    val lowForm       = legacyLowForm(operands)
     // the address-space test LegacyAddressRewrite verified: whether the address in Ra and Rc is global, with the high
     // word of that address in the destination unless it is RZ
     if (
@@ -1874,10 +1875,10 @@ private object VMIntegerCompiler {
       writePredicate(operands.head, global)
       if (!OperandQueries.isZero(operands(1)))
         legacyHighWord(operands.tail :+ Operand.Integer(0), carry = true)
-    } else if (modifiers.isEmpty && legacyLowForm(operands).nonEmpty) {
+    } else if (modifiers.isEmpty && lowForm.nonEmpty) {
       if (!OperandQueries.isRegister(operands.head))
         unsupported("LEA destination must be a general register")
-      val (addend, amount) = legacyLowForm(operands).get
+      val (addend, amount) = lowForm.get
       val negative         = OperandQueries.negative(operands(1))
       val shifted          =
         binary(IntegerOperation.ShiftLeft, source(OperandQueries.positive(operands(1))), Value.Immediate(amount.toLong))
