@@ -18,6 +18,10 @@ struct Freed {
   void operator()(void *pointer) const { gemstone::platform::alignedFree(pointer); }
 };
 
+struct Released {
+  void operator()(void *pointer) const { std::free(pointer); }
+};
+
 struct Session {
   gemstone_test::RpcFixture server;
   gemstone_test::RpcEnvironment environment{server};
@@ -107,8 +111,8 @@ TEST_CASE("OpenCL launches over device buffers leave host memory access disabled
 
 TEST_CASE("OpenCL SVM commands and execution info accept ordinary host pointers", "[opencl][svm]") {
   Session const session;
-  std::unique_ptr<uint32_t, Freed> const source(static_cast<uint32_t *>(std::malloc(16)));
-  std::unique_ptr<uint32_t, Freed> const target(static_cast<uint32_t *>(std::malloc(16)));
+  std::unique_ptr<uint32_t, Released> const source(static_cast<uint32_t *>(std::malloc(16)));
+  std::unique_ptr<uint32_t, Released> const target(static_cast<uint32_t *>(std::malloc(16)));
   void *pointers[] = {source.get(), target.get()};
   CHECK(clSetKernelExecInfo(session.kernel, CL_KERNEL_EXEC_INFO_SVM_PTRS, sizeof(pointers), pointers) == CL_SUCCESS);
   const cl_bool system = CL_TRUE;
