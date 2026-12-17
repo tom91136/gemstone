@@ -1,18 +1,10 @@
 package net.kurobako.gemstone.codegen
 
-import scala.collection.mutable
 import upickle.default.*
 
 /** Renders the typed operand domains of every SASS description and the report of where its sources disagree. */
 object GenerateSASSDomains {
   case class Output(json: String, report: String)
-
-  private class Interner[A] {
-    private val ids          = mutable.HashMap.empty[A, Int]
-    private val values       = mutable.ArrayBuffer.empty[A]
-    def apply(value: A): Int = ids.getOrElseUpdate(value, { values += value; values.size - 1 })
-    def result: Vector[A]    = values.toVector
-  }
 
   private case class Summary(digest: String, targets: Vector[String], derived: SASSOperandDomains.Derived)
 

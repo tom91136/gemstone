@@ -8,7 +8,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.catalogue.*
-import scala.collection.mutable
 import upickle.default.ReadWriter
 
 /** Generates instruction cases from the recovered opcode vocabulary and the target decoding catalogue. Execution
@@ -137,14 +136,6 @@ object GenerateSASSISA {
       databases: Vector[Database],
       targets: Vector[(Int, Int)]
   ) derives ReadWriter
-
-  /** Assigns dense ids in first-use order so equal records are stored once across targets. */
-  private class Interner[A] {
-    private val ids          = mutable.HashMap.empty[A, Int]
-    private val values       = mutable.ArrayBuffer.empty[A]
-    def apply(value: A): Int = ids.getOrElseUpdate(value, { values += value; values.size - 1 })
-    def result: Vector[A]    = values.toVector
-  }
 
   def renderCatalogue(bundle: Bundle): Catalogue = {
     val strings        = Interner[String]()

@@ -1,17 +1,8 @@
 package net.kurobako.gemstone.codegen
 
-import scala.collection.mutable
-
 /** Renders the typed modifier and operand domains of PTX and the report of where its sources disagree. */
 object GeneratePTXDomains {
   case class Output(modifiers: String, operands: String, report: String)
-
-  private class Interner[A] {
-    private val ids          = mutable.HashMap.empty[A, Int]
-    private val values       = mutable.ArrayBuffer.empty[A]
-    def apply(value: A): Int = ids.getOrElseUpdate(value, { values += value; values.size - 1 })
-    def result: Vector[A]    = values.toVector
-  }
 
   def unresolved(derived: PTXOperandDomains.Derived): Vector[DomainFinding] =
     derived.findings.filter(_.resolution.isEmpty).distinct
