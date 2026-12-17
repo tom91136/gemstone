@@ -16,6 +16,7 @@ Small and medium items, in priority order. Larger efforts have their own plans, 
 | 10 | SPIR-V validation | Done to V8, the rule coverage check; V9, the operand rule transcription behind its recorded reasons, is in progress | `spirv-validation.md` | L | | open |
 | 11 | Cooperative-groups syscalls beyond sm_89 and PTX mode | `CGS_sync` and `CGS_get_intrinsic_handle` are linked and run from the SASS path; the wrapper ABI was read from sm_80 and sm_89 only, and PTX mode rejects `cudaCG*` calls | `isa/sass-asm/.../Cubin.scala`, `isa/ptx-vm/.../VMInstructionCompiler.scala` | M | | done |
 | 12 | OpenCL CTS time | Conversions are 83 percent of the bounded OpenCL run's case time and five image cases hit the per-case limit; profiling shows the emulated server, not the CTS host code, is the cost | `isa/spirv-vm` | M | | done |
+| 13 | SPIR-V interpreter speed | The oneDNN HeCBench programs need 7 times the interpreter throughput on `mlp` (more at the shipped thread share), and the three structural options together are bounded by about 4.8 times; all three are designed in the plan | `interpreter-speed.md` | L | | open |
 
 ## 1. Render-cycle refactor benchmark
 
@@ -112,3 +113,14 @@ The per-access cost of the SPIR-V memory path was cut: descriptor arrays are all
 Each further change was measured on its own against that base: five interleaved pairs on sora-ci-3900x with the node to itself, JFR on, `int_int`. The storage stripe seqlock gave 17.19 s at the base (1.9 percent spread) against 16.46 s, 4.3 percent faster with every head run below every base run, and is kept; `SegmentedStorageSuite` hammers concurrent writers and readers of one stripe and checks no reader sees a half-written word. Writing builtin lanes in place gave 16.92 s against 16.68 s (1.4 percent) and hoisting the per-invocation group checks gave 18.19 s against 18.71 s (2.8 percent slower), both inside the base range, so both are dropped. The image level cache and the per-instruction sampling form are dropped too: a copy-images case is bound by socket IO and the RPC command queue (119 execution samples against 13058 native-method samples in 262 s), not by the interpreter, so an image gain cannot clear the base range.
 
 The five image cases that hit the per-case limit no longer do: on the final head, on sora-ci-3900x with the node to itself and the default 600 s deadline, `cl_copy_images` 2Darrayto2D, 2Darrayto3D, 2Dto2Darray, 3Dto2D and 3Dto2Darray took 88 to 95 s and all passed. Their remaining time is socket IO and the RPC command queue (119 execution samples against 13058 native method samples over a 262 s image run), not the interpreter, so no further interpreter change is owed by this item.
+
+## 13. SPIR-V interpreter speed
+
+Open. The eight oneDNN HeCBench SYCL programs that reach the 600 s case limit need about 7 times the
+interpreter throughput on `mlp`, measured at 8 threads (the 300 warm-up forwards of the shipped case
+take 3146 s, so its 400 forwards need about 4195 s), and more at the shipped run's one-thread-per-case
+share; `heun` and the `blas-*` programs need far more. The three structural options - an allocation-free
+memory access path, lock-free or optimistic mirror reads, and a different dispatch loop - are designed
+in `interpreter-speed.md` with their invariants, bounds from the profile and first measurable steps. At
+the profile's shares all three together are bounded by about 4.8 times, so none of them, alone or
+combined, closes the gap to 600 s.
