@@ -7978,6 +7978,21 @@ CUresult cuOccupancyMaxPotentialBlockSizeWithFlags(int *minGridSize, int *blockS
   return CUDA_SUCCESS;
 }
 
+namespace {
+
+CUresult requiredClusterDimensions(CUfunction function, std::array<uint32_t, 3> &required) {
+  constexpr std::array attributes{CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_WIDTH, CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_HEIGHT,
+                                  CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_DEPTH};
+  for (size_t axis = 0; axis < required.size(); ++axis) {
+    int dimension = 0;
+    if (const auto status = cuFuncGetAttribute(&dimension, attributes[axis], function); status != CUDA_SUCCESS) return status;
+    required[axis] = static_cast<uint32_t>(dimension);
+  }
+  return CUDA_SUCCESS;
+}
+
+} // namespace
+
 CUresult cuOccupancyMaxPotentialClusterSize(int *clusterSize, CUfunction function, const CUlaunchConfig *config) {
   if (!clusterSize || !function || !config) return CUDA_ERROR_INVALID_VALUE;
   const auto threads = static_cast<uint64_t>(config->blockDimX) * config->blockDimY * config->blockDimZ;
@@ -7992,13 +8007,7 @@ CUresult cuOccupancyMaxPotentialClusterSize(int *clusterSize, CUfunction functio
     return CUDA_SUCCESS;
   }
   std::array<uint32_t, 3> required{};
-  constexpr std::array attributes{CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_WIDTH, CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_HEIGHT,
-                                  CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_DEPTH};
-  for (size_t axis = 0; axis < required.size(); ++axis) {
-    int dimension = 0;
-    if (const auto status = cuFuncGetAttribute(&dimension, attributes[axis], function); status != CUDA_SUCCESS) return status;
-    required[axis] = static_cast<uint32_t>(dimension);
-  }
+  if (const auto status = requiredClusterDimensions(function, required); status != CUDA_SUCCESS) return status;
   const bool hasRequired = required ^ exists([](auto size) { return size != 0; });
   if (hasRequired) {
     *clusterSize = static_cast<int>(required[0] * required[1] * required[2]);
@@ -8018,13 +8027,7 @@ CUresult cuOccupancyMaxActiveClusters(int *clusters, CUfunction function, const 
   const auto limits = activeTargetLimits();
   if (std::cmp_greater(threads, limits.maxThreadsPerBlock)) return CUDA_ERROR_INVALID_VALUE;
   std::array<uint32_t, 3> required{};
-  constexpr std::array attributes{CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_WIDTH, CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_HEIGHT,
-                                  CU_FUNC_ATTRIBUTE_REQUIRED_CLUSTER_DEPTH};
-  for (size_t axis = 0; axis < required.size(); ++axis) {
-    int dimension = 0;
-    if (const auto status = cuFuncGetAttribute(&dimension, attributes[axis], function); status != CUDA_SUCCESS) return status;
-    required[axis] = static_cast<uint32_t>(dimension);
-  }
+  if (const auto status = requiredClusterDimensions(function, required); status != CUDA_SUCCESS) return status;
   const bool hasRequired = required ^ exists([](auto size) { return size != 0; });
   std::optional<std::array<uint32_t, 3>> dimensions;
   if (hasRequired) dimensions = required;
