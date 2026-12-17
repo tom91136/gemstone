@@ -6279,6 +6279,8 @@ CUresult cuMemFreeAsync(CUdeviceptr pointer, CUstream stream) {
 
 CUresult cuMemPoolCreate(CUmemoryPool *pool, const CUmemPoolProps *properties) {
   if (!pool) return CUDA_ERROR_INVALID_VALUE;
+  if (properties && properties->allocType != CU_MEM_ALLOCATION_TYPE_PINNED)
+    return properties->allocType == CU_MEM_ALLOCATION_TYPE_MANAGED ? CUDA_ERROR_NOT_SUPPORTED : CUDA_ERROR_INVALID_VALUE;
   std::scoped_lock const lock{poolMutex};
   const auto handle = nextMemoryPool;
   nextMemoryPool += 0x10;

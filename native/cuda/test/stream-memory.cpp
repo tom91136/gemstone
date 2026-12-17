@@ -397,6 +397,30 @@ TEST_CASE("memory pool accounting follows allocation, free and trim", "[cuda][me
   REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
 }
 
+TEST_CASE("memory pool creation validates the allocation type", "[cuda][memory-pool]") {
+  auto *const context = createContext();
+  CUmemPoolProps props{};
+  props.handleTypes = CU_MEM_HANDLE_TYPE_NONE;
+  props.location.type = CU_MEM_LOCATION_TYPE_NONE;
+  props.location.id = 0;
+  CUmemoryPool pool = nullptr;
+
+  props.allocType = CU_MEM_ALLOCATION_TYPE_MANAGED;
+  CHECK(cuMemPoolCreate(&pool, &props) == CUDA_ERROR_NOT_SUPPORTED);
+  CHECK(pool == nullptr);
+
+  props.allocType = CU_MEM_ALLOCATION_TYPE_INVALID;
+  CHECK(cuMemPoolCreate(&pool, &props) == CUDA_ERROR_INVALID_VALUE);
+  CHECK(pool == nullptr);
+
+  props.allocType = CU_MEM_ALLOCATION_TYPE_PINNED;
+  props.location.type = CU_MEM_LOCATION_TYPE_DEVICE;
+  REQUIRE(cuMemPoolCreate(&pool, &props) == CUDA_SUCCESS);
+  CHECK(pool != nullptr);
+  REQUIRE(cuMemPoolDestroy(pool) == CUDA_SUCCESS);
+  REQUIRE(cuCtxDestroy_v2(context) == CUDA_SUCCESS);
+}
+
 TEST_CASE("runtime memory pool calls forward to the driver's default pool", "[cuda][memory-pool]") {
   auto *const context = createContext();
   cudaMemPool_t runtimePool = nullptr;
