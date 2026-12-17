@@ -474,8 +474,8 @@ object Journal {
     // Ownership transfers to Reader after validation; failures close the untransferred handle below.
     try {
       ensure(input.length() <= limits.maxArchiveBytes.raw, "archive exceeds reader byte limit")
-      val (header, declared)           = readHeader(input, limits)
-      val (events, locations, summary) = readEvents(input, header, declared)
+      val header                       = readHeader(input, limits)
+      val (events, locations, summary) = readEvents(input, header)
       Reader(input, summary, events, locations)
     } catch {
       case error: IOException              => closeAfterFailure(input, error)
@@ -487,7 +487,7 @@ object Journal {
     }
   }
 
-  private def readHeader(input: RandomAccessFile, limits: Limits): (Header, Limits) = {
+  private def readHeader(input: RandomAccessFile, limits: Limits): Header = {
     val (_, bytes) =
       readRecordBytes(input, HeaderRecordLimit).getOrElse(invalid("archive does not start with a header"))
     val versioned =
@@ -519,17 +519,17 @@ object Journal {
       .fold(message => invalid(s"invalid maximum instruction count: $message"), value => value)
     val parallelism = headerRecord.executionProfile.parallelism.refine[Int > 0]
       .fold(message => invalid(s"invalid execution parallelism: $message"), value => value)
-    Header(ExecutionProfile(maxInstructions, parallelism), declared, headerRecord.schema) -> declared
+    Header(ExecutionProfile(maxInstructions, parallelism), declared, headerRecord.schema)
   }
 
   private def readEvents(
       input: RandomAccessFile,
-      header: Header,
-      declared: Limits
+      header: Header
   ): (Vec[Event], Map[EventId, RecordLocation], Summary) = {
     val events      = Vec.newBuilder[Event]
     val locations   = mutable.Map.empty[EventId, RecordLocation]
     val order       = Order()
+    val declared    = header.limits
     val recordLimit = declared.maxFrameBytes.raw + RecordOverheadBytes
     @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
     var count: Int >= 0 = 0
