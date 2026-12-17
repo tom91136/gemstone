@@ -1085,20 +1085,18 @@ object SASSModel extends Model {
   override def semanticsOf(entry: View.Entry, form: View.Form): Semantics =
     orderingOnly.semantics(entry.mnemonic, form.name).getOrElse(machineSemantics(entry, form))
 
-  private def machineSemantics(entry: View.Entry, form: View.Form): Semantics = {
-    val outcomes = machined.computeIfAbsent(
-      (entry, form),
-      _ =>
-        instances(entry, form).toOption.toVec.flatten.flatMap(instance =>
-          machine(instance, entry.mnemonic, form.name).map((instance, _))
-        )
+  private def machineSemantics(entry: View.Entry, form: View.Form): Semantics =
+    withMachineOutcomes(
+      entry,
+      form,
+      machined.computeIfAbsent(
+        (entry, form),
+        _ =>
+          instances(entry, form).toOption.toVec.flatten.flatMap(instance =>
+            machine(instance, entry.mnemonic, form.name).map((instance, _))
+          )
+      ).map((instance, outcome) => (instance.text, outcome))
     )
-    val defined = machineDefinitions(entry, form)(
-      outcomes.flatMap((instance, outcome) => outcome.toOption.map(Described(instance.text, _)))
-    )
-    val reasons = outcomes.collect { case (_, Left(Unrendered.Undefined(reason))) => reason }.distinct
-    withMachineDefinitions(entry, form, defined, reasons)
-  }
 
   protected def render(entry: View.Entry, form: View.Form): Either[Unavailable, Vec[Described]] = {
     val results = instances(entry, form).map(
