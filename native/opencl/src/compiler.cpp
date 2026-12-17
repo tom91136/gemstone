@@ -220,10 +220,38 @@ GEMSTONE_MADS(intel_sub_group_bf16_bf16_matrix_mad_k16, float, float2, float4, f
 GEMSTONE_BFLOAT16() GEMSTONE_BFLOAT16(2) GEMSTONE_BFLOAT16(3) GEMSTONE_BFLOAT16(4) GEMSTONE_BFLOAT16(8) GEMSTONE_BFLOAT16(16)
 )cl";
 
-// llvm-spirv is the historical translator, but current clang and icpx embed the
-// same LLVM-to-SPIR-V backend and can consume bitcode directly. Falling back to
-// the compiler keeps the runtime portable to hosts without a standalone
-// llvm-spirv.
+std::mutex backendExtensionMutex;
+std::string backendExtensionList = SpirvBackendExtensions;
+
+std::string backendExtensions() {
+  std::scoped_lock const guard(backendExtensionMutex);
+  return backendExtensionList;
+}
+
+std::string unknownBackendExtension(const std::string &diagnostic) {
+  static constexpr std::string_view marker = "Unknown SPIR-V extension: +";
+  const std::string_view text = diagnostic;
+  const auto found = text.find(marker);
+  if (found == std::string_view::npos) return {};
+  const auto begin = found + marker.size();
+  auto end = begin;
+  while (end < text.size() && (std::isalnum(static_cast<unsigned char>(text[end])) || text[end] == '_'))
+    ++end;
+  return std::string(text.substr(begin, end - begin));
+}
+
+bool dropBackendExtension(const std::string &name) {
+  std::scoped_lock const guard(backendExtensionMutex);
+  const std::string token = "+" + name;
+  auto found = backendExtensionList.find(token);
+  if (found == std::string::npos) return false;
+  auto end = found + token.size();
+  if (end < backendExtensionList.size() && backendExtensionList[end] == ',') ++end;
+  else if (found > 0 && backendExtensionList[found - 1] == ',') --found;
+  backendExtensionList.erase(found, end - found);
+  return true;
+}
+
 bool bitcodeToSpirv(const std::string &input, const std::string &output, std::string &diagnostic) {
   if (!spirvConverterPath().empty()) {
     const ProcessResult conversion = runProcess({spirvConverterPath(), SpirvExtensions, input, "-o", output});
@@ -234,10 +262,14 @@ bool bitcodeToSpirv(const std::string &input, const std::string &output, std::st
     diagnostic += "no OpenCL compiler or llvm-spirv available for SPIR-V generation";
     return false;
   }
-  const ProcessResult conversion =
-      runProcess({compilerPath(), "-target", "spirv64", "-mllvm", SpirvBackendExtensions, "-c", input, "-o", output});
-  diagnostic += conversion.output;
-  return conversion.status == 0;
+  for (;;) {
+    const ProcessResult conversion =
+        runProcess({compilerPath(), "-target", "spirv64", "-mllvm", backendExtensions(), "-c", input, "-o", output});
+    diagnostic += conversion.output;
+    if (conversion.status == 0) return true;
+    const std::string unknown = unknownBackendExtension(conversion.output);
+    if (unknown.empty() || !dropBackendExtension(unknown)) return false;
+  }
 }
 
 // Calls visit(open, close, balanced) for each vload3/vstore3 call; visit returns false to stop scanning that builtin.
