@@ -152,6 +152,18 @@ class TensorSuite extends Suite {
     } matchesReference(hmma884(kind, layout).copy(sm = 72), kind, layout)
   }
 
+  test("sm72 IMMA sums one 16-element product per element like sm75") {
+    val program =
+      "MOV R4, 0x01010101; MOV R5, 0x01010101; MOV R6, 0x01010101; MOV R7, 0x01010101; " +
+        "MOV R8, 0x01010101; MOV R9, 0x01010101; MOV R10, 0x01010101; MOV R11, 0x01010101; " +
+        "S2R R14, SR_TID.X; LDC.64 R12, c[0x0][0x160]; IMAD.WIDE.U32 R12, R14, 8, R12; " +
+        "IMMA.8816.S8.S8 R0, R4.ROW, R8.COL, RZ; " +
+        "STG.E [R12.64], R0; STG.E [R12.64+0x4], R1; EXIT"
+    val expected = Vec.fill(64)(16)
+    check(75, program, expected, block = Some(32))
+    check(72, program, expected, block = Some(32))
+  }
+
   test("sm70 HMMA.884 treats RZ accumulator operands as a zero C pair") {
     val kernel = load(70, Fixture.listing("hmma884F32ZeroSm70"), "hmma884_f32_probe")
     assert(kernel.function.instructions.filter(isHmma884(_)).forall(_.operands(3) ==

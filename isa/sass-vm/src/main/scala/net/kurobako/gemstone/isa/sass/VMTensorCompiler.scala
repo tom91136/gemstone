@@ -323,7 +323,7 @@ private object VMTensorCompiler {
       case Vec(a, b) => (a, b)
       case _         => unsupported("IMMA requires A and B element types")
     }
-    if (sm < 75) unsupported("IMMA requires sm_75 or higher")
+    if (sm < 72) unsupported("IMMA requires sm_72 or higher")
     if (!sparse) requireOperands(4, "IMMA requires destination, A, B and accumulator fragments")
     product(
       shape,

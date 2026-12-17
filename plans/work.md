@@ -128,11 +128,12 @@ combined, closes the gap to 600 s.
 
 ## 14. SASS NotImplemented forms
 
-Done: every SASS row the coverage policy marks NotImplemented is either executable or carries the evidence for its cause. The policy is `explorer/src/test/resources/coverage/policy.tsv`; the evidence for each row came from ptxas and nvdisasm (CUDA 11.6 on the workstation, 13.3 from the conformance image) and is in the lane's notes.
+Done: every SASS row the coverage policy marks NotImplemented is either executable or carries the evidence for its cause in the policy (`explorer/src/test/resources/coverage/policy.tsv`).
 
 Executable now:
-- HMMA.884 on sm_72 (`73a6c079c`): ptxas 11.6 emits HMMA.884.F32.F32 for `mma.sync m8n8k4 f32.f16.f16.f32` on sm_72, and Volta Xavier shares the sm_70/sm_75 lane partitions. `TensorSuite` runs every A/B layout and both accumulator formats at sm_72.
-- R2UR.OR.FILL (`38efef7a4`): FILL is the spill and restore hint, so OR.FILL updates the uniform register and ORs the predicate as R2UR.OR does. `UniformRegisterSuite` checks the same results as for R2UR.OR.
+- HMMA.884 on sm_72: ptxas 11.6 emits HMMA.884.F32.F32 for `mma.sync m8n8k4 f32.f16.f16.f32` on sm_72, and Volta Xavier shares the sm_70/sm_75 lane partitions. `TensorSuite` runs every A/B layout and both accumulator formats at sm_72.
+- IMMA on sm_72: ptxas 11.6 emits IMMA.8816.S8.S8 for integer `wmma.mma.sync` on sm_72, so the VM runs it there. `TensorSuite` runs a full warp of all-ones fragments and expects 16 per element, the sm_75 result.
+- R2UR.OR.FILL: FILL is the spill and restore hint, so OR.FILL updates the uniform register and ORs the predicate as R2UR.OR does. `UniformRegisterSuite` checks the same results as for R2UR.OR.
 
 Reclassified as NotModelled from toolchain evidence:
 - F2FP RS forms on sm_75 to sm_89 and the 8-bit/4-bit RS forms on sm_100/sm_103: `cvt.rs` is accepted only for `cvt.f16x2.f32` on sm_100a and sm_103a; sm_89 reports "Feature '.rs' not supported on .target 'sm_89'" and ptxas 11.6 does not know `.rs`.
@@ -142,6 +143,5 @@ NotImplemented, with the cause recorded in the policy:
 - F2FP 4-bit and 8-bit upconvert and f16/f32 to MX8 downconvert with a scale operand: no `cvt` spelling takes a scale operand, immediate or register, so the operand's meaning has no toolchain evidence.
 - I2FP F16x2.U4x2 and S4x2: `cvt.rn.f16x2.u4x2` and `.u4` are unknown PTX modifiers.
 - IADD.XOR and IMUL.XOR: ptxas does not fuse xor with add or multiply (it emits LOP3 with IADD3 or IMAD), and no sm_100 hardware runs in this cluster to measure the fused operand order.
-- IMMA on sm_72: ptxas rejects `mma.sync m8n8k16` below sm_75, and Volta has no integer tensor core.
 - IMNMX and UIMNMX extended comparison, and UFMNMX.IS_A: the sm_120 forms write predicate outputs that ptxas leaves at their default, so their meaning is undocumented and unmeasured.
 - QADD4, QFMA4 and QMUL4: their operands are packed FP8 quads selected by byte selectors, a domain the VM does not model, and ptxas exposes no PTX arithmetic on packed FP8 quads.
