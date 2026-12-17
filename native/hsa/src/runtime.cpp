@@ -639,6 +639,16 @@ int mirrorBack(RuntimeState &runtime) {
   return 0;
 }
 
+void stopAsyncWorkers(RuntimeState &runtime, std::unique_lock<std::mutex> &guard) {
+  runtime.asyncStopping = true;
+  runtime.asyncChanged.notify_all();
+  guard.unlock();
+  for (auto &worker : runtime.asyncWorkers)
+    if (worker.joinable()) worker.join();
+  runtime.asyncWorkers.clear();
+  guard.lock();
+}
+
 hsa_status_t queueStatus(int32_t code) {
   using gemstone::hsa::PacketFailure;
   switch (static_cast<PacketFailure>(code)) {
@@ -1153,13 +1163,7 @@ extern "C" hsa_status_t hsa_init() {
     for (size_t index = 0; index < 4; ++index)
       runtime.asyncWorkers.emplace_back(runAsyncHandlers, std::ref(runtime));
   } catch (...) {
-    runtime.asyncStopping = true;
-    runtime.asyncChanged.notify_all();
-    guard.unlock();
-    for (auto &worker : runtime.asyncWorkers)
-      if (worker.joinable()) worker.join();
-    runtime.asyncWorkers.clear();
-    guard.lock();
+    stopAsyncWorkers(runtime, guard);
     return reset(HSA_STATUS_ERROR_OUT_OF_RESOURCES);
   }
   traceApiResult("hsa_init", HSA_STATUS_SUCCESS);
@@ -1195,13 +1199,7 @@ extern "C" hsa_status_t hsa_shut_down() {
   if (!runtime.queues.empty() || !runtime.allocations.empty() || !runtime.signals.empty() || !runtime.readers.empty()
       || !runtime.executables.empty())
     return HSA_STATUS_ERROR_INVALID_RUNTIME_STATE;
-  runtime.asyncStopping = true;
-  runtime.asyncChanged.notify_all();
-  guard.unlock();
-  for (auto &worker : runtime.asyncWorkers)
-    if (worker.joinable()) worker.join();
-  runtime.asyncWorkers.clear();
-  guard.lock();
+  stopAsyncWorkers(runtime, guard);
   runtime.monitor.reset();
   runtime.aql.reset();
   runtime.client.reset();
