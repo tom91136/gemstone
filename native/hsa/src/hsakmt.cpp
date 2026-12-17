@@ -30,6 +30,7 @@
 #include <gemstone/amd_device.hpp>
 #include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
+#include <gemstone/platform.hpp>
 #include <gemstone/trace.hpp>
 
 #include <environment_keys.hpp>
@@ -233,14 +234,16 @@ bool notifySignalEvent(uint64_t signal) {
   const uint32_t eventId = __atomic_load_n(&view->eventId, __ATOMIC_ACQUIRE);
   const bool tracing = state().trace;
   if (eventId == 0) {
-    if (tracing) std::fprintf(stderr, "Gemstone completion signal=%lu has no event\n", signal);
+    if (tracing) std::fprintf(stderr, "Gemstone completion signal=%llu has no event\n", static_cast<unsigned long long>(signal));
     return true;
   }
   auto &runtime = state();
   std::scoped_lock const stateGuard(runtime.lock);
   const auto found = runtime.events ^ find_cref([eventId](const auto &, const auto &event) { return event->value.EventId == eventId; });
   if (!found) {
-    if (tracing) std::fprintf(stderr, "Gemstone completion signal=%lu references unknown event=%u\n", signal, eventId);
+    if (tracing)
+      std::fprintf(stderr, "Gemstone completion signal=%llu references unknown event=%u\n", static_cast<unsigned long long>(signal),
+                   eventId);
     return false;
   }
   auto &event = *found->get().second;
@@ -250,14 +253,17 @@ bool notifySignalEvent(uint64_t signal) {
     event.signalled = true;
     ++event.age;
   }
-  if (tracing) std::fprintf(stderr, "Gemstone notified completion signal=%lu event=%u\n", signal, eventId);
+  if (tracing)
+    std::fprintf(stderr, "Gemstone notified completion signal=%llu event=%u\n", static_cast<unsigned long long>(signal), eventId);
   return true;
 }
 
 PacketResult consumePacket(uint64_t queueId, uint64_t packetId, const void *packet) {
   auto &runtime = state();
   const bool tracing = runtime.trace;
-  if (tracing) std::fprintf(stderr, "Gemstone consuming AQL queue=%lu packet=%lu\n", queueId, packetId);
+  if (tracing)
+    std::fprintf(stderr, "Gemstone consuming AQL queue=%llu packet=%llu\n", static_cast<unsigned long long>(queueId),
+                 static_cast<unsigned long long>(packetId));
   gemstone::hsa::AqlPacket decoded;
   const auto decode = gemstone::hsa::decodeAqlPacket(packet, AqlPacketSize, decoded);
   std::vector<AllocationRef> retained;
@@ -293,19 +299,23 @@ PacketResult consumePacket(uint64_t queueId, uint64_t packetId, const void *pack
   if (decode != gemstone::hsa::DecodeStatus::Success) {
     const auto result = aql->consume(packet, false, device);
     if (tracing)
-      std::fprintf(stderr, "Gemstone rejected AQL decode queue=%lu packet=%lu decode=%s error=%s\n", queueId, packetId,
-                   gemstone::hsa::describe(decode), aql->lastError().c_str());
+      std::fprintf(stderr, "Gemstone rejected AQL decode queue=%llu packet=%llu decode=%s error=%s\n",
+                   static_cast<unsigned long long>(queueId), static_cast<unsigned long long>(packetId), gemstone::hsa::describe(decode),
+                   aql->lastError().c_str());
     return result;
   }
   for (const auto &allocation : accessible)
     if (!uploadChangedAllocation(*client, *allocation)) return PacketResult::Fatal;
-  if (tracing) std::fprintf(stderr, "Gemstone uploaded AQL queue=%lu packet=%lu allocations=%zu\n", queueId, packetId, accessible.size());
+  if (tracing)
+    std::fprintf(stderr, "Gemstone uploaded AQL queue=%llu packet=%llu allocations=%zu\n", static_cast<unsigned long long>(queueId),
+                 static_cast<unsigned long long>(packetId), accessible.size());
   const uint64_t completion = decoded.completionSignal;
   if (completion == 0) {
     const auto result = aql->consume(packet, false, device);
     if (tracing && result != PacketResult::Accepted)
-      std::fprintf(stderr, "Gemstone rejected completion-less AQL queue=%lu packet=%lu kernel_object=0x%lx error=%s\n", queueId, packetId,
-                   decoded.dispatch.kernelObject, aql->lastError().c_str());
+      std::fprintf(stderr, "Gemstone rejected completion-less AQL queue=%llu packet=%llu kernel_object=0x%llx error=%s\n",
+                   static_cast<unsigned long long>(queueId), static_cast<unsigned long long>(packetId),
+                   static_cast<unsigned long long>(decoded.dispatch.kernelObject), aql->lastError().c_str());
     return result;
   }
 
@@ -320,7 +330,9 @@ PacketResult consumePacket(uint64_t queueId, uint64_t packetId, const void *pack
   const uint64_t deferredHandle = reinterpret_cast<uint64_t>(&deferred);
   std::memcpy(deferredPacket.data() + 56, &deferredHandle, sizeof(deferredHandle));
   const auto result = aql->consume(deferredPacket.data(), false, device);
-  if (tracing) std::fprintf(stderr, "Gemstone executed AQL queue=%lu packet=%lu result=%d\n", queueId, packetId, static_cast<int>(result));
+  if (tracing)
+    std::fprintf(stderr, "Gemstone executed AQL queue=%llu packet=%llu result=%d\n", static_cast<unsigned long long>(queueId),
+                 static_cast<unsigned long long>(packetId), static_cast<int>(result));
   if (result != PacketResult::Accepted) return result;
   const int64_t outcome = __atomic_load_n(&deferred.value, __ATOMIC_ACQUIRE);
   gemstone::hsa::RocrSignals signals;
@@ -349,17 +361,21 @@ PacketResult consumePacket(uint64_t queueId, uint64_t packetId, const void *pack
   }
   if (tracing) {
     for (const auto &range : dirty)
-      std::fprintf(stderr, "Gemstone dirty AQL queue=%lu packet=%lu allocation=%lu offset=%lu bytes=%u\n", queueId, packetId,
-                   range.allocation->id, range.offset, range.size);
+      std::fprintf(stderr, "Gemstone dirty AQL queue=%llu packet=%llu allocation=%llu offset=%llu bytes=%u\n",
+                   static_cast<unsigned long long>(queueId), static_cast<unsigned long long>(packetId),
+                   static_cast<unsigned long long>(range.allocation->id), static_cast<unsigned long long>(range.offset), range.size);
   }
   for (const auto &range : dirty)
     if (!downloadAllocationRange(*client, *range.allocation, range.offset, range.size)) return PacketResult::Fatal;
-  if (tracing) std::fprintf(stderr, "Gemstone mirrored AQL queue=%lu packet=%lu ranges=%zu\n", queueId, packetId, dirty.size());
+  if (tracing)
+    std::fprintf(stderr, "Gemstone mirrored AQL queue=%llu packet=%llu ranges=%zu\n", static_cast<unsigned long long>(queueId),
+                 static_cast<unsigned long long>(packetId), dirty.size());
   const bool completed = signals.complete(completion);
   const bool notified = completed && notifySignalEvent(completion);
   if (tracing)
-    std::fprintf(stderr, "Gemstone forwarded AQL completion queue=%lu packet=%lu signal=%lu complete=%d notify=%d\n", queueId, packetId,
-                 completion, completed ? 1 : 0, notified ? 1 : 0);
+    std::fprintf(stderr, "Gemstone forwarded AQL completion queue=%llu packet=%llu signal=%llu complete=%d notify=%d\n",
+                 static_cast<unsigned long long>(queueId), static_cast<unsigned long long>(packetId),
+                 static_cast<unsigned long long>(completion), completed ? 1 : 0, notified ? 1 : 0);
   return notified ? PacketResult::Accepted : PacketResult::Fatal;
 }
 
@@ -476,7 +492,8 @@ bool gemstone::hsakmt::installCodeObject(std::span<const uint8_t> image, std::sp
   }
   if (gemstone::traceEnabled("hsa", "loaders"))
     for (const auto &symbol : pending)
-      std::fprintf(stderr, "Gemstone installed AMDGPU kernel name=%s kernel_object=0x%lx\n", symbol.name.c_str(), symbol.object);
+      std::fprintf(stderr, "Gemstone installed AMDGPU kernel name=%s kernel_object=0x%llx\n", symbol.name.c_str(),
+                   static_cast<unsigned long long>(symbol.object));
   std::scoped_lock const guard(runtime.lock);
   for (const auto &symbol : pending)
     runtime.notifiedKernels.insert(symbol.object);
@@ -698,12 +715,12 @@ extern "C" HSAKMT_STATUS hsaKmtAllocMemoryAlign(HSAuint32 node, HSAuint64 size, 
   const uint64_t requestedAlignment = alignment == 0 ? PageSize : alignment;
   if (requestedAlignment < PageSize || (requestedAlignment & (requestedAlignment - 1)) != 0 || size > std::numeric_limits<size_t>::max())
     return HSAKMT_STATUS_MEMORY_ALIGNMENT;
-  void *memory = nullptr;
-  if (posix_memalign(&memory, static_cast<size_t>(requestedAlignment), static_cast<size_t>(size)) != 0) return HSAKMT_STATUS_NO_MEMORY;
+  void *memory = gemstone::platform::alignedAllocate(static_cast<size_t>(requestedAlignment), static_cast<size_t>(size));
+  if (!memory) return HSAKMT_STATUS_NO_MEMORY;
   std::memset(memory, 0, static_cast<size_t>(size));
   const auto result = registerAllocation(memory, size, flags, HSA_POINTER_ALLOCATED, node, true);
   if (result != HSAKMT_STATUS_SUCCESS) {
-    std::free(memory);
+    gemstone::platform::alignedFree(memory);
     return result;
   }
   *address = memory;
@@ -751,9 +768,10 @@ extern "C" HSAKMT_STATUS hsaKmtFreeMemory(void *address, HSAuint64 size) {
     const auto found = runtime.allocations.find(address);
     if (found == runtime.allocations.end() || !found->second->owned || found->second->size != size) {
       if (tracePackets())
-        std::fprintf(stderr, "Gemstone rejected free address=%p bytes=%lu registered=%d owned=%d registered_bytes=%lu\n", address, size,
-                     found != runtime.allocations.end(), found != runtime.allocations.end() && found->second->owned,
-                     found == runtime.allocations.end() ? 0 : found->second->size);
+        std::fprintf(stderr, "Gemstone rejected free address=%p bytes=%llu registered=%d owned=%d registered_bytes=%llu\n", address,
+                     static_cast<unsigned long long>(size), found != runtime.allocations.end(),
+                     found != runtime.allocations.end() && found->second->owned,
+                     static_cast<unsigned long long>(found == runtime.allocations.end() ? 0 : found->second->size));
       return HSAKMT_STATUS_MEMORY_NOT_REGISTERED;
     }
     if (found->second.use_count() != 1) return HSAKMT_STATUS_UNAVAILABLE;
@@ -761,7 +779,7 @@ extern "C" HSAKMT_STATUS hsaKmtFreeMemory(void *address, HSAuint64 size) {
     runtime.allocations.erase(found);
   }
   const auto released = releaseAllocation(runtime, *allocation);
-  std::free(allocation->base);
+  gemstone::platform::alignedFree(allocation->base);
   return released;
 }
 

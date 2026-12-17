@@ -866,9 +866,19 @@ struct MemoryLockSession {
 } // namespace
 
 namespace {
-int openDescriptor(const std::string &path) {
+std::filesystem::path fromUtf8(std::string_view text) {
+  const auto *begin = reinterpret_cast<const char8_t *>(text.data());
+  return std::filesystem::path(std::u8string(begin, begin + text.size()));
+}
+
+std::string toUtf8(const std::filesystem::path &path) {
+  const auto text = path.u8string();
+  return std::string(text.begin(), text.end());
+}
+
+int openDescriptor(const std::filesystem::path &path) {
 #ifdef _WIN32
-  return _wopen(std::filesystem::path(path).c_str(), _O_RDONLY | _O_BINARY);
+  return _wopen(path.c_str(), _O_RDONLY | _O_BINARY);
 #else
   return ::open(path.c_str(), O_RDONLY);
 #endif
@@ -890,10 +900,10 @@ TEST_CASE("a code object read from a file names the path it opened", "[hsa][runt
   const auto gpu = gpuAgent();
   const auto directory = gemstone::platform::createTemporaryDirectory("gemstone-path-\xc3\xa9-XXXXXX");
   REQUIRE((!directory.empty()));
-  const auto path = directory + "/kernel.hsaco";
+  const auto path = fromUtf8(directory) / "kernel.hsaco";
   const auto image = gemstone::hsa::test::codeObjectFixture();
   {
-    std::ofstream file{std::filesystem::path(path), std::ios::binary};
+    std::ofstream file{path, std::ios::binary};
     REQUIRE((file.good()));
     file.write(reinterpret_cast<const char *>(image.data()), static_cast<std::streamsize>(image.size()));
     REQUIRE((file.good()));
@@ -906,12 +916,12 @@ TEST_CASE("a code object read from a file names the path it opened", "[hsa][runt
   hsa_executable_t executable{};
   REQUIRE((hsa_executable_create_alt(HSA_PROFILE_BASE, HSA_DEFAULT_FLOAT_ROUNDING_MODE_NEAR, nullptr, &executable) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_executable_load_agent_code_object(executable, gpu, reader, nullptr, nullptr) == HSA_STATUS_SUCCESS));
-  CHECK((fixture.lastProgramSource() == std::filesystem::weakly_canonical(std::filesystem::path(path)).string()));
+  CHECK((fixture.lastProgramSource() == toUtf8(std::filesystem::weakly_canonical(path))));
   REQUIRE((hsa_executable_destroy(executable) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_code_object_reader_destroy(reader) == HSA_STATUS_SUCCESS));
   REQUIRE((hsa_shut_down() == HSA_STATUS_SUCCESS));
   std::error_code error;
-  std::filesystem::remove_all(directory, error);
+  std::filesystem::remove_all(path.parent_path(), error);
 }
 
 TEST_CASE("HSA failed dispatch notifies the queue callback", "[hsa][queue-error]") {
@@ -1392,7 +1402,15 @@ TEST_CASE("HSA images are linear over their data and read through a descriptor o
   REQUIRE((supported && minor == 0));
   hsa_ext_images_1_pfn_t table{};
   REQUIRE((hsa_system_get_major_extension_table(HSA_EXTENSION_IMAGES, 1, sizeof(table), &table) == HSA_STATUS_SUCCESS));
+#if defined(_WIN32)
+  const HMODULE runtime = GetModuleHandleA(GEMSTONE_HSA_RUNTIME_NAME);
+  REQUIRE((runtime != nullptr));
+  const auto imageCreate = reinterpret_cast<decltype(table.hsa_ext_image_create)>(GetProcAddress(runtime, "hsa_ext_image_create"));
+  const auto imageClear = reinterpret_cast<decltype(table.hsa_ext_image_clear)>(GetProcAddress(runtime, "hsa_ext_image_clear"));
+  REQUIRE((table.hsa_ext_image_create == imageCreate && table.hsa_ext_image_clear == imageClear));
+#else
   REQUIRE((table.hsa_ext_image_create == hsa_ext_image_create && table.hsa_ext_image_clear == hsa_ext_image_clear));
+#endif
 
   // UNSIGNED_INT16 RG, 70 by 3: rows of 280 bytes pad to 512
   const hsa_ext_image_format_t format{.channel_type = HSA_EXT_IMAGE_CHANNEL_TYPE_UNSIGNED_INT16,
