@@ -3,7 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <mutex>
+#include <string>
+#include <string_view>
 #include <utility>
 
 #include <gemstone/environment.hpp>
@@ -11,6 +14,16 @@
 namespace gemstone {
 
 inline constexpr uint32_t MaximumDeviceCount = environment::DeviceCountMaximum;
+
+/** The canonical 8-4-4-4-12 text of a device's UUID, with an optional prefix such as `GPU-`. */
+inline std::string deviceUuidText(uint32_t ordinal, std::string_view prefix = {}) {
+  const auto bytes = deviceUuid(ordinal);
+  char buffer[40];
+  std::snprintf(buffer, sizeof(buffer), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0], bytes[1],
+                bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13],
+                bytes[14], bytes[15]);
+  return std::string(prefix) + buffer;
+}
 
 inline uint32_t deviceCount() {
   return static_cast<uint32_t>(environment::unsignedValue(environment::DeviceCount, environment::DeviceCountDefault, MaximumDeviceCount));

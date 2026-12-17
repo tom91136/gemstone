@@ -11,6 +11,7 @@
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
 #include <gemstone/process.hpp>
 #include <gemstone/test_support.hpp>
@@ -30,15 +31,6 @@ gemstone::ProcessResult runTool(const std::string &program, const std::vector<st
   std::vector<std::string> argv{program};
   argv.insert(argv.end(), arguments.begin(), arguments.end());
   return gemstone::runProcess(std::move(argv));
-}
-
-std::string uuidText(uint32_t ordinal) {
-  const auto bytes = gemstone::deviceUuid(ordinal);
-  char buffer[40];
-  std::snprintf(buffer, sizeof(buffer), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0], bytes[1],
-                bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13],
-                bytes[14], bytes[15]);
-  return buffer;
 }
 
 gemstone::DevicePreset radeon(std::string_view name = RadeonPreset) {
@@ -190,7 +182,7 @@ TEST_CASE("clinfo reports the preset identity and capacity", "[tools][clinfo]") 
   INFO(result.output);
   REQUIRE((result.status == 0));
   REQUIRE_THAT(result.output, ContainsSubstring("Device Name                                     " + std::string(preset.name)));
-  REQUIRE_THAT(result.output, ContainsSubstring("Device UUID                                     " + uuidText(0)));
+  REQUIRE_THAT(result.output, ContainsSubstring("Device UUID                                     " + gemstone::deviceUuidText(0)));
   REQUIRE_THAT(result.output, ContainsSubstring("Device PCI bus info (KHR)                       PCI-E, " + gemstone::devicePciBusId(0)));
   REQUIRE_THAT(result.output,
                ContainsSubstring("Max compute units                               " + std::to_string(preset.multiprocessors)));
@@ -207,7 +199,7 @@ TEST_CASE("vulkaninfo reports the preset identity and memory", "[tools][vulkanin
   INFO(summary.output);
   REQUIRE((summary.status == 0));
   REQUIRE_THAT(summary.output, ContainsSubstring("deviceName         = " + std::string(preset.name)));
-  REQUIRE_THAT(summary.output, ContainsSubstring("deviceUUID         = " + uuidText(0)));
+  REQUIRE_THAT(summary.output, ContainsSubstring("deviceUUID         = " + gemstone::deviceUuidText(0)));
 
   const auto full = runTool(GEMSTONE_TOOL_VULKANINFO, {});
   INFO(full.output);
@@ -228,7 +220,7 @@ TEST_CASE("sycl-ls reports the preset identity", "[tools][sycl-ls]") {
   REQUIRE((result.status == 0));
   REQUIRE_THAT(result.output, ContainsSubstring("[level_zero:gpu][level_zero:0]"));
   REQUIRE_THAT(result.output, ContainsSubstring(std::string(preset.name)));
-  REQUIRE_THAT(result.output, ContainsSubstring("UUID              : " + uuidText(0)));
+  REQUIRE_THAT(result.output, ContainsSubstring("UUID              : " + gemstone::deviceUuidText(0)));
 }
 
 TEST_CASE("nvidia-smi reports the preset identity and capacity", "[tools][nvidia-smi]") {
@@ -252,7 +244,7 @@ TEST_CASE("nvidia-smi -q reports product name, memory, and UUID", "[tools][nvidi
   REQUIRE(result.status == 0);
   REQUIRE_THAT(result.output, ContainsSubstring("Product Name                          : " + std::string(preset.name)));
   REQUIRE_THAT(result.output, ContainsSubstring("Total                             : " + memoryMegabytes(preset) + " MiB"));
-  REQUIRE_THAT(result.output, ContainsSubstring("GPU UUID                              : GPU-" + uuidText(0)));
+  REQUIRE_THAT(result.output, ContainsSubstring("GPU UUID                              : " + gemstone::deviceUuidText(0, "GPU-")));
   REQUIRE_THAT(result.output, ContainsSubstring("Bus Id                            : " + pciBusIdLong(0)));
 }
 
@@ -264,7 +256,7 @@ TEST_CASE("nvidia-smi --query-gpu formats identity as CSV", "[tools][nvidia-smi]
   INFO(result.output);
   REQUIRE(result.status == 0);
   REQUIRE_THAT(result.output, ContainsSubstring(std::string(preset.name)));
-  REQUIRE_THAT(result.output, ContainsSubstring("GPU-" + uuidText(0)));
+  REQUIRE_THAT(result.output, ContainsSubstring(gemstone::deviceUuidText(0, "GPU-")));
   REQUIRE_THAT(result.output, ContainsSubstring(pciBusIdLong(0)));
   REQUIRE_THAT(result.output, ContainsSubstring(memoryMegabytes(preset)));
 }
@@ -332,7 +324,7 @@ TEST_CASE("amd-smi list reports the preset identity", "[tools][amd-smi]") {
   INFO(result.output);
   REQUIRE(result.status == 0);
   REQUIRE_THAT(result.output, ContainsSubstring(gemstone::devicePciBusId(0)));
-  REQUIRE_THAT(result.output, ContainsSubstring(uuidText(0)));
+  REQUIRE_THAT(result.output, ContainsSubstring(gemstone::deviceUuidText(0)));
 }
 
 TEST_CASE("amd-smi static reports market name and capacity", "[tools][amd-smi]") {
@@ -369,7 +361,7 @@ TEST_CASE("xpu-smi discovery reports the preset identity and capacity", "[tools]
   REQUIRE_THAT(result.output, ContainsSubstring(std::string(preset.name)));
   REQUIRE_THAT(result.output, ContainsSubstring("PCI BDF Address: " + gemstone::devicePciBusId(0)));
   REQUIRE_THAT(result.output, ContainsSubstring("SOC UUID: " + reversedUuidText(0)));
-  REQUIRE_THAT(result.output, ContainsSubstring("Serial Number: " + uuidText(0)));
+  REQUIRE_THAT(result.output, ContainsSubstring("Serial Number: " + gemstone::deviceUuidText(0)));
   REQUIRE_THAT(result.output, ContainsSubstring("Core Clock Rate: " + std::to_string(preset.boostMhz) + " MHz"));
   REQUIRE_THAT(result.output, ContainsSubstring("Memory Physical Size: " + memoryMegabytes(preset)));
   REQUIRE_THAT(result.output, ContainsSubstring("Memory Bus Width: " + std::to_string(preset.busWidthBits)));

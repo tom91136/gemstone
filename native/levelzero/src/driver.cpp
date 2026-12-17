@@ -3708,15 +3708,6 @@ void sysmanCopy(char *destination, size_t size, std::string_view value) noexcept
   std::snprintf(destination, size, "%.*s", static_cast<int>(value.size()), value.data());
 }
 
-std::string sysmanUuidText(uint32_t ordinal) {
-  const auto bytes = gemstone::deviceUuid(ordinal);
-  char buffer[40];
-  std::snprintf(buffer, sizeof(buffer), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0], bytes[1],
-                bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13],
-                bytes[14], bytes[15]);
-  return buffer;
-}
-
 uint64_t sysmanTimestamp() {
   return static_cast<uint64_t>(
       std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
@@ -3768,7 +3759,7 @@ ze_result_t sysmanDeviceGetProperties(zes_device_handle_t handle, zes_device_pro
     return result;
   properties->numSubdevices = 0;
   const auto preset = sysmanPreset();
-  sysmanCopy(properties->serialNumber, sizeof(properties->serialNumber), sysmanUuidText(ordinal));
+  sysmanCopy(properties->serialNumber, sizeof(properties->serialNumber), gemstone::deviceUuidText(ordinal));
   sysmanCopy(properties->boardNumber, sizeof(properties->boardNumber), gemstone::devicePciBusId(ordinal));
   sysmanCopy(properties->brandName, sizeof(properties->brandName), "Gemstone");
   sysmanCopy(properties->modelName, sizeof(properties->modelName), preset.name);

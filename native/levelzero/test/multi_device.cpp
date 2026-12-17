@@ -12,6 +12,7 @@
 #include <zes_api.h>
 
 #include <gemstone/child_test.hpp>
+#include <gemstone/devices.hpp>
 #include <gemstone/test_support.hpp>
 #include <gemstone_device_presets.hpp>
 
@@ -25,15 +26,6 @@ const std::string Endpoint = fixture.endpoint();
 const gemstone_test::Environment RpcEndpoint(gemstone::environment::RpcEndpoint, Endpoint.c_str());
 const gemstone_test::Environment RpcClient(gemstone::environment::RpcClientId, "42");
 const gemstone_test::Environment DeviceCount(gemstone::environment::DeviceCount, "2");
-
-std::string uuidText(uint32_t ordinal) {
-  const auto bytes = gemstone::deviceUuid(ordinal);
-  char buffer[40];
-  std::snprintf(buffer, sizeof(buffer), "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0], bytes[1],
-                bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13],
-                bytes[14], bytes[15]);
-  return buffer;
-}
 
 struct Node {
   ze_driver_handle_t driver;
@@ -389,7 +381,7 @@ TEST_CASE("Sysman reports the preset identity, memory, and engines", "[level-zer
     properties.pNext = &extended;
     REQUIRE(zesDeviceGetProperties(sysmanDevices[index], &properties) == ZE_RESULT_SUCCESS);
     CHECK(std::string(properties.modelName) == std::string(preset->name));
-    CHECK(std::string(properties.serialNumber) == uuidText(index));
+    CHECK(std::string(properties.serialNumber) == gemstone::deviceUuidText(index));
     CHECK(std::string(properties.boardNumber) == gemstone::devicePciBusId(index));
 
     ze_device_properties_t core{};

@@ -35,15 +35,6 @@ nvmlReturn_t copyString(char *destination, unsigned int length, std::string_view
   return NVML_SUCCESS;
 }
 
-std::string formatUuid(uint32_t ordinal) {
-  const auto bytes = gemstone::deviceUuid(ordinal);
-  char buffer[48];
-  std::snprintf(buffer, sizeof(buffer), "GPU-%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x", bytes[0], bytes[1],
-                bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7], bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13],
-                bytes[14], bytes[15]);
-  return buffer;
-}
-
 unsigned int coresPerMultiprocessor(int major, int minor) noexcept {
   switch (major) {
     case 3: return 192;
@@ -102,7 +93,7 @@ nvmlReturn_t nvmlDeviceGetHandleByUUID(const char *uuid, nvmlDevice_t *device) {
   if (!uuid || !device) return NVML_ERROR_INVALID_ARGUMENT;
   const auto count = gemstone::deviceCount();
   for (uint32_t i = 0; i < count; ++i) {
-    const auto expected = formatUuid(i);
+    const auto expected = gemstone::deviceUuidText(i, "GPU-");
     if (expected == uuid || std::string_view(expected).substr(4) == uuid) {
       *device = toDevice(i);
       return NVML_SUCCESS;
@@ -143,7 +134,7 @@ nvmlReturn_t nvmlDeviceGetName(nvmlDevice_t device, char *name, unsigned int len
 
 nvmlReturn_t nvmlDeviceGetUUID(nvmlDevice_t device, char *uuid, unsigned int length) {
   if (!validDevice(device)) return NVML_ERROR_INVALID_ARGUMENT;
-  return copyString(uuid, length, formatUuid(deviceOrdinal(device)));
+  return copyString(uuid, length, gemstone::deviceUuidText(deviceOrdinal(device), "GPU-"));
 }
 
 nvmlReturn_t nvmlDeviceGetPciInfo_v3(nvmlDevice_t device, nvmlPciInfo_t *pci) {
