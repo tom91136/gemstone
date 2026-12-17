@@ -175,6 +175,16 @@ void implVkDestroyDescriptorSetLayout(VkDevice, VkDescriptorSetLayout layout, co
   deleteHandle(layout);
 }
 
+namespace {
+void releaseDescriptorSets(DescriptorPoolState &pool) {
+  for (auto *const set : pool.sets) {
+    descriptorSets.sets.erase(set);
+    deleteHandle(set);
+  }
+  pool.sets.clear();
+}
+} // namespace
+
 VkResult implVkCreateDescriptorPool(VkDevice, const VkDescriptorPoolCreateInfo *info, const VkAllocationCallbacks *,
                                     VkDescriptorPool *pool) {
   if (!info || !pool || info->maxSets == 0) return VK_ERROR_INITIALIZATION_FAILED;
@@ -188,10 +198,7 @@ void implVkDestroyDescriptorPool(VkDevice, VkDescriptorPool pool, const VkAlloca
     std::scoped_lock const lock(stateMutex);
     const auto found = descriptorPools.find(pool);
     if (found != descriptorPools.end()) {
-      for (auto *const set : found->second.sets) {
-        descriptorSets.sets.erase(set);
-        deleteHandle(set);
-      }
+      releaseDescriptorSets(found->second);
       descriptorPools.erase(found);
     }
   }
@@ -201,11 +208,7 @@ VkResult implVkResetDescriptorPool(VkDevice, VkDescriptorPool pool, VkDescriptor
   std::scoped_lock const lock(stateMutex);
   const auto found = descriptorPools.find(pool);
   if (found == descriptorPools.end()) return VK_ERROR_INITIALIZATION_FAILED;
-  for (auto *const set : found->second.sets) {
-    descriptorSets.sets.erase(set);
-    deleteHandle(set);
-  }
-  found->second.sets.clear();
+  releaseDescriptorSets(found->second);
   return VK_SUCCESS;
 }
 

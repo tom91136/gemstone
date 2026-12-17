@@ -81,6 +81,11 @@ void waitIdle(const std::vector<std::shared_ptr<QueueState>> &targets) {
   for (const auto &ticket : pending)
     commandQueue().wait(ticket);
 }
+VkResult waitIdleResult(const std::vector<std::shared_ptr<QueueState>> &targets, const std::shared_ptr<DeviceState> &device) {
+  waitIdle(targets);
+  std::scoped_lock const lock(stateMutex);
+  return device->failed() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+}
 VkResult appendSemaphorePoints(std::vector<SemaphorePoint> &points, uint32_t count, const VkSemaphore *handles, const uint64_t *values) {
   for (uint32_t i = 0; i < count; ++i) {
     const auto semaphore = semaphores.find(handles[i]);
@@ -469,9 +474,7 @@ VkResult implVkQueueWaitIdle(VkQueue handle) {
     device = queue->device.lock();
     if (!device) return VK_ERROR_DEVICE_LOST;
   }
-  waitIdle({queue});
-  std::scoped_lock const lock(stateMutex);
-  return device->failed() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+  return waitIdleResult({queue}, device);
 }
 VkResult implVkDeviceWaitIdle(VkDevice handle) {
   std::shared_ptr<DeviceState> device;
@@ -481,9 +484,7 @@ VkResult implVkDeviceWaitIdle(VkDevice handle) {
     if (found == devices.end()) return VK_ERROR_INITIALIZATION_FAILED;
     device = found->second;
   }
-  waitIdle(device->queues);
-  std::scoped_lock const lock(stateMutex);
-  return device->failed() ? VK_ERROR_DEVICE_LOST : VK_SUCCESS;
+  return waitIdleResult(device->queues, device);
 }
 
 VkResult implVkGetSemaphoreCounterValue(VkDevice, VkSemaphore semaphore, uint64_t *value) {
