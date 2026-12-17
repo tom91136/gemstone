@@ -173,6 +173,12 @@ object SPIRVRulesL2GroupsImages {
   private val integerScalar           = Predicate.Shape(Vector(TypeClass.Integer), Vector(1L), Vector.empty[Long], -1L)
   private val scalarOrVectorNumerical =
     Predicate.Shape(Vector(TypeClass.Floating, TypeClass.Integer), Vector.empty[Long], Vector.empty[Long], -1L)
+  private val floatOperand = Predicate.All(Vector(
+    Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector.empty[Long], -1L),
+    Predicate.SameAsResult
+  ))
+  private val floatOperandQuote =
+    "The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type."
 
   private def coordinate(imageIndex: Int, integer: Boolean, extra: Int = 0): Predicate =
     Predicate.ImageCoordinate(imageIndex, integer, extra)
@@ -568,55 +574,40 @@ object SPIRVRulesL2GroupsImages {
       "FClamp",
       0,
       "x",
-      Predicate.All(Vector(
-        Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector.empty[Long], -1L),
-        Predicate.SameAsResult
-      )),
-      "The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.",
+      floatOperand,
+      floatOperandQuote,
       "Type"
     ),
     extGlsl(
       "FClamp",
       1,
       "minVal",
-      Predicate.All(Vector(
-        Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector.empty[Long], -1L),
-        Predicate.SameAsResult
-      )),
-      "The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.",
+      floatOperand,
+      floatOperandQuote,
       "Type"
     ),
     extGlsl(
       "FClamp",
       2,
       "maxVal",
-      Predicate.All(Vector(
-        Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector.empty[Long], -1L),
-        Predicate.SameAsResult
-      )),
-      "The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.",
+      floatOperand,
+      floatOperandQuote,
       "Type"
     ),
     extGlsl(
       "Step",
       0,
       "edge",
-      Predicate.All(Vector(
-        Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector.empty[Long], -1L),
-        Predicate.SameAsResult
-      )),
-      "The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.",
+      floatOperand,
+      floatOperandQuote,
       "Type"
     ),
     extGlsl(
       "Step",
       1,
       "x",
-      Predicate.All(Vector(
-        Predicate.Shape(Vector(TypeClass.Floating), Vector.empty[Long], Vector.empty[Long], -1L),
-        Predicate.SameAsResult
-      )),
-      "The operands must all be a scalar or vector whose component type is floating-point. Result Type and the type of all operands must be the same type.",
+      floatOperand,
+      floatOperandQuote,
       "Type"
     )
   )
