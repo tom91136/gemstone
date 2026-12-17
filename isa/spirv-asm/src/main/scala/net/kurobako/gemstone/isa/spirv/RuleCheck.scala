@@ -199,7 +199,6 @@ object RuleCheck {
 
   private def truth(condition: Boolean): Truth = if (condition) Truth.True else Truth.False
 
-  @SuppressWarnings(Array("scalafix:DisableSyntax.null", "scalafix:DisableSyntax.var"))
   private def holds(
       predicate: Predicate,
       instruction: Instruction,
@@ -209,198 +208,48 @@ object RuleCheck {
       fields: Array[Int]
   ): Truth =
     predicate match {
-      case Predicate.IsType =>
-        val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) Truth.Unknown else truth(facts.isType(id))
-      case Predicate.Declares(opcodes) =>
-        val declaration = facts.definition(Operand.id(instruction.operands(position)))
-        if (declaration == null) Truth.Unknown
-        else truth(opcodes.contains(declaration.definition.opcode.raw))
-      case Predicate.ValueOf(classes) =>
-        val operand = instruction.operands(position)
-        val id      = Operand.id(operand)
-        if (facts.definition(id) == null) Truth.Unknown
-        else
-          denotedType(facts, operand) match {
-            case SPIRVType.Unknown => Truth.Unknown
-            case tpe               => truth(anyMatches(classes, tpe, facts))
-          }
-      case Predicate.TypeOf(classes) =>
-        val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) Truth.Unknown
-        else truth(anyMatches(classes, facts.typeOf(id), facts))
-      case Predicate.Scope =>
-        integer32Constant(facts, Operand.id(instruction.operands(position))) { value =>
-          value >= 0 && value < 64 && (facts.scopes & (1L << value)) != 0
-        }
-      case Predicate.MemorySemantics =>
-        integer32Constant(facts, Operand.id(instruction.operands(position)))(value =>
-          (value & ~facts.memorySemanticsBits) == 0L
-        )
-      case Predicate.SizeT =>
-        facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
-          case SPIRVType.Integer(width, _) =>
-            facts.addressingModel match {
-              case AddressingModel.Physical32 => truth(width == 32L)
-              case AddressingModel.Physical64 => truth(width == 64L)
-              case _                          => Truth.Unknown
-            }
-          case SPIRVType.Unknown => Truth.Unknown
-          case _                 => Truth.False
-        }
-      case Predicate.ScalarComponent =>
-        val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) Truth.Unknown
-        else {
-          val tpe = facts.typeOf(id)
-          truth(tpe.isScalar ||
-            (facts.hasCapability(Capability.MaskedGatherScatterINTEL.toLong) && isTypedPointer(tpe)))
-        }
-      case Predicate.WholeBytes =>
+      case Predicate.IsType          => holdsType(Predicate.IsType, instruction, position, facts)
+      case p: Predicate.Declares     => holdsType(p, instruction, position, facts)
+      case p: Predicate.ValueOf      => holdsType(p, instruction, position, facts)
+      case p: Predicate.TypeOf       => holdsType(p, instruction, position, facts)
+      case Predicate.Scope           => holdsMemory(Predicate.Scope, instruction, position, facts)
+      case Predicate.MemorySemantics => holdsMemory(Predicate.MemorySemantics, instruction, position, facts)
+      case Predicate.SizeT           => holdsType(Predicate.SizeT, instruction, position, facts)
+      case Predicate.ScalarComponent => holdsType(Predicate.ScalarComponent, instruction, position, facts)
+      case Predicate.WholeBytes      =>
         val width = Operand.unsigned(instruction.operands(position))
         truth(width > 0L && width % 8L == 0L)
-      case Predicate.OneOf(values) => truth(values.contains(Operand.unsigned(instruction.operands(position))))
-      case Predicate.EnumerantParameters(ids) => enumerantParameters(ids, instruction.operands(position))
-      case Predicate.EnumerantParameterKinds(kinds, nonEmpty) =>
-        enumerantParameterKinds(kinds, nonEmpty, instruction.operands(position))
-      case Predicate.All(predicates) =>
-        var at   = 0
-        var held = Truth.True
-        while (at < predicates.length && held != Truth.False) {
-          held = held.and(holds(predicates(at), instruction, index, position, facts, fields))
-          at += 1
-        }
-        held
-      case Predicate.AnyOf(predicates) =>
-        var at   = 0
-        var held = Truth.False
-        while (at < predicates.length && held != Truth.True) {
-          held = held.or(holds(predicates(at), instruction, index, position, facts, fields))
-          at += 1
-        }
-        held
-      case Predicate.HasCapability(capability)           => truth(facts.hasCapability(capability))
-      case Predicate.HasExtension(name)                  => truth(facts.hasExtension(name))
-      case Predicate.Relates(left, right, aspect, equal) =>
-        aspect match {
-          case TypeAspect.Logical =>
-            val l = resolve(left, instruction, facts)
-            val r = resolve(right, instruction, facts)
-            if (l <= 0 || r <= 0) Truth.Unknown
-            else truth(logicallyMatches(facts, l, r) == equal)
-          case _ =>
-            val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
-            val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
-            if (l < 0L || r < 0L) Truth.Unknown else truth(if (equal) l == r else l != r)
-        }
-      case Predicate.AtLeast(left, right, aspect) =>
-        val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
-        val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
-        if (l < 0L || r < 0L) Truth.Unknown else truth(l >= r)
-      case Predicate.AtLeastValue(left, aspect, value) =>
-        val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
-        if (l < 0L) Truth.Unknown else truth(l >= value)
-      case Predicate.PointerStorageClassMatches(operand) =>
-        val storage =
-          if (operand >= 0 && operand < instruction.operands.length)
-            Operand.unsigned(instruction.operands(operand))
-          else -1L
-        facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
-          case SPIRVType.Pointer(storageClass, _) =>
-            if (storage < 0L) Truth.Unknown else truth(storageClass == storage)
-          case SPIRVType.UntypedPointer(storageClass) =>
-            if (storage < 0L) Truth.Unknown else truth(storageClass == storage)
-          case _ => Truth.Unknown
-        }
-      case Predicate.IntegerSignedness(values) =>
-        scalarOf(facts.typeOf(operandTypeId(instruction.operands(position), facts)), facts) match {
-          case SPIRVType.Integer(_, signedness) => truth(values.contains(signedness))
-          case _                                => Truth.Unknown
-        }
-      case Predicate.ComponentWidth(values) =>
-        componentWidth(facts.typeOf(operandTypeId(instruction.operands(position), facts)), facts) match {
-          case -1L   => Truth.Unknown
-          case width => truth(values.contains(width))
-        }
-      case Predicate.PointerStorageClass(values) =>
-        facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
-          case SPIRVType.Pointer(storage, _)     => truth(values.contains(storage))
-          case SPIRVType.UntypedPointer(storage) => truth(values.contains(storage))
-          case _                                 => Truth.Unknown
-        }
-      case Predicate.StorageClassIs(values) =>
-        truth(values.contains(Operand.unsigned(instruction.operands(position))))
-      case Predicate.NotOneOf(values)   => truth(!values.contains(Operand.unsigned(instruction.operands(position))))
-      case Predicate.Relation(relation) => relationHolds(relation, instruction.operands, position, facts)
-      case Predicate.Walk(walk)         => walkHolds(walk, instruction.operands, position, facts)
-      case Predicate.FixedSize          =>
-        val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) Truth.Unknown else truth(fixedSize(facts, id))
-      case Predicate.PointeeFixedSize =>
-        val typeId = typeIdOf(facts, Operand.id(instruction.operands(position)))
-        if (typeId < 0) Truth.Unknown
-        else
-          facts.typeOf(typeId) match {
-            case SPIRVType.Pointer(_, pointee) => truth(fixedSize(facts, pointee))
-            case _                             => Truth.Unknown
-          }
-      case Predicate.ComponentRange(first, second) =>
-        val total = componentCount(facts, instruction.operands, first) +
-          componentCount(facts, instruction.operands, second)
-        val value = Operand.unsigned(instruction.operands(position))
-        if (total < 0) Truth.Unknown else truth(value == 0xffffffffL || value < total.toLong)
-      case Predicate.ComponentCount(resultType, componentsFrom) =>
-        val typeId = typeIdOf(facts, idAt(instruction.operands, resultType))
-        facts.typeOf(typeId) match {
-          case SPIRVType.Vector(_, count) => truth(instruction.operands.length - componentsFrom == count.toInt)
-          case _                          => Truth.Unknown
-        }
-      case Predicate.ComponentCountEquals(literal, reference) =>
-        val typeId = resolve(reference, instruction, facts)
-        facts.typeOf(typeId) match {
-          case SPIRVType.Vector(_, count) =>
-            if (literal < 0 || literal >= instruction.operands.length) Truth.Unknown
-            else truth(Operand.unsigned(instruction.operands(literal)) == count)
-          case _ => Truth.Unknown
-        }
-      case Predicate.CopySize =>
-        val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) Truth.Unknown else truth(copySizeHolds(facts, id))
-      case Predicate.IntegerType(width, signedness) =>
-        val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) Truth.Unknown
-        else
-          facts.typeOf(id) match {
-            case SPIRVType.Integer(actualWidth, actualSignedness) =>
-              truth(actualWidth == width && actualSignedness == signedness)
-            case _ => Truth.False
-          }
-      case Predicate.SameAsResult =>
-        val value  = denotedType(facts, instruction.operands(position))
-        val result = resultType(facts, instruction)
-        if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown else truth(value == result)
-      case Predicate.SameShapeAsResult =>
-        val value  = denotedType(facts, instruction.operands(position))
-        val result = resultType(facts, instruction)
-        if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown
-        else
-          truth(
-            shapeCount(value) == shapeCount(result) &&
-              componentWidth(shapeComponent(facts, value), facts) ==
-              componentWidth(shapeComponent(facts, result), facts)
-          )
-      case Predicate.Shape(classes, components, widths, signedness) =>
-        val tpe = denotedType(facts, instruction.operands(position))
-        if (tpe == SPIRVType.Unknown) Truth.Unknown
-        else shapeMatches(facts, tpe, classes, components, widths, signedness)
-      case Predicate.ArrayOf(classes, widths) =>
-        arrayOfHolds(classes, widths, instruction, position, facts)
-      case Predicate.CooperativeMatrixArrayLength(matrix, extracting) =>
-        cooperativeMatrixArrayLengthHolds(facts, instruction, position, matrix, extracting)
-      case Predicate.TypeShape(reference, classes, components, widths, signedness) =>
-        val typeId = resolve(reference, instruction, facts)
-        if (typeId <= 0) Truth.Unknown
-        else shapeMatches(facts, facts.typeOf(typeId), classes, components, widths, signedness)
+      case p: Predicate.OneOf                      => holdsMisc(p, instruction, index, position, facts)
+      case p: Predicate.EnumerantParameters        => holdsMisc(p, instruction, index, position, facts)
+      case p: Predicate.EnumerantParameterKinds    => holdsMisc(p, instruction, index, position, facts)
+      case p: Predicate.All                        => holdsComposite(p, instruction, index, position, facts, fields)
+      case p: Predicate.AnyOf                      => holdsComposite(p, instruction, index, position, facts, fields)
+      case p: Predicate.HasCapability              => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.HasExtension               => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.Relates                    => holdsRelation(p, instruction, position, facts)
+      case p: Predicate.AtLeast                    => holdsRelation(p, instruction, position, facts)
+      case p: Predicate.AtLeastValue               => holdsRelation(p, instruction, position, facts)
+      case p: Predicate.PointerStorageClassMatches => holdsType(p, instruction, position, facts)
+      case p: Predicate.IntegerSignedness          => holdsType(p, instruction, position, facts)
+      case p: Predicate.ComponentWidth             => holdsType(p, instruction, position, facts)
+      case p: Predicate.PointerStorageClass        => holdsType(p, instruction, position, facts)
+      case p: Predicate.StorageClassIs             => holdsMisc(p, instruction, index, position, facts)
+      case p: Predicate.NotOneOf                   => holdsMisc(p, instruction, index, position, facts)
+      case p: Predicate.Relation                   => holdsRelation(p, instruction, position, facts)
+      case p: Predicate.Walk                       => holdsRelation(p, instruction, position, facts)
+      case Predicate.FixedSize                     => holdsType(Predicate.FixedSize, instruction, position, facts)
+      case Predicate.PointeeFixedSize        => holdsType(Predicate.PointeeFixedSize, instruction, position, facts)
+      case p: Predicate.ComponentRange       => holdsType(p, instruction, position, facts)
+      case p: Predicate.ComponentCount       => holdsType(p, instruction, position, facts)
+      case p: Predicate.ComponentCountEquals => holdsType(p, instruction, position, facts)
+      case Predicate.CopySize                => holdsType(Predicate.CopySize, instruction, position, facts)
+      case p: Predicate.IntegerType          => holdsType(p, instruction, position, facts)
+      case Predicate.SameAsResult            => holdsType(Predicate.SameAsResult, instruction, position, facts)
+      case Predicate.SameShapeAsResult       => holdsType(Predicate.SameShapeAsResult, instruction, position, facts)
+      case p: Predicate.Shape                => holdsType(p, instruction, position, facts)
+      case p: Predicate.ArrayOf              => holdsType(p, instruction, position, facts)
+      case p: Predicate.CooperativeMatrixArrayLength => holdsType(p, instruction, position, facts)
+      case p: Predicate.TypeShape                    => holdsType(p, instruction, position, facts)
       case image: Predicate.Image => imageHolds(image, denotedType(facts, instruction.operands(position)), facts)
       case predicate @ (Predicate.ImageCoordinate(_, _, _) | Predicate.ImageFormat(_) |
           Predicate.ResultComponentsOfImage(_) | Predicate.ComponentOfImage(_, _) |
@@ -408,120 +257,41 @@ object RuleCheck {
         holdsImageOperand(predicate, instruction, position, facts)
       case Predicate.Pointer(storageClasses, pointeeClasses) =>
         pointerHolds(storageClasses, pointeeClasses, instruction, position, facts)
-      case Predicate.IsConstant =>
-        val id = Operand.id(instruction.operands(position))
-        if (facts.definition(id) == null) Truth.Unknown
-        else
-          facts.definition(id) match {
-            case Instruction.Constant(_, _, _) => Truth.True
-            case _                             => Truth.False
-          }
-      case Predicate.MemoryModelIs(values) => truth(values.contains(facts.memoryModel.toLong))
-      case Predicate.ScopeIs(values)       =>
-        val value = facts.constant(Operand.id(instruction.operands(position)))
-        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth(values.contains(value))
-      case Predicate.MemorySemanticsAtMostOne(bits) =>
-        val value = facts.constant(Operand.id(instruction.operands(position)))
-        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth(java.lang.Long.bitCount(value & bits) <= 1)
-      case Predicate.MemorySemanticsExcludes(bits) =>
-        val value = facts.constant(Operand.id(instruction.operands(position)))
-        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth((value & bits) == 0L)
-      case Predicate.MemorySemanticsHasAny(bits) =>
-        val value = facts.constant(Operand.id(instruction.operands(position)))
-        if (value == ModuleFacts.NoConstant) Truth.Unknown else truth((value & bits) != 0L)
-      case Predicate.MaskImplies(bit, required) =>
-        val mask = Operand.unsigned(instruction.operands(position))
-        truth((mask & bit) == 0L || (mask & required) == required)
-      case Predicate.MaskImpliesNot(bit, excluded) =>
-        val mask = Operand.unsigned(instruction.operands(position))
-        truth((mask & bit) == 0L || (mask & excluded) == 0L)
-      case Predicate.MaskExcludes(bit) => truth((Operand.unsigned(instruction.operands(position)) & bit) == 0L)
-      case Predicate.MaskRequires(bit, reference, checks) =>
-        val mask = Operand.unsigned(instruction.operands(position))
-        if ((mask & bit) == 0L) Truth.True
-        else {
-          val typeId = resolve(reference, instruction, facts)
-          if (typeId <= 0) Truth.Unknown
-          else {
-            val checked = componentTypeId(facts, typeId)
-            checks.foldLeft(Truth.True: Truth)((held, check) =>
-              held.and(typeHolds(check, facts.typeOf(checked), facts))
-            )
-          }
-        }
-      case Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
-        val mask = Operand.unsigned(instruction.operands(position))
-        if ((mask & bit) == 0L) Truth.True
-        else if (pointer < 0 || pointer >= instruction.operands.length) Truth.Unknown
-        else
-          facts.typeOf(operandTypeId(instruction.operands(pointer), facts)) match {
-            case SPIRVType.Pointer(storage, _)     => truth(classes.contains(storage))
-            case SPIRVType.UntypedPointer(storage) => truth(classes.contains(storage))
-            case _                                 => Truth.Unknown
-          }
-      case Predicate.DecorationIs(values) =>
-        truth(values.contains(Operand.unsigned(instruction.operands(position))))
-      case Predicate.Not(predicate) =>
-        holds(predicate, instruction, index, position, facts, fields).not
-      case Predicate.Implies(condition, consequence) =>
-        holds(
-          condition,
-          instruction,
-          index,
-          position,
-          facts,
-          fields
-        ).implies(holds(consequence, instruction, index, position, facts, fields))
-      case Predicate.VersionAtLeast(major, minor) => truth(facts.version >= major * 256 + minor)
-      case Predicate.AcyclicCallGraph             =>
-        val entry = Operand.id(instruction.operands(position))
-        if (!facts.isDefined(entry)) Truth.Unknown
-        else facts.recursion(entry) match {
-          case None    => Truth.True
-          case Some(_) => Truth.False
-        }
-      case Predicate.DecorationTarget(decoration, subjects) =>
-        decorationTarget(instruction, Operand.unsigned(instruction.operands(position)), decoration, subjects, facts)
-      case Predicate.DecorationExclusive(group) =>
-        decorationExclusive(instruction, Operand.unsigned(instruction.operands(position)), group, facts)
-      case Predicate.PositiveStride(decoration)           => positiveStride(instruction.operands(position), decoration)
-      case Predicate.ExplicitMemberDecoration(decoration) =>
-        structMember(instruction, position, facts)((struct, member, _) =>
-          truth(facts.decorations.hasMember(struct, member, decoration))
-        )
-      case Predicate.ExplicitMatrixStride =>
-        structMember(instruction, position, facts)((struct, member, memberType) =>
-          if (memberType <= 0) Truth.Unknown
-          else if (!facts.isMatrixMember(memberType)) Truth.True
-          else truth(facts.decorations.hasMember(struct, member, Decoration.MatrixStride))
-        )
-      case Predicate.ExplicitMatrixMajor =>
-        structMember(instruction, position, facts)((struct, member, memberType) =>
-          if (memberType <= 0) Truth.Unknown
-          else if (!facts.isMatrixMember(memberType)) Truth.True
-          else
-            truth(
-              facts.decorations.hasMember(struct, member, Decoration.RowMajor) ||
-                facts.decorations.hasMember(struct, member, Decoration.ColMajor)
-            )
-        )
-      case Predicate.ExplicitArrayStride     => explicitArrayStride(instruction, facts)
-      case Predicate.ExplicitLayoutNoOverlap => noOverlap(instruction, position, facts)
-      case Predicate.ExplicitDistinctOffsets => distinctOffsets(instruction, position, facts)
-      case Predicate.BlockPointerArrayStride => blockPointerArrayStride(instruction, facts)
-      case Predicate.BlockNotNested          =>
-        blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
+      case Predicate.IsConstant                   => holdsType(Predicate.IsConstant, instruction, position, facts)
+      case p: Predicate.MemoryModelIs             => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.ScopeIs                   => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MemorySemanticsAtMostOne  => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MemorySemanticsExcludes   => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MemorySemanticsHasAny     => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MaskImplies               => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MaskImpliesNot            => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MaskExcludes              => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MaskRequires              => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.MaskedPointerStorageClass => holdsMemory(p, instruction, position, facts)
+      case p: Predicate.DecorationIs              => holdsDecoration(p, instruction, position, facts)
+      case p: Predicate.Not                       => holdsComposite(p, instruction, index, position, facts, fields)
+      case p: Predicate.Implies                   => holdsComposite(p, instruction, index, position, facts, fields)
+      case p: Predicate.VersionAtLeast            => holdsMemory(p, instruction, position, facts)
+      case Predicate.AcyclicCallGraph    => holdsMisc(Predicate.AcyclicCallGraph, instruction, index, position, facts)
+      case p: Predicate.DecorationTarget => holdsDecoration(p, instruction, position, facts)
+      case p: Predicate.DecorationExclusive      => holdsDecoration(p, instruction, position, facts)
+      case p: Predicate.PositiveStride           => holdsDecoration(p, instruction, position, facts)
+      case p: Predicate.ExplicitMemberDecoration => holdsDecoration(p, instruction, position, facts)
+      case Predicate.ExplicitMatrixStride        =>
+        holdsDecoration(Predicate.ExplicitMatrixStride, instruction, position, facts)
+      case Predicate.ExplicitMatrixMajor => holdsDecoration(Predicate.ExplicitMatrixMajor, instruction, position, facts)
+      case Predicate.ExplicitArrayStride => holdsDecoration(Predicate.ExplicitArrayStride, instruction, position, facts)
+      case Predicate.ExplicitLayoutNoOverlap =>
+        holdsDecoration(Predicate.ExplicitLayoutNoOverlap, instruction, position, facts)
+      case Predicate.ExplicitDistinctOffsets =>
+        holdsDecoration(Predicate.ExplicitDistinctOffsets, instruction, position, facts)
+      case Predicate.BlockPointerArrayStride =>
+        holdsDecoration(Predicate.BlockPointerArrayStride, instruction, position, facts)
+      case Predicate.BlockNotNested        => holdsDecoration(Predicate.BlockNotNested, instruction, position, facts)
       case Predicate.ContinuedConstituents =>
-        continuedConstituentsHolds(facts, instruction, index, position)
-      case Predicate.PairTypeMatchesResult(pairsFrom) =>
-        if (position < pairsFrom || (position - pairsFrom) % 2 == 0) Truth.True
-        else {
-          val value  = denotedType(facts, instruction.operands(position))
-          val result = resultType(facts, instruction)
-          if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown else truth(value == result)
-        }
-      case Predicate.SparseResidentCode =>
-        sparseResidentCode(facts, Operand.id(instruction.operands(position)))
+        holdsMisc(Predicate.ContinuedConstituents, instruction, index, position, facts)
+      case p: Predicate.PairTypeMatchesResult => holdsMisc(p, instruction, index, position, facts)
+      case Predicate.SparseResidentCode => holdsMisc(Predicate.SparseResidentCode, instruction, index, position, facts)
       case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
           Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.OperandOneOf(_, _) |
           Predicate.MaskAtMostOne(_) |
@@ -533,6 +303,390 @@ object RuleCheck {
           Predicate.Concrete) =>
         holdsOperandFact(predicate, instruction, position, facts, fields)
     }
+
+  private type TypeFact = Predicate.IsType.type | Predicate.Declares | Predicate.ValueOf | Predicate.TypeOf |
+    Predicate.SizeT.type | Predicate.ScalarComponent.type | Predicate.PointerStorageClassMatches |
+    Predicate.IntegerSignedness | Predicate.ComponentWidth | Predicate.PointerStorageClass | Predicate.FixedSize.type |
+    Predicate.PointeeFixedSize.type | Predicate.ComponentRange | Predicate.ComponentCount |
+    Predicate.ComponentCountEquals | Predicate.CopySize.type | Predicate.IntegerType | Predicate.SameAsResult.type |
+    Predicate.SameShapeAsResult.type | Predicate.Shape | Predicate.ArrayOf | Predicate.CooperativeMatrixArrayLength |
+    Predicate.TypeShape | Predicate.IsConstant.type
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
+  private def holdsType(
+      predicate: TypeFact,
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth = predicate match {
+    case Predicate.IsType =>
+      val id = Operand.id(instruction.operands(position))
+      if (facts.definition(id) == null) Truth.Unknown else truth(facts.isType(id))
+    case Predicate.Declares(opcodes) =>
+      val declaration = facts.definition(Operand.id(instruction.operands(position)))
+      if (declaration == null) Truth.Unknown
+      else truth(opcodes.contains(declaration.definition.opcode.raw))
+    case Predicate.ValueOf(classes) =>
+      val operand = instruction.operands(position)
+      val id      = Operand.id(operand)
+      if (facts.definition(id) == null) Truth.Unknown
+      else
+        denotedType(facts, operand) match {
+          case SPIRVType.Unknown => Truth.Unknown
+          case tpe               => truth(anyMatches(classes, tpe, facts))
+        }
+    case Predicate.TypeOf(classes) =>
+      val id = Operand.id(instruction.operands(position))
+      if (facts.definition(id) == null) Truth.Unknown
+      else truth(anyMatches(classes, facts.typeOf(id), facts))
+    case Predicate.SizeT =>
+      facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
+        case SPIRVType.Integer(width, _) =>
+          facts.addressingModel match {
+            case AddressingModel.Physical32 => truth(width == 32L)
+            case AddressingModel.Physical64 => truth(width == 64L)
+            case _                          => Truth.Unknown
+          }
+        case SPIRVType.Unknown => Truth.Unknown
+        case _                 => Truth.False
+      }
+    case Predicate.ScalarComponent =>
+      val id = Operand.id(instruction.operands(position))
+      if (facts.definition(id) == null) Truth.Unknown
+      else {
+        val tpe = facts.typeOf(id)
+        truth(tpe.isScalar ||
+          (facts.hasCapability(Capability.MaskedGatherScatterINTEL.toLong) && isTypedPointer(tpe)))
+      }
+    case Predicate.PointerStorageClassMatches(operand) =>
+      val storage =
+        if (operand >= 0 && operand < instruction.operands.length)
+          Operand.unsigned(instruction.operands(operand))
+        else -1L
+      facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
+        case SPIRVType.Pointer(storageClass, _) =>
+          if (storage < 0L) Truth.Unknown else truth(storageClass == storage)
+        case SPIRVType.UntypedPointer(storageClass) =>
+          if (storage < 0L) Truth.Unknown else truth(storageClass == storage)
+        case _ => Truth.Unknown
+      }
+    case Predicate.IntegerSignedness(values) =>
+      scalarOf(facts.typeOf(operandTypeId(instruction.operands(position), facts)), facts) match {
+        case SPIRVType.Integer(_, signedness) => truth(values.contains(signedness))
+        case _                                => Truth.Unknown
+      }
+    case Predicate.ComponentWidth(values) =>
+      componentWidth(facts.typeOf(operandTypeId(instruction.operands(position), facts)), facts) match {
+        case -1L   => Truth.Unknown
+        case width => truth(values.contains(width))
+      }
+    case Predicate.PointerStorageClass(values) =>
+      facts.typeOf(operandTypeId(instruction.operands(position), facts)) match {
+        case SPIRVType.Pointer(storage, _)     => truth(values.contains(storage))
+        case SPIRVType.UntypedPointer(storage) => truth(values.contains(storage))
+        case _                                 => Truth.Unknown
+      }
+    case Predicate.FixedSize =>
+      val id = Operand.id(instruction.operands(position))
+      if (facts.definition(id) == null) Truth.Unknown else truth(fixedSize(facts, id))
+    case Predicate.PointeeFixedSize =>
+      val typeId = typeIdOf(facts, Operand.id(instruction.operands(position)))
+      if (typeId < 0) Truth.Unknown
+      else
+        facts.typeOf(typeId) match {
+          case SPIRVType.Pointer(_, pointee) => truth(fixedSize(facts, pointee))
+          case _                             => Truth.Unknown
+        }
+    case Predicate.ComponentRange(first, second) =>
+      val total = componentCount(facts, instruction.operands, first) +
+        componentCount(facts, instruction.operands, second)
+      val value = Operand.unsigned(instruction.operands(position))
+      if (total < 0) Truth.Unknown else truth(value == 0xffffffffL || value < total.toLong)
+    case Predicate.ComponentCount(resultType, componentsFrom) =>
+      val typeId = typeIdOf(facts, idAt(instruction.operands, resultType))
+      facts.typeOf(typeId) match {
+        case SPIRVType.Vector(_, count) => truth(instruction.operands.length - componentsFrom == count.toInt)
+        case _                          => Truth.Unknown
+      }
+    case Predicate.ComponentCountEquals(literal, reference) =>
+      val typeId = resolve(reference, instruction, facts)
+      facts.typeOf(typeId) match {
+        case SPIRVType.Vector(_, count) =>
+          if (literal < 0 || literal >= instruction.operands.length) Truth.Unknown
+          else truth(Operand.unsigned(instruction.operands(literal)) == count)
+        case _ => Truth.Unknown
+      }
+    case Predicate.CopySize =>
+      val id = Operand.id(instruction.operands(position))
+      if (facts.definition(id) == null) Truth.Unknown else truth(copySizeHolds(facts, id))
+    case Predicate.IntegerType(width, signedness) =>
+      val id = Operand.id(instruction.operands(position))
+      if (facts.definition(id) == null) Truth.Unknown
+      else
+        facts.typeOf(id) match {
+          case SPIRVType.Integer(actualWidth, actualSignedness) =>
+            truth(actualWidth == width && actualSignedness == signedness)
+          case _ => Truth.False
+        }
+    case Predicate.SameAsResult =>
+      val value  = denotedType(facts, instruction.operands(position))
+      val result = resultType(facts, instruction)
+      if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown else truth(value == result)
+    case Predicate.SameShapeAsResult =>
+      val value  = denotedType(facts, instruction.operands(position))
+      val result = resultType(facts, instruction)
+      if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown
+      else
+        truth(
+          shapeCount(value) == shapeCount(result) &&
+            componentWidth(shapeComponent(facts, value), facts) ==
+            componentWidth(shapeComponent(facts, result), facts)
+        )
+    case Predicate.Shape(classes, components, widths, signedness) =>
+      val tpe = denotedType(facts, instruction.operands(position))
+      if (tpe == SPIRVType.Unknown) Truth.Unknown
+      else shapeMatches(facts, tpe, classes, components, widths, signedness)
+    case Predicate.ArrayOf(classes, widths) =>
+      arrayOfHolds(classes, widths, instruction, position, facts)
+    case Predicate.CooperativeMatrixArrayLength(matrix, extracting) =>
+      cooperativeMatrixArrayLengthHolds(facts, instruction, position, matrix, extracting)
+    case Predicate.TypeShape(reference, classes, components, widths, signedness) =>
+      val typeId = resolve(reference, instruction, facts)
+      if (typeId <= 0) Truth.Unknown
+      else shapeMatches(facts, facts.typeOf(typeId), classes, components, widths, signedness)
+    case Predicate.IsConstant =>
+      val id = Operand.id(instruction.operands(position))
+      if (facts.definition(id) == null) Truth.Unknown
+      else
+        facts.definition(id) match {
+          case Instruction.Constant(_, _, _) => Truth.True
+          case _                             => Truth.False
+        }
+  }
+
+  private type MemoryFact = Predicate.Scope.type | Predicate.MemorySemantics.type | Predicate.HasCapability |
+    Predicate.HasExtension | Predicate.MemoryModelIs | Predicate.ScopeIs | Predicate.MemorySemanticsAtMostOne |
+    Predicate.MemorySemanticsExcludes | Predicate.MemorySemanticsHasAny | Predicate.MaskImplies |
+    Predicate.MaskImpliesNot | Predicate.MaskExcludes | Predicate.MaskRequires | Predicate.MaskedPointerStorageClass |
+    Predicate.VersionAtLeast
+
+  private def holdsMemory(
+      predicate: MemoryFact,
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth = predicate match {
+    case Predicate.Scope =>
+      integer32Constant(facts, Operand.id(instruction.operands(position))) { value =>
+        value >= 0 && value < 64 && (facts.scopes & (1L << value)) != 0
+      }
+    case Predicate.MemorySemantics =>
+      integer32Constant(facts, Operand.id(instruction.operands(position)))(value =>
+        (value & ~facts.memorySemanticsBits) == 0L
+      )
+    case Predicate.HasCapability(capability) => truth(facts.hasCapability(capability))
+    case Predicate.HasExtension(name)        => truth(facts.hasExtension(name))
+    case Predicate.MemoryModelIs(values)     => truth(values.contains(facts.memoryModel.toLong))
+    case Predicate.ScopeIs(values)           =>
+      val value = facts.constant(Operand.id(instruction.operands(position)))
+      if (value == ModuleFacts.NoConstant) Truth.Unknown else truth(values.contains(value))
+    case Predicate.MemorySemanticsAtMostOne(bits) =>
+      val value = facts.constant(Operand.id(instruction.operands(position)))
+      if (value == ModuleFacts.NoConstant) Truth.Unknown else truth(java.lang.Long.bitCount(value & bits) <= 1)
+    case Predicate.MemorySemanticsExcludes(bits) =>
+      val value = facts.constant(Operand.id(instruction.operands(position)))
+      if (value == ModuleFacts.NoConstant) Truth.Unknown else truth((value & bits) == 0L)
+    case Predicate.MemorySemanticsHasAny(bits) =>
+      val value = facts.constant(Operand.id(instruction.operands(position)))
+      if (value == ModuleFacts.NoConstant) Truth.Unknown else truth((value & bits) != 0L)
+    case Predicate.MaskImplies(bit, required) =>
+      val mask = Operand.unsigned(instruction.operands(position))
+      truth((mask & bit) == 0L || (mask & required) == required)
+    case Predicate.MaskImpliesNot(bit, excluded) =>
+      val mask = Operand.unsigned(instruction.operands(position))
+      truth((mask & bit) == 0L || (mask & excluded) == 0L)
+    case Predicate.MaskExcludes(bit) => truth((Operand.unsigned(instruction.operands(position)) & bit) == 0L)
+    case Predicate.MaskRequires(bit, reference, checks) =>
+      val mask = Operand.unsigned(instruction.operands(position))
+      if ((mask & bit) == 0L) Truth.True
+      else {
+        val typeId = resolve(reference, instruction, facts)
+        if (typeId <= 0) Truth.Unknown
+        else {
+          val checked = componentTypeId(facts, typeId)
+          checks.foldLeft(Truth.True: Truth)((held, check) =>
+            held.and(typeHolds(check, facts.typeOf(checked), facts))
+          )
+        }
+      }
+    case Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
+      val mask = Operand.unsigned(instruction.operands(position))
+      if ((mask & bit) == 0L) Truth.True
+      else if (pointer < 0 || pointer >= instruction.operands.length) Truth.Unknown
+      else
+        facts.typeOf(operandTypeId(instruction.operands(pointer), facts)) match {
+          case SPIRVType.Pointer(storage, _)     => truth(classes.contains(storage))
+          case SPIRVType.UntypedPointer(storage) => truth(classes.contains(storage))
+          case _                                 => Truth.Unknown
+        }
+    case Predicate.VersionAtLeast(major, minor) => truth(facts.version >= major * 256 + minor)
+  }
+
+  private type MiscFact = Predicate.OneOf | Predicate.EnumerantParameters | Predicate.EnumerantParameterKinds |
+    Predicate.StorageClassIs | Predicate.NotOneOf | Predicate.AcyclicCallGraph.type |
+    Predicate.ContinuedConstituents.type | Predicate.PairTypeMatchesResult | Predicate.SparseResidentCode.type
+
+  private def holdsMisc(
+      predicate: MiscFact,
+      instruction: Instruction,
+      index: Int,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth = predicate match {
+    case Predicate.OneOf(values)            => truth(values.contains(Operand.unsigned(instruction.operands(position))))
+    case Predicate.EnumerantParameters(ids) => enumerantParameters(ids, instruction.operands(position))
+    case Predicate.EnumerantParameterKinds(kinds, nonEmpty) =>
+      enumerantParameterKinds(kinds, nonEmpty, instruction.operands(position))
+    case Predicate.StorageClassIs(values) =>
+      truth(values.contains(Operand.unsigned(instruction.operands(position))))
+    case Predicate.NotOneOf(values) => truth(!values.contains(Operand.unsigned(instruction.operands(position))))
+    case Predicate.AcyclicCallGraph =>
+      val entry = Operand.id(instruction.operands(position))
+      if (!facts.isDefined(entry)) Truth.Unknown
+      else facts.recursion(entry) match {
+        case None    => Truth.True
+        case Some(_) => Truth.False
+      }
+    case Predicate.ContinuedConstituents =>
+      continuedConstituentsHolds(facts, instruction, index, position)
+    case Predicate.PairTypeMatchesResult(pairsFrom) =>
+      if (position < pairsFrom || (position - pairsFrom) % 2 == 0) Truth.True
+      else {
+        val value  = denotedType(facts, instruction.operands(position))
+        val result = resultType(facts, instruction)
+        if (value == SPIRVType.Unknown || result == SPIRVType.Unknown) Truth.Unknown else truth(value == result)
+      }
+    case Predicate.SparseResidentCode =>
+      sparseResidentCode(facts, Operand.id(instruction.operands(position)))
+  }
+
+  private type CompositeFact = Predicate.All | Predicate.AnyOf | Predicate.Not | Predicate.Implies
+
+  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
+  private def holdsComposite(
+      predicate: CompositeFact,
+      instruction: Instruction,
+      index: Int,
+      position: Int,
+      facts: ModuleFacts,
+      fields: Array[Int]
+  ): Truth = predicate match {
+    case Predicate.All(predicates) =>
+      var at   = 0
+      var held = Truth.True
+      while (at < predicates.length && held != Truth.False) {
+        held = held.and(holds(predicates(at), instruction, index, position, facts, fields))
+        at += 1
+      }
+      held
+    case Predicate.AnyOf(predicates) =>
+      var at   = 0
+      var held = Truth.False
+      while (at < predicates.length && held != Truth.True) {
+        held = held.or(holds(predicates(at), instruction, index, position, facts, fields))
+        at += 1
+      }
+      held
+    case Predicate.Not(predicate) =>
+      holds(predicate, instruction, index, position, facts, fields).not
+    case Predicate.Implies(condition, consequence) =>
+      holds(
+        condition,
+        instruction,
+        index,
+        position,
+        facts,
+        fields
+      ).implies(holds(consequence, instruction, index, position, facts, fields))
+  }
+
+  private type RelationFact = Predicate.Relates | Predicate.AtLeast | Predicate.AtLeastValue | Predicate.Relation |
+    Predicate.Walk
+
+  private def holdsRelation(
+      predicate: RelationFact,
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth = predicate match {
+    case Predicate.Relates(left, right, aspect, equal) =>
+      aspect match {
+        case TypeAspect.Logical =>
+          val l = resolve(left, instruction, facts)
+          val r = resolve(right, instruction, facts)
+          if (l <= 0 || r <= 0) Truth.Unknown
+          else truth(logicallyMatches(facts, l, r) == equal)
+        case _ =>
+          val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
+          val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
+          if (l < 0L || r < 0L) Truth.Unknown else truth(if (equal) l == r else l != r)
+      }
+    case Predicate.AtLeast(left, right, aspect) =>
+      val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
+      val r = aspectValue(aspect, resolve(right, instruction, facts), facts)
+      if (l < 0L || r < 0L) Truth.Unknown else truth(l >= r)
+    case Predicate.AtLeastValue(left, aspect, value) =>
+      val l = aspectValue(aspect, resolve(left, instruction, facts), facts)
+      if (l < 0L) Truth.Unknown else truth(l >= value)
+    case Predicate.Relation(relation) => relationHolds(relation, instruction.operands, position, facts)
+    case Predicate.Walk(walk)         => walkHolds(walk, instruction.operands, position, facts)
+  }
+
+  private type DecorationFact = Predicate.DecorationIs | Predicate.DecorationTarget | Predicate.DecorationExclusive |
+    Predicate.PositiveStride | Predicate.ExplicitMemberDecoration | Predicate.ExplicitMatrixStride.type |
+    Predicate.ExplicitMatrixMajor.type | Predicate.ExplicitArrayStride.type | Predicate.ExplicitLayoutNoOverlap.type |
+    Predicate.ExplicitDistinctOffsets.type | Predicate.BlockPointerArrayStride.type | Predicate.BlockNotNested.type
+
+  private def holdsDecoration(
+      predicate: DecorationFact,
+      instruction: Instruction,
+      position: Int,
+      facts: ModuleFacts
+  ): Truth = predicate match {
+    case Predicate.DecorationIs(values) =>
+      truth(values.contains(Operand.unsigned(instruction.operands(position))))
+    case Predicate.DecorationTarget(decoration, subjects) =>
+      decorationTarget(instruction, Operand.unsigned(instruction.operands(position)), decoration, subjects, facts)
+    case Predicate.DecorationExclusive(group) =>
+      decorationExclusive(instruction, Operand.unsigned(instruction.operands(position)), group, facts)
+    case Predicate.PositiveStride(decoration)           => positiveStride(instruction.operands(position), decoration)
+    case Predicate.ExplicitMemberDecoration(decoration) =>
+      structMember(instruction, position, facts)((struct, member, _) =>
+        truth(facts.decorations.hasMember(struct, member, decoration))
+      )
+    case Predicate.ExplicitMatrixStride =>
+      structMember(instruction, position, facts)((struct, member, memberType) =>
+        if (memberType <= 0) Truth.Unknown
+        else if (!facts.isMatrixMember(memberType)) Truth.True
+        else truth(facts.decorations.hasMember(struct, member, Decoration.MatrixStride))
+      )
+    case Predicate.ExplicitMatrixMajor =>
+      structMember(instruction, position, facts)((struct, member, memberType) =>
+        if (memberType <= 0) Truth.Unknown
+        else if (!facts.isMatrixMember(memberType)) Truth.True
+        else
+          truth(
+            facts.decorations.hasMember(struct, member, Decoration.RowMajor) ||
+              facts.decorations.hasMember(struct, member, Decoration.ColMajor)
+          )
+      )
+    case Predicate.ExplicitArrayStride     => explicitArrayStride(instruction, facts)
+    case Predicate.ExplicitLayoutNoOverlap => noOverlap(instruction, position, facts)
+    case Predicate.ExplicitDistinctOffsets => distinctOffsets(instruction, position, facts)
+    case Predicate.BlockPointerArrayStride => blockPointerArrayStride(instruction, facts)
+    case Predicate.BlockNotNested          =>
+      blockNotNested(instruction, Operand.unsigned(instruction.operands(position)), facts)
+  }
 
   private def enumerantParameters(ids: Boolean, operand: Operand): Truth =
     Instruction.operandKinds.get(operand.kind)
