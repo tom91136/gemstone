@@ -2,11 +2,18 @@ package net.kurobako.gemstone.isa.ptx
 
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
+import net.kurobako.gemstone.constraint.*
 
 /** Applies the type checking tables to the register operands of an instruction, using the `.reg` declarations in scope.
   */
 object RegisterTypes {
   type Scope = Map[String, PtxType]
+
+  def expand(name: NonEmpty[String]): Vec[NonEmpty[String]] = name.raw match {
+    case s"$base<$count>" if base.nonEmpty && count.toIntOption.exists(_ > 0) =>
+      Vec.tabulate(count.toInt)(index => s"$base$index".unsafe[NonEmpty[String]])
+    case _ => Vec(name)
+  }
 
   private val Relaxed         = Set("ld", "st", "cvt")
   private val Destinations    = Map("ld" -> Set(0), "st" -> Set(1), "cvt" -> Set(0))

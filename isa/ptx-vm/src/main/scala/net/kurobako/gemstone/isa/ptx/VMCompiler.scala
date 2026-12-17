@@ -679,15 +679,10 @@ private object VMCompiler {
         case Operand.Qualifier(parts) if parts.size == 1 && typeUnits(parts.head.raw).isDefined =>
           typeUnits(parts.head.raw).getOrElse(1)
       }.getOrElse(1)
-      arguments.flatMap(argument => declaredOperandNames(argument.operand).flatMap(expandRange(_))).map(_ -> units)
+      arguments.flatMap(argument => declaredOperandNames(argument.operand).flatMap(RegisterTypes.expand(_))).map(_ ->
+        units)
     case _ => Vec.empty[(NonEmpty[String], Int)]
   }.toMap
-
-  private def expandRange(name: NonEmpty[String]): Vec[NonEmpty[String]] = name.raw match {
-    case s"$base<$count>" if base.nonEmpty && count.toIntOption.exists(_ > 0) =>
-      Vec.tabulate(count.toInt)(index => s"$base$index".unsafe[NonEmpty[String]])
-    case _ => Vec(name)
-  }
 
   /** Resolves declared parameter names and alpha-renames block-local storage before flattening PTX scopes. */
   // The nested visitor shares one monotonically increasing scope identity.
@@ -702,7 +697,7 @@ private object VMCompiler {
       case Statement.Directive(path, arguments, _, _) if path.head.raw == kind =>
         arguments.flatMap(argument => declaredOperandNames(argument.operand))
       case _ => Vec.empty[NonEmpty[String]]
-    }.flatMap(expandRange(_)).distinct
+    }.flatMap(RegisterTypes.expand(_)).distinct
 
     def registerBindings(body: Vec[Statement], scope: Option[Int]): Map[NonEmpty[String], Operand] =
       body.collect { case value: Statement.Directive if value.path.head.raw == "reg" => value }.flatMap { declaration =>
@@ -749,8 +744,10 @@ private object VMCompiler {
           Right(Vec(directive.copy(arguments =
             directive.arguments.map(argument =>
               argument.copy(operand = argument.operand match {
-                case Operand.Register(name, None) if expandRange(name).size > 1 =>
-                  Operand.VectorLiteral(expandRange(name).map(part => rename(Operand.Register(part, None), names)))
+                case Operand.Register(name, None) if RegisterTypes.expand(name).size > 1 =>
+                  Operand.VectorLiteral(RegisterTypes.expand(name).map(part =>
+                    rename(Operand.Register(part, None), names)
+                  ))
                 case value => rename(value, names)
               })
             )

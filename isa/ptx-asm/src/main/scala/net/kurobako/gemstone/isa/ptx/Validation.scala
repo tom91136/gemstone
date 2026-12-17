@@ -78,7 +78,8 @@ object Validation {
           case _                                              => Vec.empty[PtxType]
         }
         types.find(value => value.scalar || value.predicate).toVec.flatMap { tpe =>
-          arguments.flatMap(argument => declaredNames(argument.operand)).flatMap(expand(_)).map(_.raw -> tpe)
+          arguments.flatMap(argument => declaredNames(argument.operand)).flatMap(RegisterTypes.expand(_)).map(_.raw ->
+            tpe)
         }
       case _ => Vec.empty[(String, PtxType)]
     }.toMap
@@ -87,12 +88,6 @@ object Validation {
     case Operand.Register(name, None) => Vec(name)
     case Operand.Symbol(name)         => Vec(name)
     case _                            => Vec.empty
-  }
-
-  private def expand(name: NonEmpty[String]): Vec[NonEmpty[String]] = name.raw match {
-    case s"$base<$count>" if base.nonEmpty && count.toIntOption.exists(_ > 0) =>
-      Vec.tabulate(count.toInt)(index => s"$base$index".unsafe[NonEmpty[String]])
-    case _ => Vec(name)
   }
 
   private def declared[A](statements: Vec[Statement], directive: String)(parse: Vec[Operand] => Option[A]): Option[A] =
