@@ -538,7 +538,9 @@ bool listenSocket(Socket socket, int backlog) { return ::listen(static_cast<SOCK
 
 Socket acceptSocket(Socket socket) {
   const SOCKET accepted = ::accept(static_cast<SOCKET>(socket), nullptr, nullptr);
-  return accepted == INVALID_SOCKET ? InvalidSocket : static_cast<Socket>(accepted);
+  if (accepted == INVALID_SOCKET) return InvalidSocket;
+  (void)setSocketBlocking(static_cast<Socket>(accepted), true);
+  return static_cast<Socket>(accepted);
 }
 
 bool shutdownSocket(Socket socket) { return ::shutdown(static_cast<SOCKET>(socket), SD_BOTH) == 0; }
