@@ -36,6 +36,7 @@
 #include <conformance/sync_stream.hpp>
 
 #include "driver.hpp"
+#include "process_support.hpp"
 #include <fmt/format.h>
 #ifndef _WIN32
   #include <sys/poll.h>
@@ -102,14 +103,7 @@ void forwardSignal(int32_t signal) { interrupted.store(signal); }
 thread_local bool processStopped = false;
 
 #ifdef __linux__
-std::vector<char *> cStrings(std::vector<std::string> &storage) {
-  std::vector<char *> result;
-  result.reserve(storage.size() + 1);
-  for (auto &entry : storage)
-    result.push_back(entry.data());
-  result.push_back(nullptr);
-  return result;
-}
+using conformance::process::cStrings;
 #endif
 
 std::optional<process::ExitStatus> waitForExit(process::Child &child, std::chrono::steady_clock::time_point deadline,

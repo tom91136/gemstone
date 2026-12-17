@@ -23,6 +23,8 @@
 
 #include "conformance/platform.hpp"
 
+#include "process_support.hpp"
+
 #include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/wait.h>
@@ -56,15 +58,6 @@ void closePipe(Pipe &pipe) {
       ::close(descriptor);
       descriptor = -1;
     }
-}
-
-std::vector<char *> cStrings(std::vector<std::string> &storage) {
-  std::vector<char *> result;
-  result.reserve(storage.size() + 1);
-  for (auto &entry : storage)
-    result.push_back(entry.data());
-  result.push_back(nullptr);
-  return result;
 }
 
 std::optional<ExitStatus> decode(int status) {
