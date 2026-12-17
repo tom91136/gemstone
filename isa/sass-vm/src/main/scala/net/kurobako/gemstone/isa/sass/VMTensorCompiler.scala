@@ -246,7 +246,8 @@ private object VMTensorCompiler {
   private def voltaMatrix()(using context: VMCompilationContext): Unit = {
     import context.*
     if (instruction.guard.nonEmpty) unsupported("predicated HMMA.884 is not implemented")
-    if (sm != 70 && sm != 75) unsupported(s"HMMA.884 requires sm_70 or sm_75, found sm_$sm")
+    if (!PartialFunction.cond(sm) { case 70 | 72 | 75 => true })
+      unsupported(s"HMMA.884 requires sm_70, sm_72 or sm_75, found sm_$sm")
     requireOperands(4, "HMMA.884 requires destination, A fragment, B fragment and accumulator")
     // the D and C types; each step writes a pair of D registers and reads the pair of C registers it names, which the
     // f16 C of an f32 D shares between two steps

@@ -145,6 +145,13 @@ class TensorSuite extends Suite {
     } matchesReference(hmma884(kind, layout).copy(sm = 75), kind, layout)
   }
 
+  test("sm72 HMMA.884 retains Volta lane partitions for both accumulator formats") {
+    for {
+      kind   <- Vec("f16", "f32")
+      layout <- Layouts
+    } matchesReference(hmma884(kind, layout).copy(sm = 72), kind, layout)
+  }
+
   test("sm70 HMMA.884 treats RZ accumulator operands as a zero C pair") {
     val kernel = load(70, Fixture.listing("hmma884F32ZeroSm70"), "hmma884_f32_probe")
     assert(kernel.function.instructions.filter(isHmma884(_)).forall(_.operands(3) ==
