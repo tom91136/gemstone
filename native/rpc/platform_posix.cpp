@@ -259,7 +259,12 @@ bool bindSocket(Socket socket, const SocketAddress &address) {
 
 bool listenSocket(Socket socket, int backlog) { return ::listen(nativeDescriptor(socket), backlog) == 0; }
 
-Socket acceptSocket(Socket socket) { return ::accept(nativeDescriptor(socket), nullptr, nullptr); }
+Socket acceptSocket(Socket socket) {
+  const Socket accepted = ::accept(nativeDescriptor(socket), nullptr, nullptr);
+  if (accepted == InvalidSocket) return InvalidSocket;
+  (void)setSocketBlocking(accepted, true);
+  return accepted;
+}
 
 bool shutdownSocket(Socket socket) { return ::shutdown(nativeDescriptor(socket), SHUT_RDWR) == 0; }
 
