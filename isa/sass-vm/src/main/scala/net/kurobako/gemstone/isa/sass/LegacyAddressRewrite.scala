@@ -46,14 +46,8 @@ private object LegacyAddressRewrite {
     else 1
 
   private def controlFlowTargets(instructions: Vec[DecodedInstruction]): Set[Int] =
-    instructions.flatMap(codeTargets(_)).toSet ++
+    instructions.flatMap(LegacyFlowGraph.codeTargets).toSet ++
       LegacyControlFlow.functionEntries(instructions).map(instructions(_).address.raw)
-
-  private def codeTargets(instruction: DecodedInstruction): Set[Int] =
-    if (!isControlFlow(instruction)) Set.empty
-    else instruction.operands.flatMap(
-      OperandQueries.integer(_).filter(value => value >= 0 && value <= Int.MaxValue).map(_.toInt)
-    ).toSet
 
   private def isLea(instruction: DecodedInstruction): Boolean =
     OperandQueries.is[Form.Lea](instruction.operation)
