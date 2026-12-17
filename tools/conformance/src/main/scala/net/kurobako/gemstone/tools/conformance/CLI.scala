@@ -377,8 +377,9 @@ object CLI {
     val reserved      = reservedMegabytes(resident)
     val heapMegabytes = effectiveHeapMegabytes(jobs, memory, reserved, emulation.server.javaOptions)
     val heap          = s"-Xmx${heapMegabytes}m"
+    val nativeDir     = s"${emulation.server.native.toAbsolutePath}"
     val settings      = emulationSettings(jobs, processors, memory, heapMegabytes, reserved) ++
-      Map(environment.NativeDir -> s"${emulation.server.native.toAbsolutePath}") ++
+      Map(environment.NativeDir -> nativeDir, conformanceEnvironment.NativeDir -> nativeDir) ++
       (if (emulation.allocationRounding) Map(environment.AllocationRounding -> HardwareMappingGranule) else Map.empty)
     def execute(settings: Map[String, String], output: Path): Int = {
       val suite = emulation.suite.copy(output = output)

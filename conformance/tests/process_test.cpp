@@ -167,12 +167,11 @@ TEST_CASE("the process layer captures output and error separately", "[process]")
 }
 
 TEST_CASE("the process layer replaces the environment", "[process]") {
-  const conformance_test::Environment parentOnly("GEMSTONE_PROCESS_PARENT", "present");
-  CHECK(normalise(
-            run({Fixture.string(), "--print-environment", "GEMSTONE_PROCESS_VALUE"}, 30s, {{"GEMSTONE_PROCESS_VALUE", "present"}}).output)
+  const conformance_test::Environment parentOnly("PROCESS_TEST_PARENT", "present");
+  CHECK(normalise(run({Fixture.string(), "--print-environment", "PROCESS_TEST_VALUE"}, 30s, {{"PROCESS_TEST_VALUE", "present"}}).output)
         == "present\n");
-  CHECK(normalise(run({Fixture.string(), "--print-environment", "GEMSTONE_PROCESS_PARENT"}, 30s).output) == "<unset>\n");
-  CHECK(normalise(run({Fixture.string(), "--print-environment", "GEMSTONE_PROCESS_VALUE"}, 30s).output) == "<unset>\n");
+  CHECK(normalise(run({Fixture.string(), "--print-environment", "PROCESS_TEST_PARENT"}, 30s).output) == "<unset>\n");
+  CHECK(normalise(run({Fixture.string(), "--print-environment", "PROCESS_TEST_VALUE"}, 30s).output) == "<unset>\n");
 }
 
 TEST_CASE("the process layer starts the child in its directory", "[process]") {

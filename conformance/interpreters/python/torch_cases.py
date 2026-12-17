@@ -150,7 +150,7 @@ def loaded_libraries():
 
 
 def preload_runtime():
-    directory = os.environ.get("GEMSTONE_NATIVE_DIR")
+    directory = os.environ.get("CONFORMANCE_NATIVE_DIR")
     if not directory:
         return
     for name in ("libhsa-runtime64.so.1", "libamdhip64.so.7"):
