@@ -9,7 +9,6 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 import java.util.zip.GZIPOutputStream
@@ -68,9 +67,6 @@ object ExtractSASS {
       extract(output, tools)
   }
 
-  private def sha256(bytes: Array[Byte]): String =
-    MessageDigest.getInstance("SHA-256").digest(bytes).map(byte => f"${byte & 0xff}%02x").mkString
-
   private def packages(tools: Vec[Tool]): ujson.Obj = ujson.Obj.from(tools.map(tool => tool.name -> tool.packageInfo))
 
   /** Checks that the manifest records the given tools, maps every pinned target to its pinned table, and that each
@@ -93,7 +89,7 @@ object ExtractSASS {
     )
     pins.values.flatMap(_.values).toSet.foreach { digest =>
       val bytes = readTable(root.resolve(s"tables/$digest.txt.gz"))
-      require(sha256(bytes) == digest, s"table $digest failed content verification")
+      require(Digest.sha256(bytes) == digest, s"table $digest failed content verification")
     }
   }
 
@@ -138,7 +134,7 @@ object ExtractSASS {
       "expected the legacy and modern nvdisasm tools"
     )
     tools.foreach(tool =>
-      require(sha256(Files.readAllBytes(tool.binary)) == tool.digest, s"${tool.name} nvdisasm SHA256 mismatch")
+      require(Digest.sha256(Files.readAllBytes(tool.binary)) == tool.digest, s"${tool.name} nvdisasm SHA256 mismatch")
     )
     val cached = try { verify(output, tools); true }
     catch { case NonFatal(_) => false }
@@ -185,7 +181,7 @@ object ExtractSASS {
                 SASSCapture.legacy(Vec.toArray(result.stdout))
               } else SASSCapture.modern(Vec.toArray(result.stderr))
               // The modern free hook can provoke a diagnostic after capturing a complete, digest-verified stream.
-              require(sha256(Vec.toArray(capture.bytes)) == digest, s"$target unexpected table SHA256")
+              require(Digest.sha256(Vec.toArray(capture.bytes)) == digest, s"$target unexpected table SHA256")
               val detail = ujson.Obj.from(Vec("run" -> ujson.Num(number), "sha256" -> ujson.Str(digest)) ++
                 capture.detail.obj.toVec)
               (capture.bytes, detail)

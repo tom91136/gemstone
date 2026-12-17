@@ -3,7 +3,6 @@ package net.kurobako.gemstone.codegen
 import java.io.BufferedInputStream
 import java.io.File
 import java.io.InputStream
-import java.io.OutputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -12,8 +11,6 @@ import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.security.DigestInputStream
-import java.security.MessageDigest
 import java.time.Duration
 import java.util.regex.Pattern
 import java.util.zip.ZipInputStream
@@ -569,7 +566,7 @@ object References {
             source.executable.toString
           ).mkString("\t")
         ) ++ bundle.writes.map(write =>
-          s"write\t${write.path}\t${sha256(write.content.getBytes(StandardCharsets.UTF_8))}"
+          s"write\t${write.path}\t${Digest.sha256(write.content.getBytes(StandardCharsets.UTF_8))}"
         ) ++ bundle.expect.map(expectation => s"expect\t${expectation.glob}\t${expectation.sha256.getOrElse("")}"))
         .mkString("", "\n", "\n")
     val target = output.resolve(bundle.name)
@@ -705,14 +702,17 @@ object References {
       val matching = present.filter(matcher(expectation.glob))
       require(matching.nonEmpty, s"reference bundle ${bundle.name} lacks ${expectation.glob}")
       expectation.sha256.foreach(digest =>
-        require(matching.forall(file => sha256(path.resolve(file)) == digest), s"${expectation.glob} hash mismatch")
+        require(
+          matching.forall(file => Digest.sha256(path.resolve(file)) == digest),
+          s"${expectation.glob} hash mismatch"
+        )
       )
     }
   }
 
   private def fetch(artifact: Artifact, cache: Path, offline: Boolean): Path = {
     val target = cache.resolve(artifact.fileName)
-    if (Files.isRegularFile(target) && sha256(target) == artifact.sha256) target
+    if (Files.isRegularFile(target) && Digest.sha256(target) == artifact.sha256) target
     else {
       require(!offline, s"${artifact.id}: valid artifact is absent from offline cache $target")
       val _       = Files.createDirectories(cache)
@@ -723,7 +723,7 @@ object References {
         HttpResponse.BodyHandlers.ofFile(staging)
       )
       require(response.statusCode / 100 == 2, s"${artifact.id}: HTTP ${response.statusCode} from ${artifact.url}")
-      val actual = sha256(staging)
+      val actual = Digest.sha256(staging)
       require(actual == artifact.sha256, s"${artifact.id}: expected ${artifact.sha256}, downloaded $actual")
       Files.move(staging, target, StandardCopyOption.REPLACE_EXISTING)
     }
@@ -802,15 +802,4 @@ object References {
   private def delete(path: Path): Unit =
     if (Files.exists(path))
       Using.resource(Files.walk(path))(_.toList.asScala.toVector).reverse.foreach(file => Files.delete(file))
-
-  private def sha256(path: Path): String = {
-    val digest = MessageDigest.getInstance("SHA-256")
-    val _      = Using.resource(DigestInputStream(Files.newInputStream(path), digest))(
-      _.transferTo(OutputStream.nullOutputStream())
-    )
-    java.util.HexFormat.of().formatHex(digest.digest())
-  }
-
-  private def sha256(bytes: Array[Byte]): String =
-    java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes))
 }

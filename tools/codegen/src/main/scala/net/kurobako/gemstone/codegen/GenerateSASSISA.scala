@@ -6,7 +6,6 @@ import com.monovore.decline.Opts
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.Path
-import java.security.MessageDigest
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.isa.catalogue.*
 import scala.collection.mutable
@@ -70,7 +69,7 @@ object GenerateSASSISA {
     val tables = targets.map(_._2).distinct.sorted.map { digest =>
       val path  = references.resolve(s"tables/$digest.txt.gz")
       val bytes = ExtractSASS.readTable(path)
-      require(sha256(bytes) == digest, s"SASS reference digest mismatch: $path")
+      require(Digest.sha256(bytes) == digest, s"SASS reference digest mismatch: $path")
       def invalid(offset: Int, message: String): Nothing =
         throw IllegalArgumentException(s"$path:$offset: $message")
       val active = SASSPreprocessor.preprocess(String(bytes, UTF_8)).fold(e => invalid(e.offset, e.message), identity)
@@ -369,7 +368,4 @@ object GenerateSASSISA {
     val parameters: Map[String, BigInt] = definitions.parameters.filter((name, _) => names(name))
     val constants: Map[String, BigInt]  = definitions.constants.filter((name, _) => names(name))
   }
-
-  private def sha256(bytes: Array[Byte]): String =
-    MessageDigest.getInstance("SHA-256").digest(bytes).map(b => f"${b & 255}%02x").mkString
 }
