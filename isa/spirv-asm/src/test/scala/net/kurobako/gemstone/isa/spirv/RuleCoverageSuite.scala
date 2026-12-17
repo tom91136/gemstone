@@ -3708,6 +3708,16 @@ class RuleCoverageSuite extends Suite {
     ),
     Case("OpVariableLengthArrayINTEL", Vector(2 -> "%fval"), Vector("OpVariableLengthArrayINTEL.Length")),
     Case("OpUntypedVariableLengthArrayINTEL", Vector(3 -> "%fval"), Vector("OpUntypedVariableLengthArrayINTEL.Length")),
+    Case(
+      "OpUntypedVariableLengthArrayINTEL",
+      Vector(2 -> "%rt"),
+      Vector("OpUntypedVariableLengthArrayINTEL.ElementType")
+    ),
+    Case(
+      "OpUntypedVariableLengthArrayINTEL",
+      Vector(2 -> "%rtstruct"),
+      Vector("OpUntypedVariableLengthArrayINTEL.ElementType")
+    ),
     Case("OpRestoreMemoryINTEL", Vector(0 -> "%one"), Vector("OpRestoreMemoryINTEL.Ptr"))
   )
 

@@ -11181,6 +11181,13 @@ object RuleTable {
       "SPV_INTEL_variable_length_array rev 3: \"It must have a scalar integer type.\""
     ),
     Rule(
+      "OpUntypedVariableLengthArrayINTEL.ElementType",
+      Rule.Target.Operand("OpUntypedVariableLengthArrayINTEL", 2, "Element Type", OperandQuantifier.One),
+      Predicate.Concrete,
+      Environments.All,
+      "SPV_INTEL_variable_length_array rev 3: \"ElementType must be a Concrete Type.\""
+    ),
+    Rule(
       "OpRestoreMemoryINTEL.Ptr",
       Rule.Target.Operand("OpRestoreMemoryINTEL", 0, "Ptr", OperandQuantifier.One),
       Predicate.Pointer(Vec(7L), Vec.empty),

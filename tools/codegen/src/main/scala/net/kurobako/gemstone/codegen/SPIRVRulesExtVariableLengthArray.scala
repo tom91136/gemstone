@@ -21,6 +21,12 @@ object SPIRVRulesExtVariableLengthArray {
       rule("OpVariableLengthArrayINTEL", "Length", integerScalar, lengthQuote),
       rule("OpUntypedVariableLengthArrayINTEL", "Length", integerScalar, lengthQuote),
       rule(
+        "OpUntypedVariableLengthArrayINTEL",
+        "Element Type",
+        Predicate.Concrete,
+        "ElementType must be a Concrete Type."
+      ),
+      rule(
         "OpRestoreMemoryINTEL",
         "Ptr",
         Predicate.Pointer(Vector("Function"), Vector.empty),

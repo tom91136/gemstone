@@ -488,7 +488,8 @@ object RuleCheck {
       case predicate @ (Predicate.Constituents(_) | Predicate.IdClassOf(_) | Predicate.ConstantInteger |
           Predicate.ConstantValueIn(_) | Predicate.Present(_) | Predicate.MaskAtMostOne(_) |
           Predicate.PairDeclares(_) | Predicate.ArgumentMatchesFunction(_, _) | Predicate.ImageCoordinateAtLeast(_, _) |
-          Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _) | Predicate.IsEntryPoint) =>
+          Predicate.MaskParameter(_, _, _) | Predicate.ResultMember(_, _) | Predicate.IsEntryPoint |
+          Predicate.Concrete) =>
         holdsOperandFact(predicate, instruction, position, facts, fields)
     }
 
@@ -562,7 +563,7 @@ object RuleCheck {
   private type OperandFact = Predicate.Constituents | Predicate.IdClassOf | Predicate.ConstantInteger.type |
     Predicate.ConstantValueIn | Predicate.Present | Predicate.MaskAtMostOne | Predicate.PairDeclares |
     Predicate.ArgumentMatchesFunction | Predicate.ImageCoordinateAtLeast | Predicate.MaskParameter |
-    Predicate.ResultMember | Predicate.IsEntryPoint.type
+    Predicate.ResultMember | Predicate.IsEntryPoint.type | Predicate.Concrete.type
 
   private def holdsOperandFact(
       predicate: OperandFact,
@@ -589,6 +590,7 @@ object RuleCheck {
     case Predicate.IsEntryPoint =>
       val id = Operand.id(instruction.operands(position))
       if (!facts.isDefined(id)) Truth.Unknown else truth(facts.isEntryPoint(id))
+    case Predicate.Concrete            => concrete(facts, Operand.id(instruction.operands(position)))
     case Predicate.MaskAtMostOne(bits) =>
       val mask = Operand.unsigned(instruction.operands(position))
       truth(java.lang.Long.bitCount(mask & bits.foldLeft(0L)((all, bit) => all | bit)) <= 1)
@@ -1362,6 +1364,41 @@ object RuleCheck {
   private def isConstantCreation(instruction: Instruction): Boolean =
     InstructionRequirements.all.get(instruction.definition.opcodeNumber.toInt).exists(_.grammarClass ==
       "Constant-Creation")
+
+  private def concrete(facts: ModuleFacts, id: Int): Truth =
+    concreteType(facts, id, Set.empty[Int], 64)
+
+  private def concreteType(facts: ModuleFacts, id: Int, seen: Set[Int], budget: Int): Truth =
+    if (budget <= 0 || seen(id)) Truth.True
+    else
+      facts.typeOf(id) match {
+        case SPIRVType.Unknown                => Truth.Unknown
+        case SPIRVType.RuntimeArray(_)        => Truth.False
+        case SPIRVType.Array(element, length) =>
+          concreteLength(facts, length).and(concreteType(facts, element, seen + id, budget - 1))
+        case SPIRVType.Struct(members) =>
+          members.foldLeft(Truth.True: Truth)((all, member) =>
+            all.and(concreteType(facts, member, seen + id, budget - 1))
+          )
+        case SPIRVType.Vector(component, _)                 => concreteType(facts, component, seen + id, budget - 1)
+        case SPIRVType.Matrix(column, _)                    => concreteType(facts, column, seen + id, budget - 1)
+        case SPIRVType.Pointer(_, pointee)                  => concreteType(facts, pointee, seen + id, budget - 1)
+        case SPIRVType.Image(sampledType, _, _, _, _, _, _) =>
+          concreteType(facts, sampledType, seen + id, budget - 1)
+        case SPIRVType.SampledImage(image)          => concreteType(facts, image, seen + id, budget - 1)
+        case SPIRVType.Function(result, parameters) =>
+          parameters.foldLeft(concreteType(facts, result, seen + id, budget - 1))((all, parameter) =>
+            all.and(concreteType(facts, parameter, seen + id, budget - 1))
+          )
+        case _ => Truth.True
+      }
+
+  private def concreteLength(facts: ModuleFacts, length: Int): Truth =
+    idClassOf(facts, length) match {
+      case Some(IdClass.Constant)     => Truth.True
+      case Some(IdClass.SpecConstant) => Truth.False
+      case _                          => Truth.Unknown
+    }
 
   private def constantInteger(facts: ModuleFacts, id: Int): Option[Option[Long]] =
     if (!facts.isDefined(id)) None

@@ -136,6 +136,7 @@ object SPIRVRules {
     case ImageOfResult(imageIndex: Int)
     case Pointer(storageClasses: Vector[String], pointeeClasses: Vector[TypeClass])
     case IsConstant
+    case Concrete
     case IsEntryPoint
     case MemoryModelIs(values: Vector[String])
     case ScopeIs(values: Vector[String])

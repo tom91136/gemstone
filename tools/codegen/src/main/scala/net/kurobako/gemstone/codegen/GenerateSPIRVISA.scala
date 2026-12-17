@@ -1519,6 +1519,7 @@ object GenerateSPIRVISA {
         s"Predicate.Constituents(ConstituentAspect.${aspectName(aspect)})"
       case SPIRVRules.Predicate.IdClassOf(classes) =>
         s"Predicate.IdClassOf(${Emission.collection("Vec", classes.map(name => s"IdClass.$name"))})"
+      case SPIRVRules.Predicate.Concrete                => "Predicate.Concrete"
       case SPIRVRules.Predicate.ConstantInteger         => "Predicate.ConstantInteger"
       case SPIRVRules.Predicate.ConstantValueIn(values) =>
         s"Predicate.ConstantValueIn(${Emission.collection("Vec", values.map(value => s"${value}L"))})"

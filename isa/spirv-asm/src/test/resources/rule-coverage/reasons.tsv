@@ -33,7 +33,6 @@ extension:SPV_INTEL_subgroup_matrix_multiply_accumulate	MatrixMultiplyAccumulate
 extension:SPV_INTEL_subgroups	IdRef	SPV_INTEL_subgroups rev 2, OpSubgroupImageBlockWriteINTEL: "Result Type may be a scalar or vector type." - the instruction has no Result Type, so the extension states no type rule for Data
 extension:SPV_INTEL_task_sequence	*	operand type rules are not transcribed yet
 extension:SPV_INTEL_usm_storage_classes	*	operand type rules are not transcribed yet
-extension:SPV_INTEL_variable_length_array	IdRef	SPV_INTEL_variable_length_array rev 3, OpUntypedVariableLengthArrayINTEL: "ElementType must be a Concrete Type." - the type algebra does not model concreteness
 extension:SPV_INTEL_vector_compute	*	the VM does not execute this extension's instructions
 extension:SPV_KHR_abort	IdRef	SPV_KHR_abort, OpAbortKHR: "Message Type must be a concrete type." and "If the Shader capability is declared, Message Type must have an explicit layout." and "Message Type must logically match the type of Message, as defined in OpCopyLogical." - the type algebra does not model concreteness or a type's explicit layout, and it cannot compare a type id operand with the type of Message
 extension:SPV_KHR_cooperative_matrix	*	operand type rules are not transcribed yet
