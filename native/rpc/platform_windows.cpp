@@ -17,14 +17,10 @@
 #include "gemstone/platform.hpp"
 #include "gemstone/windows.hpp"
 
+#include "text.hpp"
+
 namespace gemstone::platform {
 namespace {
-
-std::string hex(uint64_t value) {
-  char buffer[24];
-  std::snprintf(buffer, sizeof(buffer), "0x%llx", static_cast<unsigned long long>(value));
-  return buffer;
-}
 
 std::wstring wide(std::string_view text) {
   if (text.empty()) return {};
@@ -279,18 +275,18 @@ std::string rangeCoverage(uint64_t base, uint64_t size) {
   uint64_t covered = base;
   for (uint64_t at = base; at < end;) {
     MEMORY_BASIC_INFORMATION info{};
-    if (VirtualQuery(reinterpret_cast<void *>(at), &info, sizeof(info)) == 0) return "cannot query " + hex(at);
+    if (VirtualQuery(reinterpret_cast<void *>(at), &info, sizeof(info)) == 0) return "cannot query " + gemstone::hexAddress(at);
     const auto begin = reinterpret_cast<uint64_t>(info.BaseAddress);
     const auto regionEnd = begin + info.RegionSize;
     at = regionEnd;
     if (regionEnd <= base || begin >= end) continue;
     if (info.State == MEM_FREE) continue;
     if (info.State == MEM_COMMIT && info.Protect != PAGE_NOACCESS)
-      return hex(begin) + "-" + hex(regionEnd) + " protection " + std::to_string(info.Protect);
-    if (begin > covered) return "a gap before " + hex(begin);
+      return gemstone::hexAddress(begin) + "-" + gemstone::hexAddress(regionEnd) + " protection " + std::to_string(info.Protect);
+    if (begin > covered) return "a gap before " + gemstone::hexAddress(begin);
     covered = std::max(covered, regionEnd);
   }
-  return covered >= end ? "" : "a gap at " + hex(covered);
+  return covered >= end ? "" : "a gap at " + gemstone::hexAddress(covered);
 }
 
 uint64_t virtualBytes() {

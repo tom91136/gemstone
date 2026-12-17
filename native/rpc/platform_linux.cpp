@@ -21,6 +21,7 @@
 #include "gemstone/platform.hpp"
 
 #include "process_identity.hpp"
+#include "text.hpp"
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/uio.h>
@@ -143,9 +144,7 @@ std::string rangeCoverage(uint64_t base, uint64_t size) {
     if (mapping.begin > covered) return "a gap before " + line;
     covered = std::max(covered, mapping.end);
   }
-  char hex[24];
-  std::snprintf(hex, sizeof(hex), "0x%llx", static_cast<unsigned long long>(covered));
-  return covered >= end ? "" : "a gap at " + std::string(hex);
+  return covered >= end ? "" : "a gap at " + gemstone::hexAddress(covered);
 }
 
 uint64_t virtualBytes() {

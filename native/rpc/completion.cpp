@@ -17,6 +17,7 @@
 #include "gemstone/platform.hpp"
 #include "gemstone_execution_rpc.hpp"
 
+#include "text.hpp"
 #include <environment_keys.hpp>
 
 namespace gemstone::execution {
@@ -84,12 +85,6 @@ bool reject(std::string detail, FailureKind cause, std::string &error, FailureKi
 FailureKind atomicFailure(uintptr_t address, int32_t width) {
   if (!address) return FailureKind::IllegalAddress;
   return validAtomicWidth(width) && address % width != 0 ? FailureKind::MisalignedAddress : FailureKind::Transport;
-}
-
-std::string hexAddress(uintptr_t address) {
-  char text[32];
-  std::snprintf(text, sizeof(text), "0x%llx", static_cast<unsigned long long>(address));
-  return text;
 }
 
 bool covered(const std::vector<gemstone::platform::MemoryRange> &ranges, uintptr_t address, size_t size) {

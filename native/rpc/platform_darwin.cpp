@@ -1,7 +1,6 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -11,6 +10,7 @@
 
 #include "gemstone/platform.hpp"
 
+#include "text.hpp"
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -21,12 +21,6 @@
 
 namespace gemstone::platform {
 namespace {
-
-std::string hex(uint64_t value) {
-  char buffer[24];
-  std::snprintf(buffer, sizeof(buffer), "0x%llx", static_cast<unsigned long long>(value));
-  return buffer;
-}
 
 vm_prot_t nativeProtection(Protection protection) {
   switch (protection) {
@@ -116,18 +110,19 @@ std::string rangeCoverage(uint64_t base, uint64_t size) {
     if (regionEnd <= base) return true;
     if (begin >= end) return false;
     if (protection != VM_PROT_NONE || (share != SM_PRIVATE && share != SM_EMPTY)) {
-      fault = hex(begin) + "-" + hex(regionEnd) + " prot=" + std::to_string(protection) + " share=" + std::to_string(share);
+      fault = gemstone::hexAddress(begin) + "-" + gemstone::hexAddress(regionEnd) + " prot=" + std::to_string(protection)
+              + " share=" + std::to_string(share);
       return false;
     }
     if (begin > covered) {
-      fault = "a gap before " + hex(begin);
+      fault = "a gap before " + gemstone::hexAddress(begin);
       return false;
     }
     covered = std::max(covered, regionEnd);
     return covered < end;
   });
   if (!fault.empty()) return fault;
-  return covered >= end ? "" : "a gap at " + hex(covered);
+  return covered >= end ? "" : "a gap at " + gemstone::hexAddress(covered);
 }
 
 uint64_t virtualBytes() {
