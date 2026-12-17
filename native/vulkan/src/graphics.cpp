@@ -37,6 +37,19 @@ void recordIndirectDraw(VkCommandBuffer command, VkBuffer indirect, VkDeviceSize
       .state = state, .indirect = indirect, .offset = offset, .drawCount = drawCount, .stride = stride, .indexed = indexed});
 }
 
+void recordDraw(VkCommandBuffer command, uint32_t vertices, uint32_t instances, uint32_t firstVertex, uint32_t firstInstance, bool indexed,
+                int32_t vertexOffset) {
+  std::scoped_lock const lock(stateMutex);
+  auto &state = commands[command];
+  state.operations.emplace_back(recorded::Draw{.state = state.graphics,
+                                               .vertices = vertices,
+                                               .instances = instances,
+                                               .firstVertex = firstVertex,
+                                               .firstInstance = firstInstance,
+                                               .indexed = indexed,
+                                               .vertexOffset = vertexOffset});
+}
+
 void recordBufferImageCopy(VkCommandBuffer command, VkBuffer bufferHandle, VkImage imageHandle, uint32_t count,
                            const VkBufferImageCopy *regions, bool toImage) {
   std::vector<gx::GraphicsBufferImageCopy> copies;
@@ -736,15 +749,7 @@ void implVkCmdEndRenderPass(VkCommandBuffer command) {
 }
 
 void implVkCmdDraw(VkCommandBuffer command, uint32_t vertices, uint32_t instances, uint32_t firstVertex, uint32_t firstInstance) {
-  std::scoped_lock const lock(stateMutex);
-  const auto &state = commands[command].graphics;
-  commands[command].operations.emplace_back(recorded::Draw{.state = state,
-                                                           .vertices = vertices,
-                                                           .instances = instances,
-                                                           .firstVertex = firstVertex,
-                                                           .firstInstance = firstInstance,
-                                                           .indexed = false,
-                                                           .vertexOffset = 0});
+  recordDraw(command, vertices, instances, firstVertex, firstInstance, false, 0);
 }
 
 void implVkCmdBindIndexBuffer(VkCommandBuffer command, VkBuffer buffer, VkDeviceSize offset, VkIndexType type) {
@@ -757,15 +762,7 @@ void implVkCmdBindIndexBuffer(VkCommandBuffer command, VkBuffer buffer, VkDevice
 
 void implVkCmdDrawIndexed(VkCommandBuffer command, uint32_t indices, uint32_t instances, uint32_t firstIndex, int32_t vertexOffset,
                           uint32_t firstInstance) {
-  std::scoped_lock const lock(stateMutex);
-  const auto &state = commands.at(command).graphics;
-  commands.at(command).operations.emplace_back(recorded::Draw{.state = state,
-                                                              .vertices = indices,
-                                                              .instances = instances,
-                                                              .firstVertex = firstIndex,
-                                                              .firstInstance = firstInstance,
-                                                              .indexed = true,
-                                                              .vertexOffset = vertexOffset});
+  recordDraw(command, indices, instances, firstIndex, firstInstance, true, vertexOffset);
 }
 
 void implVkCmdDrawIndirect(VkCommandBuffer command, VkBuffer buffer, VkDeviceSize offset, uint32_t count, uint32_t stride) {

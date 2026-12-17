@@ -21,6 +21,15 @@ constexpr VkDeviceSize ScratchMinimum = 4096;
 constexpr VkDeviceSize ScratchMaximum = 1 << 20;
 constexpr VkDeviceSize ScratchGranularity = 4096;
 
+recorded::GraphDispatch graphDispatch(const Command &state, std::optional<recorded::GraphDispatchIndirect> indirect = std::nullopt) {
+  return {.pipeline = state.executionGraph,
+          .descriptors = state.descriptors,
+          .pushConstants = state.pushConstants,
+          .dynamicOffsets = state.dynamicOffsets,
+          .nodes = {},
+          .indirect = std::move(indirect)};
+}
+
 bool appendGraphNode(std::vector<recorded::GraphNodeDispatch> &nodes, const VkDispatchGraphInfoAMDX &info, const uint8_t *payloads) {
   if (!info.payloadCount) return true;
   if (!payloads || !info.payloadStride || info.payloadCount > SIZE_MAX / info.payloadStride) return false;
@@ -119,12 +128,7 @@ void implVkCmdDispatchGraphAMDX(VkCommandBuffer command, VkDeviceAddress, VkDevi
     state.operations.emplace_back(recorded::Invalid{});
     return;
   }
-  recorded::GraphDispatch dispatch{.pipeline = state.executionGraph,
-                                   .descriptors = state.descriptors,
-                                   .pushConstants = state.pushConstants,
-                                   .dynamicOffsets = state.dynamicOffsets,
-                                   .nodes = {},
-                                   .indirect = std::nullopt};
+  recorded::GraphDispatch dispatch = graphDispatch(state);
   const auto *infos = static_cast<const uint8_t *>(countInfo->infos.hostAddress);
   if (countInfo->count && (!infos || countInfo->stride < sizeof(VkDispatchGraphInfoAMDX))) {
     state.operations.emplace_back(recorded::Invalid{});
@@ -149,13 +153,9 @@ void implVkCmdDispatchGraphIndirectAMDX(VkCommandBuffer command, VkDeviceAddress
     state.operations.emplace_back(recorded::Invalid{});
     return;
   }
-  recorded::GraphDispatch dispatch{.pipeline = state.executionGraph,
-                                   .descriptors = state.descriptors,
-                                   .pushConstants = state.pushConstants,
-                                   .dynamicOffsets = state.dynamicOffsets,
-                                   .nodes = {},
-                                   .indirect = recorded::GraphDispatchIndirect{
-                                       .count = countInfo->count, .stride = countInfo->stride, .infos = countInfo->infos.deviceAddress}};
+  auto dispatch = graphDispatch(
+      state,
+      recorded::GraphDispatchIndirect{.count = countInfo->count, .stride = countInfo->stride, .infos = countInfo->infos.deviceAddress});
   state.operations.emplace_back(std::move(dispatch));
 }
 
@@ -166,12 +166,7 @@ void implVkCmdDispatchGraphIndirectCountAMDX(VkCommandBuffer command, VkDeviceAd
     state.operations.emplace_back(recorded::Invalid{});
     return;
   }
-  recorded::GraphDispatch dispatch{.pipeline = state.executionGraph,
-                                   .descriptors = state.descriptors,
-                                   .pushConstants = state.pushConstants,
-                                   .dynamicOffsets = state.dynamicOffsets,
-                                   .nodes = {},
-                                   .indirect = recorded::GraphDispatchIndirect{.countInfo = countInfo}};
+  auto dispatch = graphDispatch(state, recorded::GraphDispatchIndirect{.countInfo = countInfo});
   state.operations.emplace_back(std::move(dispatch));
 }
 
