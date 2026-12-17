@@ -32,7 +32,7 @@ object SPIRVSpecification {
 
     def nearestSection(name: String): Option[String] = {
       val wanted = SPIRVSpecification.normalise(name)
-      sections.minByOption(candidate => -overlap(wanted, SPIRVSpecification.normalise(candidate.heading)))
+      sections.maxByOption(candidate => overlap(wanted, SPIRVSpecification.normalise(candidate.heading)))
         .map(_.heading)
     }
   }
