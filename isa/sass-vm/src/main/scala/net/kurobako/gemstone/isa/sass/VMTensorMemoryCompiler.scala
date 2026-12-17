@@ -95,7 +95,7 @@ private object VMTensorMemoryCompiler {
 
   private val counts = (0 to 7).map(power => s"x${1 << power}" -> (1 << power)).toMap
 
-  private def movement(registers: Int => Int)(using context: VMCompilationContext): Movement = {
+  private def movement(using context: VMCompilationContext): Movement = {
     val shape =
       if (context.named("16dp64bit")) DataShape.Lanes16Bits64
       else if (context.named("16dp128bit")) DataShape.Lanes16Bits128
@@ -105,7 +105,7 @@ private object VMTensorMemoryCompiler {
     val count = context.modifiers.collectFirst(Function.unlift(modifier => counts.get(modifier.name))).getOrElse(1)
     Movement(
       shape,
-      registers(count * shape.registers),
+      count * shape.registers,
       0,
       context.named("PACK16BIT") || context.named("EXPAND16BIT"),
       if (context.named("16dp32bit_t0_t15")) Threads.Low
@@ -119,7 +119,7 @@ private object VMTensorMemoryCompiler {
     val statistic = operands.size == 3
     if (operands.size != 2 && !statistic) unsupported("LDTM operands")
     val first        = if (statistic) 1 else 0
-    val shape        = movement(identity)
+    val shape        = movement
     val destinations = Vec.tabulate(shape.registers)(index => destination(operands(first), index).slot)
     val reduction    = Option.when(statistic) {
       val kind =
@@ -134,7 +134,7 @@ private object VMTensorMemoryCompiler {
   private def storeTensor()(using context: VMCompilationContext): Unit = {
     import context.*
     requireOperands(2, "STTM operands")
-    val shape = movement(identity)
+    val shape = movement
     emit(TensorMemoryStore(shape, Vec.tabulate(shape.registers)(register(operands(1), _)), tensor(operands.head)))
   }
 
