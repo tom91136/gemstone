@@ -83,6 +83,7 @@ object ControlWords {
     private val uses                       = latency.map((producer, row) => producer -> least(row))
     private val idleRows: Map[String, Int] = idle.map((form, row) => form -> row.values.max)
     private val idleWorst: Int             = (idleRows.values ++ Seq(1)).max
+    private val settleWorst: Int           = (settle.values ++ Seq(1)).max
 
     def rowMaximum(producer: String): Int = math.min(MaxStall, rows.getOrElse(producer, worst))
 
@@ -96,7 +97,7 @@ object ControlWords {
       math.min(MaxStall, idle.get(known).fold(idleWorst)(row => row.getOrElse(next, idleRows(known))))
     }
 
-    def settles(form: String): Int = math.min(MaxStall, settle.getOrElse(form, (settle.values ++ Seq(1)).max))
+    def settles(form: String): Int = math.min(MaxStall, settle.getOrElse(form, settleWorst))
 
     def setsWriteBarrier(form: String): Boolean = settle.contains(form)
 
