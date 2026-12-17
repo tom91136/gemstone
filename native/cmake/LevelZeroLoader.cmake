@@ -18,14 +18,21 @@ function(gemstone_add_level_zero_loader)
     set(loader_name "libze_loader.1.dylib")
     set(tracing_name "libze_tracing_layer.1.dylib")
   elseif(WIN32)
+    set(loader_source "${build}/source")
+    set(loader_patch "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/../patches/level-zero-windows.patch")
+    set(loader_patch_depends "${loader_patch}")
     set(loader_directory "${build}/bin")
     set(loader_name "libze_loader.dll")
-    set(tracing_name "libze_tracing_layer.dll")
+    set(tracing_source_name "libze_tracing_layer.dll")
+    set(tracing_name "ze_tracing_layer.dll")
     set(loader_import "${build}/lib/libze_loader.dll.a")
   else()
     set(loader_directory "${build}/lib")
     set(loader_name "libze_loader.so.1")
     set(tracing_name "libze_tracing_layer.so.1")
+  endif()
+  if(NOT DEFINED tracing_source_name)
+    set(tracing_source_name "${tracing_name}")
   endif()
   set(loader "${CMAKE_BINARY_DIR}/${loader_name}")
   set(tracing "${CMAKE_BINARY_DIR}/${tracing_name}")
@@ -34,7 +41,7 @@ function(gemstone_add_level_zero_loader)
     list(APPEND loader_outputs "${loader_import}")
   endif()
   set(loader_prepare)
-  if(APPLE)
+  if(APPLE OR WIN32)
     set(loader_prepare
       COMMAND "${CMAKE_COMMAND}" -E copy_directory "${source}" "${loader_source}"
       COMMAND patch -p1 -d "${loader_source}" -i "${loader_patch}")
@@ -63,7 +70,7 @@ function(gemstone_add_level_zero_loader)
       ${toolchain_args}
     COMMAND "${CMAKE_COMMAND}" --build "${build}" --target ze_loader ze_tracing_layer --parallel -- --quiet
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${loader_directory}/${loader_name}" "${loader}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${loader_directory}/${tracing_name}" "${tracing}"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${loader_directory}/${tracing_source_name}" "${tracing}"
     DEPENDS "${source}/CMakeLists.txt" "${CMAKE_CURRENT_FUNCTION_LIST_FILE}" ${loader_patch_depends} ${toolchain_depends}
     COMMENT "Building the pinned oneAPI Level Zero loader"
     VERBATIM)

@@ -1,0 +1,11 @@
+--- a/source/inc/ze_util.h
++++ b/source/inc/ze_util.h
+@@ -32,7 +32,7 @@
+ }
+ #  define MAKE_LIBRARY_NAME(NAME, VERSION)    NAME".dll"
+ #  define MAKE_LAYER_NAME(NAME)    NAME".dll"
+-#  define LOAD_DRIVER_LIBRARY(NAME) LoadLibraryExA(NAME, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)
++#  define LOAD_DRIVER_LIBRARY(NAME) LoadLibraryExA(NAME, nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)
+ #  define GET_LIBRARY_ERROR(ERROR_STRING) getLastErrorString(ERROR_STRING)
+ #  define FREE_DRIVER_LIBRARY(LIB)  FreeLibrary(LIB)
+ #  define FREE_DRIVER_LIBRARY_FAILURE_CHECK(RESULT)  (RESULT) == 0 ? true : false
