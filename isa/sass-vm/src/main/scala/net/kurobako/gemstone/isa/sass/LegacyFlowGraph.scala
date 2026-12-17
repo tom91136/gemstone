@@ -169,11 +169,12 @@ private class LegacyFlowGraph(instructions: Vec[DecodedInstruction]) {
 
   private def polls(start: Int, end: Int): Boolean = {
     val indexes             = start to end
+    val successorsByIndex   = indexes.map(index => index -> successors(index)).toMap
     def inside(target: Int) = start <= target && target <= end
-    def leaves(index: Int)  = successors(index).forall(next => next.isEmpty || next.exists(!inside(_)))
+    def leaves(index: Int)  = successorsByIndex(index).forall(next => next.isEmpty || next.exists(!inside(_)))
     type Live = Map[Int, Set[LegacyFlowGraph.Slot]]
     def following(index: Int, live: Live): Set[LegacyFlowGraph.Slot] =
-      successors(index).getOrElse(Vec.empty[Int]).filter(inside(_)).flatMap(live.getOrElse(_, Set.empty)).toSet
+      successorsByIndex(index).getOrElse(Vec.empty[Int]).filter(inside(_)).flatMap(live.getOrElse(_, Set.empty)).toSet
     @tailrec
     def solve(live: Live): Live = {
       val next = indexes.foldRight(live) { (index, current) =>
