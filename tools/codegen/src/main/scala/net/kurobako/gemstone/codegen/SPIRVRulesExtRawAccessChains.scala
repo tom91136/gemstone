@@ -37,7 +37,13 @@ object SPIRVRulesExtRawAccessChains {
         "Stride must be a scalar OpConstant of integer type."
       ),
       rule("OpRawAccessChainNV", "Element index", integer32Scalar, integer32Quote),
-      rule("OpRawAccessChainNV", "Byte offset", integer32Scalar, integer32Quote)
+      rule("OpRawAccessChainNV", "Byte offset", integer32Scalar, integer32Quote),
+      Rule(
+        "OpRawAccessChainNV",
+        "RawAccessChainOperands",
+        Predicate.MaskImpliesNot(2L, 1L),
+        Citation.quoted(Document.RawAccessChainsNV, "", "", "Must not be used with RobustnessPerComponentNV.")
+      )
     )
   )
 }

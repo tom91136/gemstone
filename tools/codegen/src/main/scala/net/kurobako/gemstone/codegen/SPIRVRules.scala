@@ -146,6 +146,7 @@ object SPIRVRules {
     case MemorySemanticsExcludes(values: Vector[String])
     case MemorySemanticsHasAny(values: Vector[String])
     case MaskImplies(bit: String, required: String)
+    case MaskImpliesNot(bit: Long, excluded: Long)
     case MaskExcludes(bit: String)
     case MaskedPointerStorageClass(pointer: String, bit: String, classes: Vector[String])
     case DecorationIs(values: Vector[String])

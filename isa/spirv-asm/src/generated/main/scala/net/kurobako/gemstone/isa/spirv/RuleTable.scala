@@ -10077,6 +10077,13 @@ object RuleTable {
       "SPV_NV_cooperative_matrix2 rev 2, section 3.49.13 Arithmetic Instructions, OpCooperativeMatrixReduceNV: \"CombineFunc must be an OpFunction with two parameters whose types and result type all match the component type of Matrix.\""
     ),
     Rule(
+      "OpCooperativeMatrixReduceNV.Reduce",
+      Rule.Target.Operand("OpCooperativeMatrixReduceNV", 3, "Reduce", OperandQuantifier.One),
+      Predicate.MaskImpliesNot(4L, 3L),
+      Environments.All,
+      "SPV_NV_cooperative_matrix2 rev 2: \"It is invalid to combine 2x2 with Row or Column.\""
+    ),
+    Rule(
       "OpCooperativeMatrixLoadTensorNV.IdResultType",
       Rule.Target.Operand("OpCooperativeMatrixLoadTensorNV", 0, "IdResultType", OperandQuantifier.One),
       Predicate.TypeOf(Vec(TypeClass.Opaque("OpTypeCooperativeMatrixKHR"))),
@@ -10149,17 +10156,17 @@ object RuleTable {
       Predicate.MaskExcludes(MemoryAccess.MakePointerVisible),
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2, section 3.26 Memory Operands: \"Not valid with OpStore or OpCooperativeMatrixStoreKHR or OpCooperativeMatrixStoreTensorNV\""
-    ),
+    )
+  )
+
+  private def extCooperativeMatrix2_1: Vec[Rule] = Vec(
     Rule(
       "OpCooperativeMatrixStoreTensorNV.TensorAddressingOperands",
       Rule.Target.Operand("OpCooperativeMatrixStoreTensorNV", 4, "Tensor Addressing Operands", OperandQuantifier.One),
       Predicate.MaskExcludes(TensorAddressingOperands.DecodeFunc),
       Environments.All,
       "SPV_NV_cooperative_matrix2 rev 2: \"DecodeFunc is not allowed with OpCooperativeMatrixStoreTensorNV.\""
-    )
-  )
-
-  private def extCooperativeMatrix2_1: Vec[Rule] = Vec(
+    ),
     Rule(
       "OpCooperativeMatrixPerElementOpNV.IdResultType",
       Rule.Target.Operand("OpCooperativeMatrixPerElementOpNV", 0, "IdResultType", OperandQuantifier.One),
@@ -11855,6 +11862,13 @@ object RuleTable {
       Predicate.Shape(Vec(TypeClass.Integer), Vec(1L), Vec(32L), -1L),
       Environments.All,
       "SPV_NV_raw_access_chains rev 7, section Instructions, OpRawAccessChainNV: \"Index and Offset must be a scalar integer type with a 32-bit width.\""
+    ),
+    Rule(
+      "OpRawAccessChainNV.RawAccessChainOperands",
+      Rule.Target.Operand("OpRawAccessChainNV", 6, "RawAccessChainOperands", OperandQuantifier.Optional),
+      Predicate.MaskImpliesNot(2L, 1L),
+      Environments.All,
+      "SPV_NV_raw_access_chains rev 7: \"Must not be used with RobustnessPerComponentNV.\""
     )
   )
 

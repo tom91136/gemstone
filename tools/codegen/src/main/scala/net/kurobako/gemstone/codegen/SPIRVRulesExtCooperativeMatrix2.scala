@@ -72,6 +72,17 @@ object SPIRVRulesExtCooperativeMatrix2 {
         )
       ),
       rule(
+        "OpCooperativeMatrixReduceNV",
+        "Reduce",
+        Predicate.MaskImpliesNot(4L, 1L | 2L),
+        Citation.quoted(
+          Document.CooperativeMatrix2,
+          "",
+          "",
+          "It is invalid to combine 2x2 with Row or Column."
+        )
+      ),
+      rule(
         "OpCooperativeMatrixLoadTensorNV",
         "IdResultType",
         Predicate.TypeOf(Vector(matrixType)),

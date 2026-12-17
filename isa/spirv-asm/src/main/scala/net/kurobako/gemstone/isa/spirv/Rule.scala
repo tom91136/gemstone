@@ -180,6 +180,7 @@ enum Predicate derives CanEqual {
   case MemorySemanticsExcludes(bits: Long)
   case MemorySemanticsHasAny(bits: Long)
   case MaskImplies(bit: Long, required: Long)
+  case MaskImpliesNot(bit: Long, excluded: Long)
   case MaskExcludes(bit: Long)
   case MaskedPointerStorageClass(pointer: Int, bit: Long, classes: Vec[Long])
   case DecorationIs(values: Vec[Long])
@@ -302,6 +303,7 @@ enum Predicate derives CanEqual {
     case MemorySemanticsExcludes(_)               => "no excluded memory semantics bit"
     case MemorySemanticsHasAny(_)                 => "one of the memory semantics bits"
     case MaskImplies(bit, required)               => s"bit $required when bit $bit is set"
+    case MaskImpliesNot(bit, excluded)            => s"no bit $excluded when bit $bit is set"
     case MaskExcludes(bit)                        => s"without bit $bit"
     case MaskedPointerStorageClass(_, _, classes) =>
       s"a pointer to storage class ${classes.mkString(" or ")}"

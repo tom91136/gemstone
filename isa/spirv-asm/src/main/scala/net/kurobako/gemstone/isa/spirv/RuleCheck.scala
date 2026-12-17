@@ -429,6 +429,9 @@ object RuleCheck {
       case Predicate.MaskImplies(bit, required) =>
         val mask = Operand.unsigned(instruction.operands(position))
         truth((mask & bit) == 0L || (mask & required) == required)
+      case Predicate.MaskImpliesNot(bit, excluded) =>
+        val mask = Operand.unsigned(instruction.operands(position))
+        truth((mask & bit) == 0L || (mask & excluded) == 0L)
       case Predicate.MaskExcludes(bit) => truth((Operand.unsigned(instruction.operands(position)) & bit) == 0L)
       case Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
         val mask = Operand.unsigned(instruction.operands(position))

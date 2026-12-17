@@ -1494,6 +1494,8 @@ object GenerateSPIRVISA {
         s"Predicate.MemorySemanticsHasAny(${values.map(value => s"MemorySemantics.$value").mkString(" | ")})"
       case SPIRVRules.Predicate.MaskImplies(bit, required) =>
         s"Predicate.MaskImplies(${maskReference(bit)}, ${maskReference(required)})"
+      case SPIRVRules.Predicate.MaskImpliesNot(bit, excluded) =>
+        s"Predicate.MaskImpliesNot(${bit}L, ${excluded}L)"
       case SPIRVRules.Predicate.MaskExcludes(bit) => s"Predicate.MaskExcludes(${maskReference(bit)})"
       case SPIRVRules.Predicate.MaskedPointerStorageClass(pointer, bit, classes) =>
         s"Predicate.MaskedPointerStorageClass(${operands.fold(throw IllegalArgumentException("Operand reference outside an operand rule"))(_.indexOf(pointer))}, ${maskReference(bit)}, ${Emission.collection("Vec", classes.map(value => s"StorageClass.$value"))})"
