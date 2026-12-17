@@ -12,7 +12,10 @@ import scala.util.control.NoStackTrace
 object Parser {
 
   // Punctuation spelling is immutable and shared; token positions remain private to each parse.
-  private val asciiText = Array.tabulate(128)(_.toChar.toString)
+  private val asciiText   = Array.tabulate(128)(_.toChar.toString)
+  private val Punctuation = ".,;:{}()[]+-|@!="
+
+  private def punctuation(value: String): Boolean = value.length == 1 && Punctuation.contains(value.head)
 
   private case class Token(text: String, offset: Int >= 0, quoted: Boolean = false)
 
@@ -62,8 +65,7 @@ object Parser {
     def wordCharacter: Boolean =
       if (sourceCursor.atEnd) false
       else sourceCursor.char() match {
-        case '.' | ',' | ';' | ':' | '{' | '}' | '(' | ')' | '[' | ']' | '+' | '-' | '|' | '@' | '!' | '=' | '"' =>
-          false
+        case character if character == '"' || Punctuation.contains(character) => false
         case '/'       => !sourceCursor.startsWith("//") && !sourceCursor.startsWith("/*")
         case character => !character.isWhitespace
       }
@@ -122,7 +124,7 @@ object Parser {
             advance()
             while (wordCharacter) advance()
             tokens += previous.copy(text = sourceCursor.slice(previous.offset))
-          case value @ ('.' | ',' | ';' | ':' | '{' | '}' | '(' | ')' | '[' | ']' | '+' | '-' | '|' | '@' | '!' | '=') =>
+          case value if Punctuation.contains(value) =>
             advance(); tokens += currentToken(asciiText(value.toInt))
           case _ =>
             while (wordCharacter) advance()
@@ -171,9 +173,6 @@ object Parser {
       index += 1
       value
     }
-
-    private def punctuation(value: String): Boolean =
-      value.length == 1 && ".,;:{}()[]+-|@!=".contains(value)
 
     def program(): Program = {
       val statements = mutable.ArrayBuffer.empty[Statement]
