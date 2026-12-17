@@ -1198,6 +1198,7 @@ object RuleCheck {
       if (found >= 0 && found < operand.words.length) Some(operand.words(found).raw) else None
     }
 
+  @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def maskParameterHolds(check: TypeCheck, id: Int, facts: ModuleFacts): Truth =
     check match {
       case TypeCheck.Scope =>

@@ -10,6 +10,16 @@ import scala.util.Using
 private object generator {
   def inDirectory[A](body: Path => A): A = files.temporary(directory => output.onFailure(body(directory)))
 
+  private def jsonString(value: String): String =
+    value.flatMap {
+      case '"'   => "\\\""
+      case '\\'  => "\\\\"
+      case '\n'  => "\\n"
+      case '\r'  => "\\r"
+      case '\t'  => "\\t"
+      case other => other.toString
+    }
+
   def decorationKind: String =
     """{"kind":"Decoration","category":"ValueEnum","enumerants":[
       |{"enumerant":"Block","value":2},{"enumerant":"BufferBlock","value":3},
@@ -55,7 +65,7 @@ private object generator {
       val lastPresent = rules.flatMap(rule => presentOperands(rule.predicate)).maxOption.getOrElse(-1)
       val operands    =
         (Vector("""{"kind":"IdResultType"}""", """{"kind":"IdResult"}""") ++
-          named.map(name => s"""{"kind":"IdRef","name":"$name"}""") ++
+          named.map(name => s"""{"kind":"IdRef","name":"${jsonString(name)}"}""") ++
           Vector.fill(math.max(0, math.max(requiredOperands(opcode), lastPresent + 1) - named.size - 2))(
             """{"kind":"IdRef"}"""
           )).mkString(",")
@@ -98,7 +108,7 @@ private object generator {
         val last     = byIndex.lastOption.fold(-1)(_._1)
         val operands = (0 to last).map { at =>
           byIndex.find(_._1 == at) match {
-            case Some((_, atRules)) => s"""{"kind":"IdRef","name":"${atRules.head.operand}"}"""
+            case Some((_, atRules)) => s"""{"kind":"IdRef","name":"${jsonString(atRules.head.operand)}"}"""
             case None               => s"""{"kind":"IdRef","name":"gap$at"}"""
           }
         }
