@@ -1,0 +1,5 @@
+# The bounded CUDA slice for the sm_70 metal against emulated comparison.
+# Interpreter packages are left out: they exercise the host Python environment rather than CUDA code,
+# and the ppc64le artifact cannot carry them.
+extends = "long"
+add_exclude_programs = ["python_*"]
