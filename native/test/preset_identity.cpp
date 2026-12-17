@@ -195,6 +195,26 @@ RuntimeReport queryVulkan(VkPhysicalDevice device) {
   return report;
 }
 
+std::array<uint8_t, 16> parseUuid(std::string_view text) {
+  const auto hexByte = [](char c) -> uint8_t {
+    if (c >= '0' && c <= '9') return static_cast<uint8_t>(c - '0');
+    if (c >= 'a' && c <= 'f') return static_cast<uint8_t>(c - 'a' + 10);
+    if (c >= 'A' && c <= 'F') return static_cast<uint8_t>(c - 'A' + 10);
+    return 0;
+  };
+  std::array<uint8_t, 16> uuid{};
+  size_t index = 0;
+  for (size_t i = 0; i + 1 < text.size() && index < uuid.size();) {
+    if (text[i] == '-') {
+      ++i;
+      continue;
+    }
+    uuid[index++] = static_cast<uint8_t>((hexByte(text[i]) << 4) | hexByte(text[i + 1]));
+    i += 2;
+  }
+  return uuid;
+}
+
 RuntimeReport queryNvml(unsigned int ordinal) {
   RuntimeReport report{};
   nvmlDevice_t handle = nullptr;
@@ -216,22 +236,8 @@ RuntimeReport queryNvml(unsigned int ordinal) {
   report.cudaCores = cores;
   char uuidStr[64]{};
   REQUIRE(nvmlDeviceGetUUID(handle, uuidStr, sizeof(uuidStr)) == NVML_SUCCESS);
-  const char *hex = std::strncmp(uuidStr, "GPU-", 4) == 0 ? uuidStr + 4 : uuidStr;
-  const auto hexByte = [](char c) -> uint8_t {
-    if (c >= '0' && c <= '9') return static_cast<uint8_t>(c - '0');
-    if (c >= 'a' && c <= 'f') return static_cast<uint8_t>(c - 'a' + 10);
-    if (c >= 'A' && c <= 'F') return static_cast<uint8_t>(c - 'A' + 10);
-    return 0;
-  };
-  size_t uidx = 0;
-  for (size_t i = 0; hex[i] && hex[i + 1] && uidx < report.uuid.size();) {
-    if (hex[i] == '-') {
-      ++i;
-      continue;
-    }
-    report.uuid[uidx++] = static_cast<uint8_t>((hexByte(hex[i]) << 4) | hexByte(hex[i + 1]));
-    i += 2;
-  }
+  const std::string_view uuidText(uuidStr);
+  report.uuid = parseUuid(uuidText.starts_with("GPU-") ? uuidText.substr(4) : uuidText);
   nvmlPciInfo_t pci{};
   REQUIRE(nvmlDeviceGetPciInfo_v3(handle, &pci) == NVML_SUCCESS);
   report.pci = {.domain = pci.domain, .bus = pci.bus, .device = pci.device, .function = 0};
@@ -325,21 +331,7 @@ RuntimeReport queryAmdSmi(uint32_t ordinal) {
   char uuidBuf[64]{};
   unsigned int uuidLen = sizeof(uuidBuf);
   REQUIRE(amdsmi_get_gpu_device_uuid(handle, &uuidLen, uuidBuf) == AMDSMI_STATUS_SUCCESS);
-  const auto hexByte = [](char c) -> uint8_t {
-    if (c >= '0' && c <= '9') return static_cast<uint8_t>(c - '0');
-    if (c >= 'a' && c <= 'f') return static_cast<uint8_t>(c - 'a' + 10);
-    if (c >= 'A' && c <= 'F') return static_cast<uint8_t>(c - 'A' + 10);
-    return 0;
-  };
-  size_t uidx = 0;
-  for (size_t i = 0; uuidBuf[i] && uuidBuf[i + 1] && uidx < report.uuid.size();) {
-    if (uuidBuf[i] == '-') {
-      ++i;
-      continue;
-    }
-    report.uuid[uidx++] = static_cast<uint8_t>((hexByte(uuidBuf[i]) << 4) | hexByte(uuidBuf[i + 1]));
-    i += 2;
-  }
+  report.uuid = parseUuid(uuidBuf);
   return report;
 }
 
