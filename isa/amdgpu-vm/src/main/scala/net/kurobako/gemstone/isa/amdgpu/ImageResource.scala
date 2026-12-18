@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.bits
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.constraint.auto.*
@@ -184,8 +185,6 @@ private[isa] object ImageResource {
       val value = if (signed) Bits.low32(Bits.signExtend(bits, width)).toLong else bits
       if (half) Bits.low16(value).toLong else value
     }
-
-  private inline def bits(value: UInt[32]): Long = toRaw[UInt[32]](value)
 
   /** The bytes of a texel of the format dword 1 names. */
   def texelBytes(generation: ResourceGeneration, word1: UInt[32]): UInt[32] =

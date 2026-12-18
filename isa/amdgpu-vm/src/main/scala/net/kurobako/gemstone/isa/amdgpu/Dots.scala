@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.bits
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.semantics.*
@@ -10,7 +11,6 @@ import net.kurobako.gemstone.semantics.prelude.*
   * for all but addends of widely apart magnitude. RDNA3 and RDNA3.5 align the terms of the V_DOT2 forms instead.
   */
 private[isa] object Dots {
-  private inline def bits[T](value: T): Long = toRaw[T](value)
 
   private inline def accumulateHalves(a: Long, b: Long, addend: Double)(inline decode: Long => Double): Double =
     addend + decode(a & 0xffffL) * decode(b & 0xffffL) + decode((a >>> 16) & 0xffffL) * decode((b >>> 16) & 0xffffL)

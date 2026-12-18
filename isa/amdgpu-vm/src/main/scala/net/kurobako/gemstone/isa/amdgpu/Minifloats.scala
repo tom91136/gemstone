@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.bits
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
 import net.kurobako.gemstone.semantics.*
@@ -12,7 +13,6 @@ import net.kurobako.gemstone.semantics.prelude.*
   * becomes the format's infinity, or NaN where it has none.
   */
 private[isa] object Minifloats {
-  private inline def bits[T](value: T): Long = toRaw[T](value)
 
   private inline val Fp16Overflow = 1L << 23
 

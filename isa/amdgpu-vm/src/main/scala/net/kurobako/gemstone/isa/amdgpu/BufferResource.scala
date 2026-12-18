@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.bits
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.semantics.prelude.*
@@ -25,8 +26,6 @@ import net.kurobako.gemstone.semantics.prelude.*
 // the renderer binds one dword at a time, so the descriptor words stay primitive
 private[isa] object BufferResource {
   import ResourceGeneration.*
-
-  private inline def bits(value: UInt[32]): Long = toRaw[UInt[32]](value)
 
   /** The base address dwords 0 and 1 hold. */
   def base(word0: UInt[32], word1: UInt[32]): UInt[64] =

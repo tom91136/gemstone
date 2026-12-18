@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.bits
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.semantics.prelude.*
@@ -8,7 +9,6 @@ import net.kurobako.gemstone.semantics.prelude.*
   * of absolute byte differences, as execution computes them.
   */
 private[isa] object Media {
-  private inline def bits[T](value: T): Long = toRaw[T](value)
 
   /** The face V_CUBEID selects for a direction: 4 or 5 for the z axis, 2 or 3 for y, 0 or 1 for x, odd when negative.
     */

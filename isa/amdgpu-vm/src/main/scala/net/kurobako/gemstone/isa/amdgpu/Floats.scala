@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.bits
 import VMArithmetic.*
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.constraint.*
@@ -14,7 +15,6 @@ import scala.annotation.targetName
 // each form pins its own width and NaN sign, which a shared helper would obscure
 @SuppressWarnings(Array("bonsai:near-duplicate-code"))
 private[isa] object Floats {
-  private inline def bits[T](value: T): Long = toRaw[T](value)
 
   private inline def quieted(bits: Long, width: Int in (16, 32, 64)): Long =
     (bits & ((IEEE754.signBit(width) << 1) - 1L)) | IEEE754.quietBit(width)

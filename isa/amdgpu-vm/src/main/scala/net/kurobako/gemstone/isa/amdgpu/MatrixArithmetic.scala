@@ -1,5 +1,6 @@
 package net.kurobako.gemstone.isa.amdgpu
 
+import RawBits.bits
 import net.kurobako.gemstone.binary.*
 import net.kurobako.gemstone.semantics.*
 import net.kurobako.gemstone.semantics.prelude.*
@@ -11,7 +12,6 @@ import scala.annotation.targetName
   * saturating to 32 bits at the end.
   */
 private[isa] object MatrixArithmetic {
-  private inline def bits[T](value: T): Long = toRaw[T](value)
 
   private inline val SingleInputDenormals = 1L << 4
   private inline val Fp16Overflow         = 1L << 23
