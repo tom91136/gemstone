@@ -10,7 +10,6 @@ import net.kurobako.gemstone.isa.amdgpu.EncodingConstants.*
 import net.kurobako.gemstone.isa.amdgpu.PackedVectorInstructionDefs.*
 import net.kurobako.gemstone.isa.amdgpu.domain.*
 import net.kurobako.gemstone.string.*
-import scala.reflect.ClassTag
 
 /** Maps instruction operands and modifiers to the generated machine layouts. */
 private[amdgpu] object InstructionCodec {
@@ -129,11 +128,6 @@ private[amdgpu] object InstructionCodec {
 
   private def supportsLayout(layout: InstructionLayout): Boolean =
     Supported(layout.format) || LaneModifiers.supports(layout.format)
-
-  private def traverseOption[A, B: ClassTag](values: Vec[A])(f: A => Option[B]): Option[Vec[B]] =
-    values.foldLeft(Option(Vec.newBuilder[B])) { (acc, value) =>
-      acc.flatMap(builder => f(value).map(builder.addOne))
-    }.map(_.result())
 
   private def fieldsOf(values: Map[EncodingField, BigInt]): EncodingField => Option[Long] =
     field => values.get(field).map(_.toLong)
@@ -393,7 +387,7 @@ private[amdgpu] object InstructionCodec {
         )
       else if (ImageOperands.supports(layout))
         ImageOperands.encode(instruction, layout, mods).map(value => Vec((value, Option.empty[OperandCodec.Literal])))
-      else traverseOption(operands.zip(instruction.operands)) { case (info, operand) =>
+      else operands.zip(instruction.operands).traverse { case (info, operand) =>
         encodeOperand(operand, info, target, layout, mods ++ address, MixedPrecision(instruction.definition)).map {
           case (values, literal) if info.field.contains(EncodingField.LITERAL) && info.kind == OperandKind.SRC =>
             (values ++ literalSlot.map(_ -> BigInt(Source.LITERAL_CONST)), literal)
@@ -1030,7 +1024,7 @@ private[amdgpu] object InstructionCodec {
       ProgramOperands.decode(definition, word, layout, target)
     else if (ExportOperands.supports(layout)) ExportOperands.decode(word, layout)
     else if (ImageOperands.supports(layout)) ImageOperands.decode(definition, word, layout)
-    else traverseOption(operands) { info =>
+    else operands.traverse { info =>
       info.field match {
         case None        => Option.when(info.kind == OperandKind.VCC)(Operand.SpecialRegister("vcc"))
         case Some(field) =>
