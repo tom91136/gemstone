@@ -43,3 +43,39 @@ conformance:
 - Code the quick gate does not build (`conformance/unified/CMakeLists.txt` with `CONFORMANCE_BUILD_UNIFIED=OFF`, `device_runtime.cpp`, `process_windows.cpp`) needs an artifact or Windows build before a simplify change there can be shown safe.
 
 Guidance: two functions with matching bodies are not duplicates when they are separate ABI entry points, return different errors, or feed protected output (generated tables, rendered semantics, case sources).
+
+## Global pass, round 1 (2026-12-18): isa/amdgpu-vm, isa/amdgpu-asm, isa/ptx-*, explorer, server, samples
+
+isa/amdgpu-vm:
+- `constraint.alignUp` throws on overflow where the local `alignUp` helpers in `KernargLayout` and `PrivateSegment` wrap; reusing it changes behaviour near `Int.MaxValue`.
+- The nested `sinks.section` calls and the staged dispatch chain are split to stay under HotSpot's huge-method limit.
+- The two `condition` renderers render `SccZero` differently (`~scc` versus `scc ^ 1`).
+
+isa/amdgpu-asm and isa/ptx-*:
+- `Validation.modules` (ptx-asm) and `Linker.modules` (ptx-vm) split at `.version` differently when it is not the first statement.
+- Scala 3 rejects variable bindings in pattern alternatives, so the identical branches of `CodeObjectError.message` and `Validation.result` cannot be merged.
+- `Lowering.Scope.offsetValue`'s `displaced` and `VMSequenceCompiler.displaced` differ at displacement zero. The wgmma element table is a deliberate subset of the tensor one. Scalar `set` uses 32-bit truth values where the packed forms use 16-bit.
+- A shared helper for the four `tcgen05.mma` cases was tried and measured longer (about 100 lines against 64).
+
+explorer, server, samples:
+- Test fixtures that repeat a production recipe's text stay independent of it. `SassTemplate.sm89Cubin` stays separate from the samples project, which the explorer must not depend on.
+
+## Global pass, round 2 (2026-12-18): native, isa/sass-vm, tools, conformance
+
+native:
+- `cuLaunchKernel` and `cuLaunchKernel_ptsz` carry different default-stream semantics. `vkBindImageMemory2` accepts a null `infos` array where the buffer form rejects it.
+- The HSA entry point preamble, the Vulkan destroy and allocate-rollback paths, `awaitCompletion`'s three range checks, and the opencl test `Session` structs (different teardown order) each need as many parameters or callbacks as they would save.
+- Code only the macOS or Windows build compiles (`readableProtection`, the FNV socket-path hash, `nativeFamily`, the Windows and macOS `nativeProtection`) needs that build before a simplify change there can be shown safe.
+- Sharing `hexAddress` (native/rpc/text.hpp) with the `0x%llx` printing in cuda, hip and hsa needs a header under native/include; it is open for a pass that owns both.
+
+isa/sass-vm:
+- `VMTensorMemoryCompiler.fromShared` must find the first of GDESC and TMEM: products that decode both let the first decide A's source, and `named("GDESC")` failed three TensorMemorySuite cases on sm_100a.
+- The barrier bound lives in the refinement type `Int in 0 ~ 15`. `0 to 7` includes PT where `Vec.range[0, 7]` excludes it. `KeplerSizes` rejects U64 and S64 for SULDGA where `SurfaceAccess` accepts them. `VMHalfCompiler.saved` keeps constant predicates. `setMaskFlags` and `writeSignAndZero` emit flags in opposite orders, which the rendered semantics shows. The floatToInteger rounding chain encodes TRUNC over FLOOR over CEIL over RNI.
+
+tools:
+- The `Counted` regex is lazy in `PTXOperandDomains` and greedy in `PTXReferenceTables`. Each rule file's `rule` helper calls its own `cite`, which names a different document.
+
+conformance and semantics-check:
+- `AMDGPUGenerator.anywhere` descends into fewer term children than `Rejection.terms`, which decides which definitions count as faulting. `Equivalence.typed` refuses memory live-outs that `RewriteSearch.distance` must accept.
+- `SeededMemory.load` records the loaded byte where `peek` does not. `SASSBlockCost.encode`'s fold short-circuits where `Traversal.each` would not.
+- `conformance/src/upstream_test.cpp` is copied into the miniapp staging tree and cannot include `process_support.hpp`.
