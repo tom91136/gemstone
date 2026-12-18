@@ -652,14 +652,20 @@ uint64_t deviceMemorySize() {
   return gemstone::environment::unsignedValue(gemstone::environment::DeviceMemoryBytes, configured, configured);
 }
 
-ze_result_t ZE_APICALL deviceProperties(ze_device_handle_t handle, ze_device_properties_t *properties) {
+template <class T> ze_result_t clearPropertiesKeepHeader(T *properties) {
   if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto preset = gemstone::environment::selectedDevicePreset();
   const auto stype = properties->stype;
   auto *const next = properties->pNext;
   std::memset(properties, 0, sizeof(*properties));
   properties->stype = stype;
   properties->pNext = next;
+  return ZE_RESULT_SUCCESS;
+}
+
+ze_result_t ZE_APICALL deviceProperties(ze_device_handle_t handle, ze_device_properties_t *properties) {
+  if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
+  const auto preset = gemstone::environment::selectedDevicePreset();
+  clearPropertiesKeepHeader(properties);
   properties->type = ZE_DEVICE_TYPE_GPU;
   // The stock DPC++ Level Zero backend currently admits Intel vendor IDs.
   // Gemstone is presenting an Intel-compatible virtual Level Zero GPU here;
@@ -794,16 +800,6 @@ ze_result_t ZE_APICALL deviceTimestamps(ze_device_handle_t, uint64_t *host, uint
   if (!host || !device) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
   *host = deviceTimestamp();
   *device = *host;
-  return ZE_RESULT_SUCCESS;
-}
-
-template <class T> ze_result_t clearPropertiesKeepHeader(T *properties) {
-  if (!properties) return ZE_RESULT_ERROR_INVALID_NULL_POINTER;
-  const auto stype = properties->stype;
-  auto *const next = properties->pNext;
-  std::memset(properties, 0, sizeof(*properties));
-  properties->stype = stype;
-  properties->pNext = next;
   return ZE_RESULT_SUCCESS;
 }
 
