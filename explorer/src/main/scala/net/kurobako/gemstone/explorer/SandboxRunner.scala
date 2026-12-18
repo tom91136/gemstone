@@ -253,20 +253,21 @@ object SandboxRunner {
       }
     }
 
-  private def ptx(program: SandboxProgram): Either[SandboxFailure, SandboxRun] =
+  private def ptx(program: SandboxProgram): Either[SandboxFailure, SandboxRun] = {
+    val target = program.target.getOrElse("sm_80")
     for {
-      source <- ptxSource(program)
-      target = program.target.getOrElse("sm_80")
-      image  = ProgramListing.Image(Language.PTX, Vec.from(source.getBytes(StandardCharsets.UTF_8)), Some(target))
+      source <- ptxSource(program, target)
+      image = ProgramListing.Image(Language.PTX, Vec.from(source.getBytes(StandardCharsets.UTF_8)), Some(target))
       loaded <- ProgramRun.load(image)
         .left.map(detail => SandboxFailure.Load(Language.PTX, detail))
       result <- runLoadedAndClose(program, loaded, "kernel".unsafe[NonEmpty[String]])
     } yield result
+  }
 
   /** A complete PTX entry point around the caller's instructions. The wrapper declares four register files wide enough
     * for a snippet and appends the `ret` the caller need not write.
     */
-  private def ptxSource(program: SandboxProgram): Either[SandboxFailure, String] = {
+  private def ptxSource(program: SandboxProgram, target: String): Either[SandboxFailure, String] = {
     val invalid = program.parameters.collectFirst {
       case SandboxProgram.Parameter(name, SandboxProgram.Parameter.Kind.Scalar(bits)) if bits != 32 && bits != 64 =>
         SandboxFailure.Setup(Language.PTX, s"PTX scalar parameter '$name' has unsupported width $bits")
@@ -280,7 +281,7 @@ object SandboxRunner {
         }
       }.mkString(", ")
       s""".version 8.0
-         |.target ${program.target.getOrElse("sm_80")}
+         |.target $target
          |.address_size 64
          |.visible .entry $kernel($parameters) {
          |  .reg .b32 %r<32>;
