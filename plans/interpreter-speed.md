@@ -1,8 +1,10 @@
 # SPIR-V interpreter speed for the oneDNN programs
 
-Status: open. B1 (incremental mirror censuses) is built and measured faster and is kept; B2 (optimistic reads),
-A's first step (a scalar load path) and C's first step (fused op pairs) were built, measured even, and
-reverted, with their numbers in Results. The profile is the earlier one (`workload-corpus.md`, the oneDNN
+Status: closed as bounded. B1 (incremental mirror censuses) is built and measured faster and is kept; B2
+(optimistic reads), A's first step (a scalar load path) and C's first step (fused op pairs) were built,
+measured even, and reverted, with their numbers in Results. The oneDNN programs stay at the 600 s case
+limit: no combination of the three options reaches the 7 times `mlp` needs, and compiling SPIR-V to host
+machine code, the one lever past it, is a separate design that is not planned. The profile is the earlier one (`workload-corpus.md`, the oneDNN
 interpreter bullets); the required speed-up is measured below on `mlp`. The three options are designed from
 both and from the code as it is at this commit.
 
