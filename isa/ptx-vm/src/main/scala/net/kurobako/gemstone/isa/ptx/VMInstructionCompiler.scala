@@ -610,7 +610,7 @@ private object VMInstructionCompiler {
             target._2,
             mode.contains(Modifier.Wrap)
           )
-        case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported scalar video form"))
+        case _ => unsupported(instruction, "unsupported scalar video form")
       }
     }
     def videoMultiplyAdd(d: Operand, a: Operand, b: Operand, c: Operand): Lowered = {
@@ -654,7 +654,7 @@ private object VMInstructionCompiler {
             scale,
             saturate
           )
-        case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported vmad form"))
+        case _ => unsupported(instruction, "unsupported vmad form")
       }
     }
     def narrowMultiply(destination: Operand, left: Operand, right: Operand, addend: Option[Operand]): Lowered =
@@ -679,7 +679,7 @@ private object VMInstructionCompiler {
               IntegerMultiplyAddOperation.Narrow(high = true, signed = true, saturate = true)
             )
           )
-        case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported 24-bit multiply form"))
+        case _ => unsupported(instruction, "unsupported 24-bit multiply form")
       }
     def combinedComparison(other: Operand)(
         lowered: (Comparison, PredicateOperation, Vec[Modifier], Predicate, Boolean) => Lowered
@@ -690,7 +690,7 @@ private object VMInstructionCompiler {
           scope.predicateSource(other).flatMap((predicate, negated) =>
             lowered(relation, combine, modifiers.drop(2).filterNot(_ == Modifier.Ftz), predicate, negated)
           )
-        case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported comparison with a Boolean operator"))
+        case _ => unsupported(instruction, "unsupported comparison with a Boolean operator")
       }
     }
     def stochastic(destination: Operand, source: Operand, second: Operand, third: Option[Operand]): Lowered = {
@@ -714,7 +714,7 @@ private object VMInstructionCompiler {
               saturate
             )
           )
-        case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported stochastic conversion"))
+        case _ => unsupported(instruction, "unsupported stochastic conversion")
       }
     }
     // Each family falls through to the next in source order, keeping every method within the JIT's size limit.
@@ -757,7 +757,7 @@ private object VMInstructionCompiler {
                 rest.contains(Modifier.Satfinite)
               )
             )
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported TF32 conversion"))
+          case _ => unsupported(instruction, "unsupported TF32 conversion")
         }
       case Form.Cvt(destination, source, Some(second), third) if has(Modifier.Rs) =>
         stochastic(destination, source, second, third)
@@ -799,7 +799,7 @@ private object VMInstructionCompiler {
                 IntegerMultiplyAddOperation.HighSum(width, SignedTypes(kind), saturate = false)
               )
             )
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported mad.hi form"))
+          case _ => unsupported(instruction, "unsupported mad.hi form")
         }
       case Form.Mad(destination, left, right, addend)
           if has(Modifier.Wide) && !endsWith(Modifier.U32) =>
@@ -808,7 +808,7 @@ private object VMInstructionCompiler {
             multiplyAdd(destination, left, right, addend)(
               IntegerMultiplyAddOperation.Wide(if (kind == Modifier.S32) 32 else 16, kind != Modifier.U16)
             )
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported mad.wide form"))
+          case _ => unsupported(instruction, "unsupported mad.wide form")
         }
       case Form.Slct(destination, whenNonNegative, whenNegative, condition) =>
         modifiers.filterNot(_ == Modifier.Ftz) match {
@@ -820,7 +820,7 @@ private object VMInstructionCompiler {
                 VMIR.Instruction.SelectSign(_, _, _, _, width, test == Modifier.F32, has(Modifier.Ftz))
               )
             )
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported slct form"))
+          case _ => unsupported(instruction, "unsupported slct form")
         }
       case Form.TestPredicate(destination, source) =>
         val property = modifiers.headOption.collect {
@@ -835,7 +835,7 @@ private object VMInstructionCompiler {
           case (Some(found), Vec(kind @ (Modifier.F32 | Modifier.F64))) =>
             (scope.predicate(destination), scope.value(source))
               .mapN(VMIR.Instruction.TestProperty(_, _, found, if (kind == Modifier.F32) 32 else 64))
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported testp form"))
+          case _ => unsupported(instruction, "unsupported testp form")
         }
       case Form.Set(destination, left, right, Some(other)) =>
         combinedComparison(other) { (relation, operation, rest, predicate, negated) =>
@@ -865,7 +865,7 @@ private object VMInstructionCompiler {
                     )
                   )
               )
-            case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported set types"))
+            case _ => unsupported(instruction, "unsupported set types")
           }
         }
       case Form.Setp(destination, left, right, Some(other)) =>
@@ -885,7 +885,7 @@ private object VMInstructionCompiler {
                   negated
                 )
               )
-            case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported setp types"))
+            case _ => unsupported(instruction, "unsupported setp types")
           }
         }
       case _ => memoryAndMoves()
@@ -972,7 +972,7 @@ private object VMInstructionCompiler {
           )
         )
       case Form.Ex2(_, _) if endsWith(Modifier.Bf16x2) =>
-        Left(Error.Unsupported(instruction.qualifiedOpcode, "the bfloat16 pair exponential is not implemented"))
+        unsupported(instruction, "the bfloat16 pair exponential is not implemented")
       case Form.Ex2(destination, source) if endsWith(Modifier.F16) =>
         unaryFloat(FloatUnaryOperation.Exponent2, destination, source)
       case _ if floatUnary.contains(instruction.signature.opcode) =>
@@ -1035,7 +1035,7 @@ private object VMInstructionCompiler {
         case (Vec(result, left, right), Vec() | Vec(Modifier.Sat) | Vec(Modifier.Add)) if operation.nonEmpty =>
           simd(Vec(result, left, right), has(Modifier.Sat))
         case (Vec(left, right), Vec() | Vec(Modifier.Add)) if operation.isEmpty => simd(Vec(false, left, right), false)
-        case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported SIMD video form"))
+        case _ => unsupported(instruction, "unsupported SIMD video form")
       }
     }
     def packedInteger(operation: VideoOperation, destination: Operand, left: Operand, right: Operand): Lowered = {
@@ -1104,7 +1104,7 @@ private object VMInstructionCompiler {
                 rightType == Modifier.S32
               )
             )
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported dp2a form"))
+          case _ => unsupported(instruction, "unsupported dp2a form")
         }
       case Form.Sad(destination, left, right, addend) =>
         scalarWidth(modifiers).flatMap(width =>
@@ -1293,7 +1293,7 @@ private object VMInstructionCompiler {
             case Modifier.Clamp => BitMaskMode.Clamp
             case Modifier.Wrap  => BitMaskMode.Wrap
           }.toRight(Error.Invalid("bmsk requires .clamp or .wrap"))
-          _       <- Either.cond(has(Modifier.B32), (), Error.Invalid("bmsk requires a .b32 width"))
+          _       <- check(has(Modifier.B32), "bmsk requires a .b32 width")
           lowered <- binary(destination, start, width)(VMIR.Instruction.BitMask(_, _, _, mode))
         } yield lowered
       case Form.Prmt(destination, left, right, control) if modifiers.headOption.contains(Modifier.B32) =>
@@ -1399,7 +1399,7 @@ private object VMInstructionCompiler {
             )
           case (Vec(Modifier.Rn, Modifier.F16x2, Modifier.E4m3x2 | Modifier.E5m2x2), None) if !relu =>
             unary(destination, source)(VMIR.Instruction.ConvertFromFloat8(_, _, format))
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported 8-bit floating conversion"))
+          case _ => unsupported(instruction, "unsupported 8-bit floating conversion")
         }
       case Form.Cvt(destination, high, Some(low), None) =>
         (
@@ -1417,7 +1417,7 @@ private object VMInstructionCompiler {
                 Option.when(has(Modifier.Relu))(ConversionClamp.Relu)
               )
             )
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported packed conversion"))
+          case _ => unsupported(instruction, "unsupported packed conversion")
         }
       case Form.Set(destination, left, right, None) =>
         (modifiers.headOption.flatMap(comparison(_)), modifiers.drop(1).filterNot(_ == Modifier.Ftz)) match {
@@ -1457,9 +1457,9 @@ private object VMInstructionCompiler {
                 binary(destination, left, right)(
                   VMIR.Instruction.CompareSet(_, relation, sourceFormat, _, _, value, packed = false, has(Modifier.Ftz))
                 )
-              case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported set types"))
+              case _ => unsupported(instruction, "unsupported set types")
             }
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported set form"))
+          case _ => unsupported(instruction, "unsupported set form")
         }
       case Form.Cvt(destination, source, None, None) =>
         modifiers.flatMap(format(_)) match {
@@ -1475,7 +1475,7 @@ private object VMInstructionCompiler {
                 else Option.when(has(Modifier.Relu))(ConversionClamp.Relu)
               )
             )
-          case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported conversion types"))
+          case _ => unsupported(instruction, "unsupported conversion types")
         }
       case Form.Selp(destination, whenTrue, whenFalse, predicate) =>
         for {
@@ -1644,7 +1644,7 @@ private object VMInstructionCompiler {
             Error.Invalid(s"vector move requires $count source and destination components")
           )
           width <- scalarWidth(modifiers)
-          _     <- Either.cond(count * width <= 128, (), Error.Invalid("vector move exceeds 128 bits"))
+          _     <- check(count * width <= 128, "vector move exceeds 128 bits")
         } yield VMIR.Instruction.MoveVector(destinations, sources, width)
       case Vec(Modifier.Pred) =>
         (scope.predicate(destination), scope.predicateValue(source)).mapN(VMIR.Instruction.MovePredicate(_, _))

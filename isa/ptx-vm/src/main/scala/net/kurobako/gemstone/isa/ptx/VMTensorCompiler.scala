@@ -361,7 +361,7 @@ private object VMTensorCompiler {
   private def selector(operand: Operand)(using scope: Scope): Either[Error, (Value, Value)] =
     scope.values(operand).flatMap {
       case Vec(byte, thread) => Right((byte, thread))
-      case _                 => Left(Error.Invalid("block-scale selectors are {byte, thread} pairs"))
+      case _                 => invalid("block-scale selectors are {byte, thread} pairs")
     }
 
   private def lowerMultiply(
@@ -528,7 +528,7 @@ private object VMTensorCompiler {
           target <- summon[Scope].register(destination)
           value  <- summon[Scope].value(source)
         } yield Operation.Transpose(target, value)
-      case _ => Left(Error.Unsupported(instruction.qualifiedOpcode, "unsupported tensor instruction qualifiers"))
+      case _ => unsupported(instruction, "unsupported tensor instruction qualifiers")
     }
     result.map(VMIR.Instruction.Tensor(_))
   }

@@ -274,7 +274,7 @@ private object VMTensorMemoryCompiler {
   )(using scope: Scope): Lowered =
     for {
       kind   <- modifiers.collectFirst(Function.unlift(kinds.get)).toRight(Error.Invalid("tcgen05.mma kind"))
-      _      <- Either.cond(kind.scaled == scales.nonEmpty, (), Error.Invalid("only block-scaled kinds take scales"))
+      _      <- check(kind.scaled == scales.nonEmpty, "only block-scaled kinds take scales")
       target <- scope.address(destination)
       left   <- if (Operand.isAddress(a)) scope.address(a) else scope.value(a)
       right  <- scope.value(b)

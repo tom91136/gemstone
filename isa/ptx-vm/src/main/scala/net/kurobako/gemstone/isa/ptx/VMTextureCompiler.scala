@@ -28,7 +28,7 @@ private object VMTextureCompiler {
         for {
           handle <- scope.value(items.head)
           values <- coordinates.traverse(scope.value(_))
-          _      <- Either.cond(values.size >= axes, (), Error.Invalid(s"expected $axes coordinates, found $values"))
+          _      <- check(values.size >= axes, s"expected $axes coordinates, found $values")
         } yield (handle, values.take(axes))
       case other => invalid(s"expected a texture or surface operand, found $other")
     }
@@ -40,7 +40,7 @@ private object VMTextureCompiler {
     }
     for {
       values <- components.traverse(scope.value(_))
-      _      <- Either.cond(values.size >= axes, (), Error.Invalid(s"expected $axes components, found $values"))
+      _      <- check(values.size >= axes, s"expected $axes components, found $values")
     } yield values.take(axes)
   }
 
@@ -94,7 +94,7 @@ private object VMTextureCompiler {
           dimensions <- axes(modifiers)
           types      = modifiers.toVector.flatMap(element(_))
           components = if (modifiers.contains(Modifier.V2)) 2 else 4
-          _            <- Either.cond(types.size == 2, (), Error.Invalid("tex takes two types"))
+          _            <- check(types.size == 2, "tex takes two types")
           destinations <- scope.sinks(dest)
           _            <- Either.cond(
             destinations.size == components,
@@ -148,7 +148,7 @@ private object VMTextureCompiler {
             case Modifier.B => 2
             case Modifier.A => 3
           }.flatMap(_.refine[Int in 0 ~ 3].toOption).toRight(Error.Invalid("tld4 takes .r, .g, .b or .a"))
-          _ <- Either.cond(modifiers.contains(Modifier.N2d), (), Error.Invalid("tld4 takes .2d"))
+          _ <- check(modifiers.contains(Modifier.N2d), "tld4 takes .2d")
           types = modifiers.toVector.flatMap(element(_))
           destinations <- scope.sinks(dest)
           located      <- target(textureAndCoordinates, 2)

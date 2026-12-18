@@ -114,7 +114,7 @@ private object VMSequenceCompiler {
         Some(for {
           targets <- scope.sinks(destination)
           parts   <- scope.values(response).flatMap(pair(_, "cluster cancellation response"))
-          _       <- Either.cond(targets.size == 4, (), Error.Invalid("get_first_ctaid.v4 writes four components"))
+          _       <- check(targets.size == 4, "get_first_ctaid.v4 writes four components")
         } yield Axes.zip(targets).flatMap((axis, target) =>
           target.toVec.map(VMIR.Instruction.ClusterCancelCta(_, parts(0), parts(1), axis))
         ))
@@ -354,7 +354,7 @@ private object VMSequenceCompiler {
         case (Some(operation), Some(operand)) =>
           scope.predicateSource(operand).map((predicate, negated) => Some((operation, predicate, negated)))
         case (None, None) => Right(None)
-        case _            => Left(Error.Invalid("a Boolean operator takes a predicate operand, and only it does"))
+        case _            => invalid("a Boolean operator takes a predicate operand, and only it does")
       }
     } yield (relation, combined)
   }
@@ -591,8 +591,8 @@ private object VMSequenceCompiler {
     else if (scaled && !(format == NarrowFormat.S2F6 || (!narrowing && target == Modifier.Bf16x2)))
       unsupported(instruction, "only S2F6 conversions and widening to bfloat16 take scale factors")
     else if (scaled != scale.nonEmpty || (third.nonEmpty && !pair))
-      Left(Error.Invalid(".scaled::n2::ue8m0 takes a scale factor operand, and only it does"))
-    else if (pair != low.nonEmpty) Left(Error.Invalid("only a binary32 pair conversion takes two sources"))
+      invalid(".scaled::n2::ue8m0 takes a scale factor operand, and only it does")
+    else if (pair != low.nonEmpty) invalid("only a binary32 pair conversion takes two sources")
     else
       for {
         register <- scope.register(destination)
@@ -676,7 +676,7 @@ private object VMSequenceCompiler {
       propagateNaN = propagate,
       absolute = modifiers.contains(Modifier.Abs)
     )
-    if (modifiers.contains(Modifier.Relu)) Left(Error.Invalid("relu does not apply to binary32 min and max"))
+    if (modifiers.contains(Modifier.Relu)) invalid("relu does not apply to binary32 min and max")
     else {
       val operation =
         if (kind == Extremum.Maximum) if (propagate) FloatOperation.Maximum else FloatOperation.MaximumNumber
@@ -753,7 +753,7 @@ private object VMSequenceCompiler {
         _.headOption.toRight(Error.Invalid("cudaCGSynchronize has no return parameter"))
       )
       parameters <- scope.callParameters(arguments)
-      _          <- Either.cond(parameters.size == 2, (), Error.Invalid("cudaCGSynchronize takes a handle and flags"))
+      _          <- check(parameters.size == 2, "cudaCGSynchronize takes a handle and flags")
       handle     <- temporary("grid handle")
       flags      <- temporary("grid flags")
       status     <- temporary("grid status")

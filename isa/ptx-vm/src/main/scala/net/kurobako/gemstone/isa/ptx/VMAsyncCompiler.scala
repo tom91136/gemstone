@@ -408,7 +408,7 @@ private object VMAsyncCompiler {
   )(using scope: Scope): Lowered =
     for {
       sink    <- scope.sink(state)
-      _       <- Either.cond(!remote || sink.isEmpty, (), Error.Invalid("a shared::cluster arrival has no state"))
+      _       <- check(!remote || sink.isEmpty, "a shared::cluster arrival has no state")
       barrier <- scope.address(address)
       amount  <- count.traverse(scope.value(_)).map(_.getOrElse(Value.Immediate(1L)))
     } yield VMIR.Instruction.MBarrierArrive(
@@ -442,9 +442,9 @@ private object VMAsyncCompiler {
     })
     val ignoring = modifiers.contains(Modifier.IgnoreOob)
     if (ignoring != (copy.ignoredBytesLeft.nonEmpty && copy.ignoredBytesRight.nonEmpty))
-      Left(Error.Invalid(".ignore_oob takes the bytes it ignores at each end, and only it does"))
+      invalid(".ignore_oob takes the bytes it ignores at each end, and only it does")
     else if (ignoring && spaces != Vec(Modifier.SharedCta, Modifier.Global))
-      Left(Error.Invalid(".ignore_oob applies to global to shared::cta copies only"))
+      invalid(".ignore_oob applies to global to shared::cta copies only")
     else spaces match {
       case Vec(Modifier.SharedCluster | Modifier.SharedCta, source @ (Modifier.Global | Modifier.SharedCta)) =>
         for {
@@ -487,7 +487,7 @@ private object VMAsyncCompiler {
       rank               <- modifiers.dimensions.toRight(Error.Invalid("tensor copy has no dimensionality"))
       (map, coordinates) <- tensor(tensorOperand)
       count = if (gather) 5 else rank
-      _ <- Either.cond(coordinates.size == count, (), Error.Invalid(s"$rank-D tensor copy needs $count coordinates"))
+      _      <- check(coordinates.size == count, s"$rank-D tensor copy needs $count coordinates")
       shared <-
         if (operation == TensorMap.Operation.Prefetch) Right(Value.Immediate(0L)) else scope.address(sharedOperand)
       barrier <- barrierOperand.traverse(scope.address(_))
