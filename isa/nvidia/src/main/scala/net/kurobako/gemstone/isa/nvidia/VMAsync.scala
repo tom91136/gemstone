@@ -158,17 +158,14 @@ private object VMAsync {
     private val wide128Bits = if (descriptor.mode == Mode.Im2colWide128) 1L else 0L
 
     // pixels, halo pixels and start shift of an im2col box
-    private val extent: Array[Long] = TensorMapping.shape(
+    private val (pixels, halos, shift) = TensorMapping.shape(
       Execute,
       wideBits,
       wide128Bits,
       descriptor.pixels.toLong,
       offsets.headOption.getOrElse(0L),
       offsets.lift(1).getOrElse(0L)
-    )((pixels, halos, shift) => Array(pixels, halos, shift))
-    private val pixels = extent(0)
-    private val halos  = extent(1)
-    private val shift  = extent(2)
+    )((pixels, halos, shift) => (pixels, halos, shift))
 
     val bytes: Long = descriptor.mode match {
       case Mode.Tile if gather => 4L * descriptor.boxElements(0) * local
