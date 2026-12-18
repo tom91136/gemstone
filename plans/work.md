@@ -65,11 +65,16 @@ fed by `MachineSemantics.imageForms`, `deviceForms` and `tensorForms`. The work 
 `OpAllocateNodePayloadsAMDX`, `OpEnqueueNodePayloadsAMDX`, `OpNodePayloadArrayLengthAMDX`,
 `OpIsNodePayloadValidAMDX` and `OpFinishWritingNodePayloadAMDX` run on a work graph pipeline whose nodes are entry
 points and whose scheduler drains enqueued payloads until none is left (`WorkGraphSemantics`, `workGraphForms`). The
-forms still parked in the coverage policy are extension forms with no VM implementation: 25 image and descriptor forms
-(12 rows), and 7 task-sequence and blocking-pipe forms (2 rows). The NV tensor layout and view forms are not parked; the
-only no-rendering stubs in `isa/nvidia` are `tensorText` and `valueText`, whose results reach only fault details that
-the renderer does not emit. Rendering the remaining parked forms needs VM semantics for bindless handles, and a data
-graph pipeline; the parked forms are listed in
+bindless image and descriptor forms execute and render as well: the six NV handle conversions, the load-time
+`OpSamplerImageAddressingModeNV`, the descriptor heap accesses, the sparse image forms and the QCOM box filter and
+block match operations are covered by `BindlessTextureSuite`, `DescriptorHeapSuite`, `SparseImageSuite` and
+`QCOMImageSuite`, and the task-sequence and blocking-pipe forms run too (`TaskSequenceSuite`, `PipeSuite`). What is
+still parked in the coverage policy from that area is 16 forms in 8 rows, all graphics-stage or vendor video forms:
+the colour, depth and stencil tile attachment reads, `OpImageSampleFootprintNV`, `OpImageGatherQCOM`,
+`OpImageSampleWeightedQCOM`, four `OpImageBlockMatch*2QCOM` and the VME image forms. The NV tensor layout and view
+forms are not parked; the only no-rendering stubs in `isa/nvidia` are `tensorText` and `valueText`, whose results
+reach only fault details that the renderer does not emit. Rendering the remaining parked forms needs graphics stages
+or vendor hardware semantics, and a data graph pipeline; the parked forms are listed in
 `explorer/src/test/resources/coverage/policy.tsv`.
 
 - Done: the host side of the execution graph dispatch, all three forms. `vkCreateExecutionGraphPipelinesAMDX`
