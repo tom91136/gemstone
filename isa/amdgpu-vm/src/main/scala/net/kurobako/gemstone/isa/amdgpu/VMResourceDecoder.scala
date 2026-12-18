@@ -208,6 +208,23 @@ private object VMResourceDecoder {
     case _              => components
   }
 
+  /** The dwords a scalar load of `opcode` reads, each element's bytes, and whether it sign-extends: the s_load and
+    * s_buffer_load forms name the same shapes.
+    */
+  def scalarShape(opcode: Opcode): Option[(Int in (1, 2, 3, 4, 8, 16), Int in (1, 2, 4), Boolean)] = opcode match {
+    case SLoadDword | SLoadB32 | SBufferLoadDword | SBufferLoadB32         => Some((1, 4, false))
+    case SLoadDwordx2 | SLoadB64 | SBufferLoadDwordx2 | SBufferLoadB64     => Some((2, 4, false))
+    case SLoadB96 | SBufferLoadB96                                         => Some((3, 4, false))
+    case SLoadDwordx4 | SLoadB128 | SBufferLoadDwordx4 | SBufferLoadB128   => Some((4, 4, false))
+    case SLoadDwordx8 | SLoadB256 | SBufferLoadDwordx8 | SBufferLoadB256   => Some((8, 4, false))
+    case SLoadDwordx16 | SLoadB512 | SBufferLoadDwordx16 | SBufferLoadB512 => Some((16, 4, false))
+    case SLoadU8 | SBufferLoadU8                                           => Some((1, 1, false))
+    case SLoadI8 | SBufferLoadI8                                           => Some((1, 1, true))
+    case SLoadU16 | SBufferLoadU16                                         => Some((1, 2, false))
+    case SLoadI16 | SBufferLoadI16                                         => Some((1, 2, true))
+    case _                                                                 => None
+  }
+
   /** S_BUFFER_LOAD on GFX8 onwards. */
   def scalarBuffer(
       machine: InstructionDecoder.Decoded,
@@ -218,19 +235,7 @@ private object VMResourceDecoder {
   ): Result[Instruction] = {
     val opcode = machine.definition
     for {
-      shape <- opcode match {
-        case SBufferLoadDword | SBufferLoadB32     => Right((1: Int in (1, 2, 3, 4, 8, 16), 4, false))
-        case SBufferLoadDwordx2 | SBufferLoadB64   => Right((2: Int in (1, 2, 3, 4, 8, 16), 4, false))
-        case SBufferLoadB96                        => Right((3: Int in (1, 2, 3, 4, 8, 16), 4, false))
-        case SBufferLoadDwordx4 | SBufferLoadB128  => Right((4: Int in (1, 2, 3, 4, 8, 16), 4, false))
-        case SBufferLoadDwordx8 | SBufferLoadB256  => Right((8: Int in (1, 2, 3, 4, 8, 16), 4, false))
-        case SBufferLoadDwordx16 | SBufferLoadB512 => Right((16: Int in (1, 2, 3, 4, 8, 16), 4, false))
-        case SBufferLoadU8                         => Right((1: Int in (1, 2, 3, 4, 8, 16), 1, false))
-        case SBufferLoadI8                         => Right((1: Int in (1, 2, 3, 4, 8, 16), 1, true))
-        case SBufferLoadU16                        => Right((1: Int in (1, 2, 3, 4, 8, 16), 2, false))
-        case SBufferLoadI16                        => Right((1: Int in (1, 2, 3, 4, 8, 16), 2, true))
-        case other => Left[NonEmpty[String], Nothing](s"$other SMEM execution is not implemented")
-      }
+      shape    <- scalarShape(opcode).toRight[NonEmpty[String]](s"$opcode SMEM execution is not implemented")
       data     <- machine.scalar(EncodingField.SDATA)
       resource <- machine.scalar(EncodingField.SBASE)
     } yield Instruction.SBufferLoad(
@@ -239,7 +244,7 @@ private object VMResourceDecoder {
       resource,
       offset,
       scalarOffset,
-      shape._2.unsafe[Int in (1, 2, 4)],
+      shape._2,
       shape._3
     )
   }

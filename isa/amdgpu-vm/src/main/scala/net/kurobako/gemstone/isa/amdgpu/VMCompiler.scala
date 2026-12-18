@@ -1835,30 +1835,19 @@ private object VMCompiler {
       scalarOffsets: Either[NonEmpty[String], Option[ScalarRegisterIndex]]
   ): Either[NonEmpty[String], Instruction] =
     for {
-      count <- opcode match {
-        case SLoadU8 | SLoadU16 | SLoadI8 | SLoadI16 | SLoadDword | SLoadB32 => Right(1: Int in (1, 2, 3, 4, 8, 16))
-        case SLoadDwordx2 | SLoadB64                                         => Right(2: Int in (1, 2, 3, 4, 8, 16))
-        case SLoadB96                                                        => Right(3: Int in (1, 2, 3, 4, 8, 16))
-        case SLoadDwordx4 | SLoadB128                                        => Right(4: Int in (1, 2, 3, 4, 8, 16))
-        case SLoadDwordx8 | SLoadB256                                        => Right(8: Int in (1, 2, 3, 4, 8, 16))
-        case SLoadDwordx16 | SLoadB512                                       => Right(16: Int in (1, 2, 3, 4, 8, 16))
-        case other => Left[NonEmpty[String], Nothing](s"$other SMEM execution is not implemented")
-      }
+      shape <- VMResourceDecoder.scalarShape(opcode)
+        .toRight[NonEmpty[String]](s"$opcode SMEM execution is not implemented")
       scalarOffset <- scalarOffsets
       data         <- machine.scalar(EncodingField.SDATA)
       base         <- machine.scalar(EncodingField.SBASE)
     } yield Instruction.SLoad(
       data,
-      count,
+      shape._1,
       base,
       offset,
       scalarOffset,
-      opcode match {
-        case SLoadU8 | SLoadI8   => 1
-        case SLoadU16 | SLoadI16 => 2
-        case _                   => 4
-      },
-      opcode == SLoadI8 || opcode == SLoadI16
+      shape._2,
+      shape._3
     )
 
   /** Named barrier objects, which LLVM's execution synchronization model gives GFX12.5 and not RDNA4. */
