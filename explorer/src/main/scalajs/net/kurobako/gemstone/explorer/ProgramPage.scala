@@ -125,18 +125,12 @@ object ProgramPage {
       cls := "page program",
       div(
         cls := "toolbar",
-        Language.values.toVec.map(value =>
-          button(
-            cls <-- language.signal.map(current => if (current == value) "active" else ""),
-            onClick --> { _ =>
-              clear()
-              language.set(value)
-              source.set(if (value == Language.PTX) Examples.ptx else example(value))
-              status.set(Right(""))
-            },
-            value.title
-          )
-        ),
+        Explorer.languageTabs(language) { value =>
+          clear()
+          language.set(value)
+          source.set(if (value == Language.PTX) Examples.ptx else example(value))
+          status.set(Right(""))
+        },
         child <-- language.signal.map(value => Explorer.targetSelect(value.model, targets(value))),
         label(
           cls := "field",

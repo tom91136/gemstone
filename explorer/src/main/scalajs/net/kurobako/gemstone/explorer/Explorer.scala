@@ -58,6 +58,15 @@ object Explorer {
         model.targets.map(name => option(value := name, name, selected <-- target.signal.map(_.contains(name))))
       )
 
+  private[explorer] def languageTabs(language: Var[Language])(select: Language => Unit): Vec[HtmlElement] =
+    Language.values.toVec.map(value =>
+      button(
+        cls <-- language.signal.map(current => if (current == value) "active" else ""),
+        onClick --> (_ => select(value)),
+        value.title
+      )
+    )
+
   private def rank(entry: View.Entry, needle: String): Int =
     if (entry.key == needle) 0 else if (entry.key.startsWith(needle)) 1 else 2
 
@@ -223,13 +232,7 @@ object Explorer {
       cls := "page registers",
       div(
         cls := "toolbar",
-        Language.values.toVec.map(value =>
-          button(
-            cls <-- language.signal.map(current => if (current == value) "active" else ""),
-            onClick.mapTo(value) --> language,
-            value.title
-          )
-        ),
+        languageTabs(language)(language.set),
         child <-- language.signal.map(value => targetSelect(value.model, targets(value)))
       ),
       child <-- language.signal.flatMapSwitch(value => targets(value).signal.map(value -> _)).map {
@@ -276,17 +279,11 @@ object Explorer {
       cls := "page translator",
       div(
         cls := "toolbar",
-        Language.values.toVec.map(value =>
-          button(
-            cls <-- language.signal.map(current => if (current == value) "active" else ""),
-            onClick --> { _ =>
-              language.set(value)
-              source.set(if (value.model.binary) value.model.binaryExample else value.model.assemblyExample)
-              output.set(Right(""))
-            },
-            value.title
-          )
-        ),
+        languageTabs(language) { value =>
+          language.set(value)
+          source.set(if (value.model.binary) value.model.binaryExample else value.model.assemblyExample)
+          output.set(Right(""))
+        },
         child <-- language.signal.map(value => targetSelect(value.model, targets(value)))
       ),
       div(
