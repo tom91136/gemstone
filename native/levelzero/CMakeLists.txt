@@ -39,6 +39,18 @@ if(BUILD_TESTING)
   include("${CMAKE_CURRENT_LIST_DIR}/../cmake/LevelZeroLoader.cmake")
   gemstone_add_level_zero_loader()
 
+  function(gemstone_levelzero_test target source)
+    add_executable("${target}" "${source}")
+    target_include_directories("${target}" SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
+    target_link_libraries("${target}" PRIVATE ze_loader pthread)
+    add_dependencies("${target}" level_zero_loader)
+    set_target_properties("${target}" PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
+    gemstone_test_target("${target}")
+    gemstone_discover_tests("${target}" TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST
+      PROPERTIES TIMEOUT 30
+      ENVIRONMENT "ZE_ENABLE_ALT_DRIVERS=$<TARGET_FILE:gemstone_levelzero>")
+  endfunction()
+
   gemstone_memory_client(levelzero gemstone_levelzero)
   if(TARGET gemstone_memory_levelzero)
     set_target_properties(gemstone_memory_levelzero PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
@@ -73,25 +85,8 @@ if(BUILD_TESTING)
       ENVIRONMENT_MODIFICATION "LD_PRELOAD=set:${_co_loaded_preload}")
   endif()
 
-  add_executable(gemstone_levelzero_rpc_test test/execution_rpc_test.cpp)
-  target_include_directories(gemstone_levelzero_rpc_test SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
-  target_link_libraries(gemstone_levelzero_rpc_test PRIVATE ze_loader pthread)
-  add_dependencies(gemstone_levelzero_rpc_test level_zero_loader)
-  set_target_properties(gemstone_levelzero_rpc_test PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
-  gemstone_test_target(gemstone_levelzero_rpc_test)
-  gemstone_discover_tests(gemstone_levelzero_rpc_test TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST
-    PROPERTIES TIMEOUT 30
-    ENVIRONMENT "ZE_ENABLE_ALT_DRIVERS=$<TARGET_FILE:gemstone_levelzero>")
-
-  add_executable(gemstone_levelzero_multi_device_test test/multi_device.cpp)
-  target_include_directories(gemstone_levelzero_multi_device_test SYSTEM PRIVATE "${LEVEL_ZERO_INCLUDE_DIR}")
-  target_link_libraries(gemstone_levelzero_multi_device_test PRIVATE ze_loader pthread)
-  add_dependencies(gemstone_levelzero_multi_device_test level_zero_loader)
-  set_target_properties(gemstone_levelzero_multi_device_test PROPERTIES BUILD_RPATH "${gemstone_test_rpath}")
-  gemstone_test_target(gemstone_levelzero_multi_device_test)
-  gemstone_discover_tests(gemstone_levelzero_multi_device_test TEST_PREFIX "level-zero/" DISCOVERY_MODE PRE_TEST
-    PROPERTIES TIMEOUT 30
-    ENVIRONMENT "ZE_ENABLE_ALT_DRIVERS=$<TARGET_FILE:gemstone_levelzero>")
+  gemstone_levelzero_test(gemstone_levelzero_rpc_test test/execution_rpc_test.cpp)
+  gemstone_levelzero_test(gemstone_levelzero_multi_device_test test/multi_device.cpp)
 
   add_executable(gemstone_levelzero_process_exit test/process_exit.cpp)
   gemstone_project_target(gemstone_levelzero_process_exit)
