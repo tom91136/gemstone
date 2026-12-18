@@ -828,10 +828,9 @@ private object VMFloatingCompiler {
             val value = source(base, if (scalar) 32 else 64)
             if (scalar) duplicated(value)
             else if (selected.contains(OperandSelector.LO_HI)) {
-              val words  = Vec(temp(), temp())
+              val parts  = words(value)
               val result = temp()
-              emit(MoveSplit(words.map(word => Some(word.slot)), value, 32))
-              emit(MoveCombine(result.slot, words.reverse, 32))
+              emit(MoveCombine(result.slot, parts.reverse, 32))
               result
             } else value
           case _ if selected.isEmpty && !OperandQueries.hasUnknownDomain(operand) => duplicated(floatSource(operand))
