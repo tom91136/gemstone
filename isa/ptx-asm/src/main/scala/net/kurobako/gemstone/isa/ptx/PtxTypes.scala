@@ -118,15 +118,18 @@ object PtxTypes {
     )
   })
 
+  private def matchingRule(opcode: String, present: Set[String]): Option[OperandTypeRule] =
+    rules.find(rule => rule.opcodes.contains(opcode) && (rule.any.isEmpty || rule.any.exists(present)))
+
   /** The type of each of `count` operands of an instruction, where the document fixes it: a row of the type table
     * decides, and otherwise the operands the syntax names a, b, c and d take the last type the instruction spells.
     */
   def operandTypes(opcode: String, modifiers: Vec[String], names: Vec[Option[String]]): Vec[Option[PtxType]] = {
-    val types   = modifiers.flatMap(apply(_)).filter(_.kind != "opaque")
-    val last    = types.lastOption
-    val first   = types.headOption
-    val present = modifiers.toSet
-    val row     = rules.find(rule => rule.opcodes.contains(opcode) && (rule.any.isEmpty || rule.any.exists(present)))
+    val types                                 = modifiers.flatMap(apply(_)).filter(_.kind != "opaque")
+    val last                                  = types.lastOption
+    val first                                 = types.headOption
+    val present                               = modifiers.toSet
+    val row                                   = matchingRule(opcode, present)
     def named(token: String): Option[PtxType] = token match {
       case "first" => first
       case "last"  => last
@@ -164,12 +167,12 @@ object PtxTypes {
     val count = instruction.operands.size
     if (Fragments(instruction.definition.mnemonic)) Vec.fill(count)(Vec.empty[PtxType])
     else {
-      val all     = instruction.fixedModifiers ++ instruction.mods
-      val present = all.map(_.name.raw).toSet
-      val opcode  = instruction.opcode.raw
-      val binding =
-        rules.exists(rule => rule.opcodes.contains(opcode) && (rule.any.isEmpty || rule.any.exists(present)))
-      if (binding) operandTypes(opcode, all.map(_.name.raw), operandNames(instruction)).map(_.toVec)
+      val all       = instruction.fixedModifiers ++ instruction.mods
+      val spellings = all.map(_.name.raw)
+      val present   = spellings.toSet
+      val opcode    = instruction.opcode.raw
+      val binding   = matchingRule(opcode, present).nonEmpty
+      if (binding) operandTypes(opcode, spellings, operandNames(instruction)).map(_.toVec)
       else {
         val actual = all.flatMap(modifier => apply(modifier.name.raw))
         val forms  = ModifierDomains.matching(instruction.definition, instruction.mods).filter(_.accepts(count))
