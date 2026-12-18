@@ -126,12 +126,13 @@ private class VMDispatchMemory(
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   private def zeroTail(address: Long, size: Int >= 0): Boolean = {
-    var index = 0
-    var found = false
+    val overlapping = overlapsImage(address, size.toLong)
+    var index       = 0
+    var found       = false
     while (index < imageCount && !found) {
       val end = imageBase(index) + imageLength(index)
-      found = end >= imageBase(index) && address >= end && address + size <= (end | (PageBytes - 1L)) + 1L &&
-        !overlapsImage(address, size.toLong)
+      found = !overlapping && end >= imageBase(index) && address >= end &&
+        address + size <= (end | (PageBytes - 1L)) + 1L
       index += 1
     }
     found
