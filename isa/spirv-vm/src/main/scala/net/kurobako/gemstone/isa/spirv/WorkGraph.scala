@@ -132,8 +132,8 @@ private object WorkGraph {
     def coalescing: Boolean = lock.withLock(running.exists(_.node.coalescing))
   }
 
-  private def aligned(offset: Int, alignment: Int): Int =
-    math.max(1, alignment) match {
-      case unit => ((offset + unit - 1) / unit) * unit
-    }
+  private def aligned(offset: Int, alignment: Int): Int = {
+    val unit = math.max(1, alignment)
+    ((offset + unit - 1) / unit) * unit
+  }
 }
