@@ -478,9 +478,8 @@ object BlockAnalysis {
     def whole(latency: Architecture.Sourced[Double]) =
       Architecture.Sourced(math.round(latency.value).toInt, latency.source)
     val producer = NvidiaLatency.producer(instruction.text)
-    val sm       = NvidiaLatency.sm(architecture)
     memoryTier(architecture, counters, footprint).map(whole(_))
-      .orElse(sm.flatMap(sm => producer.flatMap(NvidiaLatency.latency(sm, _))))
+      .orElse(producer.flatMap(NvidiaLatency.latency(architecture, _)))
       .orElse(instruction.pipe.flatMap(architecture.pipeLatency.get))
       .orElse(instruction.space.map(space => whole(assumedTier(architecture, space))))
   }

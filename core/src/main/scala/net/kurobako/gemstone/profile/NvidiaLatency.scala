@@ -355,6 +355,9 @@ object NvidiaLatency {
       .orElse(estimated(sm, producer).map(rounded))
       .orElse(fixed(sm, producer))
 
+  def latency(architecture: Architecture, producer: Producer): Option[Architecture.Sourced[Int]] =
+    sm(architecture).flatMap(latency(_, producer))
+
   private def rounded(value: Architecture.Sourced[Double]): Architecture.Sourced[Int] =
     Architecture.Sourced(math.round(value.value).toInt, value.source)
 

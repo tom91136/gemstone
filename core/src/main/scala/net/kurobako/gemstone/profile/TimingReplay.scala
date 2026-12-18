@@ -374,7 +374,7 @@ object TimingReplay {
     ).flatten
     val memory = tiers.maxByOption(_.value).map(tier => (math.round(tier.value), tier.source))
     val table  = NvidiaLatency.producer(instruction.text).flatMap { producer =>
-      NvidiaLatency.sm(architecture).flatMap(sm => NvidiaLatency.latency(sm, producer).map(_.value))
+      NvidiaLatency.latency(architecture, producer).map(_.value)
     }
     memory match {
       case Some((cycles, source)) => (cycles, Some(source))
