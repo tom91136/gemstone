@@ -76,6 +76,13 @@ struct TestProgram {
   std::string format;
   uint32_t memoryMegabytes = 0;
 };
+// The kind of inventory and output a test program has, from the format its manifest names.
+struct CaseFormat {
+  bool gtest, deqp, hecbench, listed;
+  static CaseFormat of(std::string_view format) {
+    return {.gtest = format == "gtest", .deqp = format == "deqp", .hecbench = format == "hecbench", .listed = format == "cases"};
+  }
+};
 bool validIdentifier(std::string_view value) {
   return !value.empty() && value ^ forall([](char c) {
                              return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_'
@@ -144,6 +151,13 @@ double positiveScale(const char *name) {
 std::string readFile(const fs::path &path) {
   std::ifstream stream(path, std::ios::binary);
   return {std::istreambuf_iterator<char>(stream), {}};
+}
+template <typename T> std::optional<T> readJsonFile(const fs::path &path) {
+  if (!fs::is_regular_file(path)) return std::nullopt;
+  std::string buffer;
+  T value;
+  if (glz::read_file_json(value, path.string(), buffer)) return std::nullopt;
+  return value;
 }
 } // namespace
 uint32_t availableThreadCount() {
@@ -734,10 +748,7 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
   for (const auto &expected : workload.expectedFailures)
     expectedFailures.try_emplace(expected.identity, expected);
   for (const auto &program : testPrograms(artifact, workload)) {
-    const bool gtest = program.format == "gtest";
-    const bool deqp = program.format == "deqp";
-    const bool hecbench = program.format == "hecbench";
-    const bool listed = program.format == "cases";
+    const auto [gtest, deqp, hecbench, listed] = CaseFormat::of(program.format);
     std::vector<std::string> vulkanCases;
     std::vector<std::string> names;
     std::map<std::string, std::string> groups;
@@ -796,9 +807,9 @@ std::vector<ScheduledCase> discoverCases(const RunOptions &configuration, const 
       } else if (gtest) {
         names = gtestCaseNames(listing.output, program.name);
       } else if (listed) {
-        for (auto &listed : listedCases(listing.output, program.name)) {
-          if (!listed.group.empty()) groups[listed.name] = std::move(listed.group);
-          names.push_back(std::move(listed.name));
+        for (auto &entry : listedCases(listing.output, program.name)) {
+          if (!entry.group.empty()) groups[entry.name] = std::move(entry.group);
+          names.push_back(std::move(entry.name));
         }
       } else {
         names = catchCaseNames(listing.output, program.name);
@@ -868,25 +879,16 @@ std::optional<TargetExecution> prepareTarget(const RunOptions &configuration, co
   auto programArgs = workload.programArguments;
   const auto candidateSupport = support.empty() ? artifact : support;
   const auto argsFile = candidateSupport / "data/hecbench/hecbench-arguments.json";
-  if (fs::is_regular_file(argsFile)) {
-    std::map<std::string, std::vector<std::string>> defaults;
-    std::string buffer;
-    if (!glz::read_file_json(defaults, argsFile.string(), buffer)) {
-      for (auto &[name, args] : defaults)
-        programArgs.try_emplace(name, std::move(args));
-    }
-  }
+  if (auto defaults = readJsonFile<std::map<std::string, std::vector<std::string>>>(argsFile))
+    for (auto &[name, args] : *defaults)
+      programArgs.try_emplace(name, std::move(args));
   std::map<std::string, std::string> programDirectories;
   const auto directoriesFile = candidateSupport / "data/hecbench/hecbench-directories.json";
-  if (fs::is_regular_file(directoriesFile)) {
-    std::map<std::string, std::string> directories;
-    std::string buffer;
-    if (!glz::read_file_json(directories, directoriesFile.string(), buffer))
-      for (auto &[name, relative] : directories) {
-        const auto directory = candidateSupport / relative;
-        if (fs::is_directory(directory)) programDirectories[name] = directory.string();
-      }
-  }
+  if (auto directories = readJsonFile<std::map<std::string, std::string>>(directoriesFile))
+    for (auto &[name, relative] : *directories) {
+      const auto directory = candidateSupport / relative;
+      if (fs::is_directory(directory)) programDirectories[name] = directory.string();
+    }
   ExecutionConfig exec{.directory = artifact.string(),
                        .reportDirectory = reports.string(),
                        .device = {},
@@ -919,10 +921,7 @@ static bool profileSkipped(const ExecutionConfig &config, const ScheduledCase &t
 }
 static CaseResult concludeCase(const ScheduledCase &test, std::string_view format, int32_t status, bool timedOut, std::string reason,
                                std::string record, const fs::path &outputPath) {
-  const bool gtest = format == "gtest";
-  const bool deqp = format == "deqp";
-  const bool hecbench = format == "hecbench";
-  const bool listed = format == "cases";
+  const auto [gtest, deqp, hecbench, listed] = CaseFormat::of(format);
   std::string classification;
   if (listed) {
     try {
@@ -1033,10 +1032,7 @@ CaseResult executeCase(const ExecutionConfig &config, const ScheduledCase &test)
   const auto programs = testPrograms(config.directory, Workload{});
   const auto selected = programs ^ find_cref([&](const TestProgram &candidate) { return candidate.name == test.program; });
   if (!selected) throw std::runtime_error("test program absent from manifest");
-  const bool gtest = selected->get().format == "gtest";
-  const bool deqp = selected->get().format == "deqp";
-  const bool hecbench = selected->get().format == "hecbench";
-  const bool listed = selected->get().format == "cases";
+  const auto [gtest, deqp, hecbench, listed] = CaseFormat::of(selected->get().format);
   const auto &program = selected->get().path;
   std::vector<std::string> arguments;
   const auto report = fs::path(config.reportDirectory) / test.program / fmt::to_string(test.index);
