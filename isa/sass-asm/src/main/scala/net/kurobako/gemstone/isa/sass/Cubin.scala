@@ -198,6 +198,19 @@ object Cubin {
     visit(Vec(kernel.section.raw), Vec(kernel.section.raw)).map(order => Linked(order.map(module.sections(_))))
   }
 
+  private def implicitAddend(
+      relocation: elf.Relocation,
+      instruction: DecodedInstruction
+  ): Either[NonEmpty[String], Unit] =
+    for {
+      immediate <- OperandQueries.integer(instruction.operands(1))
+        .toRight[NonEmpty[String]]("cubin text relocation requires an immediate move source")
+      _ <- check(
+        relocation.addend.nonEmpty || immediate == 0,
+        "nonzero implicit cubin text relocation addend is not implemented"
+      )
+    } yield ()
+
   /** Symbolic CUDA address halves attached to immediate moves, and calls to the driver's device runtime or to linked
     * code, before VM register lowering. An address half of linked code is a code address, an offset in the combined
     * image.
@@ -325,12 +338,7 @@ object Cubin {
                         target  <- entry.toRight[NonEmpty[String]]("invalid cubin relocation symbol")
                         section <- module.sections.lift(target.section)
                           .toRight[NonEmpty[String]]("invalid cubin relocation section")
-                        immediate <- OperandQueries.integer(instruction.operands(1))
-                          .toRight[NonEmpty[String]]("cubin text relocation requires an immediate move source")
-                        _ <- check(
-                          relocation.addend.nonEmpty || immediate == 0,
-                          "nonzero implicit cubin text relocation addend is not implemented"
-                        )
+                        _ <- implicitAddend(relocation, instruction)
                         addend = relocation.addend.getOrElse(0L)
                         resolved <-
                           if (isConstantSection(section.name)) Right(target.value + addend)
@@ -374,12 +382,7 @@ object Cubin {
                           move(instruction),
                           "cubin text relocation requires an immediate 32-bit MOV, MOV32I or UMOV"
                         )
-                        immediate <- OperandQueries.integer(instruction.operands(1))
-                          .toRight[NonEmpty[String]]("cubin text relocation requires an immediate move source")
-                        _ <- check(
-                          relocation.addend.nonEmpty || immediate == 0,
-                          "nonzero implicit cubin text relocation addend is not implemented"
-                        )
+                        _      <- implicitAddend(relocation, instruction)
                         global <- globals(relocation.symbol)
                         _ <- check(boundSymbols(global.name), s"unbound cubin text relocation target '${global.name}'")
                       } yield TextRelocation(global.name, relocation.addend.getOrElse(0L), upper)
@@ -474,31 +477,27 @@ object Cubin {
       ).toMap
       resolvedRelocations(module, table) { (entry, globals) =>
         if (syscalls(entry.symbol)) Right(Option.empty[ConstantRelocation])
-        else if (drivers.contains(entry.symbol))
+        else
           for {
             _ <- check(entry.kind.raw == RelocationKind.Address64, "unsupported constant relocation kind")
             _ <- check(
               entry.offset >= 0 && entry.offset <= bank.bytes.size.toLong - 8L,
               "constant relocation exceeds bank"
             )
-            offset <- entry.offset.toInt.refine[Int >= 0]
-          } yield Some(ConstantRelocation(bank.index, offset, drivers(entry.symbol), 0L))
-        else
-          for {
-            _ <- check(entry.kind.raw == RelocationKind.Address64, "unsupported constant relocation kind")
-            _ <-
-              check(
-                entry.offset >= 0 && entry.offset <= bank.bytes.size.toLong - 8L,
-                "constant relocation exceeds bank"
-              )
-            offset <- entry.offset.toInt.refine[Int >= 0]
-            global <- globals(entry.symbol)
-          } yield Some(ConstantRelocation(
-            bank.index,
-            offset,
-            global.name,
-            entry.addend.getOrElse(LittleEndian.decodeInt64(bank.bytes, offset))
-          ))
+            offset     <- entry.offset.toInt.refine[Int >= 0]
+            relocation <- drivers.get(entry.symbol) match {
+              case Some(driver) => Right(ConstantRelocation(bank.index, offset, driver, 0L))
+              case None         =>
+                globals(entry.symbol).map(global =>
+                  ConstantRelocation(
+                    bank.index,
+                    offset,
+                    global.name,
+                    entry.addend.getOrElse(LittleEndian.decodeInt64(bank.bytes, offset))
+                  )
+                )
+            }
+          } yield Some(relocation)
       }.map(_.flatten)
     }.flatMap { result =>
       check(
@@ -978,6 +977,13 @@ object Cubin {
   ): Either[NonEmpty[String], Kernel] = {
     val name                                                          = section.name.stripPrefix(".text.")
     def record(value: Vec[Byte], size: Int, detail: NonEmpty[String]) = check(value.size == size, detail)
+    def dimensions(value: Vec[Byte], detail: NonEmpty[String]): Either[NonEmpty[String], LaunchGeometry.Dimensions] =
+      for {
+        _ <- record(value, 12, detail)
+        x <- LittleEndian.decodeInt32(value, 0).refine[Int > 0]
+        y <- LittleEndian.decodeInt32(value, 4).refine[Int > 0]
+        z <- LittleEndian.decodeInt32(value, 8).refine[Int > 0]
+      } yield LaunchGeometry.Dimensions(x, y, z)
     for {
       _          <- check(validName(name), "invalid cubin kernel name")
       attrs      <- attributes(sections.find(_.name == s".nv.info.$name").fold(Vec.empty[Byte])(_.bytes))
@@ -1001,23 +1007,17 @@ object Cubin {
         "invalid cubin parameter layout"
       )
       requiredCluster <- attrs.collectFirst { case (0x3d, value) =>
-        for {
-          _ <- record(value, 12, "invalid cubin cluster dimensions")
-          x <- LittleEndian.decodeInt32(value, 0).refine[Int > 0]
-          y <- LittleEndian.decodeInt32(value, 4).refine[Int > 0]
-          z <- LittleEndian.decodeInt32(value, 8).refine[Int > 0]
-        } yield LaunchGeometry.Dimensions(x, y, z)
+        dimensions(value, "invalid cubin cluster dimensions")
       }.getOrElse(Right(LaunchGeometry.Dimensions.One))
       maxThreads <- attrs.collectFirst { case (0x05, value) =>
-        for {
-          _ <- record(value, 12, "invalid cubin maximum thread dimensions")
-          x <- LittleEndian.decodeInt32(value, 0).refine[Int > 0]
-          y <- LittleEndian.decodeInt32(value, 4).refine[Int > 0]
-          z <- LittleEndian.decodeInt32(value, 8).refine[Int > 0]
-          xy = x.raw.toLong * y.raw
-          _       <- check(xy <= Int.MaxValue && xy * z.raw <= Int.MaxValue, "invalid cubin maximum thread dimensions")
-          product <- (xy * z.raw).toInt.refine[Int > 0]
-        } yield product
+        dimensions(value, "invalid cubin maximum thread dimensions").flatMap { found =>
+          val xy = found.x.raw.toLong * found.y.raw
+          for {
+            _ <-
+              check(xy <= Int.MaxValue && xy * found.z.raw <= Int.MaxValue, "invalid cubin maximum thread dimensions")
+            product <- (xy * found.z.raw).toInt.refine[Int > 0]
+          } yield product
+        }
       }.sequence
       registers <- registerCounts.get(section.index.raw)
         .fold((section.info >>> 24).refine[Int >= 0])(Right(_))
