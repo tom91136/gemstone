@@ -1378,13 +1378,7 @@ object RuleCheck {
 
   private def typeHolds(check: TypeCheck, tpe: SPIRVType, facts: ModuleFacts): Truth = check match {
     case TypeCheck.TypeOf(classes)                    => truth(anyMatches(classes, tpe, facts))
-    case TypeCheck.Shape(classes, components, widths) =>
-      val component = shapeComponent(facts, tpe)
-      truth(
-        anyMatches(classes, component, facts) &&
-          (components.isEmpty || components.contains(shapeCount(tpe))) &&
-          (widths.isEmpty || widths.contains(componentWidth(component, facts)))
-      )
+    case TypeCheck.Shape(classes, components, widths) => truth(shapeHolds(facts, tpe, classes, components, widths))
     case TypeCheck.ArrayOf(classes, components, count, widths) =>
       tpe match {
         case SPIRVType.Array(element, lengthId) =>
@@ -1852,6 +1846,19 @@ object RuleCheck {
     case _                          => 1L
   }
 
+  private def shapeHolds(
+      facts: ModuleFacts,
+      tpe: SPIRVType,
+      classes: Vec[TypeClass],
+      components: Vec[Long],
+      widths: Vec[Long]
+  ): Boolean = {
+    val component = shapeComponent(facts, tpe)
+    anyMatches(classes, component, facts) &&
+    (components.isEmpty || components.contains(shapeCount(tpe))) &&
+    (widths.isEmpty || widths.contains(componentWidth(component, facts)))
+  }
+
   private def shapeMatches(
       facts: ModuleFacts,
       tpe: SPIRVType,
@@ -1859,19 +1866,14 @@ object RuleCheck {
       components: Vec[Long],
       widths: Vec[Long],
       signedness: Long
-  ): Truth = {
-    val component = shapeComponent(facts, tpe)
-    truth(
-      anyMatches(classes, component, facts) &&
-        (components.isEmpty || components.contains(shapeCount(tpe))) &&
-        (widths.isEmpty || widths.contains(componentWidth(component, facts))) &&
-        (signedness < 0 ||
-          (component match {
-            case SPIRVType.Integer(_, sign) => sign == signedness
-            case _                          => true
-          }))
-    )
-  }
+  ): Truth = truth(
+    shapeHolds(facts, tpe, classes, components, widths) &&
+      (signedness < 0 ||
+        (shapeComponent(facts, tpe) match {
+          case SPIRVType.Integer(_, sign) => sign == signedness
+          case _                          => true
+        }))
+  )
 
   private def arrayOfHolds(
       classes: Vec[TypeClass],
