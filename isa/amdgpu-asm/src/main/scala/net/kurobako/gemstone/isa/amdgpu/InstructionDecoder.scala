@@ -92,40 +92,10 @@ private object InstructionDecoder {
     }.groupMap(_._1)(_._2).view.mapValues(_.distinct).toMap
 
   /** Every layout and exact catalogue entry consistent with the bytes, in layout priority order. */
-  @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   def candidates(stream: CodeStream, offset: Int): Vec[Decoded] =
-    if (stream.bytes.length - offset < 4) Vec.empty
-    else {
-      val bytes   = stream.bytes
-      val target  = stream.target
-      val low     = LittleEndian.decode(bytes, offset, 4)
-      val entries = tables.getOrElse(target.isa, Vec.empty[Entry])
-      val result  = Vec.newBuilder[Decoded]
-      var i       = 0
-      while (i < entries.length) {
-        val entry = entries(i)
-        val width = entry.layout.bits / 8
-        if (
-          !DualFormats(entry.layout.format) && (low & entry.lowMask) == entry.lowPrefix &&
-          bytes.length - offset >= width
-        ) {
-          val word = InstructionWord.read(bytes, offset, width)
-          if (entry.layout.matches(word)) {
-            val op    = entry.layout.get(word, EncodingField.OP).toInt
-            val cands = entry.opcodes.getOrElse(op, NoEncodings)
-            var c     = 0
-            while (c < cands.length) {
-              decoded(entry.layout, word, stream, offset)(cands(c)) match {
-                case Some(dec) => result += dec
-                case None      =>
-              }
-              c += 1
-            }
-          }
-        }
-        i += 1
-      }
-      result.result()
+    matching(stream, offset).flatMap { (entry, word) =>
+      entry.opcodes.getOrElse(entry.layout.get(word, EncodingField.OP).toInt, NoEncodings)
+        .flatMap(decoded(entry.layout, word, stream, offset)(_).toVec)
     }
 
   /** The single instruction the VM executes: the first matching layout's canonical entry, falling back to the base
