@@ -104,6 +104,34 @@ private object InvocationMachine {
     jump(execution, target)
   }
 
+  /** Pushes the frame a call resumes into and enters `function`, whose result goes to `destination` as `resultType`. */
+  private def enterFrame(
+      execution: InvocationState,
+      function: Function,
+      resume: Int,
+      resultType: Int,
+      destination: Int,
+      saved: Option[InvocationValues]
+  ): Unit = {
+    execution.calls.append(
+      CallFrame(
+        execution.currentFunction,
+        resume,
+        execution.currentLabel,
+        execution.predecessor,
+        resultType,
+        destination,
+        execution.storage.top,
+        saved
+      )
+    )
+    if (execution.tracksInstances) execution.enterCall(execution.pc)
+    execution.currentFunction = function
+    execution.pc = function.start + 1
+    execution.currentLabel = -1
+    execution.predecessor = -1
+  }
+
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   inline def call(execution: InvocationState, callee: Callee): Flow[Unit] =
     if (execution.calls.size >= 128) Left(Fault.Backend("SPIR-V function call depth exceeds 128 frames"))
@@ -121,25 +149,9 @@ private object InvocationMachine {
         }
         index += 1
       }
-      failure.toLeft {
-        execution.calls.append(
-          CallFrame(
-            execution.currentFunction,
-            execution.pc + 1,
-            execution.currentLabel,
-            execution.predecessor,
-            callee.resultType,
-            callee.destination,
-            execution.storage.top,
-            saved
-          )
-        )
-        if (execution.tracksInstances) execution.enterCall(execution.pc)
-        execution.currentFunction = function
-        execution.pc = function.start + 1
-        execution.currentLabel = -1
-        execution.predecessor = -1
-      }
+      failure.toLeft(
+        enterFrame(execution, function, execution.pc + 1, callee.resultType, callee.destination, saved)
+      )
     }
 
   /** The loop `sweep` runs in: the one started at this position and call depth, with the value its last call returned
@@ -156,26 +168,15 @@ private object InvocationMachine {
       started
   }
 
-  private def enterSweep(execution: InvocationState, sweep: Sweep, saved: Option[InvocationValues]): Unit = {
-    val function = sweep.function
-    execution.calls.append(
-      CallFrame(
-        execution.currentFunction,
-        execution.pc,
-        execution.currentLabel,
-        execution.predecessor,
-        sweep.resultType,
-        function.parameters.head._1,
-        execution.storage.top,
-        saved
-      )
+  private def enterSweep(execution: InvocationState, sweep: Sweep, saved: Option[InvocationValues]): Unit =
+    enterFrame(
+      execution,
+      sweep.function,
+      execution.pc,
+      sweep.resultType,
+      sweep.function.parameters.head._1,
+      saved
     )
-    if (execution.tracksInstances) execution.enterCall(execution.pc)
-    execution.currentFunction = function
-    execution.pc = function.start + 1
-    execution.currentLabel = -1
-    execution.predecessor = -1
-  }
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.var"))
   inline def sweep(execution: InvocationState, sweep: Sweep)(inline argument: (Int, Long, Int) => Long)(
