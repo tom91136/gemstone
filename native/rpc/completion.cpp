@@ -16,8 +16,8 @@
 #include "gemstone/environment.hpp"
 #include "gemstone/platform.hpp"
 #include "gemstone_execution_rpc.hpp"
+#include <gemstone/text.hpp>
 
-#include "text.hpp"
 #include <environment_keys.hpp>
 
 namespace gemstone::execution {

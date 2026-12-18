@@ -16,8 +16,7 @@
 
 #include "gemstone/platform.hpp"
 #include "gemstone/windows.hpp"
-
-#include "text.hpp"
+#include <gemstone/text.hpp>
 
 namespace gemstone::platform {
 namespace {

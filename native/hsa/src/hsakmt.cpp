@@ -31,6 +31,7 @@
 #include <gemstone/devices.hpp>
 #include <gemstone/environment.hpp>
 #include <gemstone/platform.hpp>
+#include <gemstone/text.hpp>
 #include <gemstone/trace.hpp>
 
 #include <environment_keys.hpp>
@@ -313,9 +314,9 @@ PacketResult consumePacket(uint64_t queueId, uint64_t packetId, const void *pack
   if (completion == 0) {
     const auto result = aql->consume(packet, false, device);
     if (tracing && result != PacketResult::Accepted)
-      std::fprintf(stderr, "Gemstone rejected completion-less AQL queue=%llu packet=%llu kernel_object=0x%llx error=%s\n",
+      std::fprintf(stderr, "Gemstone rejected completion-less AQL queue=%llu packet=%llu kernel_object=%s error=%s\n",
                    static_cast<unsigned long long>(queueId), static_cast<unsigned long long>(packetId),
-                   static_cast<unsigned long long>(decoded.dispatch.kernelObject), aql->lastError().c_str());
+                   gemstone::hexAddress(decoded.dispatch.kernelObject).c_str(), aql->lastError().c_str());
     return result;
   }
 
@@ -492,8 +493,8 @@ bool gemstone::hsakmt::installCodeObject(std::span<const uint8_t> image, std::sp
   }
   if (gemstone::traceEnabled("hsa", "loaders"))
     for (const auto &symbol : pending)
-      std::fprintf(stderr, "Gemstone installed AMDGPU kernel name=%s kernel_object=0x%llx\n", symbol.name.c_str(),
-                   static_cast<unsigned long long>(symbol.object));
+      std::fprintf(stderr, "Gemstone installed AMDGPU kernel name=%s kernel_object=%s\n", symbol.name.c_str(),
+                   gemstone::hexAddress(symbol.object).c_str());
   std::scoped_lock const guard(runtime.lock);
   for (const auto &symbol : pending)
     runtime.notifiedKernels.insert(symbol.object);

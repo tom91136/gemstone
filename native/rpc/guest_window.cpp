@@ -5,8 +5,8 @@
 #include <utility>
 
 #include <gemstone/platform.hpp>
+#include <gemstone/text.hpp>
 
-#include "text.hpp"
 #include <address_layout.hpp>
 
 namespace gemstone::guest_window {

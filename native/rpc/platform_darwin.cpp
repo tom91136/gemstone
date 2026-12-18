@@ -9,8 +9,8 @@
 #include <unistd.h>
 
 #include "gemstone/platform.hpp"
+#include <gemstone/text.hpp>
 
-#include "text.hpp"
 #include <mach-o/dyld.h>
 #include <mach/mach.h>
 #include <mach/mach_vm.h>

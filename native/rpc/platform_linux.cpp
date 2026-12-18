@@ -19,10 +19,10 @@
 #include <unistd.h>
 
 #include "gemstone/platform.hpp"
+#include <gemstone/text.hpp>
 
 #include "process_identity.hpp"
 #include "protection.hpp"
-#include "text.hpp"
 #include <sys/mman.h>
 #include <sys/resource.h>
 #include <sys/uio.h>
