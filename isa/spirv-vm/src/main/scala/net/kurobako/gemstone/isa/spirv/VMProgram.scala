@@ -241,6 +241,8 @@ private object VMProgram {
 private abstract class VMProgram(tables: Tables) extends Backend.Program {
   export tables.*
 
+  private def inBounds(id: Int): Boolean = id >= 0 && id < idBound
+
   val vulkan: Boolean = vulkanEntries.nonEmpty
 
   /** How many distinct ids this program reads before their definition, which an invocation tracks as executed bits. */
@@ -387,7 +389,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
     table
   }
 
-  def runtimeType(id: Int): Option[RuntimeType] = if (id >= 0 && id < idBound) typeTable(id) else None
+  def runtimeType(id: Int): Option[RuntimeType] = if (inBounds(id)) typeTable(id) else None
 
   /** Whether `pointee` is the pointee of SPV_KHR_untyped_pointers' pointer types, the bytes a module's untyped pointers
     * address; their values may point at any type.
@@ -413,7 +415,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   })
 
   def integerShape(typeId: Int): Option[(Int in 1 ~ 64, Int)] =
-    if (typeId >= 0 && typeId < idBound) integerShapes(typeId) else None
+    if (inBounds(typeId)) integerShapes(typeId) else None
 
   def float8Shape(typeId: Int): Option[(Minifloat, Int)] = runtimeType(typeId).flatMap {
     case RuntimeType.Float8(format)               => Some((format, 1))
@@ -424,7 +426,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   }
 
   def floatingShape(typeId: Int): Option[(Int in (16, 32, 64), Int)] =
-    if (typeId >= 0 && typeId < idBound) floatingShapes(typeId) else None
+    if (inBounds(typeId)) floatingShapes(typeId) else None
 
   /** Component width, rows and columns of a matrix type. */
   def matrixShape(typeId: Int): Option[(Int in (16, 32, 64), Int, Int)] = runtimeType(typeId) match {
@@ -470,7 +472,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
     }
     // 0 unvisited, 1 in progress, 2 well founded, 3 recursive
     def visit(typeId: Int): Boolean =
-      if (typeId < 0 || typeId >= idBound) true
+      if (!inBounds(typeId)) true
       else state(typeId) match {
         case 1 => false
         case 2 => true
@@ -494,22 +496,22 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   def typeAlignment(id: Int): Int > 0 = typeAlignmentOf(id)
 
   private def typeSizeOf(id: Int): Int >= 0 =
-    if (id >= 0 && id < idBound && sizes(id) >= 0) sizes(id).unsafe[Int >= 0]
+    if (inBounds(id) && sizes(id) >= 0) sizes(id).unsafe[Int >= 0]
     else {
       val size = typeSizeUncached(id)
-      if (id >= 0 && id < idBound) sizes(id) = size
+      if (inBounds(id)) sizes(id) = size
       size
     }
 
   private def typeAlignmentOf(id: Int): Int > 0 =
-    if (id >= 0 && id < idBound && alignments(id) > 0) alignments(id).unsafe[Int > 0]
+    if (inBounds(id) && alignments(id) > 0) alignments(id).unsafe[Int > 0]
     else {
       val alignment = typeAlignmentUncached(id)
-      if (id >= 0 && id < idBound) alignments(id) = alignment
+      if (inBounds(id)) alignments(id) = alignment
       alignment
     }
 
-  private def recursive(typeId: Int): Boolean = typeId >= 0 && typeId < idBound && !acyclic(typeId)
+  private def recursive(typeId: Int): Boolean = inBounds(typeId) && !acyclic(typeId)
 
   private def typeSizeUncached(typeId: Int): Int >= 0 =
     if (recursive(typeId)) throw IllegalArgumentException(s"SPIR-V type %$typeId contains itself")
@@ -597,11 +599,11 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def memberOffsetsOf(structureType: Int, members: Vec[Int]): Array[Int] =
-    if (structureType >= 0 && structureType < idBound && memberOffsetTables(structureType) != null)
+    if (inBounds(structureType) && memberOffsetTables(structureType) != null)
       memberOffsetTables(structureType).nn
     else {
       val table = memberOffsetTable(structureType, members)
-      if (structureType >= 0 && structureType < idBound) memberOffsetTables(structureType) = table
+      if (inBounds(structureType)) memberOffsetTables(structureType) = table
       table
     }
 
@@ -620,7 +622,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   }
 
   def scalarLeafCount(typeId: Int): Either[Fault, Int >= 0] =
-    if (typeId >= 0 && typeId < idBound) leafCounts(typeId) else VMProgram.scalarLeafCount(types, typeId)
+    if (inBounds(typeId)) leafCounts(typeId) else VMProgram.scalarLeafCount(types, typeId)
 
   def scalarMemoryWidth(typeId: Int): Either[Fault, Int in 1 ~ 8] = runtimeType(typeId) match {
     case Some(RuntimeType.Bool)              => Right(1)
@@ -655,7 +657,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   private val matrixStorage: Array[Boolean] = {
     val result                        = Array.fill[Option[Boolean]](idBound)(None)
-    def compute(typeId: Int): Boolean = typeId >= 0 && typeId < idBound && result(typeId).getOrElse {
+    def compute(typeId: Int): Boolean = inBounds(typeId) && result(typeId).getOrElse {
       val value = runtimeType(typeId) match {
         case Some(RuntimeType.Structure(members)) =>
           members.indices.exists(index => memberMatrixLayouts.contains(typeId -> index) || compute(members(index)))
@@ -668,7 +670,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
     Array.tabulate(idBound)(id => acyclic(id) && compute(id))
   }
 
-  def hasMatrixStorage(typeId: Int): Boolean = typeId >= 0 && typeId < idBound && matrixStorage(typeId)
+  def hasMatrixStorage(typeId: Int): Boolean = inBounds(typeId) && matrixStorage(typeId)
 
   // Collection traversal supplies nonnegative indices; retain that proof through offset arithmetic.
   private def scaled(index: Int >= 0, stride: Int >= 0): Long >= 0 =
@@ -749,7 +751,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   private def denseLeavesOf(typeId: Int): Array[Long] | Null =
-    if (typeId < 0 || typeId >= idBound) null
+    if (!inBounds(typeId)) null
     else {
       val cached = denseLeaves.get(typeId)
       if (cached != null) cached
@@ -778,7 +780,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
 
   @SuppressWarnings(Array("scalafix:DisableSyntax.null"))
   def pointerLeafOffsets(typeId: Int, baseOffset: Long >= 0): Either[Fault, Vec[(Long >= 0, Int)]] = {
-    val cached = if (typeId >= 0 && typeId < idBound) pointerLeaves.get(typeId) else null
+    val cached = if (inBounds(typeId)) pointerLeaves.get(typeId) else null
     val leaves =
       if (cached != null) cached
       else {
@@ -788,7 +790,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
             case _: ArithmeticException =>
               Left(Fault.InvalidRequest(s"SPIR-V pointer leaf offsets overflow for type %$typeId at base 0"))
           }
-        if (typeId >= 0 && typeId < idBound) pointerLeaves.set(typeId, computed)
+        if (inBounds(typeId)) pointerLeaves.set(typeId, computed)
         computed
       }
     if (baseOffset == 0L) leaves
@@ -855,10 +857,10 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   }
 
   /** The static result type of a value id, or -1. */
-  def valueType(id: Int): Int = if (id >= 0 && id < idBound) valueTypeTable(id) else -1
+  def valueType(id: Int): Int = if (inBounds(id)) valueTypeTable(id) else -1
 
   /** Whether the value lives unboxed in the scalar register bank. */
-  def scalarSlot(id: Int): Boolean = id >= 0 && id < idBound && scalarSlots(id)
+  def scalarSlot(id: Int): Boolean = inBounds(id) && scalarSlots(id)
 
   val constants: Map[Int, VMValue] = constantData.view.mapValues(_.value).toMap
 
@@ -1205,7 +1207,7 @@ private abstract class VMProgram(tables: Tables) extends Backend.Program {
   }
 
   private def leafBytes(scalar: Int): Int in 1 ~ 8 = {
-    val width = if (scalar >= 0 && scalar < idBound) leafWidths(scalar) else 0
+    val width = if (inBounds(scalar)) leafWidths(scalar) else 0
     if (width != 0) width.unsafe[Int in 1 ~ 8] else leafBytesOf(scalar)
   }
 }
