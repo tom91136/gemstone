@@ -15,7 +15,6 @@ object ModifierDomains {
     val name = row(0).str
     ModifierDomain(
       name,
-      ModifierSlot(name),
       row.arr.drop(1).map(value => Modifier(value.str.unsafe[NonEmpty[String]])).toSet
     )
   })
