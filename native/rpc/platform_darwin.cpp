@@ -84,6 +84,15 @@ bool commitRange(uint64_t base, uint64_t size, Protection protection) {
   return mach_vm_protect(mach_task_self(), base, size, FALSE, nativeProtection(protection)) == KERN_SUCCESS;
 }
 
+bool replaceRange(uint64_t base, uint64_t size, Protection protection) {
+  if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
+  mach_vm_address_t at = base;
+  const vm_prot_t native = nativeProtection(protection);
+  const kern_return_t result = mach_vm_map(mach_task_self(), &at, size, 0, VM_FLAGS_FIXED | VM_FLAGS_OVERWRITE, MEMORY_OBJECT_NULL, 0,
+                                           FALSE, native, native, VM_INHERIT_NONE);
+  return result == KERN_SUCCESS && at == base;
+}
+
 void unmapRange(uint64_t base, uint64_t size) {
   if (size == 0 || base % allocationGranularity() != 0) return;
   const auto rounded = (size + allocationGranularity() - 1) / allocationGranularity() * allocationGranularity();

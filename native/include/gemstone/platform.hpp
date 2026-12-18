@@ -46,6 +46,7 @@ size_t allocationGranularity();
 ReserveResult reserveRange(uint64_t base, uint64_t size);
 bool mapRange(uint64_t base, uint64_t size, Protection protection);
 bool commitRange(uint64_t base, uint64_t size, Protection protection);
+bool replaceRange(uint64_t base, uint64_t size, Protection protection);
 void unmapRange(uint64_t base, uint64_t size);
 bool rangeMapped(uint64_t base, uint64_t size);
 std::string rangeCoverage(uint64_t base, uint64_t size);

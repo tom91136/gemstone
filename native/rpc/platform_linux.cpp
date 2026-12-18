@@ -30,6 +30,7 @@ namespace gemstone::platform {
 namespace {
 
 constexpr int ReserveFlags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE;
+constexpr int ReplaceFlags = MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED;
 
 struct Mapping {
   uint64_t begin = 0;
@@ -97,6 +98,12 @@ bool mapRange(uint64_t base, uint64_t size, Protection protection) {
 
 bool commitRange(uint64_t base, uint64_t size, Protection protection) {
   return mprotect(reinterpret_cast<void *>(base), size, nativeProtection(protection)) == 0;
+}
+
+bool replaceRange(uint64_t base, uint64_t size, Protection protection) {
+  if (size == 0 || base % allocationGranularity() != 0 || size % allocationGranularity() != 0) return false;
+  void *const found = mmap(reinterpret_cast<void *>(base), size, nativeProtection(protection), ReplaceFlags, -1, 0);
+  return found != MAP_FAILED && reinterpret_cast<uint64_t>(found) == base;
 }
 
 void unmapRange(uint64_t base, uint64_t size) {

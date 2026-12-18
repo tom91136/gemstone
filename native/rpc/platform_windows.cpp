@@ -249,6 +249,11 @@ void unmapRange(uint64_t base, uint64_t size) {
   else VirtualFree(reinterpret_cast<void *>(base), 0, MEM_RELEASE);
 }
 
+bool replaceRange(uint64_t base, uint64_t size, Protection protection) {
+  unmapRange(base, size);
+  return mapRange(base, size, protection);
+}
+
 bool rangeMapped(uint64_t base, uint64_t size) {
   const auto end = base + size;
   uint64_t covered = base;

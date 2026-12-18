@@ -221,8 +221,7 @@ struct Registry {
     const auto found = reservation->mappings.find(address);
     if (found == reservation->mappings.end() || found->second.size != size) return Status::NotMapped;
     const auto record = physicals.find(found->second.physical);
-    gemstone::platform::unmapRange(address, size);
-    if (!gemstone::platform::mapRange(address, size, gemstone::platform::Protection::None)) return Status::InvalidValue;
+    if (!gemstone::platform::replaceRange(address, size, gemstone::platform::Protection::None)) return Status::InvalidValue;
     if (handle) *handle = found->second.physical;
     bool gone = false;
     if (record != physicals.end()) {

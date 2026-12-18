@@ -2466,6 +2466,36 @@ TEST_CASE("HIP refuses partial unmaps and frees of mapped virtual ranges", "[hip
   REQUIRE((hipMemRelease(handle) == hipSuccess));
 }
 
+TEST_CASE("HIP virtual memory maps another handle after an unmap and release", "[hip][memory][virtual]") {
+  gemstone_test::RpcFixture const fixture;
+  const gemstone_test::RpcEnvironment environment(fixture);
+  REQUIRE((hipInit(0) == hipSuccess));
+  hipMemAllocationProp prop{};
+  prop.type = hipMemAllocationTypePinned;
+  prop.location.type = hipMemLocationTypeDevice;
+  prop.location.id = 0;
+  size_t granularity = 0;
+  REQUIRE((hipMemGetAllocationGranularity(&granularity, &prop, hipMemAllocationGranularityMinimum) == hipSuccess));
+  void *address = nullptr;
+  REQUIRE((hipMemAddressReserve(&address, granularity, 0, nullptr, 0) == hipSuccess));
+  hipMemGenericAllocationHandle_t first = nullptr;
+  hipMemGenericAllocationHandle_t second = nullptr;
+  REQUIRE((hipMemCreate(&first, granularity, &prop, 0) == hipSuccess));
+  REQUIRE((hipMemCreate(&second, granularity, &prop, 0) == hipSuccess));
+  REQUIRE((hipMemMap(address, granularity, 0, first, 0) == hipSuccess));
+  REQUIRE((hipMemUnmap(address, granularity) == hipSuccess));
+  REQUIRE((hipMemRelease(first) == hipSuccess));
+  REQUIRE((hipMemMap(address, granularity, 0, second, 0) == hipSuccess));
+  const uint32_t other = 0xfeedface;
+  std::memcpy(address, &other, sizeof(other));
+  uint32_t read = 0;
+  std::memcpy(&read, address, sizeof(read));
+  CHECK(read == other);
+  REQUIRE((hipMemUnmap(address, granularity) == hipSuccess));
+  REQUIRE((hipMemAddressFree(address, granularity) == hipSuccess));
+  REQUIRE((hipMemRelease(second) == hipSuccess));
+}
+
 TEST_CASE("HIP reports virtual memory management support", "[hip][memory][virtual]") {
   gemstone_test::RpcFixture const fixture;
   const gemstone_test::RpcEnvironment environment(fixture);
