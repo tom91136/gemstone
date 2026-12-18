@@ -14,19 +14,7 @@ import scala.collection.mutable
 private object VMConditionCodeForms {
 
   /** Every condition-code modifier, including the comparisons no legacy transfer implements. */
-  private val ConditionModifiers: Set[SASSInstruction.Modifier] = Set(
-    SASSInstruction.Modifier.EQ,
-    SASSInstruction.Modifier.EQU,
-    SASSInstruction.Modifier.NE,
-    SASSInstruction.Modifier.NEU,
-    SASSInstruction.Modifier.LT,
-    SASSInstruction.Modifier.LE,
-    SASSInstruction.Modifier.GT,
-    SASSInstruction.Modifier.GE,
-    SASSInstruction.Modifier.LTU,
-    SASSInstruction.Modifier.LEU,
-    SASSInstruction.Modifier.GTU,
-    SASSInstruction.Modifier.GEU,
+  private val ConditionModifiers: Set[SASSInstruction.Modifier] = ModifierLowering.comparisons ++ Set(
     SASSInstruction.Modifier.LU,
     SASSInstruction.Modifier.LS,
     SASSInstruction.Modifier.HI,
