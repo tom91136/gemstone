@@ -68,17 +68,9 @@ final class SASSMoves private (
       }
     }
 
-  private def staticUses(instructions: Vec[DecodedInstruction]): Option[Vec[RegisterUse]] = {
-    val program =
-      LoadedProgram(
-        module,
-        Map(function -> Vec(DecodedFunction(function, instructions))),
-        Workgroups.Sequential,
-        rendered
-      )
-    try program.staticCode(function).toOption.map(_._2)
-    finally program.close()
-  }
+  private def staticUses(instructions: Vec[DecodedInstruction]): Option[Vec[RegisterUse]] =
+    SASSMoves.staticCode(module, Map(function -> Vec(DecodedFunction(function, instructions))), function)
+      .toOption.map(_._2)
 
   private def effects(sequences: Vec[Vec[DecodedInstruction]]): Vec[Option[Vec[RegisterUse]]] =
     Moves.effectsOf(sequences)(candidates =>
