@@ -30,14 +30,15 @@ private class Rasteriser(draw: GraphicsDraw, memory: GraphicsAccess) {
   private val viewport = draw.viewport
   private type Point = (Double, Double)
   private def edge(a: Point, b: Point, p: Point): Double = (b._1 - a._1) * (p._2 - a._2) - (b._2 - a._2) * (p._1 - a._1)
-  private def distances(p: IArray[Float]): Array[Double] = Array(
-    p(3).toDouble + p(0),
-    p(3).toDouble - p(0),
-    p(3).toDouble + p(1),
-    p(3).toDouble - p(1),
-    p(2).toDouble,
-    p(3).toDouble - p(2)
-  )
+  private def planeDistance(p: IArray[Float], plane: Int): Double = plane match {
+    case 0 => p(3).toDouble + p(0)
+    case 1 => p(3).toDouble - p(0)
+    case 2 => p(3).toDouble + p(1)
+    case 3 => p(3).toDouble - p(1)
+    case 4 => p(2).toDouble
+    case _ => p(3).toDouble - p(2)
+  }
+  private def distances(p: IArray[Float]): Array[Double] = Array.tabulate(6)(planeDistance(p, _))
   private def interpolate(a: RasterVertex, b: RasterVertex, t: Double): RasterVertex = {
     val position = Array.tabulate(4)(i => (a.position(i) + t * (b.position(i) - a.position(i))).toFloat)
     val varying  = a.varying.map { (location, values) =>
@@ -56,9 +57,9 @@ private class Rasteriser(draw: GraphicsDraw, memory: GraphicsAccess) {
         val output = Vector.newBuilder[RasterVertex]
         polygon.indices.foreach { index =>
           val previous = polygon((index + polygon.size - 1) % polygon.size)
-          val pd       = distances(previous.position)(plane)
+          val pd       = planeDistance(previous.position, plane)
           val current  = polygon(index)
-          val cd       = distances(current.position)(plane)
+          val cd       = planeDistance(current.position, plane)
           if ((pd >= 0) != (cd >= 0)) output += interpolate(previous, current, (pd / (pd - cd)).toFloat.toDouble)
           if (cd >= 0) output += current
         }
