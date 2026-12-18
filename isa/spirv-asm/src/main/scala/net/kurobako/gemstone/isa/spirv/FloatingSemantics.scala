@@ -64,19 +64,11 @@ object FloatingSemantics {
       width: Int in (16, 32, 64)
   )(
       ids: OperandIds
-  ): R = width.raw match {
-    case 16 =>
-      if (maximum) sinks.binary(ids)((a, b) => algebra.primitive(a, b)(Float16.maxNum(_, _)))
-      else sinks.binary(ids)((a, b) => algebra.primitive(a, b)(Float16.minNum(_, _)))
-    case 32 =>
-      if (maximum) sinks.binary(ids)((a, b) => algebra.primitive(a, b)(Float32.maxNum(_, _)))
-      else sinks.binary(ids)((a, b) => algebra.primitive(a, b)(Float32.minNum(_, _)))
-    case _ =>
-      if (maximum) sinks.binary(ids)((a, b) => algebra.primitive(a, b)(Float64.maxNum(_, _)))
-      else sinks.binary(ids)((a, b) => algebra.primitive(a, b)(Float64.minNum(_, _)))
-  }
+  ): R = sinks.binary(ids)((a, b) =>
+    if (maximum) algebra.maximum(a, b, width) else algebra.minimum(a, b, width)
+  )
 
-  /** IEEE minNum at `width`, inside a kernel that already chose its width. */
+  /** IEEE minNum and maxNum at `width`, inside a kernel that already chose its width. */
   extension [V](inline algebra: Algebra[V]) {
     inline def minimum(left: V, right: V, width: Int in (16, 32, 64)): V =
       width.raw match {
@@ -91,28 +83,27 @@ object FloatingSemantics {
         case 32 => algebra.primitive(left, right)(Float32.maxNum(_, _))
         case _  => algebra.primitive(left, right)(Float64.maxNum(_, _))
       }
+
+    /** The product and sum of the operands at `width`, each rounded to it. */
+    inline def multiplyAt(left: V, right: V, width: Int in (16, 32, 64)): V =
+      width.raw match {
+        case 16 => algebra.primitive(left, right)(multiply(_: Float16, _: Float16))
+        case 32 => algebra.primitive(left, right)(multiply(_: Float32, _: Float32))
+        case _  => algebra.primitive(left, right)(multiply(_: Float64, _: Float64))
+      }
+
+    inline def addAt(left: V, right: V, width: Int in (16, 32, 64)): V =
+      width.raw match {
+        case 16 => algebra.primitive(left, right)(add(_: Float16, _: Float16))
+        case 32 => algebra.primitive(left, right)(add(_: Float32, _: Float32))
+        case _  => algebra.primitive(left, right)(add(_: Float64, _: Float64))
+      }
   }
 
   /** fclamp: the operand raised to the lower bound, then lowered to the upper bound, each by minNum and maxNum. */
   inline def clamp[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], width: Int in (16, 32, 64))(
       ids: OperandIds
-  ): R = width.raw match {
-    case 16 => sinks.ternary(ids)((a, b, c) =>
-        algebra.primitive(algebra.primitive(a, b)(Float16.maxNum(_, _)), c)(
-          Float16.minNum(_, _)
-        )
-      )
-    case 32 => sinks.ternary(ids)((a, b, c) =>
-        algebra.primitive(algebra.primitive(a, b)(Float32.maxNum(_, _)), c)(
-          Float32.minNum(_, _)
-        )
-      )
-    case _ => sinks.ternary(ids)((a, b, c) =>
-        algebra.primitive(algebra.primitive(a, b)(Float64.maxNum(_, _)), c)(
-          Float64.minNum(_, _)
-        )
-      )
-  }
+  ): R = sinks.ternary(ids)((a, b, c) => algebra.minimum(algebra.maximum(a, b, width), c, width))
 
   inline def negate[V, R](
       inline algebra: Algebra[V],
@@ -124,62 +115,21 @@ object FloatingSemantics {
   /** A matrix product, each lane the dot product of a row and a column, each operation rounded to the width. */
   inline def product[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], width: Int in (16, 32, 64))(
       ids: OperandIds
-  ): R = width.raw match {
-    case 16 =>
-      sinks.product(ids)((sum, a, b) =>
-        algebra.primitive(sum, algebra.primitive(a, b)(multiply(_: Float16, _: Float16)))(add(_: Float16, _: Float16))
-      )
-    case 32 =>
-      sinks.product(ids)((sum, a, b) =>
-        algebra.primitive(sum, algebra.primitive(a, b)(multiply(_: Float32, _: Float32)))(add(_: Float32, _: Float32))
-      )
-    case _ =>
-      sinks.product(ids)((sum, a, b) =>
-        algebra.primitive(sum, algebra.primitive(a, b)(multiply(_: Float64, _: Float64)))(add(_: Float64, _: Float64))
-      )
-  }
+  ): R = sinks.product(ids)((sum, a, b) => algebra.addAt(sum, algebra.multiplyAt(a, b, width), width))
 
   /** OpOuterProduct, each lane the rounded product of a lane of each operand. */
   inline def outerProduct[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], width: Int in (16, 32, 64))(
       ids: OperandIds
-  ): R = width.raw match {
-    case 16 => sinks.outerProduct(ids)((a, b) => algebra.primitive(a, b)(multiply(_: Float16, _: Float16)))
-    case 32 => sinks.outerProduct(ids)((a, b) => algebra.primitive(a, b)(multiply(_: Float32, _: Float32)))
-    case _  => sinks.outerProduct(ids)((a, b) => algebra.primitive(a, b)(multiply(_: Float64, _: Float64)))
-  }
+  ): R = sinks.outerProduct(ids)((a, b) => algebra.multiplyAt(a, b, width))
 
   /** OpDot: the sum of lane products from zero, each operation rounded to the width. */
   inline def dot[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], width: Int in (16, 32, 64))(
       ids: OperandIds
-  ): R = width.raw match {
-    case 16 => sinks.binaryFold(ids)(
-        algebra.literal(0L),
-        (sum, a, b) =>
-          algebra.primitive(
-            sum,
-            algebra.primitive(a, b)(multiply(_: Float16, _: Float16))
-          )(add(_: Float16, _: Float16)),
-        sum => sum
-      )
-    case 32 => sinks.binaryFold(ids)(
-        algebra.literal(0L),
-        (sum, a, b) =>
-          algebra.primitive(
-            sum,
-            algebra.primitive(a, b)(multiply(_: Float32, _: Float32))
-          )(add(_: Float32, _: Float32)),
-        sum => sum
-      )
-    case _ => sinks.binaryFold(ids)(
-        algebra.literal(0L),
-        (sum, a, b) =>
-          algebra.primitive(
-            sum,
-            algebra.primitive(a, b)(multiply(_: Float64, _: Float64))
-          )(add(_: Float64, _: Float64)),
-        sum => sum
-      )
-  }
+  ): R = sinks.binaryFold(ids)(
+    algebra.literal(0L),
+    (sum, a, b) => algebra.addAt(sum, algebra.multiplyAt(a, b, width), width),
+    sum => sum
+  )
 
   /** An operation at `width` by the primitive for each width. */
   inline def arithmetic[V, R](inline algebra: Algebra[V], inline sinks: SPIRVSinks[V, R], width: Int in (16, 32, 64))(
