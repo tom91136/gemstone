@@ -18,7 +18,7 @@ object SASSControlFlowGraph {
   }
 
   private def modern(instructions: Vec[DecodedInstruction]): Vec[Option[Vec[Int]]] = {
-    val indices = instructions.zipWithIndex.map { case (instruction, index) => instruction.address.raw -> index }.toMap
+    val indices                                  = InstructionIndex.of(instructions)
     def successors(index: Int): Option[Vec[Int]] = {
       val instruction         = instructions(index)
       val next                = Vec(index + 1)

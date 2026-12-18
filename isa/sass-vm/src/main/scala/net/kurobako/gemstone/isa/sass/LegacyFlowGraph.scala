@@ -106,9 +106,7 @@ private object LegacyFlowGraph {
 
 /** Successors of each instruction of a legacy function, or none where the target is not statically known. */
 private class LegacyFlowGraph(instructions: Vec[DecodedInstruction]) {
-  val indices: Map[Int, Int] = instructions.zipWithIndex.map { case (instruction, index) =>
-    instruction.address.raw -> index
-  }.toMap
+  val indices: Map[Int, Int]                                     = InstructionIndex.of(instructions)
   def targets(instruction: DecodedInstruction): Option[Vec[Int]] = {
     val addresses = LegacyFlowGraph.codeTargets(instruction).toVec
     Option.when(addresses.size == 1 && addresses.forall(indices.contains(_)))(addresses.map(indices(_)))

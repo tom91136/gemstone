@@ -102,7 +102,7 @@ private object LegacyControlFlow {
 private class LegacyControlFlow(instructions: Vec[DecodedInstruction]) {
   import LegacyControlFlow.*
 
-  private val indices: Map[Int, Int] = instructions.indices.map(index => instructions(index).address.raw -> index).toMap
+  private val indices: Map[Int, Int] = InstructionIndex.of(instructions)
 
   private def destination(instruction: DecodedInstruction): Option[Int] =
     instruction.operands.lastOption.flatMap(OperandQueries.integer).filter(_.isValidInt).flatMap(value =>
