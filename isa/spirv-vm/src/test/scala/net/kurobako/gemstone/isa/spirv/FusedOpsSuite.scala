@@ -87,7 +87,7 @@ class FusedOpsSuite extends Suite {
     val result = execute(loaded(overrun), task("overrun", Vec(buffer(out)), local = Dimensions(4, 1, 1)), memory)
     assertEquals(
       result.left.map(_.location.flatMap(_.instruction).map(_.raw)),
-      Left(Some(loads.last))
+      Left(Some(loads.last.toLong))
     )
   }
 
