@@ -1,6 +1,6 @@
 package net.kurobako.gemstone.isa.check
 
-import cats.syntax.all.*
+import Traversal.each
 import net.kurobako.gemstone.collection.*
 import net.kurobako.gemstone.collection.Vec.*
 import net.kurobako.gemstone.constraint.*
@@ -289,9 +289,9 @@ object AMDGPUMoves {
     named <- target.refine[Target].left.map(_.raw)
     found <- AMDGPUModel.staticCode(image, function)
     (_, uses, assembly) = found
-    instructions <- (window.first to window.last).toVector.traverse(index => AMDGPUForms.instruction(assembly(index)))
+    instructions <- each(assembly.slice(window.first, window.last + 1))(AMDGPUForms.instruction)
   } yield {
-    val base       = instructions.toVec
+    val base       = instructions
     val windowUses = uses.slice(window.first, window.last + 1)
     val named0     = uses.flatMap(use => unitsOf(use, use.reads ++ use.writes)).toSet
     val busy       = window.liveIn ++ window.liveOut ++ windowUses.flatMap(use => unitsOf(use, use.reads ++ use.writes))
