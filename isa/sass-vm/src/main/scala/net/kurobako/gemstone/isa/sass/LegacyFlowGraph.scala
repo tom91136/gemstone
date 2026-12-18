@@ -44,7 +44,7 @@ private object LegacyFlowGraph {
 
   type Slot = Either[Int, Int]
 
-  private val predicates: Set[Slot] = (0 to 6).map[Slot](Right(_)).toSet
+  private val predicates: Set[Slot] = (0 until VMRegisters.PhysicalPredicateCount).map[Slot](Right(_)).toSet
 
   private def words(instruction: DecodedInstruction): Int = {
     val modifiers = instruction.modifiers
