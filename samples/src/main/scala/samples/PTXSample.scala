@@ -55,14 +55,15 @@ object PTXSample {
   def run(): Either[String, Outcome] = for {
     program     <- Parser.parse(source).left.map(_.message.raw)
     original    <- run(program)
-    edited      <- run(replaceConstant(program, "5"))
     (add, dest) <- program.statements.collectFirst { case Statement.Entry(body = Some(body)) =>
       body.collectFirst {
         case Statement.Instruction(add @ Instruction(Form.Add(dest, _, Operand.Immediate(_)), _, _)) => (add, dest)
       }
     }.flatten.toRight("the kernel has no add")
+    changed = replaceConstant(program, "5")
+    edited   <- run(changed)
     extended <- run(insertAfterAdd(
-      replaceConstant(program, "5"),
+      changed,
       add.copy(form = Form.Add(dest, dest, Operand.Immediate("1")))
     ))
   } yield Outcome(original, asm.Printer.render(program), edited, extended)

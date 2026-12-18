@@ -87,12 +87,13 @@ object SPIRVSample {
     }
 
   def run(): Either[String, Outcome] = for {
-    module      <- asm.Parser.parse(source).left.map(_.message.raw)
-    image       <- ISA.encode(module).left.map(_.message.raw)
-    original    <- run(module)
-    decoded     <- ISA.decode(image).left.map(_.message.raw)
-    edited      <- run(replaceConstant(decoded))
-    incremented <- addToSum(replaceConstant(decoded), 1)
+    module   <- asm.Parser.parse(source).left.map(_.message.raw)
+    image    <- ISA.encode(module).left.map(_.message.raw)
+    original <- run(module)
+    decoded  <- ISA.decode(image).left.map(_.message.raw)
+    changed = replaceConstant(decoded)
+    edited      <- run(changed)
+    incremented <- addToSum(changed, 1)
     extended    <- run(incremented)
   } yield Outcome(original, asm.Printer.render(decoded), edited, extended)
 }
