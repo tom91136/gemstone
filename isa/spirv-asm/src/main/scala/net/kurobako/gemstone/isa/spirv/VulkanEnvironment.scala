@@ -45,12 +45,20 @@ private[spirv] final class VulkanFacts private (
     reached.toSet
   }
 
-  def entryPointStorageClasses(entry: VulkanFacts.EntryPoint): Vec[(Int, Long)] = {
+  /** The instructions an entry point reaches through its call graph, and the ids those functions reference, with its
+    * interface.
+    */
+  def reachedOperands(entry: VulkanFacts.EntryPoint): (Set[Int], Set[Int]) = {
     val reached             = reachedFunctions(entry.function)
     val reachedInstructions =
       reached.flatMap(id => functions.getOrElse(id, VulkanFacts.Function.empty).instructions).toSet
     val referenced = reached.flatMap(id => functions.getOrElse(id, VulkanFacts.Function.empty).referenced).toSet ++
       entry.interface
+    (reachedInstructions, referenced)
+  }
+
+  def entryPointStorageClasses(entry: VulkanFacts.EntryPoint): Vec[(Int, Long)] = {
+    val (reachedInstructions, referenced) = reachedOperands(entry)
     val local  = storageClassOperands.filter((instruction, _) => reachedInstructions.contains(instruction))
     val global = variables.collect {
       case variable if referenced.contains(variable.id) => (variable.instruction, variable.storageClass)

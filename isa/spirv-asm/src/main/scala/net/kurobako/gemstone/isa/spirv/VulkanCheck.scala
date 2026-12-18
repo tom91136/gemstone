@@ -2839,12 +2839,7 @@ private[spirv] object VulkanCheck {
         }
 
     private def entryVariables(facts: VulkanFacts, entry: VulkanFacts.EntryPoint): Vec[VulkanFacts.Variable] = {
-      val reached             = facts.reachedFunctions(entry.function)
-      val reachedInstructions =
-        reached.flatMap(id => facts.functions.getOrElse(id, VulkanFacts.Function.empty).instructions).toSet
-      val referenced =
-        reached.flatMap(id => facts.functions.getOrElse(id, VulkanFacts.Function.empty).referenced).toSet ++
-          entry.interface
+      val (reachedInstructions, referenced) = facts.reachedOperands(entry)
       facts.variables.filter(variable =>
         reachedInstructions.contains(variable.instruction) || referenced.contains(variable.id)
       )
