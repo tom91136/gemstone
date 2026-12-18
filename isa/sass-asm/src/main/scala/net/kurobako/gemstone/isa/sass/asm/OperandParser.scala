@@ -11,6 +11,10 @@ import scala.util.control.NonFatal
 
 /** Recursive-descent parser for the structured operand subset shared by text and generated-binary frontends. */
 object OperandParser {
+  private val Exponents: Set[Char] = Set('e', 'E')
+
+  private val FloatingNames: Set[String] = Set("INF", "QNAN", "SNAN", "NAN")
+
   def identifierStart(character: Char): Boolean = character.isLetter || character == '_'
 
   def identifierPart(character: Char): Boolean = character.isLetterOrDigit || character == '_' || character == '$'
@@ -203,7 +207,7 @@ object OperandParser {
 
     private def selectorFollows(): Boolean =
       cursor.at('.') && cursor.has(1) && identifierStart(cursor.char(1)) &&
-        !(Set('e', 'E')(cursor.char(1)) && cursor.has(2) && (cursor.char(2).isDigit || "+-".contains(cursor.char(2))))
+        !(Exponents(cursor.char(1)) && cursor.has(2) && (cursor.char(2).isDigit || "+-".contains(cursor.char(2))))
 
     private def rawBits(): Operand = {
       expect("bits<")
@@ -260,18 +264,12 @@ object OperandParser {
       if (cursor.startsWith("0x") || cursor.startsWith("0X")) Operand.Bits(integer(16), 0)
       else if (cursor.startsWith("0b") || cursor.startsWith("0B")) Operand.Bits(integer(2), 0)
       else {
-        val whole = digits()
-        if (!selectorFollows() && cursor.consume('.')) {
-          val fraction      = readWhile(_.isDigit)
+        val whole    = digits()
+        val fraction = if (!selectorFollows() && cursor.consume('.')) "." + readWhile(_.isDigit) else ""
+        if (fraction.nonEmpty || cursor.at('e') || cursor.at('E')) {
           val exponentStart = cursor.offset
           if (cursor.at('e') || cursor.at('E')) exponent()
-          val raw    = whole + "." + fraction + cursor.slice(exponentStart)
-          val number = BigDecimal(raw)
-          Operand.Floating(number, raw, number == 0 && raw.startsWith("-"))
-        } else if (cursor.at('e') || cursor.at('E')) {
-          val exponentStart = cursor.offset
-          exponent()
-          val raw    = whole + cursor.slice(exponentStart)
+          val raw    = whole + fraction + cursor.slice(exponentStart)
           val number = BigDecimal(raw)
           Operand.Floating(number, raw, number == 0 && raw.startsWith("-"))
         } else Operand.Integer(BigInt(whole))
@@ -288,7 +286,7 @@ object OperandParser {
           val base: Operand = Operand.predicate(name).getOrElse(
             if (name.startsWith("SR") || name.startsWith("UR_TID") || name.startsWith("UR_CTAID"))
               Operand.SpecialRegister(SpecialRegister.fromSpelling(name))
-            else if (Set("INF", "QNAN", "SNAN", "NAN")(name))
+            else if (FloatingNames(name))
               Operand.FloatingSymbol(FloatingConstant.fromSpelling(name))
             else Operand.Symbol(name)
           )
