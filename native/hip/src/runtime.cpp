@@ -2783,29 +2783,25 @@ extern "C" hipError_t hipStreamGetDevice(hipStream_t stream, hipDevice_t *device
   *device = streamDevice(stream);
   return remember(hipSuccess);
 }
-extern "C" hipError_t hipStreamGetPriority(hipStream_t stream, int *priority) {
-  if (!priority) return remember(hipErrorInvalidValue);
+namespace {
+template <class T> hipError_t streamSetting(hipStream_t stream, T *value, std::unordered_map<hipStream_t, T> State::*field, T fallback) {
+  if (!value) return remember(hipErrorInvalidValue);
   if (!stream || sentinelStream(stream)) {
-    *priority = 0;
+    *value = fallback;
     return remember(hipSuccess);
   }
   if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
   std::scoped_lock const guard(state().lock);
-  const auto found = state().streamPriorities.find(stream);
-  *priority = found == state().streamPriorities.end() ? 0 : found->second;
+  const auto found = (state().*field).find(stream);
+  *value = found == (state().*field).end() ? fallback : found->second;
   return remember(hipSuccess);
 }
+} // namespace
+extern "C" hipError_t hipStreamGetPriority(hipStream_t stream, int *priority) {
+  return streamSetting(stream, priority, &State::streamPriorities, 0);
+}
 extern "C" hipError_t hipStreamGetFlags(hipStream_t stream, unsigned int *flags) {
-  if (!flags) return remember(hipErrorInvalidValue);
-  if (!stream || sentinelStream(stream)) {
-    *flags = hipStreamDefault;
-    return remember(hipSuccess);
-  }
-  if (!validStream(stream)) return remember(hipErrorInvalidResourceHandle);
-  std::scoped_lock const guard(state().lock);
-  const auto found = state().streamFlags.find(stream);
-  *flags = found == state().streamFlags.end() ? hipStreamDefault : found->second;
-  return remember(hipSuccess);
+  return streamSetting(stream, flags, &State::streamFlags, static_cast<unsigned int>(hipStreamDefault));
 }
 extern "C" int hipGetStreamDeviceId(hipStream_t stream) { return stream && !sentinelStream(stream) ? streamDevice(stream) : currentDevice; }
 
