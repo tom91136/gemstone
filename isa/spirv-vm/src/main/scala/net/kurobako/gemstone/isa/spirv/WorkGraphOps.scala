@@ -65,12 +65,9 @@ private object WorkGraphOps {
         advancing(execution) {
           for {
             pointer <- address(values, id(payload))
-            offset  <- payloadOffset(memory, pointer)
-            info    <- memory.payloads.info(offset).toRight(Fault.InvalidRequest(
-              s"OpEnqueueNodePayloadsAMDX payload array at 0x${java.lang.Long.toHexString(pointer.address)} was not allocated"
-            ))
-            node   <- info.node.toRight(Fault.InvalidRequest("OpEnqueueNodePayloadsAMDX payload array names no node"))
-            target <- program.workGraph.nodes.get(node).toRight(Fault.InvalidRequest(
+            info    <- payloadInfo(memory, pointer, "OpEnqueueNodePayloadsAMDX payload array")
+            node    <- info.node.toRight(Fault.InvalidRequest("OpEnqueueNodePayloadsAMDX payload array names no node"))
+            target  <- program.workGraph.nodes.get(node).toRight(Fault.InvalidRequest(
               s"OpEnqueueNodePayloadsAMDX names node '$node', which the module does not declare"
             ))
             size <- (info.length * info.elementBytes).refine[Int >= 0].left.map(_ =>
@@ -91,10 +88,7 @@ private object WorkGraphOps {
         advancing(execution) {
           for {
             pointer <- address(values, id(array))
-            offset  <- payloadOffset(memory, pointer)
-            info    <- memory.payloads.info(offset).toRight(Fault.InvalidRequest(
-              s"OpNodePayloadArrayLengthAMDX payload array at 0x${java.lang.Long.toHexString(pointer.address)} was not allocated"
-            ))
+            info    <- payloadInfo(memory, pointer, "OpNodePayloadArrayLengthAMDX payload array")
           } yield values.updateScalar(id(d), id(t), info.length.toLong)
         }
       case Instruction.IsNodePayloadValidAMDX(
@@ -119,11 +113,8 @@ private object WorkGraphOps {
         advancing(execution) {
           for {
             pointer <- address(values, id(payload))
-            offset  <- payloadOffset(memory, pointer)
-            info    <- memory.payloads.info(offset).toRight(Fault.InvalidRequest(
-              s"OpFinishWritingNodePayloadAMDX payload at 0x${java.lang.Long.toHexString(pointer.address)} was not allocated"
-            ))
-            _ <- Either.cond(
+            info    <- payloadInfo(memory, pointer, "OpFinishWritingNodePayloadAMDX payload")
+            _       <- Either.cond(
               info.expectedWriters > 0 && !memory.payloads.coalescing,
               (),
               Fault.InvalidRequest(
@@ -209,6 +200,13 @@ private object WorkGraphOps {
         )
       )
     } yield (size.raw, bytes.toIntExact, program.typeAlignment(element))
+
+  private def payloadInfo(memory: MemoryState, pointer: Pointer, what: String): Either[Fault, WorkGraph.ArrayInfo] =
+    payloadOffset(memory, pointer).flatMap(offset =>
+      memory.payloads.info(offset).toRight(Fault.InvalidRequest(
+        s"$what at 0x${java.lang.Long.toHexString(pointer.address)} was not allocated"
+      ))
+    )
 
   private def payloadOffset(memory: MemoryState, pointer: Pointer): Either[Fault, Long] =
     if (aperture(pointer.address) != GlobalAperture)
